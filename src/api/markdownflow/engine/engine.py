@@ -637,8 +637,12 @@ class Engine:
                     + "\n"
                     + self.memory_instructions,
                 ),
+                # Two retries each, matching the two answer-feedback repairs: with the SDK's
+                # default of one, a second rejection of these tools ended the turn before the
+                # second repair could run.
                 Tool(
                     remember,
+                    max_retries=2,
                     args_validator=validate_direction_call,
                     prepare=prepare_memory_tool if memory_admission else None,
                     description=(remember.__doc__ or "")
@@ -647,6 +651,7 @@ class Engine:
                 ),
                 Tool(
                     finish,
+                    max_retries=2,
                     args_validator=validate_direction_call,
                     prepare=prepare_finish_tool,
                 ),

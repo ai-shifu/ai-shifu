@@ -98,6 +98,9 @@ class CompleteFeedback(AbstractCapability[Deps]):
             raise UnexpectedModelBehavior(message)
         # Targets belong to the batch being repaired now, not to an earlier repair.
         deps.feedback_repair_memory_targets = {}
+        # A tool an earlier repair still owed stays owed: a failed question must not be
+        # replaced by `finish` on the next attempt.
+        owed_interact = "interact" in (deps.feedback_repair_tools or ())
 
         rejected = tuple(p.tool_name for p in retries if p.tool_name is not None)
         offered_tools = {
@@ -113,7 +116,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
             and not (set(rejected) & (offered_tools - _TERMINAL_TOOLS))
         ):
             # A printed control already tells us which tool is missing.
-            if deps.interaction_markup_pending:
+            if deps.interaction_markup_pending or owed_interact:
                 deps.feedback_repair_tools = ("interact",)
                 action = "interact"
             else:

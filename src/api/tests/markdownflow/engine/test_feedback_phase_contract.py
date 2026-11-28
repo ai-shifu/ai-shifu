@@ -2234,3 +2234,115 @@ async def test_streamed_feedback_gets_a_second_bounded_repair(rejections: int) -
         ModelMessagesTypeAdapter.dump_json(session.messages).decode().count(teaching)
         == 1
     )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("second_repair", ["finish", "valid_interact"])
+async def test_second_repair_still_owes_the_rejected_question(
+    second_repair: str,
+) -> None:
+    """After a saved memory write, a twice-rejected question cannot become `finish`."""
+    calls = 0
+
+    def control(prompt: str) -> DeltaToolCall:
+        return DeltaToolCall(
+            name="interact",
+            json_args=json.dumps(
+                {
+                    "type": "text",
+                    "prompt": prompt,
+                    "placeholder": "Answer",
+                    "review": _review(),
+                }
+            ),
+            tool_call_id=f"control-{calls}",
+        )
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "prompt": "", "placeholder": "Answer"}, "original"
+            )
+        elif calls == 2:
+            yield {
+                0: DeltaToolCall(
+                    name="remember",
+                    json_args=json.dumps(
+                        {"key": "note", "value": "saved", "review": _review()}
+                    ),
+                    tool_call_id="note",
+                ),
+                1: control("Rejected control"),
+            }
+        elif calls == 3:
+            yield {0: control("Rejected control")}
+        elif second_repair == "finish":
+            yield {
+                0: DeltaToolCall(
+                    name="finish",
+                    json_args=json.dumps({"summary": "done", "review": _review()}),
+                    tool_call_id="finish",
+                )
+            }
+        else:
+            yield {0: control("Valid control")}
+
+    engine = _engine(stream)
+    engine.stream_answer_feedback = True
+    engine.limits.request_limit = 8
+    engine.interaction_check = lambda spec: (
+        "Invalid control" if spec.prompt == "Rejected control" else None
+    )
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = [
+        e async for e in engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    ]
+    assert calls == 4
+    assert session.memory == {"note": "saved"}
+    assert not session.finished
+    if second_repair == "finish":
+        assert any(isinstance(e, ErrorEvent) and e.retryable for e in events)
+        assert not session.pending
+    else:
+        assert not any(isinstance(e, ErrorEvent) for e in events)
+        assert [p.tool_call_id for p in session.pending] == ["control-4"]
+
+
+@pytest.mark.anyio
+async def test_finish_rejected_twice_is_repaired_a_second_time() -> None:
+    """`finish` gets the same two repairs as `interact`."""
+    calls = 0
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "prompt": "", "placeholder": "Answer"}, "original"
+            )
+            return
+        answer_id = "older-answer" if calls < 4 else "original"
+        yield {
+            0: DeltaToolCall(
+                name="finish",
+                json_args=json.dumps(
+                    {"summary": "done", "review": _review(answer_id=answer_id)}
+                ),
+                tool_call_id=f"finish-{calls}",
+            )
+        }
+
+    engine = _engine(stream)
+    engine.stream_answer_feedback = True
+    engine.limits.request_limit = 8
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = [
+        e async for e in engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    ]
+    assert calls == 4
+    assert not any(isinstance(e, ErrorEvent) for e in events)
+    assert session.finished
