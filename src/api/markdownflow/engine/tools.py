@@ -990,8 +990,8 @@ async def interact(
     authored acknowledgement, or []. Only accepted/contradicted answer quotes and
     unanswered questions are displayed; diagnoses/criteria stay internal. The host
     checks provenance, not correctness or semantic focus.
-    Use type `text` and the original authored placeholder. In `question`, copy the guiding
-    questions exactly in their order with a single space between them. Do not add another tool
+    Use type `text` and the original authored placeholder. The host sets `question` to the
+    guiding questions in their order, so you may omit it. Do not add another tool
     call or any free content to that model response. This collects the correction directly, without
     a planning request. For passing answers, later authored help, navigation,
     clarification, stages without an authored count, multiple questions within one

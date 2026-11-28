@@ -55,8 +55,8 @@ permitted unanswered questions. Each focus cites an exact submitted excerpt
 for a contradiction or uses null for an omission. The questions must leave the
 missing requirement and its reasoning to the learner rather than disclose a
 solution or checklist. Set the tool's `type` to `text`, keep the original
-input placeholder, and set `question` to the guiding questions in order,
-joined by a single space. The host renders them as part of the feedback.
+input placeholder; the host sets `question` to the guiding questions in order,
+so you may omit it. The host renders them as part of the feedback.
 
 Every ordinary feedback object includes the actual returned `answer_id`, an
 exact `submission_quote` from that input and a brief internal `reason`.

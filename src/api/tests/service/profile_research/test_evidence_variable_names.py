@@ -203,3 +203,49 @@ def test_legacy_repaired_text_input_remains_profile_evidence() -> None:
             },
         }
     ]
+
+
+@pytest.mark.parametrize("sent", ["omitted", None])
+def test_correction_without_question_uses_its_resolved_spec(sent: str | None) -> None:
+    """The engine derives a correction's question, so the raw call may lack one."""
+    session = _session("?[...Your answer]")
+    guiding = "Where does the processor obtain its first instruction?"
+    args: dict[str, object] = {
+        "type": "text",
+        "placeholder": "Your answer",
+        "direction": {"answer_id": "original"},
+    }
+    if sent is None:
+        args["question"] = None
+    spec = InteractionSpec(
+        type="text",
+        question=guiding,
+        variable=guiding,
+        placeholder="Your answer",
+        question_owns_memory=True,
+        structured_correction=True,
+    )
+    native = Session(
+        id=session.session_id,
+        user_id=session.user_bid,
+        script=ScriptBundle(script=session.document),
+        messages=[
+            ModelResponse(
+                parts=[ToolCallPart("interact", args, tool_call_id="correction")]
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        "interact", "Learner wrote: From memory", "correction"
+                    )
+                ]
+            ),
+        ],
+        interaction_specs={"correction": spec},
+    )
+    session.engine_session = native.to_dict()
+
+    evidence = profile_answer_evidence(session)
+    assert [(e["prompt"], e["variable"], e["answer"]) for e in evidence] == [
+        (guiding, guiding, "Learner wrote: From memory")
+    ]
