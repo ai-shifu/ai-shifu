@@ -432,17 +432,7 @@ def _authored_binding(
             )
         ]
     if options and (not matches or question):
-        repaired = [
-            item
-            for item in deps.script_text_inputs
-            if (
-                candidate := _script_text_input_candidate(
-                    item, kind, options, placeholder, restore_missing_input=True
-                )
-            )
-            is not None
-            and (candidate[0] != kind or len(candidate[1]) < len(options))
-        ]
+        repaired = _restorable_text_inputs(deps, kind, options, placeholder)
         if not matches or any(
             question in (item.variable, item.preceding_line) for item in repaired
         ):
@@ -455,6 +445,26 @@ def _authored_binding(
     return {item.variable for item in matches}, bool(matches) and all(
         item.text for item in matches
     )
+
+
+def _restorable_text_inputs(
+    deps: Deps,
+    kind: InteractionType,
+    options: list[Option],
+    placeholder: str | None,
+) -> list[_Question]:
+    """Return authored mixed controls this call matches once its text input is restored."""
+    return [
+        item
+        for item in deps.script_text_inputs
+        if (
+            candidate := _script_text_input_candidate(
+                item, kind, options, placeholder, restore_missing_input=True
+            )
+        )
+        is not None
+        and (candidate[0] != kind or len(candidate[1]) < len(options))
+    ]
 
 
 def _script_text_input_candidate(
@@ -1023,6 +1033,7 @@ async def interact(
         message = "Use question for the full learner-facing question. The former prompt and variable fields are no longer accepted."
         raise ModelRetry(message)
     legacy_call = prompt is not None
+    sent_question: str | None = None
     if direction is not None and not legacy_call:
         # A checking direction asks the corrected text input again under its guiding questions.
         # Its question, placeholder and (absent) translation are fixed by the direction and that
@@ -1086,10 +1097,23 @@ async def interact(
             strict_questions, _ = _authored_binding(
                 ctx.deps, type, question, normalized_options, placeholder
             )
+            # A reworded mixed control that lost its text input matches its choices only;
+            # count it as a competitor, whatever the wording, before choosing a binding.
+            competing = (
+                {
+                    item.variable
+                    for item in _restorable_text_inputs(
+                        ctx.deps, type, normalized_options, placeholder
+                    )
+                }
+                if normalized_options
+                else set()
+            )
             if (
                 question
                 and len(authored_wordings) == 1
                 and strict_questions == authored_questions
+                and competing <= authored_questions
             ):
                 # Only one authored binding has these controls, so the intended answer key
                 # is not in doubt. Use it rather than spend the single feedback repair
@@ -1100,6 +1124,7 @@ async def interact(
                     and len(question.splitlines()) == 1
                 ):
                     display_question = question
+                sent_question = question
                 question = authored_wordings[0]
         if (
             direction is None
@@ -1161,14 +1186,19 @@ async def interact(
             previous := ctx.deps.direction_inputs.get(direction.answer_id)
         ):
             source_question = previous.source_question or previous.variable
-    if asks_the_answered_question_again(
-        ctx,
-        type,
-        question,
-        variable if legacy_call else None,
-        options,
-        placeholder,
-        generated_control=generated_control and not legacy_call,
+    if any(
+        asks_the_answered_question_again(
+            ctx,
+            type,
+            wording,
+            variable if legacy_call else None,
+            options,
+            placeholder,
+            generated_control=generated_control and not legacy_call,
+        )
+        # Earlier calls are compared as the model wrote them, so an adopted binding is
+        # also checked under the wording the model actually sent.
+        for wording in dict.fromkeys((question, sent_question or question))
     ):
         # Not a flat refusal: a script can ask again after a wrong answer, with the same
         # correction each time. Put that way, it is said to this answer and so reads differently.

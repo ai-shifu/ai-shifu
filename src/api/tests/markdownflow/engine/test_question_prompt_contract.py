@@ -491,3 +491,49 @@ async def test_different_input_hint_still_asks_to_choose_the_binding() -> None:
     events = [event async for event in engine.run_turn(session)]
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
     assert interaction.id == "attempt-2"
+
+
+@pytest.mark.anyio
+async def test_adopted_binding_still_trips_the_repeated_question_guard() -> None:
+    """A word-for-word repeat of a reworded question is caught after its answer."""
+    lead_in = "Before we choose a topic, think about what you want to build next."
+    reworded = "What would you like to learn?"
+    calls = 0
+    retried = False
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls, retried
+        calls += 1
+        if any(
+            isinstance(part, RetryPromptPart)
+            and "has just answered this question" in str(part.content)
+            for part in messages[-1].parts
+        ):
+            retried = True
+            yield "Let us move on."
+            return
+        yield f"{lead_in}\n\n{reworded}"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"goal-{calls}",
+                json_args=json.dumps(
+                    {"type": "text", "question": reworded, "placeholder": "Goal"}
+                ),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
+    session = await engine.new_session("?[{{ learning_goal }}...Goal]")
+    events = [event async for event in engine.run_turn(session)]
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.spec.question == "learning_goal"
+    events = [
+        e
+        async for e in engine.run_turn(session, InteractionResponseTurn(text="Graphs"))
+    ]
+    assert retried
+    assert not [e for e in events if isinstance(e, InteractionRequest)]
+    assert session.all_memory() == {"learning_goal": "Graphs"}

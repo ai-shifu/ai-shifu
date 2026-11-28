@@ -333,3 +333,58 @@ async def _answer(
         (key, answer)
     ]
     return events
+
+
+@pytest.mark.anyio
+async def test_reworded_mixed_question_is_not_adopted_as_a_choice_only_binding() -> (
+    None
+):
+    """A mixed control that lost its text input competes with a choice-only twin."""
+    options = [
+        {"display": "North", "value": "north"},
+        {"display": "South", "value": "south"},
+    ]
+    attempts = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal attempts
+        if any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
+            yield "Continue teaching."
+            return
+        attempts += 1
+        if attempts == 2:
+            assert any(
+                isinstance(part, RetryPromptPart) and part.tool_name == "interact"
+                for part in messages[-1].parts
+            )
+        wording = "Which way do you prefer?" if attempts == 1 else "preferred_route"
+        yield wording
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"attempt-{attempts}",
+                json_args=json.dumps(
+                    {"type": "single", "question": wording, "options": options}
+                ),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
+    session = await engine.new_session(
+        "?[%{{preferred_route}} North//north | South//south | ...Another route]\n"
+        "?[%{{backup_route}} North//north | South//south]"
+    )
+    events = [event async for event in engine.run_turn(session)]
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.id == "attempt-2"
+    assert interaction.spec.question == "preferred_route"
+    assert interaction.spec.type == "single_or_text"
+    events = [
+        e
+        async for e in engine.run_turn(
+            session, InteractionResponseTurn(id="attempt-2", values=["north"])
+        )
+    ]
+    assert session.all_memory() == {"preferred_route": "north"}
