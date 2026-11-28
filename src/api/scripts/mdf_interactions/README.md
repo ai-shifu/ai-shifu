@@ -32,7 +32,7 @@ The full catalog includes 10 replay-only cases.
 
 | Failure or boundary | Case |
 | --- | --- |
-| Retired argument, missing question stem, or invalid display question | `lf-retired-prompt-02`, `lf-missing-stem-03`, `lf-wrong-binding-05` |
+| Retired argument or missing question stem, retried; an unusable display question, dropped without a retry | `lf-retired-prompt-02`, `lf-missing-stem-03`, `lf-wrong-binding-05` |
 | Unauthored pause before a question or at a section divider | `lf-extra-pause-06`, `continue-without-authored-pause` |
 | Wrong answer ID, control-only retry after withheld prose, or missing feedback branch | `lf-feedback-wrong-answer-id`, `lf-feedback-control-only-retry`, `lf-feedback-missing-branch` |
 | Wrong input hint on a checking-direction response | `lf-feedback-checking-placeholder` |
