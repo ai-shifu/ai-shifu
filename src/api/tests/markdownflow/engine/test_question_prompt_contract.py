@@ -390,3 +390,62 @@ async def test_answer_control_without_a_real_question_is_retried(
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
     assert interaction.id == "attempt-2"
     assert interaction.spec.question == question
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("output_language", "lesson", "question", "display_question"),
+    [
+        # Not localized: the field has no place at all.
+        (None, "?[{{ learning_goal }}...Share your goal]", "learning_goal", "Goal?"),
+        # Localized, but the question is not an authored binding.
+        ("en-US", "?[...Share your goal]", "What do you want to learn?", "Goal?"),
+        # Localized binding, but the translation spans lines.
+        ("en-US", "?[{{ learning_goal }}...Share your goal]", "learning_goal", "A\nB"),
+    ],
+)
+async def test_misplaced_display_question_is_dropped_instead_of_retried(
+    output_language: str | None,
+    lesson: str,
+    question: str,
+    display_question: str,
+) -> None:
+    """A presentation-only field must not spend a retry or interrupt the lesson."""
+    attempts = 0
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal attempts
+        attempts += 1
+        yield "What would you like to learn?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"attempt-{attempts}",
+                json_args=json.dumps(
+                    {
+                        "type": "text",
+                        "question": question,
+                        "display_question": display_question,
+                        "placeholder": "Share your goal",
+                    }
+                ),
+            )
+        }
+
+    engine = Engine(
+        FunctionModel(stream_function=model),
+        output_language=output_language,
+        buffer_model_responses=True,
+    )
+    session = await engine.new_session(lesson)
+    events = [event async for event in engine.run_turn(session)]
+    assert not any(event.type == "error" for event in events)
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.id == "attempt-1"
+    assert attempts == 1
+    spec = Session.loads(session.dumps()).pending[0].spec
+    assert spec.question == question
+    assert spec.display_question is None
+    assert spec.presented_question == question
