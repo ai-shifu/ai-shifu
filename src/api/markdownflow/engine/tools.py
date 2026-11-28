@@ -1043,6 +1043,11 @@ async def interact(
             variable = None
     else:
         question = (question or "").strip()
+        if direction is not None:
+            # A structured correction asks exactly its guiding questions, in order; nothing
+            # else is accepted here. Derive the field rather than reject a model that copied
+            # the original question into it, which used up the single feedback repair.
+            question = " ".join(focus.guiding_question for focus in direction.focuses)
         normalized_options = [
             _as_the_script_writes_it(option, ctx.deps.script_options)
             for option in options or []
