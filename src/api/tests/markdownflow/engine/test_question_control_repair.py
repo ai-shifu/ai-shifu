@@ -132,7 +132,9 @@ async def test_duplicate_hint_cannot_bypass_the_answer_question(
     session = await engine.new_session(f"?[{binding}{authored_choices}...{hint}]")
     events = [event async for event in engine.run_turn(session)]
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
-    assert interaction.id == "attempt-2"
+    # The only matching authored binding is adopted; a blank unbound question is retried.
+    assert interaction.id == ("attempt-1" if bound else "attempt-2")
+    assert interaction.spec.question == question
     assert interaction.spec.type == ("single_or_text" if mixed else "text")
     assert interaction.spec.placeholder == localized_hint
     assert [option.model_dump() for option in interaction.spec.options] == choices
@@ -205,21 +207,12 @@ async def test_shared_hint_keeps_identifiable_bound_and_valid_unbound_questions(
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
         nonlocal calls
         calls += 1
-        if calls == 4:
+        if calls == 3:
             yield "Continue teaching."
             return
-        if calls == 1:
-            question = bound_prose
-        elif calls == 2:
-            assert any(
-                isinstance(part, RetryPromptPart)
-                and part.tool_name == "interact"
-                and binding in str(part.content)
-                for part in messages[-1].parts
-            )
-            question = binding
-        else:
-            question = unbound_wording
+        assert not any(isinstance(part, RetryPromptPart) for part in messages[-1].parts)
+        # The bound control's own prose line identifies its binding without a retry.
+        question = bound_prose if calls == 1 else unbound_wording
         yield question
         yield _input(f"question-{calls}", question, hint)
 

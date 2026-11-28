@@ -16,7 +16,6 @@ from markdownflow.engine import (
 )
 from pydantic_ai.messages import (
     ModelResponse,
-    RetryPromptPart,
     TextPart,
     ToolReturnPart,
 )
@@ -92,7 +91,7 @@ async def test_response_buffering_discards_rejected_text_without_changing_defaul
 
 
 @pytest.mark.parametrize("buffered", [False, True], ids=["streamed", "buffered"])
-async def test_retry_guidance_preserves_question_and_teaching_once(
+async def test_prose_wording_of_a_unique_binding_keeps_question_and_teaching_once(
     buffered: bool,
 ) -> None:
     teaching = "Choose a time for the workshop."
@@ -104,26 +103,11 @@ async def test_retry_guidance_preserves_question_and_teaching_once(
     ]
     attempts = 0
 
-    async def script(messages: list[ModelMessage], info: AgentInfo) -> StreamChunks:
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
         nonlocal attempts
         attempts += 1
-        if attempts == 1:
-            yield prose
-            yield _call("interact", type="single", question=question, options=options)
-            return
-
-        assert attempts == 2
-        assert any(
-            isinstance(part, RetryPromptPart)
-            and part.tool_name == "interact"
-            and "availability" in str(part.content)
-            for part in messages[-1].parts
-        )
-        assert (prose in _history_text(messages)) is not buffered
-        # Follow the host's instruction to resend only prose the learner did not see.
-        if "This host buffers your prose" in (info.instructions or ""):
-            yield prose
-        yield _call("interact", type="single", question="availability", options=options)
+        yield prose
+        yield _call("interact", type="single", question=question, options=options)
 
     engine = Engine(
         FunctionModel(stream_function=script),
@@ -135,7 +119,8 @@ async def test_retry_guidance_preserves_question_and_teaching_once(
     )
     events = [event async for event in engine.run_turn(session)]
 
-    assert attempts == 2
+    # The only matching binding is adopted instead of spending a retry on its wording.
+    assert attempts == 1
     (interaction,) = [
         event for event in events if isinstance(event, InteractionRequest)
     ]

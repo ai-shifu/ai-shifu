@@ -1083,6 +1083,33 @@ async def interact(
             authored_wordings = sorted(
                 wording for wording in authored_questions if wording is not None
             )
+            strict_questions, _ = _authored_binding(
+                ctx.deps, type, question, normalized_options, placeholder
+            )
+            if (
+                question
+                and len(authored_wordings) == 1
+                and strict_questions == authored_questions
+            ):
+                # Only one authored binding has these controls, so the intended answer key
+                # is not in doubt. Use it rather than spend the single feedback repair
+                # on a rewording (often the translation shown to the learner).
+                if (
+                    ctx.deps.translated_controls
+                    and display_question is None
+                    and len(question.splitlines()) == 1
+                ):
+                    display_question = question
+                question = authored_wordings[0]
+        if (
+            direction is None
+            and authored_questions
+            and None not in authored_questions
+            and question not in authored_questions
+        ):
+            authored_wordings = sorted(
+                wording for wording in authored_questions if wording is not None
+            )
             message = (
                 "Set question to the exact text of the intended authored question from these matching controls: "
                 + json.dumps(authored_wordings, ensure_ascii=False)
