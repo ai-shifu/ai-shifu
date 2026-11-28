@@ -81,7 +81,7 @@ class Deps:
     feedback_repair_memory_targets: dict[int, tuple[str, str]] = field(
         default_factory=dict
     )
-    feedback_repair_attempted: bool = False
+    feedback_repair_attempts: int = 0
     feedback_remember_writes: dict[str, tuple[tuple[str, str], ...]] = field(
         default_factory=dict
     )

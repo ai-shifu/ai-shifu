@@ -2170,3 +2170,67 @@ async def test_feedback_transport_failure_saves_only_displayed_history(
     assert calls == interrupted_call + 1
     assert restored.finished
     assert teaching not in _text(events)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("rejections", [2, 3])
+async def test_streamed_feedback_gets_a_second_bounded_repair(rejections: int) -> None:
+    """A repair that trips a different check is retried once more, then the turn stops."""
+    calls = 0
+    teaching = "The author's explanation for the learner."
+
+    async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "prompt": "", "placeholder": "Answer"}, "original"
+            )
+            return
+        if calls == 2:
+            yield teaching
+        else:
+            retry = next(
+                p for p in messages[-1].parts if isinstance(p, RetryPromptPart)
+            )
+            assert "Do not write any prose" in str(retry.content)
+        rejected = calls - 1 <= rejections
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                json_args=json.dumps(
+                    {
+                        "type": "text",
+                        "prompt": "Rejected control" if rejected else "Valid control",
+                        "placeholder": "Answer",
+                        "review": _review(),
+                    }
+                ),
+                tool_call_id=f"control-{calls}",
+            )
+        }
+
+    engine = _engine(stream)
+    engine.stream_answer_feedback = True
+    engine.limits.request_limit = 8
+    engine.interaction_check = lambda spec: (
+        "Invalid control" if spec.prompt == "Rejected control" else None
+    )
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = [
+        e async for e in engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    ]
+    # The opening question, the first feedback response and exactly two repairs.
+    assert calls == 4
+    assert _text(events) == teaching
+    if rejections == 2:
+        assert not any(isinstance(e, ErrorEvent) for e in events)
+        assert [p.tool_call_id for p in session.pending] == ["control-4"]
+    else:
+        assert any(isinstance(e, ErrorEvent) and e.retryable for e in events)
+        assert not session.pending
+    assert (
+        ModelMessagesTypeAdapter.dump_json(session.messages).decode().count(teaching)
+        == 1
+    )

@@ -1,4 +1,4 @@
-"""Repair a missing or rejected answer-feedback tool call once."""
+"""Repair a missing or rejected answer-feedback tool call a bounded number of times."""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ if TYPE_CHECKING:
 
 
 _TERMINAL_TOOLS = frozenset({"interact", "finish"})
+# Two, not one: a repair can fix the reported problem and trip a different check (a
+# misplaced field, a mismatched binding). With one attempt that second, unrelated rejection
+# interrupted the lesson; each extra attempt is one more short tool-only request.
+_MAX_REPAIRS = 2
 
 
 def _remember_call_target(deps: Deps, call: ToolCallPart) -> tuple[str, str] | None:
@@ -86,9 +90,14 @@ class CompleteFeedback(AbstractCapability[Deps]):
         if not isinstance(last, ModelRequest) or not retries:
             deps.feedback_repair_tools = None
             return request_context
-        if deps.feedback_repair_attempted:
-            message = "Answer feedback tool calls remain incomplete after one repair"
+        if deps.feedback_repair_attempts >= _MAX_REPAIRS:
+            message = (
+                "Answer feedback tool calls remain incomplete after "
+                f"{deps.feedback_repair_attempts} repairs"
+            )
             raise UnexpectedModelBehavior(message)
+        # Targets belong to the batch being repaired now, not to an earlier repair.
+        deps.feedback_repair_memory_targets = {}
 
         rejected = tuple(p.tool_name for p in retries if p.tool_name is not None)
         offered_tools = {
@@ -145,7 +154,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
                     deps, response, retries, returned
                 )
                 notice += " Keep each rejected remember call's original key and scope."
-        deps.feedback_repair_attempted = True
+        deps.feedback_repair_attempts += 1
         parts = [
             replace(
                 part,
