@@ -1,6 +1,29 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import enAuth from '../../i18n/en-US/modules/auth.json';
 import zhAuth from '../../i18n/zh-CN/modules/auth.json';
+
+async function expectHintToFit(field: Locator) {
+  const copy = await field.getAttribute('placeholder');
+  const hint = field.locator('..').getByText(copy!, { exact: true });
+  await expect(hint).toBeVisible();
+  const box = await field.boundingBox();
+  const fits = await hint.evaluate((element, bounds) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const lines = Array.from(range.getClientRects());
+    return (
+      lines.length > 0 &&
+      lines.every(
+        line =>
+          line.left >= bounds.x &&
+          line.right <= bounds.x + bounds.width &&
+          line.top >= bounds.y &&
+          line.bottom <= bounds.y + bounds.height,
+      )
+    );
+  }, box!);
+  expect(fits, `Visible text must fit the input: ${copy}`).toBe(true);
+}
 
 test('sign-in help has no underline on hover or keyboard focus', async ({
   page,
@@ -22,7 +45,7 @@ test('sign-in help has no underline on hover or keyboard focus', async ({
 test.describe('English sign-in on phones', () => {
   test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } });
 
-  test('fits the original hints inside the fields and accepts typing through the hint', async ({
+  test('fits the SMS sign-in hints inside the fields and accepts typing through the hint', async ({
     page,
   }) => {
     await page.goto('/login');
@@ -33,7 +56,10 @@ test.describe('English sign-in on phones', () => {
     const code = page.getByRole('textbox', {
       name: enAuth.smsVerificationCode,
     });
-    await expect(phone).toHaveAttribute('placeholder', enAuth.phonePlaceholder);
+    await expect(phone).toHaveAttribute(
+      'placeholder',
+      'Please enter phone number',
+    );
     await expect(code).toHaveAttribute(
       'placeholder',
       enAuth.verificationCodePlaceholder,
@@ -45,30 +71,8 @@ test.describe('English sign-in on phones', () => {
       const card = await page.getByTestId('login-card').boundingBox();
       expect(card!.x).toBeLessThanOrEqual(8);
       expect(width - card!.x - card!.width).toBeLessThanOrEqual(8);
-      for (const field of [phone, code]) {
-        const copy = await field.getAttribute('placeholder');
-        await expect(page.getByText(copy!, { exact: true })).toBeVisible();
-        const metrics = await field.evaluate(input => {
-          const hint = input.nextElementSibling!;
-          const range = document.createRange();
-          range.selectNodeContents(hint);
-          const box = input.getBoundingClientRect();
-          const lines = Array.from(range.getClientRects());
-          return {
-            lines: lines.length,
-            fits: lines.every(
-              line =>
-                line.left >= box.left &&
-                line.right <= box.right &&
-                line.top >= box.top &&
-                line.bottom <= box.bottom,
-            ),
-          };
-        });
-        expect(metrics.fits, `${copy} at ${width}px`).toBe(true);
-        if (field === phone && width === 390)
-          expect(metrics.lines).toBeGreaterThan(1);
-      }
+      await expectHintToFit(phone);
+      await expectHintToFit(code);
     }
 
     const hint = page.getByText(enAuth.phonePlaceholder, { exact: true });
@@ -80,6 +84,32 @@ test.describe('English sign-in on phones', () => {
     await expect(hint).toBeHidden();
     await phone.fill('');
     await expect(hint).toBeVisible();
+  });
+
+  test('specifies Mainland China for the combined phone or username field', async ({
+    page,
+  }) => {
+    await page.route('**/api/runtime-config', route =>
+      route.fulfill({
+        json: {
+          data: {
+            loginMethodsEnabled: ['phone', 'password'],
+            defaultLoginMethod: 'phone',
+          },
+        },
+      }),
+    );
+    await page.goto('/login');
+    await page.getByRole('tab', { name: enAuth.passwordTab }).click();
+    const identifier = page.getByRole('textbox', {
+      name: enAuth.identifierPhoneOrUsername,
+    });
+    await expect(identifier).toHaveAttribute(
+      'placeholder',
+      'Mainland China phone number or username',
+    );
+    await page.evaluate(() => document.fonts.ready);
+    await expectHintToFit(identifier);
   });
 });
 

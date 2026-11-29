@@ -10,6 +10,7 @@ import { Loader2, Eye, EyeOff } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { TermsCheckbox } from '@/components/TermsCheckbox';
 import { TermsConfirmDialog } from '@/components/auth/TermsConfirmDialog';
+import { WrappingPlaceholderInput } from '@/components/auth/WrappingPlaceholderInput';
 import { useTranslation } from 'react-i18next';
 import { useUserStore } from '@/store';
 import apiService from '@/api';
@@ -211,7 +212,7 @@ export function PasswordLogin({
           >
             {identifierTexts.label}
           </Label>
-          <Input
+          <WrappingPlaceholderInput
             id='identifier'
             data-bidi='ltr'
             type='text'
@@ -223,9 +224,7 @@ export function PasswordLogin({
             onKeyDown={handleKeyDown}
             disabled={isLoading}
             className={cn(
-              'text-base sm:text-sm',
-              identifierError &&
-                'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
+              identifierError && 'border-red-500 focus-visible:ring-red-500',
             )}
           />
           {identifierError && (
