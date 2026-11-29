@@ -21,7 +21,7 @@ test('sign-in help has no underline on hover or keyboard focus', async ({
 test.describe('Chinese SMS challenge', () => {
   test.use({ locale: 'zh-CN', viewport: { width: 320, height: 568 } });
 
-  test('keeps the full hint visible below the title size', async ({ page }) => {
+  test('fits the full hint at the original input size', async ({ page }) => {
     await page.goto('/login');
     await page.locator('#phone').fill('13800138000');
     await page.locator('#terms').check();
@@ -33,13 +33,11 @@ test.describe('Chinese SMS challenge', () => {
     });
     const input = dialog.getByPlaceholder(zhAuth.captchaDialogPlaceholder);
     await expect(input).toBeEnabled();
+    await expect(dialog.getByRole('heading')).toHaveCSS('font-size', '16px');
     await page.evaluate(() => document.fonts.ready);
 
-    for (const width of [320, 580, 1280]) {
+    for (const width of [320, 375, 390, 580, 639, 640, 1280]) {
       await page.setViewportSize({ width, height: 680 });
-      const titleSize = await dialog
-        .getByRole('heading')
-        .evaluate(heading => parseFloat(getComputedStyle(heading).fontSize));
       const hint = await input.evaluate((field: HTMLInputElement) => {
         const style = getComputedStyle(field);
         const placeholder = getComputedStyle(field, '::placeholder');
@@ -57,7 +55,7 @@ test.describe('Chinese SMS challenge', () => {
       expect(hint.textWidth, `hint width at ${width}px`).toBeLessThanOrEqual(
         hint.available,
       );
-      expect(hint.fontSize).toBeLessThan(titleSize);
+      expect(hint.fontSize).toBe(width < 640 ? 16 : 14);
     }
   });
 });

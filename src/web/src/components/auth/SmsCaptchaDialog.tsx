@@ -124,7 +124,7 @@ export function SmsCaptchaDialog({
         <DialogTitle
           ref={titleRef}
           tabIndex={-1}
-          className='leading-snug'
+          className='text-base'
         >
           {t('module.auth.captchaDialogTitle')}
         </DialogTitle>

@@ -52,7 +52,7 @@ export function ImageCaptchaInput({
           disabled={disabled || isLoading}
           className={cn(
             'min-w-0 text-base uppercase placeholder:normal-case sm:text-sm',
-            compact && 'grow basis-44 placeholder:text-sm',
+            compact && 'grow basis-48',
             error && 'border-red-500',
           )}
         />
