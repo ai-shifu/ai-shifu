@@ -316,14 +316,69 @@ def test_displayed_quotes_are_the_learners_own_text() -> None:
 
 def test_exercise_history_reports_the_displayed_direction_control() -> None:
     original = {"type": "text", "question": "Explain it.", "placeholder": "Answer"}
+
+    def correction(answer_id: str, placeholder: str) -> dict:
+        return {
+            "type": "text",
+            "question": "Explain it.",
+            "display_question": "Explain it.",
+            "placeholder": placeholder,
+            "feedback": {**_direction(), "answer_id": answer_id},
+        }
+
     sent = {
-        "type": "text",
-        "question": "Explain it.",
-        "display_question": "Explain it.",
-        "placeholder": "Try again",
-        "feedback": _direction(),
+        "original": original,
+        "first": correction("original", "Try again"),
+        "second": correction("first", "Once more"),
     }
-    shown = shown_direction_control(sent, original)
-    assert (shown["question"], shown["placeholder"]) == (QUESTION, "Answer")
-    assert "display_question" not in shown
-    assert shown_direction_control(original, None) is original
+    for call_id in ("first", "second"):
+        shown = shown_direction_control(sent[call_id], sent.get)
+        assert (shown["question"], shown["placeholder"]) == (QUESTION, "Answer")
+        assert "display_question" not in shown
+    assert shown_direction_control(original, sent.get) is original
+    looped = correction("looped", "Loop")
+    assert (
+        shown_direction_control(looped, {"looped": looped}.get)["placeholder"] == "Loop"
+    )
+
+
+@pytest.mark.anyio
+async def test_a_finish_rejected_past_its_repairs_reports_the_reason() -> None:
+    calls = 0
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
+                "original",
+            )
+            return
+        yield {
+            0: DeltaToolCall(
+                name="finish",
+                json_args=json.dumps(
+                    {
+                        "summary": "Done",
+                        "feedback": {
+                            "answer_id": "original",
+                            "phase": "accepted",
+                            "submission_quote": "Never said.",
+                            "reason": "The actual answer supports this branch.",
+                        },
+                    }
+                ),
+                tool_call_id=f"finish-{calls}",
+            )
+        }
+
+    engine = _engine(stream)
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    turn = engine.run_turn(session, InteractionResponseTurn(text=ANSWER))
+    errors = [e async for e in turn if isinstance(e, ErrorEvent)]
+    assert [(e.error_type, e.error_reason) for e in errors] == [
+        ("FeedbackRepairError", "repair_exhausted")
+    ]
+    assert calls == 4

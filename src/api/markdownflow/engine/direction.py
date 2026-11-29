@@ -19,6 +19,8 @@ from pydantic_ai.messages import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pydantic_ai.messages import ModelMessage
 
 
@@ -228,13 +230,17 @@ class DirectionFeedback(BaseModel):
 
 
 def shown_direction_control(
-    args: dict[str, Any], corrected: dict[str, Any] | None
+    args: dict[str, Any],
+    sent: Callable[[str], dict[str, Any] | None],
+    _seen: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Return a checking-direction `interact` call's control as the learner saw it.
+    """Return an `interact` call's control as the learner saw it.
 
-    The host derives the question, placeholder and absent translation of a checking
-    direction (see `interact`), while history keeps the model's original call as
-    evidence. Readers that report what the learner was asked use this view.
+    The host derives a checking direction's question, placeholder and absent
+    translation (see `interact`), while history keeps the model's original call as
+    evidence. `sent` looks up another call's original arguments by ID; the corrected
+    control is resolved the same way, since a later correction can answer an earlier
+    one whose displayed placeholder was itself derived.
     """
     direction = args.get("feedback") or args.get("direction")
     if (
@@ -249,8 +255,16 @@ def shown_direction_control(
         for focus in direction["focuses"]
         if isinstance(focus, dict)
     )
-    if corrected is not None and "placeholder" in corrected:
-        shown["placeholder"] = corrected["placeholder"]
+    answer_id = direction.get("answer_id")
+    corrected = (
+        sent(answer_id)
+        if isinstance(answer_id, str) and answer_id not in _seen
+        else None
+    )
+    if corrected is not None:
+        corrected = shown_direction_control(corrected, sent, _seen | {answer_id})
+        if "placeholder" in corrected:
+            shown["placeholder"] = corrected["placeholder"]
     return shown
 
 

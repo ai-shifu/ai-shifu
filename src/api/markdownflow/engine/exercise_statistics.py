@@ -177,19 +177,16 @@ def _records(ctx: RunContext[Deps]) -> list[dict[str, Any]] | None:
     if set(returns).difference(calls):
         return None
 
+    def sent(call_id: str) -> dict[str, Any] | None:
+        found = calls.get(call_id)
+        try:
+            return found[1].args_as_dict() if found else None
+        except (AssertionError, ValueError, TypeError):
+            return None
+
     def shown(args: dict[str, Any]) -> dict[str, Any]:
         """Report a checking direction's control as displayed, not as the model sent it."""
-        direction = args.get("feedback") or args.get("direction")
-        corrected = (
-            calls.get(direction.get("answer_id"))
-            if isinstance(direction, dict)
-            else None
-        )
-        try:
-            original = corrected[1].args_as_dict() if corrected else None
-        except (AssertionError, ValueError, TypeError):
-            original = None
-        return shown_direction_control(args, original)
+        return shown_direction_control(args, sent)
 
     records = []
     for call_id, (asked_at, call, teaching) in calls.items():

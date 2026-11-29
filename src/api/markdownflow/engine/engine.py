@@ -160,6 +160,10 @@ def _free_text_inputs(spec: InteractionSpec, submitted: InteractionAnswer) -> li
 
 # -- turn inputs ---------------------------------------------------------------------------
 
+# Tools validated as answer-feedback carriers: the first rejection plus every repair. Fewer, and
+# the SDK's own retry limit ends the turn before `CompleteFeedback` reports `repair_exhausted`.
+FEEDBACK_TOOL_RETRIES = MAX_FEEDBACK_REPAIRS + 1
+
 
 class StartTurn(BaseModel):
     """Begin the lesson."""
@@ -644,6 +648,7 @@ class Engine:
                 Tool(
                     remember,
                     args_validator=validate_direction_call,
+                    max_retries=FEEDBACK_TOOL_RETRIES,
                     prepare=prepare_memory_tool if memory_admission else None,
                     description=(remember.__doc__ or "")
                     + "\n"
@@ -653,26 +658,32 @@ class Engine:
                     finish,
                     args_validator=validate_direction_call,
                     prepare=prepare_finish_tool,
-                    # The SDK default of one retry would stop a rejected answer-feedback
-                    # `finish` before its second repair.
-                    max_retries=MAX_FEEDBACK_REPAIRS,
+                    max_retries=FEEDBACK_TOOL_RETRIES,
                 ),
                 *(
                     [
                         Tool(
                             read_exercise_history,
                             args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
                         ),
                         Tool(
                             calculate_exercise_statistics,
                             args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
                         ),
                     ]
                     if exercise_statistics
                     else []
                 ),
                 *(
-                    [Tool(recall, args_validator=validate_direction_call)]
+                    [
+                        Tool(
+                            recall,
+                            args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
+                        )
+                    ]
                     if memory_recall
                     else []
                 ),
