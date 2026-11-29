@@ -2,7 +2,7 @@
 
 import type React from 'react';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 
@@ -25,6 +25,32 @@ import type { ReferralLoginMetadata } from '@/types/referral';
 const VERIFICATION_CODE_LENGTH = 4;
 const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
 const CHINA_CALLING_CODE = '+86';
+
+const WrappingPlaceholderInput = forwardRef<
+  HTMLInputElement,
+  React.ComponentPropsWithoutRef<typeof Input>
+>(function WrappingPlaceholderInput({ placeholder, className, ...props }, ref) {
+  return (
+    <div className='grid min-w-0 grow shrink basis-40 grid-cols-1'>
+      <Input
+        {...props}
+        ref={ref}
+        placeholder={placeholder}
+        className={cn(
+          'peer col-start-1 row-start-1 h-full min-h-8 min-w-0 py-0 text-base placeholder:opacity-0 sm:text-sm',
+          className,
+        )}
+      />
+      <span
+        aria-hidden='true'
+        dir={props.dir}
+        className='pointer-events-none invisible col-start-1 row-start-1 self-center border border-transparent px-3 py-1 text-start text-base leading-5 text-muted-foreground wrap-anywhere peer-placeholder-shown:visible peer-disabled:opacity-50 sm:text-sm'
+      >
+        {placeholder}
+      </span>
+    </div>
+  );
+});
 
 type VerificationCodeLoginProps = {
   mode: LoginIdentifierType;
@@ -324,7 +350,7 @@ export function VerificationCodeLogin({
             dir={showCallingCode ? 'ltr' : undefined}
             className={cn(
               showCallingCode &&
-                'flex h-8 rounded-md border border-input bg-background focus-within:outline focus-within:outline-1 focus-within:outline-ring',
+                'flex min-h-8 rounded-md border border-input bg-background focus-within:outline focus-within:outline-1 focus-within:outline-ring',
               showCallingCode && identifierError && 'border-red-500',
             )}
           >
@@ -336,7 +362,7 @@ export function VerificationCodeLogin({
                 {CHINA_CALLING_CODE}
               </span>
             )}
-            <Input
+            <WrappingPlaceholderInput
               id={identifierConfig.id}
               type={identifierConfig.inputType}
               dir={isPhone ? 'auto' : undefined}
@@ -351,9 +377,7 @@ export function VerificationCodeLogin({
               }
               autoComplete={identifierConfig.autoComplete}
               className={cn(
-                'text-base sm:text-sm',
-                showCallingCode &&
-                  'h-full min-w-0 flex-1 rounded-l-none border-0',
+                showCallingCode && 'rounded-l-none border-0',
                 !showCallingCode &&
                   identifierError &&
                   'border-red-500 focus-visible:ring-red-500',
@@ -375,29 +399,26 @@ export function VerificationCodeLogin({
               ? t('module.auth.smsVerificationCode')
               : t('module.auth.verificationCode')}
           </Label>
-          <div className='flex space-x-2'>
-            <div className='flex-1'>
-              <Input
-                ref={codeInputRef}
-                id={codeInputId}
-                type='text'
-                placeholder={t('module.auth.verificationCodePlaceholder')}
-                value={verificationCode}
-                onChange={event =>
-                  setVerificationCode(
-                    normalizeVerificationCode(event.target.value),
-                  )
-                }
-                onKeyDown={handleCodeKeyDown}
-                disabled={isLoading || !showCodeInput}
-                inputMode='numeric'
-                autoComplete='one-time-code'
-                name='one-time-code'
-                pattern='[0-9]*'
-                enterKeyHint='done'
-                className='text-base sm:text-sm'
-              />
-            </div>
+          <div className='flex flex-wrap items-center gap-2'>
+            <WrappingPlaceholderInput
+              ref={codeInputRef}
+              id={codeInputId}
+              type='text'
+              placeholder={t('module.auth.verificationCodePlaceholder')}
+              value={verificationCode}
+              onChange={event =>
+                setVerificationCode(
+                  normalizeVerificationCode(event.target.value),
+                )
+              }
+              onKeyDown={handleCodeKeyDown}
+              disabled={isLoading || !showCodeInput}
+              inputMode='numeric'
+              autoComplete='one-time-code'
+              name='one-time-code'
+              pattern='[0-9]*'
+              enterKeyHint='done'
+            />
             <Button
               ref={sendButtonRef}
               aria-haspopup={isPhone ? 'dialog' : undefined}

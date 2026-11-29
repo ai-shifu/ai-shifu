@@ -481,8 +481,8 @@ export default function AuthPage() {
   // Show loading state until translations are ready
   if (!pageReady) {
     return (
-      <div className='min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900'>
-        <div className='w-full max-w-md space-y-2'>
+      <div className='min-h-screen flex items-center justify-center bg-gray-50 px-2 dark:bg-gray-900'>
+        <div className='w-full max-w-xl space-y-2'>
           <div className='flex flex-col items-center'>
             <Image
               className='dark:invert'
@@ -510,9 +510,9 @@ export default function AuthPage() {
         onConfirm={handleTermsConfirm}
         onCancel={handleTermsCancel}
       />
-      <div className='min-h-screen flex items-center justify-center p-4'>
+      <div className='min-h-screen flex items-center justify-center px-2 py-4'>
         <div
-          className='w-full max-w-md space-y-2'
+          className='w-full max-w-xl space-y-2'
           data-testid='login-page'
         >
           <div
