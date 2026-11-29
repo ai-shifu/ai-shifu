@@ -22,6 +22,22 @@ if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
 
 
+def _compact(text: str) -> str:
+    return "".join(text.split())
+
+
+def quoted_in(quote: str, source: str) -> bool:
+    """Whether a nonblank quote copies source text, ignoring only whitespace.
+
+    Models copying a multi-line answer or rule routinely drop or rewrap its line
+    breaks. Provenance is the wording, not the layout: an exact-character check
+    rejected a faithful quote of a two-line answer twice and failed the turn
+    (CN production, 2026-11-29).
+    """
+    compact = _compact(quote)
+    return bool(compact) and compact in _compact(source)
+
+
 class DirectionFocus(BaseModel):
     """One model-selected missing or contradicted authored requirement."""
 
@@ -82,19 +98,16 @@ class FeedbackReview(BaseModel):
             return (
                 "review.answer_id must name a supported interaction returned this turn"
             )
-        if (
-            not self.submission_quote.strip()
-            or self.submission_quote not in answers[self.answer_id]
-        ):
+        if not quoted_in(self.submission_quote, answers[self.answer_id]):
             return "review.submission_quote must copy actual returned input exactly"
         if not self.reason.strip():
             return "review.reason must explain the chosen feedback branch"
         if (self.phase == "authored_help" or self.rule_quote is not None) and (
             not self.rule_quote
             or not self.rule_quote.strip()
-            or (
-                self.rule_quote not in sections[self.answer_id]
-                and self.rule_quote not in authored
+            or not (
+                quoted_in(self.rule_quote, sections[self.answer_id])
+                or quoted_in(self.rule_quote, authored)
             )
         ):
             return "rule_quote needs exact current author text permitting this feedback"
@@ -130,19 +143,21 @@ class DirectionFeedback(BaseModel):
         """Check provenance and declared cardinality without interpreting a grade."""
         if self.answer_id not in answers:
             return "direction.answer_id must name an interaction returned in this turn"
-        if not self.rule_quote.strip() or self.rule_quote not in authored:
+        if not quoted_in(self.rule_quote, authored):
             return "direction.rule_quote must copy original author text exactly"
         if len(self.focuses) > self.aspect_limit:
             return "direction.focuses exceeds the declared authored aspect limit"
-        if len(set(self.accepted_quotes)) != len(self.accepted_quotes):
+        accepted = [_compact(quote) for quote in self.accepted_quotes]
+        if len(set(accepted)) != len(accepted):
             return "accepted_quotes must contain unique actual submission excerpts"
-        if any(
-            not quote.strip() or quote not in answers[self.answer_id]
-            for quote in self.accepted_quotes
+        if not all(
+            quoted_in(quote, answers[self.answer_id]) for quote in self.accepted_quotes
         ):
             return "accepted_quotes must copy actual returned input exactly"
-        if set(self.accepted_quotes).intersection(
-            focus.submission_quote for focus in self.focuses
+        if set(accepted).intersection(
+            _compact(focus.submission_quote)
+            for focus in self.focuses
+            if focus.submission_quote is not None
         ):
             return (
                 "The same exact excerpt cannot be both accepted and contradiction evidence. "
@@ -150,14 +165,10 @@ class DirectionFeedback(BaseModel):
                 "a contradicted claim as correct merely to acknowledge the learner"
             )
         for focus in self.focuses:
-            if (
-                not focus.criterion_quote.strip()
-                or focus.criterion_quote not in authored
-            ):
+            if not quoted_in(focus.criterion_quote, authored):
                 return "each direction criterion must copy original author text exactly"
-            if focus.submission_quote is not None and (
-                not focus.submission_quote.strip()
-                or focus.submission_quote not in answers[self.answer_id]
+            if focus.submission_quote is not None and not quoted_in(
+                focus.submission_quote, answers[self.answer_id]
             ):
                 return "a direction submission quote must occur in the actual returned answer"
             if not focus.observed_issue.strip() or not focus.guiding_question.strip():

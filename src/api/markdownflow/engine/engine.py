@@ -81,7 +81,7 @@ from .exercise_statistics import (
     exercise_report_notice,
     read_exercise_history,
 )
-from .feedback_repair import CompleteFeedback
+from .feedback_repair import CompleteFeedback, FeedbackRepairError
 from .finish_run import FinishAfterTools
 from .history_context import compact_recall_history, current_recall_notice
 from .interaction import (
@@ -1837,6 +1837,9 @@ class Engine:
                 retryable=not budget_exceeded,
                 code="input_budget_exceeded" if budget_exceeded else None,
                 error_type=type(exc).__name__,
+                error_reason=(
+                    exc.reason if isinstance(exc, FeedbackRepairError) else None
+                ),
             )
             return
         finally:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,32 @@ if TYPE_CHECKING:
 
 
 _TERMINAL_TOOLS = frozenset({"interact", "finish"})
+# Each repair answers the rejection it is shown. A weaker model can fix one mistake and make a
+# different one: on CN production lessons (2026-11-29) DeepSeek Flash first omitted the question,
+# then asked the author's hint as the question, and the single repair failed 4 in 12 local
+# replays of the same step. A second repair recovers those; a third mostly repeats itself.
+MAX_FEEDBACK_REPAIRS = 2
+
+
+class FeedbackRepairError(UnexpectedModelBehavior):
+    """An answer-feedback turn that its repairs could not complete.
+
+    `reason` is a fixed slug with no learner or provider text, so a host can log it
+    where it must not log the message.
+    """
+
+    def __init__(self, message: str, *, reason: str) -> None:
+        """Carry the fixed reason beside the internal message."""
+        super().__init__(message)
+        self.reason = reason
+
+    def __reduce__(self) -> tuple[object, tuple[str, str]]:
+        """Rebuild with the reason; the base class would pass a body in its place."""
+        return _rebuild_repair_error, (self.message, self.reason)
+
+
+def _rebuild_repair_error(message: str, reason: str) -> FeedbackRepairError:
+    return FeedbackRepairError(message, reason=reason)
 
 
 def _remember_call_target(deps: Deps, call: ToolCallPart) -> tuple[str, str] | None:
@@ -62,7 +89,7 @@ def _memory_repair_targets(
             message = (
                 "Cannot safely identify a distinct target for the rejected memory write"
             )
-            raise UnexpectedModelBehavior(message)
+            raise FeedbackRepairError(message, reason="memory_target_ambiguous")
         repair_targets[index] = target
     return repair_targets
 
@@ -86,9 +113,13 @@ class CompleteFeedback(AbstractCapability[Deps]):
         if not isinstance(last, ModelRequest) or not retries:
             deps.feedback_repair_tools = None
             return request_context
-        if deps.feedback_repair_attempted:
-            message = "Answer feedback tool calls remain incomplete after one repair"
-            raise UnexpectedModelBehavior(message)
+        if deps.feedback_repairs >= MAX_FEEDBACK_REPAIRS:
+            message = (
+                "Answer feedback tool calls remain incomplete after "
+                f"{MAX_FEEDBACK_REPAIRS} repairs"
+            )
+            raise FeedbackRepairError(message, reason="repair_exhausted")
+        deps.feedback_repair_memory_targets = {}
 
         rejected = tuple(p.tool_name for p in retries if p.tool_name is not None)
         offered_tools = {
@@ -98,6 +129,15 @@ class CompleteFeedback(AbstractCapability[Deps]):
         returned = [part for part in last.parts if isinstance(part, ToolReturnPart)]
         completed = {part.tool_name for part in returned}
         answer_id = next(iter(deps.direction_sections))
+        answer = deps.direction_answers.get(answer_id)
+        # Name the current answer itself: across correction rounds the model quoted the
+        # previous round's answer, and its ID, while told only the current ID.
+        current = (
+            f" The current answer {answer_id} is {json.dumps(answer, ensure_ascii=False)}; "
+            "copy any submission quote from it, not from an earlier answer."
+            if answer is not None
+            else ""
+        )
         if (
             len(retries) == 1
             and not completed
@@ -115,6 +155,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 f"action, with feedback for current answer_id {answer_id}. "
                 "Use ordinary authored_help with its exact rule when there is no authored "
                 "checking-direction count. Do not skip a required learner action."
+                + current
             )
         else:
             if (
@@ -123,11 +164,12 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 or completed.intersection(rejected) - {"remember"}
             ):
                 message = "Cannot safely identify the rejected feedback tool batch"
-                raise UnexpectedModelBehavior(message)
+                raise FeedbackRepairError(message, reason="rejected_batch_ambiguous")
             deps.feedback_repair_tools = rejected
             notice = (
                 f"Retry only the rejected calls, in this order: {', '.join(rejected)}. "
                 f"Use current answer_id {answer_id}. Do not repeat successful tools."
+                + current
             )
             if "remember" in rejected:
                 response = next(
@@ -140,12 +182,12 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 )
                 if response is None:
                     message = "Cannot find the response with the rejected memory write"
-                    raise UnexpectedModelBehavior(message)
+                    raise FeedbackRepairError(message, reason="memory_response_missing")
                 deps.feedback_repair_memory_targets = _memory_repair_targets(
                     deps, response, retries, returned
                 )
                 notice += " Keep each rejected remember call's original key and scope."
-        deps.feedback_repair_attempted = True
+        deps.feedback_repairs += 1
         parts = [
             replace(
                 part,
@@ -185,7 +227,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
             if any(isinstance(part, TextPart) for part in response.parts):
                 deps.interrupted_feedback_response = response
             message = "Answer feedback response was interrupted"
-            raise UnexpectedModelBehavior(message)
+            raise FeedbackRepairError(message, reason="response_interrupted")
         expected = deps.feedback_repair_tools
         if expected is None:
             return response
@@ -197,13 +239,13 @@ class CompleteFeedback(AbstractCapability[Deps]):
         )
         if not matches:
             message = "Answer feedback repair did not provide the requested tools"
-            raise UnexpectedModelBehavior(message)
+            raise FeedbackRepairError(message, reason="repair_wrong_tools")
         if any(
             _remember_call_target(deps, calls[index]) != target
             for index, target in deps.feedback_repair_memory_targets.items()
         ):
             message = "Answer feedback repair changed a rejected memory write's target"
-            raise UnexpectedModelBehavior(message)
+            raise FeedbackRepairError(message, reason="memory_target_changed")
         return replace(
             response,
             parts=[part for part in response.parts if not isinstance(part, TextPart)],

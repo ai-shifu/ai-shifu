@@ -114,6 +114,8 @@ class ErrorEvent(BaseModel):
     # The class of the exception that ended the turn, when one did. A class name carries no
     # provider detail, so a host can log it where it must not log `message`.
     error_type: str | None = None
+    # A fixed slug naming why an answer-feedback repair failed; never learner or provider text.
+    error_reason: str | None = None
 
 
 Event = (

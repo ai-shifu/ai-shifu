@@ -31,6 +31,7 @@ from .direction import (
     FeedbackReview,
     feedback_arguments,
     has_direction,
+    quoted_in,
 )
 from .interaction import InteractionSpec, InteractionType, Option
 from .interaction_markup import INTERACTION_MARKUP_RETRY, contains_interaction_markup
@@ -81,7 +82,7 @@ class Deps:
     feedback_repair_memory_targets: dict[int, tuple[str, str]] = field(
         default_factory=dict
     )
-    feedback_repair_attempted: bool = False
+    feedback_repairs: int = 0
     feedback_remember_writes: dict[str, tuple[tuple[str, str], ...]] = field(
         default_factory=dict
     )
@@ -1022,6 +1023,17 @@ async def interact(
         message = "Use question for the full learner-facing question. The former prompt and variable fields are no longer accepted."
         raise ModelRetry(message)
     legacy_call = prompt is not None
+    if direction is not None and not legacy_call:
+        # A checking direction asks the corrected text input again under its guiding questions.
+        # Its question, placeholder and (absent) translation are fixed by the direction and that
+        # input, so derive them. Rejecting a copied original question, placeholder or same-language
+        # display_question spent the turn's repairs: with the learner's language on, DeepSeek Flash
+        # failed most local replays of two CN production lessons that way (2026-11-29).
+        question = " ".join(focus.guiding_question for focus in direction.focuses)
+        display_question = None
+        corrected = ctx.deps.direction_inputs.get(direction.answer_id)
+        if corrected is not None:
+            placeholder = corrected.placeholder
     source_question = None
     owns_memory = False
     restore_missing_input = False
@@ -1218,7 +1230,7 @@ async def interact(
         previous = ctx.deps.direction_inputs.get(direction.answer_id)
         if not problem and (
             section is None
-            or any(f.criterion_quote not in section for f in direction.focuses)
+            or not all(quoted_in(f.criterion_quote, section) for f in direction.focuses)
         ):
             problem = "direction criteria require the exact current authored section"
         if not problem and (
