@@ -20,8 +20,17 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from .direction import FeedbackReview  # noqa: TC001 - Runtime tool schema annotation.
-from .tools import LESSON_OVER, Deps, validate_direction_call
+from .direction import (
+    FeedbackReview,
+    shown_direction_control,
+)
+from .interaction import InteractionSpec
+from .tools import (
+    LESSON_OVER,
+    Deps,
+    normalize_script_text_input,
+    validate_direction_call,
+)
 
 RESULT_BYTES = 8192
 MAX_SUBMISSIONS = 200
@@ -173,6 +182,40 @@ def _records(ctx: RunContext[Deps]) -> list[dict[str, Any]] | None:
                 returns[part.tool_call_id] = (index, part)
     if set(returns).difference(calls):
         return None
+
+    def sent(call_id: str) -> dict[str, Any] | None:
+        """Another call's arguments, with the authored placeholder the host restored."""
+        found = calls.get(call_id)
+        try:
+            args = found[1].args_as_dict() if found else None
+        except (AssertionError, ValueError, TypeError):
+            return None
+        if args is None or "prompt" in args:
+            return args
+        try:
+            # As `interact` builds it: a question asks for, and names, its own answer.
+            question = (args.get("question") or "").strip()
+            spec = normalize_script_text_input(
+                InteractionSpec.model_validate(
+                    {
+                        **args,
+                        "question": question,
+                        "variable": question or None,
+                        "question_owns_memory": bool(question),
+                    }
+                ),
+                ctx.deps.script_questions,
+            )
+        except (TypeError, ValueError):
+            return args
+        if spec.placeholder is not None:
+            args = {**args, "placeholder": spec.placeholder}
+        return args
+
+    def shown(args: dict[str, Any]) -> dict[str, Any]:
+        """Report a checking direction's control as displayed, not as the model sent it."""
+        return shown_direction_control(args, sent)
+
     records = []
     for call_id, (asked_at, call, teaching) in calls.items():
         result = returns.get(call_id)
@@ -200,11 +243,13 @@ def _records(ctx: RunContext[Deps]) -> list[dict[str, Any]] | None:
         if len(records) == MAX_EVIDENCE_RECORDS:
             return None
         teaching_after, next_interaction = _following_teaching(messages, answered_at)
+        if next_interaction is not None and "status" not in next_interaction:
+            next_interaction = shown(next_interaction)
         source = _encode([asked_at, call_id, args, answer.content])
         records.append(
             {
                 "reference": f"answer-{asked_at}-{hashlib.sha256(source.encode()).hexdigest()[:16]}",
-                "question": args,
+                "question": shown(args),
                 "teaching": teaching,
                 "answer": answer.content,
                 "answer_group": answered_at,
