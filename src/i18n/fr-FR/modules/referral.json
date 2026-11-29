@@ -25,7 +25,7 @@
       "cap": "Les récompenses sont attribuées automatiquement et peuvent s’accumuler jusqu’à {cap} mois. Par exemple, 12 amis invités peuvent donner 12 mois d’abonnement Basic.",
       "defer": "Si vous avez déjà un abonnement actif, la récompense commencera automatiquement après la fin de l’abonnement actuel.",
       "firstRegistration": "Quand un ami termine sa première inscription via votre lien, l’invitation est considérée comme réussie.",
-      "inviteeBenefit": "Après inscription, l’ami invité reçoit l’offre d’essai nouvel utilisateur de 1000 crédits, valable {days, plural, one {# jour} other {# jours}}.",
+      "inviteeBenefit": "Après inscription, l’ami invité reçoit l’offre d’essai nouvel utilisateur de {credits} crédits, valable {days, plural, one {# jour} other {# jours}}.",
       "inviterReward": "Pour chaque ami inscrit avec succès, vous recevez {cycles} mois d’abonnement Basic ({credits} crédits inclus, valeur 199 RMB).",
       "unregistered": "Partagez votre lien d’invitation avec de nouveaux utilisateurs qui ne se sont jamais inscrits à AI Shifu."
     },

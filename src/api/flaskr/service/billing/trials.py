@@ -171,8 +171,16 @@ def _resolve_trial_product_reference() -> BillingProduct | dict[str, object] | N
     )
 
 
-def resolve_public_signup_trial_days() -> int | None:
-    """Read the configured duration of the trial offered to new creators."""
+@dataclass(slots=True, frozen=True)
+class PublicSignupTrial:
+    """The trial plan new creators currently receive."""
+
+    valid_days: int
+    credit_amount: Decimal
+
+
+def resolve_public_signup_trial() -> PublicSignupTrial | None:
+    """Read the configured trial offered to new creators."""
     if not _is_billing_enabled():
         return None
     # Invited signups become creators, and so receive the trial, only through
@@ -191,7 +199,10 @@ def resolve_public_signup_trial_days() -> int | None:
     )
     if credit_amount <= 0:
         return None
-    return _resolve_trial_valid_days(product_ref)
+    return PublicSignupTrial(
+        valid_days=_resolve_trial_valid_days(product_ref),
+        credit_amount=credit_amount,
+    )
 
 
 def _build_trial_offer_state(

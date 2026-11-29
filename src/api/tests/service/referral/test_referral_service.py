@@ -193,6 +193,7 @@ def test_invite_profile_lazily_creates_stable_campaign_scoped_code(
         )
         assert first.reward_cap_count == 12
         assert first.to_dict()["trial_valid_days"] == 21
+        assert Decimal(first.to_dict()["trial_credit_amount"]) == Decimal(100)
         assert first.reward_credit_validity_days == 30
         assert first.reward_granted_count == 0
         assert first.reward_remaining_count == 12
@@ -222,6 +223,7 @@ def test_invite_profile_route_returns_unavailable_without_campaign(
         "reward_credit_amount": None,
         "reward_credit_validity_days": None,
         "trial_valid_days": None,
+        "trial_credit_amount": None,
         "reward_cap_scope": "",
         "reward_cap_count": None,
         "reward_granted_count": 0,
@@ -570,6 +572,7 @@ def test_invite_routes_omit_signup_trial_days_when_precision_redis_is_unavailabl
         assert payload["invite_code"] == invite_code
         assert payload["invite_url"] == f"{origin}/invite/{invite_code}"
         assert payload["trial_valid_days"] is None
+        assert payload["trial_credit_amount"] is None
     else:
         assert payload == {
             "recognized": True,

@@ -246,7 +246,13 @@ export default function AdminReferralPage() {
               <li>{t('creator.rules.defer')}</li>
               {hasTrial ? (
                 <li>
-                  {t('creator.rules.inviteeBenefit', { days: trialDays })}
+                  {t('creator.rules.inviteeBenefit', {
+                    days: trialDays,
+                    credits: formatCreditAmount(
+                      profile.trial_credit_amount,
+                      locale,
+                    ),
+                  })}
                 </li>
               ) : null}
             </ul>

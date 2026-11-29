@@ -25,7 +25,7 @@
       "cap": "Einladungsprämien werden automatisch gutgeschrieben und können sich auf bis zu {cap} Monate summieren. Wenn Sie zum Beispiel zwölf Freunde einladen, können Sie zwölf Monate Basic-Tarif erhalten.",
       "defer": "Wenn Sie bereits einen aktiven Tarif haben, beginnt die Einladungsprämie automatisch nach dessen Ablauf.",
       "firstRegistration": "Wenn ein Freund seine erste Registrierung über Ihren Einladungslink abschließt, zählt die Einladung als erfolgreich.",
-      "inviteeBenefit": "Nach der Registrierung erhalten eingeladene Freunde einen Testtarif mit 1000 Credits für neue Nutzer, der {days, plural, one {# Tag} other {# Tage}} gültig ist.",
+      "inviteeBenefit": "Nach der Registrierung erhalten eingeladene Freunde einen Testtarif mit {credits} Credits für neue Nutzer, der {days, plural, one {# Tag} other {# Tage}} gültig ist.",
       "inviterReward": "Für jeden Freund, der sich über Ihre Einladung erfolgreich registriert, erhalten Sie {cycles, plural, one {# Monat} other {# Monate}} Basic-Tarif mit {credits} Credits im Wert von 199 RMB.",
       "unregistered": "Teilen Sie Ihren Einladungslink mit neuen Nutzern, die sich noch nicht für AI Shifu angemeldet haben."
     },

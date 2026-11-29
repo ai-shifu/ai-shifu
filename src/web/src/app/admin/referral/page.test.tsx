@@ -47,6 +47,7 @@ describe('AdminReferralPage', () => {
       reward_credit_amount: '1000.0000000000',
       reward_credit_validity_days: 30,
       trial_valid_days: 21,
+      trial_credit_amount: '100.0000000000',
       reward_cap_scope: 'per_inviter',
       reward_cap_count: 12,
       reward_granted_count: 3,
@@ -83,7 +84,9 @@ describe('AdminReferralPage', () => {
     expect(screen.getByText('creator.rewardRulesTitle')).toBeInTheDocument();
     expect(screen.getByText('creator.rules.unregistered')).toBeInTheDocument();
     expect(
-      screen.getByText('creator.rules.inviteeBenefit:{"days":21}'),
+      screen.getByText(
+        'creator.rules.inviteeBenefit:{"days":21,"credits":"100"}',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText('creator.queueTitle')).toBeInTheDocument();
     expect(screen.getAllByText(/"credits":"1,000"/).length).toBeGreaterThan(0);

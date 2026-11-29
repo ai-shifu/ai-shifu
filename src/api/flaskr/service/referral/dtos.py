@@ -30,6 +30,7 @@ class InviteProfileDTO:
     rules_copy_i18n_key: str = ""
     available: bool = True
     trial_valid_days: int | None = None
+    trial_credit_amount: Decimal | None = None
 
     @classmethod
     def unavailable(cls) -> InviteProfileDTO:
@@ -67,6 +68,11 @@ class InviteProfileDTO:
             ),
             "reward_credit_validity_days": self.reward_credit_validity_days,
             "trial_valid_days": self.trial_valid_days,
+            "trial_credit_amount": (
+                str(self.trial_credit_amount)
+                if self.trial_credit_amount is not None
+                else None
+            ),
             "reward_cap_scope": self.reward_cap_scope,
             "reward_cap_count": self.reward_cap_count,
             "reward_granted_count": self.reward_granted_count,

@@ -23,6 +23,7 @@ export type ReferralRewardQueueItem = {
 export type ReferralInviteProfile = {
   available?: boolean;
   trial_valid_days?: number | null;
+  trial_credit_amount?: string | null;
   campaign_bid: string;
   campaign_code: string;
   invite_code: string;
