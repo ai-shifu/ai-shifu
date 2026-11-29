@@ -6,7 +6,13 @@ from collections.abc import AsyncIterator
 
 import pytest
 from markdownflow.engine import Engine, ErrorEvent, InteractionResponseTurn
-from markdownflow.engine.direction import DirectionFeedback, FeedbackReview, quoted_in
+from markdownflow.engine.direction import (
+    DirectionFeedback,
+    FeedbackReview,
+    quoted_in,
+    shown_direction_control,
+    source_excerpt,
+)
 from markdownflow.engine.feedback_repair import FeedbackRepairError
 from pydantic_ai.messages import ModelMessage, RetryPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -237,3 +243,87 @@ async def test_direction_derives_its_fixed_control_fields() -> None:
         None,
         "Answer",
     )
+
+
+@pytest.mark.anyio
+async def test_a_finish_gets_the_second_repair_too() -> None:
+    calls = 0
+    quotes = ["Never said.", "Still never said.", ANSWER]
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
+                "original",
+            )
+            return
+        yield {
+            0: DeltaToolCall(
+                name="finish",
+                json_args=json.dumps(
+                    {
+                        "summary": "Done",
+                        "feedback": {
+                            "answer_id": "original",
+                            "phase": "accepted",
+                            "submission_quote": quotes[calls - 2],
+                            "reason": "The actual answer supports this branch.",
+                        },
+                    }
+                ),
+                tool_call_id=f"finish-{calls}",
+            )
+        }
+
+    engine = _engine(stream)
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=ANSWER))
+    )
+    assert calls == 4
+    assert session.finished
+    assert not any(isinstance(e, ErrorEvent) for e in events)
+
+
+def test_displayed_quotes_are_the_learners_own_text() -> None:
+    answer = "x = a b\ny = ab"
+    assert source_excerpt("ab", answer) == "ab"  # exact copies win
+    assert source_excerpt("a  b", answer) == "a b"
+    assert source_excerpt("b y", answer) == "b\ny"
+    assert source_excerpt("missing", answer) is None
+    direction = DirectionFeedback(
+        answer_id="original",
+        rule_quote=RULE,
+        aspect_limit=1,
+        accepted_quotes=["a  b"],
+        focuses=[
+            {
+                "criterion_quote": CRITERION,
+                "submission_quote": "ab",
+                "observed_issue": "Issue.",
+                "guiding_question": "Question?",
+            }
+        ],
+    )
+    # Distinct in the learner's answer, so not the same evidence twice.
+    assert direction.problem(SCRIPT, {"original": answer}) is None
+    shown = direction.with_source_quotes(answer)
+    assert shown.render() == "> ✓ a b\n\n> ab\n\nQuestion?"
+
+
+def test_exercise_history_reports_the_displayed_direction_control() -> None:
+    original = {"type": "text", "question": "Explain it.", "placeholder": "Answer"}
+    sent = {
+        "type": "text",
+        "question": "Explain it.",
+        "display_question": "Explain it.",
+        "placeholder": "Try again",
+        "feedback": _direction(),
+    }
+    shown = shown_direction_control(sent, original)
+    assert (shown["question"], shown["placeholder"]) == (QUESTION, "Answer")
+    assert "display_question" not in shown
+    assert shown_direction_control(original, None) is original

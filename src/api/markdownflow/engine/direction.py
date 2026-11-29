@@ -22,20 +22,31 @@ if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
 
 
-def _compact(text: str) -> str:
-    return "".join(text.split())
-
-
-def quoted_in(quote: str, source: str) -> bool:
-    """Whether a nonblank quote copies source text, ignoring only whitespace.
+def source_excerpt(quote: str, source: str) -> str | None:
+    """Return the source text a nonblank quote copies, matching whitespace loosely.
 
     Models copying a multi-line answer or rule routinely drop or rewrap its line
     breaks. Provenance is the wording, not the layout: an exact-character check
     rejected a faithful quote of a two-line answer twice and failed the turn
-    (CN production, 2026-11-29).
+    (CN production, 2026-11-29). An exact copy is preferred, so quotes that differ
+    only in spacing stay distinct when the source has both; otherwise the excerpt
+    is the source's own text, which is what a learner is shown.
     """
-    compact = _compact(quote)
-    return bool(compact) and compact in _compact(source)
+    if not quote.strip():
+        return None
+    if quote in source:
+        return quote
+    compact = "".join(quote.split())
+    positions = [i for i, char in enumerate(source) if not char.isspace()]
+    start = "".join(source[i] for i in positions).find(compact)
+    if start < 0:
+        return None
+    return source[positions[start] : positions[start + len(compact) - 1] + 1]
+
+
+def quoted_in(quote: str, source: str) -> bool:
+    """Whether a nonblank quote copies source text, ignoring only whitespace."""
+    return source_excerpt(quote, source) is not None
 
 
 class DirectionFocus(BaseModel):
@@ -147,15 +158,14 @@ class DirectionFeedback(BaseModel):
             return "direction.rule_quote must copy original author text exactly"
         if len(self.focuses) > self.aspect_limit:
             return "direction.focuses exceeds the declared authored aspect limit"
-        accepted = [_compact(quote) for quote in self.accepted_quotes]
+        answer = answers[self.answer_id]
+        if not all(quoted_in(quote, answer) for quote in self.accepted_quotes):
+            return "accepted_quotes must copy actual returned input exactly"
+        accepted = [source_excerpt(quote, answer) for quote in self.accepted_quotes]
         if len(set(accepted)) != len(accepted):
             return "accepted_quotes must contain unique actual submission excerpts"
-        if not all(
-            quoted_in(quote, answers[self.answer_id]) for quote in self.accepted_quotes
-        ):
-            return "accepted_quotes must copy actual returned input exactly"
         if set(accepted).intersection(
-            _compact(focus.submission_quote)
+            source_excerpt(focus.submission_quote, answer)
             for focus in self.focuses
             if focus.submission_quote is not None
         ):
@@ -177,6 +187,28 @@ class DirectionFeedback(BaseModel):
                 )
         return None
 
+    def with_source_quotes(self, answer: str) -> DirectionFeedback:
+        """Show learner quotes in the learner's own text, whatever spacing the model used."""
+
+        def own(quote: str) -> str:
+            return source_excerpt(quote, answer) or quote
+
+        return self.model_copy(
+            update={
+                "accepted_quotes": [own(q) for q in self.accepted_quotes],
+                "focuses": [
+                    focus.model_copy(
+                        update={
+                            "submission_quote": None
+                            if focus.submission_quote is None
+                            else own(focus.submission_quote)
+                        }
+                    )
+                    for focus in self.focuses
+                ],
+            }
+        )
+
     def render(self) -> str:
         """Display actual evidence and unanswered questions, not internal diagnoses.
 
@@ -193,6 +225,33 @@ class DirectionFeedback(BaseModel):
         )
         questions = "\n\n".join(focus.guiding_question for focus in self.focuses)
         return "\n\n".join([*quotes, questions])
+
+
+def shown_direction_control(
+    args: dict[str, Any], corrected: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Return a checking-direction `interact` call's control as the learner saw it.
+
+    The host derives the question, placeholder and absent translation of a checking
+    direction (see `interact`), while history keeps the model's original call as
+    evidence. Readers that report what the learner was asked use this view.
+    """
+    direction = args.get("feedback") or args.get("direction")
+    if (
+        "prompt" in args
+        or not isinstance(direction, dict)
+        or not isinstance(direction.get("focuses"), list)
+    ):
+        return args
+    shown = {key: value for key, value in args.items() if key != "display_question"}
+    shown["question"] = " ".join(
+        str(focus.get("guiding_question", ""))
+        for focus in direction["focuses"]
+        if isinstance(focus, dict)
+    )
+    if corrected is not None and "placeholder" in corrected:
+        shown["placeholder"] = corrected["placeholder"]
+    return shown
 
 
 def feedback_arguments(call: ToolCallPart) -> dict[str, Any]:

@@ -81,7 +81,11 @@ from .exercise_statistics import (
     exercise_report_notice,
     read_exercise_history,
 )
-from .feedback_repair import CompleteFeedback, FeedbackRepairError
+from .feedback_repair import (
+    MAX_FEEDBACK_REPAIRS,
+    CompleteFeedback,
+    FeedbackRepairError,
+)
 from .finish_run import FinishAfterTools
 from .history_context import compact_recall_history, current_recall_notice
 from .interaction import (
@@ -649,6 +653,9 @@ class Engine:
                     finish,
                     args_validator=validate_direction_call,
                     prepare=prepare_finish_tool,
+                    # The SDK default of one retry would stop a rejected answer-feedback
+                    # `finish` before its second repair.
+                    max_retries=MAX_FEEDBACK_REPAIRS,
                 ),
                 *(
                     [

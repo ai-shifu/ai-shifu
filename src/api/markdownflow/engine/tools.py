@@ -1217,6 +1217,10 @@ async def interact(
             # Carry on in the same turn when the lesson has no authored pause. Leave a repaired
             # interaction deferred so only the learner can answer a control first written as text.
             return NO_PAUSE
+    if direction is not None and (
+        answer := ctx.deps.direction_answers.get(direction.answer_id)
+    ):
+        direction = direction.with_source_quotes(answer)
     direction_text = direction.render() if direction is not None else ""
     if direction is not None:
         problem = direction.problem(ctx.deps.authored_text, ctx.deps.direction_answers)
