@@ -35,7 +35,7 @@ The full catalog includes 10 replay-only cases.
 | Retired argument, missing question stem, or invalid display question | `lf-retired-prompt-02`, `lf-missing-stem-03`, `lf-wrong-binding-05` |
 | Unauthored pause before a question or at a section divider | `lf-extra-pause-06`, `continue-without-authored-pause` |
 | Wrong answer ID, control-only retry after withheld prose, or missing feedback branch | `lf-feedback-wrong-answer-id`, `lf-feedback-control-only-retry`, `lf-feedback-missing-branch` |
-| Wrong input hint on a checking-direction response | `lf-feedback-checking-placeholder` |
+| Wrong input hint on a checking-direction response is restored without a retry | `lf-feedback-checking-placeholder` |
 | Literal markup in a code fence versus a control written into teaching prose | `synthetic-literal-control`, `synthetic-narrated-fallback` |
 | Retry budget exhausted after repeated invalid calls | `synthetic-retry-exhaustion` |
 | Blank submission after reload leaves the question pending | `synthetic-blank-answer-reload` |

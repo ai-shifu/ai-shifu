@@ -81,7 +81,11 @@ from .exercise_statistics import (
     exercise_report_notice,
     read_exercise_history,
 )
-from .feedback_repair import CompleteFeedback
+from .feedback_repair import (
+    MAX_FEEDBACK_REPAIRS,
+    CompleteFeedback,
+    FeedbackRepairError,
+)
 from .finish_run import FinishAfterTools
 from .history_context import compact_recall_history, current_recall_notice
 from .interaction import (
@@ -155,6 +159,10 @@ def _free_text_inputs(spec: InteractionSpec, submitted: InteractionAnswer) -> li
 
 
 # -- turn inputs ---------------------------------------------------------------------------
+
+# Tools validated as answer-feedback carriers: the first rejection plus every repair. Fewer, and
+# the SDK's own retry limit ends the turn before `CompleteFeedback` reports `repair_exhausted`.
+FEEDBACK_TOOL_RETRIES = MAX_FEEDBACK_REPAIRS + 1
 
 
 class StartTurn(BaseModel):
@@ -631,7 +639,7 @@ class Engine:
                     interact,
                     # Navigation without a question must be able to omit the field.
                     strict=False,
-                    max_retries=3,
+                    max_retries=max(3, FEEDBACK_TOOL_RETRIES),
                     prepare=prepare_feedback_tool,
                     description=(interact.__doc__ or "")
                     + "\n"
@@ -640,6 +648,7 @@ class Engine:
                 Tool(
                     remember,
                     args_validator=validate_direction_call,
+                    max_retries=FEEDBACK_TOOL_RETRIES,
                     prepare=prepare_memory_tool if memory_admission else None,
                     description=(remember.__doc__ or "")
                     + "\n"
@@ -649,23 +658,32 @@ class Engine:
                     finish,
                     args_validator=validate_direction_call,
                     prepare=prepare_finish_tool,
+                    max_retries=FEEDBACK_TOOL_RETRIES,
                 ),
                 *(
                     [
                         Tool(
                             read_exercise_history,
                             args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
                         ),
                         Tool(
                             calculate_exercise_statistics,
                             args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
                         ),
                     ]
                     if exercise_statistics
                     else []
                 ),
                 *(
-                    [Tool(recall, args_validator=validate_direction_call)]
+                    [
+                        Tool(
+                            recall,
+                            args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
+                        )
+                    ]
                     if memory_recall
                     else []
                 ),
@@ -1376,6 +1394,11 @@ class Engine:
         def _settle_markup() -> list[Event]:
             return _markup_output(markup.settle())
 
+        if deps.stream_answer_feedback and deps.direction_sections:
+            # A streamed feedback response with no terminal tool is retried by the output
+            # validator, whose per-run budget defaults to one: too few for both repairs.
+            # Only answer-feedback turns get more; other output retries stay bounded.
+            kwargs["retries"] = {"output": FEEDBACK_TOOL_RETRIES}
         try:
             async with self.agent.run_stream_events(prompt, **kwargs) as events:
                 async for ev in events:
@@ -1837,6 +1860,9 @@ class Engine:
                 retryable=not budget_exceeded,
                 code="input_budget_exceeded" if budget_exceeded else None,
                 error_type=type(exc).__name__,
+                error_reason=(
+                    exc.reason if isinstance(exc, FeedbackRepairError) else None
+                ),
             )
             return
         finally:

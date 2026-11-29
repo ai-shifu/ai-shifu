@@ -19,7 +19,36 @@ from pydantic_ai.messages import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pydantic_ai.messages import ModelMessage
+
+
+def source_excerpt(quote: str, source: str) -> str | None:
+    """Return the source text a nonblank quote copies, matching whitespace loosely.
+
+    Models copying a multi-line answer or rule routinely drop or rewrap its line
+    breaks. Provenance is the wording, not the layout: an exact-character check
+    rejected a faithful quote of a two-line answer twice and failed the turn
+    (CN production, 2026-11-29). An exact copy is preferred, so quotes that differ
+    only in spacing stay distinct when the source has both; otherwise the excerpt
+    is the source's own text, which is what a learner is shown.
+    """
+    if not quote.strip():
+        return None
+    if quote in source:
+        return quote
+    compact = "".join(quote.split())
+    positions = [i for i, char in enumerate(source) if not char.isspace()]
+    start = "".join(source[i] for i in positions).find(compact)
+    if start < 0:
+        return None
+    return source[positions[start] : positions[start + len(compact) - 1] + 1]
+
+
+def quoted_in(quote: str, source: str) -> bool:
+    """Whether a nonblank quote copies source text, ignoring only whitespace."""
+    return source_excerpt(quote, source) is not None
 
 
 class DirectionFocus(BaseModel):
@@ -82,19 +111,16 @@ class FeedbackReview(BaseModel):
             return (
                 "review.answer_id must name a supported interaction returned this turn"
             )
-        if (
-            not self.submission_quote.strip()
-            or self.submission_quote not in answers[self.answer_id]
-        ):
+        if not quoted_in(self.submission_quote, answers[self.answer_id]):
             return "review.submission_quote must copy actual returned input exactly"
         if not self.reason.strip():
             return "review.reason must explain the chosen feedback branch"
         if (self.phase == "authored_help" or self.rule_quote is not None) and (
             not self.rule_quote
             or not self.rule_quote.strip()
-            or (
-                self.rule_quote not in sections[self.answer_id]
-                and self.rule_quote not in authored
+            or not (
+                quoted_in(self.rule_quote, sections[self.answer_id])
+                or quoted_in(self.rule_quote, authored)
             )
         ):
             return "rule_quote needs exact current author text permitting this feedback"
@@ -130,19 +156,20 @@ class DirectionFeedback(BaseModel):
         """Check provenance and declared cardinality without interpreting a grade."""
         if self.answer_id not in answers:
             return "direction.answer_id must name an interaction returned in this turn"
-        if not self.rule_quote.strip() or self.rule_quote not in authored:
+        if not quoted_in(self.rule_quote, authored):
             return "direction.rule_quote must copy original author text exactly"
         if len(self.focuses) > self.aspect_limit:
             return "direction.focuses exceeds the declared authored aspect limit"
-        if len(set(self.accepted_quotes)) != len(self.accepted_quotes):
-            return "accepted_quotes must contain unique actual submission excerpts"
-        if any(
-            not quote.strip() or quote not in answers[self.answer_id]
-            for quote in self.accepted_quotes
-        ):
+        answer = answers[self.answer_id]
+        if not all(quoted_in(quote, answer) for quote in self.accepted_quotes):
             return "accepted_quotes must copy actual returned input exactly"
-        if set(self.accepted_quotes).intersection(
-            focus.submission_quote for focus in self.focuses
+        accepted = [source_excerpt(quote, answer) for quote in self.accepted_quotes]
+        if len(set(accepted)) != len(accepted):
+            return "accepted_quotes must contain unique actual submission excerpts"
+        if set(accepted).intersection(
+            source_excerpt(focus.submission_quote, answer)
+            for focus in self.focuses
+            if focus.submission_quote is not None
         ):
             return (
                 "The same exact excerpt cannot be both accepted and contradiction evidence. "
@@ -150,14 +177,10 @@ class DirectionFeedback(BaseModel):
                 "a contradicted claim as correct merely to acknowledge the learner"
             )
         for focus in self.focuses:
-            if (
-                not focus.criterion_quote.strip()
-                or focus.criterion_quote not in authored
-            ):
+            if not quoted_in(focus.criterion_quote, authored):
                 return "each direction criterion must copy original author text exactly"
-            if focus.submission_quote is not None and (
-                not focus.submission_quote.strip()
-                or focus.submission_quote not in answers[self.answer_id]
+            if focus.submission_quote is not None and not quoted_in(
+                focus.submission_quote, answers[self.answer_id]
             ):
                 return "a direction submission quote must occur in the actual returned answer"
             if not focus.observed_issue.strip() or not focus.guiding_question.strip():
@@ -165,6 +188,28 @@ class DirectionFeedback(BaseModel):
                     "each direction focus needs a nonempty observed issue and question"
                 )
         return None
+
+    def with_source_quotes(self, answer: str) -> DirectionFeedback:
+        """Show learner quotes in the learner's own text, whatever spacing the model used."""
+
+        def own(quote: str) -> str:
+            return source_excerpt(quote, answer) or quote
+
+        return self.model_copy(
+            update={
+                "accepted_quotes": [own(q) for q in self.accepted_quotes],
+                "focuses": [
+                    focus.model_copy(
+                        update={
+                            "submission_quote": None
+                            if focus.submission_quote is None
+                            else own(focus.submission_quote)
+                        }
+                    )
+                    for focus in self.focuses
+                ],
+            }
+        )
 
     def render(self) -> str:
         """Display actual evidence and unanswered questions, not internal diagnoses.
@@ -182,6 +227,45 @@ class DirectionFeedback(BaseModel):
         )
         questions = "\n\n".join(focus.guiding_question for focus in self.focuses)
         return "\n\n".join([*quotes, questions])
+
+
+def shown_direction_control(
+    args: dict[str, Any],
+    sent: Callable[[str], dict[str, Any] | None],
+    _seen: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """Return an `interact` call's control as the learner saw it.
+
+    The host derives a checking direction's question, placeholder and absent
+    translation (see `interact`), while history keeps the model's original call as
+    evidence. `sent` looks up another call's original arguments by ID; the corrected
+    control is resolved the same way, since a later correction can answer an earlier
+    one whose displayed placeholder was itself derived.
+    """
+    direction = args.get("feedback") or args.get("direction")
+    if (
+        "prompt" in args
+        or not isinstance(direction, dict)
+        or not isinstance(direction.get("focuses"), list)
+    ):
+        return args
+    shown = {key: value for key, value in args.items() if key != "display_question"}
+    shown["question"] = " ".join(
+        str(focus.get("guiding_question", ""))
+        for focus in direction["focuses"]
+        if isinstance(focus, dict)
+    )
+    answer_id = direction.get("answer_id")
+    corrected = (
+        sent(answer_id)
+        if isinstance(answer_id, str) and answer_id not in _seen
+        else None
+    )
+    if corrected is not None:
+        corrected = shown_direction_control(corrected, sent, _seen | {answer_id})
+        if "placeholder" in corrected:
+            shown["placeholder"] = corrected["placeholder"]
+    return shown
 
 
 def feedback_arguments(call: ToolCallPart) -> dict[str, Any]:
