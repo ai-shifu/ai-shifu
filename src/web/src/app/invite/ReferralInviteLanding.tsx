@@ -125,21 +125,31 @@ export function ReferralInviteLanding({
   );
 
   useEffect(() => {
-    if (!normalizedInitialCode) {
-      return;
-    }
-    setInviteCode(normalizedInitialCode);
+    let active = true;
+    setInvitePreview(null);
     void api
       .getReferralInvitePreview(
         { invite_code: normalizedInitialCode },
         { skipErrorToast: true },
       )
       .then(response => {
-        setInvitePreview((response || null) as ReferralInvitePreview | null);
+        if (active) {
+          setInvitePreview((response || null) as ReferralInvitePreview | null);
+        }
       })
       .catch(() => {
-        setInvitePreview(null);
+        // Preview and trial copy are optional; registration remains available.
       });
+    return () => {
+      active = false;
+    };
+  }, [normalizedInitialCode]);
+
+  useEffect(() => {
+    if (!normalizedInitialCode) {
+      return;
+    }
+    setInviteCode(normalizedInitialCode);
     if (recordedInitialCodeRef.current === normalizedInitialCode) {
       return;
     }
@@ -243,6 +253,13 @@ export function ReferralInviteLanding({
   const maskedMobile = invitePreview?.recognized
     ? invitePreview.inviter_mobile_masked
     : '';
+  const trialDays = invitePreview?.trial_valid_days;
+  const trialHint =
+    typeof trialDays === 'number' && trialDays > 0 ? (
+      <p className='text-sm leading-6 text-muted-foreground'>
+        {t('inviteLanding.trialHint', { days: trialDays })}
+      </p>
+    ) : null;
 
   return (
     <main className='min-h-screen bg-stone-50 px-4 py-8'>
@@ -288,9 +305,7 @@ export function ReferralInviteLanding({
                 {t('inviteLanding.register')}
                 {!submitting ? <ArrowRight className='h-4 w-4' /> : null}
               </Button>
-              <p className='text-sm leading-6 text-muted-foreground'>
-                {t('inviteLanding.trialHint')}
-              </p>
+              {trialHint}
               {error ? (
                 <p className='text-sm text-destructive'>{error}</p>
               ) : null}
@@ -341,9 +356,7 @@ export function ReferralInviteLanding({
                 {t('inviteLanding.register')}
                 {!submitting ? <ArrowRight className='h-4 w-4' /> : null}
               </Button>
-              <p className='text-sm leading-6 text-muted-foreground'>
-                {t('inviteLanding.trialHint')}
-              </p>
+              {trialHint}
             </form>
           </section>
         )}
