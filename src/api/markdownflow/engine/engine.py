@@ -1394,6 +1394,11 @@ class Engine:
         def _settle_markup() -> list[Event]:
             return _markup_output(markup.settle())
 
+        if deps.stream_answer_feedback and deps.direction_sections:
+            # A streamed feedback response with no terminal tool is retried by the output
+            # validator, whose per-run budget defaults to one: too few for both repairs.
+            # Only answer-feedback turns get more; other output retries stay bounded.
+            kwargs["retries"] = {"output": FEEDBACK_TOOL_RETRIES}
         try:
             async with self.agent.run_stream_events(prompt, **kwargs) as events:
                 async for ev in events:

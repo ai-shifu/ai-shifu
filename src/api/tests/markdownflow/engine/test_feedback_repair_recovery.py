@@ -14,7 +14,7 @@ from markdownflow.engine.direction import (
     source_excerpt,
 )
 from markdownflow.engine.feedback_repair import FeedbackRepairError
-from pydantic_ai.messages import ModelMessage, RetryPromptPart
+from pydantic_ai.messages import ModelMessage, RetryPromptPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from .test_direction_feedback import (
@@ -382,3 +382,79 @@ async def test_a_finish_rejected_past_its_repairs_reports_the_reason() -> None:
         ("FeedbackRepairError", "repair_exhausted")
     ]
     assert calls == 4
+
+
+@pytest.mark.anyio
+async def test_exercise_history_uses_the_restored_authored_placeholder() -> None:
+    script = SCRIPT.replace("?[...Answer]", "?[{{Explain it.}} ...Answer hint]")
+    calls = 0
+    pages: list[str] = []
+
+    async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            # No placeholder: the host restores the author's hint.
+            yield _call({"type": "text", "question": "Explain it."}, "original")
+        elif calls == 2:
+            yield _call(
+                {
+                    "type": "text",
+                    "question": "Explain it.",
+                    "placeholder": "Try again",
+                    "feedback": _direction(),
+                },
+                "correction",
+            )
+        elif calls == 3:
+            yield {
+                0: DeltaToolCall(
+                    name="read_exercise_history",
+                    json_args=json.dumps({"offset": 0}),
+                    tool_call_id="history",
+                )
+            }
+        else:
+            pages.extend(
+                str(part.content)
+                for message in messages
+                for part in message.parts
+                if isinstance(part, ToolReturnPart)
+                and part.tool_name == "read_exercise_history"
+            )
+            yield {
+                0: DeltaToolCall(
+                    name="finish",
+                    json_args=json.dumps(
+                        {
+                            "summary": "Done",
+                            "feedback": {
+                                "answer_id": "correction",
+                                "phase": "accepted",
+                                "submission_quote": "stored",
+                                "reason": "The actual answer supports this branch.",
+                            },
+                        }
+                    ),
+                    tool_call_id="finish",
+                )
+            }
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        request_limit=6,
+        feedback_contract=True,
+        exercise_statistics=True,
+    )
+    engine.stream_answer_feedback = True
+    session = await engine.new_session(script)
+    await _collect(engine.run_turn(session))
+    await _collect(engine.run_turn(session, InteractionResponseTurn(text=WRONG)))
+    assert session.pending[0].spec.placeholder == "Answer hint"
+    await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text="It is stored first."))
+    )
+    records = json.loads(json.loads(pages[0])["text"])
+    shown = records[0]["following_interaction"]
+    assert (shown["question"], shown["placeholder"]) == (QUESTION, "Answer hint")
+    assert records[1]["question"]["placeholder"] == "Answer hint"

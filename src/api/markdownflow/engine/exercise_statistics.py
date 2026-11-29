@@ -24,7 +24,13 @@ from .direction import (
     FeedbackReview,
     shown_direction_control,
 )
-from .tools import LESSON_OVER, Deps, validate_direction_call
+from .interaction import InteractionSpec
+from .tools import (
+    LESSON_OVER,
+    Deps,
+    normalize_script_text_input,
+    validate_direction_call,
+)
 
 RESULT_BYTES = 8192
 MAX_SUBMISSIONS = 200
@@ -178,11 +184,33 @@ def _records(ctx: RunContext[Deps]) -> list[dict[str, Any]] | None:
         return None
 
     def sent(call_id: str) -> dict[str, Any] | None:
+        """Another call's arguments, with the authored placeholder the host restored."""
         found = calls.get(call_id)
         try:
-            return found[1].args_as_dict() if found else None
+            args = found[1].args_as_dict() if found else None
         except (AssertionError, ValueError, TypeError):
             return None
+        if args is None or "prompt" in args:
+            return args
+        try:
+            # As `interact` builds it: a question asks for, and names, its own answer.
+            question = (args.get("question") or "").strip()
+            spec = normalize_script_text_input(
+                InteractionSpec.model_validate(
+                    {
+                        **args,
+                        "question": question,
+                        "variable": question or None,
+                        "question_owns_memory": bool(question),
+                    }
+                ),
+                ctx.deps.script_questions,
+            )
+        except (TypeError, ValueError):
+            return args
+        if spec.placeholder is not None:
+            args = {**args, "placeholder": spec.placeholder}
+        return args
 
     def shown(args: dict[str, Any]) -> dict[str, Any]:
         """Report a checking direction's control as displayed, not as the model sent it."""
