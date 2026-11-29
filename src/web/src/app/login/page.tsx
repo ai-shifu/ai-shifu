@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import {
@@ -36,9 +43,18 @@ import type { ReferralLoginMetadata } from '@/types/referral';
 
 type LoginMethod = 'phone' | 'email' | 'google' | 'password';
 
+function subscribeToHashChange(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+
 export default function AuthPage() {
   const router = useRouter();
-  const [authMode, setAuthMode] = useState<'login' | 'feedback'>('login');
+  const authMode = useSyncExternalStore(
+    subscribeToHashChange,
+    () => (window.location.hash === '#feedback' ? 'feedback' : 'login'),
+    () => 'login',
+  );
   const [isI18nReady, setIsI18nReady] = useState(false);
   const userInfo = useUserStore(state => state.userInfo);
   const isLoggedIn = useUserStore(state => state.isLoggedIn);
@@ -190,12 +206,8 @@ export default function AuthPage() {
     router.replace(resolveRedirectPath());
   }, [resolveRedirectPath, router]);
 
-  const handleFeedback = () => {
-    setAuthMode('feedback');
-  };
-
   const handleBackToLogin = () => {
-    setAuthMode('login');
+    window.location.replace('#login');
   };
 
   const { t, ready } = useTranslation();
@@ -420,6 +432,8 @@ export default function AuthPage() {
   );
 
   const shouldShowTabs = availableMethods.length > 1;
+  const isChinese = language === 'zh-CN';
+  const hideLoginHeading = authMode === 'login';
   const resolvedLogo = logoSrc || logoHorizontal;
 
   // Show loading state until translations are ready
@@ -459,8 +473,11 @@ export default function AuthPage() {
           className='w-full max-w-md space-y-2'
           data-testid='login-page'
         >
-          <div className='flex flex-col items-center relative'>
-            <h2 className='flex items-center font-semibold pb-2 w-full justify-center'>
+          <div
+            dir='ltr'
+            className='grid grid-cols-[1fr_minmax(0,auto)_1fr] items-start'
+          >
+            <h2 className='col-start-2 flex justify-center pb-2 font-semibold'>
               <Image
                 className='dark:invert'
                 src={resolvedLogo}
@@ -470,7 +487,7 @@ export default function AuthPage() {
                 priority
               />
             </h2>
-            <div className='absolute top-0 right-0 z-10'>
+            <div className='justify-self-end'>
               <LanguageSelect
                 analyticsSurface='login'
                 language={language}
@@ -479,8 +496,11 @@ export default function AuthPage() {
               />
             </div>
           </div>
-          <Card data-testid='login-card'>
-            <CardHeader>
+          <Card
+            id={authMode}
+            data-testid='login-card'
+          >
+            <CardHeader className={hideLoginHeading ? 'sr-only' : undefined}>
               {authMode === 'login' && (
                 <CardTitle className='text-xl text-center'>
                   {t('module.auth.title')}
@@ -498,7 +518,7 @@ export default function AuthPage() {
               )}
             </CardHeader>
 
-            <CardContent>
+            <CardContent className={hideLoginHeading ? 'pt-6' : undefined}>
               {authMode === 'login' && (
                 <div className='space-y-6'>
                   {availableMethods.length > 0 ? (
@@ -522,7 +542,7 @@ export default function AuthPage() {
                               value={method}
                             >
                               {method === 'phone'
-                                ? t('module.auth.phone')
+                                ? t('module.auth.phoneTab')
                                 : method === 'email'
                                   ? t('module.auth.email')
                                   : method === 'password'
@@ -571,13 +591,19 @@ export default function AuthPage() {
               )}
               {authMode !== 'feedback' && (
                 <p className='text-sm text-muted-foreground'>
-                  {t('module.auth.problem')}
-                  <button
-                    onClick={handleFeedback}
-                    className='hover:underline'
+                  {isChinese && t('module.auth.problem')}
+                  <a
+                    href='#feedback'
+                    className={
+                      isChinese
+                        ? 'hover:underline'
+                        : 'whitespace-nowrap underline underline-offset-4 hover:text-foreground'
+                    }
                   >
-                    {t('module.auth.submitFeedback')}
-                  </button>
+                    {isChinese
+                      ? t('module.auth.submitFeedback')
+                      : t('module.auth.problem')}
+                  </a>
                 </p>
               )}
             </CardFooter>

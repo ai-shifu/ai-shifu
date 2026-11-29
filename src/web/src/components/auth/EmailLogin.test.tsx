@@ -129,7 +129,7 @@ describe('EmailLogin', () => {
     render(<EmailLogin onLoginSuccess={jest.fn()} />);
 
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     expect(loginButton).toBeVisible();
     expect(loginButton).toBeDisabled();
@@ -155,7 +155,7 @@ describe('EmailLogin', () => {
 
     await submitEmail();
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     const codeInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
@@ -184,7 +184,7 @@ describe('EmailLogin', () => {
       await submitEmail();
 
       const loginButton = screen.getByRole('button', {
-        name: 'module.auth.login',
+        name: 'module.auth.submitVerificationCode',
       });
       const codeInput = screen.getByPlaceholderText(
         'module.auth.verificationCodePlaceholder',
@@ -243,7 +243,7 @@ describe('EmailLogin', () => {
       'module.auth.verificationCodePlaceholder',
     );
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     fireEvent.change(codeInput, { target: { value: '1234' } });
     fireEvent.click(loginButton);
@@ -359,7 +359,7 @@ describe('EmailLogin', () => {
       expect(codeInput).toBeDisabled();
       expect(codeInput).toHaveValue('');
       const loginButton = screen.getByRole('button', {
-        name: 'module.auth.login',
+        name: 'module.auth.submitVerificationCode',
       });
       expect(loginButton).toBeVisible();
       expect(loginButton).toBeDisabled();

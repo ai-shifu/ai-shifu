@@ -1,7 +1,8 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AuthPage from './page';
 import i18n from '@/i18n';
+import { tracking } from '@/lib/tracking';
 
 const replaceMock = jest.fn();
 const logoutMock = jest.fn(() => Promise.resolve());
@@ -117,9 +118,8 @@ jest.mock('@/components/auth/EmailLogin', () => ({
     mockEmailLogin(props),
 }));
 
-jest.mock('@/components/auth/FeedbackForm', () => ({
-  FeedbackForm: () => <div data-testid='feedback-form' />,
-}));
+jest.mock('@/api', () => ({ __esModule: true, default: {} }));
+jest.mock('@/lib/tracking', () => ({ tracking: jest.fn() }));
 
 jest.mock('@/components/auth/GoogleLoginButton', () => ({
   GoogleLoginButton: () => <button type='button'>google</button>,
@@ -212,7 +212,16 @@ jest.mock('@/components/ui/Card', () => ({
 }));
 
 describe('AuthPage', () => {
+  beforeAll(() => {
+    jest.replaceProperty(window, 'location', document.location);
+  });
+
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
   beforeEach(() => {
+    window.history.replaceState(null, '', '/login');
     i18n.language = 'zh-CN';
     i18n.resolvedLanguage = 'zh-CN';
     jest.clearAllMocks();
@@ -226,6 +235,56 @@ describe('AuthPage', () => {
     mockEnvState.defaultLoginMethod = 'phone';
     mockEnvState.runtimeConfigLoaded = true;
   });
+
+  it('opens sign-in help from the question and counts each form view once', async () => {
+    i18n.language = i18n.resolvedLanguage = 'en-US';
+    jest.mocked(tracking).mockResolvedValue(undefined);
+    render(<AuthPage />);
+
+    const help = await screen.findByRole('link', {
+      name: 'module.auth.problem',
+    });
+    expect(help).toHaveAttribute('href', '#feedback');
+    expect(tracking).not.toHaveBeenCalled();
+    fireEvent.click(help);
+    const email = await screen.findByLabelText('module.auth.yourEmail');
+    fireEvent.change(email, { target: { value: 'guest@example.test' } });
+    expect(jest.mocked(tracking).mock.calls).toEqual([
+      ['learner_login_help_open', {}],
+    ]);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.auth.backToLogin' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('link', { name: 'module.auth.problem' }),
+    );
+    await screen.findByLabelText('module.auth.yourEmail');
+    expect(jest.mocked(tracking).mock.calls).toEqual([
+      ['learner_login_help_open', {}],
+      ['learner_login_help_open', {}],
+    ]);
+  });
+
+  it.each(['throws', 'rejects'])(
+    'opens a direct feedback link when analytics %s',
+    async failure => {
+      window.history.replaceState(null, '', '/login#feedback');
+      jest.mocked(tracking).mockImplementationOnce(() => {
+        const error = new Error('analytics unavailable');
+        if (failure === 'throws') throw error;
+        return Promise.reject(error);
+      });
+      render(<AuthPage />);
+
+      expect(
+        await screen.findByLabelText('module.auth.yourEmail'),
+      ).toBeVisible();
+      expect(jest.mocked(tracking).mock.calls).toEqual([
+        ['learner_login_help_open', {}],
+      ]);
+    },
+  );
 
   it('retains a stored Urdu interface language when no account preference exists', async () => {
     i18n.language = 'ur-PK';

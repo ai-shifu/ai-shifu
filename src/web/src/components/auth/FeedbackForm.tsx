@@ -2,12 +2,13 @@
 
 import type React from 'react';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { Textarea } from '@/components/ui/Textarea';
 import { useToast } from '@/hooks/use-toast';
+import { useTracking } from '@/hooks/use-tracking';
 import { Loader2 } from 'lucide-react';
 import apiService from '@/api';
 import { isValidEmail } from '@/lib/validators';
@@ -25,6 +26,16 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
   const [emailError, setEmailError] = useState('');
   const [contentError, setContentError] = useState('');
   const { t } = useTranslation();
+  const { trackEvent } = useTracking();
+  const reportedOpen = useRef(false);
+
+  useEffect(() => {
+    if (!reportedOpen.current) {
+      reportedOpen.current = true;
+      void trackEvent('learner_login_help_open', {});
+    }
+  }, [trackEvent]);
+
   const validateEmail = (email: string) => {
     if (!email) {
       setEmailError(t('module.auth.emailEmpty'));

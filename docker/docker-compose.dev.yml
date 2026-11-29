@@ -16,7 +16,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://ai-shifu-otel-collector:4318
       OTEL_SERVICE_NAME: ai-shifu-api-dev
       INTERNAL_OBSERVABILITY_HEALTH_PATH: /internal/observability/health
-      LOGIN_METHODS_ENABLED: phone
+      LOGIN_METHODS_ENABLED: phone,password
       DEFAULT_LOGIN_METHOD: phone
       CAPTCHA_CODE_OVERRIDE: "0000"
       CREATOR_INTEGRATION_ENCRYPTION_KEY: "9KxIo7loUIAmGkQmxUHQWwLpyJBKdIIFxg9FgDtw9NI="
@@ -106,7 +106,7 @@ services:
       - I18N_ROOT=/app/src/i18n
       - NEXT_TELEMETRY_DISABLED=1
       - NODE_OPTIONS=--max-old-space-size=2048
-      - NEXT_PUBLIC_LOGIN_METHODS_ENABLED=phone
+      - NEXT_PUBLIC_LOGIN_METHODS_ENABLED=phone,password
       - NEXT_PUBLIC_DEFAULT_LOGIN_METHOD=phone
     depends_on:
       - ai-shifu-api-dev

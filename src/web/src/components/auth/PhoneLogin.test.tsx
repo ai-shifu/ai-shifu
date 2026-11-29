@@ -4,14 +4,19 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 
 import { PhoneLogin } from './PhoneLogin';
 import apiService from '@/api';
+import i18n from '@/i18n';
+import { tracking } from '@/lib/tracking';
 import { useUserStore } from '@/store';
 
 const mockToast = jest.fn();
-const mockTrackEvent = jest.fn();
+const mockTrackEvent = jest.mocked(tracking);
+const mockTermsAgreeLabel = 'module.auth.agree';
+const mockTermsCancelLabel = 'module.auth.disagree';
 
 jest.mock('@/api', () => ({
   __esModule: true,
@@ -41,9 +46,7 @@ jest.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-jest.mock('@/hooks/use-tracking', () => ({
-  useTracking: () => ({ trackEvent: mockTrackEvent }),
-}));
+jest.mock('@/lib/tracking', () => ({ tracking: jest.fn() }));
 
 jest.mock('@/store', () => {
   const mockState = {
@@ -80,12 +83,55 @@ jest.mock('@/components/TermsCheckbox', () => ({
 }));
 
 jest.mock('@/components/auth/TermsConfirmDialog', () => ({
-  TermsConfirmDialog: () => null,
+  TermsConfirmDialog: ({
+    open,
+    onConfirm,
+    onCancel,
+  }: {
+    open: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+  }) =>
+    open && (
+      <div role='alertdialog'>
+        <button onClick={onConfirm}>{mockTermsAgreeLabel}</button>
+        <button onClick={onCancel}>{mockTermsCancelLabel}</button>
+      </div>
+    ),
 }));
+
+const sendCodeButton = () =>
+  screen.getByRole('button', { name: 'module.auth.sendVerificationCode' });
+
+const openCaptcha = () => {
+  fireEvent.click(sendCodeButton());
+  return within(
+    screen.getByRole('dialog', { name: 'module.auth.captchaDialogTitle' }),
+  );
+};
+
+const fillValidPhone = () => {
+  fireEvent.change(screen.getByLabelText('module.auth.phone'), {
+    target: { value: '13800138000' },
+  });
+};
+
+const requestSmsCode = async () => {
+  fillValidPhone();
+  fireEvent.click(screen.getByRole('checkbox'));
+  const dialog = openCaptcha();
+  const input = dialog.getByTestId('captcha-input');
+  await waitFor(() => expect(input).toBeEnabled());
+  fireEvent.change(input, { target: { value: '0000' } });
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'module.auth.captchaContinue' }),
+  );
+};
 
 describe('PhoneLogin captcha flow', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTrackEvent.mockReset().mockResolvedValue(undefined);
     (apiService.getCaptcha as jest.Mock).mockResolvedValue({
       captcha_id: 'captcha-id',
       image: 'data:image/png;base64,abc',
@@ -113,12 +159,35 @@ describe('PhoneLogin captcha flow', () => {
     (useUserStore as unknown as jest.Mock).mockClear();
   });
 
+  test('shows the calling code only outside the Chinese interface', () => {
+    const { rerender } = render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+    const phone = screen.getByLabelText('module.auth.phone');
+    expect(phone).toHaveAccessibleDescription('+86');
+    fillValidPhone();
+
+    const language = jest.replaceProperty(i18n, 'language', 'zh-CN');
+    try {
+      rerender(<PhoneLogin onLoginSuccess={jest.fn()} />);
+      expect(screen.queryByText('+86')).not.toBeInTheDocument();
+      expect(phone).not.toHaveAttribute('aria-describedby');
+      expect(phone).toHaveValue('13800138000');
+      expect(
+        screen.getByLabelText('module.auth.smsVerificationCode'),
+      ).toHaveAttribute(
+        'placeholder',
+        'module.auth.verificationCodePlaceholder',
+      );
+    } finally {
+      language.restore();
+    }
+  });
+
   test('shows a disabled login button before sending a code', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
+    expect(apiService.getCaptcha).not.toHaveBeenCalled();
 
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     expect(loginButton).toBeVisible();
     expect(loginButton).toBeDisabled();
@@ -141,23 +210,10 @@ describe('PhoneLogin captcha flow', () => {
         }),
     );
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
     await waitFor(() => expect(apiService.sendSmsCode).toHaveBeenCalled());
 
-    const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
-    });
+    const loginButton = screen.getByText('module.auth.submitVerificationCode');
     const codeInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
     );
@@ -168,30 +224,77 @@ describe('PhoneLogin captcha flow', () => {
       rejectSend(new Error('SMS delivery failed'));
     });
 
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(apiService.getCaptcha).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'common.core.cancel' }));
     expect(loginButton).toBeVisible();
     expect(loginButton).toBeDisabled();
     expect(codeInput).toBeDisabled();
     fireEvent.click(loginButton);
     fireEvent.keyDown(codeInput, { key: 'Enter' });
     expect(apiService.smsLogin).not.toHaveBeenCalled();
-    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
+    ]);
+  });
+
+  test('discards a verification that finishes after the dialog is cancelled and reopened', async () => {
+    let finishVerification!: (ticket: { captcha_ticket: string }) => void;
+    (apiService.verifyCaptcha as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finishVerification = resolve;
+        }),
+    );
+    render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+    await requestSmsCode();
+    fireEvent.click(screen.getByRole('button', { name: 'common.core.cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    openCaptcha();
+
+    await act(async () => {
+      finishVerification({ captcha_ticket: 'cancelled-ticket' });
+    });
+
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+    expect(apiService.getCaptcha).toHaveBeenCalledTimes(2);
+  });
+
+  test('allows Escape while SMS delivery is pending and starts the cooldown when it succeeds', async () => {
+    let finishDelivery!: (response: { code: number }) => void;
+    (apiService.sendSmsCode as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finishDelivery = resolve;
+        }),
+    );
+    render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+    const sendButton = sendCodeButton();
+    await requestSmsCode();
+    await waitFor(() => expect(apiService.sendSmsCode).toHaveBeenCalled());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(sendButton);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await act(async () => {
+      finishDelivery({ code: 0 });
+    });
+
+    expect(
+      screen.getByLabelText('module.auth.smsVerificationCode'),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: /module.auth.secondsLater/ }),
+    ).toBeDisabled();
+    expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1);
   });
 
   test('exchanges captcha for ticket before sending SMS', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     await waitFor(() =>
       expect(apiService.verifyCaptcha).toHaveBeenCalledWith({
@@ -217,18 +320,7 @@ describe('PhoneLogin captcha flow', () => {
 
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalledTimes(1));
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
@@ -241,23 +333,16 @@ describe('PhoneLogin captcha flow', () => {
       expect(screen.getByTestId('captcha-input')).toHaveValue(''),
     );
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(2);
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
+    ]);
   });
 
-  test('keeps captcha input after sending SMS successfully', async () => {
+  test('closes the captcha dialog and focuses the SMS code after sending', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalledTimes(1));
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     await waitFor(() =>
       expect(apiService.sendSmsCode).toHaveBeenCalledWith(
@@ -269,32 +354,22 @@ describe('PhoneLogin captcha flow', () => {
         { skipErrorToast: true },
       ),
     );
-    expect(screen.getByTestId('captcha-input')).toHaveValue('0000');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText('module.auth.verificationCodePlaceholder'),
+      ).toHaveFocus(),
+    );
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
   });
 
-  test('refreshes captcha and clears input after SMS countdown expires', async () => {
+  test('loads a fresh captcha on the next send request after cooldown', async () => {
     jest.useFakeTimers();
     try {
       render(<PhoneLogin onLoginSuccess={jest.fn()} />);
-
-      await waitFor(() =>
-        expect(apiService.getCaptcha).toHaveBeenCalledTimes(1),
-      );
-
-      fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-        target: { value: '13800138000' },
-      });
-      fireEvent.change(screen.getByTestId('captcha-input'), {
-        target: { value: '0000' },
-      });
-      fireEvent.click(screen.getByRole('checkbox'));
-      fireEvent.click(
-        screen.getByRole('button', {
-          name: 'module.auth.sendVerificationCode',
-        }),
-      );
-
+      await requestSmsCode();
       await waitFor(() => expect(apiService.sendSmsCode).toHaveBeenCalled());
 
       for (let second = 0; second < 60; second += 1) {
@@ -303,10 +378,17 @@ describe('PhoneLogin captcha flow', () => {
         });
       }
 
-      await waitFor(() =>
-        expect(apiService.getCaptcha).toHaveBeenCalledTimes(2),
-      );
-      expect(screen.getByTestId('captcha-input')).toHaveValue('');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
+      const dialog = openCaptcha();
+      const input = dialog.getByTestId('captcha-input');
+      await waitFor(() => expect(input).toBeEnabled());
+      expect(input).toHaveValue('');
+      expect(apiService.getCaptcha).toHaveBeenCalledTimes(2);
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_sms_captcha_open', {}],
+        ['learner_sms_captcha_open', {}],
+      ]);
     } finally {
       jest.useRealTimers();
     }
@@ -322,18 +404,7 @@ describe('PhoneLogin captcha flow', () => {
       />,
     );
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     const otpInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
@@ -359,6 +430,7 @@ describe('PhoneLogin captcha flow', () => {
     expect(onLoginSuccess).toHaveBeenCalled();
     expect(apiService.smsLogin).toHaveBeenCalledTimes(1);
     expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
       ['learner_login_attempt', { login_method: 'sms' }],
       ['learner_login_result', { login_method: 'sms', outcome: 'success' }],
     ]);
@@ -376,18 +448,7 @@ describe('PhoneLogin captcha flow', () => {
       />,
     );
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     const otpInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
@@ -411,25 +472,14 @@ describe('PhoneLogin captcha flow', () => {
   test('only enables SMS login after all four code digits are entered', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     const codeInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
     );
     await waitFor(() => expect(codeInput).toBeEnabled());
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     expect(loginButton).toBeDisabled();
     fireEvent.click(loginButton);
@@ -439,7 +489,9 @@ describe('PhoneLogin captcha flow', () => {
     fireEvent.click(loginButton);
     fireEvent.keyDown(codeInput, { key: 'Enter' });
     expect(apiService.smsLogin).not.toHaveBeenCalled();
-    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
+    ]);
 
     fireEvent.change(codeInput, { target: { value: '1234' } });
     expect(loginButton).toBeEnabled();
@@ -448,6 +500,7 @@ describe('PhoneLogin captcha flow', () => {
     });
     expect(apiService.smsLogin).toHaveBeenCalledTimes(1);
     expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
       ['learner_login_attempt', { login_method: 'sms' }],
       ['learner_login_result', { login_method: 'sms', outcome: 'success' }],
     ]);
@@ -455,17 +508,8 @@ describe('PhoneLogin captcha flow', () => {
 
   test('blocks login by click and Enter when the phone becomes empty or invalid', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-
     const phoneInput = screen.getByLabelText('module.auth.phone');
-    fireEvent.change(phoneInput, { target: { value: '13800138000' } });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     const codeInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
@@ -473,7 +517,7 @@ describe('PhoneLogin captcha flow', () => {
     await waitFor(() => expect(codeInput).toBeEnabled());
     fireEvent.change(codeInput, { target: { value: '1234' } });
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     expect(loginButton).toBeEnabled();
 
@@ -486,7 +530,9 @@ describe('PhoneLogin captcha flow', () => {
     }
 
     expect(apiService.smsLogin).not.toHaveBeenCalled();
-    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
+    ]);
     fireEvent.change(phoneInput, { target: { value: '13800138000' } });
     expect(loginButton).toBeEnabled();
   });
@@ -499,18 +545,7 @@ describe('PhoneLogin captcha flow', () => {
 
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    );
+    await requestSmsCode();
 
     const otpInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
@@ -528,36 +563,93 @@ describe('PhoneLogin captcha flow', () => {
     );
   });
 
-  test('does not enable SMS send without captcha code', async () => {
+  test('loads captcha only on an eligible click and never sends an unsolved challenge', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
-
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
+    expect(sendCodeButton()).toBeDisabled();
+    expect(screen.queryByTestId('captcha-input')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
+      target: { value: 'invalid' },
     });
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(sendCodeButton());
+    expect(apiService.getCaptcha).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
 
-    expect(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
-    ).toBeDisabled();
+    fillValidPhone();
+    fireEvent.click(screen.getByRole('checkbox'));
+    const pageSendButton = sendCodeButton();
+    const dialog = openCaptcha();
+    await waitFor(() =>
+      expect(dialog.getByTestId('captcha-input')).toBeEnabled(),
+    );
+
+    const dialogSendButton = dialog.getByRole('button', {
+      name: 'module.auth.captchaContinue',
+    });
+    expect(dialogSendButton).toBeDisabled();
+    fireEvent.click(pageSendButton);
+    fireEvent.click(dialogSendButton);
+    expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
+    expect(apiService.verifyCaptcha).not.toHaveBeenCalled();
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
+    ]);
+
+    fireEvent.click(dialog.getByRole('button', { name: 'common.core.cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(pageSendButton).toHaveFocus());
   });
+
+  test('opens captcha after confirming terms and leaves it hidden after cancelling terms', async () => {
+    render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+    fillValidPhone();
+    fireEvent.click(sendCodeButton());
+    fireEvent.click(screen.getByRole('button', { name: mockTermsCancelLabel }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(apiService.getCaptcha).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(sendCodeButton());
+    fireEvent.click(screen.getByRole('button', { name: mockTermsAgreeLabel }));
+    await waitFor(() =>
+      expect(screen.getByTestId('captcha-input')).toBeEnabled(),
+    );
+    expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_open', {}],
+    ]);
+  });
+
+  test.each(['throws', 'rejects'])(
+    'sends SMS when tracking %s',
+    async failure => {
+      const error = new Error('tracking unavailable');
+      if (failure === 'throws') {
+        mockTrackEvent.mockImplementationOnce(() => {
+          throw error;
+        });
+      } else {
+        mockTrackEvent.mockRejectedValueOnce(error);
+      }
+      render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+      await requestSmsCode();
+
+      await waitFor(() =>
+        expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1),
+      );
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_sms_captcha_open', {}],
+      ]);
+    },
+  );
 
   test('keeps the phone editable during the SMS cooldown', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
     const phoneInput = screen.getByLabelText('module.auth.phone');
-    fireEvent.change(phoneInput, { target: { value: '13800138000' } });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'module.auth.sendVerificationCode',
-      }),
-    );
+    await requestSmsCode();
 
     await waitFor(() => expect(apiService.sendSmsCode).toHaveBeenCalled());
     expect(phoneInput).toBeEnabled();
@@ -570,19 +662,7 @@ describe('PhoneLogin captcha flow', () => {
     });
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
-    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
-    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
-      target: { value: '13800138000' },
-    });
-    fireEvent.change(screen.getByTestId('captcha-input'), {
-      target: { value: '0000' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'module.auth.sendVerificationCode',
-      }),
-    );
+    await requestSmsCode();
 
     await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
     expect(mockToast).toHaveBeenCalledWith({

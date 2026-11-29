@@ -65,15 +65,13 @@ export const loginWithPhone = async (
   }
 
   const captchaInput = page.getByTestId('captcha-input');
-  await expect(captchaInput).toBeVisible();
-  await captchaInput.fill(DEFAULT_CAPTCHA);
+  await expect(captchaInput).toBeHidden();
 
   const sendOtpButton = page
     .locator('#otp')
     .locator('xpath=ancestor::div[1]/following-sibling::button[1]');
   await sendOtpButton.click();
 
-  const otpInput = page.locator('#otp');
   if (
     await page
       .getByRole('alertdialog')
@@ -84,6 +82,13 @@ export const loginWithPhone = async (
     await buttons.last().click();
   }
 
+  const captchaDialog = page.getByRole('dialog').filter({ has: captchaInput });
+  await expect(captchaDialog).toBeVisible();
+  await captchaInput.fill(DEFAULT_CAPTCHA);
+  await captchaDialog.locator('button[type="submit"]').click();
+  await expect(captchaDialog).toBeHidden();
+
+  const otpInput = page.locator('#otp');
   await expect(otpInput).toBeEnabled();
   await otpInput.fill(DEFAULT_OTP);
   await otpInput.press('Enter');

@@ -15,6 +15,8 @@ interface ImageCaptchaInputProps {
   disabled?: boolean;
   error?: string;
   id?: string;
+  hideLabel?: boolean;
+  placeholder?: string;
   onChange: (value: string) => void;
   onRefresh: () => void;
 }
@@ -26,26 +28,30 @@ export function ImageCaptchaInput({
   disabled = false,
   error,
   id = 'captcha',
+  hideLabel = false,
+  placeholder,
   onChange,
   onRefresh,
 }: ImageCaptchaInputProps) {
   const { t } = useTranslation();
+  const label = t('module.auth.captcha');
   const refreshLabel = t('module.auth.captchaRefresh');
 
   return (
     <div className='space-y-2'>
-      <Label htmlFor={id}>{t('module.auth.captcha')}</Label>
+      {!hideLabel && <Label htmlFor={id}>{label}</Label>}
       <div className='flex gap-2'>
         <Input
           id={id}
+          aria-label={hideLabel ? label : undefined}
           data-testid='captcha-input'
           value={value}
           onChange={event => onChange(event.target.value)}
-          placeholder={t('module.auth.captchaPlaceholder')}
+          placeholder={placeholder ?? t('module.auth.captchaPlaceholder')}
           autoComplete='off'
           disabled={disabled || isLoading}
           className={cn(
-            'text-base uppercase placeholder:normal-case sm:text-sm',
+            'min-w-0 text-base uppercase placeholder:normal-case sm:text-sm',
             error && 'border-red-500',
           )}
         />
@@ -61,7 +67,7 @@ export function ImageCaptchaInput({
             <Image
               data-testid='captcha-image'
               src={image}
-              alt={t('module.auth.captcha')}
+              alt={label}
               width={144}
               height={40}
               unoptimized

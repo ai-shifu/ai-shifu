@@ -343,6 +343,41 @@ The only contact enum is `surface=admin|invite|other`.
 Credentials, mobile/email identifiers, OAuth code/state, token, user ID, and raw
 backend messages are excluded.
 
+### SMS CAPTCHA prompt
+
+- Business question: how often does the on-demand image challenge interrupt an
+  accepted SMS code request on the sign-in page?
+- Metric and count unit: count `learner_sms_captcha_open` events per week, one
+  event per accepted opening. This measures prompt volume, including repeats,
+  without a denominator or per-request join to the existing login events.
+- Trigger and population: emit when a guest with a valid phone number and
+  accepted terms opens the CAPTCHA dialog from Cook Web phone sign-in, including
+  a new request after cancellation or cooldown. Exclude page views, other sign-in
+  methods, cancelled terms confirmation, settings, previews, and test traffic
+  in production reporting.
+- Deduplication: the open dialog and send cooldown guard prevent repeated opens
+  in the mounted form. Refreshing the image, retrying a response, and closing the
+  dialog emit no additional event. This is a synchronous UI signal, independent
+  of challenge availability or eventual SMS delivery.
+- Payload and correlation: `{}`. The event name identifies the surface and
+  action. Phone numbers, challenge IDs, answers, tickets, and provider details
+  are excluded.
+- Consumer and compatibility: the Cook Web sign-in UX review uses this additive
+  Umami series. Existing login events keep their meaning and payloads. No backfill.
+- Verification: cover opening timing, blocked actions, repeat handling, exact
+  payload, and continued verification and delivery when tracking fails.
+
+### Sign-in help
+
+The sign-in UX review uses weekly counts of `learner_login_help_open` to
+measure how often visitors reach the login feedback form. Emit the event
+once when the form mounts, whether opened from the login footer, a direct
+link, or browser history. Reopening or reloading the form counts as another
+view. Ordinary login views, input edits, and submissions do not count.
+Production reporting excludes internal and test traffic. The payload is
+`{}`. The event is additive and best-effort. No contact details, feedback,
+credentials, or URL data belong in the payload.
+
 ## Device authorization
 
 - Business question: which device-authorization prompts are resolved by the
