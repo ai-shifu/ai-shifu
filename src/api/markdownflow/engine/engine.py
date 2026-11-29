@@ -912,6 +912,7 @@ class Engine:
             script_options=script_options(script_text) if uses_syntax else {},
             script_text_inputs=text_inputs,
             script_questions=script_questions,
+            interaction_specs=session.interaction_specs,
             translated_controls=bool(self.output_language),
             literal_interaction_markup=authored_interaction_markup(script_text),
             # The lesson's own script only: a brief or a reference document may show `?[继续]`

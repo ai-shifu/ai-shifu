@@ -494,8 +494,11 @@ async def test_different_input_hint_still_asks_to_choose_the_binding() -> None:
 
 
 @pytest.mark.anyio
-async def test_adopted_binding_still_trips_the_repeated_question_guard() -> None:
-    """A word-for-word repeat of a reworded question is caught after its answer."""
+@pytest.mark.parametrize("repeat", ["reworded", "binding"])
+async def test_adopted_binding_still_trips_the_repeated_question_guard(
+    repeat: str,
+) -> None:
+    """A repeat is caught whether it resends the reworded question or its adopted binding."""
     lead_in = "Before we choose a topic, think about what you want to build next."
     reworded = "What would you like to learn?"
     calls = 0
@@ -520,7 +523,13 @@ async def test_adopted_binding_still_trips_the_repeated_question_guard() -> None
                 name="interact",
                 tool_call_id=f"goal-{calls}",
                 json_args=json.dumps(
-                    {"type": "text", "question": reworded, "placeholder": "Goal"}
+                    {
+                        "type": "text",
+                        "question": reworded
+                        if calls == 1 or repeat == "reworded"
+                        else "learning_goal",
+                        "placeholder": "Goal",
+                    }
                 ),
             )
         }

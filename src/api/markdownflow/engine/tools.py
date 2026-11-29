@@ -38,7 +38,7 @@ from .interaction_markup import INTERACTION_MARKUP_RETRY, contains_interaction_m
 from .session import answer_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from pydantic_ai.tools import ToolDefinition
 
@@ -96,6 +96,8 @@ class Deps:
     # Authored text-input questions, used only to repair an extra placeholder button.
     script_text_inputs: tuple[_Question, ...] = ()
     script_questions: tuple[_Question, ...] = ()
+    # Resolved specs of earlier questions by tool call ID; history keeps the raw arguments.
+    interaction_specs: Mapping[str, InteractionSpec] = field(default_factory=dict)
     translated_controls: bool = False
     literal_interaction_markup: frozenset[str] = frozenset()
     interaction_markup_pending: bool = False
@@ -452,11 +454,22 @@ def _restorable_text_inputs(
     kind: InteractionType,
     options: list[Option],
     placeholder: str | None,
+    *,
+    any_hint: bool = False,
 ) -> list[_Question]:
-    """Return authored mixed controls this call matches once its text input is restored."""
+    """Return authored mixed controls this call matches once its text input is restored.
+
+    `any_hint` also counts controls whose authored hint is empty; they cannot repair a hint
+    but still compete for a binding.
+    """
+    controls = (
+        tuple(item for item in deps.script_questions if item.text)
+        if any_hint
+        else deps.script_text_inputs
+    )
     return [
         item
-        for item in deps.script_text_inputs
+        for item in controls
         if (
             candidate := _script_text_input_candidate(
                 item, kind, options, placeholder, restore_missing_input=True
@@ -688,6 +701,21 @@ def _asked(call: ToolCallPart, written: dict[str, str]) -> tuple[object, ...] | 
     )
 
 
+def _asked_forms(
+    call: ToolCallPart,
+    written: dict[str, str],
+    specs: Mapping[str, InteractionSpec],
+) -> tuple[tuple[object, ...], ...]:
+    """Return an earlier call's question as sent and under the binding the host resolved."""
+    asked = _asked(call, written)
+    if asked is None:
+        return ()
+    spec = specs.get(call.tool_call_id or "")
+    if spec is None or not spec.question_owns_memory or spec.question == asked[1]:
+        return (asked,)
+    return (asked, (asked[0], spec.question.strip(), *asked[2:]))
+
+
 def asks_the_answered_question_again(
     ctx: RunContext[Deps],
     kind: str,
@@ -736,7 +764,11 @@ def asks_the_answered_question_again(
         ]
         if not calls:
             continue
-        matching = [call for call in calls if _asked(call, written) == question]
+        matching = [
+            call
+            for call in calls
+            if question in _asked_forms(call, written, ctx.deps.interaction_specs)
+        ]
         return any(
             _turn_text_before(messages, index, call.tool_call_id) == now
             for call in matching
@@ -1085,6 +1117,7 @@ async def interact(
                 placeholder,
                 allow_different_hint=True,
             )
+        competing: set[str | None] = set()
         if (
             direction is None
             and authored_questions
@@ -1098,12 +1131,12 @@ async def interact(
                 ctx.deps, type, question, normalized_options, placeholder
             )
             # A reworded mixed control that lost its text input matches its choices only;
-            # count it as a competitor, whatever the wording, before choosing a binding.
+            # count it as a competitor, whatever the wording or hint, before choosing a binding.
             competing = (
                 {
                     item.variable
                     for item in _restorable_text_inputs(
-                        ctx.deps, type, normalized_options, placeholder
+                        ctx.deps, type, normalized_options, placeholder, any_hint=True
                     )
                 }
                 if normalized_options
@@ -1132,8 +1165,11 @@ async def interact(
             and None not in authored_questions
             and question not in authored_questions
         ):
+            # Name the competing mixed controls too, so the choice is not steered to a twin.
             authored_wordings = sorted(
-                wording for wording in authored_questions if wording is not None
+                wording
+                for wording in authored_questions | competing
+                if wording is not None
             )
             message = (
                 "Set question to the exact text of the intended authored question from these matching controls: "

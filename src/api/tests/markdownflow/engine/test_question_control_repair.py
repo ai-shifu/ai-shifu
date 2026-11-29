@@ -336,9 +336,12 @@ async def _answer(
 
 
 @pytest.mark.anyio
-async def test_reworded_mixed_question_is_not_adopted_as_a_choice_only_binding() -> (
-    None
-):
+@pytest.mark.parametrize(
+    "text_input", ["...Another route", "..."], ids=["hint", "empty"]
+)
+async def test_reworded_mixed_question_is_not_adopted_as_a_choice_only_binding(
+    text_input: str,
+) -> None:
     """A mixed control that lost its text input competes with a choice-only twin."""
     options = [
         {"display": "North", "value": "north"},
@@ -356,24 +359,29 @@ async def test_reworded_mixed_question_is_not_adopted_as_a_choice_only_binding()
         attempts += 1
         if attempts == 2:
             assert any(
-                isinstance(part, RetryPromptPart) and part.tool_name == "interact"
+                isinstance(part, RetryPromptPart)
+                and part.tool_name == "interact"
+                and "preferred_route" in str(part.content)
                 for part in messages[-1].parts
             )
         wording = "Which way do you prefer?" if attempts == 1 else "preferred_route"
+        # Without an authored hint there is no text to restore, so the retry sends the
+        # mixed control itself.
+        kind = "single_or_text" if attempts == 2 and text_input == "..." else "single"
         yield wording
         yield {
             0: DeltaToolCall(
                 name="interact",
                 tool_call_id=f"attempt-{attempts}",
                 json_args=json.dumps(
-                    {"type": "single", "question": wording, "options": options}
+                    {"type": kind, "question": wording, "options": options}
                 ),
             )
         }
 
     engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
     session = await engine.new_session(
-        "?[%{{preferred_route}} North//north | South//south | ...Another route]\n"
+        f"?[%{{{{preferred_route}}}} North//north | South//south | {text_input}]\n"
         "?[%{{backup_route}} North//north | South//south]"
     )
     events = [event async for event in engine.run_turn(session)]
