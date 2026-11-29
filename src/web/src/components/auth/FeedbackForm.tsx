@@ -25,7 +25,6 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
   const [emailError, setEmailError] = useState('');
   const [contentError, setContentError] = useState('');
   const { t } = useTranslation();
-
   const validateEmail = (email: string) => {
     if (!email) {
       setEmailError(t('module.auth.emailEmpty'));

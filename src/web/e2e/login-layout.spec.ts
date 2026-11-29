@@ -2,27 +2,28 @@ import { expect, test, type Locator } from '@playwright/test';
 import enAuth from '../../i18n/en-US/modules/auth.json';
 import zhAuth from '../../i18n/zh-CN/modules/auth.json';
 
-async function expectHintToFit(field: Locator) {
-  const copy = await field.getAttribute('placeholder');
-  const hint = field.locator('..').getByText(copy!, { exact: true });
-  await expect(hint).toBeVisible();
-  const box = await field.boundingBox();
-  const fits = await hint.evaluate((element, bounds) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    const lines = Array.from(range.getClientRects());
-    return (
-      lines.length > 0 &&
-      lines.every(
-        line =>
-          line.left >= bounds.x &&
-          line.right <= bounds.x + bounds.width &&
-          line.top >= bounds.y &&
-          line.bottom <= bounds.y + bounds.height,
-      )
-    );
-  }, box!);
-  expect(fits, `Visible text must fit the input: ${copy}`).toBe(true);
+async function expectNativeHintToFit(input: Locator, width: number) {
+  const hint = await input.evaluate((field: HTMLInputElement) => {
+    const style = getComputedStyle(field);
+    const placeholder = getComputedStyle(field, '::placeholder');
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    canvas.font = `${placeholder.fontWeight} ${placeholder.fontSize} ${placeholder.fontFamily}`;
+    return {
+      visible:
+        field.matches(':placeholder-shown') && Number(placeholder.opacity) > 0,
+      fontSize: parseFloat(placeholder.fontSize),
+      textWidth: canvas.measureText(field.placeholder).width,
+      available:
+        field.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight),
+    };
+  });
+  expect(hint.visible).toBe(true);
+  expect(hint.textWidth, `hint width at ${width}px`).toBeLessThanOrEqual(
+    hint.available,
+  );
+  return hint.fontSize;
 }
 
 test('sign-in help has no underline on hover or keyboard focus', async ({
@@ -45,7 +46,7 @@ test('sign-in help has no underline on hover or keyboard focus', async ({
 test.describe('English sign-in on phones', () => {
   test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } });
 
-  test('fits the SMS sign-in hints inside the fields and accepts typing through the hint', async ({
+  test('fits the SMS sign-in hints inside the fields and accepts typing', async ({
     page,
   }) => {
     await page.goto('/login');
@@ -71,50 +72,102 @@ test.describe('English sign-in on phones', () => {
       const card = await page.getByTestId('login-card').boundingBox();
       expect(card!.x).toBeLessThanOrEqual(8);
       expect(width - card!.x - card!.width).toBeLessThanOrEqual(8);
-      await expectHintToFit(phone);
-      await expectHintToFit(code);
+      await expectNativeHintToFit(phone, width);
+      await expectNativeHintToFit(code, width);
     }
 
-    const hint = page.getByText(enAuth.phonePlaceholder, { exact: true });
-    const box = await hint.boundingBox();
-    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await phone.click();
     await expect(phone).toBeFocused();
     await page.keyboard.type('13800138000');
     await expect(phone).toHaveValue('13800138000');
-    await expect(hint).toBeHidden();
     await phone.fill('');
-    await expect(hint).toBeVisible();
+    await expect(phone).toHaveValue('');
+    await expectNativeHintToFit(phone, 430);
   });
+});
 
-  test('specifies Mainland China for the combined phone or username field', async ({
+for (const { locale, auth, placeholder } of [
+  {
+    locale: 'en-US',
+    auth: enAuth,
+    placeholder: 'Phone number (CN) / Username',
+  },
+  { locale: 'zh-CN', auth: zhAuth, placeholder: '手机号或用户名' },
+]) {
+  test.describe(`${locale} password sign-in on phones`, () => {
+    test.use({ locale, viewport: { width: 390, height: 844 } });
+
+    test('fits the combined phone or username hint on one line', async ({
+      page,
+    }) => {
+      await page.route('**/api/runtime-config', route =>
+        route.fulfill({
+          json: {
+            data: {
+              loginMethodsEnabled: ['phone', 'password'],
+              defaultLoginMethod: 'phone',
+            },
+          },
+        }),
+      );
+      await page.goto('/login');
+      await page.getByRole('tab', { name: auth.passwordTab }).click();
+      const identifier = page.getByRole('textbox', {
+        name: auth.identifierPhoneOrUsername,
+      });
+      await expect(identifier).toHaveAttribute('placeholder', placeholder);
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [320, 375, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expectNativeHintToFit(identifier, width);
+      }
+    });
+  });
+}
+
+test.describe('Chinese sign-in', () => {
+  test.use({ locale: 'zh-CN', viewport: { width: 320, height: 568 } });
+
+  test('fits all four sign-in method labels inside their tabs at 375px', async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
     await page.route('**/api/runtime-config', route =>
       route.fulfill({
         json: {
           data: {
-            loginMethodsEnabled: ['phone', 'password'],
-            defaultLoginMethod: 'phone',
+            loginMethodsEnabled: ['phone', 'email', 'password', 'google'],
           },
         },
       }),
     );
     await page.goto('/login');
-    await page.getByRole('tab', { name: enAuth.passwordTab }).click();
-    const identifier = page.getByRole('textbox', {
-      name: enAuth.identifierPhoneOrUsername,
-    });
-    await expect(identifier).toHaveAttribute(
-      'placeholder',
-      'Mainland China phone number or username',
-    );
+    const tabs = page.getByRole('tablist');
+    await expect(tabs.getByRole('tab')).toHaveCount(4);
     await page.evaluate(() => document.fonts.ready);
-    await expectHintToFit(identifier);
+    for (const name of [
+      zhAuth.phoneTab,
+      zhAuth.email,
+      zhAuth.passwordTab,
+      zhAuth.googleTab,
+    ]) {
+      const tab = tabs.getByRole('tab', { name, exact: true });
+      await expect(tab).toBeInViewport({ ratio: 1 });
+      const fits = await tab.evaluate(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const text = range.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return (
+          text.left >= box.left &&
+          text.right <= box.right &&
+          text.top >= box.top &&
+          text.bottom <= box.bottom
+        );
+      });
+      expect(fits, name).toBe(true);
+    }
   });
-});
-
-test.describe('Chinese SMS challenge', () => {
-  test.use({ locale: 'zh-CN', viewport: { width: 320, height: 568 } });
 
   test('fits the full hint at the original input size', async ({ page }) => {
     await page.goto('/login');
@@ -133,24 +186,8 @@ test.describe('Chinese SMS challenge', () => {
 
     for (const width of [320, 375, 390, 580, 639, 640, 1280]) {
       await page.setViewportSize({ width, height: 680 });
-      const hint = await input.evaluate((field: HTMLInputElement) => {
-        const style = getComputedStyle(field);
-        const placeholder = getComputedStyle(field, '::placeholder');
-        const canvas = document.createElement('canvas').getContext('2d')!;
-        canvas.font = `${placeholder.fontWeight} ${placeholder.fontSize} ${placeholder.fontFamily}`;
-        return {
-          fontSize: parseFloat(placeholder.fontSize),
-          textWidth: canvas.measureText(field.placeholder).width,
-          available:
-            field.clientWidth -
-            parseFloat(style.paddingLeft) -
-            parseFloat(style.paddingRight),
-        };
-      });
-      expect(hint.textWidth, `hint width at ${width}px`).toBeLessThanOrEqual(
-        hint.available,
-      );
-      expect(hint.fontSize).toBe(width < 640 ? 16 : 14);
+      const fontSize = await expectNativeHintToFit(input, width);
+      expect(fontSize).toBe(width < 640 ? 16 : 14);
     }
   });
 });

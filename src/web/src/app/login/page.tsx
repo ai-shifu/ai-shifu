@@ -560,7 +560,11 @@ export default function AuthPage() {
               )}
             </CardHeader>
 
-            <CardContent className={hideLoginHeading ? 'pt-6' : undefined}>
+            <CardContent
+              className={
+                hideLoginHeading ? 'pt-6 max-[374px]:px-1.5' : undefined
+              }
+            >
               {authMode === 'login' && (
                 <div className='space-y-6'>
                   {availableMethods.length > 0 ? (
@@ -572,16 +576,12 @@ export default function AuthPage() {
                         }
                         className='w-full'
                       >
-                        <TabsList
-                          className='grid w-full'
-                          style={{
-                            gridTemplateColumns: `repeat(${availableMethods.length}, minmax(0, 1fr))`,
-                          }}
-                        >
+                        <TabsList className='flex h-auto w-full flex-wrap'>
                           {availableMethods.map(method => (
                             <TabsTrigger
                               key={method}
                               value={method}
+                              className='min-w-max flex-1 px-2 sm:px-3'
                             >
                               {method === 'phone'
                                 ? t('module.auth.phoneTab')

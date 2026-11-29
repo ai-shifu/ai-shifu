@@ -40,7 +40,7 @@ export function ImageCaptchaInput({
   return (
     <div className='space-y-2'>
       {!compact && <Label htmlFor={id}>{label}</Label>}
-      <div className={cn('flex gap-2', compact && 'flex-wrap')}>
+      <div className='flex flex-wrap gap-2'>
         <Input
           id={id}
           aria-label={compact ? label : undefined}
@@ -51,8 +51,7 @@ export function ImageCaptchaInput({
           autoComplete='off'
           disabled={disabled || isLoading}
           className={cn(
-            'min-w-0 text-base uppercase placeholder:normal-case sm:text-sm',
-            compact && 'grow basis-48',
+            'min-w-0 grow basis-48 text-base uppercase placeholder:normal-case sm:text-sm',
             error && 'border-red-500',
           )}
         />

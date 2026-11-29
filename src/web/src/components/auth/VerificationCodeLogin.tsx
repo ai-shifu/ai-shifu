@@ -11,7 +11,7 @@ import { SmsCaptchaDialog } from '@/components/auth/SmsCaptchaDialog';
 import { TermsConfirmDialog } from '@/components/auth/TermsConfirmDialog';
 import { TermsCheckbox } from '@/components/TermsCheckbox';
 import { Button } from '@/components/ui/Button';
-import { WrappingPlaceholderInput } from '@/components/auth/WrappingPlaceholderInput';
+import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
@@ -108,6 +108,7 @@ export function VerificationCodeLogin({
         isValid: isValidEmail,
       };
   const codeInputId = isPhone ? 'otp' : 'email-code';
+  const codePlaceholder = t('module.auth.verificationCodePlaceholder');
 
   const startCountdown = useCallback(() => {
     setShowCodeInput(true);
@@ -314,29 +315,25 @@ export function VerificationCodeLogin({
       )}
       <div className='space-y-4'>
         <div className='space-y-2'>
-          <Label
-            htmlFor={identifierConfig.id}
-            className={identifierError ? 'text-red-500' : ''}
-          >
-            {identifierConfig.label}
-          </Label>
-          <div
-            dir={showCallingCode ? 'ltr' : undefined}
-            className={cn(
-              showCallingCode &&
-                'flex min-h-8 rounded-md border border-input bg-background focus-within:outline focus-within:outline-1 focus-within:outline-ring',
-              showCallingCode && identifierError && 'border-red-500',
-            )}
-          >
-            {showCallingCode && (
-              <span
-                id='phone-country-code'
-                className='flex shrink-0 items-center border-r border-inherit px-3 text-sm'
+          <div className='relative space-y-2'>
+            <div className='flex flex-wrap items-center gap-x-2'>
+              <Label
+                htmlFor={identifierConfig.id}
+                className={identifierError ? 'text-red-500' : ''}
               >
-                {CHINA_CALLING_CODE}
-              </span>
-            )}
-            <WrappingPlaceholderInput
+                {identifierConfig.label}
+              </Label>
+              {showCallingCode && (
+                <span
+                  id='phone-country-code'
+                  dir='ltr'
+                  className='pointer-events-none text-sm text-muted-foreground sm:absolute sm:bottom-0 sm:left-0 sm:flex sm:h-8 sm:items-center sm:border-r sm:px-3 sm:text-foreground'
+                >
+                  {CHINA_CALLING_CODE}
+                </span>
+              )}
+            </div>
+            <Input
               id={identifierConfig.id}
               type={identifierConfig.inputType}
               dir={isPhone ? 'auto' : undefined}
@@ -351,10 +348,9 @@ export function VerificationCodeLogin({
               }
               autoComplete={identifierConfig.autoComplete}
               className={cn(
-                showCallingCode && 'rounded-l-none border-0',
-                !showCallingCode &&
-                  identifierError &&
-                  'border-red-500 focus-visible:ring-red-500',
+                'min-w-0 text-base max-[374px]:px-1 sm:text-sm',
+                showCallingCode && 'sm:pl-14',
+                identifierError && 'border-red-500 focus-visible:ring-red-500',
               )}
             />
           </div>
@@ -374,25 +370,35 @@ export function VerificationCodeLogin({
               : t('module.auth.verificationCode')}
           </Label>
           <div className='flex flex-wrap items-center gap-2'>
-            <WrappingPlaceholderInput
-              ref={codeInputRef}
-              id={codeInputId}
-              type='text'
-              placeholder={t('module.auth.verificationCodePlaceholder')}
-              value={verificationCode}
-              onChange={event =>
-                setVerificationCode(
-                  normalizeVerificationCode(event.target.value),
-                )
-              }
-              onKeyDown={handleCodeKeyDown}
-              disabled={isLoading || !showCodeInput}
-              inputMode='numeric'
-              autoComplete='one-time-code'
-              name='one-time-code'
-              pattern='[0-9]*'
-              enterKeyHint='done'
-            />
+            <div className='relative h-8 w-max min-w-0 max-w-full grow'>
+              {/* Reserve one line for the hint before laying out the send button. */}
+              <span
+                aria-hidden='true'
+                className='invisible block overflow-hidden whitespace-pre border border-transparent px-3 text-base sm:text-sm'
+              >
+                {codePlaceholder}
+              </span>
+              <Input
+                ref={codeInputRef}
+                id={codeInputId}
+                type='text'
+                placeholder={codePlaceholder}
+                value={verificationCode}
+                onChange={event =>
+                  setVerificationCode(
+                    normalizeVerificationCode(event.target.value),
+                  )
+                }
+                onKeyDown={handleCodeKeyDown}
+                disabled={isLoading || !showCodeInput}
+                inputMode='numeric'
+                autoComplete='one-time-code'
+                name='one-time-code'
+                pattern='[0-9]*'
+                enterKeyHint='done'
+                className='absolute inset-0 min-w-0 text-base sm:text-sm'
+              />
+            </div>
             <Button
               ref={sendButtonRef}
               aria-haspopup={isPhone ? 'dialog' : undefined}
