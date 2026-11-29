@@ -26,9 +26,9 @@ if TYPE_CHECKING:
 
 _TERMINAL_TOOLS = frozenset({"interact", "finish"})
 # Each repair answers the rejection it is shown. A weaker model can fix one mistake and make a
-# different one: on CN production lessons (2026-11-29) DeepSeek Flash first omitted the question,
-# then asked the author's hint as the question, and the single repair failed 4 in 12 local
-# replays of the same step. A second repair recovers those; a third mostly repeats itself.
+# different one: replaying a CN production lesson (2026-11-29), DeepSeek Flash first omitted the
+# question, then asked the author's hint as the question, and one repair was not enough. Two keep
+# the extra latency bounded to one more request.
 MAX_FEEDBACK_REPAIRS = 2
 
 
