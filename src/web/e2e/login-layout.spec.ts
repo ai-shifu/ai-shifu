@@ -90,7 +90,7 @@ for (const { locale, auth, placeholder } of [
   {
     locale: 'en-US',
     auth: enAuth,
-    placeholder: 'Phone number (CN) / Username',
+    placeholder: 'Phone number (CN) or username',
   },
   { locale: 'zh-CN', auth: zhAuth, placeholder: '手机号或用户名' },
 ]) {
