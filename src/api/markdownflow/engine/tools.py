@@ -728,6 +728,18 @@ def _asked_forms(
     return tuple(dict.fromkeys((asked, resolved)))
 
 
+# Not a flat refusal: a script can ask again after a wrong answer, with the same correction
+# each time. Put that way, it is said to this answer and so reads differently.
+_REPEATED_QUESTION_RETRY = (
+    "The learner has just answered this question, and you have written the same text "
+    "as before and asked it again, word for word -- to the learner that is the lesson "
+    "stuck in a loop. If their answer completes this step, do not ask again: go on with "
+    "the next step of the script, or call `finish` if nothing in it remains. If the "
+    "script has you ask again, first say what about this particular answer falls short, "
+    "then ask."
+)
+
+
 def asks_the_answered_question_again(
     ctx: RunContext[Deps],
     kind: str,
@@ -1255,17 +1267,7 @@ async def interact(
         # also checked under the wording the model actually sent.
         for wording in dict.fromkeys((question, sent_question or question))
     ):
-        # Not a flat refusal: a script can ask again after a wrong answer, with the same
-        # correction each time. Put that way, it is said to this answer and so reads differently.
-        msg = (
-            "The learner has just answered this question, and you have written the same text "
-            "as before and asked it again, word for word -- to the learner that is the lesson "
-            "stuck in a loop. If their answer completes this step, do not ask again: go on with "
-            "the next step of the script, or call `finish` if nothing in it remains. If the "
-            "script has you ask again, first say what about this particular answer falls short, "
-            "then ask."
-        )
-        raise ModelRetry(msg)
+        raise ModelRetry(_REPEATED_QUESTION_RETRY)
     if ctx.deps.script_options and (legacy_call or not generated_control):
         options = [
             _as_the_script_writes_it(o, ctx.deps.script_options) for o in options or []
@@ -1298,6 +1300,27 @@ async def interact(
             ctx.deps.script_questions,
             restore_missing_input=restore_missing_input,
         )
+        restored = (spec.type, spec.options, spec.placeholder) != (
+            type,
+            options or [],
+            placeholder,
+        )
+        # The control as shown, with any authored hint restored, is compared too: a repeat
+        # that omits a hint the earlier question showed is still the same question.
+        if (
+            restored
+            and not legacy_call
+            and asks_the_answered_question_again(
+                ctx,
+                spec.type,
+                spec.question,
+                None,
+                spec.options,
+                spec.placeholder,
+                generated_control=spec.generated_control,
+            )
+        ):
+            raise ModelRetry(_REPEATED_QUESTION_RETRY)
     if (
         spec.type == "single"
         and len(spec.options) == 1

@@ -538,7 +538,9 @@ async def test_question_naming_another_binding_is_not_adopted() -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("repeat", ["reworded", "binding", "restored_hint"])
+@pytest.mark.parametrize(
+    "repeat", ["reworded", "binding", "restored_hint", "omitted_hint"]
+)
 async def test_adopted_binding_still_trips_the_repeated_question_guard(
     repeat: str,
 ) -> None:
@@ -573,10 +575,11 @@ async def test_adopted_binding_still_trips_the_repeated_question_guard(
                         if calls == 1 or repeat == "reworded"
                         else "learning_goal",
                         # `restored_hint`: the first call omits the hint the host restores,
-                        # and the repeat sends it.
+                        # and the repeat sends it; `omitted_hint` is the reverse.
                         **(
                             {}
-                            if calls == 1 and repeat == "restored_hint"
+                            if (calls == 1 and repeat == "restored_hint")
+                            or (calls > 1 and repeat == "omitted_hint")
                             else {"placeholder": "Goal"}
                         ),
                     }
