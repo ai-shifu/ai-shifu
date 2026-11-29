@@ -494,7 +494,51 @@ async def test_different_input_hint_still_asks_to_choose_the_binding() -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("repeat", ["reworded", "binding"])
+async def test_question_naming_another_binding_is_not_adopted() -> None:
+    """Naming one authored binding with another's hint asks the model to choose."""
+    attempts = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal attempts
+        attempts += 1
+        if attempts > 2:
+            yield "Continue teaching."
+            return
+        if attempts == 2:
+            assert any(
+                isinstance(part, RetryPromptPart)
+                and "learning_goal" in str(part.content)
+                for part in messages[-1].parts
+            )
+        yield "Tell me about it."
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"attempt-{attempts}",
+                json_args=json.dumps(
+                    {
+                        "type": "text",
+                        "question": "topic" if attempts == 1 else "learning_goal",
+                        "placeholder": "Share your goal",
+                    }
+                ),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
+    session = await engine.new_session(
+        "?[{{topic}}...Name a topic]\n?[{{learning_goal}}...Share your goal]"
+    )
+    events = [event async for event in engine.run_turn(session)]
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.id == "attempt-2"
+    assert interaction.spec.question == "learning_goal"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("repeat", ["reworded", "binding", "restored_hint"])
 async def test_adopted_binding_still_trips_the_repeated_question_guard(
     repeat: str,
 ) -> None:
@@ -528,7 +572,13 @@ async def test_adopted_binding_still_trips_the_repeated_question_guard(
                         "question": reworded
                         if calls == 1 or repeat == "reworded"
                         else "learning_goal",
-                        "placeholder": "Goal",
+                        # `restored_hint`: the first call omits the hint the host restores,
+                        # and the repeat sends it.
+                        **(
+                            {}
+                            if calls == 1 and repeat == "restored_hint"
+                            else {"placeholder": "Goal"}
+                        ),
                     }
                 ),
             )

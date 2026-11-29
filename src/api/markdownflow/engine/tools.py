@@ -713,9 +713,19 @@ def _asked_forms(
     if asked is None:
         return ()
     spec = specs.get(call.tool_call_id or "")
-    if spec is None or not spec.question_owns_memory or spec.question == asked[1]:
+    if spec is None or not spec.question_owns_memory:
         return (asked,)
-    return (asked, (asked[0], spec.question.strip(), *asked[2:]))
+    # The saved spec holds the control as shown: its binding and any restored hint. The
+    # variable stays as sent, which the question-only comparison leaves empty.
+    resolved = _question(
+        spec.type,
+        spec.question,
+        asked[2],
+        spec.options,
+        spec.placeholder,
+        {} if spec.generated_control else written,
+    )
+    return tuple(dict.fromkeys((asked, resolved)))
 
 
 def asks_the_answered_question_again(
@@ -1153,6 +1163,9 @@ async def interact(
                 and len(authored_wordings) == 1
                 and strict_questions == authored_questions
                 and competing <= authored_questions
+                # A question naming another authored binding is a wrong choice, not wording.
+                and question
+                not in {item.variable for item in ctx.deps.script_questions}
             ):
                 # Only one authored binding has these controls, so the intended answer key
                 # is not in doubt. Use it rather than spend the single feedback repair
