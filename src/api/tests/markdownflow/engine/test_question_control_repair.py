@@ -337,10 +337,12 @@ async def _answer(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "text_input", ["...Another route", "..."], ids=["hint", "empty"]
+    ("text_input", "sent_hint"),
+    [("...Another route", None), ("...", None), ("...Another route", "Otra ruta")],
+    ids=["hint", "empty", "localized_hint"],
 )
 async def test_reworded_mixed_question_is_not_adopted_as_a_choice_only_binding(
-    text_input: str,
+    text_input: str, sent_hint: str | None
 ) -> None:
     """A mixed control that lost its text input competes with a choice-only twin."""
     options = [
@@ -368,14 +370,20 @@ async def test_reworded_mixed_question_is_not_adopted_as_a_choice_only_binding(
         # Without an authored hint there is no text to restore, so the retry sends the
         # mixed control itself.
         kind = "single_or_text" if attempts == 2 and text_input == "..." else "single"
+        args: dict[str, object] = {
+            "type": kind,
+            "question": wording,
+            "options": options,
+        }
+        if attempts == 1 and sent_hint is not None:
+            # A translated hint must not hide the mixed control from the ambiguity check.
+            args["placeholder"] = sent_hint
         yield wording
         yield {
             0: DeltaToolCall(
                 name="interact",
                 tool_call_id=f"attempt-{attempts}",
-                json_args=json.dumps(
-                    {"type": kind, "question": wording, "options": options}
-                ),
+                json_args=json.dumps(args),
             )
         }
 

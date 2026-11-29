@@ -455,24 +455,26 @@ def _restorable_text_inputs(
     options: list[Option],
     placeholder: str | None,
     *,
-    any_hint: bool = False,
+    competitors: bool = False,
 ) -> list[_Question]:
     """Return authored mixed controls this call matches once its text input is restored.
 
-    `any_hint` also counts controls whose authored hint is empty; they cannot repair a hint
-    but still compete for a binding.
+    `competitors` finds every mixed control that could own these choices: one with an
+    empty authored hint, and one whose hint the call sent translated or reworded. Such a
+    control cannot repair a hint but still competes for a binding.
     """
     controls = (
         tuple(item for item in deps.script_questions if item.text)
-        if any_hint
+        if competitors
         else deps.script_text_inputs
     )
+    hint = None if competitors else placeholder
     return [
         item
         for item in controls
         if (
             candidate := _script_text_input_candidate(
-                item, kind, options, placeholder, restore_missing_input=True
+                item, kind, options, hint, restore_missing_input=True
             )
         )
         is not None
@@ -1136,7 +1138,11 @@ async def interact(
                 {
                     item.variable
                     for item in _restorable_text_inputs(
-                        ctx.deps, type, normalized_options, placeholder, any_hint=True
+                        ctx.deps,
+                        type,
+                        normalized_options,
+                        placeholder,
+                        competitors=True,
                     )
                 }
                 if normalized_options
