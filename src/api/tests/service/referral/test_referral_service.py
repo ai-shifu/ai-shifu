@@ -73,6 +73,7 @@ def signup_trial(
     monkeypatch.setattr(
         "flaskr.service.billing.trials._is_billing_enabled", lambda: True
     )
+    referral_app.config["ADMIN_LOGIN_GRANT_CREATOR_WITH_DEMO"] = True
     with app_context_scope(referral_app):
         product = build_billing_product(
             BILLING_TRIAL_PRODUCT_BID,
@@ -471,7 +472,9 @@ def test_invite_preview_reads_current_signup_trial_without_recognized_invite(
     }
 
 
-@pytest.mark.parametrize("unavailable_reason", ["disabled", "private", "no_credit"])
+@pytest.mark.parametrize(
+    "unavailable_reason", ["disabled", "no_creator_grant", "private", "no_credit"]
+)
 def test_invite_preview_does_not_advertise_unavailable_signup_trial(
     referral_app: Flask,
     signup_trial: BillingProduct,
@@ -482,6 +485,8 @@ def test_invite_preview_does_not_advertise_unavailable_signup_trial(
         monkeypatch.setattr(
             "flaskr.service.billing.trials._is_billing_enabled", lambda: False
         )
+    elif unavailable_reason == "no_creator_grant":
+        referral_app.config["ADMIN_LOGIN_GRANT_CREATOR_WITH_DEMO"] = False
     elif unavailable_reason == "private":
         signup_trial.metadata_json = {BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG: False}
     else:

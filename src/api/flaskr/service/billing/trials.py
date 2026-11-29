@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from flask import current_app
 from flaskr.dao import db, uow
 from flaskr.dao.uow import (
     app_context_scope,
@@ -173,6 +174,10 @@ def _resolve_trial_product_reference() -> BillingProduct | dict[str, object] | N
 def resolve_public_signup_trial_days() -> int | None:
     """Read the configured duration of the trial offered to new creators."""
     if not _is_billing_enabled():
+        return None
+    # Invited signups become creators, and so receive the trial, only through
+    # the admin-login auto grant.
+    if not current_app.config.get("ADMIN_LOGIN_GRANT_CREATOR_WITH_DEMO", False):
         return None
     product_ref = _resolve_trial_product_reference()
     if product_ref is None or not _trial_product_public_enabled(product_ref):

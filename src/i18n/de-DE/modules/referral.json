@@ -29,7 +29,7 @@
       "inviterReward": "Für jeden Freund, der sich über Ihre Einladung erfolgreich registriert, erhalten Sie {cycles, plural, one {# Monat} other {# Monate}} Basic-Tarif mit {credits} Credits im Wert von 199 RMB.",
       "unregistered": "Teilen Sie Ihren Einladungslink mit neuen Nutzern, die sich noch nicht für AI Shifu angemeldet haben."
     },
-    "shareMessage": "Ich verwandle mit AI Shifu mein Wissen und meine Erfahrungen in persönliche interaktive Kurse. Probier es auch aus: Nach der Registrierung erhältst du einen kostenlosen {days}-Tage-Testtarif. Registrieren: {url}",
+    "shareMessage": "Ich verwandle mit AI Shifu mein Wissen und meine Erfahrungen in persönliche interaktive Kurse. Probier es auch aus: Nach der Registrierung erhältst du einen kostenlosen {days, plural, one {#-Tages-Testtarif} other {#-Tage-Testtarif}}. Registrieren: {url}",
     "shareMessageWithoutTrial": "Ich verwandle mit AI Shifu mein Wissen und meine Erfahrungen in persönliche interaktive Kurse. Probier es auch aus: {url}",
     "title": "Freunde einladen",
     "tooltips": {
@@ -51,7 +51,7 @@
     "register": "Kostenlos registrieren und starten",
     "submitFailed": "Der Einladungscode konnte nicht übermittelt werden. Bitte versuchen Sie es später erneut.",
     "title": "Sie wurden eingeladen, AI Shifu auszuprobieren!",
-    "trialHint": "Registrieren Sie sich, um einen kostenlosen {days}-Tage-Testplan zu erhalten"
+    "trialHint": "Registrieren Sie sich, um einen kostenlosen {days, plural, one {#-Tages-Testplan} other {#-Tage-Testplan}} zu erhalten"
   },
   "operator": {
     "actions": {
