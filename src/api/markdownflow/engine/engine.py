@@ -639,7 +639,7 @@ class Engine:
                     interact,
                     # Navigation without a question must be able to omit the field.
                     strict=False,
-                    max_retries=3,
+                    max_retries=max(3, FEEDBACK_TOOL_RETRIES),
                     prepare=prepare_feedback_tool,
                     description=(interact.__doc__ or "")
                     + "\n"
