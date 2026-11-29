@@ -370,10 +370,12 @@ backend messages are excluded.
 ### Sign-in help
 
 The sign-in UX review uses weekly counts of `learner_login_help_open` to
-measure how often visitors reach the login feedback form. Emit the event
-once when the form mounts, whether opened from the login footer, a direct
-link, or browser history. Reopening or reloading the form counts as another
-view. Ordinary login views, input edits, and submissions do not count.
+measure how often visitors reach the login feedback form. Count one view
+when the form first appears during a visit to `/login#feedback`, including
+visits from the footer, a direct link, or browser history. Leaving and
+reopening help or reloading the page starts a new visit. Changing the
+interface language, remounting the form during the same visit, editing
+inputs, and submitting the form do not count as new views.
 Production reporting excludes internal and test traffic. The payload is
 `{}`. The event is additive and best-effort. No contact details, feedback,
 credentials, or URL data belong in the payload.

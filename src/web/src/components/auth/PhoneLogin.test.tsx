@@ -275,6 +275,9 @@ describe('PhoneLogin captcha flow', () => {
     await waitFor(() => expect(apiService.sendSmsCode).toHaveBeenCalled());
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sendButton).toBeDisabled();
+    const codeLabel = screen.getByText('module.auth.smsVerificationCode');
+    await waitFor(() => expect(codeLabel).toHaveFocus());
     fireEvent.click(sendButton);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
@@ -289,6 +292,7 @@ describe('PhoneLogin captcha flow', () => {
       screen.getByRole('button', { name: /module.auth.secondsLater/ }),
     ).toBeDisabled();
     expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1);
+    expect(codeLabel).toHaveFocus();
   });
 
   test('exchanges captcha for ticket before sending SMS', async () => {

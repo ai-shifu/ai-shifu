@@ -1,5 +1,11 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import AuthPage from './page';
 import i18n from '@/i18n';
 import { tracking } from '@/lib/tracking';
@@ -134,10 +140,18 @@ jest.mock('@/components/auth/PasswordLogin', () => ({
 
 jest.mock('@/components/language-select', () => ({
   __esModule: true,
-  default: ({ analyticsSurface }: { analyticsSurface: string }) => (
-    <div
+  default: ({
+    analyticsSurface,
+    onSetLanguage,
+  }: {
+    analyticsSurface: string;
+    onSetLanguage: (locale: string) => void;
+  }) => (
+    <button
       data-testid='language-select'
       data-analytics-surface={analyticsSurface}
+      aria-label='English'
+      onClick={() => onSetLanguage('en-US')}
     />
   ),
 }));
@@ -285,6 +299,73 @@ describe('AuthPage', () => {
       ]);
     },
   );
+
+  it('preserves an authenticated session when hydrating a direct help link until the visitor chooses login', async () => {
+    const { renderToString }: typeof import('react-dom/server') =
+      jest.requireActual('react-dom/server.node');
+    window.history.replaceState(null, '', '/login?redirect=%2Fadmin#feedback');
+    mockUserState.isLoggedIn = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(<AuthPage />);
+    render(<AuthPage />, { container, hydrate: true });
+
+    await screen.findByLabelText('module.auth.yourEmail');
+    expect(logoutMock).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.auth.backToLogin' }),
+    );
+    await screen.findByTestId('phone-login');
+    expect(window.location.search).toBe('?redirect=%2Fadmin');
+    expect(logoutMock).toHaveBeenCalledTimes(1);
+    expect(logoutMock).toHaveBeenCalledWith(false);
+  });
+
+  it('returns from footer help to its existing login entry even after a reload', async () => {
+    window.history.replaceState(null, '', '/previous-page');
+    window.history.pushState(null, '', '/login?redirect=%2Fadmin');
+    const { unmount } = render(<AuthPage />);
+    fireEvent.click(
+      await screen.findByRole('link', { name: 'module.auth.submitFeedback' }),
+    );
+    await screen.findByLabelText('module.auth.yourEmail');
+    unmount();
+    render(<AuthPage />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'module.auth.backToLogin' }),
+    );
+    await screen.findByTestId('phone-login');
+    expect(
+      window.location.pathname + window.location.search + window.location.hash,
+    ).toBe('/login?redirect=%2Fadmin');
+    window.history.back();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/previous-page'),
+    );
+  });
+
+  it('counts a help visit only once while switching languages', async () => {
+    window.history.replaceState(null, '', '/login#feedback');
+    render(<AuthPage />);
+    await screen.findByLabelText('module.auth.yourEmail');
+    let finishTranslation!: () => void;
+    jest.mocked(i18n.changeLanguage).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finishTranslation = () => {
+            i18n.language = i18n.resolvedLanguage = 'en-US';
+            resolve(i18n.t);
+          };
+        }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(i18n.changeLanguage).toHaveBeenCalledWith('en-US');
+    await act(async () => finishTranslation());
+    expect(await screen.findByLabelText('module.auth.yourEmail')).toBeVisible();
+    expect(jest.mocked(tracking).mock.calls).toEqual([
+      ['learner_login_help_open', {}],
+    ]);
+  });
 
   it('retains a stored Urdu interface language when no account preference exists', async () => {
     i18n.language = 'ur-PK';

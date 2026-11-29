@@ -78,6 +78,7 @@ export function VerificationCodeLogin({
   const [termsAction, setTermsAction] = useState<'send' | 'login' | null>(null);
   const sendButtonRef = useRef<HTMLButtonElement>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
+  const codeLabelRef = useRef<HTMLLabelElement>(null);
   const focusCodeAfterCaptcha = useRef(false);
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
     useAuth({
@@ -304,10 +305,10 @@ export function VerificationCodeLogin({
           }}
           onCloseAutoFocus={event => {
             event.preventDefault();
-            const focusTarget = focusCodeAfterCaptcha.current
-              ? codeInputRef
-              : sendButtonRef;
-            focusTarget.current?.focus();
+            const target = focusCodeAfterCaptcha.current
+              ? codeInputRef.current
+              : sendButtonRef.current;
+            (target?.disabled ? codeLabelRef.current : target)?.focus();
           }}
         />
       )}
@@ -365,7 +366,11 @@ export function VerificationCodeLogin({
         </div>
 
         <div className='space-y-2'>
-          <Label htmlFor={codeInputId}>
+          <Label
+            ref={codeLabelRef}
+            tabIndex={-1}
+            htmlFor={codeInputId}
+          >
             {isPhone
               ? t('module.auth.smsVerificationCode')
               : t('module.auth.verificationCode')}

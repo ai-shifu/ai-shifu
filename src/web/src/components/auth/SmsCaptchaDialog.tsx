@@ -113,7 +113,7 @@ export function SmsCaptchaDialog({
     >
       <DialogContent
         aria-describedby={undefined}
-        className='max-w-xs gap-2.5 rounded-lg px-4 py-3.5'
+        className='max-w-sm gap-2.5 rounded-lg px-4 py-3.5'
         showClose={false}
         onOpenAutoFocus={event => {
           event.preventDefault();
@@ -124,7 +124,7 @@ export function SmsCaptchaDialog({
         <DialogTitle
           ref={titleRef}
           tabIndex={-1}
-          className='text-base'
+          className='leading-snug'
         >
           {t('module.auth.captchaDialogTitle')}
         </DialogTitle>
@@ -136,7 +136,7 @@ export function SmsCaptchaDialog({
           }}
         >
           <ImageCaptchaInput
-            hideLabel
+            compact
             placeholder={t('module.auth.captchaDialogPlaceholder')}
             value={captchaCode}
             image={captchaImage}

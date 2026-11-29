@@ -15,7 +15,7 @@ interface ImageCaptchaInputProps {
   disabled?: boolean;
   error?: string;
   id?: string;
-  hideLabel?: boolean;
+  compact?: boolean;
   placeholder?: string;
   onChange: (value: string) => void;
   onRefresh: () => void;
@@ -28,7 +28,7 @@ export function ImageCaptchaInput({
   disabled = false,
   error,
   id = 'captcha',
-  hideLabel = false,
+  compact = false,
   placeholder,
   onChange,
   onRefresh,
@@ -39,11 +39,11 @@ export function ImageCaptchaInput({
 
   return (
     <div className='space-y-2'>
-      {!hideLabel && <Label htmlFor={id}>{label}</Label>}
-      <div className='flex gap-2'>
+      {!compact && <Label htmlFor={id}>{label}</Label>}
+      <div className={cn('flex gap-2', compact && 'flex-wrap')}>
         <Input
           id={id}
-          aria-label={hideLabel ? label : undefined}
+          aria-label={compact ? label : undefined}
           data-testid='captcha-input'
           value={value}
           onChange={event => onChange(event.target.value)}
@@ -52,6 +52,7 @@ export function ImageCaptchaInput({
           disabled={disabled || isLoading}
           className={cn(
             'min-w-0 text-base uppercase placeholder:normal-case sm:text-sm',
+            compact && 'grow basis-44 placeholder:text-sm',
             error && 'border-red-500',
           )}
         />

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MouseEvent,
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
@@ -32,6 +33,7 @@ import { PasswordLogin } from '@/components/auth/PasswordLogin';
 import { TermsCheckbox } from '@/components/TermsCheckbox';
 import { TermsConfirmDialog } from '@/components/auth/TermsConfirmDialog';
 import { useGoogleAuth } from '@/hooks/use-google-auth';
+import { useTracking } from '@/hooks/use-tracking';
 import { useUserStore } from '@/store';
 import { useEnvStore } from '@/store';
 import { EnvStoreState } from '@/types/store';
@@ -48,13 +50,34 @@ function subscribeToHashChange(onChange: () => void) {
   return () => window.removeEventListener('hashchange', onChange);
 }
 
+function openFeedback(event: MouseEvent<HTMLAnchorElement>) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  const oldURL = window.location.href;
+  const newURL = event.currentTarget.href;
+  window.history.pushState({ loginHelpFromLogin: true }, '', newURL);
+  window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL }));
+}
+
 export default function AuthPage() {
   const router = useRouter();
   const authMode = useSyncExternalStore(
     subscribeToHashChange,
     () => (window.location.hash === '#feedback' ? 'feedback' : 'login'),
-    () => 'login',
+    () => null,
   );
+  const { trackEvent } = useTracking();
+  const reportedHelpVisit = useRef(false);
   const [isI18nReady, setIsI18nReady] = useState(false);
   const userInfo = useUserStore(state => state.userInfo);
   const isLoggedIn = useUserStore(state => state.isLoggedIn);
@@ -158,7 +181,11 @@ export default function AuthPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    if (!isInitialized || loginSessionResetCheckedRef.current) {
+    if (
+      authMode !== 'login' ||
+      !isInitialized ||
+      loginSessionResetCheckedRef.current
+    ) {
       return;
     }
 
@@ -170,7 +197,7 @@ export default function AuthPage() {
     void logout(false).catch(() => {
       loginSessionResetCheckedRef.current = false;
     });
-  }, [isInitialized, isLoggedIn, logout]);
+  }, [authMode, isInitialized, isLoggedIn, logout]);
 
   const resolveRedirectPath = useCallback(() => {
     const fallback = '/admin';
@@ -207,7 +234,11 @@ export default function AuthPage() {
   }, [resolveRedirectPath, router]);
 
   const handleBackToLogin = () => {
-    window.location.replace('#login');
+    if (window.history.state?.loginHelpFromLogin) {
+      window.history.back();
+    } else {
+      window.location.replace('#login');
+    }
   };
 
   const { t, ready } = useTranslation();
@@ -435,9 +466,20 @@ export default function AuthPage() {
   const isChinese = language === 'zh-CN';
   const hideLoginHeading = authMode === 'login';
   const resolvedLogo = logoSrc || logoHorizontal;
+  const pageReady =
+    runtimeConfigLoaded && isI18nReady && !!language && authMode !== null;
+
+  useEffect(() => {
+    if (authMode !== 'feedback') {
+      reportedHelpVisit.current = false;
+    } else if (pageReady && !reportedHelpVisit.current) {
+      reportedHelpVisit.current = true;
+      void trackEvent('learner_login_help_open', {});
+    }
+  }, [authMode, pageReady, trackEvent]);
 
   // Show loading state until translations are ready
-  if (!runtimeConfigLoaded || !isI18nReady || !language) {
+  if (!pageReady) {
     return (
       <div className='min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900'>
         <div className='w-full max-w-md space-y-2'>
@@ -594,11 +636,8 @@ export default function AuthPage() {
                   {isChinese && t('module.auth.problem')}
                   <a
                     href='#feedback'
-                    className={
-                      isChinese
-                        ? 'hover:underline'
-                        : 'whitespace-nowrap underline underline-offset-4 hover:text-foreground'
-                    }
+                    onClick={openFeedback}
+                    className='rounded-sm no-underline hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
                   >
                     {isChinese
                       ? t('module.auth.submitFeedback')
