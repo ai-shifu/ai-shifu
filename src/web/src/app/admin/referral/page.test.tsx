@@ -46,6 +46,7 @@ describe('AdminReferralPage', () => {
       reward_cycle_count: 1,
       reward_credit_amount: '1000.0000000000',
       reward_credit_validity_days: 30,
+      trial_valid_days: 21,
       reward_cap_scope: 'per_inviter',
       reward_cap_count: 12,
       reward_granted_count: 3,
@@ -81,6 +82,9 @@ describe('AdminReferralPage', () => {
     expect(screen.getByText('creator.inviteCardTitle')).toBeInTheDocument();
     expect(screen.getByText('creator.rewardRulesTitle')).toBeInTheDocument();
     expect(screen.getByText('creator.rules.unregistered')).toBeInTheDocument();
+    expect(
+      screen.getByText('creator.rules.inviteeBenefit:{"days":21}'),
+    ).toBeInTheDocument();
     expect(screen.getByText('creator.queueTitle')).toBeInTheDocument();
     expect(screen.getAllByText(/"credits":"1,000"/).length).toBeGreaterThan(0);
     expect(
@@ -94,7 +98,7 @@ describe('AdminReferralPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  test('copies invite link', async () => {
+  test('copies the invite link with the signup trial duration, not the inviter reward duration', async () => {
     render(<AdminReferralPage />);
 
     await screen.findByDisplayValue('https://app.example.com/invite/AB12CD34');
@@ -102,7 +106,30 @@ describe('AdminReferralPage', () => {
 
     await waitFor(() =>
       expect(copyText).toHaveBeenCalledWith(
-        'creator.shareMessage:{"url":"https://app.example.com/invite/AB12CD34"}',
+        'creator.shareMessage:{"url":"https://app.example.com/invite/AB12CD34","days":21}',
+      ),
+    );
+  });
+
+  test('copies an invitation without a trial claim if there is no public trial', async () => {
+    (api.getReferralInviteProfile as jest.Mock).mockResolvedValueOnce({
+      campaign_bid: 'campaign-1',
+      invite_url: 'https://app.example.com/invite/AB12CD34',
+      reward_credit_validity_days: 30,
+      trial_valid_days: null,
+      reward_queue: [],
+    });
+    render(<AdminReferralPage />);
+
+    await screen.findByDisplayValue('https://app.example.com/invite/AB12CD34');
+    expect(
+      screen.queryByText(/creator\.rules\.inviteeBenefit/),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'creator.copyLink' }));
+
+    await waitFor(() =>
+      expect(copyText).toHaveBeenCalledWith(
+        'creator.shareMessageWithoutTrial:{"url":"https://app.example.com/invite/AB12CD34"}',
       ),
     );
   });

@@ -3351,6 +3351,7 @@ export type I18nKey =
   | 'module.referral.creator.rules.inviterReward'
   | 'module.referral.creator.rules.unregistered'
   | 'module.referral.creator.shareMessage'
+  | 'module.referral.creator.shareMessageWithoutTrial'
   | 'module.referral.creator.title'
   | 'module.referral.creator.tooltips.rewarded'
   | 'module.referral.inviteLanding.badge'

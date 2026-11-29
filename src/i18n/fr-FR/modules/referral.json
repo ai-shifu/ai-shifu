@@ -25,11 +25,12 @@
       "cap": "Les récompenses sont attribuées automatiquement et peuvent s’accumuler jusqu’à {cap} mois. Par exemple, 12 amis invités peuvent donner 12 mois d’abonnement Basic.",
       "defer": "Si vous avez déjà un abonnement actif, la récompense commencera automatiquement après la fin de l’abonnement actuel.",
       "firstRegistration": "Quand un ami termine sa première inscription via votre lien, l’invitation est considérée comme réussie.",
-      "inviteeBenefit": "Après inscription, l’ami invité reçoit l’offre d’essai nouvel utilisateur de 1000 crédits, valable 15 jours.",
+      "inviteeBenefit": "Après inscription, l’ami invité reçoit l’offre d’essai nouvel utilisateur de 1000 crédits, valable {days, plural, one {# jour} other {# jours}}.",
       "inviterReward": "Pour chaque ami inscrit avec succès, vous recevez {cycles} mois d’abonnement Basic ({credits} crédits inclus, valeur 199 RMB).",
       "unregistered": "Partagez votre lien d’invitation avec de nouveaux utilisateurs qui ne se sont jamais inscrits à AI Shifu."
     },
-    "shareMessage": "J’utilise AI Shifu pour transformer connaissances et expérience en cours interactifs individuels. Je vous recommande aussi d’essayer AI Shifu. Inscription avec 15 jours d’essai gratuit : {url}",
+    "shareMessage": "J’utilise AI Shifu pour transformer connaissances et expérience en cours interactifs individuels. Je vous recommande aussi d’essayer AI Shifu. Inscription avec {days, plural, one {# jour} other {# jours}} d’essai gratuit : {url}",
+    "shareMessageWithoutTrial": "J’utilise AI Shifu pour transformer connaissances et expérience en cours interactifs individuels. Je vous recommande aussi d’essayer AI Shifu : {url}",
     "title": "Inviter des amis",
     "tooltips": {
       "rewarded": "Mois déjà comptés dans les récompenses automatiques."
@@ -50,7 +51,7 @@
     "register": "S’inscrire gratuitement",
     "submitFailed": "Échec de l’envoi du code. Réessayez plus tard.",
     "title": "Vous êtes invité à essayer AI Shifu !",
-    "trialHint": "Inscription avec 15 jours d’essai gratuit"
+    "trialHint": "Inscription avec {days, plural, one {# jour} other {# jours}} d’essai gratuit"
   },
   "operator": {
     "actions": {

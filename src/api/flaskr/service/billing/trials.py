@@ -16,6 +16,7 @@ from flaskr.dao.uow import (
 from flaskr.service.user.models import UserInfo as UserEntity
 from flaskr.service.user.repository import get_user_entity_by_bid
 from flaskr.util.datetime import now_utc
+from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
 
 from .consts import (
@@ -47,6 +48,7 @@ from .dtos import BillingTrialOfferDTO, BillingTrialWelcomeAckDTO
 from .models import BillingOrder, BillingProduct, BillingSubscription, CreditLedgerEntry
 from .primitives import coerce_bool as _coerce_bool
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
+from .primitives import get_billing_credit_precision as _get_billing_credit_precision
 from .primitives import is_billing_enabled as _is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
@@ -166,6 +168,25 @@ def _resolve_trial_product_reference() -> BillingProduct | dict[str, object] | N
         .order_by(BillingProduct.id.desc())
         .first()
     )
+
+
+def resolve_public_signup_trial_days() -> int | None:
+    """Read the configured duration of the trial offered to new creators."""
+    if not _is_billing_enabled():
+        return None
+    product_ref = _resolve_trial_product_reference()
+    if product_ref is None or not _trial_product_public_enabled(product_ref):
+        return None
+    try:
+        precision = _get_billing_credit_precision()
+    except RedisError:
+        return None  # Do not advertise the trial without verifying its credit amount.
+    credit_amount = _quantize_credit_amount(
+        _trial_product_field(product_ref, "credit_amount", 0), precision=precision
+    )
+    if credit_amount <= 0:
+        return None
+    return _resolve_trial_valid_days(product_ref)
 
 
 def _build_trial_offer_state(

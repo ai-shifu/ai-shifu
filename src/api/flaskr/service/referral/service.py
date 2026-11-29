@@ -20,6 +20,7 @@ from flaskr.dao.uow import (
 )
 from flaskr.service.billing.api import (
     ReferralPlanRewardRequest,
+    resolve_public_signup_trial_days,
 )
 from flaskr.service.billing.api import (
     grant_referral_plan_reward as _grant_referral_plan_reward_request,
@@ -456,6 +457,7 @@ def build_invite_profile(app: Flask, *, inviter_user_bid: str) -> InviteProfileD
             reward_cycle_count=rule.reward_cycle_count,
             reward_credit_amount=rule.reward_credit_amount,
             reward_credit_validity_days=rule.reward_credit_validity_days,
+            trial_valid_days=resolve_public_signup_trial_days(),
             reward_cap_scope=rule.reward_cap_scope,
             reward_cap_count=cap_count,
             reward_granted_count=granted_count,
@@ -469,18 +471,20 @@ def build_invite_profile(app: Flask, *, inviter_user_bid: str) -> InviteProfileD
 def build_invite_preview(app: Flask, *, invite_code: str) -> InvitePreviewDTO:
     """Build invite preview."""
     with app_context_scope(app):
+        trial_valid_days = resolve_public_signup_trial_days()
         normalized_code = str(invite_code or "").strip().upper()
         if not normalized_code:
-            return InvitePreviewDTO(recognized=False)
+            return InvitePreviewDTO(recognized=False, trial_valid_days=trial_valid_days)
         code = _load_invite_code(normalized_code)
         if code is None or load_campaign_by_bid(code.campaign_bid) is None:
-            return InvitePreviewDTO(recognized=False)
+            return InvitePreviewDTO(recognized=False, trial_valid_days=trial_valid_days)
         return InvitePreviewDTO(
             recognized=True,
             invite_code=code.invite_code,
             inviter_mobile_masked=mask_identifier_snapshot(
                 _load_invitee_mobile_snapshot(code.inviter_user_bid)
             ),
+            trial_valid_days=trial_valid_days,
         )
 
 

@@ -6,9 +6,19 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
+import pytest
 from flask import Flask, request
 from flaskr.dao import db
+from flaskr.dao.uow import app_context_scope
+from flaskr.service.billing.consts import (
+    BILL_CONFIG_KEY_CREDIT_PRECISION,
+    BILLING_TRIAL_PRODUCT_BID,
+    BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
+    BILLING_TRIAL_PRODUCT_METADATA_VALID_DAYS,
+)
 from flaskr.service.referral.consts import (
     REFERRAL_CAMPAIGN_STATUS_ACTIVE,
     REFERRAL_INVITE_CODE_STATUS_ACTIVE,
@@ -44,6 +54,38 @@ from flaskr.service.referral.service import (
 )
 from flaskr.service.user.models import UserInfo as UserEntity
 from flaskr.service.user.post_auth import PostAuthContext
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
+from tests.common.fixtures.bill_products import build_billing_product
+
+if TYPE_CHECKING:
+    from flaskr.service.billing.models import BillingProduct
+
+    from tests.common.fixtures.fake_redis import FakeRedis
+
+
+@pytest.fixture
+def signup_trial(
+    referral_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> BillingProduct:
+    monkeypatch.setattr(
+        "flaskr.service.billing.trials._is_billing_enabled", lambda: True
+    )
+    with app_context_scope(referral_app):
+        product = build_billing_product(
+            BILLING_TRIAL_PRODUCT_BID,
+            overrides={
+                "metadata": {
+                    BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG: True,
+                    BILLING_TRIAL_PRODUCT_METADATA_VALID_DAYS: 21,
+                },
+            },
+        )
+        db.session.add(product)
+        db.session.commit()
+        return product
 
 
 def _seed_campaign(
@@ -126,6 +168,7 @@ def test_load_active_campaign_honors_window_and_feature_flag(
         )
 
 
+@pytest.mark.usefixtures("signup_trial")
 def test_invite_profile_lazily_creates_stable_campaign_scoped_code(
     referral_app: object,
     monkeypatch: object,
@@ -148,6 +191,8 @@ def test_invite_profile_lazily_creates_stable_campaign_scoped_code(
             first.invite_url == f"https://frontend.example/invite/{first.invite_code}"
         )
         assert first.reward_cap_count == 12
+        assert first.to_dict()["trial_valid_days"] == 21
+        assert first.reward_credit_validity_days == 30
         assert first.reward_granted_count == 0
         assert first.reward_remaining_count == 12
 
@@ -175,6 +220,7 @@ def test_invite_profile_route_returns_unavailable_without_campaign(
         "reward_cycle_count": 0,
         "reward_credit_amount": None,
         "reward_credit_validity_days": None,
+        "trial_valid_days": None,
         "reward_cap_scope": "",
         "reward_cap_count": None,
         "reward_granted_count": 0,
@@ -284,6 +330,7 @@ def test_invite_profile_includes_creator_reward_queue(
         assert "13521510781" not in str(queue)
 
 
+@pytest.mark.usefixtures("signup_trial")
 def test_invite_preview_route_returns_only_masked_inviter_mobile(
     referral_app: object,
 ) -> None:
@@ -318,6 +365,7 @@ def test_invite_preview_route_returns_only_masked_inviter_mobile(
         "recognized": True,
         "invite_code": "PREVIEW1",
         "inviter_mobile_masked": "155****0064",
+        "trial_valid_days": 21,
     }
     assert "15512340064" not in str(payload)
     assert "inviter-preview" not in str(payload)
@@ -358,6 +406,7 @@ def test_invite_preview_route_masks_email_inviter_identifier(
         "recognized": True,
         "invite_code": "MAIL1234",
         "inviter_mobile_masked": "te****r@example.com",
+        "trial_valid_days": None,
     }
     assert "teacher@example.com" not in str(payload)
     assert "inviter-preview-email" not in str(payload)
@@ -388,7 +437,141 @@ def test_invite_preview_route_is_non_identifying_for_unknown_code(
         "recognized": False,
         "invite_code": "",
         "inviter_mobile_masked": "",
+        "trial_valid_days": None,
     }
+
+
+@pytest.mark.parametrize("invite_code", ["", "missing"])
+def test_invite_preview_reads_current_signup_trial_without_recognized_invite(
+    referral_app: Flask,
+    signup_trial: BillingProduct,
+    invite_code: str,
+) -> None:
+    register_referral_routes(referral_app)
+    client = referral_app.test_client()
+    query = {"invite_code": invite_code}
+    route = "/api/referral/invite-preview"
+
+    assert (
+        client.get(route, query_string=query).get_json()["data"]["trial_valid_days"]
+        == 21
+    )
+
+    signup_trial.metadata_json = {
+        **signup_trial.metadata_json,
+        BILLING_TRIAL_PRODUCT_METADATA_VALID_DAYS: 30,
+    }
+    db.session.commit()
+
+    assert client.get(route, query_string=query).get_json()["data"] == {
+        "recognized": False,
+        "invite_code": "",
+        "inviter_mobile_masked": "",
+        "trial_valid_days": 30,
+    }
+
+
+@pytest.mark.parametrize("unavailable_reason", ["disabled", "private", "no_credit"])
+def test_invite_preview_does_not_advertise_unavailable_signup_trial(
+    referral_app: Flask,
+    signup_trial: BillingProduct,
+    monkeypatch: pytest.MonkeyPatch,
+    unavailable_reason: str,
+) -> None:
+    if unavailable_reason == "disabled":
+        monkeypatch.setattr(
+            "flaskr.service.billing.trials._is_billing_enabled", lambda: False
+        )
+    elif unavailable_reason == "private":
+        signup_trial.metadata_json = {BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG: False}
+    else:
+        signup_trial.credit_amount = Decimal(0)
+    db.session.commit()
+    register_referral_routes(referral_app)
+
+    response = referral_app.test_client().get("/api/referral/invite-preview")
+    assert response.get_json()["data"]["trial_valid_days"] is None
+
+
+@pytest.mark.usefixtures("signup_trial")
+@pytest.mark.parametrize("endpoint", ["invite-profile", "invite-preview"])
+@pytest.mark.parametrize("redis_error", [RedisConnectionError, RedisTimeoutError])
+def test_invite_routes_omit_signup_trial_days_when_precision_redis_is_unavailable(
+    referral_app: Flask,
+    mock_redis_client: FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+    redis_error: type[RedisError],
+) -> None:
+    register_referral_routes(referral_app)
+    inviter_bid = "inviter-trial-redis"
+    invite_code = "REDIS123"
+
+    @referral_app.before_request
+    def _inject_profile_user() -> None:
+        if endpoint == "invite-profile":
+            request.user = SimpleNamespace(user_id=inviter_bid)
+
+    campaign, _rule = _seed_campaign()
+    db.session.add_all(
+        [
+            UserEntity(
+                user_bid=inviter_bid,
+                user_identify="15512340064",
+                nickname="Private inviter name",
+            ),
+            ReferralInviteCode(
+                invite_code_bid="ref-code-trial-redis",
+                campaign_bid=campaign.campaign_bid,
+                inviter_user_bid=inviter_bid,
+                invite_code=invite_code,
+                status=REFERRAL_INVITE_CODE_STATUS_ACTIVE,
+            ),
+        ]
+    )
+    db.session.commit()
+
+    monkeypatch.delenv(BILL_CONFIG_KEY_CREDIT_PRECISION, raising=False)
+    original_lock = mock_redis_client.lock
+    acquire = Mock(side_effect=redis_error("Redis unavailable"))
+
+    # Let the empty cache miss, then fail only the precision lock acquisition.
+    def lock(
+        key: str,
+        timeout: int | None = None,
+        blocking_timeout: int | None = None,
+        *,
+        thread_local: bool = True,
+    ) -> object:
+        if key.endswith(f"sys:config:lock:{BILL_CONFIG_KEY_CREDIT_PRECISION}"):
+            return SimpleNamespace(acquire=acquire)
+        return original_lock(key, timeout, blocking_timeout, thread_local=thread_local)
+
+    monkeypatch.setattr(mock_redis_client, "lock", lock)
+
+    origin = "https://frontend.example"
+    query = {"invite_code": invite_code} if endpoint == "invite-preview" else None
+    response = referral_app.test_client().get(
+        f"/api/referral/{endpoint}", base_url=origin, query_string=query
+    )
+
+    acquire.assert_called_once()
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["code"] == 0
+    payload = body["data"]
+    if endpoint == "invite-profile":
+        assert payload["available"] is True
+        assert payload["invite_code"] == invite_code
+        assert payload["invite_url"] == f"{origin}/invite/{invite_code}"
+        assert payload["trial_valid_days"] is None
+    else:
+        assert payload == {
+            "recognized": True,
+            "invite_code": invite_code,
+            "inviter_mobile_masked": "155****0064",
+            "trial_valid_days": None,
+        }
 
 
 def test_record_invite_event_hashes_client_context(referral_app: object) -> None:

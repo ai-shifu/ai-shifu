@@ -69,6 +69,7 @@ from flaskr.service.billing.renewal_event_transitions import (
     cancel_subscription_renewal_events,
 )
 from flaskr.service.billing.subscriptions import cancel_billing_subscription
+from flaskr.service.billing.trials import resolve_public_signup_trial_days
 from flaskr.service.billing.wallets import (
     deduct_operator_credit_wallet_balance,
     persist_credit_wallet_snapshot,
@@ -177,6 +178,7 @@ __all__ = [
     "resolve_effective_custom_origin",
     "resolve_payment_integration_for_new_order",
     "resolve_provider_credential_context",
+    "resolve_public_signup_trial_days",
     "save_credit_notification_email_template",
     "save_credit_notification_policy",
     "sync_credit_bucket_status",
