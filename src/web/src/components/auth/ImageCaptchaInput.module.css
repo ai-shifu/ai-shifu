@@ -1,11 +1,9 @@
-.field[aria-invalid='true'],
-.field:has(> input[aria-invalid='true']) {
+.invalid {
   box-shadow: 0 0 4px rgb(239 68 68 / 45%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .field[aria-invalid='true'],
-  .field:has(> input[aria-invalid='true']) {
+  .invalid {
     animation: shake 250ms ease-in-out;
   }
 }

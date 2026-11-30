@@ -8,13 +8,15 @@ import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { cn } from '@/lib/utils';
 
+import styles from './ImageCaptchaInput.module.css';
+
 interface ImageCaptchaInputProps {
   value: string;
   image: string;
   isLoading?: boolean;
   disabled?: boolean;
   error?: string;
-  inputClassName?: string;
+  animateError?: boolean;
   id?: string;
   onChange: (value: string) => void;
   onRefresh: () => void;
@@ -26,14 +28,14 @@ export function ImageCaptchaInput({
   isLoading = false,
   disabled = false,
   error,
-  inputClassName,
+  animateError = false,
   id = 'captcha',
   onChange,
   onRefresh,
 }: ImageCaptchaInputProps) {
   const { t } = useTranslation();
   const refreshLabel = t('module.auth.captchaRefresh');
-  const errorId = `${id}-error`;
+  const errorId = animateError && error ? `${id}-error` : undefined;
 
   return (
     <div className='space-y-2'>
@@ -47,12 +49,12 @@ export function ImageCaptchaInput({
           placeholder={t('module.auth.captchaPlaceholder')}
           autoComplete='off'
           disabled={disabled || isLoading}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
+          aria-invalid={errorId ? true : undefined}
+          aria-describedby={errorId}
           className={cn(
             'text-base uppercase placeholder:normal-case sm:text-sm',
             error && 'border-red-500',
-            inputClassName,
+            errorId && styles.invalid,
           )}
         />
         <button

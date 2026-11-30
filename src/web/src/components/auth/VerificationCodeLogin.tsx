@@ -22,8 +22,6 @@ import { cn } from '@/lib/utils';
 import { isValidEmail, isValidPhoneNumber } from '@/lib/validators';
 import type { ReferralLoginMetadata } from '@/types/referral';
 
-import styles from './SignInField.module.css';
-
 const VERIFICATION_CODE_LENGTH = 4;
 const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
 
@@ -112,7 +110,6 @@ export function VerificationCodeLogin({
         isValid: isValidEmail,
       };
   const codeInputId = isPhone ? 'otp' : 'email-code';
-  const identifierErrorId = `${identifierConfig.id}-error`;
 
   const startCountdown = useCallback(() => {
     setShowCodeInput(true);
@@ -352,22 +349,14 @@ export function VerificationCodeLogin({
             onChange={handleIdentifierChange}
             disabled={isLoading || (!isPhone && showCodeInput && countdown > 0)}
             autoComplete={identifierConfig.autoComplete}
-            aria-invalid={identifierError ? true : undefined}
-            aria-describedby={identifierError ? identifierErrorId : undefined}
             className={cn(
               'text-base sm:text-sm',
-              styles.field,
               identifierError &&
                 'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
             )}
           />
           {identifierError && (
-            <p
-              id={identifierErrorId}
-              className='text-xs text-red-500'
-            >
-              {identifierError}
-            </p>
+            <p className='text-xs text-red-500'>{identifierError}</p>
           )}
         </div>
 
@@ -378,7 +367,7 @@ export function VerificationCodeLogin({
             isLoading={isCaptchaLoading}
             disabled={isLoading}
             error={captchaError}
-            inputClassName={styles.field}
+            animateError
             onChange={value => {
               setCaptchaCode(value);
               if (captchaError) {
