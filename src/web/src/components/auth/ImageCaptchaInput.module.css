@@ -14,19 +14,11 @@
     transform: translateX(0);
   }
 
-  15% {
+  25% {
     transform: translateX(4px);
   }
 
-  35% {
-    transform: translateX(-4px);
-  }
-
-  55% {
-    transform: translateX(2px);
-  }
-
   75% {
-    transform: translateX(-2px);
+    transform: translateX(-4px);
   }
 }
