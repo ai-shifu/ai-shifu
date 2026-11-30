@@ -418,7 +418,12 @@ export function VerificationCodeLogin({
             {t('module.auth.verificationCode')}
           </Label>
           <div className='flex space-x-2'>
-            <div className='flex-1'>
+            <div
+              className='flex-1 has-disabled:cursor-not-allowed'
+              onPointerDown={
+                canEnterCode ? undefined : event => event.preventDefault()
+              }
+            >
               <Input
                 id={codeInputId}
                 type='text'
@@ -442,7 +447,7 @@ export function VerificationCodeLogin({
                 aria-invalid={codeError ? true : undefined}
                 aria-describedby={codeError ? codeErrorId : undefined}
                 className={cn(
-                  'text-base sm:text-sm',
+                  'text-base sm:text-sm disabled:pointer-events-none',
                   codeError && 'border-red-500',
                   codeError && styles.glow,
                   codeError && styles.shake,
