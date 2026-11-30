@@ -232,11 +232,13 @@ export function PasswordLogin({
         onCancel={handleTermsCancel}
       />
       <div className='space-y-4'>
-        <div className={cn('space-y-4', credentialsRejected && styles.shake)}>
+        <div className='space-y-4'>
           <div className='space-y-2'>
             <Label
               htmlFor='identifier'
-              className={identifierError ? 'text-red-500' : ''}
+              className={
+                identifierError || credentialsRejected ? 'text-red-500' : ''
+              }
             >
               {identifierTexts.label}
             </Label>
@@ -255,8 +257,10 @@ export function PasswordLogin({
               aria-describedby={credentialsErrorId}
               className={cn(
                 'text-base sm:text-sm',
-                identifierError &&
+                (identifierError || credentialsRejected) &&
                   'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
+                credentialsRejected && styles.glow,
+                credentialsRejected && styles.shake,
               )}
             />
             {identifierError && (
@@ -267,11 +271,15 @@ export function PasswordLogin({
           <div className='space-y-2'>
             <Label
               htmlFor='password'
-              className={passwordError ? 'text-red-500' : ''}
+              className={
+                passwordError || credentialsRejected ? 'text-red-500' : ''
+              }
             >
               {t('module.auth.password')}
             </Label>
-            <div className='relative'>
+            <div
+              className={cn('relative', credentialsRejected && styles.shake)}
+            >
               <Input
                 id='password'
                 data-bidi='ltr'
@@ -285,8 +293,9 @@ export function PasswordLogin({
                 aria-describedby={credentialsErrorId}
                 className={cn(
                   'text-base sm:text-sm pr-10',
-                  passwordError &&
+                  (passwordError || credentialsRejected) &&
                     'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
+                  credentialsRejected && styles.glow,
                 )}
               />
               <button

@@ -123,10 +123,12 @@ describe('PhoneLogin captcha flow', () => {
     expect(loginButton).toBeVisible();
     expect(loginButton).toBeDisabled();
     fireEvent.click(loginButton);
-    fireEvent.keyDown(
-      screen.getByPlaceholderText('module.auth.verificationCodePlaceholder'),
-      { key: 'Enter' },
+    const codeInput = screen.getByPlaceholderText(
+      'module.auth.verificationCodePlaceholder',
     );
+    expect(codeInput).toBeDisabled();
+    expect(codeInput).toHaveAttribute('tabindex', '-1');
+    fireEvent.keyDown(codeInput, { key: 'Enter' });
 
     expect(apiService.smsLogin).not.toHaveBeenCalled();
     expect(mockTrackEvent).not.toHaveBeenCalled();
@@ -163,6 +165,7 @@ describe('PhoneLogin captcha flow', () => {
     );
     expect(loginButton).toBeDisabled();
     expect(codeInput).toBeDisabled();
+    expect(codeInput).toHaveAttribute('tabindex', '-1');
 
     await act(async () => {
       rejectSend(new Error('SMS delivery failed'));
@@ -408,6 +411,7 @@ describe('PhoneLogin captcha flow', () => {
       'module.auth.verificationCodePlaceholder',
     );
     await waitFor(() => expect(otpInput).toBeEnabled());
+    expect(otpInput).not.toHaveAttribute('tabindex');
     fireEvent.change(otpInput, { target: { value: '9999' } });
     fireEvent.keyDown(otpInput, { key: 'Enter' });
 
@@ -566,7 +570,10 @@ describe('PhoneLogin captcha flow', () => {
     expect(phone).toHaveClass('glow');
     expect(phone).not.toHaveClass('shake');
     expect(phone).toHaveAccessibleDescription('module.auth.phoneError');
-    expect(screen.getByText('module.auth.phoneError')).toHaveClass('sr-only');
+    const remark = screen.getByText('module.auth.phoneError');
+    expect(remark).toHaveClass('text-red-500');
+    expect(remark).toBeVisible();
+    expect(label.nextElementSibling).toBe(remark);
 
     fireEvent.change(phone, { target: { value: '13800138000' } });
     expect(label).not.toHaveClass('text-red-500');

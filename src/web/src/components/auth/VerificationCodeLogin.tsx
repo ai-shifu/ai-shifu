@@ -272,11 +272,11 @@ export function VerificationCodeLogin({
     await doSendCode();
   };
 
+  const canEnterCode = showCodeInput && !isLoading;
   const canSubmit =
-    showCodeInput &&
+    canEnterCode &&
     identifierConfig.isValid(normalizeIdentifier(identifier)) &&
-    verificationCode.length === VERIFICATION_CODE_LENGTH &&
-    !isLoading;
+    verificationCode.length === VERIFICATION_CODE_LENGTH;
 
   const handleVerifyCode = async () => {
     const code = verificationCode.trim();
@@ -346,12 +346,28 @@ export function VerificationCodeLogin({
       />
       <div className='space-y-4'>
         <div className='space-y-2'>
-          <Label
-            htmlFor={identifierConfig.id}
-            className={identifierError ? 'text-red-500' : ''}
+          <div
+            className={
+              isPhone
+                ? 'flex flex-wrap items-baseline gap-x-2 gap-y-1'
+                : undefined
+            }
           >
-            {identifierConfig.label}
-          </Label>
+            <Label
+              htmlFor={identifierConfig.id}
+              className={identifierError ? 'text-red-500' : ''}
+            >
+              {identifierConfig.label}
+            </Label>
+            {phoneErrorId && (
+              <span
+                id={phoneErrorId}
+                className='text-xs text-red-500'
+              >
+                {identifierError}
+              </span>
+            )}
+          </div>
           <Input
             id={identifierConfig.id}
             type={identifierConfig.inputType}
@@ -369,13 +385,8 @@ export function VerificationCodeLogin({
               phoneErrorId && styles.glow,
             )}
           />
-          {identifierError && (
-            <p
-              id={phoneErrorId}
-              className={isPhone ? 'sr-only' : 'text-xs text-red-500'}
-            >
-              {identifierError}
-            </p>
+          {!isPhone && identifierError && (
+            <p className='text-xs text-red-500'>{identifierError}</p>
           )}
         </div>
 
@@ -421,7 +432,8 @@ export function VerificationCodeLogin({
                   }
                 }}
                 onKeyDown={handleCodeKeyDown}
-                disabled={isLoading || !showCodeInput}
+                disabled={!canEnterCode}
+                tabIndex={canEnterCode ? undefined : -1}
                 inputMode='numeric'
                 autoComplete='one-time-code'
                 name='one-time-code'

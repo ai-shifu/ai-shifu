@@ -229,51 +229,74 @@ describe('PasswordLogin', () => {
     ).toBeInTheDocument();
   });
 
-  it('shakes both credentials together and uses a localized rejection prompt', async () => {
-    mockLoginPassword.mockResolvedValue({
-      code: 1016,
-      message: 'private provider response',
-    });
-
-    render(<PasswordLogin onLoginSuccess={jest.fn()} />);
-    const identifier = screen.getByLabelText('module.auth.identifier');
-    const password = screen.getByLabelText('module.auth.password');
-    fireEvent.change(identifier, {
-      target: { value: 'private-user' },
-    });
-    fireEvent.change(password, {
-      target: { value: 'private-password' },
-    });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'module.auth.login' }));
-
-    await waitFor(() => {
-      expect(mockTrackEvent).toHaveBeenCalledWith('learner_login_result', {
-        login_method: 'password',
-        outcome: 'failed',
-        failure_category: 'credentials_rejected',
+  it.each(['identifier', 'password'] as const)(
+    'highlights both boxes and clears them when editing the %s',
+    async editedField => {
+      mockLoginPassword.mockResolvedValue({
+        code: 1016,
+        message: 'private provider response',
       });
-    });
-    const delivered = JSON.stringify(mockTrackEvent.mock.calls);
-    expect(delivered).not.toContain('private-user');
-    expect(delivered).not.toContain('private-password');
-    expect(delivered).not.toContain('private provider response');
-    expect(mockToast).toHaveBeenCalledWith({
-      title: 'module.auth.failed',
-      description: 'module.auth.wrongUsernameOrPassword',
-      variant: 'destructive',
-    });
-    expect(identifier.closest('.shake')).toContainElement(password);
-    for (const field of [identifier, password]) {
-      expect(field).toHaveAttribute('aria-invalid', 'true');
-      expect(field).toHaveAccessibleDescription(
-        'module.auth.wrongUsernameOrPassword',
+
+      render(<PasswordLogin onLoginSuccess={jest.fn()} />);
+      const identifier = screen.getByLabelText('module.auth.identifier');
+      const password = screen.getByLabelText('module.auth.password');
+      fireEvent.change(identifier, {
+        target: { value: 'private-user' },
+      });
+      fireEvent.change(password, {
+        target: { value: 'private-password' },
+      });
+      fireEvent.click(screen.getByRole('checkbox'));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.auth.login' }),
       );
-    }
-    fireEvent.change(identifier, { target: { value: 'learner' } });
-    expect(identifier.closest('.shake')).toBeNull();
-    expect(password).not.toHaveAttribute('aria-invalid');
-  });
+
+      await waitFor(() => {
+        expect(mockTrackEvent).toHaveBeenCalledWith('learner_login_result', {
+          login_method: 'password',
+          outcome: 'failed',
+          failure_category: 'credentials_rejected',
+        });
+      });
+      const delivered = JSON.stringify(mockTrackEvent.mock.calls);
+      expect(delivered).not.toContain('private-user');
+      expect(delivered).not.toContain('private-password');
+      expect(delivered).not.toContain('private provider response');
+      expect(mockToast).toHaveBeenCalledWith({
+        title: 'module.auth.failed',
+        description: 'module.auth.wrongUsernameOrPassword',
+        variant: 'destructive',
+      });
+      expect(identifier).toHaveClass('shake');
+      expect(password.parentElement).toHaveClass('shake');
+      const labels = [
+        screen.getByText('module.auth.identifier', { selector: 'label' }),
+        screen.getByText('module.auth.password', { selector: 'label' }),
+      ];
+      for (const label of labels) {
+        expect(label).toHaveClass('text-red-500');
+        expect(label.closest('.shake')).toBeNull();
+      }
+      for (const field of [identifier, password]) {
+        expect(field).toHaveClass('glow', 'border-red-500');
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(field).toHaveAccessibleDescription(
+          'module.auth.wrongUsernameOrPassword',
+        );
+      }
+      fireEvent.change(editedField === 'identifier' ? identifier : password, {
+        target: { value: 'learner-edit' },
+      });
+      for (const field of [identifier, password]) {
+        expect(field.closest('.shake')).toBeNull();
+        expect(field).not.toHaveClass('glow');
+        expect(field).not.toHaveAttribute('aria-invalid');
+      }
+      for (const label of labels) {
+        expect(label).not.toHaveClass('text-red-500');
+      }
+    },
+  );
 
   it('records password cooldowns as a bounded rate-limited outcome', async () => {
     mockLoginPassword.mockResolvedValue({
