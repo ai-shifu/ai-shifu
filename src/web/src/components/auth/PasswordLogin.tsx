@@ -21,6 +21,8 @@ import {
   buildLoginResultAnalytics,
 } from '@/lib/login-analytics';
 
+import styles from './SignInField.module.css';
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Mirrors the backend username format: a leading letter keeps usernames
 // distinct from phone numbers, and the missing "@" from email addresses.
@@ -222,14 +224,22 @@ export function PasswordLogin({
             onChange={handleIdentifierChange}
             onKeyDown={handleKeyDown}
             disabled={isLoading}
+            aria-invalid={identifierError ? true : undefined}
+            aria-describedby={identifierError ? 'identifier-error' : undefined}
             className={cn(
               'text-base sm:text-sm',
+              styles.field,
               identifierError &&
                 'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
             )}
           />
           {identifierError && (
-            <p className='text-xs text-red-500'>{identifierError}</p>
+            <p
+              id='identifier-error'
+              className='text-xs text-red-500'
+            >
+              {identifierError}
+            </p>
           )}
         </div>
 
@@ -240,7 +250,7 @@ export function PasswordLogin({
           >
             {t('module.auth.password')}
           </Label>
-          <div className='relative'>
+          <div className={cn('relative rounded-md', styles.field)}>
             <Input
               id='password'
               data-bidi='ltr'
@@ -250,6 +260,8 @@ export function PasswordLogin({
               onChange={handlePasswordChange}
               onKeyDown={handleKeyDown}
               disabled={isLoading}
+              aria-invalid={passwordError ? true : undefined}
+              aria-describedby={passwordError ? 'password-error' : undefined}
               className={cn(
                 'text-base sm:text-sm pr-10',
                 passwordError &&
@@ -271,7 +283,12 @@ export function PasswordLogin({
             </button>
           </div>
           {passwordError && (
-            <p className='text-xs text-red-500'>{passwordError}</p>
+            <p
+              id='password-error'
+              className='text-xs text-red-500'
+            >
+              {passwordError}
+            </p>
           )}
         </div>
 

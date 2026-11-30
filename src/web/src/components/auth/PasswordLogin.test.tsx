@@ -194,10 +194,10 @@ describe('PasswordLogin', () => {
       />,
     );
 
-    fireEvent.change(
-      screen.getByLabelText('module.auth.identifierEmailOrUsername'),
-      { target: { value: '13800138000' } },
+    const identifier = screen.getByLabelText(
+      'module.auth.identifierEmailOrUsername',
     );
+    fireEvent.change(identifier, { target: { value: '13800138000' } });
     fireEvent.change(screen.getByLabelText('module.auth.password'), {
       target: { value: FIXTURE_ENTRY },
     });
@@ -207,6 +207,28 @@ describe('PasswordLogin', () => {
     expect(
       screen.getByText('module.auth.identifierEmailOrUsernameError'),
     ).toBeInTheDocument();
+    expect(identifier).toHaveAttribute('aria-invalid', 'true');
+    expect(identifier).toHaveAccessibleDescription(
+      'module.auth.identifierEmailOrUsernameError',
+    );
+    expect(mockLoginPassword).not.toHaveBeenCalled();
+  });
+
+  it('clears the required-password error when the user enters a password', () => {
+    render(<PasswordLogin onLoginSuccess={jest.fn()} />);
+
+    const identifier = screen.getByLabelText('module.auth.identifier');
+    const password = screen.getByLabelText('module.auth.password');
+    fireEvent.change(identifier, { target: { value: 'learner' } });
+    fireEvent.keyDown(password, { key: 'Enter' });
+
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    expect(password).toHaveAccessibleDescription('module.auth.passwordEmpty');
+    expect(identifier).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.change(password, { target: { value: FIXTURE_ENTRY } });
+    expect(password).not.toHaveAttribute('aria-invalid');
+    expect(password).not.toHaveAccessibleDescription();
     expect(mockLoginPassword).not.toHaveBeenCalled();
   });
 

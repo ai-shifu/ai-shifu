@@ -14,6 +14,7 @@ interface ImageCaptchaInputProps {
   isLoading?: boolean;
   disabled?: boolean;
   error?: string;
+  inputClassName?: string;
   id?: string;
   onChange: (value: string) => void;
   onRefresh: () => void;
@@ -25,12 +26,14 @@ export function ImageCaptchaInput({
   isLoading = false,
   disabled = false,
   error,
+  inputClassName,
   id = 'captcha',
   onChange,
   onRefresh,
 }: ImageCaptchaInputProps) {
   const { t } = useTranslation();
   const refreshLabel = t('module.auth.captchaRefresh');
+  const errorId = `${id}-error`;
 
   return (
     <div className='space-y-2'>
@@ -44,9 +47,12 @@ export function ImageCaptchaInput({
           placeholder={t('module.auth.captchaPlaceholder')}
           autoComplete='off'
           disabled={disabled || isLoading}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           className={cn(
             'text-base uppercase placeholder:normal-case sm:text-sm',
             error && 'border-red-500',
+            inputClassName,
           )}
         />
         <button
@@ -77,7 +83,14 @@ export function ImageCaptchaInput({
           </span>
         </button>
       </div>
-      {error ? <p className='text-xs text-red-500'>{error}</p> : null}
+      {error && (
+        <p
+          id={errorId}
+          className='text-xs text-red-500'
+        >
+          {error}
+        </p>
+      )}
     </div>
   );
 }

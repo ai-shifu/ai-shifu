@@ -237,10 +237,15 @@ describe('PhoneLogin captcha flow', () => {
         variant: 'destructive',
       }),
     );
-    await waitFor(() =>
-      expect(screen.getByTestId('captcha-input')).toHaveValue(''),
+    const captchaInput = screen.getByTestId('captcha-input');
+    await waitFor(() => expect(captchaInput).toHaveValue(''));
+    expect(captchaInput).toHaveAttribute('aria-invalid', 'true');
+    expect(captchaInput).toHaveAccessibleDescription(
+      'Image captcha is incorrect',
     );
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(2);
+    fireEvent.change(captchaInput, { target: { value: '1111' } });
+    expect(captchaInput).not.toHaveAttribute('aria-invalid');
   });
 
   test('keeps captcha input after sending SMS successfully', async () => {

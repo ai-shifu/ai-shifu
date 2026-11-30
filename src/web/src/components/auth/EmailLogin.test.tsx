@@ -125,6 +125,22 @@ describe('EmailLogin', () => {
     storeState.getToken.mockReset().mockReturnValue('');
   });
 
+  test('marks the email field invalid until the address is corrected', () => {
+    render(<EmailLogin onLoginSuccess={jest.fn()} />);
+
+    const email = screen.getByLabelText('module.auth.email');
+    expect(email).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.change(email, { target: { value: 'learner@' } });
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(email).toHaveAccessibleDescription('module.auth.emailError');
+
+    fireEvent.change(email, { target: { value: 'learner@example.com' } });
+    expect(email).not.toHaveAttribute('aria-invalid');
+    expect(email).not.toHaveAccessibleDescription();
+    expect(mockSendEmailCode).not.toHaveBeenCalled();
+  });
+
   test('shows a disabled login button before sending a code', () => {
     render(<EmailLogin onLoginSuccess={jest.fn()} />);
 

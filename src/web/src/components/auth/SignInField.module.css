@@ -1,0 +1,34 @@
+.field[aria-invalid='true'],
+.field:has(> input[aria-invalid='true']) {
+  box-shadow: 0 0 4px rgb(239 68 68 / 45%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .field[aria-invalid='true'],
+  .field:has(> input[aria-invalid='true']) {
+    animation: shake 250ms ease-in-out;
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  15% {
+    transform: translateX(4px);
+  }
+
+  35% {
+    transform: translateX(-4px);
+  }
+
+  55% {
+    transform: translateX(2px);
+  }
+
+  75% {
+    transform: translateX(-2px);
+  }
+}
