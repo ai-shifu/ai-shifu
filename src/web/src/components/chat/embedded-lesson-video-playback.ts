@@ -102,6 +102,14 @@ const restoreFrame = (iframe: HTMLIFrameElement): void => {
   }
 };
 
+const framePlayer = (iframe: HTMLIFrameElement): PausablePlayer | undefined => {
+  try {
+    return (frameWindow(iframe) as PlayerWindow | null)?.player;
+  } catch {
+    return undefined;
+  }
+};
+
 const pauseYouTubeFrame = (iframe: HTMLIFrameElement): boolean => {
   const src = iframe.getAttribute('src') ?? '';
   if (!YOUTUBE_EMBED.test(src) || !YOUTUBE_PAUSE_API.test(src)) return false;
@@ -121,7 +129,7 @@ const pauseFrame = (iframe: HTMLIFrameElement): boolean => {
   const doc = frameDocument(iframe);
   const videos = doc ? Array.from(doc.querySelectorAll('video')) : [];
   if (videos.length > 0 && videos.every(pauseMedia)) return true;
-  const player = (frameWindow(iframe) as PlayerWindow | null)?.player;
+  const player = framePlayer(iframe);
   const pause = player?.pause;
   if (typeof pause === 'function' && callPause(() => pause.call(player))) {
     return true;

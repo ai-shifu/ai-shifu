@@ -163,6 +163,45 @@ describe('embedded lesson video playback', () => {
     expect(iframe.getAttribute('src')).toContain('enablejsapi=1');
   });
 
+  test('pauses a YouTube embed when the player getter throws', () => {
+    const root = document.createElement('div');
+    const iframe = appendVideoFrame(
+      'https://www.youtube.com/embed/lesson?enablejsapi=1',
+      'YouTube lesson',
+    );
+    root.append(iframe);
+    const postMessage = jest.fn();
+    const playerWindow = {};
+    Object.defineProperty(playerWindow, 'player', {
+      configurable: true,
+      get() {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+    Object.defineProperty(playerWindow, 'postMessage', {
+      configurable: true,
+      value: postMessage,
+    });
+    Object.defineProperty(iframe, 'contentDocument', {
+      configurable: true,
+      get() {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+    Object.defineProperty(iframe, 'contentWindow', {
+      configurable: true,
+      get: () => playerWindow,
+    });
+
+    syncEmbeddedLessonVideoPlayback(root, false);
+
+    expect(postMessage).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'command', func: 'pauseVideo', args: '' }),
+      '*',
+    );
+    expect(iframe.getAttribute('src')).toContain('enablejsapi=1');
+  });
+
   test('blanks a YouTube embed that has no pause API', () => {
     const root = document.createElement('div');
     const iframe = appendVideoFrame(
