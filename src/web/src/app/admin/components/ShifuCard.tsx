@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/Tooltip';
 import { useTracking } from '@/hooks/use-tracking';
 import { buildOnboardingTargetProps } from '@/lib/onboarding-targets';
+import { COURSE_CARD_CLASS, COURSE_CARD_STYLE } from './course-card-styles';
 
 type CourseHelpAction =
   | 'activate_learners'
@@ -54,12 +55,6 @@ interface ShifuCardProps {
   onboardingTargetId?: string;
 }
 
-const CARD_CONTAINER_CLASS =
-  'w-full h-full min-h-[118px] rounded-[var(--border-radius-rounded-xl,14px)] border border-[var(--base-border,#E5E5E5)] bg-[var(--base-card,#FFF)] transition-colors duration-200 ease-in-out hover:bg-primary/[0.04]';
-const CARD_CONTAINER_STYLE: React.CSSProperties = {
-  boxShadow:
-    'var(--shadow-sm-1-offset-x, 0) var(--shadow-sm-1-offset-y, 1px) var(--shadow-sm-1-blur-radius, 3px) var(--shadow-sm-1-spread-radius, 0) var(--shadow-sm-1-color, rgba(0, 0, 0, 0.10)), var(--shadow-sm-2-offset-x, 0) var(--shadow-sm-2-offset-y, 1px) var(--shadow-sm-2-blur-radius, 2px) var(--shadow-sm-2-spread-radius, -1px) var(--shadow-sm-2-color, rgba(0, 0, 0, 0.10))',
-};
 const CARD_CONTENT_CLASS = 'p-4 flex flex-col h-full cursor-pointer';
 const COURSE_AVATAR_CLASS =
   'mr-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]';
@@ -246,8 +241,8 @@ const ShifuCard = ({
         className='block w-full h-full'
       >
         <Card
-          className={CARD_CONTAINER_CLASS}
-          style={CARD_CONTAINER_STYLE}
+          className={COURSE_CARD_CLASS}
+          style={COURSE_CARD_STYLE}
         >
           <CardContent className={CARD_CONTENT_CLASS}>
             <div className='mb-4 flex flex-row items-center justify-between pr-8'>

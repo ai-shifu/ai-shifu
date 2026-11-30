@@ -115,6 +115,7 @@
     "ownerRequired": "يمكن لمسؤول هذه الدورة فقط تنفيذ هذا الإجراء.",
     "publicationRequired": "يتاح هذا الإجراء بعد نشر الدورة."
   },
+  "createNewCourseSection": "إنشاء جديد",
   "defaultListenModeDescription": "عند التفعيل، يبدأ المتعلم هذه الدورة في وضع الاستماع افتراضيًا",
   "defaultListenModeTitle": "الفتح في وضع الاستماع افتراضيًا",
   "draftConflictDescription": "عُدّلت هذه الدورة بواسطة {phone}. حمّل أحدث محتوى للاطلاع على أحدث التغييرات.",
@@ -176,6 +177,7 @@
     "text": "أسئلة وأجوبة نصية",
     "unavailable": "غير متاح"
   },
+  "myCourses": "دوراتي",
   "number": "أدخل رقمًا",
   "openLearningPage": "فتح صفحة التعلّم",
   "permissionContactRequired": "أدخل حسابًا واحدًا على الأقل",

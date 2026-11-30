@@ -115,6 +115,7 @@
     "ownerRequired": "Seul le responsable du cours peut effectuer cette action.",
     "publicationRequired": "Cette action est disponible après la publication du cours."
   },
+  "createNewCourseSection": "Créer",
   "defaultListenModeDescription": "Une fois activé, les apprenants commencent ce cours en mode écoute par défaut",
   "defaultListenModeTitle": "Ouvrir en écoute par défaut",
   "draftConflictDescription": "Ce cours a été mis à jour par {phone}. Chargez le contenu le plus récent pour continuer à modifier en sécurité.",
@@ -176,6 +177,7 @@
     "text": "Questions-réponses écrites",
     "unavailable": "Indisponible"
   },
+  "myCourses": "Mes cours",
   "number": "Saisir un nombre",
   "openLearningPage": "Ouvrir la page d’apprentissage",
   "permissionContactRequired": "Saisissez au moins un compte",

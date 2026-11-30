@@ -115,6 +115,7 @@
     "ownerRequired": "Nur der Kursinhaber kann diese Aktion ausführen.",
     "publicationRequired": "Diese Aktion ist nach der Veröffentlichung des Kurses verfügbar."
   },
+  "createNewCourseSection": "Neu erstellen",
   "defaultListenModeDescription": "Wenn diese Option aktiviert ist, starten Lernende diesen Kurs standardmäßig im Hörmodus.",
   "defaultListenModeTitle": "Standardmäßig im Hörmodus starten",
   "draftConflictDescription": "Dieser Kurs wurde von {phone} aktualisiert. Laden Sie den neuesten Inhalt, um die Bearbeitung sicher fortzusetzen.",
@@ -176,6 +177,7 @@
     "text": "Fragen und Antworten als Text",
     "unavailable": "Nicht verfügbar"
   },
+  "myCourses": "Meine Kurse",
   "number": "Geben Sie eine Zahl ein",
   "openLearningPage": "Lernseite öffnen",
   "permissionContactRequired": "Geben Sie mindestens ein Konto an",

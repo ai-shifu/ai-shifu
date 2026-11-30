@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Plus } from 'lucide-react';
 import api from '@/api';
 import { Shifu } from '@/types/shifu';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/Tabs';
-import { Button } from '@/components/ui/Button';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,14 +29,18 @@ import { useUserStore } from '@/store';
 import { useTracking } from '@/hooks/use-tracking';
 import { getCourseCreatorUrl } from '@/lib/url-utils';
 import { copyText } from '@/lib/text-utils';
+import { cn } from '@/lib/utils';
 import { useCreatorOnboardingStatus } from '@/hooks/use-onboarding';
 import {
   canManageArchive as canManageArchiveForShifu,
   canManageOwnerCourseAction,
 } from '@/lib/shifu-permissions';
 import { buildGuideCourseTargetId } from '@/lib/onboarding-targets';
-import AdminTitle from './components/AdminTitle';
 import ShifuCard from './components/ShifuCard';
+import {
+  COURSE_CARD_CLASS,
+  COURSE_CARD_STYLE,
+} from './components/course-card-styles';
 import CourseCreationChoiceDialog from './components/CourseCreationChoiceDialog';
 import type { CreateShifuValues } from './components/CreateShifuForm';
 import {
@@ -48,6 +52,10 @@ import {
   COURSE_CREATION_EVENTS,
 } from './course-creation-analytics';
 
+const COURSE_SECTION_HEADING_CLASS =
+  'text-2xl font-semibold leading-8 tracking-tight text-foreground';
+const COURSE_GRID_CLASS =
+  'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3';
 const COURSE_TABS_LIST_CLASS =
   'h-auto rounded-[var(--border-radius-rounded-lg,10px)] bg-[var(--base-muted,#F5F5F5)] p-[3px]';
 const COURSE_TABS_TRIGGER_CLASS =
@@ -663,40 +671,36 @@ const ScriptManagementPage = () => {
         initialShifuName={selectedActionShifu?.name || selectedActionShifu?.bid}
       />
       <div className='h-full p-0'>
-        <div className='max-w-7xl mx-auto h-full overflow-hidden flex flex-col'>
-          <AdminTitle title={t('common.core.shifu')} />
-          <div className='mb-8 flex shrink-0 flex-col gap-4 lg:flex-row lg:items-center lg:justify-between'>
-            <Tabs
-              value={activeTab}
-              onValueChange={value => setActiveTab(value as 'all' | 'archived')}
+        <div className='mx-auto flex h-full max-w-7xl flex-col gap-8 overflow-hidden pt-4'>
+          <section
+            aria-labelledby='create-new-course-heading'
+            className='flex shrink-0 flex-col gap-3'
+          >
+            <h2
+              id='create-new-course-heading'
+              className={COURSE_SECTION_HEADING_CLASS}
             >
-              <TabsList className={COURSE_TABS_LIST_CLASS}>
-                <TabsTrigger
-                  value='all'
-                  className={COURSE_TABS_TRIGGER_CLASS}
-                >
-                  {t('module.shifuSetting.activeCourses')}
-                </TabsTrigger>
-                <TabsTrigger
-                  value='archived'
-                  className={COURSE_TABS_TRIGGER_CLASS}
-                >
-                  {t('module.shifuSetting.archivedCourses')}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <div className='flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end'>
-              <div className='flex flex-col gap-3 sm:flex-row sm:items-center'>
-                <Button
-                  size='sm'
-                  onClick={handleCourseCreationChoice}
-                  disabled={!hasResolvedAdminSession || !adminReady}
-                >
-                  {t('common.core.createBlankShifu')}
-                </Button>
-              </div>
+              {t('module.shifuSetting.createNewCourseSection')}
+            </h2>
+            <div className={COURSE_GRID_CLASS}>
+              <button
+                type='button'
+                className={cn(
+                  COURSE_CARD_CLASS,
+                  'flex items-center justify-center gap-2 p-4 text-base font-semibold text-card-foreground enabled:cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+                )}
+                style={COURSE_CARD_STYLE}
+                onClick={handleCourseCreationChoice}
+                disabled={!hasResolvedAdminSession || !adminReady}
+              >
+                <Plus
+                  aria-hidden='true'
+                  className='size-5 shrink-0'
+                />
+                {t('common.core.createBlankShifu')}
+              </button>
             </div>
-          </div>
+          </section>
           <CourseCreationChoiceDialog
             open={courseCreationChoiceOpen}
             onOpenChange={setCourseCreationChoiceOpen}
@@ -708,66 +712,103 @@ const ScriptManagementPage = () => {
             onManualCreate={onCreateShifu}
             onManualCreateCancel={handleManualCreateCancel}
           />
-          <div className='flex-1 overflow-auto'>
-            <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'>
-              {shifus.map(shifu => {
-                const isOwner = canManageOwnerCourseAction(
-                  shifu,
-                  currentUserId,
-                );
+          <section
+            aria-labelledby='my-courses-heading'
+            className='flex min-h-0 flex-1 flex-col gap-4'
+          >
+            <div className='flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3'>
+              <h2
+                id='my-courses-heading'
+                className={COURSE_SECTION_HEADING_CLASS}
+              >
+                {t('module.shifuSetting.myCourses')}
+              </h2>
+              <Tabs
+                value={activeTab}
+                onValueChange={value =>
+                  setActiveTab(value as 'all' | 'archived')
+                }
+              >
+                <TabsList
+                  aria-labelledby='my-courses-heading'
+                  className={COURSE_TABS_LIST_CLASS}
+                >
+                  <TabsTrigger
+                    value='all'
+                    className={COURSE_TABS_TRIGGER_CLASS}
+                  >
+                    {t('module.shifuSetting.activeCourses')}
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value='archived'
+                    className={COURSE_TABS_TRIGGER_CLASS}
+                  >
+                    {t('module.shifuSetting.archivedCourses')}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+            <div className='min-h-0 flex-1 overflow-auto'>
+              <div className={COURSE_GRID_CLASS}>
+                {shifus.map(shifu => {
+                  const isOwner = canManageOwnerCourseAction(
+                    shifu,
+                    currentUserId,
+                  );
 
-                return (
-                  <ShifuCard
-                    id={shifu.bid + ''}
-                    key={shifu.bid}
-                    image={shifu.avatar}
-                    title={shifu.name || ''}
-                    description={shifu.description || ''}
-                    isFavorite={shifu.is_favorite || false}
-                    archived={Boolean(shifu.archived)}
-                    canManageArchive={canManageArchive(shifu)}
-                    canManagePermissions={canManagePermissions(shifu)}
-                    enrollmentActionBlockReason={
-                      !isOwner
-                        ? 'owner_required'
-                        : shifu.state !== SHIFU_STATE_PUBLISHED
-                          ? 'publication_required'
+                  return (
+                    <ShifuCard
+                      id={shifu.bid + ''}
+                      key={shifu.bid}
+                      image={shifu.avatar}
+                      title={shifu.name || ''}
+                      description={shifu.description || ''}
+                      isFavorite={shifu.is_favorite || false}
+                      archived={Boolean(shifu.archived)}
+                      canManageArchive={canManageArchive(shifu)}
+                      canManagePermissions={canManagePermissions(shifu)}
+                      enrollmentActionBlockReason={
+                        !isOwner
+                          ? 'owner_required'
+                          : shifu.state !== SHIFU_STATE_PUBLISHED
+                            ? 'publication_required'
+                            : undefined
+                      }
+                      onArchiveRequest={() => handleArchiveRequest(shifu)}
+                      onPermissionRequest={() => handlePermissionRequest(shifu)}
+                      onImportActivationRequest={() =>
+                        handleImportActivationRequest(shifu)
+                      }
+                      onRedemptionCodeRequest={() =>
+                        handleRedemptionCodeRequest(shifu)
+                      }
+                      onboardingTargetId={
+                        shifu.bid === onboardingStatus?.guide_course.bid
+                          ? guideCourseTargetId
                           : undefined
-                    }
-                    onArchiveRequest={() => handleArchiveRequest(shifu)}
-                    onPermissionRequest={() => handlePermissionRequest(shifu)}
-                    onImportActivationRequest={() =>
-                      handleImportActivationRequest(shifu)
-                    }
-                    onRedemptionCodeRequest={() =>
-                      handleRedemptionCodeRequest(shifu)
-                    }
-                    onboardingTargetId={
-                      shifu.bid === onboardingStatus?.guide_course.bid
-                        ? guideCourseTargetId
-                        : undefined
-                    }
-                  />
-                );
-              })}
+                      }
+                    />
+                  );
+                })}
+              </div>
+              <div
+                ref={containerRef}
+                className='w-full h-10 flex items-center justify-center'
+              >
+                {loading && <Loading />}
+                {!hasMore && shifus.length > 0 && (
+                  <p className='text-gray-500 text-sm'>
+                    {t('common.core.noMoreShifus')}
+                  </p>
+                )}
+                {!loading && !hasMore && shifus.length === 0 && (
+                  <p className='text-gray-500 text-sm'>
+                    {t('common.core.noShifus')}
+                  </p>
+                )}
+              </div>
             </div>
-            <div
-              ref={containerRef}
-              className='w-full h-10 flex items-center justify-center'
-            >
-              {loading && <Loading />}
-              {!hasMore && shifus.length > 0 && (
-                <p className='text-gray-500 text-sm'>
-                  {t('common.core.noMoreShifus')}
-                </p>
-              )}
-              {!loading && !hasMore && shifus.length === 0 && (
-                <p className='text-gray-500 text-sm'>
-                  {t('common.core.noShifus')}
-                </p>
-              )}
-            </div>
-          </div>
+          </section>
         </div>
       </div>
     </>

@@ -248,11 +248,6 @@ jest.mock('@/components/shifu-setting/ShifuPermissionDialog', () => ({
   default: () => null,
 }));
 
-jest.mock('./components/AdminTitle', () => ({
-  __esModule: true,
-  default: ({ title }: { title: string }) => <div>{title}</div>,
-}));
-
 jest.mock('@/components/order/ImportActivationDialog', () => ({
   __esModule: true,
   default: ({

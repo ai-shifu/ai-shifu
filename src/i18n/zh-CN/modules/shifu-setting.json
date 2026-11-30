@@ -115,6 +115,7 @@
     "ownerRequired": "仅课程负责人可操作",
     "publicationRequired": "课程发布后可操作"
   },
+  "createNewCourseSection": "新建",
   "defaultListenModeDescription": "开启后，学员默认进入听课模式学习",
   "defaultListenModeTitle": "默认进入听课",
   "draftConflictDescription": "课程已被 {phone} 修改，请加载最新内容获取最新记录",
@@ -176,6 +177,7 @@
     "text": "文字问答",
     "unavailable": "暂不可用"
   },
+  "myCourses": "我的课程",
   "number": "输入数字",
   "openLearningPage": "打开学习页面",
   "permissionContactRequired": "请填写至少一个账号",
