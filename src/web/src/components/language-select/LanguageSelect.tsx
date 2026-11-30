@@ -245,6 +245,8 @@ export default function LanguageSelect(props: languageProps) {
                   }
                 }}
                 onPointerDownOutside={dismissPointerOutside}
+                // PopupModal counts this portaled list as inside the account menu.
+                data-popup-modal-inside=''
                 className={cn(
                   SELECT_CONTENT_BASE_CLASS,
                   SELECT_CONTENT_LAYER_CLASS,

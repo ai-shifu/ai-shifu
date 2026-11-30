@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MainMenuModal from './MainMenuModal';
 import LanguageSelect from '@/components/language-select';
+import i18n from '@/i18n';
 import NavFooter, { type NavFooterHandle } from './NavFooter';
 import { DEFAULT_WIDE_LOGO } from '@/components/logo/logo-source';
 import arabicMenus from '../../../../i18n/ar-SA/components/menus.json';
@@ -100,8 +101,13 @@ jest.mock('@/store/env-store', () => ({
 
 jest.mock('@/store', () => ({
   __esModule: true,
-  useUserStore: (selector: (state: typeof mockUserStoreState) => unknown) =>
-    selector(mockUserStoreState),
+  useUserStore: Object.assign(
+    (selector: (state: typeof mockUserStoreState) => unknown) =>
+      selector(mockUserStoreState),
+    {
+      getState: () => mockUserStoreState,
+    },
+  ),
 }));
 
 jest.mock('@/hooks/use-tracking', () => ({
@@ -298,6 +304,7 @@ describe('MainMenuModal', () => {
     mockVersionLabel = 'Version';
     mockAboutLabel = 'About';
     mockOpenSourceLabel = 'Open source';
+    (i18n.changeLanguage as jest.Mock).mockClear();
   });
 
   test.each([
@@ -1509,6 +1516,22 @@ describe('MainMenuModal', () => {
       expect(before).toHaveFocus();
       expect(screen.getByRole('option', { name: 'English' })).not.toHaveFocus();
 
+      expect(screen.getByRole('listbox')).toBeVisible();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(before).toHaveFocus();
+
+      // Focus movement is separate so it cannot dismiss the list before Escape.
+      fireEvent(
+        trigger,
+        Object.assign(new MouseEvent('pointermove', { bubbles: true }), {
+          pointerType: 'mouse',
+        }),
+      );
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(screen.getByRole('listbox')).toBeVisible();
       act(() => {
         after.focus();
       });
@@ -1516,10 +1539,100 @@ describe('MainMenuModal', () => {
         jest.advanceTimersByTime(0);
       });
       expect(after).toHaveFocus();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
-      fireEvent.keyDown(document, { key: 'Escape' });
+  const openHoverLanguageList = () => {
+    const trigger = screen.getByRole('combobox', {
+      name: 'component.menus.navigationMenus.language',
+    });
+    fireEvent(
+      trigger,
+      Object.assign(new MouseEvent('pointermove', { bubbles: true }), {
+        pointerType: 'mouse',
+      }),
+    );
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    return trigger;
+  };
+
+  const clickWithMouse = (target: Element) => {
+    pointerDown(target, { pointerType: 'mouse' });
+    fireEvent.mouseDown(target);
+    fireEvent.click(target);
+  };
+
+  const renderClosableAccountMenu = () => {
+    const onClose = jest.fn();
+    const Harness = () => {
+      const [menuOpen, setMenuOpen] = React.useState(true);
+      return (
+        <MainMenuModal
+          open={menuOpen}
+          onClose={event => {
+            onClose(event);
+            setMenuOpen(false);
+          }}
+          onPersonalInfoClick={jest.fn()}
+          surface='learner'
+        />
+      );
+    };
+    render(<Harness />);
+    return onClose;
+  };
+
+  test('changes the locale from a full mouse click on a hovered language', () => {
+    jest.useFakeTimers();
+    try {
+      const onClose = renderClosableAccountMenu();
+      openHoverLanguageList();
+      const deutsch = screen.getByRole('option', { name: 'Deutsch' });
+
+      clickWithMouse(deutsch);
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole('combobox', {
+          name: 'component.menus.navigationMenus.language',
+        }),
+      ).toBeVisible();
+      expect(i18n.changeLanguage).toHaveBeenCalledWith('de-DE');
+      expect(mockTrackEvent).toHaveBeenCalledWith('user_language_selected', {
+        selected_locale: 'de-DE',
+        surface: 'learner_menu',
+        opened_by_hover: true,
+      });
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+        /Deutsch|https?:|email|token|title|error/,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a page press closes the hover list and the account menu', () => {
+    jest.useFakeTimers();
+    try {
+      const onClose = renderClosableAccountMenu();
+      openHoverLanguageList();
+      expect(screen.getByRole('listbox')).toBeVisible();
+
+      clickWithMouse(document.body);
+
+      expect(onClose).toHaveBeenCalled();
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-      expect(after).toHaveFocus();
+      expect(
+        screen.queryByRole('combobox', {
+          name: 'component.menus.navigationMenus.language',
+        }),
+      ).not.toBeInTheDocument();
+      expect(i18n.changeLanguage).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
     }
