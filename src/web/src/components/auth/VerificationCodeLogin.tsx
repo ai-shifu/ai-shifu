@@ -26,6 +26,8 @@ import styles from './SignInError.module.css';
 
 const VERIFICATION_CODE_LENGTH = 4;
 const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
+const CAPTCHA_INCORRECT = 1009;
+const CAPTCHA_EXPIRED = 1010;
 
 type VerificationCodeLoginProps = {
   mode: LoginIdentifierType;
@@ -211,8 +213,12 @@ export function VerificationCodeLogin({
         error instanceof Error
           ? error.message
           : t('module.auth.captchaVerifyFailed');
-      setCaptchaError(message);
-      resetCaptchaChallenge();
+      const code =
+        error instanceof Error && 'code' in error ? error.code : undefined;
+      if (code === CAPTCHA_INCORRECT || code === CAPTCHA_EXPIRED) {
+        setCaptchaError(message);
+        resetCaptchaChallenge();
+      }
       toast({
         title: t('module.auth.captchaVerifyFailed'),
         description: message,

@@ -213,9 +213,12 @@ describe('PhoneLogin captcha flow', () => {
     );
   });
 
-  test('refreshes captcha and clears input after verification failure', async () => {
-    (apiService.verifyCaptcha as jest.Mock).mockRejectedValue(
-      new Error('Image captcha is incorrect'),
+  test.each([
+    [1009, 'Image captcha is incorrect'],
+    [1010, 'Image captcha expired'],
+  ] as const)('refreshes a rejected captcha (%i)', async (code, message) => {
+    (apiService.verifyCaptcha as jest.Mock).mockRejectedValueOnce(
+      Object.assign(new Error(message), { code }),
     );
 
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
@@ -235,30 +238,63 @@ describe('PhoneLogin captcha flow', () => {
     });
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(
-      screen.getByRole('button', { name: 'module.auth.sendVerificationCode' }),
+      screen.getByRole('button', {
+        name: 'module.auth.sendVerificationCode',
+      }),
     );
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
         title: 'module.auth.captchaVerifyFailed',
-        description: 'Image captcha is incorrect',
+        description: message,
         variant: 'destructive',
       }),
     );
     const captchaInput = screen.getByTestId('captcha-input');
     await waitFor(() => expect(captchaInput).toHaveValue(''));
     expect(captchaInput).toHaveAttribute('aria-invalid', 'true');
-    expect(captchaInput).toHaveAccessibleDescription(
-      'Image captcha is incorrect',
-    );
+    expect(captchaInput).toHaveAccessibleDescription(message);
     expect(captchaLabel).toHaveClass('text-red-500');
-    expect(screen.getByText('Image captcha is incorrect')).toHaveClass(
-      'sr-only',
-    );
+    expect(screen.getByText(message)).toHaveClass('sr-only');
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(2);
     fireEvent.change(captchaInput, { target: { value: '1111' } });
     expect(captchaInput).not.toHaveAttribute('aria-invalid');
     expect(captchaLabel).not.toHaveClass('text-red-500');
+  });
+
+  test('keeps the captcha answer available for retry after a connection failure', async () => {
+    (apiService.verifyCaptcha as jest.Mock).mockRejectedValueOnce(
+      new TypeError('Failed to fetch'),
+    );
+    render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+    const captcha = screen.getByLabelText('module.auth.captcha');
+    await waitFor(() => expect(captcha).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('module.auth.phone'), {
+      target: { value: '13800138000' },
+    });
+    fireEvent.change(captcha, { target: { value: '0000' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    const sendCode = screen.getByRole('button', {
+      name: 'module.auth.sendVerificationCode',
+    });
+    fireEvent.click(sendCode);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith({
+        title: 'module.auth.captchaVerifyFailed',
+        description: 'Failed to fetch',
+        variant: 'destructive',
+      }),
+    );
+    expect(captcha).not.toHaveAttribute('aria-invalid');
+    expect(captcha).toHaveValue('0000');
+    expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+
+    fireEvent.click(sendCode);
+    await waitFor(() =>
+      expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1),
+    );
   });
 
   test('keeps captcha input after sending SMS successfully', async () => {
