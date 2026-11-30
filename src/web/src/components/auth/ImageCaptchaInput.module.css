@@ -4,7 +4,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .invalid {
-    animation: shake 250ms ease-in-out;
+    animation: shake 220ms ease-in-out;
   }
 }
 
@@ -14,11 +14,19 @@
     transform: translateX(0);
   }
 
-  25% {
+  15% {
     transform: translateX(4px);
   }
 
-  75% {
+  35% {
     transform: translateX(-4px);
+  }
+
+  55% {
+    transform: translateX(2px);
+  }
+
+  75% {
+    transform: translateX(-2px);
   }
 }
