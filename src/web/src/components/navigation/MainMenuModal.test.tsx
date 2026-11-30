@@ -1473,6 +1473,58 @@ describe('MainMenuModal', () => {
     },
   );
 
+  test('hovering language keeps the current focus', () => {
+    jest.useFakeTimers();
+    const beforeLabel = 'Before';
+    const afterLabel = 'After';
+    try {
+      render(
+        <>
+          <button type='button'>{beforeLabel}</button>
+          <LanguageSelect
+            analyticsSurface='learner_menu'
+            onSetLanguage={jest.fn()}
+          />
+          <button type='button'>{afterLabel}</button>
+        </>,
+      );
+      const before = screen.getByRole('button', { name: beforeLabel });
+      const after = screen.getByRole('button', { name: afterLabel });
+      const trigger = screen.getByRole('combobox');
+      before.focus();
+      expect(before).toHaveFocus();
+
+      fireEvent(
+        trigger,
+        Object.assign(new MouseEvent('pointermove', { bubbles: true }), {
+          pointerType: 'mouse',
+        }),
+      );
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('listbox')).toBeVisible();
+      expect(before).toHaveFocus();
+      expect(screen.getByRole('option', { name: 'English' })).not.toHaveFocus();
+
+      act(() => {
+        after.focus();
+      });
+      act(() => {
+        jest.advanceTimersByTime(0);
+      });
+      expect(after).toHaveFocus();
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(after).toHaveFocus();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('pausing on a sibling setting closes only the language list', () => {
     jest.useFakeTimers();
     try {

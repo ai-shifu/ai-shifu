@@ -25,7 +25,12 @@ export function useLanguageMenuHover(
     hoverTimer.current = undefined;
   };
 
-  useEffect(() => cancelHoverOpen, [enabled]);
+  useEffect(() => {
+    if (!enabled) {
+      setOpenMethod(method => (method === 'hover' ? null : method));
+    }
+    return cancelHoverOpen;
+  }, [enabled]);
 
   const onTriggerMove = (event: PointerEvent) => {
     if (
@@ -92,6 +97,11 @@ export function useLanguageMenuHover(
     };
   }, [enabled, openMethod, accountMenuRef]);
 
+  const promoteToExplicit = () => {
+    cancelHoverOpen();
+    setOpenMethod('explicit');
+  };
+
   return {
     openMethod,
     triggerRef,
@@ -99,5 +109,6 @@ export function useLanguageMenuHover(
     onTriggerMove,
     cancelHoverOpen,
     onOpenChange,
+    promoteToExplicit,
   };
 }
