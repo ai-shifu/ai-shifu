@@ -1,4 +1,10 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 import clsx from 'clsx';
 import styles from './PopupModal.module.scss';
@@ -11,6 +17,7 @@ export type PopupModalProps = {
   children?: ReactNode;
   style?: CSSProperties;
   wrapStyle?: CSSProperties;
+  contentRef?: RefObject<HTMLDivElement | null>;
   className?: string;
 };
 
@@ -20,9 +27,11 @@ export const PopupModal = ({
   children,
   style,
   wrapStyle,
+  contentRef,
   className,
 }: PopupModalProps) => {
-  const popupRef = useRef<HTMLDivElement | null>(null);
+  const internalRef = useRef<HTMLDivElement | null>(null);
+  const popupRef = contentRef ?? internalRef;
 
   // Close the popup when clicking outside the modal
   const handleClickOutside = useCallback(
@@ -38,7 +47,7 @@ export const PopupModal = ({
         }
       }
     },
-    [onClose],
+    [onClose, popupRef],
   );
 
   // Listen for outside click events
