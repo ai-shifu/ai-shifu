@@ -39,7 +39,7 @@ type LoginMethod = 'phone' | 'email' | 'google' | 'password';
 export default function AuthPage() {
   const router = useRouter();
   const [authMode, setAuthMode] = useState<'login' | 'feedback'>('login');
-  const [isI18nReady, setIsI18nReady] = useState(false);
+  const [hasInitializedI18n, setHasInitializedI18n] = useState(false);
   const userInfo = useUserStore(state => state.userInfo);
   const isLoggedIn = useUserStore(state => state.isLoggedIn);
   const logout = useUserStore(state => state.logout);
@@ -227,8 +227,6 @@ export default function AuthPage() {
 
     let isCancelled = false;
 
-    setIsI18nReady(false);
-
     const applyLanguage = async () => {
       try {
         await i18n.changeLanguage(nextLanguage);
@@ -255,7 +253,6 @@ export default function AuthPage() {
       }
 
       manualLanguageRef.current = true;
-      setIsI18nReady(false);
 
       try {
         await i18n.changeLanguage(normalized);
@@ -267,9 +264,8 @@ export default function AuthPage() {
     [language],
   );
 
-  // Monitor i18n ready state to prevent language flash
   useEffect(() => {
-    if (!language) {
+    if (hasInitializedI18n || !language) {
       return;
     }
 
@@ -285,9 +281,9 @@ export default function AuthPage() {
     }
 
     if (hasBundle) {
-      setIsI18nReady(true);
+      setHasInitializedI18n(true);
     }
-  }, [language, ready]);
+  }, [hasInitializedI18n, language, ready]);
 
   useEffect(() => {
     if (!language || !ready) {
@@ -422,8 +418,7 @@ export default function AuthPage() {
   const shouldShowTabs = availableMethods.length > 1;
   const resolvedLogo = logoSrc || logoHorizontal;
 
-  // Show loading state until translations are ready
-  if (!runtimeConfigLoaded || !isI18nReady || !language) {
+  if (!runtimeConfigLoaded || !hasInitializedI18n || !language) {
     return (
       <div className='min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900'>
         <div className='w-full max-w-md space-y-2'>
@@ -499,62 +494,63 @@ export default function AuthPage() {
             </CardHeader>
 
             <CardContent>
-              {authMode === 'login' && (
-                <div className='space-y-6'>
-                  {availableMethods.length > 0 ? (
-                    shouldShowTabs ? (
-                      <Tabs
-                        value={loginMethod}
-                        onValueChange={value =>
-                          setLoginMethod(value as LoginMethod)
-                        }
-                        className='w-full'
+              <div
+                className='space-y-6'
+                hidden={authMode === 'feedback'}
+              >
+                {availableMethods.length > 0 ? (
+                  shouldShowTabs ? (
+                    <Tabs
+                      value={loginMethod}
+                      onValueChange={value =>
+                        setLoginMethod(value as LoginMethod)
+                      }
+                      className='w-full'
+                    >
+                      <TabsList
+                        className='grid w-full'
+                        style={{
+                          gridTemplateColumns: `repeat(${availableMethods.length}, minmax(0, 1fr))`,
+                        }}
                       >
-                        <TabsList
-                          className='grid w-full'
-                          style={{
-                            gridTemplateColumns: `repeat(${availableMethods.length}, minmax(0, 1fr))`,
-                          }}
-                        >
-                          {availableMethods.map(method => (
-                            <TabsTrigger
-                              key={method}
-                              value={method}
-                            >
-                              {method === 'phone'
-                                ? t('module.auth.phone')
-                                : method === 'email'
-                                  ? t('module.auth.email')
-                                  : method === 'password'
-                                    ? t('module.auth.passwordTab')
-                                    : t('module.auth.googleTab')}
-                            </TabsTrigger>
-                          ))}
-                        </TabsList>
-
                         {availableMethods.map(method => (
-                          <TabsContent
+                          <TabsTrigger
                             key={method}
                             value={method}
                           >
-                            {renderLoginContent(method)}
-                          </TabsContent>
+                            {method === 'phone'
+                              ? t('module.auth.phone')
+                              : method === 'email'
+                                ? t('module.auth.email')
+                                : method === 'password'
+                                  ? t('module.auth.passwordTab')
+                                  : t('module.auth.googleTab')}
+                          </TabsTrigger>
                         ))}
-                      </Tabs>
-                    ) : (
-                      <div className='w-full'>
-                        {availableMethods[0]
-                          ? renderLoginContent(availableMethods[0])
-                          : null}
-                      </div>
-                    )
+                      </TabsList>
+
+                      {availableMethods.map(method => (
+                        <TabsContent
+                          key={method}
+                          value={method}
+                        >
+                          {renderLoginContent(method)}
+                        </TabsContent>
+                      ))}
+                    </Tabs>
                   ) : (
-                    <p className='text-sm text-muted-foreground text-center'>
-                      {t('module.auth.noLoginMethods')}
-                    </p>
-                  )}
-                </div>
-              )}
+                    <div className='w-full'>
+                      {availableMethods[0]
+                        ? renderLoginContent(availableMethods[0])
+                        : null}
+                    </div>
+                  )
+                ) : (
+                  <p className='text-sm text-muted-foreground text-center'>
+                    {t('module.auth.noLoginMethods')}
+                  </p>
+                )}
+              </div>
 
               {authMode === 'feedback' && (
                 <FeedbackForm onComplete={handleBackToLogin} />
