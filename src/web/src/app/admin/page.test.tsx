@@ -1,5 +1,11 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import api from '@/api';
 import { copyText } from '@/lib/text-utils';
 
@@ -106,17 +112,6 @@ jest.mock('react-i18next', () => ({
     t: mockT,
     i18n: mockI18n,
   }),
-}));
-
-jest.mock('@/components/ui/Tabs', () => ({
-  Tabs: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-  TabsList: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-  TabsTrigger: ({
-    children,
-    value,
-  }: React.PropsWithChildren<{ value: string }>) => (
-    <button type='button'>{children || value}</button>
-  ),
 }));
 
 jest.mock('@/components/ui/Button', () => ({
@@ -371,6 +366,38 @@ describe('AdminPage', () => {
 
   afterEach(() => {
     consoleInfoSpy.mockRestore();
+  });
+
+  test('keeps the creation card above the course list when switching to an empty archive', async () => {
+    render(<AdminPage />);
+    const createSection = screen.getByRole('region', {
+      name: 'module.shifuSetting.createNewCourseSection',
+    });
+    const listSection = screen.getByRole('region', {
+      name: 'module.shifuSetting.myCourses',
+    });
+    expect(createSection.compareDocumentPosition(listSection)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    const createCard = within(createSection).getByRole('button', {
+      name: 'common.core.createBlankShifu',
+    });
+    expect(createCard).toHaveAccessibleDescription(
+      'module.shifuSetting.createCourseCardHint',
+    );
+    await within(listSection).findByText('Course 1');
+
+    mockGetShifuList.mockResolvedValueOnce({ items: [] });
+    const archive = within(listSection).getByRole('tab', {
+      name: 'module.shifuSetting.archivedCourses',
+    });
+    fireEvent.mouseDown(archive, { button: 0 });
+    await within(listSection).findByText('common.core.noShifus');
+    expect(archive).toHaveAttribute('aria-selected', 'true');
+    expect(mockGetShifuList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ archived: true, page_index: 1 }),
+    );
+    expect(createCard).toBeEnabled();
   });
 
   test('tracks manual course creation attempts and results without free-form course fields', async () => {

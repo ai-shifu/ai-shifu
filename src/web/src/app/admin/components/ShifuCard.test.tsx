@@ -26,6 +26,16 @@ describe('ShifuCard', () => {
     mockTrackEvent.mockReset();
   });
 
+  test('keeps the course editor link keyboard focus outline inside the card', () => {
+    renderActionCard();
+    const link = screen.getByRole('link', { name: /Private course title/ });
+    expect(link).toHaveClass(
+      'focus-visible:outline-2',
+      'focus-visible:-outline-offset-2',
+    );
+    expect(link).not.toHaveClass('outline-none');
+  });
+
   test('keeps the course actions trigger visible without hover', () => {
     render(
       <ShifuCard

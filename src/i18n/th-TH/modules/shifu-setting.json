@@ -115,6 +115,7 @@
     "ownerRequired": "เฉพาะเจ้าของหลักสูตรเท่านั้นที่ทำรายการนี้ได้",
     "publicationRequired": "ทำรายการนี้ได้หลังจากเผยแพร่หลักสูตรแล้ว"
   },
+  "createCourseCardHint": "เริ่มจากคอร์สเปล่า หรือสร้างด้วย AI",
   "createNewCourseSection": "สร้างใหม่",
   "defaultListenModeDescription": "เมื่อเปิดใช้ ผู้เรียนจะเริ่มหลักสูตรนี้ในโหมดฟังเป็นค่าเริ่มต้น",
   "defaultListenModeTitle": "เปิดในโหมดฟังเป็นค่าเริ่มต้น",

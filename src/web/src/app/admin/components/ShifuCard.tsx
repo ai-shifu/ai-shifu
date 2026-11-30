@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/Tooltip';
 import { useTracking } from '@/hooks/use-tracking';
 import { buildOnboardingTargetProps } from '@/lib/onboarding-targets';
-import { COURSE_CARD_CLASS, COURSE_CARD_STYLE } from './course-card-styles';
+import { COURSE_CARD_FRAME_CLASS } from './course-card-styles';
 
 type CourseHelpAction =
   | 'activate_learners'
@@ -55,9 +55,24 @@ interface ShifuCardProps {
   onboardingTargetId?: string;
 }
 
-const CARD_CONTENT_CLASS = 'p-4 flex flex-col h-full cursor-pointer';
+// The course grid scrolls and clips anything painted outside a cell, so the
+// focus outline is drawn inside the link.
+const COURSE_LINK_CLASS =
+  'block h-full w-full rounded-[16px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ring)]';
+const CARD_CONTAINER_CLASS =
+  'flex h-full w-full flex-col overflow-hidden rounded-[16px] border border-[var(--base-border,#E5E5E5)] bg-[var(--base-card,#FFF)] shadow-[0_1px_2px_rgba(10,10,10,0.06)] transition-[border-color,box-shadow] duration-200 ease-out group-hover/course:border-[rgba(10,10,10,0.2)] group-hover/course:shadow-[0_10px_28px_-14px_rgba(10,10,10,0.3)] group-has-[[data-state=open]]/course:border-[rgba(10,10,10,0.2)] group-has-[[data-state=open]]/course:shadow-[0_10px_28px_-14px_rgba(10,10,10,0.3)] motion-reduce:transition-none';
+const CARD_CONTENT_CLASS =
+  'flex min-h-0 flex-1 cursor-pointer flex-col gap-1.5 overflow-hidden p-4 @max-[15.25rem]:py-1 @[22rem]:p-5';
+const COURSE_TITLE_CLASS =
+  'line-clamp-2 text-balance pe-10 text-[17px] font-semibold leading-[22px] tracking-[-0.015em] text-[var(--base-foreground,#0A0A0A)] [overflow-wrap:anywhere] @max-[13rem]:line-clamp-1 @[18rem]:text-[20px] @[18rem]:leading-[26px] @[22rem]:text-[22px] @[22rem]:leading-[28px]';
+const COURSE_DESCRIPTION_CLASS =
+  'line-clamp-1 text-sm font-normal leading-5 text-[color:rgba(10,10,10,0.6)] [overflow-wrap:anywhere] @[18rem]:line-clamp-2 @[22rem]:line-clamp-3';
+const COURSE_SPINE_CLASS =
+  'flex h-12 shrink-0 items-center gap-2 border-t border-[var(--base-border,#E5E5E5)] bg-[var(--base-muted,#F5F5F5)] px-4 @[22rem]:px-5';
+const COURSE_SPINE_ARCHIVED_CLASS =
+  'bg-[repeating-linear-gradient(135deg,transparent_0_7px,rgba(10,10,10,0.045)_7px_14px)]';
 const COURSE_AVATAR_CLASS =
-  'mr-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]';
+  'flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[9px] ring-1 ring-[rgba(10,10,10,0.08)]';
 const COURSE_AVATAR_EMPTY_STYLE: React.CSSProperties = {
   backgroundColor: '#CFCED4',
 };
@@ -231,60 +246,58 @@ const ShifuCard = ({
 
   return (
     <div
-      className='relative w-full h-full'
+      className={`${COURSE_CARD_FRAME_CLASS} group/course`}
       {...(onboardingTargetId
         ? buildOnboardingTargetProps(onboardingTargetId)
         : {})}
     >
       <Link
         href={`/shifu/${id}`}
-        className='block w-full h-full'
+        className={COURSE_LINK_CLASS}
       >
-        <Card
-          className={COURSE_CARD_CLASS}
-          style={COURSE_CARD_STYLE}
-        >
+        <Card className={CARD_CONTAINER_CLASS}>
           <CardContent className={CARD_CONTENT_CLASS}>
-            <div className='mb-4 flex flex-row items-center justify-between pr-8'>
-              <div className='flex min-w-0 flex-row items-center w-full'>
-                <div
-                  className={COURSE_AVATAR_CLASS}
-                  style={!image ? COURSE_AVATAR_EMPTY_STYLE : undefined}
-                >
-                  {image ? (
-                    <img
-                      src={image}
-                      alt=''
-                      aria-hidden='true'
-                      className='h-full w-full rounded-[8px] object-cover'
-                    />
-                  ) : (
-                    <img
-                      src='/icons/logo.svg'
-                      alt=''
-                      aria-hidden='true'
-                      className='h-[19px] w-4 object-contain'
-                    />
-                  )}
-                </div>
-
-                <h3 className='overflow-hidden text-ellipsis whitespace-nowrap text-[16px] font-medium leading-5 text-black'>
-                  {title}
-                </h3>
-                {archived && (
-                  <Badge className='ml-2 rounded-full bg-muted text-muted-foreground px-2 py-0 text-xs whitespace-nowrap'>
-                    {t('common.core.archived')}
-                  </Badge>
-                )}
-              </div>
-              <div className='flex items-center gap-2'>
-                {isFavorite && <StarIcon className='w-5 h-5 text-yellow-400' />}
-              </div>
-            </div>
-            <p className='min-h-[1.25rem] break-words break-all text-sm font-normal leading-5 text-[color:rgba(10,10,10,0.65)] line-clamp-3'>
-              {description || ''}
-            </p>
+            <h3 className={COURSE_TITLE_CLASS}>{title}</h3>
+            <p className={COURSE_DESCRIPTION_CLASS}>{description || ''}</p>
           </CardContent>
+          <div
+            className={
+              archived
+                ? `${COURSE_SPINE_CLASS} ${COURSE_SPINE_ARCHIVED_CLASS}`
+                : COURSE_SPINE_CLASS
+            }
+          >
+            <div
+              className={COURSE_AVATAR_CLASS}
+              style={!image ? COURSE_AVATAR_EMPTY_STYLE : undefined}
+            >
+              {image ? (
+                <img
+                  src={image}
+                  alt=''
+                  aria-hidden='true'
+                  className='h-full w-full object-cover'
+                />
+              ) : (
+                <img
+                  src='/icons/logo.svg'
+                  alt=''
+                  aria-hidden='true'
+                  className='h-[19px] w-4 object-contain'
+                />
+              )}
+            </div>
+            <div className='ms-auto flex min-w-0 items-center gap-2'>
+              {isFavorite && (
+                <StarIcon className='h-[18px] w-[18px] shrink-0 text-yellow-400' />
+              )}
+              {archived && (
+                <Badge className='whitespace-nowrap rounded-full border border-[var(--base-border,#E5E5E5)] bg-[var(--base-card,#FFF)] px-2 py-0 text-xs font-medium text-muted-foreground shadow-none hover:bg-[var(--base-card,#FFF)]'>
+                  {t('common.core.archived')}
+                </Badge>
+              )}
+            </div>
+          </div>
         </Card>
       </Link>
       <TooltipProvider delayDuration={300}>
@@ -300,7 +313,7 @@ const ShifuCard = ({
             }
           }}
         >
-          <div className='absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center'>
+          <div className='absolute end-3 top-[11px] z-10 flex h-8 w-8 items-center justify-center @max-[15.25rem]:top-0 @[18rem]:top-[13px] @[22rem]:end-4 @[22rem]:top-[18px]'>
             <DropdownMenuTrigger asChild>
               <Button
                 type='button'

@@ -115,6 +115,7 @@
     "ownerRequired": "صرف کورس کے ذمہ دار یہ کارروائی کر سکتے ہیں۔",
     "publicationRequired": "کورس شائع ہونے کے بعد یہ کارروائی دستیاب ہوگی۔"
   },
+  "createCourseCardHint": "خالی کورس سے شروع کریں یا AI کے ساتھ بنائیں",
   "createNewCourseSection": "کورس بنائیں",
   "defaultListenModeDescription": "اسے آن کرنے کے بعد، طلبا بطور ڈیفالٹ سیکھنے کے لیے لیکچر موڈ میں داخل ہوں گے۔",
   "defaultListenModeTitle": "بطور ڈیفالٹ سننے کے موڈ میں کھولیں",

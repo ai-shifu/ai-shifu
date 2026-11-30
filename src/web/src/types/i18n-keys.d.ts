@@ -3580,6 +3580,7 @@ export type I18nKey =
   | 'module.shifuSetting.courseActionBlocked.courseAccessRequired'
   | 'module.shifuSetting.courseActionBlocked.ownerRequired'
   | 'module.shifuSetting.courseActionBlocked.publicationRequired'
+  | 'module.shifuSetting.createCourseCardHint'
   | 'module.shifuSetting.createNewCourseSection'
   | 'module.shifuSetting.defaultListenModeDescription'
   | 'module.shifuSetting.defaultListenModeTitle'

@@ -115,6 +115,7 @@
     "ownerRequired": "Solo la persona responsable del curso puede realizar esta acción.",
     "publicationRequired": "Esta acción estará disponible cuando se publique el curso."
   },
+  "createCourseCardHint": "Empieza con un curso vacío o crea con IA",
   "createNewCourseSection": "Crear nuevo",
   "defaultListenModeDescription": "Si está activado, los alumnos empezarán este curso en modo Escuchar de forma predeterminada",
   "defaultListenModeTitle": "Abrir en modo Escuchar de forma predeterminada",

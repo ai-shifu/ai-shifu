@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Plus } from 'lucide-react';
 import api from '@/api';
 import { Shifu } from '@/types/shifu';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/Tabs';
@@ -29,18 +28,15 @@ import { useUserStore } from '@/store';
 import { useTracking } from '@/hooks/use-tracking';
 import { getCourseCreatorUrl } from '@/lib/url-utils';
 import { copyText } from '@/lib/text-utils';
-import { cn } from '@/lib/utils';
 import { useCreatorOnboardingStatus } from '@/hooks/use-onboarding';
 import {
   canManageArchive as canManageArchiveForShifu,
   canManageOwnerCourseAction,
 } from '@/lib/shifu-permissions';
 import { buildGuideCourseTargetId } from '@/lib/onboarding-targets';
+import CreateCourseCard from './components/CreateCourseCard';
 import ShifuCard from './components/ShifuCard';
-import {
-  COURSE_CARD_CLASS,
-  COURSE_CARD_STYLE,
-} from './components/course-card-styles';
+import { COURSE_GRID_CLASS } from './components/course-card-styles';
 import CourseCreationChoiceDialog from './components/CourseCreationChoiceDialog';
 import type { CreateShifuValues } from './components/CreateShifuForm';
 import {
@@ -54,12 +50,10 @@ import {
 
 const COURSE_SECTION_HEADING_CLASS =
   'text-2xl font-semibold leading-8 tracking-tight text-foreground';
-const COURSE_GRID_CLASS =
-  'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3';
 const COURSE_TABS_LIST_CLASS =
-  'h-auto rounded-[var(--border-radius-rounded-lg,10px)] bg-[var(--base-muted,#F5F5F5)] p-[3px]';
+  'inline-grid h-auto grid-cols-2 rounded-[var(--border-radius-rounded-lg,10px)] bg-muted p-[3px]';
 const COURSE_TABS_TRIGGER_CLASS =
-  'min-w-[100px] gap-[var(--spacing-2,8px)] rounded-[var(--border-radius-rounded-md,8px)] border-[length:var(--border-width-border,1px)] border-transparent px-[var(--spacing-2,8px)] py-[var(--spacing-1,4px)] text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)] data-[state=active]:border-[var(--custom-dark-input,rgba(255,255,255,0.00))] data-[state=active]:bg-[var(--custom-background-dark-input-30,#FFF)] data-[state=active]:shadow-[var(--shadow-sm-1-offset-x,0)_var(--shadow-sm-1-offset-y,1px)_var(--shadow-sm-1-blur-radius,3px)_var(--shadow-sm-1-spread-radius,0)_var(--shadow-sm-1-color,rgba(0,0,0,0.10)),var(--shadow-sm-2-offset-x,0)_var(--shadow-sm-2-offset-y,1px)_var(--shadow-sm-2-blur-radius,2px)_var(--shadow-sm-2-spread-radius,-1px)_var(--shadow-sm-2-color,rgba(0,0,0,0.10))]';
+  'min-h-8 rounded-[var(--border-radius-rounded-md,8px)] px-3 py-1 text-muted-foreground hover:text-foreground focus-visible:z-10';
 const CREATE_SUCCESS_TOAST_DURATION_MS = 2000;
 const CREATE_SUCCESS_REDIRECT_DELAY_MS = 600;
 const ACTION_DIALOG_RESET_DELAY_MS = 200;
@@ -670,11 +664,11 @@ const ScriptManagementPage = () => {
         initialShifuBid={selectedActionShifu?.bid}
         initialShifuName={selectedActionShifu?.name || selectedActionShifu?.bid}
       />
-      <div className='h-full p-0'>
-        <div className='mx-auto flex h-full max-w-7xl flex-col gap-8 overflow-hidden pt-4'>
+      <div className='@container'>
+        <div className='flex flex-col gap-7 pb-6 pt-1 @2xl:gap-10'>
           <section
             aria-labelledby='create-new-course-heading'
-            className='flex shrink-0 flex-col gap-3'
+            className='flex flex-col gap-4'
           >
             <h2
               id='create-new-course-heading'
@@ -683,22 +677,10 @@ const ScriptManagementPage = () => {
               {t('module.shifuSetting.createNewCourseSection')}
             </h2>
             <div className={COURSE_GRID_CLASS}>
-              <button
-                type='button'
-                className={cn(
-                  COURSE_CARD_CLASS,
-                  'flex items-center justify-center gap-2 p-4 text-base font-semibold text-card-foreground enabled:cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
-                )}
-                style={COURSE_CARD_STYLE}
-                onClick={handleCourseCreationChoice}
+              <CreateCourseCard
                 disabled={!hasResolvedAdminSession || !adminReady}
-              >
-                <Plus
-                  aria-hidden='true'
-                  className='size-5 shrink-0'
-                />
-                {t('common.core.createBlankShifu')}
-              </button>
+                onCreate={handleCourseCreationChoice}
+              />
             </div>
           </section>
           <CourseCreationChoiceDialog
@@ -714,9 +696,9 @@ const ScriptManagementPage = () => {
           />
           <section
             aria-labelledby='my-courses-heading'
-            className='flex min-h-0 flex-1 flex-col gap-4'
+            className='flex flex-col gap-4'
           >
-            <div className='flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3'>
+            <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
               <h2
                 id='my-courses-heading'
                 className={COURSE_SECTION_HEADING_CLASS}
@@ -748,7 +730,7 @@ const ScriptManagementPage = () => {
                 </TabsList>
               </Tabs>
             </div>
-            <div className='min-h-0 flex-1 overflow-auto'>
+            <div>
               <div className={COURSE_GRID_CLASS}>
                 {shifus.map(shifu => {
                   const isOwner = canManageOwnerCourseAction(
@@ -793,16 +775,16 @@ const ScriptManagementPage = () => {
               </div>
               <div
                 ref={containerRef}
-                className='w-full h-10 flex items-center justify-center'
+                className='flex min-h-10 w-full items-center justify-center text-muted-foreground'
               >
                 {loading && <Loading />}
                 {!hasMore && shifus.length > 0 && (
-                  <p className='text-gray-500 text-sm'>
+                  <p className='w-full py-4 text-xs leading-5'>
                     {t('common.core.noMoreShifus')}
                   </p>
                 )}
                 {!loading && !hasMore && shifus.length === 0 && (
-                  <p className='text-gray-500 text-sm'>
+                  <p className='w-full border-t border-border py-6 text-sm'>
                     {t('common.core.noShifus')}
                   </p>
                 )}

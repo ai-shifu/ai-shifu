@@ -115,6 +115,7 @@
     "ownerRequired": "يمكن لمسؤول هذه الدورة فقط تنفيذ هذا الإجراء.",
     "publicationRequired": "يتاح هذا الإجراء بعد نشر الدورة."
   },
+  "createCourseCardHint": "ابدأ بدورة فارغة أو أنشئها بالذكاء الاصطناعي",
   "createNewCourseSection": "إنشاء جديد",
   "defaultListenModeDescription": "عند التفعيل، يبدأ المتعلم هذه الدورة في وضع الاستماع افتراضيًا",
   "defaultListenModeTitle": "الفتح في وضع الاستماع افتراضيًا",

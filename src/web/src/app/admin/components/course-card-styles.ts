@@ -1,8 +1,7 @@
-import type { CSSProperties } from 'react';
+// Course cards and the create card share one 8:5 frame so their cells match.
+// The frame is also the container that the card typography queries.
+export const COURSE_CARD_FRAME_CLASS =
+  '@container relative aspect-[8/5] w-full';
 
-export const COURSE_CARD_CLASS =
-  'w-full h-full min-h-[118px] rounded-[var(--border-radius-rounded-xl,14px)] border border-[var(--base-border,#E5E5E5)] bg-[var(--base-card,#FFF)] transition-colors duration-200 ease-in-out hover:bg-primary/[0.04]';
-export const COURSE_CARD_STYLE: CSSProperties = {
-  boxShadow:
-    'var(--shadow-sm-1-offset-x, 0) var(--shadow-sm-1-offset-y, 1px) var(--shadow-sm-1-blur-radius, 3px) var(--shadow-sm-1-spread-radius, 0) var(--shadow-sm-1-color, rgba(0, 0, 0, 0.10)), var(--shadow-sm-2-offset-x, 0) var(--shadow-sm-2-offset-y, 1px) var(--shadow-sm-2-blur-radius, 2px) var(--shadow-sm-2-spread-radius, -1px) var(--shadow-sm-2-color, rgba(0, 0, 0, 0.10))',
-};
+export const COURSE_GRID_CLASS =
+  'grid grid-cols-1 gap-4 @2xl:grid-cols-2 @[60rem]:grid-cols-3';

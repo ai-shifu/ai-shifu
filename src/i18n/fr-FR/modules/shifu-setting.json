@@ -115,6 +115,7 @@
     "ownerRequired": "Seul le responsable du cours peut effectuer cette action.",
     "publicationRequired": "Cette action est disponible après la publication du cours."
   },
+  "createCourseCardHint": "Partez d’un cours vierge ou créez avec l’IA",
   "createNewCourseSection": "Créer",
   "defaultListenModeDescription": "Une fois activé, les apprenants commencent ce cours en mode écoute par défaut",
   "defaultListenModeTitle": "Ouvrir en écoute par défaut",

@@ -115,6 +115,7 @@
     "ownerRequired": "Only the course owner can use this action.",
     "publicationRequired": "This action is available after the course is published."
   },
+  "createCourseCardHint": "Start blank or create with AI",
   "createNewCourseSection": "Create New",
   "defaultListenModeDescription": "When enabled, learners start this course in listen mode by default",
   "defaultListenModeTitle": "Open in listen by default",
