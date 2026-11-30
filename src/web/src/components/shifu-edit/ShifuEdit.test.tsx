@@ -1,5 +1,6 @@
 import React from 'react';
 import { toast } from '@/hooks/use-toast';
+import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 import type { DraftMeta } from '@/types/shifu';
 import {
   act,
@@ -8,6 +9,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import ScriptEditor, {
   resolveEditorOnboardingTriggerSource,
 } from './ShifuEdit';
@@ -17,6 +19,7 @@ const refreshLabel = 'refresh';
 const historyLinkText = 'history';
 const mockMarkdownFlowEditor = jest.fn();
 const mockDebugPanel = jest.fn();
+let mockDebugItems: ChatContentItem[] | null = null;
 const mockTrackEvent = jest.fn();
 const mockUseDebugSession = jest.fn();
 const mockStartDebugRun = jest.fn();
@@ -34,6 +37,7 @@ let mockCanRetryAnswerEdit = true;
 jest.mock('remark-flow', () =>
   jest.requireActual('remark-flow/dist/variable-name'),
 );
+jest.mock('sse.js', () => ({ SSE: jest.fn() }));
 
 jest.mock('next/dynamic', () => () => {
   const MockMarkdownFlowEditor = (props: Record<string, unknown>) => {
@@ -67,17 +71,13 @@ jest.mock('next/link', () => ({
   ),
 }));
 
-jest.mock('@/components/ui/Button', () => ({
-  Button: ({
-    children,
-    asChild,
-    ...props
-  }: React.ComponentProps<'button'> & { asChild?: boolean }) => {
-    if (asChild && React.isValidElement(children)) {
-      return React.cloneElement(children, props);
-    }
-    return <button {...props}>{children}</button>;
-  },
+jest.mock('next/navigation', () => ({
+  ...jest.requireActual('next/navigation'),
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/components/ui/AlertProvider', () => ({
+  useAlert: () => ({ showAlert: jest.fn() }),
 }));
 
 jest.mock('@/components/outline-tree', () => {
@@ -122,7 +122,9 @@ jest.mock('@/components/lesson-debug', () => ({
   __esModule: true,
   default: (props: Record<string, unknown>) => {
     mockDebugPanel(props);
-    return null;
+    if (mockDebugItems === null) return null;
+    const DebugPanel = jest.requireActual('@/components/lesson-debug').default;
+    return <DebugPanel {...props} />;
   },
 }));
 jest.mock('./DraftConflictDialog', () => ({
@@ -177,6 +179,9 @@ jest.mock('@/components/ui/Dialog', () => ({
     <div>{children}</div>
   ),
   DialogTitle: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+  DialogDescription: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
 }));
@@ -258,7 +263,7 @@ jest.mock('@/components/lesson-debug/use-debug-session', () => ({
   useDebugSession: (options: unknown) => {
     mockUseDebugSession(options);
     return {
-      items: [],
+      items: mockDebugItems ?? [],
       isLoading: false,
       errorMessage: null,
       startRun: mockStartDebugRun,
@@ -403,6 +408,7 @@ describe('ShifuEdit draft conflict checks', () => {
     jest.mocked(toast).mockClear();
     mockMarkdownFlowEditor.mockReset();
     mockDebugPanel.mockReset();
+    mockDebugItems = null;
     mockTrackEvent.mockReset();
     mockUseDebugSession.mockReset();
     mockStartDebugRun.mockReset();
@@ -1525,6 +1531,88 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(panelProps).not.toHaveProperty('showRegenerateAction');
     expect(panelProps.onRetryAnswerEdit).toBe(mockRetryDebugAnswerEdit);
   });
+
+  test('keeps keyboard focus on the Learning Simulation toggle in both directions', async () => {
+    const user = userEvent.setup();
+    setLessonNode();
+    render(<ScriptEditor id='shifu-1' />);
+    const expand = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.open' });
+    const collapse = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' });
+    expand().focus();
+
+    await user.keyboard('{Enter}');
+    expect(collapse()).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(expand()).toHaveFocus();
+  });
+
+  test.each([
+    {
+      answerType: 'text answer',
+      content: '?[{{answer}} ...Your answer]',
+      enterDraft: () =>
+        fireEvent.change(screen.getByPlaceholderText('Your answer'), {
+          target: { value: 'My draft response' },
+        }),
+      expectDraft: () =>
+        expect(screen.getByPlaceholderText('Your answer')).toHaveValue(
+          'My draft response',
+        ),
+    },
+    {
+      answerType: 'checkbox selection',
+      content: '?[{{answer}} First option || Second option]',
+      enterDraft: () =>
+        fireEvent.click(screen.getByRole('checkbox', { name: 'First option' })),
+      expectDraft: () =>
+        expect(
+          screen.getByRole('checkbox', { name: 'First option' }),
+        ).toBeChecked(),
+    },
+  ])(
+    'keeps the pending $answerType when Learning Simulation is collapsed and reopened',
+    async ({ content, enterDraft, expectDraft }) => {
+      setLessonNode();
+      mockDebugItems = [
+        {
+          type: ChatContentItemType.INTERACTION,
+          element_bid: 'question-1',
+          content,
+        },
+      ];
+      baseActions.prepareDebugSession.mockResolvedValue({
+        variableValues: {},
+        blockCount: 1,
+        systemVariableKeys: [],
+      });
+      render(<ScriptEditor id='shifu-1' />);
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.action' }),
+      );
+      await waitFor(() => expect(mockStartDebugRun).toHaveBeenCalled());
+      enterDraft();
+      expectDraft();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.close' }),
+      );
+      expect(
+        screen.queryByRole('heading', {
+          name: 'module.shifu.previewArea.title',
+        }),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.open' }),
+      );
+      expectDraft();
+      expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test('omits answer-edit retry when the current Debug run cannot be retried', async () => {
     setLessonNode();

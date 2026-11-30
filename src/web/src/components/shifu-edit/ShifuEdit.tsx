@@ -2,6 +2,7 @@
 import React, {
   useState,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useCallback,
   useRef,
@@ -85,6 +86,8 @@ const MarkdownFlowEditor = dynamic(
 const OUTLINE_DEFAULT_WIDTH = 256;
 const OUTLINE_COLLAPSED_WIDTH = 60;
 const OUTLINE_STORAGE_KEY = 'shifu-outline-panel-width';
+const DEBUG_TOGGLE_BUTTON_CLASS =
+  'h-8 w-8 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 const SUPPORTED_EDITOR_TRIGGER_SOURCES = new Set([
   'editor_entry',
   'manual_create',
@@ -135,6 +138,8 @@ const ScriptEditor = ({
   const previousOutlineWidthRef = useRef(OUTLINE_DEFAULT_WIDTH);
   const [editMode, setEditMode] = useState<EditMode>('quickEdit' as EditMode);
   const [isDebugPanelOpen, setIsDebugPanelOpen] = useState(false);
+  const debugToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreDebugToggleFocusRef = useRef(false);
   const [isDebugPreparing, setIsDebugPreparing] = useState(false);
   const [addChapterDialogOpen, setAddChapterDialogOpen] = useState(false);
   const [isDraftConflictDialogOpen, setIsDraftConflictDialogOpen] =
@@ -960,9 +965,20 @@ const ScriptEditor = ({
     });
   }, [draftConflictMode, latestDraftMeta, syncDraftFromRemote]);
 
-  const handleToggleDebugPanel = () => {
+  const handleToggleDebugPanel = ({
+    currentTarget,
+  }: React.MouseEvent<HTMLButtonElement>) => {
+    restoreDebugToggleFocusRef.current =
+      currentTarget === currentTarget.ownerDocument.activeElement;
     setIsDebugPanelOpen(prev => !prev);
   };
+
+  useLayoutEffect(() => {
+    if (restoreDebugToggleFocusRef.current) {
+      restoreDebugToggleFocusRef.current = false;
+      debugToggleButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [isDebugPanelOpen]);
 
   const handleHideUnusedVariables = useCallback(async () => {
     if (!currentShifu?.bid) return;
@@ -1812,11 +1828,18 @@ const ScriptEditor = ({
           onFooterAction={handleAddChapterConfirm}
         />
 
-        <div className='flex flex-1 h-full overflow-hidden text-sm'>
+        <div className='relative flex flex-1 h-full overflow-hidden text-sm'>
+          {/* Reserve the editor's share so embedded slides keep their layout while the pane is closed. */}
+          {!isDebugPanelOpen && (
+            <div
+              aria-hidden='true'
+              className='flex-1'
+            />
+          )}
           <div
             className={cn(
               'flex-1 overflow-auto',
-              !isDebugPanelOpen && 'relative',
+              !isDebugPanelOpen && 'absolute inset-0',
             )}
           >
             <div
@@ -1885,10 +1908,14 @@ const ScriptEditor = ({
                   </div>
                   {!isDebugPanelOpen && (
                     <Button
+                      ref={debugToggleButtonRef}
                       type='button'
                       variant='outline'
                       size='icon'
-                      className='h-8 w-8 absolute top-[60px] right-[-13px] z-10'
+                      className={cn(
+                        DEBUG_TOGGLE_BUTTON_CLASS,
+                        'absolute top-[60px] right-[-13px] z-10',
+                      )}
                       onClick={handleToggleDebugPanel}
                       aria-label={debugToggleLabel}
                       title={debugToggleLabel}
@@ -1919,23 +1946,31 @@ const ScriptEditor = ({
             </div>
           </div>
 
-          {isDebugPanelOpen ? (
-            <div className='shrink-0 px-1 pt-[60px]'>
+          <div className='w-10 shrink-0 px-1 pt-[60px]'>
+            {isDebugPanelOpen ? (
               <Button
+                ref={debugToggleButtonRef}
                 type='button'
                 variant='outline'
                 size='icon'
-                className='h-8 w-8'
+                className={DEBUG_TOGGLE_BUTTON_CLASS}
                 onClick={handleToggleDebugPanel}
                 aria-label={debugToggleLabel}
                 title={debugToggleLabel}
               >
                 <Columns2 className='h-4 w-4' />
               </Button>
-            </div>
-          ) : null}
-          {isDebugPanelOpen && creditInsufficientAudience !== null ? (
-            <div className='flex-1 overflow-auto pt-5 px-6 pb-10 pl-0'>
+            ) : null}
+          </div>
+          {creditInsufficientAudience !== null &&
+          (isDebugPanelOpen || debugItems.length > 0) ? (
+            <div
+              aria-hidden={!isDebugPanelOpen}
+              className={cn(
+                'flex-1 overflow-auto pt-5 px-6 pb-10 pl-0',
+                !isDebugPanelOpen && 'invisible pointer-events-none',
+              )}
+            >
               <div className='h-full'>
                 <DebugPanel
                   isLoading={debugLoading}
@@ -1953,11 +1988,13 @@ const ScriptEditor = ({
                   variableOrder={variableOrder}
                   systemVariableKeys={visibleSystemVariableKeys}
                   onRequestElementAudio={
-                    currentShifu?.tts_enabled
+                    isDebugPanelOpen && currentShifu?.tts_enabled
                       ? requestDebugElementAudio
                       : undefined
                   }
-                  regenerationConfirmation={regenerationConfirmation}
+                  regenerationConfirmation={
+                    isDebugPanelOpen ? regenerationConfirmation : undefined
+                  }
                   courseVariableKeys={variables}
                   unusedVariableKeys={unusedVisibleVariables}
                   onHideVariable={handleHideSingleVariable}
