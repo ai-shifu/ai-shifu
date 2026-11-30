@@ -7,6 +7,7 @@ import {
 } from 'react';
 
 type OpenMethod = 'hover' | 'explicit' | null;
+const HOVER_OPEN_DELAY_MS = 200;
 
 export function useLanguageMenuHover(
   enabled: boolean,
@@ -38,7 +39,7 @@ export function useLanguageMenuHover(
     hoverTimer.current = setTimeout(() => {
       hoverTimer.current = undefined;
       setOpenMethod(method => method ?? 'hover');
-    }, 120);
+    }, HOVER_OPEN_DELAY_MS);
   };
 
   const onOpenChange = (open: boolean) => {

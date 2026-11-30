@@ -1415,21 +1415,24 @@ describe('MainMenuModal', () => {
               pointerType,
             }),
           );
-        const dwell = () =>
+        const dwell = (ms = 200) =>
           act(() => {
-            jest.advanceTimersByTime(150);
+            jest.advanceTimersByTime(ms);
           });
 
         move('touch');
         dwell();
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
         move('mouse');
+        dwell(199);
         fireEvent.pointerOut(trigger, { relatedTarget: document.body });
         dwell();
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
         move('mouse');
-        dwell();
+        dwell(199);
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        dwell(1);
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
         fireEvent.click(screen.getByRole('option', { name: 'English' }));
         expect(mockTrackEvent).not.toHaveBeenCalled();
@@ -1493,7 +1496,7 @@ describe('MainMenuModal', () => {
         );
       moveTo(trigger);
       act(() => {
-        jest.advanceTimersByTime(150);
+        jest.advanceTimersByTime(200);
       });
       const selected = screen.getByRole('option', { name: 'English' });
       selected.scrollIntoView = jest.fn();
