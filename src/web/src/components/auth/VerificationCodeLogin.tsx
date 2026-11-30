@@ -367,7 +367,7 @@ export function VerificationCodeLogin({
             isLoading={isCaptchaLoading}
             disabled={isLoading}
             error={captchaError}
-            animateError
+            highlightError
             onChange={value => {
               setCaptchaCode(value);
               if (captchaError) {

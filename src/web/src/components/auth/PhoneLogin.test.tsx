@@ -219,6 +219,11 @@ describe('PhoneLogin captcha flow', () => {
 
     await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalledTimes(1));
 
+    const captchaLabel = screen.getByText('module.auth.captcha', {
+      selector: 'label',
+    });
+    expect(captchaLabel).not.toHaveClass('text-red-500');
+
     fireEvent.change(screen.getByLabelText('module.auth.phone'), {
       target: { value: '13800138000' },
     });
@@ -243,9 +248,14 @@ describe('PhoneLogin captcha flow', () => {
     expect(captchaInput).toHaveAccessibleDescription(
       'Image captcha is incorrect',
     );
+    expect(captchaLabel).toHaveClass('text-red-500');
+    expect(screen.getByText('Image captcha is incorrect')).toHaveClass(
+      'sr-only',
+    );
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(2);
     fireEvent.change(captchaInput, { target: { value: '1111' } });
     expect(captchaInput).not.toHaveAttribute('aria-invalid');
+    expect(captchaLabel).not.toHaveClass('text-red-500');
   });
 
   test('keeps captcha input after sending SMS successfully', async () => {

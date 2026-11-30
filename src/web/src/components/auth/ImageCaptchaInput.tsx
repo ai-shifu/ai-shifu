@@ -16,7 +16,7 @@ interface ImageCaptchaInputProps {
   isLoading?: boolean;
   disabled?: boolean;
   error?: string;
-  animateError?: boolean;
+  highlightError?: boolean;
   id?: string;
   onChange: (value: string) => void;
   onRefresh: () => void;
@@ -28,18 +28,23 @@ export function ImageCaptchaInput({
   isLoading = false,
   disabled = false,
   error,
-  animateError = false,
+  highlightError = false,
   id = 'captcha',
   onChange,
   onRefresh,
 }: ImageCaptchaInputProps) {
   const { t } = useTranslation();
   const refreshLabel = t('module.auth.captchaRefresh');
-  const errorId = animateError && error ? `${id}-error` : undefined;
+  const errorId = highlightError && error ? `${id}-error` : undefined;
 
   return (
     <div className='space-y-2'>
-      <Label htmlFor={id}>{t('module.auth.captcha')}</Label>
+      <Label
+        htmlFor={id}
+        className={errorId ? 'text-red-500' : undefined}
+      >
+        {t('module.auth.captcha')}
+      </Label>
       <div className='flex gap-2'>
         <Input
           id={id}
@@ -88,7 +93,7 @@ export function ImageCaptchaInput({
       {error && (
         <p
           id={errorId}
-          className='text-xs text-red-500'
+          className={highlightError ? 'sr-only' : 'text-xs text-red-500'}
         >
           {error}
         </p>
