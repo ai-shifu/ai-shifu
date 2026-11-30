@@ -70,8 +70,12 @@ test.describe('English sign-in on phones', () => {
     for (const width of [375, 390, 430]) {
       await page.setViewportSize({ width, height: 844 });
       const card = await page.getByTestId('login-card').boundingBox();
-      expect(card!.x).toBeLessThanOrEqual(8);
-      expect(width - card!.x - card!.width).toBeLessThanOrEqual(8);
+      const leftMargin = card!.x;
+      const rightMargin = width - card!.x - card!.width;
+      expect(leftMargin).toBeGreaterThanOrEqual(0);
+      expect(leftMargin).toBeLessThanOrEqual(8);
+      expect(rightMargin).toBeGreaterThanOrEqual(0);
+      expect(rightMargin).toBeLessThanOrEqual(8);
       await expectNativeHintToFit(phone, width);
       await expectNativeHintToFit(code, width);
     }

@@ -223,7 +223,7 @@ export function PasswordLogin({
             onKeyDown={handleKeyDown}
             disabled={isLoading}
             className={cn(
-              'text-base sm:text-sm',
+              'text-base max-[374px]:px-2 sm:text-sm',
               identifierError &&
                 'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
             )}
