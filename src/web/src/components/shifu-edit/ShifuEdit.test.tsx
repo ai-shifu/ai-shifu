@@ -1,4 +1,5 @@
 import React from 'react';
+import { deserialize, serialize } from 'node:v8';
 import { toast } from '@/hooks/use-toast';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 import type { DraftMeta } from '@/types/shifu';
@@ -1613,6 +1614,125 @@ describe('ShifuEdit draft conflict checks', () => {
       expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
     },
   );
+
+  test('stops embedded lesson video when Learning Simulation collapses without losing the answer or transcript position', async () => {
+    const transcriptHeading = 'Where the explanation stays';
+    const pausableSrc = '/lesson-video.html';
+    const externalSrc = 'https://player.example/embed/lesson';
+    setLessonNode();
+    mockDebugItems = [
+      {
+        type: ChatContentItemType.CONTENT,
+        element_bid: 'teaching-1',
+        element_type: 'text',
+        content: [
+          `### ${transcriptHeading}`,
+          '',
+          'Keep this explanation in view while the clip plays.',
+          '',
+          `<iframe title="Pausable lesson" data-tag="video" src="${pausableSrc}"></iframe>`,
+          '',
+          `<iframe title="External lesson" data-tag="video" src="${externalSrc}"></iframe>`,
+        ].join('\n'),
+      },
+      {
+        type: ChatContentItemType.INTERACTION,
+        element_bid: 'question-1',
+        content: '?[{{answer}} ...Your answer]',
+      },
+    ];
+    baseActions.prepareDebugSession.mockResolvedValue({
+      variableValues: {},
+      blockCount: 2,
+      systemVariableKeys: [],
+    });
+    // Jest's JSDOM omits the browser API MarkdownFlow uses to copy a video tree.
+    globalThis.structuredClone ??= value => deserialize(serialize(value));
+    render(<ScriptEditor id='shifu-1' />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.action' }),
+    );
+    await waitFor(() => expect(mockStartDebugRun).toHaveBeenCalled());
+
+    const frameByTitle = (title: string) =>
+      document.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
+    await waitFor(() => {
+      expect(frameByTitle('Pausable lesson')?.getAttribute('src')).toContain(
+        'lesson-video.html',
+      );
+      expect(frameByTitle('External lesson')?.getAttribute('src')).toContain(
+        'player.example',
+      );
+    });
+    const pausable = frameByTitle('Pausable lesson')!;
+    const external = frameByTitle('External lesson')!;
+    const restoredExternalSrc = external.getAttribute('src');
+    const lessonDocument = pausable.contentDocument!;
+    if (!lessonDocument.documentElement) {
+      lessonDocument.append(lessonDocument.createElement('html'));
+    }
+    if (!lessonDocument.body) {
+      lessonDocument.documentElement.append(
+        lessonDocument.createElement('body'),
+      );
+    }
+    const lessonVideo = lessonDocument.createElement('video');
+    let lessonPaused = false;
+    const pauseLesson = jest.fn(() => {
+      lessonPaused = true;
+    });
+    const playLesson = jest.fn();
+    Object.defineProperty(lessonVideo, 'paused', {
+      configurable: true,
+      get: () => lessonPaused,
+    });
+    Object.defineProperty(lessonVideo, 'pause', {
+      configurable: true,
+      value: pauseLesson,
+    });
+    Object.defineProperty(lessonVideo, 'play', {
+      configurable: true,
+      value: playLesson,
+    });
+    lessonDocument.body.append(lessonVideo);
+
+    const answer = screen.getByPlaceholderText('Your answer');
+    fireEvent.change(answer, { target: { value: 'My draft response' } });
+    const transcript = screen
+      .getByRole('heading', { name: transcriptHeading })
+      .closest('[class*="debugAreaContent"]') as HTMLElement;
+    transcript.scrollTop = 320;
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' }),
+    );
+
+    expect(pauseLesson).toHaveBeenCalled();
+    expect(lessonPaused).toBe(true);
+    expect(playLesson).not.toHaveBeenCalled();
+    expect(pausable.isConnected).toBe(true);
+    expect(pausable.getAttribute('src')).toContain('lesson-video.html');
+    expect(lessonDocument.body.contains(lessonVideo)).toBe(true);
+    expect(external.isConnected).toBe(true);
+    expect(external.getAttribute('src')).toBe('about:blank');
+    expect(answer.isConnected).toBe(true);
+    expect(answer).toHaveValue('My draft response');
+    expect(transcript.isConnected).toBe(true);
+    expect(transcript.scrollTop).toBe(320);
+    expect(transcript).toHaveTextContent(transcriptHeading);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.open' }),
+    );
+
+    expect(playLesson).not.toHaveBeenCalled();
+    expect(answer).toHaveValue('My draft response');
+    expect(transcript.scrollTop).toBe(320);
+    expect(transcript).toHaveTextContent(transcriptHeading);
+    expect(external.getAttribute('src')).toBe(restoredExternalSrc);
+    expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
+  });
 
   test('omits answer-edit retry when the current Debug run cannot be retried', async () => {
     setLessonNode();

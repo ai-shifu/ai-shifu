@@ -1976,6 +1976,7 @@ const ScriptEditor = ({
                   isLoading={debugLoading}
                   errorMessage={debugErrorMessage || undefined}
                   items={debugItems}
+                  playbackActive={isDebugPanelOpen}
                   creditInsufficientAudience={creditInsufficientAudience}
                   variableValues={mergedDebugVariableValues}
                   hiddenVariableKeys={hiddenVariables}

@@ -76,6 +76,8 @@ interface DebugPanelProps {
   courseVariableKeys?: string[];
   unusedVariableKeys?: string[];
   onHideVariable?: (name: string) => void;
+  /** False while Learning Simulation stays mounted but collapsed. */
+  playbackActive?: boolean;
 }
 
 const ENABLE_DEBUG_TYPEWRITER = false;
@@ -165,6 +167,7 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
   courseVariableKeys,
   unusedVariableKeys,
   onHideVariable,
+  playbackActive = true,
 }) => {
   const { t } = useTranslation();
   const router = useRouter();
@@ -427,6 +430,7 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
                           item,
                           false,
                         )}
+                        playbackActive={playbackActive}
                         onSend={onSubmitInteraction}
                         onTypeFinished={
                           ENABLE_DEBUG_TYPEWRITER
@@ -494,6 +498,7 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
                             item,
                             enableStreamingTypewriter,
                           )}
+                          playbackActive={playbackActive}
                           enableStreamingTypewriter={enableStreamingTypewriter}
                           onSend={onSubmitInteraction}
                           onTypeFinished={
