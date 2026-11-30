@@ -21,10 +21,13 @@ import {
   buildLoginResultAnalytics,
 } from '@/lib/login-analytics';
 
+import styles from './SignInError.module.css';
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Mirrors the backend username format: a leading letter keeps usernames
 // distinct from phone numbers, and the missing "@" from email addresses.
 const USERNAME_PATTERN = /^[a-z][a-z0-9_.-]{2,31}$/;
+const INVALID_CREDENTIALS_CODE = 1016;
 
 interface PasswordLoginProps {
   onLoginSuccess: () => void;
@@ -50,6 +53,10 @@ export function PasswordLogin({
   const [showPassword, setShowPassword] = useState(false);
   const [identifierError, setIdentifierError] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [credentialsRejected, setCredentialsRejected] = useState(false);
+  const credentialsErrorId = credentialsRejected
+    ? 'password-login-error'
+    : undefined;
   const isEmailOnlyIdentifier = forceEmailIdentifier;
   const identifierTexts = useMemo(() => {
     if (isEmailOnlyIdentifier) {
@@ -103,6 +110,7 @@ export function PasswordLogin({
 
   const handleIdentifierChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
+    setCredentialsRejected(false);
     setIdentifier(value);
     if (value) validateIdentifier(value);
     else setIdentifierError('');
@@ -110,9 +118,22 @@ export function PasswordLogin({
 
   const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
+    setCredentialsRejected(false);
     setPassword(value);
     if (value) validatePassword(value);
     else setPasswordError('');
+  };
+
+  const showLoginFailure = (message: string, code?: number) => {
+    const rejected = code === INVALID_CREDENTIALS_CODE;
+    setCredentialsRejected(rejected);
+    toast({
+      title: t('module.auth.failed'),
+      description: rejected
+        ? t('module.auth.wrongUsernameOrPassword')
+        : message,
+      variant: 'destructive',
+    });
   };
 
   const doLogin = async (skipTermsCheck?: boolean) => {
@@ -130,11 +151,15 @@ export function PasswordLogin({
     let loginCommitted = false;
     try {
       setIsLoading(true);
-      const response = await apiService.loginPassword({
-        identifier: identifier.trim(),
-        password,
-        language: i18n.language,
-      });
+      setCredentialsRejected(false);
+      const response = await apiService.loginPassword(
+        {
+          identifier: identifier.trim(),
+          password,
+          language: i18n.language,
+        },
+        { skipErrorToast: true },
+      );
 
       if (response.code === 0 && response.data) {
         toast({ title: t('module.auth.success') });
@@ -152,27 +177,30 @@ export function PasswordLogin({
           'learner_login_result',
           buildLoginResultAnalytics('password', 'failed', failureCategory),
         );
-        toast({
-          title: t('module.auth.failed'),
-          description:
-            response.message ||
-            response.msg ||
-            t('server.user.invalidCredentials'),
-          variant: 'destructive',
-        });
+        showLoginFailure(
+          response.message || response.msg || t('common.core.networkError'),
+          response.code,
+        );
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (!loginCommitted) {
         trackEvent(
           'learner_login_result',
           buildLoginResultAnalytics('password', 'failed', 'request_failed'),
         );
       }
-      toast({
-        title: t('module.auth.failed'),
-        description: error.message || t('common.core.networkError'),
-        variant: 'destructive',
-      });
+      const code =
+        !loginCommitted &&
+        error instanceof Error &&
+        'code' in error &&
+        typeof error.code === 'number'
+          ? error.code
+          : undefined;
+      showLoginFailure(
+        (error instanceof Error && error.message) ||
+          t('common.core.networkError'),
+        code,
+      );
     } finally {
       setIsLoading(false);
     }
@@ -204,74 +232,88 @@ export function PasswordLogin({
         onCancel={handleTermsCancel}
       />
       <div className='space-y-4'>
-        <div className='space-y-2'>
-          <Label
-            htmlFor='identifier'
-            className={identifierError ? 'text-red-500' : ''}
-          >
-            {identifierTexts.label}
-          </Label>
-          <Input
-            id='identifier'
-            data-bidi='ltr'
-            type='text'
-            autoComplete='username'
-            autoCapitalize='none'
-            placeholder={identifierTexts.placeholder}
-            value={identifier}
-            onChange={handleIdentifierChange}
-            onKeyDown={handleKeyDown}
-            disabled={isLoading}
-            className={cn(
-              'text-base sm:text-sm',
-              identifierError &&
-                'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
-            )}
-          />
-          {identifierError && (
-            <p className='text-xs text-red-500'>{identifierError}</p>
-          )}
-        </div>
-
-        <div className='space-y-2'>
-          <Label
-            htmlFor='password'
-            className={passwordError ? 'text-red-500' : ''}
-          >
-            {t('module.auth.password')}
-          </Label>
-          <div className='relative'>
+        <div className={cn('space-y-4', credentialsRejected && styles.shake)}>
+          <div className='space-y-2'>
+            <Label
+              htmlFor='identifier'
+              className={identifierError ? 'text-red-500' : ''}
+            >
+              {identifierTexts.label}
+            </Label>
             <Input
-              id='password'
+              id='identifier'
               data-bidi='ltr'
-              type={showPassword ? 'text' : 'password'}
-              placeholder={t('module.auth.passwordPlaceholder')}
-              value={password}
-              onChange={handlePasswordChange}
+              type='text'
+              autoComplete='username'
+              autoCapitalize='none'
+              placeholder={identifierTexts.placeholder}
+              value={identifier}
+              onChange={handleIdentifierChange}
               onKeyDown={handleKeyDown}
               disabled={isLoading}
+              aria-invalid={credentialsRejected || undefined}
+              aria-describedby={credentialsErrorId}
               className={cn(
-                'text-base sm:text-sm pr-10',
-                passwordError &&
+                'text-base sm:text-sm',
+                identifierError &&
                   'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
               )}
             />
-            <button
-              type='button'
-              className='absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground'
-              onClick={() => setShowPassword(!showPassword)}
-              tabIndex={-1}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-            >
-              {showPassword ? (
-                <EyeOff className='h-4 w-4' />
-              ) : (
-                <Eye className='h-4 w-4' />
-              )}
-            </button>
+            {identifierError && (
+              <p className='text-xs text-red-500'>{identifierError}</p>
+            )}
           </div>
-          {passwordError && (
-            <p className='text-xs text-red-500'>{passwordError}</p>
+
+          <div className='space-y-2'>
+            <Label
+              htmlFor='password'
+              className={passwordError ? 'text-red-500' : ''}
+            >
+              {t('module.auth.password')}
+            </Label>
+            <div className='relative'>
+              <Input
+                id='password'
+                data-bidi='ltr'
+                type={showPassword ? 'text' : 'password'}
+                placeholder={t('module.auth.passwordPlaceholder')}
+                value={password}
+                onChange={handlePasswordChange}
+                onKeyDown={handleKeyDown}
+                disabled={isLoading}
+                aria-invalid={credentialsRejected || undefined}
+                aria-describedby={credentialsErrorId}
+                className={cn(
+                  'text-base sm:text-sm pr-10',
+                  passwordError &&
+                    'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
+                )}
+              />
+              <button
+                type='button'
+                className='absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground'
+                onClick={() => setShowPassword(!showPassword)}
+                tabIndex={-1}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? (
+                  <EyeOff className='h-4 w-4' />
+                ) : (
+                  <Eye className='h-4 w-4' />
+                )}
+              </button>
+            </div>
+            {passwordError && (
+              <p className='text-xs text-red-500'>{passwordError}</p>
+            )}
+          </div>
+          {credentialsErrorId && (
+            <p
+              id={credentialsErrorId}
+              className='sr-only'
+            >
+              {t('module.auth.wrongUsernameOrPassword')}
+            </p>
           )}
         </div>
 

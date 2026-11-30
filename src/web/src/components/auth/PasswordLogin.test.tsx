@@ -132,11 +132,14 @@ describe('PasswordLogin', () => {
       screen.queryByText('module.auth.identifierEmailOrUsernameError'),
     ).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(mockLoginPassword).toHaveBeenCalledWith({
-        identifier: 'learner@example.com',
-        password: 'Password1',
-        language: 'en-US',
-      });
+      expect(mockLoginPassword).toHaveBeenCalledWith(
+        {
+          identifier: 'learner@example.com',
+          password: 'Password1',
+          language: 'en-US',
+        },
+        { skipErrorToast: true },
+      );
     });
     expect(mockTrackEvent).toHaveBeenCalledWith('learner_login_attempt', {
       login_method: 'password',
@@ -177,11 +180,14 @@ describe('PasswordLogin', () => {
     fireEvent.click(screen.getByRole('button', { name: 'module.auth.login' }));
 
     await waitFor(() => {
-      expect(mockLoginPassword).toHaveBeenCalledWith({
-        identifier: 'Alice.Chen',
-        password: FIXTURE_ENTRY,
-        language: 'en-US',
-      });
+      expect(mockLoginPassword).toHaveBeenCalledWith(
+        {
+          identifier: 'Alice.Chen',
+          password: FIXTURE_ENTRY,
+          language: 'en-US',
+        },
+        { skipErrorToast: true },
+      );
     });
     expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain('Alice');
   });
@@ -223,17 +229,19 @@ describe('PasswordLogin', () => {
     ).toBeInTheDocument();
   });
 
-  it('records a bounded failure without credentials or API messages', async () => {
+  it('shakes both credentials together and uses a localized rejection prompt', async () => {
     mockLoginPassword.mockResolvedValue({
-      code: 1001,
+      code: 1016,
       message: 'private provider response',
     });
 
     render(<PasswordLogin onLoginSuccess={jest.fn()} />);
-    fireEvent.change(screen.getByLabelText('module.auth.identifier'), {
+    const identifier = screen.getByLabelText('module.auth.identifier');
+    const password = screen.getByLabelText('module.auth.password');
+    fireEvent.change(identifier, {
       target: { value: 'private-user' },
     });
-    fireEvent.change(screen.getByLabelText('module.auth.password'), {
+    fireEvent.change(password, {
       target: { value: 'private-password' },
     });
     fireEvent.click(screen.getByRole('checkbox'));
@@ -250,6 +258,21 @@ describe('PasswordLogin', () => {
     expect(delivered).not.toContain('private-user');
     expect(delivered).not.toContain('private-password');
     expect(delivered).not.toContain('private provider response');
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.auth.failed',
+      description: 'module.auth.wrongUsernameOrPassword',
+      variant: 'destructive',
+    });
+    expect(identifier.closest('.shake')).toContainElement(password);
+    for (const field of [identifier, password]) {
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(
+        'module.auth.wrongUsernameOrPassword',
+      );
+    }
+    fireEvent.change(identifier, { target: { value: 'learner' } });
+    expect(identifier.closest('.shake')).toBeNull();
+    expect(password).not.toHaveAttribute('aria-invalid');
   });
 
   it('records password cooldowns as a bounded rate-limited outcome', async () => {
@@ -279,6 +302,14 @@ describe('PasswordLogin', () => {
     expect(delivered).not.toContain('private-user');
     expect(delivered).not.toContain('private-password');
     expect(delivered).not.toContain('private cooldown response');
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.auth.failed',
+      description: 'private cooldown response',
+      variant: 'destructive',
+    });
+    expect(
+      screen.getByLabelText('module.auth.password').closest('.shake'),
+    ).toBeNull();
   });
 
   it('keeps committed login success terminal when the post-login callback throws', async () => {

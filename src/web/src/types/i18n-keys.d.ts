@@ -224,6 +224,7 @@ export type I18nKey =
   | 'module.auth.verificationCode'
   | 'module.auth.verificationCodePlaceholder'
   | 'module.auth.verificationCodeRequired'
+  | 'module.auth.wrongUsernameOrPassword'
   | 'module.auth.yourEmail'
   | 'module.billing.admin.attention'
   | 'module.billing.admin.backToCreatorBilling'

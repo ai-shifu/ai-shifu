@@ -506,7 +506,7 @@ describe('PhoneLogin captcha flow', () => {
     expect(loginButton).toBeEnabled();
   });
 
-  test('uses localized copy for incorrect SMS code errors', async () => {
+  test('highlights an incorrect SMS code and clears feedback when edited', async () => {
     (apiService.smsLogin as jest.Mock).mockResolvedValue({
       code: 1014,
       message: 'SMS Verification Code Error',
@@ -541,6 +541,37 @@ describe('PhoneLogin captcha flow', () => {
         variant: 'destructive',
       }),
     );
+    const otpLabel = screen.getByText('module.auth.verificationCode', {
+      selector: 'label',
+    });
+    expect(otpLabel).toHaveClass('text-red-500');
+    expect(otpInput).toHaveClass('glow', 'shake');
+    expect(otpInput).toHaveAttribute('aria-invalid', 'true');
+    expect(otpInput).toHaveAccessibleDescription('module.auth.otpInvalid');
+    expect(screen.getByText('module.auth.otpInvalid')).toHaveClass('sr-only');
+    fireEvent.change(otpInput, { target: { value: '9998' } });
+    expect(otpLabel).not.toHaveClass('text-red-500');
+    expect(otpInput).not.toHaveClass('shake');
+    expect(otpInput).not.toHaveAttribute('aria-invalid');
+  });
+
+  test('marks an invalid phone number with a static highlight', async () => {
+    render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+    await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
+    const phone = screen.getByRole('textbox', { name: 'module.auth.phone' });
+    const label = screen.getByText('module.auth.phone', { selector: 'label' });
+
+    fireEvent.change(phone, { target: { value: '123' } });
+    expect(label).toHaveClass('text-red-500');
+    expect(phone).toHaveClass('glow');
+    expect(phone).not.toHaveClass('shake');
+    expect(phone).toHaveAccessibleDescription('module.auth.phoneError');
+    expect(screen.getByText('module.auth.phoneError')).toHaveClass('sr-only');
+
+    fireEvent.change(phone, { target: { value: '13800138000' } });
+    expect(label).not.toHaveClass('text-red-500');
+    expect(phone).not.toHaveClass('glow');
+    expect(phone).not.toHaveAttribute('aria-invalid');
   });
 
   test('does not enable SMS send without captcha code', async () => {

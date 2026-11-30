@@ -268,6 +268,23 @@ describe('EmailLogin', () => {
     expect(mockEmailLogin).toHaveBeenCalledTimes(2);
   });
 
+  test('highlights an expired email code returned as a request error', async () => {
+    mockEmailLogin.mockRejectedValueOnce(
+      Object.assign(new Error('Provider response'), { code: 1013 }),
+    );
+    render(<EmailLogin onLoginSuccess={jest.fn()} />);
+    await submitEmail();
+
+    const codeInput = screen.getByLabelText('module.auth.verificationCode');
+    fireEvent.change(codeInput, { target: { value: '1234' } });
+    await act(async () => {
+      fireEvent.keyDown(codeInput, { key: 'Enter' });
+    });
+    expect(codeInput).toHaveAttribute('aria-invalid', 'true');
+    expect(codeInput).toHaveClass('glow', 'shake');
+    expect(codeInput).toHaveAccessibleDescription('module.auth.otpExpired');
+  });
+
   test('cleans up the active countdown when unmounted', async () => {
     jest.useFakeTimers();
     try {

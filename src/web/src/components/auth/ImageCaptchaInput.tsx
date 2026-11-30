@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { cn } from '@/lib/utils';
 
-import styles from './ImageCaptchaInput.module.css';
+import styles from './SignInError.module.css';
 
 interface ImageCaptchaInputProps {
   value: string;
@@ -59,7 +59,8 @@ export function ImageCaptchaInput({
           className={cn(
             'text-base uppercase placeholder:normal-case sm:text-sm',
             error && 'border-red-500',
-            errorId && styles.invalid,
+            errorId && styles.glow,
+            errorId && styles.shake,
           )}
         />
         <button

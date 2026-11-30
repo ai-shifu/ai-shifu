@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils';
 import { isValidEmail, isValidPhoneNumber } from '@/lib/validators';
 import type { ReferralLoginMetadata } from '@/types/referral';
 
+import styles from './SignInError.module.css';
+
 const VERIFICATION_CODE_LENGTH = 4;
 const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
 
@@ -71,11 +73,13 @@ export function VerificationCodeLogin({
   const [countdown, setCountdown] = useState(0);
   const [identifierError, setIdentifierError] = useState('');
   const [captchaError, setCaptchaError] = useState('');
+  const [codeError, setCodeError] = useState('');
   const [showTermsDialog, setShowTermsDialog] = useState(false);
   const previousCountdownRef = useRef(0);
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
     useAuth({
       onSuccess: onLoginSuccess,
+      onVerificationCodeError: setCodeError,
       loginContext,
       courseId,
     });
@@ -110,6 +114,8 @@ export function VerificationCodeLogin({
         isValid: isValidEmail,
       };
   const codeInputId = isPhone ? 'otp' : 'email-code';
+  const codeErrorId = `${codeInputId}-error`;
+  const phoneErrorId = isPhone && identifierError ? 'phone-error' : undefined;
 
   const startCountdown = useCallback(() => {
     setShowCodeInput(true);
@@ -172,6 +178,9 @@ export function VerificationCodeLogin({
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const value = event.target.value;
+    if (normalizeIdentifier(value) !== normalizeIdentifier(identifier)) {
+      setCodeError('');
+    }
     setIdentifier(value);
     if (!isPhone && showCodeInput && countdown === 0) {
       setShowCodeInput(false);
@@ -232,6 +241,7 @@ export function VerificationCodeLogin({
       }
 
       startCountdown();
+      setCodeError('');
       const channelPrompt = isPhone
         ? t('module.auth.checkYourSms')
         : t('module.auth.checkYourEmail');
@@ -288,6 +298,7 @@ export function VerificationCodeLogin({
 
     try {
       setIsLoading(true);
+      setCodeError('');
       if (isPhone) {
         await loginWithSmsCode(
           normalizedIdentifier,
@@ -349,14 +360,22 @@ export function VerificationCodeLogin({
             onChange={handleIdentifierChange}
             disabled={isLoading || (!isPhone && showCodeInput && countdown > 0)}
             autoComplete={identifierConfig.autoComplete}
+            aria-invalid={phoneErrorId ? true : undefined}
+            aria-describedby={phoneErrorId}
             className={cn(
               'text-base sm:text-sm',
               identifierError &&
                 'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
+              phoneErrorId && styles.glow,
             )}
           />
           {identifierError && (
-            <p className='text-xs text-red-500'>{identifierError}</p>
+            <p
+              id={phoneErrorId}
+              className={isPhone ? 'sr-only' : 'text-xs text-red-500'}
+            >
+              {identifierError}
+            </p>
           )}
         </div>
 
@@ -381,7 +400,10 @@ export function VerificationCodeLogin({
         )}
 
         <div className='space-y-2'>
-          <Label htmlFor={codeInputId}>
+          <Label
+            htmlFor={codeInputId}
+            className={codeError ? 'text-red-500' : undefined}
+          >
             {t('module.auth.verificationCode')}
           </Label>
           <div className='flex space-x-2'>
@@ -391,11 +413,13 @@ export function VerificationCodeLogin({
                 type='text'
                 placeholder={t('module.auth.verificationCodePlaceholder')}
                 value={verificationCode}
-                onChange={event =>
-                  setVerificationCode(
-                    normalizeVerificationCode(event.target.value),
-                  )
-                }
+                onChange={event => {
+                  const code = normalizeVerificationCode(event.target.value);
+                  if (code !== verificationCode) {
+                    setCodeError('');
+                    setVerificationCode(code);
+                  }
+                }}
                 onKeyDown={handleCodeKeyDown}
                 disabled={isLoading || !showCodeInput}
                 inputMode='numeric'
@@ -403,7 +427,14 @@ export function VerificationCodeLogin({
                 name='one-time-code'
                 pattern='[0-9]*'
                 enterKeyHint='done'
-                className='text-base sm:text-sm'
+                aria-invalid={codeError ? true : undefined}
+                aria-describedby={codeError ? codeErrorId : undefined}
+                className={cn(
+                  'text-base sm:text-sm',
+                  codeError && 'border-red-500',
+                  codeError && styles.glow,
+                  codeError && styles.shake,
+                )}
               />
             </div>
             <Button
@@ -427,6 +458,14 @@ export function VerificationCodeLogin({
               )}
             </Button>
           </div>
+          {codeError && (
+            <p
+              id={codeErrorId}
+              className='sr-only'
+            >
+              {codeError}
+            </p>
+          )}
         </div>
 
         <div className='mt-2'>

@@ -1,9 +1,9 @@
-.invalid {
+.glow {
   box-shadow: 0 0 4px rgb(239 68 68 / 45%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .invalid {
+  .shake {
     animation: shake 220ms ease-in-out;
   }
 }
