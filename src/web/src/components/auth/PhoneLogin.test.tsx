@@ -231,11 +231,14 @@ describe('PhoneLogin captcha flow', () => {
     });
 
     await waitFor(() =>
-      expect(apiService.verifyCaptcha).toHaveBeenCalledWith({
-        captcha_id: 'captcha-id',
-        captcha_code: '0000',
-        language: 'en-US',
-      }),
+      expect(apiService.verifyCaptcha).toHaveBeenCalledWith(
+        {
+          captcha_id: 'captcha-id',
+          captcha_code: '0000',
+          language: 'en-US',
+        },
+        { skipErrorToast: true },
+      ),
     );
     expect(apiService.sendSmsCode).toHaveBeenCalledWith(
       {
@@ -250,12 +253,13 @@ describe('PhoneLogin captcha flow', () => {
   });
 
   test.each([
-    [1009, 'Image captcha is incorrect'],
-    [1010, 'Image captcha expired'],
-  ] as const)('refreshes a rejected captcha (%i)', async (code, message) => {
-    (apiService.verifyCaptcha as jest.Mock).mockRejectedValueOnce(
-      Object.assign(new Error(message), { code }),
-    );
+    [1009, 'server.user.checkCodeError'],
+    [1010, 'server.user.checkCodeExpired'],
+  ] as const)('explains a rejected CAPTCHA (%i)', async (code, message) => {
+    (apiService.verifyCaptcha as jest.Mock).mockResolvedValueOnce({
+      code,
+      message: 'Verification timed out',
+    });
 
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);
 
@@ -281,11 +285,12 @@ describe('PhoneLogin captcha flow', () => {
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
-        title: 'module.auth.captchaVerifyFailed',
-        description: message,
+        title: message,
         variant: 'destructive',
       }),
     );
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
     const captchaInput = screen.getByTestId('captcha-input');
     await waitFor(() => expect(captchaInput).toHaveValue(''));
     expect(captchaInput).toHaveAttribute('aria-invalid', 'true');

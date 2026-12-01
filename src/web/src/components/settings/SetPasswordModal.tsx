@@ -185,6 +185,9 @@ export const SetPasswordModal = ({
           return;
         }
         const captchaTicket = await verifyCaptcha();
+        if (!captchaTicket) {
+          return;
+        }
         await apiService.sendSmsCode({
           mobile: identifier,
           captcha_ticket: captchaTicket,

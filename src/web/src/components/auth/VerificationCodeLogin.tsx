@@ -26,8 +26,6 @@ import styles from './SignInError.module.css';
 
 const VERIFICATION_CODE_LENGTH = 4;
 const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
-const CAPTCHA_INCORRECT = 1009;
-const CAPTCHA_EXPIRED = 1010;
 const CHINA_CALLING_CODE = '+86';
 
 type VerificationCodeLoginProps = {
@@ -200,39 +198,6 @@ export function VerificationCodeLogin({
     }
   };
 
-  const getCaptchaTicket = async (): Promise<string> => {
-    if (!captchaCode.trim()) {
-      setCaptchaError(t('module.auth.captchaRequired'));
-      toast({
-        title: t('module.auth.captchaRequired'),
-        variant: 'destructive',
-      });
-      return '';
-    }
-
-    try {
-      setCaptchaError('');
-      return await verifyCaptcha();
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : t('module.auth.captchaVerifyFailed');
-      const code =
-        error instanceof Error && 'code' in error ? error.code : undefined;
-      if (code === CAPTCHA_INCORRECT || code === CAPTCHA_EXPIRED) {
-        setCaptchaError(message);
-        resetCaptchaChallenge();
-      }
-      toast({
-        title: t('module.auth.captchaVerifyFailed'),
-        description: message,
-        variant: 'destructive',
-      });
-      return '';
-    }
-  };
-
   const doSendCode = async () => {
     try {
       setIsLoading(true);
@@ -242,7 +207,10 @@ export function VerificationCodeLogin({
       }
       let result: { rateLimited: boolean };
       if (isPhone) {
-        const captchaTicket = await getCaptchaTicket();
+        const captchaTicket = await verifyCaptcha(message => {
+          setCaptchaError(message);
+          resetCaptchaChallenge();
+        });
         if (!captchaTicket) {
           return;
         }
