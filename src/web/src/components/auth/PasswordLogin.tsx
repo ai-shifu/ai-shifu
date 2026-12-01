@@ -256,7 +256,7 @@ export function PasswordLogin({
               aria-invalid={credentialsRejected || undefined}
               aria-describedby={credentialsErrorId}
               className={cn(
-                'text-base sm:text-sm',
+                'text-base max-[374px]:px-2 sm:text-sm',
                 (identifierError || credentialsRejected) &&
                   'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
                 credentialsRejected && styles.glow,

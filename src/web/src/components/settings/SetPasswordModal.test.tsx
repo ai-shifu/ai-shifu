@@ -101,17 +101,6 @@ jest.mock('./SettingBaseModal', () => ({
     ) : null,
 }));
 
-jest.mock('@/components/auth/ImageCaptchaInput', () => ({
-  ImageCaptchaInput: ({ id, value }: { id: string; value: string }) => (
-    <input
-      id={id}
-      data-testid='captcha-input'
-      readOnly
-      value={value}
-    />
-  ),
-}));
-
 describe('SetPasswordModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -247,7 +236,12 @@ describe('SetPasswordModal', () => {
     expect(screen.getByLabelText('module.settings.phone')).toHaveValue(
       '13800000000',
     );
-    expect(screen.getByTestId('captcha-input')).toHaveValue('1234');
+    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
+    expect(captcha).toHaveValue('1234');
+    expect(captcha).toHaveAttribute(
+      'placeholder',
+      'module.auth.captchaEntryPlaceholder',
+    );
 
     fireEvent.click(
       screen.getByRole('button', { name: 'module.settings.sendCode' }),
