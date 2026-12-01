@@ -1633,6 +1633,47 @@ describe('MainMenuModal', () => {
     }
   });
 
+  test.each([
+    ['a guest', false, false],
+    ['learner preview', true, true],
+  ] as const)(
+    'counts a hovered language change for %s through the account menu',
+    (_audience, isLoggedIn, previewMode) => {
+      jest.useFakeTimers();
+      try {
+        mockUserStoreState.isLoggedIn = isLoggedIn;
+        mockSystemState.previewMode = previewMode;
+        const onClose = renderClosableAccountMenu();
+
+        expect(
+          screen.getByText(
+            isLoggedIn ? 'module.user.logout' : 'module.user.login',
+          ),
+        ).toBeInTheDocument();
+        openHoverLanguageList();
+        clickWithMouse(screen.getByRole('option', { name: 'Deutsch' }));
+
+        expect(onClose).not.toHaveBeenCalled();
+        expect(i18n.changeLanguage).toHaveBeenCalledWith('de-DE');
+        expect(mockTrackEvent.mock.calls).toEqual([
+          [
+            'user_language_selected',
+            {
+              selected_locale: 'de-DE',
+              surface: 'learner_menu',
+              opened_by_hover: true,
+            },
+          ],
+        ]);
+        expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+          /Deutsch|https?:|email|token|title|error|preview/,
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   test('a page press closes the hover list and the account menu', () => {
     jest.useFakeTimers();
     try {
@@ -1656,54 +1697,224 @@ describe('MainMenuModal', () => {
     }
   });
 
-  test('pausing on a sibling setting closes only the language list', () => {
-    jest.useFakeTimers();
-    try {
-      const onClose = jest.fn();
-      render(
-        <MainMenuModal
-          open
-          onClose={onClose}
-          onPersonalInfoClick={jest.fn()}
-          surface='admin'
-        />,
-      );
-      const trigger = screen.getByRole('combobox');
-      const sibling = screen.getByRole('button', { name: 'About' });
-      const moveTo = (target: Element) =>
-        fireEvent(
-          target,
-          Object.assign(new MouseEvent('pointermove', { bubbles: true }), {
-            pointerType: 'mouse',
+  // Line from the language row (80, 50) to the submenu (300, 240). The samples
+  // cross the rows under Language, then the empty gap, then the submenu.
+  const DIAGONAL_LANGUAGE_PATH = [
+    [106.4, 72.8],
+    [150.4, 110.8],
+    [212, 164],
+    [238.4, 186.8],
+    [289, 230.5],
+  ] as const;
+
+  const rect = (
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+  ): DOMRect =>
+    ({
+      x: left,
+      y: top,
+      left,
+      top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+      toJSON() {
+        return this;
+      },
+    }) as DOMRect;
+
+  const installHitTestedPointer = () => {
+    const rects = new Map<Element, DOMRect>();
+    const nativeGetBoundingClientRect =
+      HTMLElement.prototype.getBoundingClientRect;
+    const getBoundingClientRect = jest
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        return rects.get(this) ?? nativeGetBoundingClientRect.call(this);
+      });
+    const nativeElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = (x: number, y: number) => {
+      const matches: Element[] = [];
+      [document.documentElement, document.body].forEach(element => {
+        const region = element.getBoundingClientRect();
+        if (
+          region.width > 0 &&
+          region.height > 0 &&
+          x >= region.left &&
+          x <= region.right &&
+          y >= region.top &&
+          y <= region.bottom
+        ) {
+          matches.push(element);
+        }
+      });
+      document.body.querySelectorAll('*').forEach(element => {
+        const region = element.getBoundingClientRect();
+        if (
+          region.width > 0 &&
+          region.height > 0 &&
+          x >= region.left &&
+          x <= region.right &&
+          y >= region.top &&
+          y <= region.bottom
+        ) {
+          matches.push(element);
+        }
+      });
+      return matches.at(-1) ?? null;
+    };
+
+    const place = (element: Element, region: DOMRect) => {
+      rects.set(element, region);
+    };
+    const movePointerTo = (x: number, y: number) => {
+      const target = document.elementFromPoint(x, y);
+      if (!target) {
+        throw new Error(`no element at ${x},${y}`);
+      }
+      fireEvent(
+        target,
+        Object.assign(
+          new MouseEvent('pointermove', {
+            bubbles: true,
+            clientX: x,
+            clientY: y,
           }),
-        );
-      moveTo(trigger);
-      act(() => {
-        jest.advanceTimersByTime(200);
+          { pointerType: 'mouse' },
+        ),
+      );
+      return target;
+    };
+    const restore = () => {
+      getBoundingClientRect.mockRestore();
+      document.elementFromPoint = nativeElementFromPoint;
+    };
+
+    place(document.documentElement, rect(0, 0, 1280, 800));
+    place(document.body, rect(0, 0, 1280, 800));
+    return { place, movePointerTo, restore };
+  };
+
+  const renderPointerTravelMenu = () => {
+    const onClose = jest.fn();
+    render(
+      <MainMenuModal
+        open
+        onClose={onClose}
+        onPersonalInfoClick={jest.fn()}
+        surface='admin'
+      />,
+    );
+    const pointer = installHitTestedPointer();
+    const trigger = screen.getByRole('combobox', {
+      name: 'component.menus.navigationMenus.language',
+    });
+    const setPassword = screen.getByRole('button', {
+      name: 'module.settings.setPassword',
+    });
+    const about = screen.getByRole('button', { name: 'About' });
+    const accountMenu = about.parentElement?.parentElement;
+    if (!(accountMenu instanceof HTMLElement)) {
+      throw new Error('account menu missing');
+    }
+    pointer.place(accountMenu, rect(20, 20, 210, 260));
+    pointer.place(trigger, rect(40, 40, 180, 50));
+    pointer.place(setPassword, rect(40, 94, 180, 56));
+    pointer.place(about, rect(40, 154, 180, 66));
+    return { onClose, trigger, setPassword, about, accountMenu, ...pointer };
+  };
+
+  const openLanguageListForPointerTravel = (
+    trigger: HTMLElement,
+    place: (element: Element, region: DOMRect) => void,
+  ) => {
+    fireEvent(
+      trigger,
+      Object.assign(new MouseEvent('pointermove', { bubbles: true }), {
+        pointerType: 'mouse',
+      }),
+    );
+    act(() => {
+      jest.advanceTimersByTime(200);
+    });
+    const list = screen.getByRole('listbox');
+    place(list, rect(280, 40, 180, 220));
+    return list;
+  };
+
+  const advancePointer = (ms: number) => {
+    act(() => {
+      jest.advanceTimersByTime(ms);
+    });
+  };
+
+  test('keeps the language list open while the pointer travels diagonally across the gap', () => {
+    jest.useFakeTimers();
+    let restore = () => {};
+    try {
+      const travel = renderPointerTravelMenu();
+      restore = travel.restore;
+      const list = openLanguageListForPointerTravel(
+        travel.trigger,
+        travel.place,
+      );
+      expect(travel.accountMenu.contains(travel.trigger)).toBe(true);
+      expect(travel.accountMenu.contains(travel.about)).toBe(true);
+      expect(travel.accountMenu.contains(list)).toBe(false);
+
+      const hits = DIAGONAL_LANGUAGE_PATH.map(([x, y]) => {
+        const target = travel.movePointerTo(x, y);
+        advancePointer(150);
+        expect(travel.trigger).toHaveAttribute('aria-expanded', 'true');
+        return target;
       });
-      const selected = screen.getByRole('option', { name: 'English' });
-      selected.scrollIntoView = jest.fn();
-      moveTo(sibling);
-      act(() => {
-        jest.advanceTimersByTime(100);
-      });
-      // Leaving for the page cancels even a dismissal already pending on a sibling.
-      moveTo(document.body);
-      act(() => {
-        jest.advanceTimersByTime(500);
-      });
-      expect(trigger).toHaveAttribute('aria-expanded', 'true');
-      expect(onClose).not.toHaveBeenCalled();
-      moveTo(selected);
-      moveTo(sibling);
-      act(() => {
-        jest.advanceTimersByTime(250);
-      });
-      expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(sibling).toBeVisible();
-      expect(onClose).not.toHaveBeenCalled();
+
+      expect(hits).toEqual([
+        travel.trigger,
+        travel.setPassword,
+        travel.about,
+        document.body,
+        list,
+      ]);
+      advancePointer(400);
+      expect(travel.trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('listbox')).toBe(list);
+      expect(travel.onClose).not.toHaveBeenCalled();
       expect(mockTrackEvent).not.toHaveBeenCalled();
     } finally {
+      restore();
+      jest.useRealTimers();
+    }
+  });
+
+  test('pausing on a sibling setting closes only the language list', () => {
+    jest.useFakeTimers();
+    let restore = () => {};
+    try {
+      const travel = renderPointerTravelMenu();
+      restore = travel.restore;
+      openLanguageListForPointerTravel(travel.trigger, travel.place);
+
+      expect(travel.movePointerTo(150.4, 110.8)).toBe(travel.setPassword);
+      advancePointer(150);
+      expect(travel.movePointerTo(212, 164)).toBe(travel.about);
+      advancePointer(100);
+      expect(travel.trigger).toHaveAttribute('aria-expanded', 'true');
+
+      expect(travel.movePointerTo(160, 190)).toBe(travel.about);
+      expect(travel.trigger).toHaveAttribute('aria-expanded', 'true');
+      advancePointer(150);
+      expect(travel.trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(travel.about).toBeVisible();
+      expect(travel.onClose).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    } finally {
+      restore();
       jest.useRealTimers();
     }
   });
