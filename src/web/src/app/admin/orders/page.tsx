@@ -593,9 +593,9 @@ const OrdersPage = () => {
             }
           />
 
-          <div className='min-h-0 flex-1 overflow-hidden pr-1'>
+          <div className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1'>
             {activeTab === 'orders' ? (
-              <div className='flex h-full min-h-0 flex-col gap-5 pb-6'>
+              <div className='flex min-h-full flex-col gap-5 pb-6'>
                 <OrdersFilterPanel
                   filters={filters}
                   courses={courses}
