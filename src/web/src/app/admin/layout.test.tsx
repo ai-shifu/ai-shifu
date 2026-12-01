@@ -894,6 +894,56 @@ describe('AdminLayout', () => {
     ).not.toBeInTheDocument();
   });
 
+  const trackedBillingPackagesLinkName =
+    'module.billing.sidebar.summaryTitle module.billing.sidebar.upgradeCta';
+
+  const expectNoTrackedBillingPackagesLink = () => {
+    expect(
+      screen.queryByTestId('admin-billing-sidebar-primary-link'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryAllByRole('link', { name: trackedBillingPackagesLinkName }),
+    ).toHaveLength(0);
+  };
+
+  test('does not render the tracked billing link for a guest admin session', () => {
+    mockUserStoreState.isInitialized = true;
+    mockUserStoreState.isGuest = true;
+    mockUserStoreState.isLoggedIn = false;
+    mockUserStoreState.userInfo = null as unknown as {
+      user_id: string;
+      is_operator: false;
+    };
+
+    render(
+      <AdminLayout>
+        <div>{childText}</div>
+      </AdminLayout>,
+    );
+
+    expect(screen.getByLabelText('admin-sidebar-loading')).toBeInTheDocument();
+    expectNoTrackedBillingPackagesLink();
+  });
+
+  test('does not render the tracked billing link while admin user info is unresolved', () => {
+    mockUserStoreState.isInitialized = true;
+    mockUserStoreState.isGuest = false;
+    mockUserStoreState.isLoggedIn = true;
+    mockUserStoreState.userInfo = null as unknown as {
+      user_id: string;
+      is_operator: false;
+    };
+
+    render(
+      <AdminLayout>
+        <div>{childText}</div>
+      </AdminLayout>,
+    );
+
+    expect(screen.getByLabelText('admin-sidebar-loading')).toBeInTheDocument();
+    expectNoTrackedBillingPackagesLink();
+  });
+
   test('keeps course and table controls below the open account menu', () => {
     render(
       <AdminLayout>
