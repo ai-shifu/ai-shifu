@@ -236,7 +236,7 @@ const MainInterface = ({
           billingOverviewLoading={billingOverviewLoading}
         />
         <div
-          className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-background'
+          className='isolate min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-background'
           data-testid='admin-layout-content'
         >
           <div className='mx-auto box-border flex h-full min-h-0 max-w-6xl flex-col px-6 py-[22px]'>

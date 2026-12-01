@@ -894,6 +894,38 @@ describe('AdminLayout', () => {
     ).not.toBeInTheDocument();
   });
 
+  test('keeps course and table controls below the open account menu', () => {
+    render(
+      <AdminLayout>
+        <button
+          type='button'
+          className='absolute right-2 top-2 z-10'
+          data-testid='course-more'
+        />
+        <div
+          className='sticky top-0 z-20'
+          data-testid='page-table-header'
+        />
+      </AdminLayout>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: footerLabel }));
+
+    const content = screen.getByTestId('admin-layout-content');
+    const header = screen.getByRole('banner');
+
+    expect(content).toContainElement(screen.getByTestId('course-more'));
+    expect(content).toContainElement(screen.getByTestId('page-table-header'));
+    expect(header).toContainElement(
+      screen.getByRole('button', { name: openPersonalInfoLabel }),
+    );
+    expect(content).not.toContainElement(
+      screen.getByRole('button', { name: openPersonalInfoLabel }),
+    );
+    expect(header).toHaveClass('relative', 'z-10');
+    expect(content).toHaveClass('isolate');
+  });
+
   test('links the admin logo to the configured home URL', () => {
     render(
       <AdminLayout>
