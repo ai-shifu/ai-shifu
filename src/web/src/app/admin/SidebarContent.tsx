@@ -15,11 +15,13 @@ import styles from './layout.module.scss';
 
 export type SidebarContentProps = {
   menuItems: AdminMenuItem[];
+  onNavigate?: () => void;
   loading?: boolean;
   footerRef: React.MutableRefObject<any>;
   userMenuOpen: boolean;
   onFooterClick: () => void;
   onUserMenuClose: (e?: Event | React.MouseEvent) => void;
+  onAboutCloseAutoFocus: () => void;
   onPersonalInfoClick: () => void;
   userMenuClassName?: string;
   activePath?: string;
@@ -101,11 +103,13 @@ const collectExpandedMenuIds = (
 
 export const SidebarContent = ({
   menuItems,
+  onNavigate,
   loading = false,
   footerRef,
   userMenuOpen,
   onFooterClick,
   onUserMenuClose,
+  onAboutCloseAutoFocus,
   onPersonalInfoClick,
   userMenuClassName,
   activePath,
@@ -202,6 +206,7 @@ export const SidebarContent = ({
           <Link
             key={key}
             href={item.href || '#'}
+            onNavigate={onNavigate}
             data-testid={item.id ? `admin-nav-${item.id}` : undefined}
             className={cn(
               'flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 hover:bg-gray-100',
@@ -217,7 +222,7 @@ export const SidebarContent = ({
           </Link>
         );
       }),
-    [activeHref, expandedMenuIds, toggleMenuItem],
+    [activeHref, expandedMenuIds, onNavigate, toggleMenuItem],
   );
 
   return (
@@ -227,7 +232,7 @@ export const SidebarContent = ({
         styles.adminLayout,
       )}
     >
-      <h1 className={cn('text-xl font-bold p-4', styles.adminLogo)}>
+      <h1 className={cn('text-xl font-bold p-4 pe-12', styles.adminLogo)}>
         <LogoWithText
           direction='row'
           size={32}
@@ -255,6 +260,7 @@ export const SidebarContent = ({
             </nav>
             {showBillingCard && !userMenuOpen ? (
               <BillingSidebarCard
+                onNavigate={onNavigate}
                 overview={billingOverview}
                 isLoading={billingOverviewLoading}
               />
@@ -272,7 +278,7 @@ export const SidebarContent = ({
           onClose={onUserMenuClose}
           className={userMenuClassName || adminSidebarStyles.navMenuPopup}
           onPersonalInfoClick={onPersonalInfoClick}
-          onAboutCloseAutoFocus={() => footerRef.current?.focus()}
+          onAboutCloseAutoFocus={onAboutCloseAutoFocus}
           surface='admin'
         />
       </div>

@@ -18,6 +18,7 @@ import {
 
 type BillingSidebarCardProps = {
   overview?: CreatorBillingOverview;
+  onNavigate?: () => void;
   isLoading?: boolean;
 };
 
@@ -26,6 +27,7 @@ const BILLING_SIDEBAR_PACKAGES_CLICK_EVENT =
 
 export function BillingSidebarCard({
   overview,
+  onNavigate,
   isLoading = false,
 }: BillingSidebarCardProps) {
   const { t } = useTranslation();
@@ -60,6 +62,7 @@ export function BillingSidebarCard({
     >
       <Link
         href={BILLING_PACKAGES_HREF}
+        onNavigate={onNavigate}
         aria-label={`${t('module.billing.sidebar.summaryTitle')} ${t(
           'module.billing.sidebar.upgradeCta',
         )}`}
@@ -120,6 +123,7 @@ export function BillingSidebarCard({
             </div>
             <Link
               href={BILLING_DETAILS_HREF}
+              onNavigate={onNavigate}
               className='pointer-events-auto inline-flex shrink-0 items-center gap-1 leading-none transition-colors hover:text-[rgba(10,10,10,0.6)]'
             >
               <span className='leading-5'>
