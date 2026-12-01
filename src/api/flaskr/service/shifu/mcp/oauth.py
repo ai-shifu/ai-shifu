@@ -131,6 +131,14 @@ def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
     except ValueError:
         return False
     if uri in _config_list(app, "MCP_OAUTH_REDIRECT_URIS"):
+        if parsed.scheme == "workbuddy":
+            return (
+                client_name in WORKBUDDY_CLIENT_NAMES
+                and parsed.netloc == "workbuddy"
+                and parsed.path.startswith("/mcp/")
+                and parsed.path.endswith("/oauth/callback")
+                and not parsed.query
+            )
         return parsed.scheme == "https" or (
             parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"}
         )

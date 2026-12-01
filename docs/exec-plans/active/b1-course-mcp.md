@@ -8,16 +8,20 @@ A teacher can connect the AI-Shifu WorkBuddy expert, authorize once, find or cre
 
 - [x] Implement course tools, OAuth, the consent page and the receipt migration.
 - [x] Verify the OAuth and course tools locally, including retries and CLI readback.
-- [ ] Verify OAuth discovery and the authorization page on the shared development site.
+- [x] 2026-12-01 14:51 CST: Verify OAuth discovery and the authorization page on the shared development site.
+- [ ] Deploy and verify the exact WorkBuddy desktop callback on the shared development site.
 - [ ] Complete authorization and author a test draft from the WorkBuddy client.
 
 ## Surprises & Discoveries
 
 The development site serves the frontend and API behind a shared web entry point. Metadata links under the API path work through that entry point. WorkBuddy generates callback URLs at runtime.
 
+WorkBuddy Desktop 5.11.3 loads the local expert and discovers OAuth successfully, but uses a native callback for the custom MCP connection. The development API rejected that callback during registration with `invalid_redirect_uri`, before the browser opened. The WorkBuddy HTTPS callback host list covers a separate cloud flow.
+
 ## Decision Log
 
 - Use the published WorkBuddy client names and callback domains when explicitly enabled. Bind each grant to the exact URI presented during registration.
+- Accept a WorkBuddy desktop MCP deep link only when the exact URI is configured for the site. Do not use the HTTPS host allowlist for this scheme.
 - Use a site-specific resource identifier and database receipts for retried imports.
 
 ## Outcomes & Retrospective
@@ -37,6 +41,7 @@ Deploy both API and Web on the development branch, verify ingress and metadata, 
 1. Set `MCP_PUBLIC_ORIGIN` to the HTTPS origin serving both the API and the web consent page. Configure exact callbacks in `MCP_OAUTH_REDIRECT_URIS` or allow WorkBuddy-generated HTTPS callbacks through `MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS`. Both callback settings default to empty. If a client uses a browser Origin, configure its exact HTTPS origin in `MCP_ALLOWED_ORIGINS`.
 2. Apply Alembic revision `a7204b93c6e1` through the deployment's migration path. Configure the site's shared Redis and database.
 3. Follow the resource metadata URL from the unauthenticated `/api/mcp` challenge and verify OAuth discovery. Configure WorkBuddy to use the HTTPS MCP endpoint.
+4. For the local expert whose MCP server key is `ai-shifu`, add `workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback` to the development API service's `MCP_OAUTH_REDIRECT_URIS`. Keep the WorkBuddy cloud HTTPS settings if that flow is also needed.
 
 ## Validation and Acceptance
 

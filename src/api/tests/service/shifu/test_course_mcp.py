@@ -92,7 +92,9 @@ def grant(
         consent, json={"approve": approve}, headers={"Origin": BASE, "Token": token}
     )
     assert decision.status_code == 200, decision.json
-    redirect = parse_qs(urlsplit(decision.json["redirect_uri"]).query)
+    redirect_url = urlsplit(decision.json["redirect_uri"])
+    assert redirect_url._replace(query="") == urlsplit(callback)._replace(query="")
+    redirect = parse_qs(redirect_url.query)
     assert redirect["state"] == ["saved-state"]
     if not approve:
         assert redirect["error"] == ["access_denied"]
@@ -724,4 +726,37 @@ def test_workbuddy_discovery_and_dynamic_callback(
     _, tokens = grant(
         client, token, callback=callback, client_name="WorkBuddy Connector"
     )
+    assert rpc(client, tokens["access_token"], "list_courses").status_code == 200
+
+
+def test_workbuddy_desktop_requires_an_exact_configured_callback(
+    connected_site: ConnectedSite, app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, token = connected_site
+    callback = "workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback"
+    client_name = "WorkBuddy Connector"
+
+    def register(uri: str, name: str) -> TestResponse:
+        return client.post(
+            MCP + "/oauth/register",
+            base_url=BASE,
+            json={"redirect_uris": [uri], "client_name": name},
+        )
+
+    assert register(callback, client_name).status_code == 400
+    monkeypatch.setitem(
+        app.config,
+        "MCP_OAUTH_REDIRECT_URIS",
+        callback + ",other-app://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback",
+    )
+    for uri, name in [
+        (callback, "Other Client"),
+        (callback.replace("ai-shifu", "other"), client_name),
+        (callback.replace("workbuddy://", "other-app://"), client_name),
+    ]:
+        denied = register(uri, name)
+        assert denied.status_code == 400
+        assert denied.json["error"] == "invalid_redirect_uri"
+
+    _, tokens = grant(client, token, callback=callback, client_name=client_name)
     assert rpc(client, tokens["access_token"], "list_courses").status_code == 200

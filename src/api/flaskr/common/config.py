@@ -1279,7 +1279,7 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
     "MCP_OAUTH_REDIRECT_URIS": EnvVar(
         name="MCP_OAUTH_REDIRECT_URIS",
         default="",
-        description="Exact approved OAuth callback URIs for course MCP clients, comma separated.",
+        description="Exact approved OAuth callback URIs for course MCP clients, comma separated. Supports HTTPS, HTTP loopback, and WorkBuddy desktop MCP deep links.",
         group="auth",
     ),
     "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS": EnvVar(
