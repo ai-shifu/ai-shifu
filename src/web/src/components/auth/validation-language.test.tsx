@@ -1,0 +1,142 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import i18n from '@/i18n';
+import apiService from '@/api';
+import { I18nextProvider } from 'react-i18next';
+import english from '../../../../i18n/en-US/modules/auth.json';
+import french from '../../../../i18n/fr-FR/modules/auth.json';
+import { EmailLogin } from './EmailLogin';
+import { FeedbackForm } from './FeedbackForm';
+import { PasswordLogin } from './PasswordLogin';
+import { PhoneLogin } from './PhoneLogin';
+
+jest.unmock('i18next');
+jest.mock('@/i18n', () => ({
+  __esModule: true,
+  default: jest.requireActual('i18next').createInstance(),
+  normalizeLanguage: (language: string) => language,
+}));
+jest.mock('@/hooks/use-auth', () => ({ useAuth: () => ({}) }));
+jest.mock('@/hooks/use-tracking', () => ({ useTracking: () => ({}) }));
+jest.mock('@/store', () => ({
+  useUserStore: () => ({}),
+  useEnvStore: () => ({}),
+}));
+jest.mock('@/api', () => ({
+  __esModule: true,
+  default: {
+    verifyCaptcha: jest.fn(),
+    getCaptcha: jest
+      .fn()
+      .mockResolvedValue({ captcha_id: 'test-id', image: '' }),
+  },
+}));
+
+beforeAll(async () => {
+  await i18n.init({
+    lng: 'en-US',
+    resources: {
+      'en-US': { translation: { module: { auth: english } } },
+      'fr-FR': { translation: { module: { auth: french } } },
+    },
+  });
+});
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en-US');
+});
+
+it.each([
+  {
+    name: 'email sign-in',
+    form: <EmailLogin onLoginSuccess={jest.fn()} />,
+    label: english.email,
+    value: 'learner@',
+    error: 'emailError',
+  },
+  {
+    name: 'phone sign-in',
+    form: <PhoneLogin onLoginSuccess={jest.fn()} />,
+    label: english.phone,
+    value: '123',
+    error: 'phoneError',
+  },
+  {
+    name: 'password sign-in',
+    form: (
+      <PasswordLogin
+        onLoginSuccess={jest.fn()}
+        forceEmailIdentifier
+      />
+    ),
+    label: english.identifierEmailOrUsername,
+    value: 'learner@',
+    error: 'identifierEmailOrUsernameError',
+  },
+  {
+    name: 'feedback email',
+    form: <FeedbackForm onComplete={jest.fn()} />,
+    label: english.yourEmail,
+    value: 'learner@',
+    error: 'emailError',
+  },
+  {
+    name: 'feedback content',
+    form: <FeedbackForm onComplete={jest.fn()} />,
+    label: english.feedbackContent,
+    value: 'short',
+    error: 'contentError',
+  },
+] as const)(
+  'updates the visible $name error when the language changes',
+  async ({ form, label, value, error }) => {
+    render(<I18nextProvider i18n={i18n}>{form}</I18nextProvider>);
+    const field = screen.getByLabelText(label);
+    fireEvent.change(field, { target: { value } });
+    expect(screen.getByText(english[error])).toBeVisible();
+
+    await act(async () => {
+      await i18n.changeLanguage('fr-FR');
+    });
+
+    expect(screen.getByText(french[error])).toBeVisible();
+    expect(screen.queryByText(english[error])).not.toBeInTheDocument();
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue(value);
+  },
+);
+
+it('replaces a captcha response in the old language with localized validation', async () => {
+  const message = 'Image captcha is incorrect';
+  jest
+    .mocked(apiService.verifyCaptcha)
+    .mockRejectedValueOnce(new Error(message));
+  render(
+    <I18nextProvider i18n={i18n}>
+      <PhoneLogin onLoginSuccess={jest.fn()} />
+    </I18nextProvider>,
+  );
+
+  fireEvent.change(screen.getByLabelText(english.phone), {
+    target: { value: '13800138000' },
+  });
+  const captcha = screen.getByLabelText(english.captcha);
+  await waitFor(() => expect(captcha).toBeEnabled());
+  fireEvent.change(captcha, { target: { value: '0000' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(
+    screen.getByRole('button', { name: english.sendVerificationCode }),
+  );
+  expect(await screen.findByText(message)).toBeVisible();
+
+  await act(async () => {
+    await i18n.changeLanguage('fr-FR');
+  });
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+  expect(screen.getByText(french.captchaVerifyFailed)).toBeVisible();
+});

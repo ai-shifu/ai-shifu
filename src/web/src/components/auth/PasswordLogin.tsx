@@ -1,6 +1,7 @@
 'use client';
 
 import type React from 'react';
+import type { I18nKey } from '@/types/i18n-keys';
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -48,34 +49,38 @@ export function PasswordLogin({
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showTermsDialog, setShowTermsDialog] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [identifierError, setIdentifierError] = useState('');
-  const [passwordError, setPasswordError] = useState('');
+  const [identifierErrorKey, setIdentifierErrorKey] = useState<I18nKey | null>(
+    null,
+  );
+  const [passwordErrorKey, setPasswordErrorKey] = useState<I18nKey | null>(
+    null,
+  );
   const isEmailOnlyIdentifier = forceEmailIdentifier;
   const identifierTexts = useMemo(() => {
     if (isEmailOnlyIdentifier) {
       return {
         label: t('module.auth.identifierEmailOrUsername'),
         placeholder: t('module.auth.identifierEmailOrUsernamePlaceholder'),
-        emptyError: t('module.auth.identifierEmailOrUsernameEmpty'),
+        emptyErrorKey: 'module.auth.identifierEmailOrUsernameEmpty' as const,
       };
     }
     return supportEmailIdentifier
       ? {
           label: t('module.auth.identifier'),
           placeholder: t('module.auth.identifierPlaceholder'),
-          emptyError: t('module.auth.identifierEmpty'),
+          emptyErrorKey: 'module.auth.identifierEmpty' as const,
         }
       : {
           label: t('module.auth.identifierPhoneOrUsername'),
           placeholder: t('module.auth.identifierPhoneOrUsernamePlaceholder'),
-          emptyError: t('module.auth.identifierPhoneOrUsernameEmpty'),
+          emptyErrorKey: 'module.auth.identifierPhoneOrUsernameEmpty' as const,
         };
   }, [isEmailOnlyIdentifier, supportEmailIdentifier, t]);
 
   const validateIdentifier = (value: string) => {
     const normalizedValue = value.trim();
     if (!normalizedValue) {
-      setIdentifierError(identifierTexts.emptyError);
+      setIdentifierErrorKey(identifierTexts.emptyErrorKey);
       return false;
     }
     if (
@@ -83,21 +88,21 @@ export function PasswordLogin({
       !EMAIL_PATTERN.test(normalizedValue) &&
       !USERNAME_PATTERN.test(normalizedValue.toLowerCase())
     ) {
-      setIdentifierError(t('module.auth.identifierEmailOrUsernameError'));
+      setIdentifierErrorKey('module.auth.identifierEmailOrUsernameError');
       return false;
     }
-    setIdentifierError('');
+    setIdentifierErrorKey(null);
     return true;
   };
 
   const validatePassword = (value: string) => {
     if (!value) {
-      setPasswordError(t('module.auth.passwordEmpty'));
+      setPasswordErrorKey('module.auth.passwordEmpty');
       return false;
     }
     // Login form only checks non-empty; password strength is enforced
     // by set_password / change_password / reset_password endpoints.
-    setPasswordError('');
+    setPasswordErrorKey(null);
     return true;
   };
 
@@ -105,14 +110,14 @@ export function PasswordLogin({
     const value = e.target.value;
     setIdentifier(value);
     if (value) validateIdentifier(value);
-    else setIdentifierError('');
+    else setIdentifierErrorKey(null);
   };
 
   const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setPassword(value);
     if (value) validatePassword(value);
-    else setPasswordError('');
+    else setPasswordErrorKey(null);
   };
 
   const doLogin = async (skipTermsCheck?: boolean) => {
@@ -207,7 +212,7 @@ export function PasswordLogin({
         <div className='space-y-2'>
           <Label
             htmlFor='identifier'
-            className={identifierError ? 'text-red-500' : ''}
+            className={identifierErrorKey ? 'text-red-500' : ''}
           >
             {identifierTexts.label}
           </Label>
@@ -224,19 +229,19 @@ export function PasswordLogin({
             disabled={isLoading}
             className={cn(
               'text-base sm:text-sm',
-              identifierError &&
+              identifierErrorKey &&
                 'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
             )}
           />
-          {identifierError && (
-            <p className='text-xs text-red-500'>{identifierError}</p>
+          {identifierErrorKey && (
+            <p className='text-xs text-red-500'>{t(identifierErrorKey)}</p>
           )}
         </div>
 
         <div className='space-y-2'>
           <Label
             htmlFor='password'
-            className={passwordError ? 'text-red-500' : ''}
+            className={passwordErrorKey ? 'text-red-500' : ''}
           >
             {t('module.auth.password')}
           </Label>
@@ -252,7 +257,7 @@ export function PasswordLogin({
               disabled={isLoading}
               className={cn(
                 'text-base sm:text-sm pr-10',
-                passwordError &&
+                passwordErrorKey &&
                   'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
               )}
             />
@@ -270,8 +275,8 @@ export function PasswordLogin({
               )}
             </button>
           </div>
-          {passwordError && (
-            <p className='text-xs text-red-500'>{passwordError}</p>
+          {passwordErrorKey && (
+            <p className='text-xs text-red-500'>{t(passwordErrorKey)}</p>
           )}
         </div>
 

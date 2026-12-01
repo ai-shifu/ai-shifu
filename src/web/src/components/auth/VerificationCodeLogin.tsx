@@ -1,6 +1,7 @@
 'use client';
 
 import type React from 'react';
+import type { I18nKey } from '@/types/i18n-keys';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +25,11 @@ import type { ReferralLoginMetadata } from '@/types/referral';
 
 const VERIFICATION_CODE_LENGTH = 4;
 const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
+
+type CaptchaError = {
+  key: 'module.auth.captchaRequired' | 'module.auth.captchaVerifyFailed';
+  detail?: { language: string; message: string };
+};
 
 type VerificationCodeLoginProps = {
   mode: LoginIdentifierType;
@@ -69,8 +75,10 @@ export function VerificationCodeLogin({
   const [showCodeInput, setShowCodeInput] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [countdown, setCountdown] = useState(0);
-  const [identifierError, setIdentifierError] = useState('');
-  const [captchaError, setCaptchaError] = useState('');
+  const [identifierErrorKey, setIdentifierErrorKey] = useState<I18nKey | null>(
+    null,
+  );
+  const [captchaError, setCaptchaError] = useState<CaptchaError>();
   const [showTermsDialog, setShowTermsDialog] = useState(false);
   const previousCountdownRef = useRef(0);
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
@@ -95,8 +103,8 @@ export function VerificationCodeLogin({
         autoComplete: undefined,
         label: t('module.auth.phone'),
         placeholder: t('module.auth.phonePlaceholder'),
-        emptyError: t('module.auth.phoneEmpty'),
-        invalidError: t('module.auth.phoneError'),
+        emptyErrorKey: 'module.auth.phoneEmpty' as const,
+        invalidErrorKey: 'module.auth.phoneError' as const,
         isValid: isValidPhoneNumber,
       }
     : {
@@ -105,8 +113,8 @@ export function VerificationCodeLogin({
         autoComplete: 'email',
         label: t('module.auth.email'),
         placeholder: t('module.auth.emailPlaceholder'),
-        emptyError: t('module.auth.emailEmpty'),
-        invalidError: t('module.auth.emailError'),
+        emptyErrorKey: 'module.auth.emailEmpty' as const,
+        invalidErrorKey: 'module.auth.emailError' as const,
         isValid: isValidEmail,
       };
   const codeInputId = isPhone ? 'otp' : 'email-code';
@@ -135,7 +143,7 @@ export function VerificationCodeLogin({
       }
       setCaptchaCode('');
       if (options?.clearError) {
-        setCaptchaError('');
+        setCaptchaError(undefined);
       }
       void refreshCaptcha({ clearCode: false }).catch(() => {
         // The request layer reports failures; keep the current form usable.
@@ -157,14 +165,14 @@ export function VerificationCodeLogin({
   const validateIdentifier = (value: string): boolean => {
     const normalizedValue = normalizeIdentifier(value);
     if (!normalizedValue) {
-      setIdentifierError(identifierConfig.emptyError);
+      setIdentifierErrorKey(identifierConfig.emptyErrorKey);
       return false;
     }
     if (!identifierConfig.isValid(normalizedValue)) {
-      setIdentifierError(identifierConfig.invalidError);
+      setIdentifierErrorKey(identifierConfig.invalidErrorKey);
       return false;
     }
-    setIdentifierError('');
+    setIdentifierErrorKey(null);
     return true;
   };
 
@@ -180,13 +188,13 @@ export function VerificationCodeLogin({
     if (value) {
       validateIdentifier(value);
     } else {
-      setIdentifierError('');
+      setIdentifierErrorKey(null);
     }
   };
 
   const getCaptchaTicket = async (): Promise<string> => {
     if (!captchaCode.trim()) {
-      setCaptchaError(t('module.auth.captchaRequired'));
+      setCaptchaError({ key: 'module.auth.captchaRequired' });
       toast({
         title: t('module.auth.captchaRequired'),
         variant: 'destructive',
@@ -194,19 +202,20 @@ export function VerificationCodeLogin({
       return '';
     }
 
+    const requestLanguage = i18n.language;
     try {
-      setCaptchaError('');
+      setCaptchaError(undefined);
       return await verifyCaptcha();
     } catch (error: unknown) {
-      const message =
+      const detail =
         error instanceof Error
-          ? error.message
-          : t('module.auth.captchaVerifyFailed');
-      setCaptchaError(message);
+          ? { language: requestLanguage, message: error.message }
+          : undefined;
+      setCaptchaError({ key: 'module.auth.captchaVerifyFailed', detail });
       resetCaptchaChallenge();
       toast({
         title: t('module.auth.captchaVerifyFailed'),
-        description: message,
+        description: detail?.message ?? t('module.auth.captchaVerifyFailed'),
         variant: 'destructive',
       });
       return '';
@@ -337,7 +346,7 @@ export function VerificationCodeLogin({
         <div className='space-y-2'>
           <Label
             htmlFor={identifierConfig.id}
-            className={identifierError ? 'text-red-500' : ''}
+            className={identifierErrorKey ? 'text-red-500' : ''}
           >
             {identifierConfig.label}
           </Label>
@@ -351,12 +360,12 @@ export function VerificationCodeLogin({
             autoComplete={identifierConfig.autoComplete}
             className={cn(
               'text-base sm:text-sm',
-              identifierError &&
+              identifierErrorKey &&
                 'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
             )}
           />
-          {identifierError && (
-            <p className='text-xs text-red-500'>{identifierError}</p>
+          {identifierErrorKey && (
+            <p className='text-xs text-red-500'>{t(identifierErrorKey)}</p>
           )}
         </div>
 
@@ -366,11 +375,16 @@ export function VerificationCodeLogin({
             image={captchaImage}
             isLoading={isCaptchaLoading}
             disabled={isLoading}
-            error={captchaError}
+            error={
+              captchaError?.detail &&
+              captchaError.detail.language === i18n.language
+                ? captchaError.detail.message
+                : captchaError && t(captchaError.key)
+            }
             onChange={value => {
               setCaptchaCode(value);
               if (captchaError) {
-                setCaptchaError('');
+                setCaptchaError(undefined);
               }
             }}
             onRefresh={() => {
@@ -412,7 +426,7 @@ export function VerificationCodeLogin({
                 (isPhone && isCaptchaLoading) ||
                 countdown > 0 ||
                 !identifier ||
-                !!identifierError ||
+                !!identifierErrorKey ||
                 (isPhone && !captchaCode.trim())
               }
               className='h-8 min-w-[100px] px-2 whitespace-nowrap'
