@@ -290,6 +290,7 @@ const MainInterface = ({
         <aside
           className={cn(
             'relative shrink-0 bg-stone-50',
+            // Width uses the same 640px compact query. Tailwind sm is 40rem.
             sidebarExpanded
               ? compact
                 ? 'w-full'

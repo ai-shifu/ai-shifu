@@ -531,9 +531,12 @@ grouped by layout to decide whether to change those defaults.
 
 - `admin_navigation_toggle` records one accepted toggle-button activation or
   Escape dismissal by a signed-in admin workspace user with a resolved user ID.
-  Keyboard and pointer activation use the same handler. Automatic changes on
-  navigation, initial render, resizing, repeated renders and guest redirects are
-  excluded. Each subsequent deliberate toggle counts separately.
+  Keyboard and pointer activation use the same handler. Escape while the
+  account menu is open closes that menu without folding navigation or recording
+  a toggle. A later Escape folds compact navigation and records that dismissal.
+  Automatic changes on navigation, initial render, resizing, repeated renders
+  and guest redirects are excluded. Each subsequent deliberate toggle counts
+  separately.
 - The entire payload is `layout` (`compact` or `wide`) and `expanded` (the
   resulting boolean). The event name identifies the surface. No identifiers,
   link destinations, account details or course content are sent.

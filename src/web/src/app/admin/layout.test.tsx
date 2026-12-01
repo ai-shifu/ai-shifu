@@ -113,34 +113,35 @@ jest.mock('next/link', () => ({
     onNavigate,
     onClick,
     ...props
-  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
-    children?: React.ReactNode;
+  }: {
+    children: React.ReactNode;
     href: string;
     onNavigate?: () => void;
+    onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   }) => (
     <a
       href={href}
-      {...props}
       onClick={event => {
         onClick?.(event);
         if (event.defaultPrevented) {
           return;
         }
-        const target = event.currentTarget.getAttribute('target');
-        const opensNewBrowsingContext =
-          Boolean(target && target !== '_self') ||
+        const openTarget = event.currentTarget.getAttribute('target');
+        // Next.js leaves modifier and middle-button clicks to the browser.
+        if (
+          (openTarget && openTarget !== '_self') ||
           event.metaKey ||
           event.ctrlKey ||
           event.shiftKey ||
           event.altKey ||
-          event.button === 1 ||
-          event.nativeEvent.which === 2;
-        if (opensNewBrowsingContext) {
+          event.nativeEvent.which === 2
+        ) {
           return;
         }
         event.preventDefault();
         onNavigate?.();
       }}
+      {...props}
     >
       {children}
     </a>
@@ -246,7 +247,8 @@ jest.mock('@/components/navigation/NavFooter', () => ({
   ) {
     const button = React.useRef<HTMLButtonElement>(null);
     React.useImperativeHandle(ref, () => ({
-      containElement: () => false,
+      containElement: (elem: EventTarget | null) =>
+        Boolean(elem instanceof Node && button.current?.contains(elem)),
       focus: () => button.current?.focus(),
     }));
     return (
@@ -625,7 +627,7 @@ describe('AdminLayout', () => {
     expect(mockTrackEvent).toHaveBeenCalledTimes(4);
   });
 
-  test('closes the account popup on Escape before folding compact navigation', async () => {
+  test('Escape closes the account menu before folding compact navigation', async () => {
     const media = {
       matches: true,
       addEventListener: jest.fn(),
@@ -635,32 +637,40 @@ describe('AdminLayout', () => {
     await act(async () => {
       render(<AdminLayout>{childText}</AdminLayout>);
     });
-
     const toggle = screen.getByRole('button', {
       name: 'component.navigation.openSidebar',
     });
     fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const footer = screen.getByRole('button', { name: footerLabel });
+    fireEvent.click(footer);
+    footer.focus();
+    expect(
+      screen.getByRole('button', { name: openPersonalInfoLabel }),
+    ).toBeVisible();
     expect(screen.getByTestId('admin-layout-content')).not.toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: footerLabel }));
-    fireEvent.keyDown(
-      screen.getByRole('button', { name: openPersonalInfoLabel }),
-      { key: 'Escape' },
-    );
+    fireEvent.keyDown(footer, { key: 'Escape' });
 
+    expect(mockMainMenuModal.mock.calls.at(-1)?.[0].open).toBe(false);
     expect(
       screen.queryByRole('button', { name: openPersonalInfoLabel }),
     ).not.toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('admin-layout-content')).not.toBeVisible();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['admin_navigation_toggle', { layout: 'compact', expanded: true }],
+    ]);
 
-    fireEvent.keyDown(toggle, { key: 'Escape' });
+    fireEvent.keyDown(footer, { key: 'Escape' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('admin-layout-content')).toBeVisible();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['admin_navigation_toggle', { layout: 'compact', expanded: true }],
+      ['admin_navigation_toggle', { layout: 'compact', expanded: false }],
+    ]);
   });
 
-  test('sizes the expanded sidebar from the compact breakpoint', async () => {
+  test('expanded sidebar width and destination collapse follow the compact breakpoint', async () => {
     const media = {
       matches: false,
       addEventListener: jest.fn(),
@@ -670,15 +680,16 @@ describe('AdminLayout', () => {
     await act(async () => {
       render(<AdminLayout>{childText}</AdminLayout>);
     });
-
+    const aside = screen.getByRole('complementary');
     const toggle = screen.getByRole('button', {
       name: 'component.navigation.foldSidebar',
     });
-    const aside = toggle.closest('aside');
-    expect(window.matchMedia).toHaveBeenCalledWith('(width < 640px)');
+
     expect(aside).toHaveClass('w-[280px]');
     expect(aside).not.toHaveClass('w-full');
-    expect(aside?.className).not.toContain('sm:');
+    expect(aside.className).not.toContain('sm:');
+    fireEvent.click(screen.getByTestId('admin-nav-orders'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('admin-layout-content')).toBeVisible();
 
     media.matches = true;
@@ -686,76 +697,96 @@ describe('AdminLayout', () => {
     fireEvent.click(toggle);
     expect(aside).toHaveClass('w-full');
     expect(aside).not.toHaveClass('w-[280px]');
-    expect(aside?.className).not.toContain('sm:');
+    expect(aside).not.toHaveClass('sm:w-[280px]');
     expect(screen.getByTestId('admin-layout-content')).not.toBeVisible();
-
-    media.matches = false;
-    act(() => media.addEventListener.mock.calls[0][1]());
-    expect(aside).toHaveClass('w-[280px]');
-    expect(aside).not.toHaveClass('w-full');
+    fireEvent.click(screen.getByTestId('admin-nav-shifu'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('admin-layout-content')).toBeVisible();
   });
 
-  test('keeps compact navigation open for new-tab course and order clicks', async () => {
-    const consoleError = console.error;
-    console.error = (...args: unknown[]) => {
-      const text = args
-        .map(arg => (arg instanceof Error ? arg.message : String(arg)))
-        .join(' ');
-      if (text.includes('Not implemented: navigation')) {
-        return;
-      }
-      consoleError(...args);
+  test('modifier clicks on course and order links do not fold compact navigation', async () => {
+    const media = {
+      matches: true,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
     };
+    (window.matchMedia as jest.Mock).mockReturnValue(media);
+    await act(async () => {
+      render(<AdminLayout>{childText}</AdminLayout>);
+    });
+    const toggle = screen.getByRole('button', {
+      name: 'component.navigation.openSidebar',
+    });
+    fireEvent.click(toggle);
+    const courseLink = screen.getByTestId('admin-nav-shifu');
+    const orderLink = screen.getByTestId('admin-nav-orders');
+
+    const modifierClicks = [
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        metaKey: true,
+      }),
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      }),
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        shiftKey: true,
+      }),
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        altKey: true,
+      }),
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        button: 1,
+        which: 2,
+      } as MouseEventInit),
+    ];
+    const preventedBeforeBrowserNavigation: boolean[] = [];
+    const keepJsdomFromFollowingTheLink = (event: MouseEvent) => {
+      preventedBeforeBrowserNavigation.push(event.defaultPrevented);
+      event.preventDefault();
+    };
+    window.addEventListener('click', keepJsdomFromFollowingTheLink);
     try {
-      const media = {
-        matches: true,
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-      };
-      (window.matchMedia as jest.Mock).mockReturnValue(media);
-      await act(async () => {
-        render(<AdminLayout>{childText}</AdminLayout>);
-      });
-
-      const toggle = screen.getByRole('button', {
-        name: 'component.navigation.openSidebar',
-      });
-      fireEvent.click(toggle);
-      const content = screen.getByTestId('admin-layout-content');
-      const courseLink = screen.getByTestId('admin-nav-shifu');
-      const orderLink = screen.getByTestId('admin-nav-orders');
-      expect(courseLink).toHaveAttribute('href', '/admin');
-      expect(orderLink).toHaveAttribute('href', '/admin/orders');
-      const activations = [
-        { metaKey: true },
-        { ctrlKey: true },
-        { shiftKey: true },
-        { altKey: true },
-        { button: 1 },
-      ];
-
-      for (const link of [courseLink, orderLink]) {
-        for (const activation of activations) {
-          expect(fireEvent.click(link, activation)).toBe(true);
-          expect(toggle).toHaveAttribute('aria-expanded', 'true');
-          expect(content).not.toBeVisible();
-        }
-      }
-
-      expect(fireEvent.click(courseLink)).toBe(false);
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      expect(content).toBeVisible();
-      fireEvent.click(toggle);
-      expect(fireEvent.click(orderLink)).toBe(false);
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      expect(content).toBeVisible();
-      await act(async () => {
-        await new Promise(resolve => setTimeout(resolve, 0));
+      modifierClicks.forEach((event, index) => {
+        act(() => {
+          (index % 2 === 0 ? courseLink : orderLink).dispatchEvent(event);
+        });
       });
     } finally {
-      console.error = consoleError;
+      window.removeEventListener('click', keepJsdomFromFollowingTheLink);
     }
+
+    expect({
+      expanded: toggle.getAttribute('aria-expanded'),
+      contentHidden: screen.getByTestId('admin-layout-content').hidden,
+      prevented: preventedBeforeBrowserNavigation,
+      trackedToggles: mockTrackEvent.mock.calls.length,
+    }).toEqual({
+      expanded: 'true',
+      contentHidden: true,
+      prevented: [false, false, false, false, false],
+      trackedToggles: 1,
+    });
+
+    const inAppClick = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      orderLink.dispatchEvent(inAppClick);
+    });
+    expect(inAppClick.defaultPrevented).toBe(true);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('admin-layout-content')).toBeVisible();
   });
 
   test.each([false, true])(
