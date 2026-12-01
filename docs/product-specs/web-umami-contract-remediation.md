@@ -523,6 +523,27 @@ cancellation only after the original product synchronization runs and observes
 a non-paid, non-refunded state; the event omits the unverified query order from
 analytics.
 
+## Admin navigation disclosure
+
+The admin sidebar starts folded below 640 CSS pixels and expanded at wider
+widths. Product analytics uses a weekly count of explicit opens and closes
+grouped by layout to decide whether to change those defaults.
+
+- `admin_navigation_toggle` records one accepted toggle-button activation or
+  Escape dismissal by a signed-in admin workspace user with a resolved user ID.
+  Keyboard and pointer activation use the same handler. Escape while the
+  account menu is open closes that menu without folding navigation or recording
+  a toggle. A later Escape folds compact navigation and records that dismissal.
+  Automatic changes on navigation, initial render, resizing, repeated renders
+  and guest redirects are excluded. Each subsequent deliberate toggle counts
+  separately.
+- The entire payload is `layout` (`compact` or `wide`) and `expanded` (the
+  resulting boolean). The event name identifies the surface. No identifiers,
+  link destinations, account details or course content are sent.
+- This additive event has no predecessor, backfill or join. The weekly Umami
+  query groups raw event counts by these two fields. Delivery is best effort.
+  Admin layout tests cover eligibility, payload, timing and tracking failure.
+
 ## Course creation
 
 - Business question: do accepted manual course-creation operations complete,

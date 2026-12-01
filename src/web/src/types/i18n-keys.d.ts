@@ -128,6 +128,8 @@ export type I18nKey =
   | 'component.menus.navigationMenus.personalInfo'
   | 'component.menus.navigationMenus.version'
   | 'component.navigation.contactUs'
+  | 'component.navigation.foldSidebar'
+  | 'component.navigation.openSidebar'
   | 'component.outlineTree.cancel'
   | 'component.outlineTree.confirm'
   | 'component.outlineTree.confirmDelete'
