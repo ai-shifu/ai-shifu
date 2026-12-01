@@ -8,9 +8,7 @@ const mockSendEmailCode = jest.fn();
 const mockSendSmsCode = jest.fn();
 const mockSetPassword = jest.fn();
 const mockVerifyCaptcha = jest.fn();
-const mockSetCaptchaCode = jest.fn();
-const mockRefreshCaptcha = jest.fn();
-const mockUseCaptchaTicket = jest.fn();
+const mockGetCaptcha = jest.fn();
 
 const mockUserStoreState = {
   userInfo: null as {
@@ -46,23 +44,11 @@ jest.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-jest.mock('@/hooks/use-captcha-ticket', () => ({
-  useCaptchaTicket: (enabled: boolean) => {
-    mockUseCaptchaTicket(enabled);
-    return {
-      captchaImage: enabled ? 'captcha-image' : '',
-      captchaCode: enabled ? '1234' : '',
-      setCaptchaCode: mockSetCaptchaCode,
-      isCaptchaLoading: false,
-      refreshCaptcha: mockRefreshCaptcha,
-      verifyCaptcha: mockVerifyCaptcha,
-    };
-  },
-}));
-
 jest.mock('@/api', () => ({
   __esModule: true,
   default: {
+    getCaptcha: (...args: unknown[]) => mockGetCaptcha(...args),
+    verifyCaptcha: (...args: unknown[]) => mockVerifyCaptcha(...args),
     sendEmailCode: (...args: unknown[]) => mockSendEmailCode(...args),
     sendSmsCode: (...args: unknown[]) => mockSendSmsCode(...args),
     setPassword: (...args: unknown[]) => mockSetPassword(...args),
@@ -101,24 +87,18 @@ jest.mock('./SettingBaseModal', () => ({
     ) : null,
 }));
 
-jest.mock('@/components/auth/ImageCaptchaInput', () => ({
-  ImageCaptchaInput: ({ id, value }: { id: string; value: string }) => (
-    <input
-      id={id}
-      data-testid='captcha-input'
-      readOnly
-      value={value}
-    />
-  ),
-}));
-
 describe('SetPasswordModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSendEmailCode.mockResolvedValue({ code: 0 });
     mockSendSmsCode.mockResolvedValue({ code: 0 });
     mockSetPassword.mockResolvedValue({ code: 0 });
-    mockVerifyCaptcha.mockResolvedValue('captcha-ticket');
+    mockGetCaptcha.mockResolvedValue({
+      captcha_id: 'settings-challenge',
+      image: 'data:image/png;base64,abc',
+      expires_in: 300,
+    });
+    mockVerifyCaptcha.mockResolvedValue({ captcha_ticket: 'captcha-ticket' });
     mockUserStoreState.userInfo = defaultUserInfo;
   });
 
@@ -162,7 +142,7 @@ describe('SetPasswordModal', () => {
     expect(
       screen.getByText('module.settings.noContactMethod'),
     ).toBeInTheDocument();
-    expect(mockUseCaptchaTicket).toHaveBeenLastCalledWith(false);
+    expect(mockGetCaptcha).not.toHaveBeenCalled();
 
     mockUserStoreState.userInfo = defaultUserInfo;
     rerender(
@@ -176,7 +156,7 @@ describe('SetPasswordModal', () => {
       'learner@example.com',
     );
     expect(screen.queryByTestId('captcha-input')).not.toBeInTheDocument();
-    expect(mockUseCaptchaTicket).toHaveBeenLastCalledWith(false);
+    expect(mockGetCaptcha).not.toHaveBeenCalled();
 
     fireEvent.click(
       screen.getByRole('button', { name: 'module.settings.sendCode' }),
@@ -231,6 +211,37 @@ describe('SetPasswordModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [1009, 'server.user.checkCodeError'],
+    [1010, 'server.user.checkCodeExpired'],
+  ])('explains a rejected CAPTCHA before SMS (%i)', async (code, title) => {
+    mockUserStoreState.userInfo = { mobile: '13800000000', email: '' };
+    mockVerifyCaptcha.mockRejectedValueOnce(
+      Object.assign(new Error('Verification timed out'), { code }),
+    );
+    render(
+      <SetPasswordModal
+        open
+        onClose={jest.fn()}
+      />,
+    );
+    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
+    await waitFor(() => expect(captcha).toBeEnabled());
+    fireEvent.change(captcha, { target: { value: '9999' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.settings.sendCode' }),
+    );
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith({
+        title,
+        variant: 'destructive',
+      }),
+    );
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    expect(mockSendSmsCode).not.toHaveBeenCalled();
+  });
+
   it('keeps the existing phone captcha and SMS flow for phone users', async () => {
     mockUserStoreState.userInfo = {
       mobile: '13800000000',
@@ -247,7 +258,13 @@ describe('SetPasswordModal', () => {
     expect(screen.getByLabelText('module.settings.phone')).toHaveValue(
       '13800000000',
     );
-    expect(screen.getByTestId('captcha-input')).toHaveValue('1234');
+    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
+    await waitFor(() => expect(captcha).toBeEnabled());
+    fireEvent.change(captcha, { target: { value: '1234' } });
+    expect(captcha).toHaveAttribute(
+      'placeholder',
+      'module.auth.captchaEntryPlaceholder',
+    );
 
     fireEvent.click(
       screen.getByRole('button', { name: 'module.settings.sendCode' }),

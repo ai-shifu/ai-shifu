@@ -185,6 +185,9 @@ export const SetPasswordModal = ({
           return;
         }
         const captchaTicket = await verifyCaptcha();
+        if (!captchaTicket) {
+          return;
+        }
         await apiService.sendSmsCode({
           mobile: identifier,
           captcha_ticket: captchaTicket,
@@ -333,6 +336,8 @@ export const SetPasswordModal = ({
             id='set-password-captcha'
             value={captchaCode}
             image={captchaImage}
+            label={t('module.auth.captchaPrompt')}
+            placeholder={t('module.auth.captchaEntryPlaceholder')}
             isLoading={isCaptchaLoading}
             disabled={isSending || isSubmitting}
             error={captchaError}

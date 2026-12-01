@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AuthPage from './page';
 import i18n from '@/i18n';
 
@@ -227,6 +227,40 @@ describe('AuthPage', () => {
     mockEnvState.runtimeConfigLoaded = true;
   });
 
+  it.each([
+    ['en-US', 'module.auth.problem'],
+    ['zh-CN', 'module.auth.submitFeedback'],
+  ])(
+    'shows the sign-in copy and opens feedback in %s',
+    async (locale, label) => {
+      i18n.language = i18n.resolvedLanguage = locale;
+      mockEnvState.loginMethodsEnabled = ['phone', 'password'];
+      render(<AuthPage />);
+
+      const feedback = await screen.findByRole('button', { name: label });
+      expect(screen.queryByText('module.auth.title')).not.toBeInTheDocument();
+      expect(document.title).toBe('module.auth.title');
+      expect(feedback).toHaveClass('underline');
+      expect(
+        screen.getByRole('button', { name: 'module.auth.phoneTab' }),
+      ).toBeVisible();
+      if (locale === 'zh-CN') {
+        expect(screen.getByText('module.auth.problem')).toBeVisible();
+      } else {
+        expect(
+          screen.queryByText('module.auth.submitFeedback'),
+        ).not.toBeInTheDocument();
+      }
+
+      fireEvent.click(feedback);
+      expect(screen.getByTestId('feedback-form')).toBeVisible();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.auth.backToLogin' }),
+      );
+      expect(screen.getByTestId('phone-login')).toBeVisible();
+    },
+  );
+
   it('retains a stored Urdu interface language when no account preference exists', async () => {
     i18n.language = 'ur-PK';
     i18n.resolvedLanguage = 'ur-PK';
@@ -298,6 +332,8 @@ describe('AuthPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('password-login')).toBeInTheDocument();
     });
+    expect(screen.queryByText('module.auth.login')).not.toBeInTheDocument();
+    expect(document.title).toBe('module.auth.login');
     expect(screen.getByTestId('password-login')).toHaveAttribute(
       'data-force-email-identifier',
       'false',
@@ -318,6 +354,8 @@ describe('AuthPage', () => {
       expect(screen.getByTestId('password-login')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('phone-login')).not.toBeInTheDocument();
+    expect(screen.queryByText('module.auth.login')).not.toBeInTheDocument();
+    expect(document.title).toBe('module.auth.title');
   });
 
   it('passes the current login context into email verification login', async () => {

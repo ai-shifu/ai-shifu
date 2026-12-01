@@ -18,6 +18,8 @@ interface ImageCaptchaInputProps {
   error?: string;
   highlightError?: boolean;
   id?: string;
+  label?: string;
+  placeholder?: string;
   onChange: (value: string) => void;
   onRefresh: () => void;
 }
@@ -30,6 +32,8 @@ export function ImageCaptchaInput({
   error,
   highlightError = false,
   id = 'captcha',
+  label,
+  placeholder,
   onChange,
   onRefresh,
 }: ImageCaptchaInputProps) {
@@ -43,21 +47,22 @@ export function ImageCaptchaInput({
         htmlFor={id}
         className={errorId ? 'text-red-500' : undefined}
       >
-        {t('module.auth.captcha')}
+        {label ?? t('module.auth.captcha')}
       </Label>
-      <div className='flex gap-2'>
+      <div className='flex flex-wrap gap-2 max-sm:gap-x-1'>
         <Input
           id={id}
           data-testid='captcha-input'
           value={value}
           onChange={event => onChange(event.target.value)}
-          placeholder={t('module.auth.captchaPlaceholder')}
+          placeholder={placeholder ?? t('module.auth.captchaPlaceholder')}
           autoComplete='off'
           disabled={disabled || isLoading}
           aria-invalid={errorId ? true : undefined}
           aria-describedby={errorId}
           className={cn(
-            'text-base uppercase placeholder:normal-case sm:text-sm',
+            'min-w-0 grow text-base uppercase placeholder:normal-case sm:text-sm',
+            placeholder ? 'basis-56 max-sm:px-2' : 'basis-48',
             error && 'border-red-500',
             errorId && styles.glow,
             errorId && styles.shake,

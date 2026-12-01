@@ -26,8 +26,7 @@ import styles from './SignInError.module.css';
 
 const VERIFICATION_CODE_LENGTH = 4;
 const VERIFICATION_CODE_COOLDOWN_SECONDS = 60;
-const CAPTCHA_INCORRECT = 1009;
-const CAPTCHA_EXPIRED = 1010;
+const CHINA_CALLING_CODE = '+86';
 
 type VerificationCodeLoginProps = {
   mode: LoginIdentifierType;
@@ -65,6 +64,8 @@ export function VerificationCodeLogin({
   referralMetadata,
 }: VerificationCodeLoginProps) {
   const isPhone = mode === 'phone';
+  const showCallingCode =
+    isPhone && (i18n.resolvedLanguage ?? i18n.language) !== 'zh-CN';
   const { toast } = useToast();
   const { t } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
@@ -76,7 +77,9 @@ export function VerificationCodeLogin({
   const [identifierError, setIdentifierError] = useState('');
   const [captchaError, setCaptchaError] = useState('');
   const [codeError, setCodeError] = useState('');
-  const [showTermsDialog, setShowTermsDialog] = useState(false);
+  const [pendingTermsAction, setPendingTermsAction] = useState<
+    'sendCode' | 'signIn' | null
+  >(null);
   const previousCountdownRef = useRef(0);
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
     useAuth({
@@ -195,39 +198,6 @@ export function VerificationCodeLogin({
     }
   };
 
-  const getCaptchaTicket = async (): Promise<string> => {
-    if (!captchaCode.trim()) {
-      setCaptchaError(t('module.auth.captchaRequired'));
-      toast({
-        title: t('module.auth.captchaRequired'),
-        variant: 'destructive',
-      });
-      return '';
-    }
-
-    try {
-      setCaptchaError('');
-      return await verifyCaptcha();
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : t('module.auth.captchaVerifyFailed');
-      const code =
-        error instanceof Error && 'code' in error ? error.code : undefined;
-      if (code === CAPTCHA_INCORRECT || code === CAPTCHA_EXPIRED) {
-        setCaptchaError(message);
-        resetCaptchaChallenge();
-      }
-      toast({
-        title: t('module.auth.captchaVerifyFailed'),
-        description: message,
-        variant: 'destructive',
-      });
-      return '';
-    }
-  };
-
   const doSendCode = async () => {
     try {
       setIsLoading(true);
@@ -237,7 +207,10 @@ export function VerificationCodeLogin({
       }
       let result: { rateLimited: boolean };
       if (isPhone) {
-        const captchaTicket = await getCaptchaTicket();
+        const captchaTicket = await verifyCaptcha(message => {
+          setCaptchaError(message);
+          resetCaptchaChallenge();
+        });
         if (!captchaTicket) {
           return;
         }
@@ -272,7 +245,7 @@ export function VerificationCodeLogin({
       return;
     }
     if (!termsAccepted) {
-      setShowTermsDialog(true);
+      setPendingTermsAction('sendCode');
       return;
     }
     await doSendCode();
@@ -284,7 +257,7 @@ export function VerificationCodeLogin({
     identifierConfig.isValid(normalizeIdentifier(identifier)) &&
     verificationCode.length === VERIFICATION_CODE_LENGTH;
 
-  const handleVerifyCode = async () => {
+  const handleVerifyCode = async (hasAcceptedTerms: boolean) => {
     const code = verificationCode.trim();
     const normalizedIdentifier = normalizeIdentifier(identifier);
     if (!code) {
@@ -297,8 +270,8 @@ export function VerificationCodeLogin({
     if (!canSubmit) {
       return;
     }
-    if (!termsAccepted) {
-      setShowTermsDialog(true);
+    if (!hasAcceptedTerms) {
+      setPendingTermsAction('signIn');
       return;
     }
 
@@ -330,14 +303,19 @@ export function VerificationCodeLogin({
   const handleCodeKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && canSubmit) {
       event.preventDefault();
-      void handleVerifyCode();
+      void handleVerifyCode(termsAccepted);
     }
   };
 
   const handleTermsConfirm = async () => {
+    if (!pendingTermsAction) {
+      return;
+    }
     setTermsAccepted(true);
-    setShowTermsDialog(false);
-    if (!showCodeInput) {
+    setPendingTermsAction(null);
+    if (pendingTermsAction === 'signIn') {
+      await handleVerifyCode(true);
+    } else if (!showCodeInput) {
       await doSendCode();
     }
   };
@@ -345,52 +323,68 @@ export function VerificationCodeLogin({
   return (
     <>
       <TermsConfirmDialog
-        open={showTermsDialog}
-        onOpenChange={setShowTermsDialog}
+        open={pendingTermsAction !== null}
+        onOpenChange={open => {
+          if (!open) {
+            setPendingTermsAction(null);
+          }
+        }}
         onConfirm={handleTermsConfirm}
-        onCancel={() => setShowTermsDialog(false)}
+        onCancel={() => setPendingTermsAction(null)}
       />
       <div className='space-y-4'>
         <div className='space-y-2'>
-          <div
-            className={
-              isPhone
-                ? 'flex flex-wrap items-baseline gap-x-2 gap-y-1'
-                : undefined
-            }
-          >
+          <div className={isPhone ? 'flex' : undefined}>
             <Label
               htmlFor={identifierConfig.id}
               className={identifierError ? 'text-red-500' : ''}
             >
               {identifierConfig.label}
             </Label>
+          </div>
+          <div className='relative'>
+            {showCallingCode && (
+              <span
+                id='phone-country-code'
+                dir='ltr'
+                className='pointer-events-none absolute inset-y-px left-px flex w-11 items-center justify-center border-r border-input text-sm text-muted-foreground'
+              >
+                {CHINA_CALLING_CODE}
+              </span>
+            )}
+            <Input
+              id={identifierConfig.id}
+              type={identifierConfig.inputType}
+              aria-invalid={phoneErrorId ? true : undefined}
+              aria-describedby={
+                [showCallingCode && 'phone-country-code', phoneErrorId]
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
+              placeholder={identifierConfig.placeholder}
+              value={identifier}
+              onChange={handleIdentifierChange}
+              disabled={
+                isLoading || (!isPhone && showCodeInput && countdown > 0)
+              }
+              autoComplete={identifierConfig.autoComplete}
+              className={cn(
+                'text-base sm:text-sm',
+                showCallingCode && 'pl-14',
+                identifierError &&
+                  'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
+                phoneErrorId && styles.glow,
+              )}
+            />
             {phoneErrorId && (
               <span
                 id={phoneErrorId}
-                className='text-xs text-red-500'
+                hidden
               >
                 {identifierError}
               </span>
             )}
           </div>
-          <Input
-            id={identifierConfig.id}
-            type={identifierConfig.inputType}
-            placeholder={identifierConfig.placeholder}
-            value={identifier}
-            onChange={handleIdentifierChange}
-            disabled={isLoading || (!isPhone && showCodeInput && countdown > 0)}
-            autoComplete={identifierConfig.autoComplete}
-            aria-invalid={phoneErrorId ? true : undefined}
-            aria-describedby={phoneErrorId}
-            className={cn(
-              'text-base sm:text-sm',
-              identifierError &&
-                'border-red-500 focus-visible:ring-red-500 placeholder:text-muted-foreground',
-              phoneErrorId && styles.glow,
-            )}
-          />
           {!isPhone && identifierError && (
             <p className='text-xs text-red-500'>{identifierError}</p>
           )}
@@ -400,6 +394,8 @@ export function VerificationCodeLogin({
           <ImageCaptchaInput
             value={captchaCode}
             image={captchaImage}
+            label={t('module.auth.captchaPrompt')}
+            placeholder={t('module.auth.captchaEntryPlaceholder')}
             isLoading={isCaptchaLoading}
             disabled={isLoading}
             error={captchaError}
@@ -421,7 +417,9 @@ export function VerificationCodeLogin({
             htmlFor={codeInputId}
             className={codeError ? 'text-red-500' : undefined}
           >
-            {t('module.auth.verificationCode')}
+            {isPhone
+              ? t('module.auth.smsVerificationCode')
+              : t('module.auth.verificationCode')}
           </Label>
           <div className='flex space-x-2'>
             <div
@@ -501,13 +499,13 @@ export function VerificationCodeLogin({
 
         <Button
           className='w-full h-8'
-          onClick={handleVerifyCode}
+          onClick={() => void handleVerifyCode(termsAccepted)}
           disabled={!canSubmit}
         >
           {isLoading && showCodeInput ? (
             <Loader2 className='h-4 w-4 animate-spin mr-2' />
           ) : null}
-          {t('module.auth.login')}
+          {t('module.auth.submitVerificationCode')}
         </Button>
       </div>
     </>
