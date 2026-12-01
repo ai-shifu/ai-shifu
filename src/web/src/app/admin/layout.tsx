@@ -290,14 +290,18 @@ const MainInterface = ({
         <aside
           className={cn(
             'relative shrink-0 bg-stone-50',
-            sidebarExpanded ? 'w-full sm:w-[280px]' : 'w-12 border-e',
+            // Width uses the same 640px compact query. Tailwind sm is 40rem.
+            sidebarExpanded
+              ? compact
+                ? 'w-full'
+                : 'w-[280px]'
+              : 'w-12 border-e',
           )}
           onKeyDown={event => {
             if (
               event.key === 'Escape' &&
               compact &&
               sidebarExpanded &&
-              !desktopMenuOpen &&
               !event.defaultPrevented &&
               event.currentTarget.contains(event.target as Node)
             ) {
