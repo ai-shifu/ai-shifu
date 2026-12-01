@@ -1060,6 +1060,7 @@ describe('AdminBillingOperationsConsole', () => {
 
     expect(mockGrantAdminBillingEntitlement).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'input',
       title:
         'module.billing.admin.entitlements.grant.errors.creatorEmailInvalid',
       variant: 'destructive',

@@ -229,6 +229,7 @@ it.each([
   if (automaticRestart) {
     expect(mockToast).toHaveBeenCalledTimes(1);
     expect(mockToast).toHaveBeenCalledWith({
+      variant: 'destructive',
       title: 'module.profileOnboarding.guided.restartingAfterEditError',
     });
     const restarts = mockTrackEvent.mock.calls.filter(

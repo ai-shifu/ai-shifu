@@ -1,5 +1,6 @@
 import i18n from 'i18next';
 import { ToastAction } from '@/components/ui/Toast';
+import { requestFailureCategory } from './toast-variant';
 import { toastOnce } from '@/hooks/use-toast';
 import { BILLING_PACKAGES_HREF } from './billing-navigation';
 
@@ -77,12 +78,14 @@ export const showCreditInsufficientToast = ({
   }
 
   toastOnce({
+    'data-failure-category': requestFailureCategory({ code }),
     dedupeKey: `credit-insufficient:${audience}:${code}`,
     dedupeWindowMs: Number.POSITIVE_INFINITY,
     title: getCreditInsufficientMessage(audience, code),
     variant: 'destructive',
     duration: 0,
     dismissOnNavigation: true,
+    actionPlacement: 'footer',
     action:
       audience === 'teacher' ? (
         <ToastAction

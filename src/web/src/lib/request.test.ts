@@ -182,6 +182,18 @@ describe('request SSE business fallback', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  test('shows the network icon when fetch rejects before receiving a response', async () => {
+    const request = new Request();
+    const failure = new TypeError('Connexion interrompue');
+    global.fetch = jest.fn().mockRejectedValue(failure) as jest.Mock;
+    await expect(request.get('http://example.com/api/demo')).rejects.toBe(
+      failure,
+    );
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ 'data-failure-category': 'network' }),
+    );
+  });
+
   test('falls back to serviceUnavailable for server request failures', async () => {
     const request = new Request();
     global.fetch = jest.fn().mockResolvedValue({
@@ -201,6 +213,7 @@ describe('request SSE business fallback', () => {
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'common.core.serviceUnavailable',
+        'data-failure-category': 'unavailable',
         variant: 'destructive',
       }),
     );

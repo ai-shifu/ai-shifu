@@ -1,5 +1,6 @@
 'use client';
 
+import { requestFailureCategory } from '@/lib/toast-variant';
 import type React from 'react';
 import type { I18nKey } from '@/types/i18n-keys';
 
@@ -91,7 +92,7 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
         mail: email,
         feedback: content,
       });
-      if (response.code) {
+      if (response?.code) {
         return;
       }
       if (response) {
@@ -103,14 +104,19 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
       } else {
         toast({
           title: t('common.core.submitFailed'),
-          description: response.msg || t('common.core.networkError'),
+          'data-failure-category': 'network',
+          description: t('common.core.networkError'),
           variant: 'destructive',
         });
       }
     } catch (error: any) {
       toast({
         title: t('common.core.submitFailed'),
-        description: error.message || t('common.core.networkError'),
+        'data-failure-category': requestFailureCategory(
+          error,
+          error?.message ? 'unavailable' : 'network',
+        ),
+        description: error?.message || t('common.core.networkError'),
         variant: 'destructive',
       });
     } finally {

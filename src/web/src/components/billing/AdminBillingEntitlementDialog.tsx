@@ -636,6 +636,7 @@ export function AdminBillingEntitlementDialog({
     );
     if (!resolvedItem && !normalizedCreatorIdentifier) {
       toast({
+        'data-failure-category': 'input',
         title: t(
           isEmailIdentifier
             ? 'module.billing.admin.entitlements.grant.errors.creatorEmailRequired'
@@ -656,6 +657,7 @@ export function AdminBillingEntitlementDialog({
       )
     ) {
       toast({
+        'data-failure-category': 'input',
         title: t(
           isEmailIdentifier
             ? 'module.billing.admin.entitlements.grant.errors.creatorEmailInvalid'
@@ -919,6 +921,9 @@ export function AdminBillingEntitlementDialog({
               const nextBinding = result.binding || domain;
               setDraftDomainStatus(nextBinding);
               toast({
+                'data-failure-category': 'verification',
+                variant:
+                  nextBinding.status !== 'verified' ? 'destructive' : undefined,
                 title: t(
                   nextBinding.status === 'verified'
                     ? 'module.billing.customization.domain.verifySuccess'

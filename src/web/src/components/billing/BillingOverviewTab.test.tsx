@@ -2203,6 +2203,7 @@ describe('BillingOverviewTab', () => {
       ).toBeNull();
     });
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'billing',
       title: 'module.billing.checkout.unsupported',
       variant: 'destructive',
     });

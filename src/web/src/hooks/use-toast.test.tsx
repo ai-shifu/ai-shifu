@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { ToastAction } from '@/components/ui/Toast';
 import { Toaster } from '@/components/ui/Toaster';
 import { toast, toastOnce } from './use-toast';
@@ -24,6 +31,39 @@ describe('toast duration', () => {
     jest.useRealTimers();
   });
 
+  it.each([
+    ['verification', 'shield-alert'],
+    ['input', 'pencil-line'],
+    ['access', 'lock-keyhole'],
+    ['rate', 'gauge'],
+    ['capacity', 'gauge'],
+    ['balance', 'gauge'],
+    ['usage', 'layers'],
+    ['network', 'wifi-off'],
+    ['pending', 'timer'],
+    ['billing', 'credit-card'],
+    ['unavailable', 'cloud-off'],
+    ['unknown', 'circle-help'],
+    ['operation', 'circle-alert'],
+  ] as const)(
+    'renders the %s icon as decoration alongside the error message',
+    (failureCategory, icon) => {
+      const { container } = render(<Toaster />);
+      act(() => {
+        toast({
+          title: 'Error message',
+          variant: 'destructive',
+          'data-failure-category': failureCategory,
+        });
+      });
+      expect(screen.getByText('Error message')).toBeVisible();
+      expect(container.querySelector('svg.lucide-' + icon)).toHaveAttribute(
+        'aria-hidden',
+        'true',
+      );
+    },
+  );
+
   it('keeps a zero-duration toast and its action visible past the provider default', () => {
     const timeoutSpy = jest.spyOn(window, 'setTimeout');
     const retryLabel = 'Retry refresh';
@@ -32,6 +72,7 @@ describe('toast duration', () => {
     act(() => {
       toast({
         title: 'Rate added, but refresh failed',
+        variant: 'destructive',
         duration: 0,
         action: (
           <ToastAction altText='Retry refreshing the rate list'>
@@ -64,6 +105,73 @@ describe('toast duration', () => {
       ),
     ).toBe(false);
   });
+
+  it('keeps a validation toast open while a swipe crosses its timeout', () => {
+    render(<Toaster />);
+    act(() => {
+      toast({ title: 'Image code expired', variant: 'validation' });
+    });
+    const notice = within(screen.getByRole('list')).getByRole('status');
+    act(() => jest.advanceTimersByTime(3000));
+    fireEvent.pointerMove(notice);
+    act(() => jest.advanceTimersByTime(2000));
+    expect(notice).toBeInTheDocument();
+    fireEvent.pointerLeave(screen.getByRole('region'));
+    act(() => jest.advanceTimersByTime(1000));
+    expect(notice).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['validation', 4000],
+    ['destructive', 4000],
+  ] as const)(
+    'fades the %s toast only on close-button dismissal',
+    (variant, duration) => {
+      render(<Toaster />);
+      const showFailure = () => {
+        act(() => {
+          toast({ title: 'Image code expired', variant });
+        });
+        return within(screen.getByRole('list')).getByRole('status');
+      };
+
+      const clicked = showFailure();
+      fireEvent.click(screen.getByRole('button'));
+      expect(clicked).toHaveAttribute('data-closed-by', 'button');
+
+      const timedOut = showFailure();
+      act(() => {
+        jest.advanceTimersByTime(duration - 1);
+      });
+      expect(timedOut).toBeInTheDocument();
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(timedOut).not.toBeInTheDocument();
+      expect(timedOut).not.toHaveAttribute('data-closed-by');
+
+      const escaped = showFailure();
+      fireEvent.keyDown(escaped, { key: 'Escape' });
+      expect(escaped).not.toBeInTheDocument();
+      expect(escaped).not.toHaveAttribute('data-closed-by');
+    },
+  );
+
+  it.each(['default', 'destructive'] as const)(
+    'applies the reading curve to ordinary %s toasts',
+    variant => {
+      const message = 'x'.repeat(78);
+      render(<Toaster />);
+      act(() => {
+        toast({ title: message, variant });
+      });
+      const notice = within(screen.getByRole('list')).getByRole('status');
+      act(() => jest.advanceTimersByTime(7900));
+      expect(notice).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(100));
+      expect(notice).not.toBeInTheDocument();
+    },
+  );
 
   it('dismisses a finite-duration toast on schedule', () => {
     render(<Toaster />);

@@ -27,7 +27,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
-import { showDefaultToast, showErrorToast } from '@/hooks/use-toast';
+import { showErrorToast } from '@/hooks/use-toast';
 import {
   formatBillingCreditAmount,
   formatBillingPlanInterval,
@@ -68,6 +68,9 @@ import {
   resolvePackageCampaignProductDisplayTitle,
   SINGLE_SELECT_ITEM_CLASS,
 } from './promotion-page-shared';
+
+const showInputError = (message: string) =>
+  showErrorToast(message, { 'data-failure-category': 'input' });
 
 export const PromotionCouponDialog = ({
   open,
@@ -115,19 +118,19 @@ export const PromotionCouponDialog = ({
     const endAtDate = parseLocalDateTimeInput(form.end_at);
 
     if (!normalizedName) {
-      showDefaultToast(tPromotion('validation.couponNameRequired'));
+      showInputError(tPromotion('validation.couponNameRequired'));
       return;
     }
     if (!form.usage_type) {
-      showDefaultToast(tPromotion('validation.usageTypeRequired'));
+      showInputError(tPromotion('validation.usageTypeRequired'));
       return;
     }
     if (!form.discount_type) {
-      showDefaultToast(tPromotion('validation.discountTypeRequired'));
+      showInputError(tPromotion('validation.discountTypeRequired'));
       return;
     }
     if (!normalizedValue) {
-      showDefaultToast(
+      showInputError(
         isPercentDiscount
           ? tPromotion('validation.valuePercentRequired')
           : tPromotion('validation.valueAmountRequired'),
@@ -137,7 +140,7 @@ export const PromotionCouponDialog = ({
 
     const numericValue = Number(normalizedValue);
     if (!Number.isFinite(numericValue)) {
-      showDefaultToast(
+      showInputError(
         isPercentDiscount
           ? tPromotion('validation.valuePercentInvalid')
           : tPromotion('validation.valueAmountInvalid'),
@@ -146,39 +149,39 @@ export const PromotionCouponDialog = ({
     }
     if (isPercentDiscount) {
       if (numericValue <= 0 || numericValue > 100) {
-        showDefaultToast(tPromotion('validation.valuePercentInvalid'));
+        showInputError(tPromotion('validation.valuePercentInvalid'));
         return;
       }
     } else if (numericValue <= 0) {
-      showDefaultToast(tPromotion('validation.valueAmountInvalid'));
+      showInputError(tPromotion('validation.valueAmountInvalid'));
       return;
     }
 
     if (!isSingleUseCoupon && !normalizedCode) {
-      showDefaultToast(tPromotion('validation.codeRequired'));
+      showInputError(tPromotion('validation.codeRequired'));
       return;
     }
     if (!normalizedQuantity) {
-      showDefaultToast(tPromotion('validation.quantityRequired'));
+      showInputError(tPromotion('validation.quantityRequired'));
       return;
     }
     if (
       !isPositiveIntegerString(normalizedQuantity) ||
       Number(normalizedQuantity) <= 0
     ) {
-      showDefaultToast(tPromotion('validation.quantityInvalid'));
+      showInputError(tPromotion('validation.quantityInvalid'));
       return;
     }
     if (form.scope_type === 'single_course' && !normalizedCourseId) {
-      showDefaultToast(tPromotion('validation.courseIdRequired'));
+      showInputError(tPromotion('validation.courseIdRequired'));
       return;
     }
     if (!form.start_at) {
-      showDefaultToast(tPromotion('validation.startAtRequired'));
+      showInputError(tPromotion('validation.startAtRequired'));
       return;
     }
     if (!form.end_at) {
-      showDefaultToast(tPromotion('validation.endAtRequired'));
+      showInputError(tPromotion('validation.endAtRequired'));
       return;
     }
     if (
@@ -186,7 +189,7 @@ export const PromotionCouponDialog = ({
       !endAtDate ||
       endAtDate.getTime() < startAtDate.getTime()
     ) {
-      showDefaultToast(tPromotion('validation.endAtInvalid'));
+      showInputError(tPromotion('validation.endAtInvalid'));
       return;
     }
 
@@ -474,23 +477,23 @@ export const PromotionCampaignDialog = ({
     const endAtDate = parseLocalDateTimeInput(form.end_at);
 
     if (!normalizedName) {
-      showDefaultToast(tPromotion('validation.campaignNameRequired'));
+      showInputError(tPromotion('validation.campaignNameRequired'));
       return;
     }
     if (!form.apply_type) {
-      showDefaultToast(tPromotion('validation.campaignApplyTypeRequired'));
+      showInputError(tPromotion('validation.campaignApplyTypeRequired'));
       return;
     }
     if (!normalizedCourseId) {
-      showDefaultToast(tPromotion('validation.courseIdRequired'));
+      showInputError(tPromotion('validation.courseIdRequired'));
       return;
     }
     if (!form.discount_type) {
-      showDefaultToast(tPromotion('validation.discountTypeRequired'));
+      showInputError(tPromotion('validation.discountTypeRequired'));
       return;
     }
     if (!normalizedValue) {
-      showDefaultToast(
+      showInputError(
         isPercentDiscount
           ? tPromotion('validation.valuePercentRequired')
           : tPromotion('validation.valueAmountRequired'),
@@ -499,7 +502,7 @@ export const PromotionCampaignDialog = ({
     }
     const numericValue = Number(normalizedValue);
     if (!Number.isFinite(numericValue)) {
-      showDefaultToast(
+      showInputError(
         isPercentDiscount
           ? tPromotion('validation.valuePercentInvalid')
           : tPromotion('validation.valueAmountInvalid'),
@@ -508,19 +511,19 @@ export const PromotionCampaignDialog = ({
     }
     if (isPercentDiscount) {
       if (numericValue <= 0 || numericValue > 100) {
-        showDefaultToast(tPromotion('validation.valuePercentInvalid'));
+        showInputError(tPromotion('validation.valuePercentInvalid'));
         return;
       }
     } else if (numericValue <= 0) {
-      showDefaultToast(tPromotion('validation.valueAmountInvalid'));
+      showInputError(tPromotion('validation.valueAmountInvalid'));
       return;
     }
     if (!form.start_at) {
-      showDefaultToast(tPromotion('validation.startAtRequired'));
+      showInputError(tPromotion('validation.startAtRequired'));
       return;
     }
     if (!form.end_at) {
-      showDefaultToast(tPromotion('validation.endAtRequired'));
+      showInputError(tPromotion('validation.endAtRequired'));
       return;
     }
     if (
@@ -528,7 +531,7 @@ export const PromotionCampaignDialog = ({
       !endAtDate ||
       endAtDate.getTime() < startAtDate.getTime()
     ) {
-      showDefaultToast(tPromotion('validation.endAtInvalid'));
+      showInputError(tPromotion('validation.endAtInvalid'));
       return;
     }
 
@@ -827,29 +830,27 @@ export const PackageCampaignDialog = ({
 
   const handleSubmit = async () => {
     if (!form.name.trim()) {
-      showDefaultToast(tPromotion('validation.packageCampaignNameRequired'));
+      showInputError(tPromotion('validation.packageCampaignNameRequired'));
       return;
     }
     if (!form.product_type) {
-      showDefaultToast(
+      showInputError(
         tPromotion('validation.packageCampaignProductTypeRequired'),
       );
       return;
     }
     if (!form.product_bids.length) {
-      showDefaultToast(
-        tPromotion('validation.packageCampaignProductsRequired'),
-      );
+      showInputError(tPromotion('validation.packageCampaignProductsRequired'));
       return;
     }
     if (!form.benefit_type) {
-      showDefaultToast(
+      showInputError(
         tPromotion('validation.packageCampaignBenefitTypeRequired'),
       );
       return;
     }
     if (isDiscount && !form.discount_type) {
-      showDefaultToast(tPromotion('validation.discountTypeRequired'));
+      showInputError(tPromotion('validation.discountTypeRequired'));
       return;
     }
     for (const option of selectedProductOptions) {
@@ -867,7 +868,7 @@ export const PackageCampaignDialog = ({
             campaignPriceAmount <= 0 ||
             campaignPriceAmount >= option.price_amount
           ) {
-            showDefaultToast(
+            showInputError(
               tPromotion('validation.packageCampaignPriceInvalid'),
             );
             return;
@@ -877,7 +878,7 @@ export const PackageCampaignDialog = ({
             productRule.discount_percent,
           );
           if (discountPercent === null || discountPercent > 100) {
-            showDefaultToast(tPromotion('validation.valuePercentInvalid'));
+            showInputError(tPromotion('validation.valuePercentInvalid'));
             return;
           }
         }
@@ -885,18 +886,18 @@ export const PackageCampaignDialog = ({
         parsePositiveCampaignNumberInput(productRule.bonus_credit_amount) ===
         null
       ) {
-        showDefaultToast(tPromotion('validation.packageCampaignBonusInvalid'));
+        showInputError(tPromotion('validation.packageCampaignBonusInvalid'));
         return;
       }
     }
     const startAtDate = parseLocalDateTimeInput(form.start_at);
     const endAtDate = parseLocalDateTimeInput(form.end_at);
     if (!form.start_at) {
-      showDefaultToast(tPromotion('validation.startAtRequired'));
+      showInputError(tPromotion('validation.startAtRequired'));
       return;
     }
     if (!form.end_at) {
-      showDefaultToast(tPromotion('validation.endAtRequired'));
+      showInputError(tPromotion('validation.endAtRequired'));
       return;
     }
     if (
@@ -904,7 +905,7 @@ export const PackageCampaignDialog = ({
       !endAtDate ||
       endAtDate.getTime() <= startAtDate.getTime()
     ) {
-      showDefaultToast(tPromotion('validation.endAtInvalid'));
+      showInputError(tPromotion('validation.endAtInvalid'));
       return;
     }
 
@@ -1415,37 +1416,33 @@ export const ReferralCampaignDialog = ({
 
   const handleSubmit = async () => {
     if (!isEditing && !form.campaign_code.trim()) {
-      showDefaultToast(tPromotion('validation.referralCampaignCodeRequired'));
+      showInputError(tPromotion('validation.referralCampaignCodeRequired'));
       return;
     }
     if (!form.campaign_name.trim()) {
-      showDefaultToast(tPromotion('validation.referralCampaignNameRequired'));
+      showInputError(tPromotion('validation.referralCampaignNameRequired'));
       return;
     }
     if (!form.reward_product_code.trim()) {
-      showDefaultToast(
-        tPromotion('validation.referralCampaignProductRequired'),
-      );
+      showInputError(tPromotion('validation.referralCampaignProductRequired'));
       return;
     }
     if (
       !isPositiveIntegerString(form.reward_cycle_count) ||
       Number(form.reward_cycle_count) <= 0
     ) {
-      showDefaultToast(tPromotion('validation.referralCampaignCycleInvalid'));
+      showInputError(tPromotion('validation.referralCampaignCycleInvalid'));
       return;
     }
     if (parsePositiveCampaignNumberInput(form.reward_credit_amount) === null) {
-      showDefaultToast(tPromotion('validation.referralCampaignCreditInvalid'));
+      showInputError(tPromotion('validation.referralCampaignCreditInvalid'));
       return;
     }
     if (
       !isPositiveIntegerString(form.reward_credit_validity_days) ||
       Number(form.reward_credit_validity_days) <= 0
     ) {
-      showDefaultToast(
-        tPromotion('validation.referralCampaignValidityInvalid'),
-      );
+      showInputError(tPromotion('validation.referralCampaignValidityInvalid'));
       return;
     }
     if (
@@ -1453,17 +1450,17 @@ export const ReferralCampaignDialog = ({
       (!isPositiveIntegerString(form.reward_cap_count) ||
         Number(form.reward_cap_count) <= 0)
     ) {
-      showDefaultToast(tPromotion('validation.referralCampaignCapInvalid'));
+      showInputError(tPromotion('validation.referralCampaignCapInvalid'));
       return;
     }
     const startAtDate = parseLocalDateTimeInput(form.starts_at);
     const endAtDate = parseLocalDateTimeInput(form.ends_at);
     if (!form.starts_at) {
-      showDefaultToast(tPromotion('validation.startAtRequired'));
+      showInputError(tPromotion('validation.startAtRequired'));
       return;
     }
     if (!form.ends_at) {
-      showDefaultToast(tPromotion('validation.endAtRequired'));
+      showInputError(tPromotion('validation.endAtRequired'));
       return;
     }
     if (
@@ -1471,7 +1468,7 @@ export const ReferralCampaignDialog = ({
       !endAtDate ||
       endAtDate.getTime() <= startAtDate.getTime()
     ) {
-      showDefaultToast(tPromotion('validation.endAtInvalid'));
+      showInputError(tPromotion('validation.endAtInvalid'));
       return;
     }
     if (
@@ -1480,13 +1477,11 @@ export const ReferralCampaignDialog = ({
       parseReferralCampaignJsonObjectInput(form.invitee_eligibility_json) ===
         null
     ) {
-      showDefaultToast(tPromotion('validation.referralCampaignJsonInvalid'));
+      showInputError(tPromotion('validation.referralCampaignJsonInvalid'));
       return;
     }
     if (form.priority.trim() && !/^-?\d+$/.test(form.priority.trim())) {
-      showDefaultToast(
-        tPromotion('validation.referralCampaignPriorityInvalid'),
-      );
+      showInputError(tPromotion('validation.referralCampaignPriorityInvalid'));
       return;
     }
 
