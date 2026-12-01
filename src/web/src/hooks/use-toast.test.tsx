@@ -106,6 +106,46 @@ describe('toast duration', () => {
     ).toBe(false);
   });
 
+  it('starts the next failure toast timer after a focused toast is dismissed', () => {
+    render(<Toaster />);
+    act(() => {
+      toast({
+        title: 'First failure',
+        variant: 'validation',
+        duration: 4000,
+      });
+    });
+    const close = screen.getByRole('button');
+    close.focus();
+    fireEvent.click(close);
+    expect(screen.queryByText('First failure')).not.toBeInTheDocument();
+
+    const region = screen.getByRole('region');
+    act(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      fireEvent.pointerLeave(region);
+    });
+
+    act(() => {
+      toast({
+        title: 'Second failure',
+        variant: 'validation',
+        duration: 4000,
+      });
+    });
+    const second = screen.getByText('Second failure');
+    act(() => {
+      jest.advanceTimersByTime(3999);
+    });
+    expect(second).toBeInTheDocument();
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(second).not.toBeInTheDocument();
+  });
+
   it('keeps a validation toast open while a swipe crosses its timeout', () => {
     render(<Toaster />);
     act(() => {

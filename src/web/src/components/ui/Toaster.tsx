@@ -51,6 +51,20 @@ export function Toaster() {
   const pathname = usePathname();
   const previousPathnameRef = React.useRef(pathname);
   const { toasts, dismiss } = useToast();
+  const viewportRef =
+    React.useRef<React.ElementRef<typeof ToastViewport>>(null);
+
+  // Closing a focused toast moves focus onto the viewport. Radix then removes
+  // its pause listeners without clearing the pause, so release that focus
+  // while those listeners can still reset it.
+  React.useLayoutEffect(() => {
+    if (toasts.some(currentToast => currentToast.open !== false)) return;
+    const active = document.activeElement;
+    const region = viewportRef.current?.closest('[role="region"]');
+    if (active instanceof HTMLElement && region?.contains(active)) {
+      active.blur();
+    }
+  }, [toasts]);
 
   React.useEffect(() => {
     if (previousPathnameRef.current === pathname) {
@@ -141,7 +155,7 @@ export function Toaster() {
           </Toast>
         );
       })}
-      <ToastViewport />
+      <ToastViewport ref={viewportRef} />
     </ToastProvider>
   );
 }
