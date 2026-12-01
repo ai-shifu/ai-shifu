@@ -715,21 +715,28 @@ describe('PhoneLogin captcha flow', () => {
     await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
     const phone = screen.getByRole('textbox', { name: 'module.auth.phone' });
     const label = screen.getByText('module.auth.phone', { selector: 'label' });
+    const remark = screen.getByText('module.auth.phoneError');
+    expect(remark).toHaveClass('invisible');
+    expect(remark).toHaveAttribute('aria-hidden', 'true');
+    expect(phone).toHaveAccessibleDescription('+86');
 
     fireEvent.change(phone, { target: { value: '123' } });
     expect(label).toHaveClass('text-red-500');
     expect(phone).toHaveClass('glow');
     expect(phone).not.toHaveClass('shake');
     expect(phone).toHaveAccessibleDescription('+86 module.auth.phoneError');
-    const remark = screen.getByText('module.auth.phoneError');
+    expect(remark).not.toHaveAttribute('aria-hidden');
+    expect(remark).not.toHaveClass('invisible');
     expect(remark).toHaveClass('text-red-500');
     expect(remark).toBeVisible();
-    expect(label.nextElementSibling).toBe(remark);
+    expect(remark.previousElementSibling).toContainElement(phone);
 
     fireEvent.change(phone, { target: { value: '13800138000' } });
     expect(label).not.toHaveClass('text-red-500');
     expect(phone).not.toHaveClass('glow');
     expect(phone).not.toHaveAttribute('aria-invalid');
+    expect(remark).toHaveClass('invisible');
+    expect(phone).toHaveAccessibleDescription('+86');
   });
 
   test('does not enable SMS send without captcha code', async () => {

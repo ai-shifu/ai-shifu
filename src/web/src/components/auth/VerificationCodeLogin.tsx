@@ -365,28 +365,14 @@ export function VerificationCodeLogin({
         onCancel={() => setPendingTermsAction(null)}
       />
       <div className='space-y-4'>
-        <div className='space-y-2'>
-          <div
-            className={
-              isPhone
-                ? 'flex flex-wrap items-baseline gap-x-2 gap-y-1'
-                : undefined
-            }
-          >
+        <div className={isPhone ? 'mb-1' : 'space-y-2'}>
+          <div className={isPhone ? 'mb-2 flex' : undefined}>
             <Label
               htmlFor={identifierConfig.id}
               className={identifierError ? 'text-red-500' : ''}
             >
               {identifierConfig.label}
             </Label>
-            {phoneErrorId && (
-              <span
-                id={phoneErrorId}
-                className='text-xs text-red-500'
-              >
-                {identifierError}
-              </span>
-            )}
           </div>
           <div className='relative'>
             {showCallingCode && (
@@ -423,6 +409,18 @@ export function VerificationCodeLogin({
               )}
             />
           </div>
+          {isPhone && (
+            <p
+              id={phoneErrorId}
+              aria-hidden={phoneErrorId ? undefined : true}
+              className={cn(
+                'mt-0.5 text-xs text-red-500',
+                !phoneErrorId && 'invisible',
+              )}
+            >
+              {identifierError || identifierConfig.invalidError}
+            </p>
+          )}
           {!isPhone && identifierError && (
             <p className='text-xs text-red-500'>{identifierError}</p>
           )}
