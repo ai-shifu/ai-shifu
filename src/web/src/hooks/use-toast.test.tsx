@@ -147,18 +147,47 @@ describe('toast duration', () => {
   });
 
   it('keeps a validation toast open while a swipe crosses its timeout', () => {
-    render(<Toaster />);
-    act(() => {
-      toast({ title: 'Image code expired', variant: 'validation' });
-    });
-    const notice = within(screen.getByRole('list')).getByRole('status');
-    act(() => jest.advanceTimersByTime(3000));
-    fireEvent.pointerMove(notice);
-    act(() => jest.advanceTimersByTime(2000));
-    expect(notice).toBeInTheDocument();
-    fireEvent.pointerLeave(screen.getByRole('region'));
-    act(() => jest.advanceTimersByTime(1000));
-    expect(notice).not.toBeInTheDocument();
+    const originalPointerEvent = window.PointerEvent;
+    // jsdom pointer events omit coordinates, so the swipe release never starts.
+    class SwipePointerEvent extends MouseEvent {
+      pointerId: number;
+      pointerType: string;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+        this.pointerType = init.pointerType ?? 'mouse';
+      }
+    }
+    window.PointerEvent =
+      SwipePointerEvent as unknown as typeof window.PointerEvent;
+    Element.prototype.setPointerCapture ??= () => undefined;
+    Element.prototype.releasePointerCapture ??= () => undefined;
+    Element.prototype.hasPointerCapture ??= () => false;
+    try {
+      render(<Toaster />);
+      act(() => {
+        toast({ title: 'Image code expired', variant: 'validation' });
+      });
+      const notice = within(screen.getByRole('list')).getByRole('status');
+      const pointer = {
+        button: 0,
+        buttons: 1,
+        pointerId: 1,
+        pointerType: 'mouse' as const,
+        clientY: 0,
+      };
+      act(() => jest.advanceTimersByTime(3000));
+      fireEvent.pointerDown(notice, { ...pointer, clientX: 0 });
+      fireEvent.pointerMove(notice, { ...pointer, clientX: 20 });
+      act(() => jest.advanceTimersByTime(2000));
+      expect(notice).toBeInTheDocument();
+      fireEvent.pointerMove(notice, { ...pointer, clientX: 80 });
+      fireEvent.pointerUp(notice, { ...pointer, clientX: 80 });
+      expect(notice.style.getPropertyValue('--swipe-remaining')).toMatch(/px$/);
+      expect(notice.style.getPropertyValue('--swipe-duration')).toMatch(/ms$/);
+    } finally {
+      window.PointerEvent = originalPointerEvent;
+    }
   });
 
   it.each([
