@@ -26,7 +26,7 @@ jest.mock('@/lib/i18n-locales', () => ({
   localeEntries: [
     ['en-US', { label: 'English' }],
     ['de-DE', { label: 'Deutsch' }],
-    ['es-ES', { label: 'Español (España)' }],
+    ['es-ES', { label: 'Español' }],
     ['fr-FR', { label: 'Français' }],
     ['ur-PK', { label: 'اردو', rtl: true }],
   ],

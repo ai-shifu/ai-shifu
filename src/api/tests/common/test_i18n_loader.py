@@ -1,5 +1,6 @@
 """Verify translation loading, fallback, and locale selection."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -93,12 +94,51 @@ def test_locale_labels_follow_shared_metadata_order() -> None:
         "ar-SA": "العربية",
         "de-DE": "Deutsch",
         "en-US": "English",
-        "es-ES": "Español (España)",
+        "es-ES": "Español",
         "fr-FR": "Français",
         "th-TH": "ไทย",
         "ur-PK": "اردو",
         "zh-CN": "中文",
     }
+
+
+def test_spanish_display_label_omits_bracketed_region() -> None:
+    app = Flask(__name__)
+
+    load_translations(app)
+
+    labels = get_locale_labels()
+    assert labels["es-ES"] == "Español"
+    assert not any("(" in label or ")" in label for label in labels.values())
+
+    language_name = json.loads(
+        (_shared_i18n_root() / "es-ES" / "common" / "language.json").read_text(
+            encoding="utf-8"
+        )
+    )["name"]
+    assert language_name == "Español"
+
+
+def test_phone_field_label_names_the_number() -> None:
+    app = Flask(__name__)
+
+    load_translations(app)
+
+    expected = {
+        "ar-SA": "رقم الهاتف",
+        "de-DE": "Telefonnummer",
+        "en-US": "Phone number",
+        "es-ES": "Número de teléfono",
+        "fr-FR": "Numéro de téléphone",
+        "th-TH": "หมายเลขโทรศัพท์",
+        "ur-PK": "فون نمبر",
+        "zh-CN": "手机号登录",
+    }
+    actual = {}
+    for locale in expected:
+        set_language(locale)
+        actual[locale] = t("module.auth.phone")
+    assert actual == expected
 
 
 def test_language_fallback_to_default() -> None:
