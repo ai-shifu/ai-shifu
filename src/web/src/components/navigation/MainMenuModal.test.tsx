@@ -1402,6 +1402,24 @@ describe('MainMenuModal', () => {
     },
   );
 
+  test('keeps the globe on the sign-in trigger and opens its language choices by keyboard', () => {
+    render(
+      <LanguageSelect
+        analyticsSurface='login'
+        variant='login'
+      />,
+    );
+    const trigger = screen.getByRole('combobox', {
+      name: 'component.menus.navigationMenus.language',
+    });
+    expect(trigger.querySelector('svg.lucide-globe')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.getByRole('option', { name: 'Deutsch' })).toBeVisible();
+  });
+
   test.each(['learner_menu', 'admin_menu'] as const)(
     'counts a changed locale only after a completed hover-open selection on %s',
     surface => {
