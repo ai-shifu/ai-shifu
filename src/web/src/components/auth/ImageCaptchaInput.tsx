@@ -39,13 +39,14 @@ export function ImageCaptchaInput({
 }: ImageCaptchaInputProps) {
   const { t } = useTranslation();
   const refreshLabel = t('module.auth.captchaRefresh');
-  const errorId = highlightError && error ? `${id}-error` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const showHighlight = Boolean(highlightError && error);
 
   return (
     <div className='space-y-2'>
       <Label
         htmlFor={id}
-        className={errorId ? 'text-red-500' : undefined}
+        className={showHighlight ? 'text-red-500' : undefined}
       >
         {label ?? t('module.auth.captcha')}
       </Label>
@@ -58,14 +59,14 @@ export function ImageCaptchaInput({
           placeholder={placeholder ?? t('module.auth.captchaPlaceholder')}
           autoComplete='off'
           disabled={disabled || isLoading}
-          aria-invalid={errorId ? true : undefined}
+          aria-invalid={error ? true : undefined}
           aria-describedby={errorId}
           className={cn(
             'min-w-0 grow text-base uppercase placeholder:normal-case sm:text-sm',
             placeholder ? 'basis-56 max-sm:px-2' : 'basis-48',
             error && 'border-red-500',
-            errorId && styles.glow,
-            errorId && styles.shake,
+            showHighlight && styles.glow,
+            showHighlight && styles.shake,
           )}
         />
         <button
@@ -96,14 +97,15 @@ export function ImageCaptchaInput({
           </span>
         </button>
       </div>
-      {error && (
+      {error ? (
         <p
           id={errorId}
-          className={highlightError ? 'sr-only' : 'text-xs text-red-500'}
+          hidden={showHighlight ? undefined : true}
+          className={showHighlight ? 'sr-only' : undefined}
         >
           {error}
         </p>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -81,7 +81,10 @@ export function VerificationCodeLogin({
   const identifierError = identifierErrorKey && t(identifierErrorKey);
   const [captchaErrorKey, setCaptchaErrorKey] = useState<I18nKey | null>(null);
   const captchaError = captchaErrorKey ? t(captchaErrorKey) : undefined;
-  const [codeError, setCodeError] = useState('');
+  const [codeErrorKey, setCodeErrorKey] = useState<
+    'module.auth.otpExpired' | 'module.auth.otpInvalid' | null
+  >(null);
+  const codeError = codeErrorKey ? t(codeErrorKey) : '';
   const [pendingTermsAction, setPendingTermsAction] = useState<
     'sendCode' | 'signIn' | null
   >(null);
@@ -89,7 +92,7 @@ export function VerificationCodeLogin({
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
     useAuth({
       onSuccess: onLoginSuccess,
-      onVerificationCodeError: setCodeError,
+      onVerificationCodeError: setCodeErrorKey,
       loginContext,
       courseId,
     });
@@ -189,7 +192,7 @@ export function VerificationCodeLogin({
   ) => {
     const value = event.target.value;
     if (normalizeIdentifier(value) !== normalizeIdentifier(identifier)) {
-      setCodeError('');
+      setCodeErrorKey(null);
     }
     setIdentifier(value);
     if (!isPhone && showCodeInput && countdown === 0) {
@@ -225,7 +228,7 @@ export function VerificationCodeLogin({
       }
 
       startCountdown();
-      setCodeError('');
+      setCodeErrorKey(null);
       const channelPrompt = isPhone
         ? t('module.auth.checkYourSms')
         : t('module.auth.checkYourEmail');
@@ -283,7 +286,7 @@ export function VerificationCodeLogin({
 
     try {
       setIsLoading(true);
-      setCodeError('');
+      setCodeErrorKey(null);
       if (isPhone) {
         await loginWithSmsCode(
           normalizedIdentifier,
@@ -321,7 +324,7 @@ export function VerificationCodeLogin({
     setPendingTermsAction(null);
     if (pendingTermsAction === 'signIn') {
       await handleVerifyCode(true);
-    } else if (!showCodeInput) {
+    } else if (pendingTermsAction === 'sendCode') {
       await doSendCode();
     }
   };
@@ -442,7 +445,7 @@ export function VerificationCodeLogin({
                 onChange={event => {
                   const code = normalizeVerificationCode(event.target.value);
                   if (code !== verificationCode) {
-                    setCodeError('');
+                    setCodeErrorKey(null);
                     setVerificationCode(code);
                   }
                 }}

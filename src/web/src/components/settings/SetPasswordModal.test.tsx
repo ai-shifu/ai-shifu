@@ -243,6 +243,71 @@ describe('SetPasswordModal', () => {
     expect(mockSendSmsCode).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1009, 'server.user.checkCodeError'],
+    [1010, 'server.user.checkCodeExpired'],
+  ])(
+    'refreshes a rejected CAPTCHA so the same answer is not reused (%i)',
+    async (code, title) => {
+      mockUserStoreState.userInfo = { mobile: '13800000000', email: '' };
+      mockVerifyCaptcha.mockRejectedValueOnce(
+        Object.assign(new Error('Verification timed out'), { code }),
+      );
+      render(
+        <SetPasswordModal
+          open
+          onClose={jest.fn()}
+        />,
+      );
+      const captcha = screen.getByLabelText('module.auth.captchaPrompt');
+      await waitFor(() => expect(captcha).toBeEnabled());
+      expect(mockGetCaptcha).toHaveBeenCalledTimes(1);
+      fireEvent.change(captcha, { target: { value: '9999' } });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.settings.sendCode' }),
+      );
+
+      await waitFor(() => expect(mockGetCaptcha).toHaveBeenCalledTimes(2));
+      expect(captcha).toHaveValue('');
+      expect(mockSendSmsCode).not.toHaveBeenCalled();
+      expect(captcha).toHaveAttribute('aria-invalid', 'true');
+      expect(captcha).toHaveAccessibleDescription(title);
+      expect(screen.getByText(title)).not.toBeVisible();
+      expect(captcha).not.toHaveClass('glow');
+      expect(captcha).not.toHaveClass('shake');
+    },
+  );
+
+  it('keeps the typed CAPTCHA answer when verification cannot connect', async () => {
+    mockUserStoreState.userInfo = { mobile: '13800000000', email: '' };
+    mockVerifyCaptcha.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(
+      <SetPasswordModal
+        open
+        onClose={jest.fn()}
+      />,
+    );
+    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
+    await waitFor(() => expect(captcha).toBeEnabled());
+    fireEvent.change(captcha, { target: { value: '9999' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.settings.sendCode' }),
+    );
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'module.auth.captchaVerifyFailed',
+          variant: 'destructive',
+        }),
+      ),
+    );
+    expect(mockGetCaptcha).toHaveBeenCalledTimes(1);
+    expect(captcha).toHaveValue('9999');
+    expect(captcha).not.toHaveAttribute('aria-invalid');
+    expect(mockSendSmsCode).not.toHaveBeenCalled();
+  });
+
   it('keeps the existing phone captcha and SMS flow for phone users', async () => {
     mockUserStoreState.userInfo = {
       mobile: '13800000000',

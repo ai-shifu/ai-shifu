@@ -47,7 +47,9 @@ const VERIFICATION_CREDENTIAL_ERROR_CODES = new Set([1013, 1014]);
 interface UseAuthOptions {
   onSuccess?: (userInfo: UserInfo) => void;
   onError?: (error: any) => void;
-  onVerificationCodeError?: (message: string) => void;
+  onVerificationCodeError?: (
+    key: 'module.auth.otpExpired' | 'module.auth.otpInvalid',
+  ) => void;
   loginContext?: string;
   courseId?: string;
 }
@@ -153,7 +155,9 @@ export function useAuth(options: UseAuthOptions = {}) {
       variant: 'destructive',
     });
     if (VERIFICATION_CREDENTIAL_ERROR_CODES.has(code)) {
-      options.onVerificationCodeError?.(description);
+      options.onVerificationCodeError?.(
+        code === 1013 ? 'module.auth.otpExpired' : 'module.auth.otpInvalid',
+      );
     }
   };
 

@@ -186,7 +186,19 @@ export const SetPasswordModal = ({
           });
           return;
         }
-        const captchaTicket = await verifyCaptcha();
+        const captchaTicket = await verifyCaptcha(key => {
+          if (
+            key !== 'server.user.checkCodeError' &&
+            key !== 'server.user.checkCodeExpired'
+          ) {
+            return;
+          }
+          setCaptchaError(t(key));
+          setCaptchaCode('');
+          void refreshCaptcha({ clearCode: false }).catch(() => {
+            // The request layer reports failures; keep the current form usable.
+          });
+        });
         if (!captchaTicket) {
           return;
         }
@@ -212,7 +224,16 @@ export const SetPasswordModal = ({
     } finally {
       setIsSending(false);
     }
-  }, [activeMethod, captchaCode, identifier, t, toast, verifyCaptcha]);
+  }, [
+    activeMethod,
+    captchaCode,
+    identifier,
+    refreshCaptcha,
+    setCaptchaCode,
+    t,
+    toast,
+    verifyCaptcha,
+  ]);
 
   const handleSubmit = useCallback(async () => {
     if (!identifier) {

@@ -76,7 +76,20 @@ jest.mock('@/components/TermsCheckbox', () => ({
 }));
 
 jest.mock('@/components/auth/TermsConfirmDialog', () => ({
-  TermsConfirmDialog: () => null,
+  TermsConfirmDialog: ({
+    open,
+    onConfirm,
+  }: {
+    open: boolean;
+    onConfirm: () => void;
+  }) =>
+    open ? (
+      <button
+        type='button'
+        aria-label='module.auth.agree'
+        onClick={onConfirm}
+      />
+    ) : null,
 }));
 
 const mockEmailLogin = apiService.emailLogin as jest.Mock;
@@ -384,6 +397,50 @@ describe('EmailLogin', () => {
       fireEvent.keyDown(codeInput, { key: 'Enter' });
       expect(mockEmailLogin).not.toHaveBeenCalled();
       expect(mockTrackEvent).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('resumes a pending resend after terms are accepted when the code field is already shown', async () => {
+    jest.useFakeTimers();
+    try {
+      render(<EmailLogin onLoginSuccess={jest.fn()} />);
+      await submitEmail();
+      expect(mockSendEmailCode).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('checkbox'));
+      for (let second = 0; second < 60; second += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+      }
+
+      const resend = screen.getByRole('button', {
+        name: 'module.auth.sendVerificationCode',
+      });
+      expect(resend).toBeEnabled();
+      fireEvent.click(resend);
+      expect(mockSendEmailCode).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByRole('button', { name: 'module.auth.agree' }),
+      ).toBeVisible();
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.auth.agree' }),
+        );
+      });
+
+      expect(mockSendEmailCode).toHaveBeenCalledTimes(2);
+      expect(mockSendEmailCode).toHaveBeenLastCalledWith(
+        {
+          email: 'learner@example.com',
+          language: 'en-US',
+        },
+        { skipErrorToast: true },
+      );
+      expect(screen.getByRole('checkbox')).toBeChecked();
     } finally {
       jest.useRealTimers();
     }

@@ -23,12 +23,25 @@ jest.mock('@/i18n', () => ({
   default: jest.requireActual('i18next').createInstance(),
   normalizeLanguage: (language: string) => language,
 }));
-jest.mock('@/hooks/use-auth', () => ({ useAuth: () => ({}) }));
-jest.mock('@/hooks/use-tracking', () => ({ useTracking: () => ({}) }));
-jest.mock('@/store', () => ({
-  useUserStore: () => ({}),
-  useEnvStore: () => ({}),
+jest.mock('@/hooks/use-tracking', () => ({
+  useTracking: () => ({ trackEvent: jest.fn() }),
 }));
+jest.mock('@/store', () => {
+  const state = {
+    login: jest.fn(),
+    logout: jest.fn(),
+    getToken: jest.fn(() => ''),
+  };
+  const useUserStore = Object.assign(
+    (selector?: (value: typeof state) => unknown) =>
+      selector ? selector(state) : state,
+    { getState: () => state },
+  );
+  return {
+    useUserStore,
+    useEnvStore: () => ({}),
+  };
+});
 jest.mock('@/api', () => ({
   __esModule: true,
   default: {
@@ -36,6 +49,8 @@ jest.mock('@/api', () => ({
     getCaptcha: jest
       .fn()
       .mockResolvedValue({ captcha_id: 'test-id', image: '' }),
+    sendEmailCode: jest.fn().mockResolvedValue({ code: 0 }),
+    emailLogin: jest.fn(),
   },
 }));
 
@@ -154,3 +169,45 @@ it('replaces a captcha response in the old language with localized validation', 
     frenchUser.__flat__.checkCodeError,
   );
 });
+
+it.each([
+  [1013, 'otpExpired'],
+  [1014, 'otpInvalid'],
+] as const)(
+  'updates a rejected verification code (%i) when the language changes',
+  async (code, errorKey) => {
+    jest.mocked(apiService.emailLogin).mockResolvedValueOnce({
+      code,
+      message: 'provider detail',
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <EmailLogin onLoginSuccess={jest.fn()} />
+      </I18nextProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText(english.email), {
+      target: { value: 'learner@example.com' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(
+      screen.getByRole('button', { name: english.sendVerificationCode }),
+    );
+    const codeInput = screen.getByLabelText(english.verificationCode);
+    await waitFor(() => expect(codeInput).toBeEnabled());
+    fireEvent.change(codeInput, { target: { value: '1234' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: english.submitVerificationCode }),
+    );
+    await waitFor(() =>
+      expect(codeInput).toHaveAccessibleDescription(english[errorKey]),
+    );
+
+    await act(async () => {
+      await i18n.changeLanguage('fr-FR');
+    });
+
+    expect(codeInput).toHaveAccessibleDescription(french[errorKey]);
+    expect(screen.queryByText(english[errorKey])).not.toBeInTheDocument();
+  },
+);
