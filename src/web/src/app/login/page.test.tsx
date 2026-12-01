@@ -1,5 +1,11 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import AuthPage from './page';
 import i18n from '@/i18n';
 
@@ -109,7 +115,11 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/components/auth/PhoneLogin', () => ({
-  PhoneLogin: () => <div data-testid='phone-login' />,
+  PhoneLogin: () => (
+    <div data-testid='phone-login'>
+      <input aria-label='Phone number' />
+    </div>
+  ),
 }));
 
 jest.mock('@/components/auth/EmailLogin', () => ({
@@ -134,11 +144,31 @@ jest.mock('@/components/auth/PasswordLogin', () => ({
 
 jest.mock('@/components/language-select', () => ({
   __esModule: true,
-  default: ({ analyticsSurface }: { analyticsSurface: string }) => (
-    <div
+  default: ({
+    analyticsSurface,
+    language,
+    onSetLanguage,
+  }: {
+    analyticsSurface: string;
+    language: string;
+    onSetLanguage: (language: string) => void;
+  }) => (
+    <select
+      aria-label='Language'
       data-testid='language-select'
       data-analytics-surface={analyticsSurface}
-    />
+      value={language}
+      onChange={event => onSetLanguage(event.target.value)}
+    >
+      {['zh-CN', 'en-US', 'ur-PK'].map(locale => (
+        <option
+          key={locale}
+          value={locale}
+        >
+          {locale}
+        </option>
+      ))}
+    </select>
   ),
 }));
 
@@ -227,46 +257,71 @@ describe('AuthPage', () => {
     mockEnvState.runtimeConfigLoaded = true;
   });
 
-  it.each([
-    ['en-US', 'module.auth.problem'],
-    ['zh-CN', 'module.auth.submitFeedback'],
-  ])(
-    'shows the sign-in copy and opens feedback in %s',
-    async (locale, label) => {
-      i18n.language = i18n.resolvedLanguage = locale;
-      mockEnvState.loginMethodsEnabled = ['phone', 'password'];
-      render(<AuthPage />);
-
-      const feedback = await screen.findByRole('button', { name: label });
-      expect(screen.queryByText('module.auth.title')).not.toBeInTheDocument();
-      expect(document.title).toBe('module.auth.title');
-      expect(feedback).toHaveClass('underline');
-      expect(
-        screen.getByRole('button', { name: 'module.auth.phoneTab' }),
-      ).toBeVisible();
-      if (locale === 'zh-CN') {
-        expect(screen.getByText('module.auth.problem')).toBeVisible();
-      } else {
-        expect(
-          screen.queryByText('module.auth.submitFeedback'),
-        ).not.toBeInTheDocument();
-      }
-
-      fireEvent.click(feedback);
-      expect(screen.getByTestId('feedback-form')).toBeVisible();
-      fireEvent.click(
-        screen.getByRole('button', { name: 'module.auth.backToLogin' }),
-      );
-      expect(screen.getByTestId('phone-login')).toBeVisible();
-    },
-  );
-
   it('retains a stored Urdu interface language when no account preference exists', async () => {
     i18n.language = 'ur-PK';
     i18n.resolvedLanguage = 'ur-PK';
     render(<AuthPage />);
     await screen.findByTestId('language-select');
     expect(i18n.changeLanguage).toHaveBeenCalledWith('ur-PK');
+  });
+
+  it('preserves typed input while a new login language loads and after it is applied', async () => {
+    render(<AuthPage />);
+
+    const phoneInput = await screen.findByRole('textbox', {
+      name: 'Phone number',
+    });
+    fireEvent.change(phoneInput, { target: { value: '1380013' } });
+
+    let finishLanguageChange!: () => void;
+    const pendingLanguageChange = new Promise<void>(resolve => {
+      finishLanguageChange = resolve;
+    });
+    jest.mocked(i18n.changeLanguage).mockImplementationOnce(async () => {
+      await pendingLanguageChange;
+      i18n.language = 'en-US';
+      i18n.resolvedLanguage = 'en-US';
+      return i18n.t;
+    });
+
+    const languageSelect = screen.getByRole('combobox', { name: 'Language' });
+    fireEvent.change(languageSelect, { target: { value: 'en-US' } });
+
+    expect(i18n.changeLanguage).toHaveBeenCalledWith('en-US');
+    expect(phoneInput).toBeInTheDocument();
+    expect(phoneInput).toHaveValue('1380013');
+
+    await act(async () => {
+      finishLanguageChange();
+    });
+
+    expect(languageSelect).toHaveValue('en-US');
+    expect(phoneInput).toBeInTheDocument();
+    expect(phoneInput).toHaveValue('1380013');
+  });
+
+  it('preserves typed login input after a visit to the feedback form', async () => {
+    render(<AuthPage />);
+
+    const phoneInput = await screen.findByRole('textbox', {
+      name: 'Phone number',
+    });
+    fireEvent.change(phoneInput, { target: { value: '1380013' } });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.auth.submitFeedback' }),
+    );
+
+    expect(screen.getByTestId('feedback-form')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Phone number' })).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.auth.backToLogin' }),
+    );
+
+    expect(screen.getByRole('textbox', { name: 'Phone number' })).toHaveValue(
+      '1380013',
+    );
   });
 
   it('switches an authenticated browser session to a guest session on the login page', async () => {
@@ -332,8 +387,6 @@ describe('AuthPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('password-login')).toBeInTheDocument();
     });
-    expect(screen.queryByText('module.auth.login')).not.toBeInTheDocument();
-    expect(document.title).toBe('module.auth.login');
     expect(screen.getByTestId('password-login')).toHaveAttribute(
       'data-force-email-identifier',
       'false',
@@ -354,8 +407,6 @@ describe('AuthPage', () => {
       expect(screen.getByTestId('password-login')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('phone-login')).not.toBeInTheDocument();
-    expect(screen.queryByText('module.auth.login')).not.toBeInTheDocument();
-    expect(document.title).toBe('module.auth.title');
   });
 
   it('passes the current login context into email verification login', async () => {

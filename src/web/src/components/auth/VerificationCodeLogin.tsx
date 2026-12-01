@@ -1,5 +1,6 @@
 'use client';
 
+import type { I18nKey } from '@/types/i18n-keys';
 import type React from 'react';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -74,8 +75,12 @@ export function VerificationCodeLogin({
   const [showCodeInput, setShowCodeInput] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [countdown, setCountdown] = useState(0);
-  const [identifierError, setIdentifierError] = useState('');
-  const [captchaError, setCaptchaError] = useState('');
+  const [identifierErrorKey, setIdentifierErrorKey] = useState<I18nKey | null>(
+    null,
+  );
+  const identifierError = identifierErrorKey && t(identifierErrorKey);
+  const [captchaErrorKey, setCaptchaErrorKey] = useState<I18nKey | null>(null);
+  const captchaError = captchaErrorKey ? t(captchaErrorKey) : undefined;
   const [codeError, setCodeError] = useState('');
   const [pendingTermsAction, setPendingTermsAction] = useState<
     'sendCode' | 'signIn' | null
@@ -104,8 +109,8 @@ export function VerificationCodeLogin({
         autoComplete: undefined,
         label: t('module.auth.phone'),
         placeholder: t('module.auth.phonePlaceholder'),
-        emptyError: t('module.auth.phoneEmpty'),
-        invalidError: t('module.auth.phoneError'),
+        emptyErrorKey: 'module.auth.phoneEmpty' as const,
+        invalidErrorKey: 'module.auth.phoneError' as const,
         isValid: isValidPhoneNumber,
       }
     : {
@@ -114,8 +119,8 @@ export function VerificationCodeLogin({
         autoComplete: 'email',
         label: t('module.auth.email'),
         placeholder: t('module.auth.emailPlaceholder'),
-        emptyError: t('module.auth.emailEmpty'),
-        invalidError: t('module.auth.emailError'),
+        emptyErrorKey: 'module.auth.emailEmpty' as const,
+        invalidErrorKey: 'module.auth.emailError' as const,
         isValid: isValidEmail,
       };
   const codeInputId = isPhone ? 'otp' : 'email-code';
@@ -146,7 +151,7 @@ export function VerificationCodeLogin({
       }
       setCaptchaCode('');
       if (options?.clearError) {
-        setCaptchaError('');
+        setCaptchaErrorKey(null);
       }
       void refreshCaptcha({ clearCode: false }).catch(() => {
         // The request layer reports failures; keep the current form usable.
@@ -168,14 +173,14 @@ export function VerificationCodeLogin({
   const validateIdentifier = (value: string): boolean => {
     const normalizedValue = normalizeIdentifier(value);
     if (!normalizedValue) {
-      setIdentifierError(identifierConfig.emptyError);
+      setIdentifierErrorKey(identifierConfig.emptyErrorKey);
       return false;
     }
     if (!identifierConfig.isValid(normalizedValue)) {
-      setIdentifierError(identifierConfig.invalidError);
+      setIdentifierErrorKey(identifierConfig.invalidErrorKey);
       return false;
     }
-    setIdentifierError('');
+    setIdentifierErrorKey(null);
     return true;
   };
 
@@ -194,7 +199,7 @@ export function VerificationCodeLogin({
     if (value) {
       validateIdentifier(value);
     } else {
-      setIdentifierError('');
+      setIdentifierErrorKey(null);
     }
   };
 
@@ -207,8 +212,8 @@ export function VerificationCodeLogin({
       }
       let result: { rateLimited: boolean };
       if (isPhone) {
-        const captchaTicket = await verifyCaptcha(message => {
-          setCaptchaError(message);
+        const captchaTicket = await verifyCaptcha(key => {
+          setCaptchaErrorKey(key);
           resetCaptchaChallenge();
         });
         if (!captchaTicket) {
@@ -403,7 +408,7 @@ export function VerificationCodeLogin({
             onChange={value => {
               setCaptchaCode(value);
               if (captchaError) {
-                setCaptchaError('');
+                setCaptchaErrorKey(null);
               }
             }}
             onRefresh={() => {

@@ -8,6 +8,11 @@ import i18n from '@/i18n';
 const CAPTCHA_INCORRECT = 1009;
 const CAPTCHA_EXPIRED = 1010;
 
+type CaptchaErrorKey =
+  | 'module.auth.captchaRequired'
+  | 'server.user.checkCodeError'
+  | 'server.user.checkCodeExpired';
+
 type ApiEnvelope<T> = {
   code?: number;
   data?: T;
@@ -85,11 +90,13 @@ export function useCaptchaTicket(enabled = true) {
   }, [enabled, refreshCaptcha]);
 
   const verifyCaptcha = useCallback(
-    async (onRejected?: (message: string) => void): Promise<string | null> => {
+    async (
+      onRejected?: (key: CaptchaErrorKey) => void,
+    ): Promise<string | null> => {
       if (!captchaId || !captchaCode.trim()) {
         const message = t('module.auth.captchaRequired');
         toast({ title: message, variant: 'destructive' });
-        onRejected?.(message);
+        onRejected?.('module.auth.captchaRequired');
         return null;
       }
 
@@ -107,13 +114,13 @@ export function useCaptchaTicket(enabled = true) {
         const code =
           error instanceof Error && 'code' in error ? error.code : undefined;
         if (code === CAPTCHA_INCORRECT || code === CAPTCHA_EXPIRED) {
-          const message = t(
+          const key =
             code === CAPTCHA_INCORRECT
               ? 'server.user.checkCodeError'
-              : 'server.user.checkCodeExpired',
-          );
+              : 'server.user.checkCodeExpired';
+          const message = t(key);
           toast({ title: message, variant: 'destructive' });
-          onRejected?.(message);
+          onRejected?.(key);
         } else {
           toast({
             title: t('module.auth.captchaVerifyFailed'),
