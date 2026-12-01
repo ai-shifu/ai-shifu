@@ -1890,6 +1890,7 @@ const ScriptEditor = ({
                         </TabsList>
                       </Tabs>
                       <Button
+                        data-testid='learning-simulation-start'
                         type='button'
                         size='sm'
                         className='h-8 px-3 text-xs font-semibold text-[14px] shrink-0'
@@ -1909,6 +1910,7 @@ const ScriptEditor = ({
                   {!isDebugPanelOpen && (
                     <Button
                       ref={debugToggleButtonRef}
+                      data-testid='learning-simulation-toggle'
                       type='button'
                       variant='outline'
                       size='icon'
@@ -1950,6 +1952,7 @@ const ScriptEditor = ({
             {isDebugPanelOpen ? (
               <Button
                 ref={debugToggleButtonRef}
+                data-testid='learning-simulation-toggle'
                 type='button'
                 variant='outline'
                 size='icon'

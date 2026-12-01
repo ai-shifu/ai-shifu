@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const teaching = [
   'Pick one moment where learners hear an explanation but have little chance to try it.',
@@ -28,9 +28,38 @@ const lessonElement = (id: string, type: string, content: string) => ({
 
 test.use({ viewport: { width: 1512, height: 980 } });
 
+async function openGuideCourse(page: Page) {
+  await page.goto('/admin');
+  await page
+    .locator('[data-onboarding-id^="guide-course-card-"]')
+    .getByRole('link')
+    .click();
+}
+
 test('reopening Learning Simulation keeps the same teaching in view', async ({
   page,
 }) => {
+  await openGuideCourse(page);
+  await expectTeachingPositionPreserved(page);
+});
+
+test('reopening Learning Simulation keeps the same teaching in view with a Chinese profile', async ({
+  page,
+}) => {
+  await page.route('**/api/user/info', async route => {
+    const response = await route.fetch();
+    const profile = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...profile, data: { ...profile.data, language: 'zh-CN' } },
+    });
+  });
+  await openGuideCourse(page);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expectTeachingPositionPreserved(page);
+});
+
+async function expectTeachingPositionPreserved(page: Page) {
   const readingHeading = 'What to look for in the answers';
   const slides = ['A teaching sequence', 'A practice task', 'Useful feedback'];
   const run = [
@@ -55,12 +84,7 @@ test('reopening Learning Simulation keeps the same teaching in view', async ({
     }),
   );
 
-  await page.goto('/admin');
-  const courseLink = page
-    .locator('[data-onboarding-id^="guide-course-card-"]')
-    .getByRole('link');
-  await courseLink.click();
-  await page.getByRole('button', { name: 'Debug', exact: true }).click();
+  await page.getByTestId('learning-simulation-start').click();
 
   const transcript = page.locator('[class*="debugAreaContent"]');
   const heading = transcript.getByRole('heading', { name: readingHeading });
@@ -93,13 +117,10 @@ test('reopening Learning Simulation keeps the same teaching in view', async ({
   const readHeadingOffset = async () =>
     (await heading.boundingBox())!.y - (await transcript.boundingBox())!.y;
   const collapseAndReopen = async () => {
-    await page
-      .getByRole('button', { name: 'Collapse learning simulation' })
-      .click();
+    const toggle = page.getByTestId('learning-simulation-toggle');
+    await toggle.click();
     await expect(transcript).toBeHidden();
-    await page
-      .getByRole('button', { name: 'Expand learning simulation' })
-      .click();
+    await toggle.click();
     await expect(transcript).toBeVisible();
     await waitForSlideLayout();
   };
@@ -126,4 +147,4 @@ test('reopening Learning Simulation keeps the same teaching in view', async ({
   });
   await collapseAndReopen();
   expect(await transcript.evaluate(element => element.scrollTop)).toBe(end);
-});
+}
