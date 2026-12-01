@@ -16,18 +16,18 @@ import {
   ONBOARDING_TARGET_IDS,
 } from '@/lib/onboarding-targets';
 
-type BillingSidebarCardProps = {
+type BillingHeaderCardProps = {
   overview?: CreatorBillingOverview;
   isLoading?: boolean;
 };
 
-const BILLING_SIDEBAR_PACKAGES_CLICK_EVENT =
-  'creator_billing_sidebar_packages_click';
+const BILLING_HEADER_PACKAGES_CLICK_EVENT =
+  'creator_billing_header_packages_click';
 
-export function BillingSidebarCard({
+export function BillingHeaderCard({
   overview,
   isLoading = false,
-}: BillingSidebarCardProps) {
+}: BillingHeaderCardProps) {
   const { t } = useTranslation();
   const { trackEvent } = useTracking();
   const availableCredits = overview?.wallet?.available_credits;
@@ -46,7 +46,7 @@ export function BillingSidebarCard({
   const trackPackagesClick = () => {
     try {
       void Promise.resolve(
-        trackEvent(BILLING_SIDEBAR_PACKAGES_CLICK_EVENT, {}),
+        trackEvent(BILLING_HEADER_PACKAGES_CLICK_EVENT, {}),
       ).catch(() => {});
     } catch {
       // Billing navigation must remain available when analytics is unavailable.
@@ -55,7 +55,7 @@ export function BillingSidebarCard({
 
   return (
     <div
-      className='relative isolate mt-4 block rounded-[var(--border-radius-rounded-xl,14px)] border border-[var(--base-border,#E5E5E5)] bg-[var(--base-card,#FFF)] py-[14px] pl-4 pr-3 shadow-[0_10px_24px_rgba(15,23,42,0.06)] transition-colors hover:border-[var(--base-border-hover,#D4D4D4)]'
+      className='relative isolate block rounded-lg border border-[var(--base-border,#E5E5E5)] bg-[var(--base-card,#FFF)] px-3 py-2 transition-colors hover:border-[var(--base-border-hover,#D4D4D4)]'
       data-testid='admin-billing-sidebar-card'
     >
       <Link
@@ -63,7 +63,7 @@ export function BillingSidebarCard({
         aria-label={`${t('module.billing.sidebar.summaryTitle')} ${t(
           'module.billing.sidebar.upgradeCta',
         )}`}
-        className='absolute inset-0 z-0 rounded-[var(--border-radius-rounded-xl,14px)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400'
+        className='absolute inset-0 z-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400'
         data-testid='admin-billing-sidebar-primary-link'
         onClick={event => {
           if (event.button === 0) {
@@ -76,8 +76,8 @@ export function BillingSidebarCard({
           }
         }}
       />
-      <div className='pointer-events-none relative z-10'>
-        <div className='flex items-center justify-between gap-3 border-b border-[rgba(0,0,0,0.05)] pb-3 mr-1'>
+      <div className='pointer-events-none relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2'>
+        <div className='flex min-w-0 items-center gap-3'>
           <div className='flex min-w-0 items-center gap-2.5'>
             <div className='flex shrink-0 items-center justify-center text-slate-950'>
               <Crown className='h-4 w-4' />
@@ -95,7 +95,7 @@ export function BillingSidebarCard({
             {t('module.billing.sidebar.upgradeCta')}
           </span>
         </div>
-        <div className='pt-3'>
+        <div className='flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1'>
           <div
             className='flex min-w-0 items-center justify-between gap-3 text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-normal,400)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-card-foreground,#0A0A0A)]'
             {...buildOnboardingTargetProps(
@@ -112,7 +112,7 @@ export function BillingSidebarCard({
               {creditsValue}
             </span>
           </div>
-          <div className='flex min-w-0 items-center justify-between gap-3 pt-2.5 text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-normal,400)] leading-[var(--text-sm-line-height,20px)] text-[rgba(10,10,10,0.45)]'>
+          <div className='flex min-w-0 items-center justify-between gap-3 text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-normal,400)] leading-[var(--text-sm-line-height,20px)] text-[rgba(10,10,10,0.45)]'>
             <div className='min-w-0'>
               {expiryCountdown ? (
                 <p className='truncate'>{expiryCountdown}</p>

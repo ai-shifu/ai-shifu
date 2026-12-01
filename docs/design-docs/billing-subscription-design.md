@@ -1214,7 +1214,7 @@ v1 前端不新建全局 billing store，默认采用：
 当前批次固定采用 Figma `方案1` 浅色稿，对 creator admin 侧只落一个 Billing Center 单路由，避免一开始拆太多子页面。
 
 - 新增 `src/web/src/app/admin/billing/page.tsx`
-- 在 `src/web/src/app/admin/layout.tsx` 侧边栏新增常驻 `我的会员` 卡片
+- 在 `src/web/src/app/admin/layout.tsx` 管理后台页头显示 `我的会员` 卡片
 - 在 `src/web/src/app/admin/layout.tsx` 侧边栏新增 `会员与积分` 菜单，统一跳转到 `/admin/billing`
 - Billing Center 使用 `Tabs` 拆成两个视图：
   - `套餐与积分`
@@ -1234,7 +1234,9 @@ v1 前端不新建全局 billing store，默认采用：
   - 展示 bucket 来源摘要、积分流水、来源类型、余额变化，以及最近 activity
   - usage 类明细通过右侧 detail sheet 展开
 
-#### 7.5.2 侧边账务卡片导航埋点
+#### 7.5.2 账务卡片导航埋点
+
+##### 侧边栏入口（历史）
 
 - Business question：管理后台侧边账务卡片是否是值得保留的套餐入口。
 - Metric definition：按滚动 7 天和 30 天统计被接受的套餐入口原始交互次数；当前没有曝光事件，因此不得将其解释为点击率，也不得和 checkout 事件组成精确漏斗。
@@ -1246,10 +1248,18 @@ v1 前端不新建全局 billing store，默认采用：
 - Deduplication：每个 DOM 激活最多发送一次；不跨点击、页面或会话去重。键盘路径只监听链接产生的 `click`，不额外监听 `keydown`，避免双计。
 - Correlation：无 feature-owned correlation ID，不与 checkout 做逐次关联；共享 helper 的既有 transport fields 不作为新 consumer 依赖。
 - Consumers：产品与账务团队的管理后台套餐入口原始流量趋势分析。
-- Compatibility：新增 v1 事件，不复用或改写既有 `creator_billing_checkout_click`。
+- Compatibility：保留侧边栏原有统计口径和历史数据。页头上线后的数据使用下方的新事件。
 - Verification：聚焦组件测试覆盖普通点击、Enter、Space、Meta/Ctrl/Shift 修饰键、鼠标中键、非导航辅助点击、详情链接排除、精确空载荷，以及同步抛错和异步拒绝时原生链接仍可继续导航；布局测试覆盖账务能力关闭时不渲染入口。
 
 Feature-owned payload 固定为 `{}`。共享 `useTracking` 仍会自动添加既有的 `user_type`、`user_id`、`device` 和 `timeStamp` transport fields；这些字段不是本事件新增的契约字段，新 consumer 不得依赖它们。不得添加 URL、query、referrer、账务数据、用户输入、错误原文或关联 ID；埋点始终 fail-open，不得阻塞或改变导航。
+
+##### 页头入口
+
+产品与账务团队使用 `creator_billing_header_packages_click` 评估管理后台页头的套餐入口是否值得保留。报表按滚动 7 天和 30 天统计有效链接激活的原始次数，无曝光分母。
+
+账务能力已开启且显示页头账务卡片的已登录后台用户（包括运营管理员）激活套餐主链接时，使用共享 `useTracking` 在原生导航前发送该事件。仅统计鼠标主键、Enter、带修饰键的主键和鼠标中键激活。游客、未确认登录的用户、受[共享用户排除规则](../references/frontend-product-analytics.md#analytics-user-exclusions)限制的账号、浏览器上下文菜单和详情链接均不计入。每次原生激活最多发送一次，后续独立激活分别计数。
+
+功能载荷固定为 `{}`，不含功能关联 ID，且不使用共享传输字段关联 checkout。页头趋势使用新事件，侧边栏趋势继续读取 `creator_billing_sidebar_packages_click` 的历史数据。发送失败时原生导航继续。组件测试验证事件名、空载荷、各激活方式、重复激活和排除项，以及同步抛错和异步拒绝时的导航；布局测试覆盖账务关闭时入口隐藏。
 
 #### 7.5.3 海外订阅自动续订管理埋点
 
@@ -1279,7 +1289,7 @@ Feature-owned payload 固定为 `{}`。共享 `useTracking` 仍会自动添加�
 
 当前 `src/web/src/components/billing/` 的主要组件包括：
 
-- `BillingSidebarCard.tsx`
+- `BillingHeaderCard.tsx`
 - `BillingAlertsBanner.tsx`
 - `BillingOverviewCards.tsx`
 - `BillingOverviewShowcase.tsx`

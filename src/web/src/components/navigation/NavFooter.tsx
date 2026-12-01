@@ -20,10 +20,11 @@ export type NavFooterHandle = {
 type NavFooterProps = {
   onClick?: MouseEventHandler<HTMLDivElement>;
   isCollapse?: boolean;
+  placement?: 'footer' | 'header';
 };
 
 export const NavFooter = forwardRef<NavFooterHandle, NavFooterProps>(
-  ({ onClick, isCollapse = false }, ref) => {
+  ({ onClick, isCollapse = false, placement = 'footer' }, ref) => {
     const { t } = useTranslation();
 
     const userInfo = useUserStore(state => state.userInfo);
@@ -40,7 +41,11 @@ export const NavFooter = forwardRef<NavFooterHandle, NavFooterProps>(
 
     return (
       <div
-        className={clsx(styles.navFooter, isCollapse ? styles.collapse : '')}
+        className={clsx(
+          styles.navFooter,
+          isCollapse && styles.collapse,
+          placement === 'header' && styles.header,
+        )}
         data-clickable='true'
         onClick={onClick}
         ref={htmlRef}

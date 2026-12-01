@@ -6,12 +6,14 @@ import { ChevronDown } from 'lucide-react';
 import LogoWithText from '@/components/logo/LogoWithText';
 import MainMenuModal from '@/components/navigation/MainMenuModal';
 import NavFooter from '@/components/navigation/NavFooter';
-import { BillingSidebarCard } from '@/components/billing/BillingSidebarCard';
+import { BillingHeaderCard } from '@/components/billing/BillingHeaderCard';
 import { cn } from '@/lib/utils';
 import { CreatorBillingOverview } from '@/types/billing';
 import adminSidebarStyles from './SidebarContent.module.scss';
 import { AdminMenuItem } from './admin-menu';
-import styles from './layout.module.scss';
+
+const NAV_ITEM_CLASS =
+  'inline-flex max-w-full items-center gap-2 rounded-lg px-3 py-2 text-start text-sm font-medium leading-5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&>svg]:shrink-0';
 
 export type SidebarContentProps = {
   menuItems: AdminMenuItem[];
@@ -153,7 +155,7 @@ export const SidebarContent = ({
           return (
             <div
               key={item.id || `divider-${level}-${index}`}
-              className='h-px bg-gray-200'
+              className='h-px basis-full bg-border'
             ></div>
           );
         }
@@ -168,18 +170,16 @@ export const SidebarContent = ({
           return (
             <div
               key={key}
-              className='space-y-1'
+              className='contents'
             >
               <button
                 type='button'
-                className={cn(
-                  'flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-gray-100',
-                )}
+                className={NAV_ITEM_CLASS}
                 aria-expanded={isExpanded}
                 onClick={() => toggleMenuItem(itemId)}
               >
                 {item.icon}
-                <span className='min-w-0 flex-1 truncate whitespace-nowrap'>
+                <span className='min-w-0 [overflow-wrap:anywhere]'>
                   {item.label}
                 </span>
                 <ChevronDown
@@ -190,7 +190,7 @@ export const SidebarContent = ({
                 />
               </button>
               {isExpanded ? (
-                <div className='space-y-1'>
+                <div className='flex basis-full flex-wrap gap-1 border-t border-border pt-1'>
                   {renderMenuItems(item.children || [], level + 1)}
                 </div>
               ) : null}
@@ -204,14 +204,13 @@ export const SidebarContent = ({
             href={item.href || '#'}
             data-testid={item.id ? `admin-nav-${item.id}` : undefined}
             className={cn(
-              'flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 hover:bg-gray-100',
-              isActive && 'bg-gray-200 text-gray-900',
-              level > 0 && 'ml-6 text-[0.95rem]',
+              NAV_ITEM_CLASS,
+              isActive && 'bg-muted text-foreground',
             )}
             aria-current={isActive ? 'page' : undefined}
           >
             {item.icon ? item.icon : null}
-            <span className='min-w-0 flex-1 truncate whitespace-nowrap'>
+            <span className='min-w-0 [overflow-wrap:anywhere]'>
               {item.label}
             </span>
           </Link>
@@ -221,61 +220,57 @@ export const SidebarContent = ({
   );
 
   return (
-    <div
-      className={cn(
-        'relative isolate flex h-full min-h-0 flex-col',
-        styles.adminLayout,
-      )}
-    >
-      <h1 className={cn('text-xl font-bold p-4', styles.adminLogo)}>
-        <LogoWithText
-          direction='row'
-          size={32}
-        />
-      </h1>
-      <div className='relative z-0 flex min-h-0 flex-1 flex-col p-2'>
-        {loading ? (
-          <div
-            className='space-y-3 px-2 pt-2 animate-pulse'
-            aria-label='admin-sidebar-loading'
-          >
-            <div className='h-10 rounded-lg bg-gray-200' />
-            <div className='h-10 rounded-lg bg-gray-200' />
-            <div className='h-10 rounded-lg bg-gray-200' />
-            <div className='h-10 rounded-lg bg-gray-200' />
-          </div>
-        ) : (
-          <>
-            {/* Keep the menu list flexible so the billing card stays pinned to the bottom. */}
+    <header className='relative z-10 shrink-0 border-b border-border bg-background'>
+      <div className='mx-auto grid max-w-6xl grid-cols-[1fr_auto] items-center gap-x-5 px-4 py-2 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_auto]'>
+        <h1 className='min-w-0'>
+          <LogoWithText
+            direction='row'
+            size={28}
+          />
+        </h1>
+        <div className='col-span-full row-start-2 min-w-0 pt-1 md:col-span-1 md:col-start-2 md:row-start-1 md:pt-0'>
+          {loading ? (
+            <div
+              aria-label='admin-sidebar-loading'
+              className='flex h-9 items-center gap-2 animate-pulse'
+            >
+              <div className='h-6 w-20 rounded-lg bg-muted' />
+              <div className='h-6 w-20 rounded-lg bg-muted' />
+              <div className='h-6 w-24 rounded-lg bg-muted' />
+            </div>
+          ) : (
             <nav
-              className='relative z-0 min-h-0 flex-1 space-y-1 overflow-y-auto'
+              className='flex max-h-[26dvh] flex-wrap items-center gap-1 overflow-y-auto'
               data-testid='admin-sidebar-nav'
             >
               {renderMenuItems(menuItems)}
             </nav>
-            {showBillingCard && !userMenuOpen ? (
-              <BillingSidebarCard
-                overview={billingOverview}
-                isLoading={billingOverviewLoading}
-              />
-            ) : null}
-          </>
-        )}
+          )}
+        </div>
+        <div className={adminSidebarStyles.account}>
+          <NavFooter
+            placement='header'
+            ref={footerRef}
+            onClick={onFooterClick}
+          />
+          <MainMenuModal
+            open={userMenuOpen}
+            onClose={onUserMenuClose}
+            className={userMenuClassName || adminSidebarStyles.navMenuPopup}
+            onPersonalInfoClick={onPersonalInfoClick}
+            onAboutCloseAutoFocus={() => footerRef.current?.focus()}
+            surface='admin'
+          />
+        </div>
+        {!loading && showBillingCard && !userMenuOpen ? (
+          <div className='col-span-full pt-2'>
+            <BillingHeaderCard
+              overview={billingOverview}
+              isLoading={billingOverviewLoading}
+            />
+          </div>
+        ) : null}
       </div>
-      <div className='relative z-50 shrink-0'>
-        <NavFooter
-          ref={footerRef}
-          onClick={onFooterClick}
-        />
-        <MainMenuModal
-          open={userMenuOpen}
-          onClose={onUserMenuClose}
-          className={userMenuClassName || adminSidebarStyles.navMenuPopup}
-          onPersonalInfoClick={onPersonalInfoClick}
-          onAboutCloseAutoFocus={() => footerRef.current?.focus()}
-          surface='admin'
-        />
-      </div>
-    </div>
+    </header>
   );
 };

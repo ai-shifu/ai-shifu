@@ -221,24 +221,22 @@ const MainInterface = ({
         />
       ) : null}
       <ContactSideRail />
-      <div className='flex h-dvh overflow-hidden bg-stone-50'>
-        <div className='w-[280px] shrink-0'>
-          <SidebarContent
-            menuItems={menuItems}
-            loading={!menuReady}
-            footerRef={desktopFooterRef}
-            userMenuOpen={desktopMenuOpen}
-            onFooterClick={onDesktopFooterClick}
-            onUserMenuClose={handleDesktopMenuClose}
-            onPersonalInfoClick={openLearnerProfileSettings}
-            activePath={pathname}
-            showBillingCard={billingEnabled}
-            billingOverview={billingOverview}
-            billingOverviewLoading={billingOverviewLoading}
-          />
-        </div>
+      <div className='flex h-dvh flex-col overflow-hidden bg-background'>
+        <SidebarContent
+          menuItems={menuItems}
+          loading={!menuReady}
+          footerRef={desktopFooterRef}
+          userMenuOpen={desktopMenuOpen}
+          onFooterClick={onDesktopFooterClick}
+          onUserMenuClose={handleDesktopMenuClose}
+          onPersonalInfoClick={openLearnerProfileSettings}
+          activePath={pathname}
+          showBillingCard={billingEnabled}
+          billingOverview={billingOverview}
+          billingOverviewLoading={billingOverviewLoading}
+        />
         <div
-          className='flex-1 overflow-y-auto overflow-x-hidden bg-background'
+          className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-background'
           data-testid='admin-layout-content'
         >
           <div className='mx-auto box-border flex h-full min-h-0 max-w-6xl flex-col px-6 py-[22px]'>

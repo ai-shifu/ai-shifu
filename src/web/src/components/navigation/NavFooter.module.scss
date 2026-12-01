@@ -52,6 +52,21 @@
     }
   }
 
+  &.header {
+    padding-block: 10px;
+    border: 0;
+    border-radius: 8px;
+
+    .userSection {
+      gap: 8px;
+      padding-inline: 10px;
+
+      .userName {
+        line-height: 20px;
+      }
+    }
+  }
+
   &.collapse {
     .userSection {
       padding: 0 14px;

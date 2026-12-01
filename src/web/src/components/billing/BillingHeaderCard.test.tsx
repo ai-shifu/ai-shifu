@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BillingSidebarCard } from './BillingSidebarCard';
+import { BillingHeaderCard } from './BillingHeaderCard';
 
 const mockTrackEvent = jest.fn();
 const mockNavigationContinuation = jest.fn();
@@ -53,20 +53,20 @@ jest.mock('@/hooks/use-tracking', () => ({
   }),
 }));
 
-describe('BillingSidebarCard', () => {
+describe('BillingHeaderCard', () => {
   beforeEach(() => {
     mockTrackEvent.mockReset();
     mockNavigationContinuation.mockReset();
   });
 
   const renderCard = () => {
-    render(<BillingSidebarCard />);
+    render(<BillingHeaderCard />);
     return screen.getByRole('link', {
       name: 'module.billing.sidebar.summaryTitle module.billing.sidebar.upgradeCta',
     });
   };
 
-  test('tracks one privacy-safe event for a primary packages activation', () => {
+  test('tracks one header event with an empty payload for a primary packages activation', () => {
     const packagesLink = renderCard();
 
     expect(mockTrackEvent).not.toHaveBeenCalled();
@@ -75,7 +75,7 @@ describe('BillingSidebarCard', () => {
 
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
     expect(mockTrackEvent).toHaveBeenCalledWith(
-      'creator_billing_sidebar_packages_click',
+      'creator_billing_header_packages_click',
       {},
     );
     expect(mockNavigationContinuation).toHaveBeenCalledWith(
@@ -103,7 +103,7 @@ describe('BillingSidebarCard', () => {
 
     expect(mockTrackEvent.mock.calls).toEqual(
       Array.from({ length: 5 }, () => [
-        'creator_billing_sidebar_packages_click',
+        'creator_billing_header_packages_click',
         {},
       ]),
     );
@@ -115,12 +115,12 @@ describe('BillingSidebarCard', () => {
 
   test('does not track render, rerender, Space, or a right-button auxiliary click', async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<BillingSidebarCard />);
+    const { rerender } = render(<BillingHeaderCard />);
     const packagesLink = screen.getByRole('link', {
       name: 'module.billing.sidebar.summaryTitle module.billing.sidebar.upgradeCta',
     });
 
-    rerender(<BillingSidebarCard isLoading />);
+    rerender(<BillingHeaderCard isLoading />);
     packagesLink.focus();
     await user.keyboard(' ');
     fireEvent(

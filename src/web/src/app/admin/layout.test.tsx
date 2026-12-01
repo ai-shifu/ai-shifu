@@ -977,7 +977,12 @@ describe('AdminLayout', () => {
     expect(
       screen.getByTestId('admin-layout-content').firstElementChild,
     ).toHaveClass('box-border');
-    expect(screen.getByTestId('admin-sidebar-nav')).toHaveClass('flex-1');
+    expect(screen.getByRole('banner')).toContainElement(
+      screen.getByRole('navigation'),
+    );
+    expect(screen.getByRole('banner').nextElementSibling).toBe(
+      screen.getByTestId('admin-layout-content'),
+    );
     expect(
       screen.getByTestId('admin-billing-sidebar-card'),
     ).toBeInTheDocument();

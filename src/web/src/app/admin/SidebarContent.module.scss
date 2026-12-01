@@ -1,9 +1,16 @@
-.navMenuPopup {
+.account {
+  position: relative;
+  grid-column: -2 / -1;
+  grid-row: 1;
+  justify-self: end;
+  max-inline-size: min(52vw, 14rem);
+}
+
+.account .navMenuPopup {
   position: absolute;
-  width: 250px;
-  left: 50%;
-  transform: translate(-50%);
-  bottom: var(--account-menu-bottom-offset, 60px);
-  top: auto;
-  z-index: 999;
+  inline-size: min(250px, calc(100vw - 2rem));
+  left: auto;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  z-index: 1;
 }
