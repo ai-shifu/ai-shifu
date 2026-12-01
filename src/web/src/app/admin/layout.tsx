@@ -290,20 +290,28 @@ const MainInterface = ({
         <aside
           className={cn(
             'relative shrink-0 bg-stone-50',
-            sidebarExpanded ? 'w-full sm:w-[280px]' : 'w-12 border-e',
+            sidebarExpanded
+              ? compact
+                ? 'w-full'
+                : 'w-[280px]'
+              : 'w-12 border-e',
           )}
           onKeyDown={event => {
             if (
-              event.key === 'Escape' &&
-              compact &&
-              sidebarExpanded &&
-              !desktopMenuOpen &&
-              !event.defaultPrevented &&
-              event.currentTarget.contains(event.target as Node)
+              event.key !== 'Escape' ||
+              !compact ||
+              !sidebarExpanded ||
+              event.defaultPrevented ||
+              !event.currentTarget.contains(event.target as Node)
             ) {
-              event.preventDefault();
-              toggleSidebar();
+              return;
             }
+            event.preventDefault();
+            if (desktopMenuOpen) {
+              closeDesktopMenu();
+              return;
+            }
+            toggleSidebar();
           }}
         >
           <Button
