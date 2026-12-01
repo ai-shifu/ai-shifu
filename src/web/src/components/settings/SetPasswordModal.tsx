@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { I18nKey } from '@/types/i18n-keys';
+
 import SettingBaseModal from './SettingBaseModal';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -65,7 +67,8 @@ export const SetPasswordModal = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [confirmError, setConfirmError] = useState('');
-  const [captchaError, setCaptchaError] = useState('');
+  const [captchaErrorKey, setCaptchaErrorKey] = useState<I18nKey | null>(null);
+  const captchaError = captchaErrorKey ? t(captchaErrorKey) : undefined;
   const previousCountdownRef = useRef(0);
   const {
     captchaImage,
@@ -88,7 +91,7 @@ export const SetPasswordModal = ({
     setIsSubmitting(false);
     setPasswordError('');
     setConfirmError('');
-    setCaptchaError('');
+    setCaptchaErrorKey(null);
   }, [open]);
 
   useEffect(() => {
@@ -118,7 +121,7 @@ export const SetPasswordModal = ({
       return;
     }
     if (previousCountdownRef.current > 0 && countdown === 0) {
-      setCaptchaError(prev => (prev ? '' : prev));
+      setCaptchaErrorKey(prev => (prev ? null : prev));
       void refreshCaptcha().catch(() => {});
     }
     previousCountdownRef.current = countdown;
@@ -178,7 +181,7 @@ export const SetPasswordModal = ({
       setIsSending(true);
       if (activeMethod === 'phone') {
         if (!captchaCode.trim()) {
-          setCaptchaError(t('module.auth.captchaRequired'));
+          setCaptchaErrorKey('module.auth.captchaRequired');
           toast({
             'data-failure-category': 'verification',
             title: t('module.auth.captchaRequired'),
@@ -193,7 +196,7 @@ export const SetPasswordModal = ({
           ) {
             return;
           }
-          setCaptchaError(t(key));
+          setCaptchaErrorKey(key);
           setCaptchaCode('');
           void refreshCaptcha({ clearCode: false }).catch(() => {
             // The request layer reports failures; keep the current form usable.
@@ -368,12 +371,12 @@ export const SetPasswordModal = ({
             error={captchaError}
             onChange={value => {
               setCaptchaCode(value);
-              if (captchaError) {
-                setCaptchaError('');
+              if (captchaErrorKey) {
+                setCaptchaErrorKey(null);
               }
             }}
             onRefresh={() => {
-              setCaptchaError('');
+              setCaptchaErrorKey(null);
               void refreshCaptcha().catch(() => {});
             }}
           />

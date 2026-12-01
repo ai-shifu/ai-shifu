@@ -16,6 +16,10 @@ const mockUserStoreState = {
     email: string;
   } | null,
 };
+const mockTranslationState = {
+  language: 'en-US',
+  messages: null as null | Record<string, Record<string, string>>,
+};
 const defaultUserInfo = {
   mobile: '',
   email: 'learner@example.com',
@@ -23,8 +27,15 @@ const defaultUserInfo = {
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: Record<string, unknown>) =>
-      values?.count ? `${key}:${values.count}` : key,
+    t: (key: string, values?: Record<string, unknown>) => {
+      if (values?.count !== undefined) {
+        return `${key}:${values.count}`;
+      }
+      return (
+        mockTranslationState.messages?.[mockTranslationState.language]?.[key] ??
+        key
+      );
+    },
   }),
 }));
 
@@ -90,6 +101,8 @@ jest.mock('./SettingBaseModal', () => ({
 describe('SetPasswordModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTranslationState.language = 'en-US';
+    mockTranslationState.messages = null;
     mockSendEmailCode.mockResolvedValue({ code: 0 });
     mockSendSmsCode.mockResolvedValue({ code: 0 });
     mockSetPassword.mockResolvedValue({ code: 0 });
@@ -275,6 +288,58 @@ describe('SetPasswordModal', () => {
       expect(screen.getByText(title)).not.toBeVisible();
       expect(captcha).not.toHaveClass('glow');
       expect(captcha).not.toHaveClass('shake');
+    },
+  );
+
+  it.each([
+    [
+      1009,
+      'server.user.checkCodeError',
+      'English captcha incorrect',
+      'French captcha incorrect',
+    ],
+    [
+      1010,
+      'server.user.checkCodeExpired',
+      'English captcha expired',
+      'French captcha expired',
+    ],
+  ] as const)(
+    'updates a rejected CAPTCHA (%i) when the language changes',
+    async (code, key, english, french) => {
+      mockTranslationState.messages = {
+        'en-US': { [key]: english },
+        'fr-FR': { [key]: french },
+      };
+      mockUserStoreState.userInfo = { mobile: '13800000000', email: '' };
+      mockVerifyCaptcha.mockRejectedValueOnce(
+        Object.assign(new Error('Verification timed out'), { code }),
+      );
+      const { rerender } = render(
+        <SetPasswordModal
+          open
+          onClose={jest.fn()}
+        />,
+      );
+      const captcha = screen.getByLabelText('module.auth.captchaPrompt');
+      await waitFor(() => expect(captcha).toBeEnabled());
+      fireEvent.change(captcha, { target: { value: '9999' } });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.settings.sendCode' }),
+      );
+
+      await waitFor(() => expect(captcha).toHaveAccessibleDescription(english));
+
+      mockTranslationState.language = 'fr-FR';
+      rerender(
+        <SetPasswordModal
+          open
+          onClose={jest.fn()}
+        />,
+      );
+
+      expect(captcha).toHaveAccessibleDescription(french);
+      expect(screen.queryByText(english)).not.toBeInTheDocument();
     },
   );
 
