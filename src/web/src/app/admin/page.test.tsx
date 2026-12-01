@@ -397,7 +397,18 @@ describe('AdminPage', () => {
     expect(mockGetShifuList).toHaveBeenLastCalledWith(
       expect.objectContaining({ archived: true, page_index: 1 }),
     );
-    expect(createCard).toBeEnabled();
+    // Re-query the live page. The button stored before the switch stays
+    // enabled after React removes it, so that reference cannot prove the
+    // New Course card is still there.
+    expect(
+      within(
+        screen.getByRole('region', {
+          name: 'module.shifuSetting.createNewCourseSection',
+        }),
+      ).getByRole('button', {
+        name: 'common.core.createBlankShifu',
+      }),
+    ).toBeEnabled();
   });
 
   test('tracks manual course creation attempts and results without free-form course fields', async () => {
