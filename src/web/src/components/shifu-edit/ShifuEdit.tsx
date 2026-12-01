@@ -100,6 +100,17 @@ const PROFILE_RECOVERY_INITIAL_DELAY_MS = 1000;
 const PROFILE_RECOVERY_MAX_DELAY_MS = 10000;
 // Analytics classification only; variable-name validation belongs to the shared grammar.
 const LEGACY_VARIABLE_IDENTIFIER_FOR_ANALYTICS = /^[\p{L}\p{N}_]+$/u;
+type LessonPreviewActivation = 'start' | 'keyboard_reopen';
+
+const lessonPreviewHasTextVariableKeys = (sourceMdflow: string) =>
+  extractVariableNames(sourceMdflow).some(
+    name => !LEGACY_VARIABLE_IDENTIFIER_FOR_ANALYTICS.test(name),
+  );
+
+// A pointer click reports a click count of at least 1. Enter and Space report 0.
+const isKeyboardButtonActivation = (
+  event: React.MouseEvent<HTMLButtonElement>,
+) => event.detail === 0;
 
 export const resolveEditorOnboardingTriggerSource = (
   source: string | null | undefined,
@@ -128,6 +139,19 @@ const ScriptEditor = ({
   const { t, i18n } = useTranslation();
   const { t: tOnboarding } = useTranslation('module.onboarding');
   const { trackEvent } = useTracking();
+  const trackLessonPreviewClick = (
+    activation: LessonPreviewActivation,
+    shifuBid: string,
+    outlineBid: string,
+    sourceMdflow: string,
+  ) => {
+    trackEvent('creator_lesson_preview_click', {
+      shifu_bid: shifuBid,
+      outline_bid: outlineBid,
+      has_text_variable_keys: lessonPreviewHasTextVariableKeys(sourceMdflow),
+      activation,
+    });
+  };
   const searchParams = useSearchParams();
   const profile = useUserStore(state => state.userInfo);
   const isInitialized = useUserStore(state => state.isInitialized);
@@ -965,11 +989,26 @@ const ScriptEditor = ({
     });
   }, [draftConflictMode, latestDraftMeta, syncDraftFromRemote]);
 
-  const handleToggleDebugPanel = ({
-    currentTarget,
-  }: React.MouseEvent<HTMLButtonElement>) => {
+  const handleToggleDebugPanel = (
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    const { currentTarget } = event;
     restoreDebugToggleFocusRef.current =
       currentTarget === currentTarget.ownerDocument.activeElement;
+    if (
+      !isDebugPanelOpen &&
+      isKeyboardButtonActivation(event) &&
+      canDebug &&
+      currentShifu?.bid &&
+      currentNode?.bid
+    ) {
+      trackLessonPreviewClick(
+        'keyboard_reopen',
+        currentShifu.bid,
+        currentNode.bid,
+        mdflow,
+      );
+    }
     setIsDebugPanelOpen(prev => !prev);
   };
 
@@ -1051,13 +1090,7 @@ const ScriptEditor = ({
       // since Debug was initiated.
       return targetOutline !== currentNodeBidRef.current;
     };
-    trackEvent('creator_lesson_preview_click', {
-      shifu_bid: targetShifu,
-      outline_bid: targetOutline,
-      has_text_variable_keys: extractVariableNames(targetMdflow).some(
-        name => !LEGACY_VARIABLE_IDENTIFIER_FOR_ANALYTICS.test(name),
-      ),
-    });
+    trackLessonPreviewClick('start', targetShifu, targetOutline, targetMdflow);
     setIsDebugPanelOpen(true);
     setIsDebugPreparing(true);
     resetDebugSession();

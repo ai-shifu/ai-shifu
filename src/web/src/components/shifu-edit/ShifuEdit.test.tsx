@@ -1305,6 +1305,7 @@ describe('ShifuEdit draft conflict checks', () => {
         shifu_bid: 'shifu-1',
         outline_bid: 'lesson-1',
         has_text_variable_keys: hasTextVariableKeys,
+        activation: 'start',
       };
       baseActions.saveMdflow.mockImplementation(async () => {
         expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -1348,6 +1349,7 @@ describe('ShifuEdit draft conflict checks', () => {
       ]);
       const payload = mockTrackEvent.mock.calls[0][1];
       expect(Object.keys(payload).sort()).toEqual([
+        'activation',
         'has_text_variable_keys',
         'outline_bid',
         'shifu_bid',
@@ -1548,6 +1550,124 @@ describe('ShifuEdit draft conflict checks', () => {
 
     await user.keyboard('{Enter}');
     expect(expand()).toHaveFocus();
+  });
+
+  test('records a keyboard reopen separately from a Debug start', async () => {
+    const user = userEvent.setup();
+    setLessonNode();
+    const mdflow = '?[%{{ 你的性别是？ }} 男 | 女]';
+    mockShifuState.mdflow = mdflow;
+    baseActions.getCurrentMdflow.mockReturnValue(mdflow);
+    // The shared hook absorbs transport failures; an unavailable tracker must not gate the pane.
+    mockTrackEvent.mockResolvedValue(false);
+    baseActions.prepareDebugSession.mockResolvedValue({
+      variableValues: {},
+      blockCount: 0,
+      systemVariableKeys: [],
+      allVariableKeys: [],
+      unusedVariableKeys: [],
+    });
+    const startPayload = {
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+      has_text_variable_keys: true,
+      activation: 'start',
+    };
+    const reopenPayload = {
+      ...startPayload,
+      activation: 'keyboard_reopen',
+    };
+    const previewEvent = (payload: typeof startPayload) => [
+      'creator_lesson_preview_click',
+      payload,
+    ];
+
+    render(<ScriptEditor id='shifu-1' />);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    const startButton = screen.getByRole('button', {
+      name: 'module.shifu.previewArea.action',
+    });
+    startButton.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(mockStartDebugRun).toHaveBeenCalledTimes(1));
+    expect(mockTrackEvent.mock.calls).toEqual([previewEvent(startPayload)]);
+
+    const collapse = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' });
+    const expand = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.open' });
+    collapse().focus();
+    await user.keyboard('{Enter}');
+    expect(expand()).toHaveFocus();
+    expect(mockTrackEvent.mock.calls).toEqual([previewEvent(startPayload)]);
+
+    await user.keyboard('{Enter}');
+    expect(collapse()).toHaveFocus();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      previewEvent(startPayload),
+      previewEvent(reopenPayload),
+    ]);
+
+    await user.click(collapse());
+    await user.click(expand());
+    expect(collapse()).toHaveFocus();
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+
+    collapse().focus();
+    await user.keyboard('{Enter}');
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+    await user.keyboard('{Enter}');
+    expect(mockTrackEvent.mock.calls).toEqual([
+      previewEvent(startPayload),
+      previewEvent(reopenPayload),
+      previewEvent(reopenPayload),
+    ]);
+
+    const payload = mockTrackEvent.mock.calls[1][1];
+    expect(Object.keys(payload).sort()).toEqual([
+      'activation',
+      'has_text_variable_keys',
+      'outline_bid',
+      'shifu_bid',
+    ]);
+    for (const field of [
+      'mdflow',
+      'source',
+      'name',
+      'key',
+      'keys',
+      'variable_name',
+      'variable_keys',
+      'question',
+      'prompt',
+      'content',
+      'answer',
+    ]) {
+      expect(payload).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(payload)).not.toContain(mdflow);
+    expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not record a keyboard pane open when preview is not eligible', async () => {
+    const user = userEvent.setup();
+    setLessonNode();
+    mockShifuState.isMdflowLoaded = false;
+    mockTrackEvent.mockResolvedValue(false);
+    render(<ScriptEditor id='shifu-1' />);
+
+    const expand = screen.getByRole('button', {
+      name: 'module.shifu.previewArea.open',
+    });
+    expand.focus();
+    await user.keyboard('{Enter}');
+
+    expect(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' }),
+    ).toHaveFocus();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(baseActions.prepareDebugSession).not.toHaveBeenCalled();
   });
 
   test.each([
