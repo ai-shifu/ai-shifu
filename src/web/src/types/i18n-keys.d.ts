@@ -206,6 +206,7 @@ export type I18nKey =
   | 'module.auth.phoneEmpty'
   | 'module.auth.phoneError'
   | 'module.auth.phonePlaceholder'
+  | 'module.auth.phoneTab'
   | 'module.auth.privacyPolicy'
   | 'module.auth.problem'
   | 'module.auth.readAndAgree'

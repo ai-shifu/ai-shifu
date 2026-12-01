@@ -6,6 +6,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { useEffect, useRef } from 'react';
+import { Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { browserLanguage, normalizeLanguage } from '@/i18n';
@@ -29,10 +30,10 @@ export default function LanguageSelect(props: languageProps) {
   const { t, i18n: i18nInstance } = useTranslation();
   const { trackEvent } = useTracking();
   const pendingSelectionRef = useRef<string | null>(null);
-  const triggerClass =
-    props.variant === 'login'
-      ? 'w-[80px] h-[35px] rounded-lg p-0 flex items-center justify-center border-none shadow-none focus:outline-none'
-      : 'w-full flex items-center justify-between px-3 py-2 rounded-lg border-none hover:bg-gray-100 focus:ring-0 focus:ring-offset-0';
+  const isLogin = props.variant === 'login';
+  const triggerClass = isLogin
+    ? 'h-[35px] w-auto gap-1.5 whitespace-nowrap rounded-lg border-none px-1 py-0 shadow-none'
+    : 'w-full flex items-center justify-between px-3 py-2 rounded-lg border-none hover:bg-gray-100 focus:ring-0 focus:ring-offset-0';
 
   const language = normalizeLanguage(
     props?.language || i18nInstance.language || browserLanguage,
@@ -82,7 +83,19 @@ export default function LanguageSelect(props: languageProps) {
       value={language}
       onValueChange={handleSetLanguage}
     >
-      <SelectTrigger className={triggerClass}>
+      <SelectTrigger
+        className={triggerClass}
+        aria-label={
+          isLogin ? t('component.menus.navigationMenus.language') : undefined
+        }
+      >
+        {isLogin && (
+          <Globe
+            aria-hidden='true'
+            strokeWidth={1.5}
+            className='h-3.5 w-3.5 shrink-0 text-muted-foreground'
+          />
+        )}
         <SelectValue placeholder={t('common.language.name')} />
       </SelectTrigger>
       <SelectContent
