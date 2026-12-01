@@ -715,9 +715,9 @@ describe('PhoneLogin captcha flow', () => {
     await waitFor(() => expect(apiService.getCaptcha).toHaveBeenCalled());
     const phone = screen.getByRole('textbox', { name: 'module.auth.phone' });
     const label = screen.getByText('module.auth.phone', { selector: 'label' });
-    const remark = screen.getByText('module.auth.phoneError');
-    expect(remark).toHaveClass('invisible');
-    expect(remark).toHaveAttribute('aria-hidden', 'true');
+    expect(
+      screen.queryByText('module.auth.phoneError'),
+    ).not.toBeInTheDocument();
     expect(phone).toHaveAccessibleDescription('+86');
 
     fireEvent.change(phone, { target: { value: '123' } });
@@ -725,17 +725,16 @@ describe('PhoneLogin captcha flow', () => {
     expect(phone).toHaveClass('glow');
     expect(phone).not.toHaveClass('shake');
     expect(phone).toHaveAccessibleDescription('+86 module.auth.phoneError');
-    expect(remark).not.toHaveAttribute('aria-hidden');
-    expect(remark).not.toHaveClass('invisible');
-    expect(remark).toHaveClass('text-red-500');
-    expect(remark).toBeVisible();
-    expect(remark.previousElementSibling).toContainElement(phone);
+    expect(phone).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('module.auth.phoneError')).not.toBeVisible();
 
     fireEvent.change(phone, { target: { value: '13800138000' } });
     expect(label).not.toHaveClass('text-red-500');
     expect(phone).not.toHaveClass('glow');
     expect(phone).not.toHaveAttribute('aria-invalid');
-    expect(remark).toHaveClass('invisible');
+    expect(
+      screen.queryByText('module.auth.phoneError'),
+    ).not.toBeInTheDocument();
     expect(phone).toHaveAccessibleDescription('+86');
   });
 
