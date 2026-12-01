@@ -1,0 +1,727 @@
+"""Exercise the external client contract with a real course DB and isolated auth cache."""
+
+import base64
+import hashlib
+import json
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+import pytest
+import requests
+from flask import Flask
+from flask.testing import FlaskClient
+from flaskr.dao.uow import unit_of_work
+from flaskr.service.shifu.mcp import import_course
+from flaskr.service.shifu.models import CourseMcpReceipt, DraftShifu
+from flaskr.service.user.repository import create_user_entity
+from flaskr.service.user.utils import generate_token
+from werkzeug.test import TestResponse
+
+ConnectedSite = tuple[FlaskClient, str, str]
+
+BASE = "https://school.test"
+CALLBACK = "https://host.test/callback"
+VERIFIER = "a" * 64
+MCP = "/api/mcp"
+
+
+@pytest.fixture
+def connected_site(app: Flask, monkeypatch: pytest.MonkeyPatch) -> ConnectedSite:
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", CALLBACK)
+    monkeypatch.setitem(app.config, "HOST_URL", BASE)
+    # SQLite permits one writer. In production the moderation service records
+    # its audit in an independent MySQL transaction; isolate that external side effect.
+    monkeypatch.setattr(
+        "flaskr.service.check_risk.funcs.record_check_result", lambda *_a, **_k: 1
+    )
+    owner = uuid4().hex
+    with app.app_context(), unit_of_work():
+        user = create_user_entity(
+            user_bid=owner, identify=owner + "@test.local", nickname=owner, state=1
+        )
+        user.is_creator = True
+        token = generate_token(app, owner)
+    return app.test_client(), owner, token
+
+
+def grant(
+    client: FlaskClient,
+    token: str,
+    scope: str = "courses:read courses:write",
+    approve: bool = True,
+    *,
+    callback: str = CALLBACK,
+    client_name: str = "",
+) -> tuple[str, dict] | None:
+    def post(url: str, **kwargs: object) -> TestResponse:
+        return client.post(url, base_url=BASE, **kwargs)
+
+    registration = post(
+        MCP + "/oauth/register",
+        json={"redirect_uris": [callback], "client_name": client_name},
+    )
+    assert registration.status_code == 201, registration.json
+    cid = registration.json["client_id"]
+    auth = client.get(
+        MCP + "/oauth/authorize",
+        base_url=BASE,
+        query_string={
+            "client_id": cid,
+            "redirect_uri": callback,
+            "response_type": "code",
+            "resource": BASE + MCP,
+            "scope": scope,
+            "state": "saved-state",
+            "code_challenge_method": "S256",
+            "code_challenge": base64.urlsafe_b64encode(
+                hashlib.sha256(VERIFIER.encode()).digest()
+            )
+            .decode()
+            .rstrip("="),
+        },
+    )
+    assert auth.status_code == 302, auth.json
+    ticket = parse_qs(urlsplit(auth.location).query)["request"][0]
+    consent = MCP + "/oauth/consent?request=" + ticket
+    assert (
+        client.get(consent, base_url=BASE, headers={"Token": token}).json["scope"]
+        == scope
+    )
+    decision = post(
+        consent, json={"approve": approve}, headers={"Origin": BASE, "Token": token}
+    )
+    assert decision.status_code == 200, decision.json
+    redirect = parse_qs(urlsplit(decision.json["redirect_uri"]).query)
+    assert redirect["state"] == ["saved-state"]
+    if not approve:
+        assert redirect["error"] == ["access_denied"]
+        return None
+    data = {
+        "client_id": cid,
+        "code": redirect["code"][0],
+        "redirect_uri": callback,
+        "resource": BASE + MCP,
+        "grant_type": "authorization_code",
+        "code_verifier": VERIFIER,
+    }
+    assert (
+        post(MCP + "/oauth/token", data={**data, "code_verifier": "b" * 64}).status_code
+        == 400
+    )
+    tokens = post(MCP + "/oauth/token", data=data)
+    assert tokens.status_code == 200, tokens.json
+    assert post(MCP + "/oauth/token", data=data).status_code == 400
+    return cid, tokens.json
+
+
+def rpc(
+    client: FlaskClient, token: str, tool_name: str, **arguments: object
+) -> TestResponse:
+    return client.post(
+        MCP,
+        base_url=BASE,
+        headers={"Authorization": "Bearer " + token},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": arguments},
+        },
+    )
+
+
+def output(response: TestResponse) -> dict | list | str:
+    assert response.status_code == 200, response.json
+    result = response.json["result"]
+    assert not result["isError"], result
+    return json.loads(result["content"][0]["text"])
+
+
+def sample() -> dict:
+    return {
+        "shifu": {
+            "title": "Course with two lessons",
+            "course_prompt": "Teach with examples.",
+        },
+        "outline_items": [
+            {"outline_item_bid": "c", "title": "Chapter"},
+            {
+                "outline_item_bid": "a",
+                "parent_bid": "c",
+                "title": "First",
+                "content": "First teaching prompt",
+            },
+            {
+                "outline_item_bid": "b",
+                "parent_bid": "c",
+                "title": "Second",
+                "content": "Second teaching prompt",
+            },
+        ],
+    }
+
+
+def test_oauth_rotation_revocation_and_scopes(connected_site: ConnectedSite) -> None:
+    client, _, token = connected_site
+    assert client.post(MCP, base_url=BASE).status_code == 401
+    assert (
+        client.get("/.well-known/oauth-protected-resource/api/mcp", base_url=BASE).json[
+            "resource"
+        ]
+        == BASE + MCP
+    )
+    assert (
+        client.post(
+            MCP + "/oauth/register",
+            base_url=BASE,
+            json={"redirect_uris": ["https://unknown.test/cb"]},
+        ).status_code
+        == 400
+    )
+    grant(client, token, approve=False)
+    cid, tokens = grant(client, token, scope="courses:read")
+    access = tokens["access_token"]
+    assert rpc(client, access, "create_empty_course", namex="Test").status_code == 403
+    output(rpc(client, access, "list_courses"))
+    rotation = {
+        "client_id": cid,
+        "grant_type": "refresh_token",
+        "resource": BASE + MCP,
+        "refresh_token": tokens["refresh_token"],
+    }
+    assert (
+        client.post(
+            MCP + "/oauth/token",
+            data={**rotation, "resource": "https://other.test/api/mcp"},
+            base_url=BASE,
+        ).status_code
+        == 400
+    )
+    fresh = client.post(MCP + "/oauth/token", data=rotation, base_url=BASE).json
+    assert fresh["refresh_token"] != tokens["refresh_token"]
+    assert (
+        client.post(MCP + "/oauth/token", data=rotation, base_url=BASE).status_code
+        == 400
+    )
+    assert rpc(client, fresh["access_token"], "list_courses").status_code == 401
+    cid, tokens = grant(client, token)
+    client.post(
+        MCP + "/oauth/revoke",
+        data={"client_id": cid, "token": tokens["refresh_token"]},
+        base_url=BASE,
+    )
+    assert rpc(client, tokens["access_token"], "list_courses").status_code == 401
+
+
+def test_course_readback_and_retry(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch, app: Flask
+) -> None:
+    client, owner, web_token = connected_site
+    _, tokens = grant(client, web_token)
+    access = tokens["access_token"]
+    payload = sample()
+    original = import_course._save_body
+
+    def fail_second(bid: str, node: str, content: str) -> None:
+        if content.startswith("Second"):
+            msg = "interrupted import"
+            raise RuntimeError(msg)
+        original(bid, node, content)
+
+    monkeypatch.setattr(import_course, "_save_body", fail_second)
+    args = {"course": payload, "request_id": "request-1"}
+    failed = rpc(client, access, "create_course_draft", **args)
+    assert failed.json.get("error") or failed.json["result"]["isError"]
+    with app.app_context():
+        assert DraftShifu.query.filter_by(created_user_bid=owner).count() == 0
+    monkeypatch.setattr(import_course, "_save_body", original)
+    created = output(rpc(client, access, "create_course_draft", **args))
+    bid = created["shifu_bid"]
+    assert created["preview_url"] == BASE + "/c/" + bid + "?preview=true"
+    assert output(rpc(client, access, "create_course_draft", **args)) == created
+    changed = sample()
+    changed["shifu"]["title"] = "Changed"
+    conflict = rpc(
+        client, access, "create_course_draft", course=changed, request_id="request-1"
+    )
+    assert "idempotency_key_conflict" in conflict.get_data(as_text=True)
+    courses = output(rpc(client, access, "list_courses"))
+    assert [row["bid"] for row in courses["data"]] == [bid]
+    snapshot = output(rpc(client, access, "get_course_snapshot", shifu_bid=bid))
+    assert snapshot["account"] == owner
+    assert [item["content"] for item in snapshot["lessons"].values()] == [
+        "First teaching prompt",
+        "Second teaching prompt",
+    ]
+    assert all(item["revision"] > 0 for item in snapshot["lessons"].values())
+    api = client.get(
+        "/api/shifu/shifus/" + bid + "/outlines",
+        base_url=BASE,
+        headers={"Token": web_token},
+    ).json
+    assert api["code"] == 0, api
+    assert [n["name"] for n in api["data"][0]["children"]] == ["First", "Second"]
+    for node in api["data"][0]["children"]:
+        body = client.get(
+            "/api/shifu/shifus/" + bid + "/outlines/" + node["bid"] + "/mdflow",
+            base_url=BASE,
+            headers={"Token": web_token},
+        ).json
+        assert node["name"] + " teaching prompt" in json.dumps(body)
+    with app.app_context():
+        assert CourseMcpReceipt.query.filter_by(shifu_bid=bid).count() == 1
+
+
+def test_invalid_graph_and_separate_accounts(
+    connected_site: ConnectedSite, app: Flask
+) -> None:
+    client, _, token = connected_site
+    _, tokens = grant(client, token)
+    bad = sample()
+    bad["outline_items"][1]["parent_bid"] = "unrelated"
+    result = rpc(
+        client,
+        tokens["access_token"],
+        "create_course_draft",
+        course=bad,
+        request_id="bad",
+    )
+    assert "invalid_outline_hierarchy" in result.get_data(as_text=True)
+    other = uuid4().hex
+    with app.app_context(), unit_of_work():
+        identity = create_user_entity(
+            user_bid=other, identify=other + "@test.local", state=1
+        )
+        identity.is_creator = True
+        other_token = generate_token(app, other)
+    other_bid = client.put(
+        "/api/shifu/shifus",
+        base_url=BASE,
+        json={"name": "Private", "description": "Private draft"},
+        headers={"Token": other_token},
+    ).json["data"]["bid"]
+    assert "course_permission_denied" in rpc(
+        client, tokens["access_token"], "get_course", shifu_bid=other_bid
+    ).get_data(as_text=True)
+    _, other_grant = grant(client, other_token)
+    assert (
+        output(
+            rpc(client, other_grant["access_token"], "get_course", shifu_bid=other_bid)
+        )["detail"]["bid"]
+        == other_bid
+    )
+
+
+def test_discovery_and_course_edits(connected_site: ConnectedSite) -> None:
+    client, owner, web_token = connected_site
+    _, grant_data = grant(
+        client, web_token, scope="courses:read courses:write courses:publish"
+    )
+    access = grant_data["access_token"]
+    headers = {"Authorization": "Bearer " + access}
+
+    def request_rpc(method: str, params: dict) -> dict:
+        return client.post(
+            MCP,
+            base_url=BASE,
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 17, "method": method, "params": params},
+        ).json["result"]
+
+    assert (
+        request_rpc("initialize", {"protocolVersion": "2025-06-18"})["protocolVersion"]
+        == "2025-06-18"
+    )
+    names = {entry["name"] for entry in request_rpc("tools/list", {})["tools"]}
+    assert {
+        "get_connection",
+        "update_lesson",
+        "get_course_snapshot",
+        "create_course_draft",
+        "query_learning_data",
+    } <= names
+    assert output(rpc(client, access, "get_connection"))["user_id"] == owner
+
+    def call(tool_name: str, **args: object) -> dict | list | str:
+        return output(rpc(client, access, tool_name, **args))
+
+    bid = call("create_empty_course", name="Example course")["bid"]
+
+    def course(tool_name: str, **args: object) -> dict | list | str:
+        return call(tool_name, shifu_bid=bid, **args)
+
+    course("import_course_content", course=sample(), request_id="replace-1")
+    tree = course("get_course")["outlines"]
+    chapter = tree[0]["bid"]
+    a, b = [n["bid"] for n in tree[0]["children"]]
+    rev = course("get_draft_revision", outline_bid=a)["revision"]
+    course("update_lesson", outline_bid=a, content="Edited lesson", base_revision=rev)
+    assert course("get_lesson", outline_bid=a)["lesson"] == "Edited lesson"
+    assert (
+        course("get_lesson_history", outline_bid=a, revision=rev)["content"]
+        == "First teaching prompt"
+    )
+    course("edit_outline", outline_bid=a, name="Renamed", access="normal", hidden=True)
+    course("reorder_outlines", order=[b, a])
+    after = course("get_course")["outlines"][0]["children"]
+    assert [n["bid"] for n in after] == [b, a]
+    assert after[1]["name"] == "Renamed"
+    assert after[1]["is_hidden"]
+    assert after[1]["type"] == "normal"
+    temp_node = course("add_outline", name="Temporary", parent_bid=chapter)["bid"]
+    course("delete_outline", outline_bid=temp_node)
+    course("update_course", description="updated")
+    assert course("get_course")["detail"]["description"] == "updated"
+    assert call("find_courses", keyword="two lessons")[0]["bid"] == bid
+    exported = course("export_course")
+    assert any(n.get("content") == "Edited lesson" for n in exported["outline_items"])
+    course("set_listen_mode", enabled=False)
+    course("publish_course")
+    assert (
+        call("list_courses")["data"][0]["published_title"] == "Course with two lessons"
+    )
+    course("set_course_archive", archived=True)
+    assert call("list_courses")["total"] == 0
+    assert call("list_courses", archived=True)["data"][0]["bid"] == bid
+    course("set_course_archive", archived=False)
+    assert call("list_courses")["data"][0]["bid"] == bid
+
+
+def test_public_grant_store_outage_is_retryable(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.shifu.mcp import oauth
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    def offline(*_args: object, **_kwargs: object) -> None:
+        msg = "offline"
+        raise RedisConnectionError(msg)
+
+    monkeypatch.setattr(oauth._db(), "set", offline)
+    result = connected_site[0].post(
+        MCP + "/oauth/register", base_url=BASE, json={"redirect_uris": [CALLBACK]}
+    )
+    assert result.status_code == 503
+    assert result.json == {"error": "temporarily_unavailable"}
+
+
+def test_independent_cli_and_mcp_round_trip(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Run the real CLI entry point against this Flask app when a checkout is supplied."""
+    import importlib.util
+    import os
+    import sys
+
+    script = os.environ.get("AI_SHIFU_TEST_CLI")
+    if not script:
+        pytest.skip(
+            "Set AI_SHIFU_TEST_CLI to the course CLI to run the cross-repository test"
+        )
+    client, _, session = connected_site
+    _, tokens = grant(client, session)
+    access = tokens["access_token"]
+    initial = output(
+        rpc(
+            client,
+            access,
+            "create_course_draft",
+            course=sample(),
+            request_id="round-trip",
+        )
+    )
+    monkeypatch.syspath_prepend(str(Path(script).parent))
+    monkeypatch.setenv("AI_SHIFU_STANDALONE_CLI", "1")
+    monkeypatch.setenv("AI_SHIFU_CONFIG_DIR", str(tmp_path / "profile"))
+    monkeypatch.setenv("SHIFU_BASE_URL", BASE)
+    monkeypatch.setenv("SHIFU_TOKEN", session)
+    spec = importlib.util.spec_from_file_location("b1_cli_test", script)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    monkeypatch.setattr(cli, "_maybe_check_for_updates", lambda: None)
+    cli_transport = client.application.test_client(use_cookies=False)
+
+    def local_send(
+        _session: requests.Session,
+        prepared: requests.PreparedRequest,
+        **_options: object,
+    ) -> requests.Response:
+        assert prepared.url.startswith(BASE + "/")
+        received = cli_transport.open(
+            prepared.path_url,
+            base_url=BASE,
+            method=prepared.method,
+            headers=dict(prepared.headers),
+            data=prepared.body,
+        )
+        response = requests.Response()
+        response.status_code = received.status_code
+        response._content = received.data
+        response.headers.update(received.headers)
+        response.url = prepared.url
+        return response
+
+    monkeypatch.setattr(requests.Session, "send", local_send)
+    workspace = tmp_path / "course"
+
+    def run(*args: object) -> None:
+        monkeypatch.setattr(sys, "argv", [script, *args])
+        cli.main()
+
+    run("pull", initial["shifu_bid"], "--course-dir", str(workspace))
+    bodies = sorted(file.read_text() for file in (workspace / "lessons").glob("*.md"))
+    assert bodies == ["First teaching prompt", "Second teaching prompt"]
+    run("status", "--course-dir", str(workspace), "--exit-code")
+    run("create", "--name", "Created using CLI", "--description", "Cross-entry test")
+    found = output(rpc(client, access, "find_courses", keyword="Created using CLI"))
+    assert len(found) == 1
+    assert (
+        output(rpc(client, access, "get_course", shifu_bid=found[0]["bid"]))["detail"][
+            "description"
+        ]
+        == "Cross-entry test"
+    )
+
+
+def test_refresh_after_access_expiry_and_browser_origins(
+    connected_site: ConnectedSite,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+) -> None:
+    from flaskr.service.shifu.mcp.oauth import ACCESS_TTL
+
+    client, _, user_token = connected_site
+    client_id, tokens = grant(client, user_token)
+    now = mock_redis_client._now()
+    monkeypatch.setattr(mock_redis_client, "_now", lambda: now + ACCESS_TTL + 1)
+    expired = rpc(client, tokens["access_token"], "list_courses")
+    assert expired.status_code == 401
+    assert 'error="invalid_token"' in expired.headers["WWW-Authenticate"]
+    refreshed = client.post(
+        MCP + "/oauth/token",
+        base_url=BASE,
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "resource": BASE + MCP,
+            "client_id": client_id,
+        },
+    )
+    assert refreshed.status_code == 200
+    output(rpc(client, refreshed.json["access_token"], "list_courses"))
+    allowed = "https://host.example"
+    monkeypatch.setitem(app.config, "MCP_ALLOWED_ORIGINS", allowed)
+    options = client.options(MCP, base_url=BASE, headers={"Origin": allowed})
+    assert options.status_code == 204
+    assert options.headers["Access-Control-Allow-Origin"] == allowed
+    assert (
+        client.options(
+            MCP, base_url=BASE, headers={"Origin": "https://unregistered.example"}
+        ).status_code
+        == 403
+    )
+
+
+def test_read_only_collaborator_cannot_edit(
+    connected_site: ConnectedSite,
+    app: Flask,
+) -> None:
+    from flaskr.dao import db
+    from flaskr.service.shifu.models import AiCourseAuth
+
+    client, _, session = connected_site
+    _, owner_grant = grant(client, session)
+    bid = output(
+        rpc(
+            client,
+            owner_grant["access_token"],
+            "create_empty_course",
+            name="Shared test",
+        )
+    )["bid"]
+    shared = uuid4().hex
+    with app.app_context(), unit_of_work():
+        user = create_user_entity(
+            user_bid=shared, identify=shared + "@test.local", state=1
+        )
+        user.is_creator = True
+        db.session.add(
+            AiCourseAuth(course_id=bid, user_id=shared, status=1, auth_type='["view"]')
+        )
+        web_token = generate_token(app, shared)
+    _, other = grant(client, web_token)
+    assert (
+        output(rpc(client, other["access_token"], "get_course", shifu_bid=bid))[
+            "detail"
+        ]["bid"]
+        == bid
+    )
+    denied = rpc(
+        client,
+        other["access_token"],
+        "update_course",
+        shifu_bid=bid,
+        name="Accidental change",
+    )
+    assert denied.json["result"]["isError"]
+    assert (
+        output(rpc(client, owner_grant["access_token"], "get_course", shifu_bid=bid))[
+            "detail"
+        ]["name"]
+        == "Shared test"
+    )
+
+
+def test_concurrent_retries_return_one_course(
+    connected_site: ConnectedSite, app: Flask
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    client, owner, session = connected_site
+    _, tokens = grant(client, session)
+    barrier = Barrier(2, timeout=8)
+
+    def create(_index: int) -> dict:
+        with app.test_client() as worker:
+            barrier.wait()
+            return output(
+                rpc(
+                    worker,
+                    tokens["access_token"],
+                    "create_course_draft",
+                    course=sample(),
+                    request_id="parallel",
+                )
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first, second = executor.map(create, range(2))
+    assert first == second
+    with app.app_context():
+        assert (
+            DraftShifu.query.filter_by(created_user_bid=owner)
+            .with_entities(DraftShifu.shifu_bid)
+            .distinct()
+            .count()
+            == 1
+        )
+        assert (
+            CourseMcpReceipt.query.filter_by(shifu_bid=first["shifu_bid"]).count() == 1
+        )
+
+
+def test_analytics_and_image_upload(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    client, _, session = connected_site
+    _, tokens = grant(
+        client, session, scope="courses:read courses:write analytics:read"
+    )
+    access = tokens["access_token"]
+    bid = output(rpc(client, access, "create_empty_course", name="Analytics sample"))[
+        "bid"
+    ]
+    query = {"table": "shifu_draft_shifus", "select": ["title"], "limit": 10}
+    assert output(
+        rpc(client, access, "query_learning_data", shifu_bid=bid, query=query)
+    )["rows"] == [["Analytics sample"]]
+    assert (
+        output(
+            rpc(
+                client,
+                access,
+                "get_credit_detail",
+                shifu_bid=bid,
+                filters={"limit": 10},
+            )
+        )["rows"]
+        == []
+    )
+    assert rpc(
+        client,
+        access,
+        "query_learning_data",
+        shifu_bid=bid,
+        query={**query, "shifu_bid": "other"},
+    ).json["result"]["isError"]
+    image = BytesIO()
+    Image.new("RGB", (3, 3)).save(image, format="PNG")
+    asset = base64.b64encode(image.getvalue()).decode()
+    monkeypatch.setattr(
+        "flaskr.service.shifu.funcs.upload_to_storage",
+        lambda _app, **kw: SimpleNamespace(
+            bucket="test",
+            object_key=kw["object_key"],
+            url=BASE + "/asset/" + kw["object_key"],
+        ),
+    )
+    uploaded = output(
+        rpc(client, access, "upload_image", filename="sample.png", image_base64=asset)
+    )
+    assert uploaded.startswith(BASE + "/asset/")
+    assert rpc(
+        client, access, "upload_image", filename="broken.png", image_base64="invalid"
+    ).json["result"]["isError"]
+    output(
+        rpc(
+            client,
+            access,
+            "set_course_avatar",
+            shifu_bid=bid,
+            filename="sample.png",
+            image_base64=asset,
+        )
+    )
+
+
+def test_workbuddy_discovery_and_dynamic_callback(
+    connected_site: ConnectedSite, app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, token = connected_site
+    monkeypatch.setitem(app.config, "HOST_URL", "https://legacy.example")
+    monkeypatch.setitem(app.config, "MCP_PUBLIC_ORIGIN", BASE)
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", "")
+    monkeypatch.setitem(
+        app.config,
+        "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS",
+        "*.workbuddy.cn,copilot.tencent.com",
+    )
+    challenge = client.post(MCP, base_url=BASE, json={})
+    assert challenge.status_code == 401
+    metadata_url = challenge.headers["WWW-Authenticate"].split('"')[1]
+    resource = client.get(urlsplit(metadata_url).path, base_url=BASE).json
+    assert resource["resource"] == BASE + MCP
+    path = urlsplit(resource["authorization_servers"][0]).path
+    issuer = client.get(path + "/.well-known/openid-configuration", base_url=BASE).json
+    assert issuer["issuer"] == resource["authorization_servers"][0]
+    assert (
+        client.get("/.well-known/oauth-authorization-server" + path, base_url=BASE).json
+        == issuer
+    )
+
+    callback = "https://sub.cloud.workbuddy.cn/oauth/callback"
+    for name, uri in [
+        ("Unregistered Client", callback),
+        ("CodeBuddy", "https://workbuddy.cn.other.test/oauth/callback"),
+        ("CodeBuddy", "https://sub.workbuddy.cn:444/oauth/callback"),
+        ("CodeBuddy", "http://sub.workbuddy.cn/oauth/callback"),
+    ]:
+        response = client.post(
+            MCP + "/oauth/register",
+            base_url=BASE,
+            json={"client_name": name, "redirect_uris": [uri]},
+        )
+        assert response.status_code == 400
+
+    _, tokens = grant(
+        client, token, callback=callback, client_name="WorkBuddy Connector"
+    )
+    assert rpc(client, tokens["access_token"], "list_courses").status_code == 200

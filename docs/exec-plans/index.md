@@ -7,6 +7,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 ## Active
 
 - [Lesson content revision tracking with one nullable column](./active/accurate-lesson-content-updates.md)
+- [Course MCP and native host authorization](./active/b1-course-mcp.md)
 - [Bound Lesson Memory Context](./active/bounded-lesson-memory-context.md)
 - [Line wrap toggle for code blocks in rendered Markdown](./active/code-block-line-wrap-toggle.md)
 - [Bound malformed-text processing cost](./active/code-scanning-regex-complexity.md)
