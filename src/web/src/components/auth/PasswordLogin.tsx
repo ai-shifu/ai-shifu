@@ -1,6 +1,10 @@
 'use client';
 
 import type { I18nKey } from '@/types/i18n-keys';
+import {
+  requestFailureCategory,
+  type FailureCategory,
+} from '@/lib/toast-variant';
 import type React from 'react';
 
 import { useMemo, useState } from 'react';
@@ -131,10 +135,15 @@ export function PasswordLogin({
     else setPasswordErrorKey(null);
   };
 
-  const showLoginFailure = (message: string, code?: number) => {
+  const showLoginFailure = (
+    message: string,
+    code: number | undefined,
+    failureCategory: FailureCategory,
+  ) => {
     const rejected = code === INVALID_CREDENTIALS_CODE;
     setCredentialsRejected(rejected);
     toast({
+      'data-failure-category': failureCategory,
       title: t('module.auth.failed'),
       description: rejected
         ? t('module.auth.wrongUsernameOrPassword')
@@ -187,6 +196,7 @@ export function PasswordLogin({
         showLoginFailure(
           response.message || response.msg || t('common.core.networkError'),
           response.code,
+          requestFailureCategory(response, 'verification'),
         );
       }
     } catch (error: unknown) {
@@ -207,6 +217,14 @@ export function PasswordLogin({
         (error instanceof Error && error.message) ||
           t('common.core.networkError'),
         code,
+        loginCommitted
+          ? 'operation'
+          : requestFailureCategory(
+              error,
+              error instanceof Error && error.message
+                ? 'unavailable'
+                : 'network',
+            ),
       );
     } finally {
       setIsLoading(false);

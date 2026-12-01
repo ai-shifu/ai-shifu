@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import { useToast } from '@/hooks/use-toast';
 import { useUserStore } from '@/store';
 import apiService from '@/api';
@@ -146,6 +147,7 @@ export function useAuth(options: UseAuthOptions = {}) {
     }
 
     toast({
+      'data-failure-category': 'verification',
       title,
       description,
       variant: 'destructive',
@@ -249,6 +251,14 @@ export function useAuth(options: UseAuthOptions = {}) {
         handleLoginError(error.code, error.message, method);
       } else {
         toast({
+          'data-failure-category': requestFailureCategory(
+            error,
+            loginCommitted
+              ? 'operation'
+              : error?.message
+                ? 'unavailable'
+                : 'network',
+          ),
           title: t('module.auth.failed'),
           description: error.message || t('common.core.networkError'),
           variant: 'destructive',
@@ -279,6 +289,10 @@ export function useAuth(options: UseAuthOptions = {}) {
         return { rateLimited: true };
       }
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error?.message ? 'unavailable' : 'network',
+        ),
         title: t('module.auth.sendFailed'),
         description: error.message || t('common.core.networkError'),
         variant: 'destructive',

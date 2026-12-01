@@ -234,6 +234,7 @@ describe('SetPasswordModal', () => {
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'verification',
         title,
         variant: 'destructive',
       }),

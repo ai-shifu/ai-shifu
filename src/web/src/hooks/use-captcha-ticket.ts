@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -95,7 +96,11 @@ export function useCaptchaTicket(enabled = true) {
     ): Promise<string | null> => {
       if (!captchaId || !captchaCode.trim()) {
         const message = t('module.auth.captchaRequired');
-        toast({ title: message, variant: 'destructive' });
+        toast({
+          'data-failure-category': 'verification',
+          title: message,
+          variant: 'destructive',
+        });
         onRejected?.('module.auth.captchaRequired');
         return null;
       }
@@ -119,10 +124,18 @@ export function useCaptchaTicket(enabled = true) {
               ? 'server.user.checkCodeError'
               : 'server.user.checkCodeExpired';
           const message = t(key);
-          toast({ title: message, variant: 'destructive' });
+          toast({
+            'data-failure-category': 'verification',
+            title: message,
+            variant: 'destructive',
+          });
           onRejected?.(key);
         } else {
           toast({
+            'data-failure-category': requestFailureCategory(
+              error,
+              error instanceof TypeError ? 'network' : 'verification',
+            ),
             title: t('module.auth.captchaVerifyFailed'),
             description: error instanceof Error ? error.message : undefined,
             variant: 'destructive',

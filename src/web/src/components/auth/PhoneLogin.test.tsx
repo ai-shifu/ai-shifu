@@ -285,6 +285,7 @@ describe('PhoneLogin captcha flow', () => {
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'verification',
         title: message,
         variant: 'destructive',
       }),
@@ -322,6 +323,7 @@ describe('PhoneLogin captcha flow', () => {
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'network',
         title: 'module.auth.captchaVerifyFailed',
         description: 'Failed to fetch',
         variant: 'destructive',
@@ -696,6 +698,7 @@ describe('PhoneLogin captcha flow', () => {
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'verification',
         title: 'module.auth.failed',
         description: 'module.auth.otpInvalid',
         variant: 'destructive',

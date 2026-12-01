@@ -263,6 +263,7 @@ describe('PasswordLogin', () => {
       expect(delivered).not.toContain('private-password');
       expect(delivered).not.toContain('private provider response');
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'verification',
         title: 'module.auth.failed',
         description: 'module.auth.wrongUsernameOrPassword',
         variant: 'destructive',
@@ -326,6 +327,7 @@ describe('PasswordLogin', () => {
     expect(delivered).not.toContain('private-password');
     expect(delivered).not.toContain('private cooldown response');
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'rate',
       title: 'module.auth.failed',
       description: 'private cooldown response',
       variant: 'destructive',
@@ -363,6 +365,7 @@ describe('PasswordLogin', () => {
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'operation',
         title: 'module.auth.failed',
         description: callbackError.message,
         variant: 'destructive',

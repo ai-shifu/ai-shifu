@@ -267,6 +267,7 @@ export function VerificationCodeLogin({
     const normalizedIdentifier = normalizeIdentifier(identifier);
     if (!code) {
       toast({
+        'data-failure-category': 'verification',
         title: t('module.auth.verificationCodeRequired'),
         variant: 'destructive',
       });

@@ -167,6 +167,7 @@ export const SetPasswordModal = ({
   const handleSendCode = useCallback(async () => {
     if (!identifier) {
       toast({
+        'data-failure-category': 'verification',
         title: t('module.settings.noContactMethod'),
         variant: 'destructive',
       });
@@ -179,6 +180,7 @@ export const SetPasswordModal = ({
         if (!captchaCode.trim()) {
           setCaptchaError(t('module.auth.captchaRequired'));
           toast({
+            'data-failure-category': 'verification',
             title: t('module.auth.captchaRequired'),
             variant: 'destructive',
           });
@@ -215,6 +217,7 @@ export const SetPasswordModal = ({
   const handleSubmit = useCallback(async () => {
     if (!identifier) {
       toast({
+        'data-failure-category': 'verification',
         title: t('module.settings.noContactMethod'),
         variant: 'destructive',
       });
@@ -223,6 +226,7 @@ export const SetPasswordModal = ({
 
     if (!code) {
       toast({
+        'data-failure-category': 'verification',
         title: t('module.settings.verificationCodeRequired'),
         variant: 'destructive',
       });
