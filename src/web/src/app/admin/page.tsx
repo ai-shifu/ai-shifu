@@ -49,9 +49,9 @@ import {
 } from './course-creation-analytics';
 
 const COURSE_TABS_LIST_CLASS =
-  'h-auto rounded-[var(--border-radius-rounded-lg,10px)] bg-[var(--base-muted,#F5F5F5)] p-[3px]';
+  'h-auto rounded-[var(--border-radius-rounded-lg,10px)] bg-[var(--base-muted,#F5F5F5)] p-0 @min-[280px]:p-[3px]';
 const COURSE_TABS_TRIGGER_CLASS =
-  '@min-[360px]:min-w-[100px] gap-[var(--spacing-2,8px)] rounded-[var(--border-radius-rounded-md,8px)] border-[length:var(--border-width-border,1px)] border-transparent px-[var(--spacing-2,8px)] py-[var(--spacing-1,4px)] text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)] data-[state=active]:border-[var(--custom-dark-input,rgba(255,255,255,0.00))] data-[state=active]:bg-[var(--custom-background-dark-input-30,#FFF)] data-[state=active]:shadow-[var(--shadow-sm-1-offset-x,0)_var(--shadow-sm-1-offset-y,1px)_var(--shadow-sm-1-blur-radius,3px)_var(--shadow-sm-1-spread-radius,0)_var(--shadow-sm-1-color,rgba(0,0,0,0.10)),var(--shadow-sm-2-offset-x,0)_var(--shadow-sm-2-offset-y,1px)_var(--shadow-sm-2-blur-radius,2px)_var(--shadow-sm-2-spread-radius,-1px)_var(--shadow-sm-2-color,rgba(0,0,0,0.10))]';
+  '@min-[360px]:min-w-[100px] gap-[var(--spacing-2,8px)] rounded-[var(--border-radius-rounded-md,8px)] border-[length:var(--border-width-border,1px)] border-transparent px-0.5 @min-[280px]:px-[var(--spacing-2,8px)] py-[var(--spacing-1,4px)] text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)] data-[state=active]:border-[var(--custom-dark-input,rgba(255,255,255,0.00))] data-[state=active]:bg-[var(--custom-background-dark-input-30,#FFF)] data-[state=active]:shadow-[var(--shadow-sm-1-offset-x,0)_var(--shadow-sm-1-offset-y,1px)_var(--shadow-sm-1-blur-radius,3px)_var(--shadow-sm-1-spread-radius,0)_var(--shadow-sm-1-color,rgba(0,0,0,0.10)),var(--shadow-sm-2-offset-x,0)_var(--shadow-sm-2-offset-y,1px)_var(--shadow-sm-2-blur-radius,2px)_var(--shadow-sm-2-spread-radius,-1px)_var(--shadow-sm-2-color,rgba(0,0,0,0.10))]';
 const CREATE_SUCCESS_TOAST_DURATION_MS = 2000;
 const CREATE_SUCCESS_REDIRECT_DELAY_MS = 600;
 const ACTION_DIALOG_RESET_DELAY_MS = 200;
@@ -665,35 +665,40 @@ const ScriptManagementPage = () => {
       <div className='h-full p-0'>
         <div className='max-w-7xl mx-auto h-full overflow-hidden flex flex-col'>
           <AdminTitle title={t('common.core.shifu')} />
-          <div className='@container mb-8 flex shrink-0 flex-row flex-nowrap items-center justify-between gap-4'>
-            <Tabs
-              value={activeTab}
-              onValueChange={value => setActiveTab(value as 'all' | 'archived')}
-            >
-              <TabsList className={COURSE_TABS_LIST_CLASS}>
-                <TabsTrigger
-                  value='all'
-                  className={COURSE_TABS_TRIGGER_CLASS}
-                >
-                  {t('module.shifuSetting.activeCourses')}
-                </TabsTrigger>
-                <TabsTrigger
-                  value='archived'
-                  className={COURSE_TABS_TRIGGER_CLASS}
-                >
-                  {t('module.shifuSetting.archivedCourses')}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <div className='flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end'>
-              <div className='flex flex-col gap-3 sm:flex-row sm:items-center'>
-                <Button
-                  size='sm'
-                  onClick={handleCourseCreationChoice}
-                  disabled={!hasResolvedAdminSession || !adminReady}
-                >
-                  {t('common.core.createBlankShifu')}
-                </Button>
+          <div className='@container mb-8 shrink-0'>
+            <div className='flex flex-row flex-nowrap items-center justify-between gap-1 @min-[280px]:gap-4'>
+              <Tabs
+                value={activeTab}
+                onValueChange={value =>
+                  setActiveTab(value as 'all' | 'archived')
+                }
+              >
+                <TabsList className={COURSE_TABS_LIST_CLASS}>
+                  <TabsTrigger
+                    value='all'
+                    className={COURSE_TABS_TRIGGER_CLASS}
+                  >
+                    {t('module.shifuSetting.activeCourses')}
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value='archived'
+                    className={COURSE_TABS_TRIGGER_CLASS}
+                  >
+                    {t('module.shifuSetting.archivedCourses')}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <div className='flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end'>
+                <div className='flex flex-col gap-3 sm:flex-row sm:items-center'>
+                  <Button
+                    size='sm'
+                    className='px-1 @min-[280px]:px-3'
+                    onClick={handleCourseCreationChoice}
+                    disabled={!hasResolvedAdminSession || !adminReady}
+                  >
+                    {t('common.core.createBlankShifu')}
+                  </Button>
+                </div>
               </div>
             </div>
           </div>

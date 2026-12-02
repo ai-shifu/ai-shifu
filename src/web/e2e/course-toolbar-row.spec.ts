@@ -2,56 +2,44 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { expect, type Page, test } from '@playwright/test';
+import postcss from 'postcss';
+import tailwindcss from '@tailwindcss/postcss';
+import { twMerge } from 'tailwind-merge';
 
-const NARROW_CASES = [
-  { viewport: 460, locale: 'en-US', minTabWidth: 100 },
-  { viewport: 460, locale: 'ar-SA', minTabWidth: 100 },
-  { viewport: 640, locale: 'en-US', minTabWidth: 0 },
-  { viewport: 390, locale: 'ar-SA', minTabWidth: 0 },
+const LOCALES = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../../i18n/locales.json'), 'utf8'),
+) as {
+  locales: Record<string, { rtl?: boolean }>;
+};
+
+const VIEW_CASES = [
+  { viewport: 320, locale: 'fr-FR' },
+  { viewport: 320, locale: 'en-US' },
+  { viewport: 320, locale: 'ar-SA' },
+  { viewport: 320, locale: 'ur-PK' },
+  { viewport: 320, locale: 'th-TH' },
+  { viewport: 320, locale: 'de-DE' },
+  { viewport: 320, locale: 'es-ES' },
+  { viewport: 320, locale: 'zh-CN' },
+  { viewport: 390, locale: 'fr-FR' },
+  { viewport: 390, locale: 'ar-SA' },
+  { viewport: 460, locale: 'en-US' },
+  { viewport: 460, locale: 'ar-SA' },
+  { viewport: 640, locale: 'en-US' },
+  { viewport: 1280, locale: 'en-US' },
 ] as const;
 
-const LAYOUT_UTILITY = new Map<string, string>([
-  ['mb-8', 'margin-bottom:2rem'],
-  ['mx-auto', 'margin-left:auto;margin-right:auto'],
-  ['box-border', 'box-sizing:border-box'],
-  ['flex', 'display:flex'],
-  ['inline-flex', 'display:inline-flex'],
-  ['flex-1', 'flex:1 1 0%'],
-  ['flex-col', 'flex-direction:column'],
-  ['flex-row', 'flex-direction:row'],
-  ['flex-nowrap', 'flex-wrap:nowrap'],
-  ['shrink-0', 'flex-shrink:0'],
-  ['items-center', 'align-items:center'],
-  ['justify-between', 'justify-content:space-between'],
-  ['justify-end', 'justify-content:flex-end'],
-  ['justify-center', 'justify-content:center'],
-  ['gap-2', 'gap:0.5rem'],
-  ['gap-3', 'gap:0.75rem'],
-  ['gap-4', 'gap:1rem'],
-  ['h-auto', 'height:auto'],
-  ['h-9', 'height:2.25rem'],
-  ['h-full', 'height:100%'],
-  ['min-h-0', 'min-height:0'],
-  ['min-w-0', 'min-width:0'],
-  ['min-w-[100px]', 'min-width:100px'],
-  ['w-12', 'width:3rem'],
-  ['w-[280px]', 'width:280px'],
-  ['max-w-6xl', 'max-width:72rem'],
-  ['px-3', 'padding-left:0.75rem;padding-right:0.75rem'],
-  ['px-6', 'padding-left:1.5rem;padding-right:1.5rem'],
-  ['py-[22px]', 'padding-top:22px;padding-bottom:22px'],
-  ['p-[3px]', 'padding:3px'],
-  ['whitespace-nowrap', 'white-space:nowrap'],
-  ['text-sm', 'font-size:14px;line-height:20px'],
-  ['font-medium', 'font-weight:500'],
-  ['overflow-x-hidden', 'overflow-x:hidden'],
-  ['overflow-y-auto', 'overflow-y:auto'],
-]);
+type CourseLabels = {
+  title: string;
+  active: string;
+  archive: string;
+  create: string;
+};
 
-const BREAKPOINT = { sm: '640px', lg: '1024px' } as const;
-
-type ToolbarClasses = {
+type ToolbarMarkup = {
   columnClassName: string;
+  pageColumnClassName: string;
+  containerClassName: string;
   toolbarClassName: string;
   outerActionsClassName: string;
   innerActionsClassName: string;
@@ -63,12 +51,34 @@ type ToolbarClasses = {
   expandedRailClassName: string;
 };
 
-type CourseLabels = {
-  title: string;
-  active: string;
-  archive: string;
-  create: string;
+type ControlBox = {
+  left: number;
+  right: number;
+  center: number;
+  width: number;
+  overflow: number;
+  textLeft: number;
+  textRight: number;
+  textWidth: number;
+  clipLeft: number;
+  clipRight: number;
 };
+
+type ToolbarMetrics = {
+  dir: string;
+  containerWidth: number;
+  toolbarOverflow: number;
+  active: ControlBox;
+  archive: ControlBox;
+  create: ControlBox;
+  tabsLeft: number;
+  tabsRight: number;
+  activeText: string;
+  archiveText: string;
+  createText: string;
+};
+
+let productionCss = '';
 
 const readJsonLabel = (filePath: string, key: string) => {
   const value = JSON.parse(fs.readFileSync(filePath, 'utf8'))[key];
@@ -97,7 +107,15 @@ const readCourseLabels = (locale: string): CourseLabels => {
   };
 };
 
-const readCourseToolbarClasses = (): ToolbarClasses => {
+const quoted = (source: string, pattern: RegExp, label: string) => {
+  const value = source.match(pattern)?.[1];
+  if (!value) {
+    throw new Error(`Course toolbar markup is missing ${label}`);
+  }
+  return value;
+};
+
+const readCourseToolbarMarkup = (): ToolbarMarkup => {
   const pageSource = fs.readFileSync(
     path.resolve(__dirname, '../src/app/admin/page.tsx'),
     'utf8',
@@ -110,37 +128,47 @@ const readCourseToolbarClasses = (): ToolbarClasses => {
     path.resolve(__dirname, '../src/components/ui/Button.tsx'),
     'utf8',
   );
+  const tabsSource = fs.readFileSync(
+    path.resolve(__dirname, '../src/components/ui/Tabs.tsx'),
+    'utf8',
+  );
 
-  const toolbarClassName = pageSource.match(
-    /<div className='([^']+)'>\s*<Tabs\b/,
-  )?.[1];
+  const wrappedToolbar = pageSource.match(
+    /<div className='([^']*@container[^']*)'>\s*<div className='([^']+)'>\s*<Tabs\b/,
+  );
+  const directToolbar = pageSource.match(/<div className='([^']+)'>\s*<Tabs\b/);
   const actionClasses = pageSource.match(
     /<div className='([^']+)'>\s*<div className='([^']+)'>\s*<Button\b/,
   );
-  const listClassName = pageSource.match(
-    /const COURSE_TABS_LIST_CLASS =\s*'([^']*)'/,
-  )?.[1];
-  const triggerClassName = pageSource.match(
-    /const COURSE_TABS_TRIGGER_CLASS =\s*'([^']*)'/,
-  )?.[1];
-  const columnClassName = layoutSource.match(
-    /data-testid='admin-layout-content'[\s\S]*?<div className='([^']+)'>/,
-  )?.[1];
-  const compactQuery = layoutSource.match(/matchMedia\('([^']+)'\)/)?.[1];
-  const buttonSizeClassName = buttonSource.match(/sm:\s*'([^']+)'/)?.[1];
-  const buttonBaseClassName = buttonSource.match(/cva\(\s*'([^']+)'/)?.[1];
+  const buttonTag = pageSource.match(
+    /<Button\b([\s\S]*?)>\s*\{t\('common\.core\.createBlankShifu'\)\}/,
+  );
+  const buttonExtra = buttonTag?.[1].match(/className='([^']*)'/)?.[1] ?? '';
+  const buttonBase = quoted(buttonSource, /cva\(\s*'([^']+)'/, 'button base');
+  const buttonVariant = quoted(
+    buttonSource,
+    /variant:\s*\{[\s\S]*?default:\s*'([^']+)'/,
+    'button variant',
+  );
+  const buttonSize = quoted(buttonSource, /sm:\s*'([^']+)'/, 'button size');
+  const tabsListBase = quoted(
+    tabsSource,
+    /TabsPrimitive\.List[\s\S]*?cn\(\s*'([^']+)'/,
+    'tabs list base',
+  );
+  const tabsTriggerBase = quoted(
+    tabsSource,
+    /TabsPrimitive\.Trigger[\s\S]*?cn\(\s*'([^']+)'/,
+    'tabs trigger base',
+  );
 
   if (
-    !toolbarClassName ||
+    !directToolbar ||
     !actionClasses ||
-    !listClassName ||
-    !triggerClassName ||
-    !columnClassName ||
-    !compactQuery ||
-    !buttonSizeClassName ||
-    !buttonBaseClassName ||
+    !buttonTag ||
     !layoutSource.includes("'w-[280px]'") ||
     !layoutSource.includes("'w-12 border-e'") ||
+    !layoutSource.includes("matchMedia('(width < 640px)')") ||
     !pageSource.includes("size='sm'")
   ) {
     throw new Error(
@@ -149,185 +177,105 @@ const readCourseToolbarClasses = (): ToolbarClasses => {
   }
 
   return {
-    columnClassName,
-    toolbarClassName,
+    columnClassName: quoted(
+      layoutSource,
+      /data-testid='admin-layout-content'[\s\S]*?<div className='([^']+)'>/,
+      'content column',
+    ),
+    pageColumnClassName: quoted(
+      pageSource,
+      /<div className='([^']*overflow-hidden[^']*)'>\s*<AdminTitle\b/,
+      'course column',
+    ),
+    containerClassName: wrappedToolbar?.[1] ?? '',
+    toolbarClassName: wrappedToolbar?.[2] ?? directToolbar[1],
     outerActionsClassName: actionClasses[1],
     innerActionsClassName: actionClasses[2],
-    listClassName,
-    triggerClassName,
-    buttonClassName: `${buttonBaseClassName} ${buttonSizeClassName}`,
-    compactQuery,
-    foldedRailClassName: 'w-12',
-    expandedRailClassName: 'w-[280px]',
+    listClassName: twMerge(
+      tabsListBase,
+      quoted(
+        pageSource,
+        /const COURSE_TABS_LIST_CLASS =\s*'([^']*)'/,
+        'tabs list class',
+      ),
+    ),
+    triggerClassName: twMerge(
+      tabsTriggerBase,
+      quoted(
+        pageSource,
+        /const COURSE_TABS_TRIGGER_CLASS =\s*'([^']*)'/,
+        'tabs trigger class',
+      ),
+    ),
+    buttonClassName: twMerge(
+      buttonBase,
+      buttonVariant,
+      buttonSize,
+      buttonExtra,
+    ),
+    compactQuery: '(width < 640px)',
+    foldedRailClassName: 'relative shrink-0 bg-stone-50 w-12 border-e',
+    expandedRailClassName: 'relative shrink-0 bg-stone-50 w-[280px]',
   };
 };
 
-const declarationFor = (token: string) => {
-  const responsive = token.match(/^(sm|lg):(.+)$/);
-  const utility = responsive?.[2] ?? token;
-  const declaration = LAYOUT_UTILITY.get(utility);
-  if (!declaration) {
-    return null;
-  }
-  return responsive
-    ? { breakpoint: responsive[1] as keyof typeof BREAKPOINT, declaration }
-    : { breakpoint: null, declaration };
-};
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    char =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char] ?? char,
+  );
 
-const rulesFor = (selector: string, className: string) => {
-  const base: string[] = [];
-  const media = new Map<string, string[]>();
-  const containers: string[] = [];
-  for (const token of className.split(/\s+/).filter(Boolean)) {
-    if (token === '@container') {
-      base.push('container-type:inline-size');
-      continue;
-    }
-    const containerMin = token.match(/^@min-\[(\d+)px\]:(.+)$/);
-    if (containerMin) {
-      const declaration = LAYOUT_UTILITY.get(containerMin[2]);
-      if (!declaration) {
-        throw new Error(`Unmapped course toolbar utility: ${token}`);
-      }
-      containers.push(
-        `@container (width >= ${containerMin[1]}px){${selector}{${declaration}}}`,
-      );
-      continue;
-    }
-    if (
-      token.startsWith('rounded') ||
-      token.startsWith('bg-') ||
-      token.startsWith('text-primary') ||
-      token.startsWith('hover:') ||
-      token.startsWith('focus') ||
-      token.startsWith('disabled:') ||
-      token.startsWith('ring-') ||
-      token.startsWith('transition') ||
-      token.startsWith('cursor-') ||
-      token.startsWith('border') ||
-      token.startsWith('shadow') ||
-      token.startsWith('data-') ||
-      token.startsWith('[&') ||
-      token.startsWith('font-[') ||
-      token.startsWith('leading-[') ||
-      token.startsWith('text-[') ||
-      token.startsWith('px-[') ||
-      token.startsWith('py-[') ||
-      token.startsWith('gap-[') ||
-      token.startsWith('border-[')
-    ) {
-      continue;
-    }
-    const resolved = declarationFor(token);
-    if (!resolved) {
-      throw new Error(`Unmapped course toolbar utility: ${token}`);
-    }
-    if (resolved.breakpoint) {
-      const rules = media.get(resolved.breakpoint) ?? [];
-      rules.push(resolved.declaration);
-      media.set(resolved.breakpoint, rules);
-    } else {
-      base.push(resolved.declaration);
-    }
-  }
-
-  const css = [`${selector}{${base.join(';')}}`, ...containers];
-  for (const [breakpoint, rules] of media) {
-    css.push(
-      `@media (min-width:${BREAKPOINT[breakpoint as keyof typeof BREAKPOINT]}){${selector}{${rules.join(';')}}}`,
-    );
-  }
-  return css.join('\n');
-};
-
-const fallbackPx = (className: string, marker: string) => {
-  const start = className.indexOf(marker);
-  const matched = start >= 0 ? className.slice(start).match(/(\d+)px/) : null;
-  if (!matched) {
-    throw new Error(`Course control is missing ${marker} fallback px`);
-  }
-  return matched[1];
-};
-
-const courseDocument = (classes: ToolbarClasses, labels: CourseLabels) => {
-  const tabPaddingX = fallbackPx(classes.triggerClassName, 'px-[');
-  const tabPaddingY = fallbackPx(classes.triggerClassName, 'py-[');
-  const tabFontSize = fallbackPx(classes.triggerClassName, 'text-[length:');
-  const tabLineHeight = fallbackPx(classes.triggerClassName, 'leading-[');
-  const listPadding = fallbackPx(classes.listClassName, 'p-[');
-  const selectors = {
-    column: '#course-column',
-    toolbar: '#course-toolbar',
-    outer: '#course-actions',
-    inner: '#course-actions-inner',
-    list: '#course-tabs',
-    tab: '.course-tab',
-    button: '#create-course',
-    railFolded: '#course-rail.folded',
-    railExpanded: '#course-rail.expanded',
-    scroller: '#course-scroller',
-  };
+const courseDocument = (
+  markup: ToolbarMarkup,
+  labels: CourseLabels,
+  direction: 'ltr' | 'rtl',
+) => {
+  const container = markup.containerClassName
+    ? `<div id="course-container" class="${markup.containerClassName}">`
+    : '';
+  const containerClose = markup.containerClassName ? '</div>' : '';
 
   return `<!doctype html>
-<html>
+<html dir="${direction}" lang="${direction === 'rtl' ? 'ar' : 'en'}">
   <head>
     <meta charset="utf-8" />
-    <style>
-      * { box-sizing: border-box; }
-      body { margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Open Sans", "Helvetica Neue", sans-serif; }
-      #course-shell { display: flex; height: 100vh; overflow: hidden; background: #fafaf9; }
-      ${rulesFor(selectors.scroller, 'min-w-0 flex-1 overflow-y-auto overflow-x-hidden')}
-      #course-scroller { background: #fff; }
-      ${rulesFor(selectors.column, classes.columnClassName)}
-      ${rulesFor(selectors.toolbar, classes.toolbarClassName)}
-      ${rulesFor(selectors.outer, classes.outerActionsClassName)}
-      ${rulesFor(selectors.inner, classes.innerActionsClassName)}
-      ${rulesFor(selectors.list, `inline-flex items-center ${classes.listClassName}`)}
-      ${rulesFor(selectors.tab, `inline-flex items-center justify-center whitespace-nowrap ${classes.triggerClassName}`)}
-      ${rulesFor(selectors.button, classes.buttonClassName)}
-      ${rulesFor(selectors.railFolded, classes.foldedRailClassName)}
-      ${rulesFor(selectors.railExpanded, classes.expandedRailClassName)}
-      #course-rail { flex: none; border-right: 1px solid #e7e5e4; background: #fafaf9; }
-      #course-title { margin: 24px 0; font-size: 30px; font-weight: 700; line-height: 36px; }
-      #course-tabs { border-radius: 10px; background: #f5f5f5; }
-      .course-tab {
-        border: 1px solid transparent;
-        border-radius: 8px;
-        padding: ${tabPaddingY}px ${tabPaddingX}px;
-        font-size: ${tabFontSize}px;
-        font-weight: 500;
-        line-height: ${tabLineHeight}px;
-        background: transparent;
-      }
-      .course-tab[aria-selected='true'] { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
-      #create-course { border: 0; border-radius: 6px; background: #0f63ee; color: #fff; }
-      #course-list { display: grid; gap: 16px; }
-      .course-card { height: 118px; border: 1px solid #e5e5e5; border-radius: 14px; padding: 16px; }
-      #course-tabs { padding: ${listPadding}px; }
-    </style>
+    <style>${productionCss}</style>
   </head>
-  <body>
-    <div id="course-shell">
-      <div id="course-rail"></div>
-      <div id="course-scroller">
-        <div id="course-column">
-          <h1 id="course-title">${labels.title}</h1>
-          <div id="course-toolbar">
-            <div>
-              <div id="course-tabs" role="tablist">
-                <button id="active-tab" class="course-tab" type="button" role="tab" aria-selected="true">${labels.active}</button>
-                <button id="archive-tab" class="course-tab" type="button" role="tab">${labels.archive}</button>
+  <body class="admin-mode">
+    <div class="flex h-dvh overflow-hidden bg-stone-50">
+      <aside id="course-rail"></aside>
+      <div class="min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-background">
+        <div class="${markup.columnClassName}">
+          <div class="h-full p-0">
+            <div class="${markup.pageColumnClassName}">
+              <div class="shrink-0">
+                <div class="py-6 pl-0 pr-0">
+                  <h1 style="font-size:var(--heading-md-font-size, 30px);font-weight:700;line-height:36px">${escapeHtml(labels.title)}</h1>
+                </div>
               </div>
-            </div>
-            <div id="course-actions">
-              <div id="course-actions-inner">
-                <button id="create-course" type="button">${labels.create}</button>
+              ${container}
+              <div id="course-toolbar" class="${markup.toolbarClassName}">
+                <div>
+                  <div id="course-tabs" role="tablist" class="${markup.listClassName}">
+                    <button id="active-tab" class="${markup.triggerClassName}" type="button" role="tab" data-state="active" aria-selected="true">${escapeHtml(labels.active)}</button>
+                    <button id="archive-tab" class="${markup.triggerClassName}" type="button" role="tab" data-state="inactive">${escapeHtml(labels.archive)}</button>
+                  </div>
+                </div>
+                <div class="${markup.outerActionsClassName}">
+                  <div class="${markup.innerActionsClassName}">
+                    <button id="create-course" type="button" class="${markup.buttonClassName}">${escapeHtml(labels.create)}</button>
+                  </div>
+                </div>
               </div>
+              ${containerClose}
             </div>
-          </div>
-          <div id="course-list">
-            <article class="course-card">Algebra</article>
-            <article class="course-card">Advanced Algebra and Number Theory</article>
           </div>
         </div>
       </div>
@@ -338,151 +286,191 @@ const courseDocument = (classes: ToolbarClasses, labels: CourseLabels) => {
 
 const readToolbarMetrics = (page: Page) =>
   page.evaluate(() => {
-    const toolbar = document.getElementById('course-toolbar');
-    const tabs = document.getElementById('course-tabs');
-    const button = document.getElementById('create-course');
-    const active = document.getElementById('active-tab');
-    const archive = document.getElementById('archive-tab');
-    if (!toolbar || !tabs || !button || !active || !archive) {
-      throw new Error('Course toolbar fixture is missing a measured element');
-    }
+    const required = (id: string) => {
+      const element = document.getElementById(id);
+      if (!element) {
+        throw new Error(`Course toolbar fixture is missing #${id}`);
+      }
+      return element;
+    };
+    const clipX = (element: HTMLElement) => {
+      let left = Number.NEGATIVE_INFINITY;
+      let right = Number.POSITIVE_INFINITY;
+      let node = element.parentElement;
+      while (node && node !== document.documentElement) {
+        const overflowX = getComputedStyle(node).overflowX;
+        if (
+          overflowX === 'hidden' ||
+          overflowX === 'clip' ||
+          overflowX === 'auto' ||
+          overflowX === 'scroll'
+        ) {
+          const rect = node.getBoundingClientRect();
+          left = Math.max(left, rect.left);
+          right = Math.min(right, rect.right);
+        }
+        node = node.parentElement;
+      }
+      return { left, right };
+    };
+    const control = (element: HTMLElement): ControlBox => {
+      const rect = element.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      const clip = clipX(element);
+      return {
+        left: rect.left,
+        right: rect.right,
+        center: rect.top + rect.height / 2,
+        width: rect.width,
+        overflow: element.scrollWidth - element.clientWidth,
+        textLeft: text.left,
+        textRight: text.right,
+        textWidth: text.width,
+        clipLeft: clip.left,
+        clipRight: clip.right,
+      };
+    };
 
-    const toolbarRect = toolbar.getBoundingClientRect();
+    const toolbar = required('course-toolbar');
+    const tabs = required('course-tabs');
+    const container = document.getElementById('course-container') ?? toolbar;
     const tabsRect = tabs.getBoundingClientRect();
-    const buttonRect = button.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    const archiveRect = archive.getBoundingClientRect();
-    const overlap =
-      Math.min(tabsRect.bottom, buttonRect.bottom) -
-      Math.max(tabsRect.top, buttonRect.top);
-
     return {
-      sameLine:
-        overlap > 0 &&
-        overlap >= Math.min(tabsRect.height, buttonRect.height) - 1,
-      separated:
-        buttonRect.left >= tabsRect.right - 1 ||
-        tabsRect.left >= buttonRect.right - 1,
-      toolbarLeft: toolbarRect.left,
-      toolbarRight: toolbarRect.right,
-      toolbarClientWidth: toolbar.clientWidth,
-      toolbarScrollWidth: toolbar.scrollWidth,
+      dir: document.documentElement.dir,
+      containerWidth: container.clientWidth,
+      toolbarOverflow: toolbar.scrollWidth - toolbar.clientWidth,
+      active: control(required('active-tab')),
+      archive: control(required('archive-tab')),
+      create: control(required('create-course')),
       tabsLeft: tabsRect.left,
       tabsRight: tabsRect.right,
-      tabsWidth: tabsRect.width,
-      buttonLeft: buttonRect.left,
-      buttonRight: buttonRect.right,
-      buttonWidth: buttonRect.width,
-      buttonClientWidth: button.clientWidth,
-      buttonScrollWidth: button.scrollWidth,
-      activeWidth: activeRect.width,
-      activeClientWidth: active.clientWidth,
-      activeScrollWidth: active.scrollWidth,
-      archiveWidth: archiveRect.width,
-      archiveClientWidth: archive.clientWidth,
-      archiveScrollWidth: archive.scrollWidth,
+      activeText: required('active-tab').textContent ?? '',
+      archiveText: required('archive-tab').textContent ?? '',
+      createText: required('create-course').textContent ?? '',
     };
   });
 
-const expectInsideToolbar = (
-  metrics: Awaited<ReturnType<typeof readToolbarMetrics>>,
-  detail: string,
-  minTabWidth: number,
-) => {
-  expect(metrics.sameLine, detail).toBe(true);
-  expect(metrics.separated, detail).toBe(true);
-  expect(metrics.tabsLeft, detail).toBeGreaterThanOrEqual(
-    metrics.toolbarLeft - 1,
-  );
-  expect(metrics.tabsRight, detail).toBeLessThanOrEqual(
-    metrics.toolbarRight + 1,
-  );
-  expect(metrics.buttonLeft, detail).toBeGreaterThanOrEqual(
-    metrics.toolbarLeft - 1,
-  );
-  expect(metrics.buttonRight, detail).toBeLessThanOrEqual(
-    metrics.toolbarRight + 1,
-  );
-  expect(metrics.toolbarScrollWidth, detail).toBeLessThanOrEqual(
-    metrics.toolbarClientWidth + 1,
-  );
-  expect(metrics.toolbarClientWidth, detail).toBeGreaterThanOrEqual(
-    metrics.tabsWidth + metrics.buttonWidth - 1,
-  );
-  expect(metrics.buttonClientWidth, detail).toBeGreaterThanOrEqual(
-    metrics.buttonScrollWidth - 1,
-  );
-  expect(metrics.activeClientWidth, detail).toBeGreaterThanOrEqual(
-    metrics.activeScrollWidth - 1,
-  );
-  expect(metrics.archiveClientWidth, detail).toBeGreaterThanOrEqual(
-    metrics.archiveScrollWidth - 1,
-  );
-  expect(metrics.activeWidth, detail).toBeGreaterThanOrEqual(minTabWidth - 1);
-  expect(metrics.archiveWidth, detail).toBeGreaterThanOrEqual(minTabWidth - 1);
-  expect(metrics.tabsWidth, detail).toBeGreaterThan(40);
-  expect(metrics.buttonWidth, detail).toBeGreaterThan(40);
+const expectOnOneRow = (metrics: ToolbarMetrics, detail: string) => {
+  const centers = [
+    metrics.active.center,
+    metrics.archive.center,
+    metrics.create.center,
+  ];
+  const spread = Math.max(...centers) - Math.min(...centers);
+  expect(spread, detail).toBeGreaterThanOrEqual(0);
+  expect(spread, detail).toBeLessThanOrEqual(1);
 };
 
-test('keeps Active, Archive, and Create Course on one row in a narrow window', async ({
+const expectInsideClip = (
+  control: ControlBox,
+  detail: string,
+  minWidth: number,
+) => {
+  expect(control.textWidth, detail).toBeGreaterThan(8);
+  expect(control.textLeft, detail).toBeGreaterThanOrEqual(control.clipLeft - 1);
+  expect(control.textRight, detail).toBeLessThanOrEqual(control.clipRight + 1);
+  expect(control.left, detail).toBeGreaterThanOrEqual(control.clipLeft - 1);
+  expect(control.right, detail).toBeLessThanOrEqual(control.clipRight + 1);
+  expect(control.overflow, detail).toBeGreaterThanOrEqual(0);
+  expect(control.overflow, detail).toBeLessThanOrEqual(1);
+  expect(control.width, detail).toBeGreaterThanOrEqual(minWidth);
+};
+
+const expectToolbar = (
+  metrics: ToolbarMetrics,
+  labels: CourseLabels,
+  direction: 'ltr' | 'rtl',
+  detail: string,
+) => {
+  expect(metrics.dir, detail).toBe(direction);
+  expect(metrics.activeText, detail).toBe(labels.active);
+  expect(metrics.archiveText, detail).toBe(labels.archive);
+  expect(metrics.createText, detail).toBe(labels.create);
+  expectOnOneRow(metrics, detail);
+  expect(metrics.toolbarOverflow, detail).toBeGreaterThanOrEqual(0);
+  expect(metrics.toolbarOverflow, detail).toBeLessThanOrEqual(1);
+
+  const minTabWidth = metrics.containerWidth >= 360 ? 100 : 0;
+  expectInsideClip(metrics.active, detail, minTabWidth);
+  expectInsideClip(metrics.archive, detail, minTabWidth);
+  expectInsideClip(metrics.create, detail, 0);
+  if (minTabWidth === 0) {
+    expect(metrics.active.width, detail).toBeLessThan(100);
+    expect(metrics.archive.width, detail).toBeLessThan(100);
+  }
+
+  if (direction === 'rtl') {
+    expect(metrics.active.left, detail).toBeGreaterThan(metrics.archive.left);
+    expect(metrics.create.right, detail).toBeLessThanOrEqual(
+      metrics.tabsLeft + 1,
+    );
+  } else {
+    expect(metrics.active.left, detail).toBeLessThan(metrics.archive.left);
+    expect(metrics.create.left, detail).toBeGreaterThanOrEqual(
+      metrics.tabsRight - 1,
+    );
+  }
+};
+
+test.beforeAll(async () => {
+  const from = path.resolve(__dirname, '../src/app/globals.css');
+  const result = await postcss([tailwindcss()]).process(
+    fs.readFileSync(from, 'utf8'),
+    { from },
+  );
+  productionCss = result.css;
+  if (
+    !productionCss.includes('container-type:inline-size') &&
+    !productionCss.includes('container-type: inline-size')
+  ) {
+    throw new Error(
+      'Production stylesheet is missing the container-query rule',
+    );
+  }
+});
+
+test('keeps Active, Archive, and Create Course fully visible on one row', async ({
   page,
 }) => {
-  const classes = readCourseToolbarClasses();
-  expect(classes.compactQuery).toBe('(width < 640px)');
+  const markup = readCourseToolbarMarkup();
+  expect(markup.compactQuery).toBe('(width < 640px)');
+  const screenshotDir = process.env.COURSE_TOOLBAR_SCREENSHOT_DIR;
 
-  for (const courseCase of NARROW_CASES) {
+  for (const courseCase of VIEW_CASES) {
     const labels = readCourseLabels(courseCase.locale);
+    const direction = LOCALES.locales[courseCase.locale]?.rtl ? 'rtl' : 'ltr';
     await page.setViewportSize({ width: courseCase.viewport, height: 900 });
-    await page.setContent(courseDocument(classes, labels));
-    const compact = windowMatch(classes.compactQuery, courseCase.viewport);
+    await page.setContent(courseDocument(markup, labels, direction), {
+      waitUntil: 'load',
+    });
+    const compact = courseCase.viewport < 640;
     await page.evaluate(folded => {
       const rail = document.getElementById('course-rail');
       if (!rail) {
         throw new Error('Course rail is missing');
       }
-      rail.className = folded ? 'folded' : 'expanded';
+      rail.className = folded
+        ? 'relative shrink-0 bg-stone-50 w-12 border-e'
+        : 'relative shrink-0 bg-stone-50 w-[280px]';
     }, compact);
-
-    if (
-      process.env.COURSE_TOOLBAR_SCREENSHOT &&
-      courseCase.viewport === 460 &&
-      courseCase.locale === 'en-US'
-    ) {
+    if (screenshotDir) {
       await page.screenshot({
-        path: process.env.COURSE_TOOLBAR_SCREENSHOT,
+        path: path.join(
+          screenshotDir,
+          `${courseCase.locale}-${courseCase.viewport}.png`,
+        ),
+        clip: { x: 0, y: 0, width: courseCase.viewport, height: 220 },
       });
     }
 
     const metrics = await readToolbarMetrics(page);
-    expectInsideToolbar(
+    expectToolbar(
       metrics,
+      labels,
+      direction,
       `${courseCase.locale} at ${courseCase.viewport}px ${JSON.stringify(metrics)}`,
-      courseCase.minTabWidth,
     );
   }
 });
-
-test('keeps desktop course tabs at least 100px wide', async ({ page }) => {
-  const classes = readCourseToolbarClasses();
-  const labels = readCourseLabels('en-US');
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.setContent(courseDocument(classes, labels));
-  await page.evaluate(() => {
-    const rail = document.getElementById('course-rail');
-    if (!rail) {
-      throw new Error('Course rail is missing');
-    }
-    rail.className = 'expanded';
-  });
-
-  const metrics = await readToolbarMetrics(page);
-  expectInsideToolbar(metrics, JSON.stringify(metrics), 100);
-});
-
-const windowMatch = (query: string, viewport: number) => {
-  const maxWidth = query.match(/^\(width < (\d+)px\)$/);
-  if (!maxWidth) {
-    throw new Error(`Unsupported compact query: ${query}`);
-  }
-  return viewport < Number(maxWidth[1]);
-};
