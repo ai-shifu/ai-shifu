@@ -692,7 +692,7 @@ const ScriptManagementPage = () => {
                 <div className='flex flex-col gap-3 sm:flex-row sm:items-center'>
                   <Button
                     size='sm'
-                    className='px-1 @min-[280px]:px-3'
+                    className='px-0.5 @min-[280px]:px-3'
                     onClick={handleCourseCreationChoice}
                     disabled={!hasResolvedAdminSession || !adminReady}
                   >
