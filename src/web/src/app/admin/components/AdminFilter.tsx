@@ -39,6 +39,7 @@ type AdminFilterProps = {
   collapsedLabelClassName?: string;
   expandedLabelClassName?: string;
   collapsedGridClassName?: string;
+  collapsedActionsInline?: boolean;
   expandedGridClassName?: string;
   expandedActionsInline?: boolean;
   expandedActionsClassName?: string;
@@ -114,6 +115,7 @@ const AdminFilterActions = ({
   | 'collapsedLabelClassName'
   | 'expandedLabelClassName'
   | 'collapsedGridClassName'
+  | 'collapsedActionsInline'
   | 'expandedGridClassName'
   | 'expandedActionsInline'
   | 'expandedActionsClassName'
@@ -183,6 +185,7 @@ export default function AdminFilter({
   collapsedLabelClassName,
   expandedLabelClassName,
   collapsedGridClassName,
+  collapsedActionsInline = true,
   expandedGridClassName,
   expandedActionsInline,
   expandedActionsClassName,
@@ -241,7 +244,13 @@ export default function AdminFilter({
         </div>
       ) : null}
       {!expanded ? (
-        <div className='flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between'>
+        <div
+          className={cn(
+            'flex flex-col gap-4',
+            collapsedActionsInline &&
+              'xl:flex-row xl:items-center xl:justify-between',
+          )}
+        >
           <div
             className={cn(
               'grid min-w-0 flex-1 grid-cols-1 gap-x-7 gap-y-4 xl:grid-cols-[repeat(3,minmax(0,245px))]',
