@@ -1673,7 +1673,7 @@ def test_openai_responses_route_uses_the_resolved_provider(provider: str) -> Non
         assert prepared is kwargs
 
 
-LITELLM_CONTRACT_VERSION = "1.109.5"
+LITELLM_CONTRACT_VERSION = "1.112.0"
 
 
 def _installed_litellm_version() -> str | None:
@@ -2220,6 +2220,9 @@ def test_litellm_native_adapter_contracts() -> None:
                 model: native_reasoning_capabilities("openai", model)
                 for model in ("gpt-6-sol", "gpt-6-luna")
             },
+            "gpt_6_2_sol_native_capabilities": native_reasoning_capabilities(
+                "openai", "gpt-6.2-sol"
+            ),
             "openai_sol": {
                 model: {
                     "chat.completion": openai_sol_responses_contract(model, stream=False),
@@ -2457,6 +2460,9 @@ def test_litellm_native_adapter_contracts() -> None:
         assert refreshed["request"]["body"]["reasoning_effort"] == "none"
         assert refreshed["request"]["body"]["temperature"] == 0.4
         assert refreshed["request"]["content"] == "Hello world"
+    sol_capabilities = contracts["gpt_6_2_sol_native_capabilities"]
+    assert sol_capabilities["supports_reasoning_effort"] is True
+    assert sol_capabilities["supports_none"] is False
     for model, responses in contracts["openai_sol"].items():
         for response_object, sol_contract in responses.items():
             assert sol_contract["url"] == "https://api.openai.com/v1/responses"
