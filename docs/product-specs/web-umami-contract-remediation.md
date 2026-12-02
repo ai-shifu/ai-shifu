@@ -347,6 +347,22 @@ The only contact enum is `surface=admin|invite|other`.
 Credentials, mobile/email identifiers, OAuth code/state, token, user ID, and raw
 backend messages are excluded.
 
+### SMS sign-in CAPTCHA recovery
+
+Login reliability reporting uses `learner_sms_captcha_retry_result` to measure
+how often a completed retry gets a CAPTCHA ticket. For each day, divide
+successful results by all observed results for this event. The population is
+guests using the SMS sign-in form who retry the retained image and answer
+after a network failure.
+
+Emit once when each eligible verification request settles, before attempting
+SMS delivery. The only field is `outcome`, either `success` (ticket obtained)
+or `failed` (no ticket). Another network failure makes the next retry eligible.
+Editing the answer, refreshing the image, or leaving the form ends eligibility.
+Initial requests, local validation, consent prompts, and password recovery are
+excluded. Analytics delivery is best-effort. This additive event has no effect
+on the existing login conversion metric.
+
 ## Device authorization
 
 - Business question: which device-authorization prompts are resolved by the

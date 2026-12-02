@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/Label';
 import { useAuth } from '@/hooks/use-auth';
 import { useCaptchaTicket } from '@/hooks/use-captcha-ticket';
 import { useToast } from '@/hooks/use-toast';
+import { useTracking } from '@/hooks/use-tracking';
 import i18n from '@/i18n';
 import type { LoginIdentifierType } from '@/lib/login-identifiers';
 import { cn } from '@/lib/utils';
@@ -68,6 +69,7 @@ export function VerificationCodeLogin({
   const showCallingCode =
     isPhone && (i18n.resolvedLanguage ?? i18n.language) !== 'zh-CN';
   const { toast } = useToast();
+  const { trackEvent } = useTracking();
   const { t } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
   const [identifier, setIdentifier] = useState('');
@@ -89,6 +91,7 @@ export function VerificationCodeLogin({
     'sendCode' | 'signIn' | null
   >(null);
   const previousCountdownRef = useRef(0);
+  const pendingCaptchaNetworkRetry = useRef(false);
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
     useAuth({
       onSuccess: onLoginSuccess,
@@ -152,6 +155,7 @@ export function VerificationCodeLogin({
       if (!isPhone) {
         return;
       }
+      pendingCaptchaNetworkRetry.current = false;
       setCaptchaCode('');
       if (options?.clearError) {
         setCaptchaErrorKey(null);
@@ -215,10 +219,22 @@ export function VerificationCodeLogin({
       }
       let result: { rateLimited: boolean };
       if (isPhone) {
-        const captchaTicket = await verifyCaptcha(key => {
-          setCaptchaErrorKey(key);
-          resetCaptchaChallenge();
-        });
+        const isNetworkRetry = pendingCaptchaNetworkRetry.current;
+        pendingCaptchaNetworkRetry.current = false;
+        const captchaTicket = await verifyCaptcha(
+          key => {
+            setCaptchaErrorKey(key);
+            resetCaptchaChallenge();
+          },
+          () => {
+            pendingCaptchaNetworkRetry.current = true;
+          },
+        );
+        if (isNetworkRetry) {
+          void trackEvent('learner_sms_captcha_retry_result', {
+            outcome: captchaTicket ? 'success' : 'failed',
+          });
+        }
         if (!captchaTicket) {
           return;
         }
@@ -410,6 +426,7 @@ export function VerificationCodeLogin({
             error={captchaError}
             highlightError
             onChange={value => {
+              pendingCaptchaNetworkRetry.current = false;
               setCaptchaCode(value);
               if (captchaError) {
                 setCaptchaErrorKey(null);

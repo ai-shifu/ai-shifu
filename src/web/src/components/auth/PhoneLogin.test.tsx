@@ -304,7 +304,7 @@ describe('PhoneLogin captcha flow', () => {
     expect(captchaLabel).not.toHaveClass('text-red-500');
   });
 
-  test('keeps the captcha answer available for retry after a connection failure', async () => {
+  async function submitCaptchaWithNetworkFailure() {
     (apiService.verifyCaptcha as jest.Mock).mockRejectedValueOnce(
       new TypeError('Failed to fetch'),
     );
@@ -333,12 +333,77 @@ describe('PhoneLogin captcha flow', () => {
     expect(captcha).toHaveValue('0000');
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
     expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    return { captcha, sendCode };
+  }
 
+  test('records each retained CAPTCHA retry and sends SMS even if analytics fails', async () => {
+    const { sendCode } = await submitCaptchaWithNetworkFailure();
+    (apiService.verifyCaptcha as jest.Mock).mockRejectedValueOnce(
+      new TypeError('Failed to fetch'),
+    );
+
+    fireEvent.click(sendCode);
+    await waitFor(() =>
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_sms_captcha_retry_result', { outcome: 'failed' }],
+      ]),
+    );
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+
+    mockTrackEvent.mockRejectedValueOnce(new Error('Analytics unavailable'));
     fireEvent.click(sendCode);
     await waitFor(() =>
       expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1),
     );
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_retry_result', { outcome: 'failed' }],
+      ['learner_sms_captcha_retry_result', { outcome: 'success' }],
+    ]);
+    expect(mockTrackEvent.mock.invocationCallOrder[1]).toBeLessThan(
+      (apiService.sendSmsCode as jest.Mock).mock.invocationCallOrder[0],
+    );
   });
+
+  test('records a failed retry when the retained CAPTCHA expires', async () => {
+    const { captcha, sendCode } = await submitCaptchaWithNetworkFailure();
+    (apiService.verifyCaptcha as jest.Mock).mockResolvedValueOnce({
+      code: 1010,
+    });
+    fireEvent.click(sendCode);
+    await waitFor(() => expect(captcha).toHaveValue(''));
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_sms_captcha_retry_result', { outcome: 'failed' }],
+    ]);
+    expect(apiService.sendSmsCode).not.toHaveBeenCalled();
+    fireEvent.change(captcha, { target: { value: '1111' } });
+    fireEvent.click(sendCode);
+    await waitFor(() =>
+      expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1),
+    );
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['edit', 'refresh'])(
+    'excludes a fresh submission after a CAPTCHA %s',
+    async action => {
+      const { captcha, sendCode } = await submitCaptchaWithNetworkFailure();
+      if (action === 'refresh') {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.auth.captchaRefresh' }),
+        );
+        await waitFor(() => expect(captcha).toBeEnabled());
+      } else {
+        fireEvent.change(captcha, { target: { value: '1111' } });
+      }
+      fireEvent.change(captcha, { target: { value: '0000' } });
+      fireEvent.click(sendCode);
+      await waitFor(() =>
+        expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1),
+      );
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    },
+  );
 
   test('keeps captcha input after sending SMS successfully', async () => {
     render(<PhoneLogin onLoginSuccess={jest.fn()} />);

@@ -93,6 +93,7 @@ export function useCaptchaTicket(enabled = true) {
   const verifyCaptcha = useCallback(
     async (
       onRejected?: (key: CaptchaErrorKey) => void,
+      onNetworkFailure?: () => void,
     ): Promise<string | null> => {
       if (!captchaId || !captchaCode.trim()) {
         const message = t('module.auth.captchaRequired');
@@ -131,11 +132,15 @@ export function useCaptchaTicket(enabled = true) {
           });
           onRejected?.(key);
         } else {
+          const category = requestFailureCategory(
+            error,
+            error instanceof TypeError ? 'network' : 'verification',
+          );
+          if (category === 'network') {
+            onNetworkFailure?.();
+          }
           toast({
-            'data-failure-category': requestFailureCategory(
-              error,
-              error instanceof TypeError ? 'network' : 'verification',
-            ),
+            'data-failure-category': category,
             title: t('module.auth.captchaVerifyFailed'),
             description: error instanceof Error ? error.message : undefined,
             variant: 'destructive',
