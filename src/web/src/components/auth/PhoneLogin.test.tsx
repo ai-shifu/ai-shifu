@@ -368,7 +368,12 @@ describe('PhoneLogin captcha flow', () => {
     );
   });
 
-  test.each(['unmount', 'switch away and back'])(
+  test.each([
+    'unmount',
+    'switch away and back',
+    'open feedback',
+    'return from feedback',
+  ])(
     'excludes a pending retry when the learner leaves the SMS form (%s)',
     async leave => {
       const onLoginSuccess = jest.fn();
@@ -392,7 +397,7 @@ describe('PhoneLogin captcha flow', () => {
       expect(mockTrackEvent).not.toHaveBeenCalled();
       if (leave === 'unmount') {
         unmount();
-      } else {
+      } else if (leave === 'switch away and back') {
         rerender(
           <VerificationCodeLogin
             mode='email'
@@ -400,6 +405,15 @@ describe('PhoneLogin captcha flow', () => {
           />,
         );
         rerender(smsForm);
+      } else {
+        rerender(
+          <VerificationCodeLogin
+            mode='phone'
+            isActive={false}
+            onLoginSuccess={onLoginSuccess}
+          />,
+        );
+        if (leave === 'return from feedback') rerender(smsForm);
       }
       await act(async () => finishRetry());
       expect(mockTrackEvent).not.toHaveBeenCalled();

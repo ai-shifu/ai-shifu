@@ -38,6 +38,7 @@ const CHINA_CALLING_CODE = '+86';
 
 type VerificationCodeLoginProps = {
   mode: LoginIdentifierType;
+  isActive?: boolean;
   onLoginSuccess: (userInfo: UserInfo) => void;
   loginContext?: string;
   courseId?: string;
@@ -66,6 +67,7 @@ const normalizeVerificationCode = (rawValue: string): string => {
 
 export function VerificationCodeLogin({
   mode,
+  isActive = true,
   onLoginSuccess,
   loginContext,
   courseId,
@@ -104,7 +106,7 @@ export function VerificationCodeLogin({
       // Pending requests keep the object from the visit that started them.
       captchaRetryState.current = { pending: false };
     };
-  }, [isPhone]);
+  }, [isPhone, isActive]);
 
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
     useAuth({
