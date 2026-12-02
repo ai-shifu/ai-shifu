@@ -324,6 +324,7 @@ export default function AdminOperationUserDetailPage() {
             )}
           >
             <AdminOperationsBreadcrumb
+              className='max-sm:[&_ol]:!flex-nowrap max-sm:[&_ol]:!gap-0 max-sm:[&_li]:whitespace-nowrap max-sm:[&_svg]:!size-3'
               items={[
                 {
                   label: tOperationsUsers('title'),
@@ -334,6 +335,7 @@ export default function AdminOperationUserDetailPage() {
             />
             <AdminTitle
               title={tOperationsUsers('detail.title')}
+              contentClassName='max-sm:!py-2'
               headingRowClassName={
                 canChangeContact
                   ? 'max-lg:grid max-lg:grid-cols-[fit-content(60%)_minmax(0,1fr)] max-lg:items-center max-lg:gap-2'
