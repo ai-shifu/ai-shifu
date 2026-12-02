@@ -599,8 +599,10 @@ export default function AdminDashboardCourseFollowUpsPage() {
         'module.dashboard.detail.followUps.filters.sourceStatusAll',
       ),
       options: sourceStatusOptions,
+      itemClassName: 'gap-2',
+      labelClassName: 'w-auto max-w-[40%] whitespace-normal break-words',
       contentClassName: DASHBOARD_FILTER_SELECT_CONTENT_CLASS,
-      triggerClassName: 'min-w-[140px]',
+      triggerClassName: 'min-w-0 gap-1 px-2 xl:px-1.5 [&>svg]:shrink-0',
     }),
     createDateRangeFilterItem({
       key: 'date_range',

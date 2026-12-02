@@ -311,6 +311,38 @@ for (const [route, width, height] of dashboardCases) {
   });
 }
 
+for (const [locale, statusLabel, value, chapterHint] of [
+  ['zh-CN', '原始输出定位', '全部状态', '章/节名称'],
+  ['en-US', 'Original Output Status', 'All Statuses', 'Chapter / lesson name'],
+] as const) {
+  test(`Follow-up status fits inside the phone filter panel in ${locale}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openAdminPage(page, '/admin/dashboard/course-1/follow-ups', locale);
+
+    const status = page.getByRole('combobox', {
+      name: statusLabel,
+      exact: true,
+    });
+    const chapter = page.getByPlaceholder(chapterHint, { exact: true });
+    await status.scrollIntoViewIfNeeded();
+    await expect(chapter).toBeVisible();
+
+    const statusBox = (await status.boundingBox())!;
+    const chapterBox = (await chapter.boundingBox())!;
+    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(
+      chapterBox.x + chapterBox.width + 1,
+    );
+    await expectReadableText(
+      page.getByText(statusLabel, { exact: true }),
+      false,
+    );
+    await expect(status).toHaveText(value);
+    await expectReadableText(status);
+  });
+}
+
 test('Promotions coupon search hints fit at 1440px', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openAdminPage(page, '/admin/operations/promotions');
