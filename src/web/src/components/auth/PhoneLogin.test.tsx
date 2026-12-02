@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 
 import { PhoneLogin } from './PhoneLogin';
+import { VerificationCodeLogin } from './VerificationCodeLogin';
 import apiService from '@/api';
 import i18n from '@/i18n';
 import { useUserStore } from '@/store';
@@ -304,11 +305,13 @@ describe('PhoneLogin captcha flow', () => {
     expect(captchaLabel).not.toHaveClass('text-red-500');
   });
 
-  async function submitCaptchaWithNetworkFailure() {
+  async function submitCaptchaWithNetworkFailure(
+    form = <PhoneLogin onLoginSuccess={jest.fn()} />,
+  ) {
     (apiService.verifyCaptcha as jest.Mock).mockRejectedValueOnce(
       new TypeError('Failed to fetch'),
     );
-    render(<PhoneLogin onLoginSuccess={jest.fn()} />);
+    const { rerender, unmount } = render(form);
     const captcha = screen.getByLabelText('module.auth.captchaPrompt');
     await waitFor(() => expect(captcha).toBeEnabled());
     fireEvent.change(screen.getByLabelText('module.auth.phone'), {
@@ -334,7 +337,7 @@ describe('PhoneLogin captcha flow', () => {
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
     expect(apiService.sendSmsCode).not.toHaveBeenCalled();
     expect(mockTrackEvent).not.toHaveBeenCalled();
-    return { captcha, sendCode };
+    return { captcha, sendCode, rerender, unmount };
   }
 
   test('records each retained CAPTCHA retry and sends SMS even if analytics fails', async () => {
@@ -364,6 +367,44 @@ describe('PhoneLogin captcha flow', () => {
       (apiService.sendSmsCode as jest.Mock).mock.invocationCallOrder[0],
     );
   });
+
+  test.each(['unmount', 'switch away and back'])(
+    'excludes a pending retry when the learner leaves the SMS form (%s)',
+    async leave => {
+      const onLoginSuccess = jest.fn();
+      const smsForm = (
+        <VerificationCodeLogin
+          mode='phone'
+          onLoginSuccess={onLoginSuccess}
+        />
+      );
+      const { sendCode, rerender, unmount } =
+        await submitCaptchaWithNetworkFailure(smsForm);
+      let finishRetry!: () => void;
+      (apiService.verifyCaptcha as jest.Mock).mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finishRetry = () => resolve({ captcha_ticket: 'captcha-ticket' });
+          }),
+      );
+      fireEvent.click(sendCode);
+      expect(apiService.verifyCaptcha).toHaveBeenCalledTimes(2);
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      if (leave === 'unmount') {
+        unmount();
+      } else {
+        rerender(
+          <VerificationCodeLogin
+            mode='email'
+            onLoginSuccess={onLoginSuccess}
+          />,
+        );
+        rerender(smsForm);
+      }
+      await act(async () => finishRetry());
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    },
+  );
 
   test('records a failed retry when the retained CAPTCHA expires', async () => {
     const { captcha, sendCode } = await submitCaptchaWithNetworkFailure();

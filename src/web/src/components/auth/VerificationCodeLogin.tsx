@@ -3,7 +3,13 @@
 import type { I18nKey } from '@/types/i18n-keys';
 import type React from 'react';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 
@@ -91,7 +97,15 @@ export function VerificationCodeLogin({
     'sendCode' | 'signIn' | null
   >(null);
   const previousCountdownRef = useRef(0);
-  const pendingCaptchaNetworkRetry = useRef(false);
+  const captchaRetryState = useRef({ pending: false });
+
+  useLayoutEffect(() => {
+    return () => {
+      // Pending requests keep the object from the visit that started them.
+      captchaRetryState.current = { pending: false };
+    };
+  }, [isPhone]);
+
   const { loginWithSmsCode, loginWithEmailCode, sendSmsCode, sendEmailCode } =
     useAuth({
       onSuccess: onLoginSuccess,
@@ -155,7 +169,7 @@ export function VerificationCodeLogin({
       if (!isPhone) {
         return;
       }
-      pendingCaptchaNetworkRetry.current = false;
+      captchaRetryState.current.pending = false;
       setCaptchaCode('');
       if (options?.clearError) {
         setCaptchaErrorKey(null);
@@ -219,18 +233,19 @@ export function VerificationCodeLogin({
       }
       let result: { rateLimited: boolean };
       if (isPhone) {
-        const isNetworkRetry = pendingCaptchaNetworkRetry.current;
-        pendingCaptchaNetworkRetry.current = false;
+        const formVisit = captchaRetryState.current;
+        const isNetworkRetry = formVisit.pending;
+        formVisit.pending = false;
         const captchaTicket = await verifyCaptcha(
           key => {
             setCaptchaErrorKey(key);
             resetCaptchaChallenge();
           },
           () => {
-            pendingCaptchaNetworkRetry.current = true;
+            formVisit.pending = true;
           },
         );
-        if (isNetworkRetry) {
+        if (isNetworkRetry && captchaRetryState.current === formVisit) {
           void trackEvent('learner_sms_captcha_retry_result', {
             outcome: captchaTicket ? 'success' : 'failed',
           });
@@ -426,7 +441,7 @@ export function VerificationCodeLogin({
             error={captchaError}
             highlightError
             onChange={value => {
-              pendingCaptchaNetworkRetry.current = false;
+              captchaRetryState.current.pending = false;
               setCaptchaCode(value);
               if (captchaError) {
                 setCaptchaErrorKey(null);

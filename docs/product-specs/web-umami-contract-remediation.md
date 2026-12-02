@@ -358,7 +358,9 @@ after a network failure.
 Emit once when each eligible verification request settles, before attempting
 SMS delivery. The only field is `outcome`, either `success` (ticket obtained)
 or `failed` (no ticket). Another network failure makes the next retry eligible.
-Editing the answer, refreshing the image, or leaving the form ends eligibility.
+Editing the answer or refreshing the image ends eligibility. Unmounting the
+form or switching away from SMS ends the current form visit. An in-flight
+retry that settles after that visit is excluded, even if the learner returns.
 Initial requests, local validation, consent prompts, and password recovery are
 excluded. Analytics delivery is best-effort. This additive event has no effect
 on the existing login conversion metric.
