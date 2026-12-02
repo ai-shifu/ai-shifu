@@ -65,10 +65,11 @@ describe('ReferralInviteLanding', () => {
     jest.clearAllMocks();
     window.localStorage.clear();
     mockEnvState.officialSiteUrl = 'https://official.example.com';
-    (api.getReferralInvitePreview as jest.Mock).mockResolvedValue({
+    (api.getReferralInvitePreview as jest.Mock).mockReset().mockResolvedValue({
       recognized: true,
       invite_code: 'AB12CD34',
       inviter_mobile_masked: '155****0064',
+      trial_valid_days: 30,
     });
     (api.recordReferralInviteEvent as jest.Mock).mockResolvedValue({
       success: true,
@@ -110,6 +111,9 @@ describe('ReferralInviteLanding', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByTestId('contact-side-rail')).toBeInTheDocument();
+    expect(
+      screen.getByText('module.referral.inviteLanding.trialHint:{"days":30}'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'AI-Shifu' })).toHaveAttribute(
       'href',
       'https://official.example.com',
@@ -161,7 +165,24 @@ describe('ReferralInviteLanding', () => {
   });
 
   test('stores manual invite code and redirects to login', async () => {
+    (api.getReferralInvitePreview as jest.Mock).mockResolvedValueOnce({
+      recognized: false,
+      invite_code: '',
+      inviter_mobile_masked: '',
+      trial_valid_days: 21,
+    });
     render(<ReferralInviteLanding />);
+
+    expect(
+      await screen.findByText(
+        'module.referral.inviteLanding.trialHint:{"days":21}',
+      ),
+    ).toBeInTheDocument();
+    expect(api.getReferralInvitePreview).toHaveBeenCalledWith(
+      { invite_code: '' },
+      { skipErrorToast: true },
+    );
+    expect(api.recordReferralInviteEvent).not.toHaveBeenCalled();
 
     fireEvent.change(
       screen.getByLabelText('module.referral.inviteLanding.codeLabel'),
@@ -189,4 +210,25 @@ describe('ReferralInviteLanding', () => {
       expect.stringMatching(/^\/login\?invite_code=ZZ99YY88/),
     );
   });
+
+  test.each([null, undefined])(
+    'does not promise a trial when its duration is %s',
+    async trialValidDays => {
+      (api.getReferralInvitePreview as jest.Mock).mockResolvedValueOnce({
+        recognized: true,
+        invite_code: 'AB12CD34',
+        inviter_mobile_masked: '155****0064',
+        trial_valid_days: trialValidDays,
+      });
+      render(<ReferralInviteLanding initialInviteCode='AB12CD34' />);
+
+      await screen.findByText(/module\.referral\.inviteLanding\.invitedTitle/);
+      expect(screen.queryByText(/trialHint/)).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', {
+          name: /module\.referral\.inviteLanding\.register/,
+        }),
+      ).toBeEnabled();
+    },
+  );
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import { requestFailureCategory } from '@/lib/toast-variant';
 import { useCallback } from 'react';
 import apiService from '@/api';
 import { environment } from '@/config/environment';
@@ -145,6 +146,10 @@ export function useGoogleAuth(options: UseGoogleAuthOptions = {}) {
         clearGoogleSession();
         const message = error?.message || t('module.auth.googleLoginError');
         toast({
+          'data-failure-category': requestFailureCategory(
+            error,
+            'verification',
+          ),
           title: t('module.auth.failed'),
           description: message,
           variant: 'destructive',
@@ -228,6 +233,10 @@ export function useGoogleAuth(options: UseGoogleAuthOptions = {}) {
         clearGoogleSession();
         const message = error?.message || t('module.auth.googleLoginError');
         toast({
+          'data-failure-category': requestFailureCategory(
+            error,
+            loginCommitted ? 'operation' : 'verification',
+          ),
           title: t('module.auth.failed'),
           description: message,
           variant: 'destructive',

@@ -1,4 +1,6 @@
 {
   "__namespace__": "component.navigation",
-  "contactUs": "تواصل معنا"
+  "contactUs": "تواصل معنا",
+  "foldSidebar": "طي قائمة التنقل",
+  "openSidebar": "توسيع قائمة التنقل"
 }

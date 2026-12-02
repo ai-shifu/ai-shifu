@@ -1,6 +1,8 @@
 'use client';
 
+import { requestFailureCategory } from '@/lib/toast-variant';
 import type React from 'react';
+import type { I18nKey } from '@/types/i18n-keys';
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -22,36 +24,36 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [content, setContent] = useState('');
-  const [emailError, setEmailError] = useState('');
-  const [contentError, setContentError] = useState('');
+  const [emailErrorKey, setEmailErrorKey] = useState<I18nKey | null>(null);
+  const [contentErrorKey, setContentErrorKey] = useState<I18nKey | null>(null);
   const { t } = useTranslation();
   const validateEmail = (email: string) => {
     if (!email) {
-      setEmailError(t('module.auth.emailEmpty'));
+      setEmailErrorKey('module.auth.emailEmpty');
       return false;
     }
 
     if (!isValidEmail(email)) {
-      setEmailError(t('module.auth.emailError'));
+      setEmailErrorKey('module.auth.emailError');
       return false;
     }
 
-    setEmailError('');
+    setEmailErrorKey(null);
     return true;
   };
 
   const validateContent = (content: string) => {
     if (!content) {
-      setContentError(t('module.auth.contentEmpty'));
+      setContentErrorKey('module.auth.contentEmpty');
       return false;
     }
 
     if (content.length < 10) {
-      setContentError(t('module.auth.contentError'));
+      setContentErrorKey('module.auth.contentError');
       return false;
     }
 
-    setContentError('');
+    setContentErrorKey(null);
     return true;
   };
 
@@ -61,7 +63,7 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
     if (value) {
       validateEmail(value);
     } else {
-      setEmailError('');
+      setEmailErrorKey(null);
     }
   };
 
@@ -71,7 +73,7 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
     if (value) {
       validateContent(value);
     } else {
-      setContentError('');
+      setContentErrorKey(null);
     }
   };
 
@@ -90,7 +92,7 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
         mail: email,
         feedback: content,
       });
-      if (response.code) {
+      if (response?.code) {
         return;
       }
       if (response) {
@@ -102,14 +104,19 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
       } else {
         toast({
           title: t('common.core.submitFailed'),
-          description: response.msg || t('common.core.networkError'),
+          'data-failure-category': 'network',
+          description: t('common.core.networkError'),
           variant: 'destructive',
         });
       }
     } catch (error: any) {
       toast({
         title: t('common.core.submitFailed'),
-        description: error.message || t('common.core.networkError'),
+        'data-failure-category': requestFailureCategory(
+          error,
+          error?.message ? 'unavailable' : 'network',
+        ),
+        description: error?.message || t('common.core.networkError'),
         variant: 'destructive',
       });
     } finally {
@@ -122,7 +129,7 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
       <div className='space-y-2'>
         <Label
           htmlFor='feedback-email'
-          className={emailError ? 'text-red-500' : ''}
+          className={emailErrorKey ? 'text-red-500' : ''}
         >
           {t('module.auth.yourEmail')}
         </Label>
@@ -134,15 +141,17 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
           onChange={handleEmailChange}
           disabled={isLoading}
           className={
-            emailError ? 'border-red-500 focus-visible:ring-red-500' : ''
+            emailErrorKey ? 'border-red-500 focus-visible:ring-red-500' : ''
           }
         />
-        {emailError && <p className='text-xs text-red-500'>{emailError}</p>}
+        {emailErrorKey && (
+          <p className='text-xs text-red-500'>{t(emailErrorKey)}</p>
+        )}
       </div>
       <div className='space-y-2'>
         <Label
           htmlFor='feedback-content'
-          className={contentError ? 'text-red-500' : ''}
+          className={contentErrorKey ? 'text-red-500' : ''}
         >
           {t('module.auth.feedbackContent')}
         </Label>
@@ -154,10 +163,12 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
           onChange={handleContentChange}
           disabled={isLoading}
           className={
-            contentError ? 'border-red-500 focus-visible:ring-red-500' : ''
+            contentErrorKey ? 'border-red-500 focus-visible:ring-red-500' : ''
           }
         />
-        {contentError && <p className='text-xs text-red-500'>{contentError}</p>}
+        {contentErrorKey && (
+          <p className='text-xs text-red-500'>{t(contentErrorKey)}</p>
+        )}
       </div>
       <Button
         className='w-full h-8'

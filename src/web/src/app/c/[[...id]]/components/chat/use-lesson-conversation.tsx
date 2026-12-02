@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import {
   useCallback,
   useEffect,
@@ -94,7 +95,6 @@ import {
 import { resolveLearnerErrorToast } from '@/lib/learner-error';
 import {
   AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
-  AI_SERVICE_ERROR_TOAST_DURATION_MS,
   AI_SERVICE_ERROR_TOAST_KEY,
   resolveAiServiceErrorToast,
 } from '@/lib/ai-service-error';
@@ -756,6 +756,7 @@ function useLessonConversation({
           : t('module.chat.streamTimeoutRetry');
 
       toast({
+        'data-failure-category': 'unavailable',
         title: timeoutErrorContent,
         variant: 'destructive',
       });
@@ -1117,14 +1118,17 @@ function useLessonConversation({
 
                 if (displayErrorToast.isAiServiceUnavailable) {
                   toastOnce({
+                    'data-failure-category': 'unavailable',
                     dedupeKey: AI_SERVICE_ERROR_TOAST_KEY,
                     dedupeWindowMs: AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
                     title: displayErrorToast.message,
                     variant: resolvedErrorToast.variant,
-                    duration: AI_SERVICE_ERROR_TOAST_DURATION_MS,
                   });
                 } else {
                   toast({
+                    'data-failure-category': requestFailureCategory({
+                      code: businessCode,
+                    }),
                     title: displayErrorToast.message,
                     variant: resolvedErrorToast.variant,
                   });
@@ -2130,7 +2134,11 @@ function useLessonConversation({
               .scoreText,
           );
         if (!score) {
-          toast({ title: t('module.chat.lessonFeedbackScoreRequired') });
+          toast({
+            'data-failure-category': 'input',
+            variant: 'destructive',
+            title: t('module.chat.lessonFeedbackScoreRequired'),
+          });
           return;
         }
         const comment = (inputText || '').trim();

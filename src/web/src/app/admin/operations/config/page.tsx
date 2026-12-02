@@ -476,11 +476,19 @@ export default function AdminOperationsConfigPage() {
       return;
     }
     if (!isValidMultiplier(editState.multiplier)) {
-      toast({ title: t('invalidMultiplier'), variant: 'destructive' });
+      toast({
+        'data-failure-category': 'input',
+        title: t('invalidMultiplier'),
+        variant: 'destructive',
+      });
       return;
     }
     if (!config.baseline?.is_configured) {
-      toast({ title: t('baselineMissing'), variant: 'destructive' });
+      toast({
+        'data-failure-category': 'unavailable',
+        title: t('baselineMissing'),
+        variant: 'destructive',
+      });
       return;
     }
     const nextCreditsPerUnit = updateCreditsFromMultiplier(
@@ -488,7 +496,11 @@ export default function AdminOperationsConfigPage() {
       editState,
     );
     if (nextCreditsPerUnit == null) {
-      toast({ title: t('invalidMultiplier'), variant: 'destructive' });
+      toast({
+        'data-failure-category': 'input',
+        title: t('invalidMultiplier'),
+        variant: 'destructive',
+      });
       return;
     }
     setSaving(true);
@@ -531,11 +543,19 @@ export default function AdminOperationsConfigPage() {
       return;
     }
     if (!isValidMultiplier(editState.multiplier)) {
-      toast({ title: t('invalidMultiplier'), variant: 'destructive' });
+      toast({
+        'data-failure-category': 'input',
+        title: t('invalidMultiplier'),
+        variant: 'destructive',
+      });
       return;
     }
     if (!config.baseline?.is_configured) {
-      toast({ title: t('baselineMissing'), variant: 'destructive' });
+      toast({
+        'data-failure-category': 'unavailable',
+        title: t('baselineMissing'),
+        variant: 'destructive',
+      });
       return;
     }
     setConfirmOpen(true);

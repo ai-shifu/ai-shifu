@@ -8,6 +8,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 
 - [Lesson content revision tracking with one nullable column](./active/accurate-lesson-content-updates.md)
 - [Bound Lesson Memory Context](./active/bounded-lesson-memory-context.md)
+- [Line wrap toggle for code blocks in rendered Markdown](./active/code-block-line-wrap-toggle.md)
 - [Bound malformed-text processing cost](./active/code-scanning-regex-complexity.md)
 - [Review the course action PR stack](./active/course-action-copy.md)
 - [Course Memory Management](./active/course-memory-management.md)
@@ -29,6 +30,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Learner image input](./active/learner-image-input.md)
 - [Lesson reset limit backed by SQL](./active/lesson-reset-limit.md)
 - [Show interaction titles in listen and classroom modes](./active/listen-classroom-question-titles.md)
+- [Route text models by LiteLLM's rules](./active/litellm-provider-compat.md)
 - [Local storage response safety](./active/local-storage-response-safety.md)
 - [Keep Authored Input Hints Out of Choice Buttons](./active/markdownflow-authored-inputs.md)
 - [Use one question for MarkdownFlow answers](./active/markdownflow-question-interactions.md)
@@ -50,6 +52,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Define and align MarkdownFlow text variable names](./active/question-memory-key-compatibility.md)
 - [Hide extra interaction questions in reading mode](./active/reading-interaction-questions.md)
 - [老带新邀请奖励实施计划](./active/referral-invitation-rewards.md)
+- [Remove Ping++](./active/remove-pingxx.md)
 - [Ruff rule minimization](./active/ruff-rule-minimization.md)
 - [Skill Channel Analytics Through Umami](./active/skill-platform-attribution.md)
 - [Account-linked Skill request pageviews](./active/skill-request-analytics.md)

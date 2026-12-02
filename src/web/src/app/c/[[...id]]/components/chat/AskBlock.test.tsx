@@ -1505,6 +1505,8 @@ describe('AskBlock', () => {
       );
 
       expect(toast).toHaveBeenCalledWith({
+        'data-failure-category': 'operation',
+        variant: 'destructive',
         title: 'Content is still generating. Please wait before retrying.',
       });
       expect(activeRun?.source.close).toHaveBeenCalled();
@@ -1537,6 +1539,8 @@ describe('AskBlock', () => {
       );
 
       expect(toast).toHaveBeenCalledWith({
+        'data-failure-category': 'pending',
+        variant: 'destructive',
         title: 'module.chat.outputInProgress',
       });
       expect(
@@ -1571,7 +1575,6 @@ describe('AskBlock', () => {
           dedupeKey: 'ai-service-unavailable',
           title: 'module.chat.contentGenerationUnavailable',
           variant: 'destructive',
-          duration: 8000,
         }),
       );
     });

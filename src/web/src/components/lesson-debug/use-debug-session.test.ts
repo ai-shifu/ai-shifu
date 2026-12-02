@@ -2247,7 +2247,6 @@ describe('useDebugSession helpers and business error rendering', () => {
         dedupeKey: 'ai-service-unavailable',
         title: 'module.preview.aiDebugUnavailable',
         variant: 'destructive',
-        duration: 8000,
       }),
     );
     expect(result.current.items.at(-1)).toMatchObject({
@@ -2429,7 +2428,6 @@ describe('useDebugSession helpers and business error rendering', () => {
         dedupeKey: 'ai-service-unavailable',
         title: 'module.preview.aiDebugUnavailable',
         variant: 'destructive',
-        duration: 8000,
       }),
     );
     expect(result.current.items).not.toEqual(

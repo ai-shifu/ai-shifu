@@ -1,5 +1,6 @@
 'use client';
 
+import { requestFailureCategory } from '@/lib/toast-variant';
 import React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { X } from 'lucide-react';
@@ -729,6 +730,9 @@ export default function AdminOperationCreditNotificationsPage() {
         })) as AdminOperationCreditNotificationRequeueResponse;
         if (!response.enqueued) {
           toast({
+            'data-failure-category':
+              response.message || response.status ? undefined : 'unknown',
+            variant: 'destructive',
             title: t(
               'module.operationsCreditNotifications.messages.requeueFailed',
             ),
@@ -749,10 +753,15 @@ export default function AdminOperationCreditNotificationsPage() {
       } catch (requestError) {
         const resolvedError = requestError as ErrorWithCode;
         toast({
+          variant: 'destructive',
           title: t(
             'module.operationsCreditNotifications.messages.requeueFailed',
           ),
-          description: resolvedError.message || t('common.core.unknownError'),
+          'data-failure-category': requestFailureCategory(
+            requestError,
+            resolvedError?.message ? 'operation' : 'unknown',
+          ),
+          description: resolvedError?.message || t('common.core.unknownError'),
         });
       }
     },

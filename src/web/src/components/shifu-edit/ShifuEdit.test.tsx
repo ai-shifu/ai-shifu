@@ -1,5 +1,7 @@
 import React from 'react';
+import { deserialize, serialize } from 'node:v8';
 import { toast } from '@/hooks/use-toast';
+import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 import type { DraftMeta } from '@/types/shifu';
 import {
   act,
@@ -8,6 +10,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import ScriptEditor, {
   resolveEditorOnboardingTriggerSource,
 } from './ShifuEdit';
@@ -17,6 +20,7 @@ const refreshLabel = 'refresh';
 const historyLinkText = 'history';
 const mockMarkdownFlowEditor = jest.fn();
 const mockDebugPanel = jest.fn();
+let mockDebugItems: ChatContentItem[] | null = null;
 const mockTrackEvent = jest.fn();
 const mockUseDebugSession = jest.fn();
 const mockStartDebugRun = jest.fn();
@@ -34,6 +38,7 @@ let mockCanRetryAnswerEdit = true;
 jest.mock('remark-flow', () =>
   jest.requireActual('remark-flow/dist/variable-name'),
 );
+jest.mock('sse.js', () => ({ SSE: jest.fn() }));
 
 jest.mock('next/dynamic', () => () => {
   const MockMarkdownFlowEditor = (props: Record<string, unknown>) => {
@@ -67,17 +72,13 @@ jest.mock('next/link', () => ({
   ),
 }));
 
-jest.mock('@/components/ui/Button', () => ({
-  Button: ({
-    children,
-    asChild,
-    ...props
-  }: React.ComponentProps<'button'> & { asChild?: boolean }) => {
-    if (asChild && React.isValidElement(children)) {
-      return React.cloneElement(children, props);
-    }
-    return <button {...props}>{children}</button>;
-  },
+jest.mock('next/navigation', () => ({
+  ...jest.requireActual('next/navigation'),
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+jest.mock('@/components/ui/AlertProvider', () => ({
+  useAlert: () => ({ showAlert: jest.fn() }),
 }));
 
 jest.mock('@/components/outline-tree', () => {
@@ -122,7 +123,9 @@ jest.mock('@/components/lesson-debug', () => ({
   __esModule: true,
   default: (props: Record<string, unknown>) => {
     mockDebugPanel(props);
-    return null;
+    if (mockDebugItems === null) return null;
+    const DebugPanel = jest.requireActual('@/components/lesson-debug').default;
+    return <DebugPanel {...props} />;
   },
 }));
 jest.mock('./DraftConflictDialog', () => ({
@@ -177,6 +180,9 @@ jest.mock('@/components/ui/Dialog', () => ({
     <div>{children}</div>
   ),
   DialogTitle: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+  DialogDescription: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
 }));
@@ -258,7 +264,7 @@ jest.mock('@/components/lesson-debug/use-debug-session', () => ({
   useDebugSession: (options: unknown) => {
     mockUseDebugSession(options);
     return {
-      items: [],
+      items: mockDebugItems ?? [],
       isLoading: false,
       errorMessage: null,
       startRun: mockStartDebugRun,
@@ -301,6 +307,7 @@ const baseActions = {
   loadModels: mockLoadModels,
   loadChapters: mockLoadChapters,
   loadDraftMeta: mockLoadDraftMeta,
+  syncCourseFromRemote: jest.fn(),
   loadMdflow: jest.fn(),
   setDraftConflict: jest.fn(),
   setAutosavePaused: jest.fn(),
@@ -402,6 +409,7 @@ describe('ShifuEdit draft conflict checks', () => {
     jest.mocked(toast).mockClear();
     mockMarkdownFlowEditor.mockReset();
     mockDebugPanel.mockReset();
+    mockDebugItems = null;
     mockTrackEvent.mockReset();
     mockUseDebugSession.mockReset();
     mockStartDebugRun.mockReset();
@@ -476,6 +484,25 @@ describe('ShifuEdit draft conflict checks', () => {
     await waitFor(() => {
       expect(mockLoadDraftMeta).not.toHaveBeenCalled();
     });
+  });
+
+  test('syncs remote course changes on load, on a timer, and on focus, even for a chapter', async () => {
+    jest.useFakeTimers();
+    render(<ScriptEditor id='shifu-1' />);
+
+    expect(baseActions.syncCourseFromRemote).toHaveBeenCalledTimes(1);
+    expect(baseActions.syncCourseFromRemote).toHaveBeenCalledWith('shifu-1');
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(45000);
+    });
+    expect(baseActions.syncCourseFromRemote).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(baseActions.syncCourseFromRemote).toHaveBeenCalledTimes(3);
+    expect(mockLoadDraftMeta).not.toHaveBeenCalled();
   });
 
   test('passes the owner credit audience into lesson preview', () => {
@@ -1278,6 +1305,7 @@ describe('ShifuEdit draft conflict checks', () => {
         shifu_bid: 'shifu-1',
         outline_bid: 'lesson-1',
         has_text_variable_keys: hasTextVariableKeys,
+        activation: 'start',
       };
       baseActions.saveMdflow.mockImplementation(async () => {
         expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -1321,6 +1349,7 @@ describe('ShifuEdit draft conflict checks', () => {
       ]);
       const payload = mockTrackEvent.mock.calls[0][1];
       expect(Object.keys(payload).sort()).toEqual([
+        'activation',
         'has_text_variable_keys',
         'outline_bid',
         'shifu_bid',
@@ -1504,6 +1533,325 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(panelProps).not.toHaveProperty('onRetryRegeneration');
     expect(panelProps).not.toHaveProperty('showRegenerateAction');
     expect(panelProps.onRetryAnswerEdit).toBe(mockRetryDebugAnswerEdit);
+  });
+
+  test('keeps keyboard focus on the Learning Simulation toggle in both directions', async () => {
+    const user = userEvent.setup();
+    setLessonNode();
+    render(<ScriptEditor id='shifu-1' />);
+    const expand = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.open' });
+    const collapse = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' });
+    expand().focus();
+
+    await user.keyboard('{Enter}');
+    expect(collapse()).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(expand()).toHaveFocus();
+  });
+
+  test('records a keyboard reopen separately from a Debug start', async () => {
+    const user = userEvent.setup();
+    setLessonNode();
+    const mdflow = '?[%{{ 你的性别是？ }} 男 | 女]';
+    mockShifuState.mdflow = mdflow;
+    baseActions.getCurrentMdflow.mockReturnValue(mdflow);
+    // The shared hook absorbs transport failures; an unavailable tracker must not gate the pane.
+    mockTrackEvent.mockResolvedValue(false);
+    baseActions.prepareDebugSession.mockResolvedValue({
+      variableValues: {},
+      blockCount: 0,
+      systemVariableKeys: [],
+      allVariableKeys: [],
+      unusedVariableKeys: [],
+    });
+    const startPayload = {
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+      has_text_variable_keys: true,
+      activation: 'start',
+    };
+    const reopenPayload = {
+      ...startPayload,
+      activation: 'keyboard_reopen',
+    };
+    const previewEvent = (payload: typeof startPayload) => [
+      'creator_lesson_preview_click',
+      payload,
+    ];
+
+    render(<ScriptEditor id='shifu-1' />);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    const startButton = screen.getByRole('button', {
+      name: 'module.shifu.previewArea.action',
+    });
+    startButton.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(mockStartDebugRun).toHaveBeenCalledTimes(1));
+    expect(mockTrackEvent.mock.calls).toEqual([previewEvent(startPayload)]);
+
+    const collapse = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' });
+    const expand = () =>
+      screen.getByRole('button', { name: 'module.shifu.previewArea.open' });
+    collapse().focus();
+    await user.keyboard('{Enter}');
+    expect(expand()).toHaveFocus();
+    expect(mockTrackEvent.mock.calls).toEqual([previewEvent(startPayload)]);
+
+    await user.keyboard('{Enter}');
+    expect(collapse()).toHaveFocus();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      previewEvent(startPayload),
+      previewEvent(reopenPayload),
+    ]);
+
+    await user.click(collapse());
+    await user.click(expand());
+    expect(collapse()).toHaveFocus();
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+
+    collapse().focus();
+    await user.keyboard('{Enter}');
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+    await user.keyboard('{Enter}');
+    expect(mockTrackEvent.mock.calls).toEqual([
+      previewEvent(startPayload),
+      previewEvent(reopenPayload),
+      previewEvent(reopenPayload),
+    ]);
+
+    const payload = mockTrackEvent.mock.calls[1][1];
+    expect(Object.keys(payload).sort()).toEqual([
+      'activation',
+      'has_text_variable_keys',
+      'outline_bid',
+      'shifu_bid',
+    ]);
+    for (const field of [
+      'mdflow',
+      'source',
+      'name',
+      'key',
+      'keys',
+      'variable_name',
+      'variable_keys',
+      'question',
+      'prompt',
+      'content',
+      'answer',
+    ]) {
+      expect(payload).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(payload)).not.toContain(mdflow);
+    expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not record a keyboard pane open when preview is not eligible', async () => {
+    const user = userEvent.setup();
+    setLessonNode();
+    mockShifuState.isMdflowLoaded = false;
+    mockTrackEvent.mockResolvedValue(false);
+    render(<ScriptEditor id='shifu-1' />);
+
+    const expand = screen.getByRole('button', {
+      name: 'module.shifu.previewArea.open',
+    });
+    expand.focus();
+    await user.keyboard('{Enter}');
+
+    expect(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' }),
+    ).toHaveFocus();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(baseActions.prepareDebugSession).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      answerType: 'text answer',
+      content: '?[{{answer}} ...Your answer]',
+      enterDraft: () =>
+        fireEvent.change(screen.getByPlaceholderText('Your answer'), {
+          target: { value: 'My draft response' },
+        }),
+      expectDraft: () =>
+        expect(screen.getByPlaceholderText('Your answer')).toHaveValue(
+          'My draft response',
+        ),
+    },
+    {
+      answerType: 'checkbox selection',
+      content: '?[{{answer}} First option || Second option]',
+      enterDraft: () =>
+        fireEvent.click(screen.getByRole('checkbox', { name: 'First option' })),
+      expectDraft: () =>
+        expect(
+          screen.getByRole('checkbox', { name: 'First option' }),
+        ).toBeChecked(),
+    },
+  ])(
+    'keeps the pending $answerType when Learning Simulation is collapsed and reopened',
+    async ({ content, enterDraft, expectDraft }) => {
+      setLessonNode();
+      mockDebugItems = [
+        {
+          type: ChatContentItemType.INTERACTION,
+          element_bid: 'question-1',
+          content,
+        },
+      ];
+      baseActions.prepareDebugSession.mockResolvedValue({
+        variableValues: {},
+        blockCount: 1,
+        systemVariableKeys: [],
+      });
+      render(<ScriptEditor id='shifu-1' />);
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.action' }),
+      );
+      await waitFor(() => expect(mockStartDebugRun).toHaveBeenCalled());
+      enterDraft();
+      expectDraft();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.close' }),
+      );
+      expect(
+        screen.queryByRole('heading', {
+          name: 'module.shifu.previewArea.title',
+        }),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.open' }),
+      );
+      expectDraft();
+      expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('stops embedded lesson video when Learning Simulation collapses without losing the answer or transcript position', async () => {
+    const transcriptHeading = 'Where the explanation stays';
+    const pausableSrc = '/lesson-video.html';
+    const externalSrc = 'https://player.example/embed/lesson';
+    setLessonNode();
+    mockDebugItems = [
+      {
+        type: ChatContentItemType.CONTENT,
+        element_bid: 'teaching-1',
+        element_type: 'text',
+        content: [
+          `### ${transcriptHeading}`,
+          '',
+          'Keep this explanation in view while the clip plays.',
+          '',
+          `<iframe title="Pausable lesson" data-tag="video" src="${pausableSrc}"></iframe>`,
+          '',
+          `<iframe title="External lesson" data-tag="video" src="${externalSrc}"></iframe>`,
+        ].join('\n'),
+      },
+      {
+        type: ChatContentItemType.INTERACTION,
+        element_bid: 'question-1',
+        content: '?[{{answer}} ...Your answer]',
+      },
+    ];
+    baseActions.prepareDebugSession.mockResolvedValue({
+      variableValues: {},
+      blockCount: 2,
+      systemVariableKeys: [],
+    });
+    // Jest's JSDOM omits the browser API MarkdownFlow uses to copy a video tree.
+    globalThis.structuredClone ??= value => deserialize(serialize(value));
+    render(<ScriptEditor id='shifu-1' />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.action' }),
+    );
+    await waitFor(() => expect(mockStartDebugRun).toHaveBeenCalled());
+
+    const frameByTitle = (title: string) =>
+      document.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
+    await waitFor(() => {
+      expect(frameByTitle('Pausable lesson')?.getAttribute('src')).toContain(
+        'lesson-video.html',
+      );
+      expect(frameByTitle('External lesson')?.getAttribute('src')).toContain(
+        'player.example',
+      );
+    });
+    const pausable = frameByTitle('Pausable lesson')!;
+    const external = frameByTitle('External lesson')!;
+    const restoredExternalSrc = external.getAttribute('src');
+    const lessonDocument = pausable.contentDocument!;
+    if (!lessonDocument.documentElement) {
+      lessonDocument.append(lessonDocument.createElement('html'));
+    }
+    if (!lessonDocument.body) {
+      lessonDocument.documentElement.append(
+        lessonDocument.createElement('body'),
+      );
+    }
+    const lessonVideo = lessonDocument.createElement('video');
+    let lessonPaused = false;
+    const pauseLesson = jest.fn(() => {
+      lessonPaused = true;
+    });
+    const playLesson = jest.fn();
+    Object.defineProperty(lessonVideo, 'paused', {
+      configurable: true,
+      get: () => lessonPaused,
+    });
+    Object.defineProperty(lessonVideo, 'pause', {
+      configurable: true,
+      value: pauseLesson,
+    });
+    Object.defineProperty(lessonVideo, 'play', {
+      configurable: true,
+      value: playLesson,
+    });
+    lessonDocument.body.append(lessonVideo);
+
+    const answer = screen.getByPlaceholderText('Your answer');
+    fireEvent.change(answer, { target: { value: 'My draft response' } });
+    const transcript = screen
+      .getByRole('heading', { name: transcriptHeading })
+      .closest('[class*="debugAreaContent"]') as HTMLElement;
+    transcript.scrollTop = 320;
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.close' }),
+    );
+
+    expect(pauseLesson).toHaveBeenCalled();
+    expect(lessonPaused).toBe(true);
+    expect(playLesson).not.toHaveBeenCalled();
+    expect(pausable.isConnected).toBe(true);
+    expect(pausable.getAttribute('src')).toContain('lesson-video.html');
+    expect(lessonDocument.body.contains(lessonVideo)).toBe(true);
+    expect(external.isConnected).toBe(true);
+    expect(external.getAttribute('src')).toBe('about:blank');
+    expect(answer.isConnected).toBe(true);
+    expect(answer).toHaveValue('My draft response');
+    expect(transcript.isConnected).toBe(true);
+    expect(transcript.scrollTop).toBe(320);
+    expect(transcript).toHaveTextContent(transcriptHeading);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.shifu.previewArea.open' }),
+    );
+
+    expect(playLesson).not.toHaveBeenCalled();
+    expect(answer).toHaveValue('My draft response');
+    expect(transcript.scrollTop).toBe(320);
+    expect(transcript).toHaveTextContent(transcriptHeading);
+    expect(external.getAttribute('src')).toBe(restoredExternalSrc);
+    expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
   });
 
   test('omits answer-edit retry when the current Debug run cannot be retried', async () => {

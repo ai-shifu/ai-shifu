@@ -306,6 +306,7 @@ export function useCreditNotificationConfigTabState({
     if (invalidItems.length > 0) {
       const sample = invalidItems.slice(0, INVALID_SAMPLE_LIMIT).join(', ');
       toast({
+        'data-failure-category': 'input',
         title: t(
           'module.operationsCreditNotifications.config.listDialog.invalidBlockedCreators',
           {
@@ -334,6 +335,7 @@ export function useCreditNotificationConfigTabState({
     const addedCount = nextCreatorBids.length + nextMobiles.length;
     if (addedCount > MAX_BLOCKED_CREATOR_IMPORT_COUNT) {
       toast({
+        'data-failure-category': 'input',
         title: t(
           'module.operationsCreditNotifications.config.listDialog.blockedCreatorLimit',
           { count: MAX_BLOCKED_CREATOR_IMPORT_COUNT },
@@ -345,6 +347,8 @@ export function useCreditNotificationConfigTabState({
     if (addedCount === 0) {
       setBlockedCreatorInput('');
       toast({
+        'data-failure-category': 'input',
+        variant: 'destructive',
         title: t(
           'module.operationsCreditNotifications.config.listDialog.duplicateBlockedCreators',
         ),

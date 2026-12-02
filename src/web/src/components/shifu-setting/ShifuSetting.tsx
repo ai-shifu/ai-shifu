@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import React, {
   useCallback,
   useEffect,
@@ -846,6 +847,7 @@ export default function ShifuSettingDialog({
         setCheckingTextMode(false);
         if (!available) {
           toast({
+            'data-failure-category': 'unavailable',
             title: t('module.shifuSetting.modelOptions.unavailable'),
             variant: 'destructive',
           });
@@ -872,6 +874,7 @@ export default function ShifuSettingDialog({
     const normalizedVoiceId = minimaxManualVoiceId.trim();
     if (!isValidMiniMaxCustomVoiceId(normalizedVoiceId)) {
       toast({
+        'data-failure-category': 'input',
         title: t('module.shifuSetting.minimaxManualVoiceInvalid'),
         variant: 'destructive',
       });
@@ -1185,6 +1188,7 @@ export default function ShifuSettingDialog({
         if (ttsEnabled && !providerForSubmit) {
           if (!ttsProviderToastShownRef.current && saveType === 'manual') {
             toast({
+              'data-failure-category': 'input',
               title: t('module.shifuSetting.ttsProviderRequiredTitle'),
               description: t('module.shifuSetting.ttsProviderRequiredDesc'),
               variant: 'destructive',
@@ -1320,6 +1324,10 @@ export default function ShifuSettingDialog({
       } catch (error) {
         if (!currentShifu?.readonly && error instanceof Error) {
           toast({
+            'data-failure-category': requestFailureCategory(
+              error,
+              error?.message ? 'operation' : 'unknown',
+            ),
             title: error.message || t('common.core.unknownError'),
             variant: 'destructive',
           });
@@ -1495,6 +1503,10 @@ export default function ShifuSettingDialog({
       }
       console.error('Failed to load shifu settings:', error);
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
         title:
           error instanceof Error
             ? error.message
@@ -1782,6 +1794,7 @@ export default function ShifuSettingDialog({
     const query = askPreviewQuery.trim();
     if (!query) {
       toast({
+        'data-failure-category': 'input',
         title: t('module.shifuSetting.askPreviewQuestionRequired'),
         variant: 'destructive',
       });
@@ -1793,6 +1806,10 @@ export default function ShifuSettingDialog({
       askConfigForSubmit = buildAskProviderConfigForSubmit();
     } catch (error) {
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
         title:
           error instanceof Error
             ? error.message
@@ -1851,6 +1868,7 @@ export default function ShifuSettingDialog({
         showAiServiceErrorToast({
           message: error instanceof Error ? error.message : '',
           fallbackMessage: t('common.core.unknownError'),
+          fallbackCategory: 'unknown',
           includeUnknown: true,
           unavailableMessage: t('module.preview.aiDebugUnavailable'),
         });
