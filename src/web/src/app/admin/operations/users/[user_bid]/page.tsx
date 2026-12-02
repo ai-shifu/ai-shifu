@@ -13,6 +13,7 @@ import {
   resolveLoginIdentifierTypes,
   selectSingleLoginIdentifierType,
 } from '@/lib/login-identifiers';
+import { cn } from '@/lib/utils';
 import { useEnvStore } from '@/store';
 import type { EnvStoreState } from '@/types/store';
 import AdminOperationsBreadcrumb from '../../AdminOperationsBreadcrumb';
@@ -32,6 +33,8 @@ import {
   resolveDetailTabFromHash,
   type DetailTab,
 } from './user-detail-constants';
+
+const USER_DETAIL_HORIZONTAL_PADDING = 'ps-1 pe-2';
 
 type UserBidParams = {
   user_bid: string;
@@ -305,6 +308,8 @@ export default function AdminOperationUserDetailPage() {
     );
   }
 
+  const canChangeContact = detail.user_status !== 'cancelled';
+
   return (
     <TooltipProvider delayDuration={150}>
       <div
@@ -312,7 +317,12 @@ export default function AdminOperationUserDetailPage() {
         data-testid='admin-operation-user-detail-page'
       >
         <div className='mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden'>
-          <div className='mb-5 shrink-0 space-y-3 px-1 pt-6'>
+          <div
+            className={cn(
+              'mb-5 shrink-0 space-y-3 overflow-hidden pt-6 [scrollbar-gutter:stable]',
+              USER_DETAIL_HORIZONTAL_PADDING,
+            )}
+          >
             <AdminOperationsBreadcrumb
               items={[
                 {
@@ -324,11 +334,18 @@ export default function AdminOperationUserDetailPage() {
             />
             <AdminTitle
               title={tOperationsUsers('detail.title')}
+              headingRowClassName={
+                canChangeContact
+                  ? 'max-lg:grid max-lg:grid-cols-[fit-content(60%)_minmax(0,1fr)] max-lg:items-center max-lg:gap-2'
+                  : undefined
+              }
+              actionsClassName='max-lg:w-fit max-lg:max-w-full max-lg:justify-self-end'
               actions={
-                detail.user_status !== 'cancelled' ? (
+                canChangeContact ? (
                   <Button
                     type='button'
                     variant='outline'
+                    className='max-sm:h-auto max-sm:min-h-10 max-sm:max-w-full max-sm:whitespace-normal max-sm:px-2 max-sm:py-0'
                     onClick={() => setContactChangeOpen(true)}
                   >
                     {tOperationsUsers(
@@ -342,10 +359,15 @@ export default function AdminOperationUserDetailPage() {
 
           <div
             ref={detailScrollRef}
-            className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain bg-stone-50 pr-1'
+            className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain bg-stone-50 [scrollbar-gutter:stable]'
             data-testid='admin-operation-user-detail-scroll'
           >
-            <div className='flex min-h-0 flex-1 flex-col gap-5 px-1 pb-6'>
+            <div
+              className={cn(
+                'flex min-h-0 flex-1 flex-col gap-5 pb-6',
+                USER_DETAIL_HORIZONTAL_PADDING,
+              )}
+            >
               <UserDetailSummarySection
                 emptyValue={EMPTY_VALUE}
                 basicInfoTitle={tOperationsUsers('detail.basicInfo')}
