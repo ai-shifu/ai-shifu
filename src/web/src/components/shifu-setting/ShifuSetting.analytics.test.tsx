@@ -1466,6 +1466,7 @@ describe('ShifuSetting Live-to-text availability', () => {
         }),
       );
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'unavailable',
         title: 'module.shifuSetting.modelOptions.unavailable',
         variant: 'destructive',
       });

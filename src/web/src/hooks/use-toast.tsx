@@ -1,7 +1,9 @@
 import * as React from 'react';
 
 import type { ToastActionElement, ToastProps } from '@/components/ui/Toast';
-import { AlertCircle, Info } from 'lucide-react';
+import { isFailureToast } from '@/lib/toast-variant';
+import { getToastReadingDuration } from '@/lib/toast-duration';
+import { Info } from 'lucide-react';
 
 const TOAST_LIMIT = 1;
 const TOAST_REMOVE_DELAY = 1000000;
@@ -13,6 +15,7 @@ type ToasterToast = ToastProps & {
   action?: ToastActionElement;
   duration?: number;
   dismissOnNavigation?: boolean;
+  actionPlacement?: 'footer';
 };
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -155,7 +158,10 @@ const isToastVisible = (toastId: string) =>
     toast => toast.id === toastId && toast.open !== false,
   );
 
-function toast({ duration = 5000, ...props }: Toast) {
+function toast({ duration: requestedDuration, ...props }: Toast) {
+  const duration =
+    requestedDuration ??
+    getToastReadingDuration(props.title, props.description, props.action);
   const id = genId();
   const radixDuration = duration === 0 ? Number.POSITIVE_INFINITY : duration;
 
@@ -178,7 +184,12 @@ function toast({ duration = 5000, ...props }: Toast) {
       },
     },
   });
-  if (Number.isFinite(duration) && duration > 0) {
+  // Radix pauses failure messages while the user is interacting with them.
+  if (
+    !isFailureToast(props.variant) &&
+    Number.isFinite(duration) &&
+    duration > 0
+  ) {
     setTimeout(() => {
       dismiss();
     }, duration);
@@ -259,21 +270,16 @@ function showErrorToast(
   });
 }
 
-function fail(description: string, duration = 20000) {
+function fail(description: string, duration?: number) {
   toast({
     title: '',
     variant: 'destructive',
-    description: (
-      <div className='flex flex-row items-center'>
-        <AlertCircle className='h-6 w-6 text-destructive-foreground' />
-        <span className='ml-2'>{description}</span>
-      </div>
-    ),
+    description,
     duration,
   });
 }
 
-function show(description: string, duration = 20000) {
+function show(description: string, duration?: number) {
   toast({
     title: '',
     description: (

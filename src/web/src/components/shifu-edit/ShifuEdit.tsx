@@ -1317,6 +1317,7 @@ const ScriptEditor = ({
       }
       if (result.lesson_deleted) {
         toast({
+          'data-failure-category': 'unavailable',
           title: t('module.shifu.history.restoreLessonDeleted'),
           variant: 'destructive',
         });

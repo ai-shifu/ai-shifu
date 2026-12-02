@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import React, {
   useState,
   useRef,
@@ -31,7 +32,6 @@ import { resolveMarkdownFlowLocale } from '@/lib/markdown-flow-locale';
 import { isRtlLocale } from '@/lib/i18n-locales';
 import {
   AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
-  AI_SERVICE_ERROR_TOAST_DURATION_MS,
   AI_SERVICE_ERROR_TOAST_KEY,
   resolveAiServiceErrorToast,
 } from '@/lib/ai-service-error';
@@ -306,7 +306,11 @@ export default function AskBlock({
     if (isLive) {
       if (!question || !liveVoice || liveSubmissionRef.current) return;
       if (question.length > 8000) {
-        toast({ title: t('module.chat.liveVoiceTextTooLong') });
+        toast({
+          'data-failure-category': 'input',
+          variant: 'destructive',
+          title: t('module.chat.liveVoiceTextTooLong'),
+        });
         return;
       }
       liveSubmissionRef.current = true;
@@ -465,14 +469,19 @@ export default function AskBlock({
               });
               if (displayErrorToast.isAiServiceUnavailable) {
                 toastOnce({
+                  'data-failure-category': 'unavailable',
                   dedupeKey: AI_SERVICE_ERROR_TOAST_KEY,
                   dedupeWindowMs: AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
                   title: displayErrorToast.message,
                   variant: 'destructive',
-                  duration: AI_SERVICE_ERROR_TOAST_DURATION_MS,
                 });
               } else {
                 toast({
+                  variant: 'destructive',
+                  'data-failure-category': requestFailureCategory(
+                    { code: businessCode },
+                    backendMessage ? 'operation' : 'pending',
+                  ),
                   title: displayErrorToast.message,
                 });
               }

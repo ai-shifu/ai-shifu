@@ -431,6 +431,7 @@ export const PayModal = ({
     }
     if (!wechatJsapiAvailable) {
       toast({
+        'data-failure-category': 'billing',
         title: t('module.pay.wechatJsapiUnavailable'),
         variant: 'destructive',
       });
