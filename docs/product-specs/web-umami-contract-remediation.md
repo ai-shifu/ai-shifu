@@ -347,6 +347,20 @@ The only contact enum is `surface=admin|invite|other`.
 Credentials, mobile/email identifiers, OAuth code/state, token, user ID, and raw
 backend messages are excluded.
 
+### Verification code resends resumed after consent
+
+Login reliability reporting counts daily uses of the consent dialog to resume a
+pending resend, grouped by login method. Guests on the SMS or email sign-in
+form are eligible after the first code send has entered the code-entry stage.
+Emit `learner_login_code_resend_resumed` once when Agree resumes the pending
+resend, before CAPTCHA verification or code delivery. A deliberate later
+resend counts again. The only field is `login_method` (`sms` or `email`).
+
+The metric counts accepted actions. First sends, ordinary resends with consent
+already checked, dialog opens or dismissals, and login submissions are excluded.
+Delivery and verification outcomes belong to separate metrics. This additive
+event uses the shared best-effort transport and needs no historical backfill.
+
 ### SMS sign-in CAPTCHA recovery
 
 Login reliability reporting uses `learner_sms_captcha_retry_result` to measure

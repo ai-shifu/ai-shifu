@@ -426,12 +426,16 @@ describe('EmailLogin', () => {
         screen.getByRole('button', { name: 'module.auth.agree' }),
       ).toBeVisible();
 
+      expect(mockTrackEvent).not.toHaveBeenCalled();
       await act(async () => {
         fireEvent.click(
           screen.getByRole('button', { name: 'module.auth.agree' }),
         );
       });
 
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_login_code_resend_resumed', { login_method: 'email' }],
+      ]);
       expect(mockSendEmailCode).toHaveBeenCalledTimes(2);
       expect(mockSendEmailCode).toHaveBeenLastCalledWith(
         {

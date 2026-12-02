@@ -356,6 +356,11 @@ export function VerificationCodeLogin({
     if (pendingTermsAction === 'signIn') {
       await handleVerifyCode(true);
     } else if (pendingTermsAction === 'sendCode') {
+      if (showCodeInput) {
+        void trackEvent('learner_login_code_resend_resumed', {
+          login_method: isPhone ? 'sms' : 'email',
+        });
+      }
       await doSendCode();
     }
   };

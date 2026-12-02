@@ -476,7 +476,7 @@ describe('PhoneLogin captcha flow', () => {
     expect(apiService.getCaptcha).toHaveBeenCalledTimes(1);
   });
 
-  test('refreshes captcha and clears input after SMS countdown expires', async () => {
+  test('refreshes the CAPTCHA after cooldown and resumes an SMS resend only after consent', async () => {
     jest.useFakeTimers();
     try {
       render(<PhoneLogin onLoginSuccess={jest.fn()} />);
@@ -509,7 +509,33 @@ describe('PhoneLogin captcha flow', () => {
       await waitFor(() =>
         expect(apiService.getCaptcha).toHaveBeenCalledTimes(2),
       );
-      expect(screen.getByTestId('captcha-input')).toHaveValue('');
+      const captcha = screen.getByTestId('captcha-input');
+      expect(captcha).toHaveValue('');
+      fireEvent.change(captcha, { target: { value: '1111' } });
+      fireEvent.click(screen.getByRole('checkbox'));
+      const resend = screen.getByRole('button', {
+        name: 'module.auth.sendVerificationCode',
+      });
+      fireEvent.click(resend);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.auth.disagree' }),
+      );
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      expect(apiService.sendSmsCode).toHaveBeenCalledTimes(1);
+      fireEvent.click(resend);
+      mockTrackEvent.mockRejectedValueOnce(new Error('Analytics unavailable'));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.auth.agree' }),
+        );
+      });
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_login_code_resend_resumed', { login_method: 'sms' }],
+      ]);
+      expect(mockTrackEvent.mock.invocationCallOrder[0]).toBeLessThan(
+        (apiService.verifyCaptcha as jest.Mock).mock.invocationCallOrder[1],
+      );
+      expect(apiService.sendSmsCode).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }
