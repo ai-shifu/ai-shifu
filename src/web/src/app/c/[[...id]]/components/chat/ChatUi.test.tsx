@@ -323,6 +323,28 @@ describe('ChatUi lesson PDF action', () => {
     expect(pdfAction.onDownload).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the classroom lesson shell hidden on screen while the catalog is open', () => {
+    mockLearningMode = 'classroom';
+    mockFrameLayout = FRAME_LAYOUT_MOBILE;
+    const { rerender } = render(createChatUi());
+
+    expect(
+      document.querySelector('[data-lesson-print-shell="true"]'),
+    ).not.toHaveClass('invisible');
+
+    rerender(React.cloneElement(createChatUi(), { isNavOpen: true }));
+
+    expect(
+      document.querySelector('[data-lesson-print-shell="true"]'),
+    ).toHaveClass('invisible');
+
+    rerender(React.cloneElement(createChatUi(), { isNavOpen: false }));
+
+    expect(
+      document.querySelector('[data-lesson-print-shell="true"]'),
+    ).not.toHaveClass('invisible');
+  });
+
   it('uses the compact mode switch in narrow desktop layouts', () => {
     mockFrameLayout = FRAME_LAYOUT_PAD_INTENSIVE;
     mockShowLearningModeToggle = true;
