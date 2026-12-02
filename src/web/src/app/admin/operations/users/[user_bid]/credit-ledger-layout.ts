@@ -1,5 +1,8 @@
+// Section/Chapter keeps the sample "Lesson B / Chapter A" inside its text
+// box under DejaVu Sans. Consumed Credits gives up that width: the value is
+// a short number and the header wraps.
 export const CONSUME_LEDGER_COLUMN_MIN_WIDTHS = [
-  170, 105, 85, 85, 110, 155, 105, 96, 85,
+  170, 105, 85, 85, 110, 163, 97, 96, 85,
 ] as const;
 
 // Table shell border (2px) plus one classic scrollbar gutter (15px).
