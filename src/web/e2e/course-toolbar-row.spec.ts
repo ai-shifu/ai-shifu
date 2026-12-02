@@ -3,9 +3,6 @@ import path from 'node:path';
 
 import { expect, type Page, test } from '@playwright/test';
 
-// jsdom does not measure wrapping, so this mounts the course toolbar with the
-// classes from the admin page inside the narrow admin column and checks the
-// real line boxes.
 const NARROW_CASES = [
   { viewport: 460, locale: 'en-US', minTabWidth: 100 },
   { viewport: 460, locale: 'ar-SA', minTabWidth: 100 },
