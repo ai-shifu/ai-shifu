@@ -113,7 +113,7 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
   });
 
   test('hides Stripe provider discount column and actions without Stripe channel', async () => {
-    setMockPaymentChannels(['pingxx']);
+    setMockPaymentChannels(['alipay', 'wechatpay']);
     render(<AdminOperationPromotionsPage />);
 
     await waitFor(() => expect(mockGetCoupons).toHaveBeenCalledTimes(1));
@@ -280,6 +280,7 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'billing',
         description: 'Stripe credentials rejected',
         variant: 'destructive',
       }),
@@ -744,6 +745,7 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
 
     expect(mockUpdatePackageCampaignStatus).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'billing',
       description:
         'module.operationsPromotion.messages.packageCampaignProviderSyncRequired',
       variant: 'destructive',

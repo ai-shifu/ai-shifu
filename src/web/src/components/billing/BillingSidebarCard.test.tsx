@@ -19,16 +19,23 @@ jest.mock('next/link', () => ({
     href,
     onAuxClick,
     onClick,
+    onNavigate,
     ...props
   }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
     children?: React.ReactNode;
     href: string;
+    onNavigate?: () => void;
   }) => (
     <a
       href={href}
       onClick={event => {
         onClick?.(event);
         if (!event.defaultPrevented) {
+          if (
+            !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          ) {
+            onNavigate?.();
+          }
           mockNavigationContinuation(href);
         }
         event.preventDefault();
@@ -149,6 +156,26 @@ describe('BillingSidebarCard', () => {
     expect(mockNavigationContinuation).toHaveBeenCalledWith(
       '/admin/billing?tab=details',
     );
+  });
+
+  test('reports same-tab navigation from either billing link', () => {
+    const onNavigate = jest.fn();
+    render(<BillingSidebarCard onNavigate={onNavigate} />);
+    const packages = screen.getByRole('link', {
+      name: 'module.billing.sidebar.summaryTitle module.billing.sidebar.upgradeCta',
+    });
+    const details = screen.getByRole('link', {
+      name: 'module.billing.sidebar.usageCta',
+    });
+
+    fireEvent.click(packages, { metaKey: true });
+    fireEvent.click(details, { ctrlKey: true });
+    expect(onNavigate).not.toHaveBeenCalled();
+
+    fireEvent.click(packages);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    fireEvent.click(details);
+    expect(onNavigate).toHaveBeenCalledTimes(2);
   });
 
   test('keeps native link navigation available when tracking throws', () => {

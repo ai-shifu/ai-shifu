@@ -177,25 +177,46 @@ keys, labels, personal information, answers and memory contents are excluded.
   Chapters, unloaded bodies and missing eligibility or IDs emit nothing. The
   event fires once per accepted handler invocation, before saving or parsing;
   render, re-render and disabled/rejected clicks emit nothing. Repeated accepted
-  clicks count separately, with no persisted deduplication. The complete payload
-  is the existing stable course/lesson IDs plus this low-cardinality boolean;
-  no variable key, question, source, prompt, answer or other authored text is sent.
-  Product analytics owns the daily adoption consumer. Tracking is best-effort,
-  is not awaited, and unavailable analytics never blocks save, parse or preview.
+  clicks count separately, with no persisted deduplication. That revision's
+  payload was the stable course and lesson IDs plus this low-cardinality
+  boolean; no variable key, question, source, prompt, answer or other authored
+  text is sent. Product analytics owns the daily adoption consumer. Tracking is
+  best-effort, is not awaited, and unavailable analytics never blocks save,
+  parse or preview.
+- The 2026-12-01 revision adds `activation` to `creator_lesson_preview_click`
+  so a keyboard return to Learning Simulation is counted separately from a
+  Debug start. `start` is the existing accepted Debug action, including when
+  that button is activated from the keyboard. `keyboard_reopen` is Enter or
+  Space on the Learning Simulation toggle while the pane is closed, which
+  opens it. The same preview eligibility applies: a loaded lesson body, course
+  ID, lesson ID, and an enabled Debug action. Chapters, unloaded bodies,
+  missing IDs, mouse toggles, and keyboard collapses emit nothing. Each
+  accepted keyboard open counts once, with no persisted deduplication.
+  `has_text_variable_keys` still classifies that action's current lesson
+  snapshot. Per UTC day, keyboard-reopen adoption is the count of
+  `activation=keyboard_reopen` divided by recorded clicks that include
+  `activation`. Rows missing `activation` stay `legacy_unknown`, are excluded
+  from that split, and are not backfilled. Those historical rows were recorded
+  when the event only meant a Debug start, so a continuous start series is
+  `activation=start` plus the historical rows. Consumers that count every row
+  now include keyboard reopens and filter `activation` when they want starts
+  only. No authored text is added. Tracking stays best-effort and never blocks
+  the toggle or Debug.
 
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
 | `creator_outline_setting_save` | After lesson settings save succeeds                                          | `shifu_bid`, `outline_bid`, `save_type`, `variant`, `learning_permission`, `hide_chapter`                                                                                                                                      |
-| `creator_chapter_setting_save` | After chapter settings save succeeds                                         | `shifu_bid`, `outline_bid`, `save_type`                                                                                                                                                                                       |
+| `creator_chapter_setting_save` | After chapter settings save succeeds                                         | `shifu_bid`, `outline_bid`, `save_type`                                                                                                                                                                                        |
 | `creator_outline_create`       | After an outline unit is created                                             | `shifu_bid`, `outline_bid`, `parent_bid`                                                                                                                                                                                       |
 | `creator_shifu_preview_click`  | Immediately after the enabled preview handler accepts the click, before save | `shifu_bid`                                                                                                                                                                                                                    |
-| `creator_lesson_preview_click` | Immediately after the enabled lesson preview handler accepts the click       | `shifu_bid`, `outline_bid`, `has_text_variable_keys`                                                                                                                                                                           |
+| `creator_lesson_preview_click` | Eligible Debug start, or keyboard toggle that opens the lesson pane          | `shifu_bid`, `outline_bid`, `has_text_variable_keys`, `activation`                                                                                                                                                             |
 
 Allowed enums are `save_type=auto|manual`, `follow_up_mode=text|live_voice`,
 `price_tier=free|micro_paid|standard_paid`,
 `variant=chapter|lesson`, and `learning_permission=normal|trial|guest`, as
 defined by `LEARNING_PERMISSION` in `src/web/src/api/learning.ts`.
+`activation` on `creator_lesson_preview_click` is `start|keyboard_reopen`.
 Course/chapter/lesson names, descriptions, system prompts, model names, voice
 IDs, provider configuration, URLs, and route text are excluded from these
 contracts.
@@ -326,12 +347,16 @@ The only contact enum is `surface=admin|invite|other`.
   initial render and remains disabled until the form has entered the code stage,
   the phone number or normalized email is valid, and the four-digit code is
   complete. Clicking the button and pressing Enter share the same submission
-  guard; incomplete forms and requests already in progress emit no login events.
+  guard. If terms acceptance is needed, confirming the dialog resumes that
+  pending submission through the same guard. Dismissing the dialog, confirming
+  it before sending a code, incomplete forms, and requests already in progress
+  emit no login events.
 - Deduplication: UI submission guards own concurrent suppression; otherwise none.
 - Consumer: login conversion and reliability analysis.
-- Compatibility: the always-visible verification login button reuses the existing
-  attempt/result producers and payloads. Consumers keep the same event names and
-  aggregate metric; disabled-button exposure does not count as an attempt.
+- Compatibility: verification login, including a submission resumed after terms
+  acceptance, uses the existing attempt/result producers and payloads. Consumers
+  keep the same event names and aggregate metric; disabled-button exposure does
+  not count as an attempt.
 - Replacement: delete the `learner_login_success` producer and consumers. Login
   queries use `learner_login_attempt` and `learner_login_result`.
 
@@ -342,6 +367,39 @@ The only contact enum is `surface=admin|invite|other`.
 
 Credentials, mobile/email identifiers, OAuth code/state, token, user ID, and raw
 backend messages are excluded.
+
+### Verification code resends resumed after consent
+
+Login reliability reporting counts daily uses of the consent dialog to resume a
+pending resend, grouped by login method. Guests on the SMS or email sign-in
+form are eligible after the first code send has entered the code-entry stage.
+Emit `learner_login_code_resend_resumed` once when Agree resumes the pending
+resend, before CAPTCHA verification or code delivery. A deliberate later
+resend counts again. The only field is `login_method` (`sms` or `email`).
+
+The metric counts accepted actions. First sends, ordinary resends with consent
+already checked, dialog opens or dismissals, and login submissions are excluded.
+Delivery and verification outcomes belong to separate metrics. This additive
+event uses the shared best-effort transport and needs no historical backfill.
+
+### SMS sign-in CAPTCHA recovery
+
+Login reliability reporting uses `learner_sms_captcha_retry_result` to measure
+how often a completed retry gets a CAPTCHA ticket. For each day, divide
+successful results by all observed results for this event. The population is
+guests using the SMS sign-in form who retry the retained image and answer
+after a network failure.
+
+Emit once when each eligible verification request settles, before attempting
+SMS delivery. The only field is `outcome`, either `success` (ticket obtained)
+or `failed` (no ticket). Another network failure makes the next retry eligible.
+Editing the answer or refreshing the image ends eligibility. Unmounting the
+form, switching login methods, or opening Feedback ends the current SMS form
+visit. An in-flight retry that settles after that visit is excluded, even if
+the learner returns to the preserved form.
+Initial requests, local validation, consent prompts, and password recovery are
+excluded. Analytics delivery is best-effort. This additive event has no effect
+on the existing login conversion metric.
 
 ## Device authorization
 
@@ -479,7 +537,9 @@ raw rejection.
 
 Allowed markets are `domestic|global`; product types `plan|topup`; source
 surfaces `global_pricing|billing_overview|stripe_return`; providers
-`stripe|pingxx|alipay|wechatpay|manual|other`; payment channels
+`stripe|alipay|wechatpay|manual|other` (`pingxx` appears only in events
+recorded before its 2026-11-25 retirement; the client now reports it as
+`other`); payment channels
 `wx_pub_qr|alipay_qr|not_applicable`; intervals
 `day|month|year|one_time|unknown`. Failure categories are
 `checkout_request_failed`, `missing_order`, `missing_redirect`,
@@ -499,6 +559,27 @@ analytics marker. An explicit `canceled=1` return is recorded as a user
 cancellation only after the original product synchronization runs and observes
 a non-paid, non-refunded state; the event omits the unverified query order from
 analytics.
+
+## Admin navigation disclosure
+
+The admin sidebar starts folded below 640 CSS pixels and expanded at wider
+widths. Product analytics uses a weekly count of explicit opens and closes
+grouped by layout to decide whether to change those defaults.
+
+- `admin_navigation_toggle` records one accepted toggle-button activation or
+  Escape dismissal by a signed-in admin workspace user with a resolved user ID.
+  Keyboard and pointer activation use the same handler. Escape while the
+  account menu is open closes that menu without folding navigation or recording
+  a toggle. A later Escape folds compact navigation and records that dismissal.
+  Automatic changes on navigation, initial render, resizing, repeated renders
+  and guest redirects are excluded. Each subsequent deliberate toggle counts
+  separately.
+- The entire payload is `layout` (`compact` or `wide`) and `expanded` (the
+  resulting boolean). The event name identifies the surface. No identifiers,
+  link destinations, account details or course content are sent.
+- This additive event has no predecessor, backfill or join. The weekly Umami
+  query groups raw event counts by these two fields. Delivery is best effort.
+  Admin layout tests cover eligibility, payload, timing and tracking failure.
 
 ## Course creation
 

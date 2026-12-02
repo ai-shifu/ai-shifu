@@ -1,5 +1,6 @@
 'use client';
 
+import { requestFailureCategory } from '@/lib/toast-variant';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import api from '@/api';
 import { Shifu } from '@/types/shifu';
@@ -301,6 +302,10 @@ const ScriptManagementPage = () => {
         createRedirectTimeoutRef.current = null;
       }
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
         title: t('common.core.createFailed'),
         description:
           error instanceof Error
@@ -466,6 +471,10 @@ const ScriptManagementPage = () => {
       const message =
         error instanceof Error ? error.message : t('common.core.unknownError');
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
         title: message,
         variant: 'destructive',
       });

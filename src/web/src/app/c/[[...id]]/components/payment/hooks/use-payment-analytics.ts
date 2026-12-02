@@ -505,6 +505,8 @@ export const usePaymentOutcomeHandlers = (
         );
       }
       toast({
+        'data-failure-category':
+          resolvedToast.variant === 'destructive' ? 'billing' : undefined,
         title: resolvedToast.message,
         variant: resolvedToast.variant,
       });
@@ -549,6 +551,8 @@ export const usePaymentOutcomeHandlers = (
           unsupportedMessage: t('module.pay.wechatJsapiUnavailable'),
         });
         toast({
+          'data-failure-category':
+            resolvedToast.variant === 'destructive' ? 'billing' : undefined,
           title: resolvedToast.message,
           variant: resolvedToast.variant,
         });

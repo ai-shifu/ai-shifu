@@ -1,4 +1,6 @@
 {
   "__namespace__": "component.navigation",
-  "contactUs": "Contact Us"
+  "contactUs": "Contact Us",
+  "foldSidebar": "Collapse navigation",
+  "openSidebar": "Expand navigation"
 }

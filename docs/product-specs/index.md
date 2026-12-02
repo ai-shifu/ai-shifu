@@ -27,7 +27,7 @@ User-facing workflow and page behavior specifications live here.
 - [Embedded Gemini Live Follow-Up Analytics](../product-specs/gemini-live-follow-up-analytics.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-09-16` | Canonical: `true`
 - [Language Selection Analytics](../product-specs/language-selection-analytics.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-30` | Canonical: `true`
 - [Learner Listen Playback and Timeline](../product-specs/learner-listen-playback.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-08` | Canonical: `true`
 - [Learner Memory Admission](../product-specs/learner-memory-admission.md)

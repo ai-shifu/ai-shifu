@@ -25,11 +25,12 @@
       "cap": "Las recompensas por invitación se conceden automáticamente y pueden acumularse hasta {cap} meses. Por ejemplo, si invitas a 12 amigos, puedes conseguir 12 meses del plan básico.",
       "defer": "Si ya tienes un plan activo, las recompensas por invitación empezarán automáticamente cuando termine el plan actual.",
       "firstRegistration": "La invitación se considera válida cuando un amigo se registra por primera vez desde tu enlace.",
-      "inviteeBenefit": "Tras registrarse, los amigos invitados reciben el plan de prueba para nuevos usuarios con 1000 créditos, válido durante 15 días.",
+      "inviteeBenefit": "Tras registrarse, los amigos invitados reciben el plan de prueba para nuevos usuarios con {credits} créditos, válido durante {days, plural, one {# día} other {# días}}.",
       "inviterReward": "Por cada amigo que se registre correctamente, recibirás {cycles, plural, one {# mes} other {# meses}} del plan básico ({credits} créditos incluidos, valorado en 199 RMB).",
       "unregistered": "Comparte tu enlace de invitación con personas que aún no se hayan registrado en AI Shifu."
     },
-    "shareMessage": "Utilizo AI Shifu para convertir conocimientos y experiencia en cursos interactivos individuales. Te recomiendo probarlo. Regístrate para obtener un plan de prueba gratuito de 15 días: {url}",
+    "shareMessage": "Utilizo AI Shifu para convertir conocimientos y experiencia en cursos interactivos individuales. Te recomiendo probarlo. Regístrate para obtener un plan de prueba gratuito de {days, plural, one {# día} other {# días}}: {url}",
+    "shareMessageWithoutTrial": "Utilizo AI Shifu para convertir conocimientos y experiencia en cursos interactivos individuales. Te recomiendo probarlo: {url}",
     "title": "Invitar a amigos",
     "tooltips": {
       "rewarded": "Meses ya contabilizados como recompensas automáticas."
@@ -50,7 +51,7 @@
     "register": "Regístrate gratis y empieza",
     "submitFailed": "No se ha podido enviar el código de invitación. Inténtalo de nuevo más tarde.",
     "title": "¡Te han invitado a probar AI Shifu!",
-    "trialHint": "Regístrate para obtener un plan de prueba gratuito de 15 días"
+    "trialHint": "Regístrate para obtener un plan de prueba gratuito de {days, plural, one {# día} other {# días}}"
   },
   "operator": {
     "actions": {

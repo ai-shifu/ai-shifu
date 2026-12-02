@@ -54,7 +54,11 @@ export const useLearnerImages = (
           file.size > MAX_LEARNER_IMAGE_BYTES,
       )
     ) {
-      toast({ title: t('module.chat.imageInputInvalid') });
+      toast({
+        'data-failure-category': 'input',
+        variant: 'destructive',
+        title: t('module.chat.imageInputInvalid'),
+      });
       return;
     }
     busy.current = true;
@@ -73,7 +77,10 @@ export const useLearnerImages = (
         } catch {
           track('learner_image_upload_finished', 'failed');
           if (generation.current === currentGeneration)
-            toast({ title: t('module.chat.imageUploadFailed') });
+            toast({
+              variant: 'destructive',
+              title: t('module.chat.imageUploadFailed'),
+            });
           break;
         }
       }

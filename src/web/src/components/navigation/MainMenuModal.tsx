@@ -133,7 +133,7 @@ const MainMenuModal = ({
 }: MainMenuModalProps) => {
   const { t } = useTranslation();
 
-  const htmlRef = useRef<HTMLDivElement | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const { isLoggedIn, logout, userInfo, refreshUserInfo } = useUserStore(
     useShallow(state => ({
       logout: state.logout,
@@ -386,6 +386,7 @@ const MainMenuModal = ({
       <PopupModal
         open={open}
         onClose={onClose}
+        contentRef={accountMenuRef}
         wrapStyle={{ ...style }}
         className={cn(
           className,
@@ -393,10 +394,7 @@ const MainMenuModal = ({
           mobileStyle && styles.mobile,
         )}
       >
-        <div
-          className={styles.mainMenuModal}
-          ref={htmlRef}
-        >
+        <div className={styles.mainMenuModal}>
           {surface === 'learner' ? (
             <div className={styles.contextGroup}>
               {courseId ? (
@@ -461,35 +459,31 @@ const MainMenuModal = ({
             </div>
           </button>
           <div className={styles.languageRow}>
-            <div
-              className={cn(
+            <LanguageSelect
+              accountMenuRef={accountMenuRef}
+              onDismissAccountMenu={onClose}
+              analyticsSurface={
+                surface === 'admin' ? 'admin_menu' : 'learner_menu'
+              }
+              onSetLanguage={updateLanguage}
+              triggerClassName={cn(
                 styles.mainMenuModalRow,
-                styles.languageRowInner,
+                styles.languageTrigger,
                 'px-2.5',
               )}
+              contentClassName='z-[1001]'
             >
-              <div className={styles.languageRowLeft}>
-                <Image
-                  className={styles.rowIcon}
-                  width={16}
-                  height={16}
-                  src={imgMultiLanguage.src}
-                  alt=''
-                />
-                <div className={styles.rowTitle}>
-                  {t('component.menus.navigationMenus.language')}
-                </div>
-              </div>
-              <div className={styles.languageRowRight}>
-                <LanguageSelect
-                  analyticsSurface={
-                    surface === 'admin' ? 'admin_menu' : 'learner_menu'
-                  }
-                  onSetLanguage={updateLanguage}
-                  contentClassName='z-[1001]'
-                />
-              </div>
-            </div>
+              <Image
+                className={styles.rowIcon}
+                width={16}
+                height={16}
+                src={imgMultiLanguage.src}
+                alt=''
+              />
+              <span className={styles.rowTitle}>
+                {t('component.menus.navigationMenus.language')}
+              </span>
+            </LanguageSelect>
           </div>
           {setPasswordRow}
           {changePasswordRow}

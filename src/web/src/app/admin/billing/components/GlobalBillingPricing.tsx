@@ -408,6 +408,7 @@ export function GlobalBillingPricing() {
         if (result.status === 'unsupported' || !result.redirect_url) {
           setStripeRedirect(null);
           toast({
+            'data-failure-category': 'billing',
             title: t('module.billing.checkout.unsupported'),
             variant: 'destructive',
           });

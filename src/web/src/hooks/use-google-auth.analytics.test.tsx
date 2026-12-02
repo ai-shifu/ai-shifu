@@ -215,6 +215,7 @@ describe('useGoogleAuth analytics contract', () => {
         mockTrackEvent.mock.invocationCallOrder[successResultIndex],
       ).toBeLessThan(failingOperationOrder);
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'operation',
         title: 'module.auth.failed',
         description: postLoginError.message,
         variant: 'destructive',

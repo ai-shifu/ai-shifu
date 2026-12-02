@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import { useToast } from '@/hooks/use-toast';
 import { useUserStore } from '@/store';
 import apiService from '@/api';
@@ -46,6 +47,9 @@ const VERIFICATION_CREDENTIAL_ERROR_CODES = new Set([1013, 1014]);
 interface UseAuthOptions {
   onSuccess?: (userInfo: UserInfo) => void;
   onError?: (error: any) => void;
+  onVerificationCodeError?: (
+    key: 'module.auth.otpExpired' | 'module.auth.otpInvalid',
+  ) => void;
   loginContext?: string;
   courseId?: string;
 }
@@ -145,10 +149,16 @@ export function useAuth(options: UseAuthOptions = {}) {
     }
 
     toast({
+      'data-failure-category': 'verification',
       title,
       description,
       variant: 'destructive',
     });
+    if (VERIFICATION_CREDENTIAL_ERROR_CODES.has(code)) {
+      options.onVerificationCodeError?.(
+        code === 1013 ? 'module.auth.otpExpired' : 'module.auth.otpInvalid',
+      );
+    }
   };
 
   // Process login response
@@ -245,6 +255,14 @@ export function useAuth(options: UseAuthOptions = {}) {
         handleLoginError(error.code, error.message, method);
       } else {
         toast({
+          'data-failure-category': requestFailureCategory(
+            error,
+            loginCommitted
+              ? 'operation'
+              : error?.message
+                ? 'unavailable'
+                : 'network',
+          ),
           title: t('module.auth.failed'),
           description: error.message || t('common.core.networkError'),
           variant: 'destructive',
@@ -275,6 +293,10 @@ export function useAuth(options: UseAuthOptions = {}) {
         return { rateLimited: true };
       }
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error?.message ? 'unavailable' : 'network',
+        ),
         title: t('module.auth.sendFailed'),
         description: error.message || t('common.core.networkError'),
         variant: 'destructive',
