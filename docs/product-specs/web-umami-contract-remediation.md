@@ -347,12 +347,16 @@ The only contact enum is `surface=admin|invite|other`.
   initial render and remains disabled until the form has entered the code stage,
   the phone number or normalized email is valid, and the four-digit code is
   complete. Clicking the button and pressing Enter share the same submission
-  guard; incomplete forms and requests already in progress emit no login events.
+  guard. If terms acceptance is needed, confirming the dialog resumes that
+  pending submission through the same guard. Dismissing the dialog, confirming
+  it before sending a code, incomplete forms, and requests already in progress
+  emit no login events.
 - Deduplication: UI submission guards own concurrent suppression; otherwise none.
 - Consumer: login conversion and reliability analysis.
-- Compatibility: the always-visible verification login button reuses the existing
-  attempt/result producers and payloads. Consumers keep the same event names and
-  aggregate metric; disabled-button exposure does not count as an attempt.
+- Compatibility: verification login, including a submission resumed after terms
+  acceptance, uses the existing attempt/result producers and payloads. Consumers
+  keep the same event names and aggregate metric; disabled-button exposure does
+  not count as an attempt.
 - Replacement: delete the `learner_login_success` producer and consumers. Login
   queries use `learner_login_attempt` and `learner_login_result`.
 
@@ -363,6 +367,39 @@ The only contact enum is `surface=admin|invite|other`.
 
 Credentials, mobile/email identifiers, OAuth code/state, token, user ID, and raw
 backend messages are excluded.
+
+### Verification code resends resumed after consent
+
+Login reliability reporting counts daily uses of the consent dialog to resume a
+pending resend, grouped by login method. Guests on the SMS or email sign-in
+form are eligible after the first code send has entered the code-entry stage.
+Emit `learner_login_code_resend_resumed` once when Agree resumes the pending
+resend, before CAPTCHA verification or code delivery. A deliberate later
+resend counts again. The only field is `login_method` (`sms` or `email`).
+
+The metric counts accepted actions. First sends, ordinary resends with consent
+already checked, dialog opens or dismissals, and login submissions are excluded.
+Delivery and verification outcomes belong to separate metrics. This additive
+event uses the shared best-effort transport and needs no historical backfill.
+
+### SMS sign-in CAPTCHA recovery
+
+Login reliability reporting uses `learner_sms_captcha_retry_result` to measure
+how often a completed retry gets a CAPTCHA ticket. For each day, divide
+successful results by all observed results for this event. The population is
+guests using the SMS sign-in form who retry the retained image and answer
+after a network failure.
+
+Emit once when each eligible verification request settles, before attempting
+SMS delivery. The only field is `outcome`, either `success` (ticket obtained)
+or `failed` (no ticket). Another network failure makes the next retry eligible.
+Editing the answer or refreshing the image ends eligibility. Unmounting the
+form, switching login methods, or opening Feedback ends the current SMS form
+visit. An in-flight retry that settles after that visit is excluded, even if
+the learner returns to the preserved form.
+Initial requests, local validation, consent prompts, and password recovery are
+excluded. Analytics delivery is best-effort. This additive event has no effect
+on the existing login conversion metric.
 
 ## Device authorization
 

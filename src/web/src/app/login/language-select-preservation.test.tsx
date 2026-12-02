@@ -180,6 +180,7 @@ describe('AuthPage language selector', () => {
         i18n.language = language;
         i18n.resolvedLanguage = language;
       }
+      return i18n.t;
     });
   });
 
@@ -201,7 +202,7 @@ describe('AuthPage language selector', () => {
               i18n.language = requestedLanguage;
               i18n.resolvedLanguage = requestedLanguage;
             }
-            resolve(undefined);
+            resolve(i18n.t);
           },
         });
       });

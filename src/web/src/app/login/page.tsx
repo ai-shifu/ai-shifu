@@ -353,12 +353,17 @@ export default function AuthPage() {
   const isPasswordEmailOnly =
     isPasswordEnabled && !isPhoneEnabled && (isEmailEnabled || isGoogleEnabled);
 
+  const isPhoneFormActive =
+    authMode === 'login' &&
+    (availableMethods.length === 1 || loginMethod === 'phone');
+
   const renderLoginContent = useCallback(
     (method: LoginMethod) => {
       switch (method) {
         case 'phone':
           return (
             <PhoneLogin
+              isActive={isPhoneFormActive}
               onLoginSuccess={handleAuthSuccess}
               loginContext={loginContext}
               courseId={courseIdFromRedirect || undefined}
@@ -402,6 +407,7 @@ export default function AuthPage() {
       }
     },
     [
+      isPhoneFormActive,
       handleAuthSuccess,
       handleGoogleSignIn,
       googleTermsAccepted,

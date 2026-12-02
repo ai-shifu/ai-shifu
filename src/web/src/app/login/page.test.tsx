@@ -115,8 +115,11 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/components/auth/PhoneLogin', () => ({
-  PhoneLogin: () => (
-    <div data-testid='phone-login'>
+  PhoneLogin: ({ isActive }: { isActive: boolean }) => (
+    <div
+      data-testid='phone-login'
+      data-active={isActive}
+    >
       <input aria-label='Phone number' />
     </div>
   ),
@@ -306,6 +309,10 @@ describe('AuthPage', () => {
     const phoneInput = await screen.findByRole('textbox', {
       name: 'Phone number',
     });
+    expect(screen.getByTestId('phone-login')).toHaveAttribute(
+      'data-active',
+      'true',
+    );
     fireEvent.change(phoneInput, { target: { value: '1380013' } });
 
     fireEvent.click(
@@ -313,12 +320,20 @@ describe('AuthPage', () => {
     );
 
     expect(screen.getByTestId('feedback-form')).toBeVisible();
+    expect(screen.getByTestId('phone-login')).toHaveAttribute(
+      'data-active',
+      'false',
+    );
     expect(screen.queryByRole('textbox', { name: 'Phone number' })).toBeNull();
 
     fireEvent.click(
       screen.getByRole('button', { name: 'module.auth.backToLogin' }),
     );
 
+    expect(screen.getByTestId('phone-login')).toHaveAttribute(
+      'data-active',
+      'true',
+    );
     expect(screen.getByRole('textbox', { name: 'Phone number' })).toHaveValue(
       '1380013',
     );

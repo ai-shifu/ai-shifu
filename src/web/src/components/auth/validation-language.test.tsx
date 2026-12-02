@@ -9,6 +9,8 @@ import i18n from '@/i18n';
 import apiService from '@/api';
 import { I18nextProvider } from 'react-i18next';
 import english from '../../../../i18n/en-US/modules/auth.json';
+import englishUser from '../../../../i18n/en-US/modules/backend/user.json';
+import frenchUser from '../../../../i18n/fr-FR/modules/backend/user.json';
 import french from '../../../../i18n/fr-FR/modules/auth.json';
 import { EmailLogin } from './EmailLogin';
 import { FeedbackForm } from './FeedbackForm';
@@ -21,12 +23,25 @@ jest.mock('@/i18n', () => ({
   default: jest.requireActual('i18next').createInstance(),
   normalizeLanguage: (language: string) => language,
 }));
-jest.mock('@/hooks/use-auth', () => ({ useAuth: () => ({}) }));
-jest.mock('@/hooks/use-tracking', () => ({ useTracking: () => ({}) }));
-jest.mock('@/store', () => ({
-  useUserStore: () => ({}),
-  useEnvStore: () => ({}),
+jest.mock('@/hooks/use-tracking', () => ({
+  useTracking: () => ({ trackEvent: jest.fn() }),
 }));
+jest.mock('@/store', () => {
+  const state = {
+    login: jest.fn(),
+    logout: jest.fn(),
+    getToken: jest.fn(() => ''),
+  };
+  const useUserStore = Object.assign(
+    (selector?: (value: typeof state) => unknown) =>
+      selector ? selector(state) : state,
+    { getState: () => state },
+  );
+  return {
+    useUserStore,
+    useEnvStore: () => ({}),
+  };
+});
 jest.mock('@/api', () => ({
   __esModule: true,
   default: {
@@ -34,6 +49,8 @@ jest.mock('@/api', () => ({
     getCaptcha: jest
       .fn()
       .mockResolvedValue({ captcha_id: 'test-id', image: '' }),
+    sendEmailCode: jest.fn().mockResolvedValue({ code: 0 }),
+    emailLogin: jest.fn(),
   },
 }));
 
@@ -41,8 +58,18 @@ beforeAll(async () => {
   await i18n.init({
     lng: 'en-US',
     resources: {
-      'en-US': { translation: { module: { auth: english } } },
-      'fr-FR': { translation: { module: { auth: french } } },
+      'en-US': {
+        translation: {
+          module: { auth: english },
+          server: { user: englishUser.__flat__ },
+        },
+      },
+      'fr-FR': {
+        translation: {
+          module: { auth: french },
+          server: { user: frenchUser.__flat__ },
+        },
+      },
     },
   });
 });
@@ -98,13 +125,13 @@ it.each([
     render(<I18nextProvider i18n={i18n}>{form}</I18nextProvider>);
     const field = screen.getByLabelText(label);
     fireEvent.change(field, { target: { value } });
-    expect(screen.getByText(english[error])).toBeVisible();
+    expect(screen.getByText(english[error])).toBeInTheDocument();
 
     await act(async () => {
       await i18n.changeLanguage('fr-FR');
     });
 
-    expect(screen.getByText(french[error])).toBeVisible();
+    expect(screen.getByText(french[error])).toBeInTheDocument();
     expect(screen.queryByText(english[error])).not.toBeInTheDocument();
     expect(field).toBeInTheDocument();
     expect(field).toHaveValue(value);
@@ -112,10 +139,10 @@ it.each([
 );
 
 it('replaces a captcha response in the old language with localized validation', async () => {
-  const message = 'Image captcha is incorrect';
+  const message = englishUser.__flat__.checkCodeError;
   jest
     .mocked(apiService.verifyCaptcha)
-    .mockRejectedValueOnce(new Error(message));
+    .mockRejectedValueOnce(Object.assign(new Error(message), { code: 1009 }));
   render(
     <I18nextProvider i18n={i18n}>
       <PhoneLogin onLoginSuccess={jest.fn()} />
@@ -125,18 +152,62 @@ it('replaces a captcha response in the old language with localized validation', 
   fireEvent.change(screen.getByLabelText(english.phone), {
     target: { value: '13800138000' },
   });
-  const captcha = screen.getByLabelText(english.captcha);
+  const captcha = screen.getByLabelText(english.captchaPrompt);
   await waitFor(() => expect(captcha).toBeEnabled());
   fireEvent.change(captcha, { target: { value: '0000' } });
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(
     screen.getByRole('button', { name: english.sendVerificationCode }),
   );
-  expect(await screen.findByText(message)).toBeVisible();
+  await waitFor(() => expect(captcha).toHaveAccessibleDescription(message));
 
   await act(async () => {
     await i18n.changeLanguage('fr-FR');
   });
   expect(screen.queryByText(message)).not.toBeInTheDocument();
-  expect(screen.getByText(french.captchaVerifyFailed)).toBeVisible();
+  expect(captcha).toHaveAccessibleDescription(
+    frenchUser.__flat__.checkCodeError,
+  );
 });
+
+it.each([
+  [1013, 'otpExpired'],
+  [1014, 'otpInvalid'],
+] as const)(
+  'updates a rejected verification code (%i) when the language changes',
+  async (code, errorKey) => {
+    jest.mocked(apiService.emailLogin).mockResolvedValueOnce({
+      code,
+      message: 'provider detail',
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <EmailLogin onLoginSuccess={jest.fn()} />
+      </I18nextProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText(english.email), {
+      target: { value: 'learner@example.com' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(
+      screen.getByRole('button', { name: english.sendVerificationCode }),
+    );
+    const codeInput = screen.getByLabelText(english.verificationCode);
+    await waitFor(() => expect(codeInput).toBeEnabled());
+    fireEvent.change(codeInput, { target: { value: '1234' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: english.submitVerificationCode }),
+    );
+    await waitFor(() =>
+      expect(codeInput).toHaveAccessibleDescription(english[errorKey]),
+    );
+
+    await act(async () => {
+      await i18n.changeLanguage('fr-FR');
+    });
+
+    expect(codeInput).toHaveAccessibleDescription(french[errorKey]);
+    expect(screen.queryByText(english[errorKey])).not.toBeInTheDocument();
+  },
+);
