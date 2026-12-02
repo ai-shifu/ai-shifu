@@ -570,12 +570,15 @@ export default function AuthPage() {
               )}
               {authMode !== 'feedback' && (
                 <p className='text-sm text-muted-foreground'>
-                  {t('module.auth.problem')}
+                  {language === 'zh-CN' && t('module.auth.problem')}
                   <button
+                    type='button'
                     onClick={handleFeedback}
-                    className='hover:underline'
+                    className='rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
                   >
-                    {t('module.auth.submitFeedback')}
+                    {language === 'zh-CN'
+                      ? t('module.auth.submitFeedback')
+                      : t('module.auth.problem')}
                   </button>
                 </p>
               )}
