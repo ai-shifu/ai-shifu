@@ -35,6 +35,10 @@ import {
   TableRow,
 } from '@/components/ui/Table';
 import { cn } from '@/lib/utils';
+import {
+  CONSUME_LEDGER_COLUMN_MIN_WIDTHS,
+  creditLedgerUsesStackedLayout,
+} from './credit-ledger-layout';
 import type {
   AdminOperationUserCreditFilters,
   AdminOperationUserCreditGrantSourceFilter,
@@ -923,17 +927,28 @@ export default function UserCreditLedgerTab({
         absolute: isConsumeView || isGrantView,
       }),
     );
-  const balance = column('balanceAfter', 96, item =>
+  const [
+    createdAtWidth,
+    userWidth,
+    usageSceneWidth,
+    usageModeWidth,
+    consumeCourseWidth,
+    sectionChapterWidth,
+    consumedCreditsWidth,
+    balanceAfterWidth,
+    detailsWidth,
+  ] = CONSUME_LEDGER_COLUMN_MIN_WIDTHS;
+  const balance = column('balanceAfter', balanceAfterWidth, item =>
     renderText(formatCreditAmount(item.balance_after, i18n.language)),
   );
 
   const columns = [
-    column('createdAt', 170, item =>
+    column('createdAt', createdAtWidth, item =>
       renderText(formatOperatorUtcDateTime(item.created_at), true),
     ),
     ...(isConsumeView
       ? [
-          column('user', 105, () => {
+          column('user', userWidth, () => {
             const { primary, secondary, tooltip } = splitUserLabel(
               userLabel,
               emptyValue,
@@ -964,7 +979,7 @@ export default function UserCreditLedgerTab({
               </div>
             );
           }),
-          column('usageScene', 85, item =>
+          column('usageScene', usageSceneWidth, item =>
             renderText(
               resolveUsageSceneLabel(
                 tOperationsUsers,
@@ -973,7 +988,7 @@ export default function UserCreditLedgerTab({
               ),
             ),
           ),
-          column('usageMode', 85, item =>
+          column('usageMode', usageModeWidth, item =>
             renderText(
               resolveUsageModeLabel(
                 tOperationsUsers,
@@ -982,8 +997,8 @@ export default function UserCreditLedgerTab({
               ),
             ),
           ),
-          column('course', 110, renderCourse),
-          column('sectionChapter', 155, item =>
+          column('course', consumeCourseWidth, renderCourse),
+          column('sectionChapter', sectionChapterWidth, item =>
             renderText(
               resolveSectionChapterDisplay(
                 item.chapter_title,
@@ -992,11 +1007,11 @@ export default function UserCreditLedgerTab({
               ),
             ),
           ),
-          column('consumedCredits', 105, amount),
+          column('consumedCredits', consumedCreditsWidth, amount),
           balance,
           column(
             'details',
-            85,
+            detailsWidth,
             item =>
               item.usage_bid ? (
                 <Button
@@ -1061,12 +1076,10 @@ export default function UserCreditLedgerTab({
           column('note', 145, item => renderText(item.note)),
         ]),
   ];
-  // Leave room for the table shell border and the shared table's scrollbar gutters.
-  const minimumTableWidth = columns.reduce(
-    (total, field) => total + field.minWidth,
-    36,
+  const stacked = creditLedgerUsesStackedLayout(
+    ledgerWidth,
+    columns.map(field => field.minWidth),
   );
-  const stacked = ledgerWidth > 0 && ledgerWidth < minimumTableWidth;
   const emptyContent = tOperationsUsers('detail.emptyCredits');
 
   if (error) {
@@ -1158,7 +1171,10 @@ export default function UserCreditLedgerTab({
               );
             }
             return (
-              <Table className='table-fixed'>
+              <Table
+                className='table-fixed'
+                containerStyle={{ scrollbarGutter: 'stable' }}
+              >
                 <colgroup>
                   {columns.map(({ key, minWidth }) => (
                     <col
