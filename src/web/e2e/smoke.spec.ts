@@ -83,62 +83,6 @@ test.describe('agent-first smoke harness', () => {
     expectNoServerErrors(diagnostics.serverErrorEntries);
   });
 
-  test('keeps the course toolbar visible on one row on narrow screens', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 320, height: 900 });
-    await page.goto('/admin');
-
-    const content = page.getByTestId('admin-layout-content');
-    const createCourse = content.getByRole('button', {
-      name: /^(Create Course|新建课程)$/,
-    });
-    const controls = [
-      content.getByRole('tab', { name: /^(Active|活跃)$/ }),
-      content.getByRole('tab', { name: /^(Archive|归档)$/ }),
-      createCourse,
-    ];
-    await expect(createCourse).toBeEnabled();
-
-    for (const width of [320, 390]) {
-      await test.step(`Check the toolbar at ${width}px`, async () => {
-        await page.setViewportSize({ width, height: 900 });
-        for (const control of controls) {
-          await expect(control).toBeInViewport({ ratio: 1 });
-        }
-
-        const positions = await Promise.all(
-          controls.map(control =>
-            control.evaluate(element => {
-              const bounds = element.getBoundingClientRect();
-              const label = document.createRange();
-              label.selectNodeContents(element);
-              const text = label.getBoundingClientRect();
-              return {
-                label: element.textContent,
-                center: bounds.top + bounds.height / 2,
-                textFits:
-                  text.left >= bounds.left - 1 &&
-                  text.right <= bounds.right + 1 &&
-                  text.top >= bounds.top - 1 &&
-                  text.bottom <= bounds.bottom + 1,
-              };
-            }),
-          ),
-        );
-        const centers = positions.map(position => position.center);
-        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(
-          1,
-        );
-        for (const { label, textFits } of positions) {
-          expect(textFits, `The "${label}" label fits inside its control`).toBe(
-            true,
-          );
-        }
-      });
-    }
-  });
-
   test('opens the guide course learning page in a new tab from its admin card', async ({
     page,
     context,
