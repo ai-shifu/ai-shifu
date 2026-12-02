@@ -11,7 +11,7 @@ describe('i18n language normalization', () => {
       locales: {
         'en-US': { label: 'English' },
         'de-DE': { label: 'Deutsch' },
-        'es-ES': { label: 'Español (España)' },
+        'es-ES': { label: 'Español' },
         'zh-CN': { label: '中文' },
         'fr-FR': { label: 'Français' },
         'ar-SA': { label: 'العربية', rtl: true },

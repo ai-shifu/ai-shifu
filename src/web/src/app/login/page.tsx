@@ -460,8 +460,11 @@ export default function AuthPage() {
           className='w-full max-w-md space-y-2'
           data-testid='login-page'
         >
-          <div className='flex flex-col items-center relative'>
-            <h2 className='flex items-center font-semibold pb-2 w-full justify-center'>
+          <div
+            dir='ltr'
+            className='grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-x-1 max-[430px]:grid-cols-1'
+          >
+            <h2 className='col-start-2 flex justify-center pb-2 font-semibold max-[430px]:col-start-1 max-[430px]:row-start-2'>
               <Image
                 className='dark:invert'
                 src={resolvedLogo}
@@ -471,7 +474,7 @@ export default function AuthPage() {
                 priority
               />
             </h2>
-            <div className='absolute top-0 right-0 z-10'>
+            <div className='col-start-3 justify-self-end max-[430px]:col-start-1 max-[430px]:row-start-1'>
               <LanguageSelect
                 analyticsSurface='login'
                 language={language}
@@ -573,12 +576,15 @@ export default function AuthPage() {
               )}
               {authMode !== 'feedback' && (
                 <p className='text-sm text-muted-foreground'>
-                  {t('module.auth.problem')}
+                  {language === 'zh-CN' && t('module.auth.problem')}
                   <button
+                    type='button'
                     onClick={handleFeedback}
-                    className='hover:underline'
+                    className='rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
                   >
-                    {t('module.auth.submitFeedback')}
+                    {language === 'zh-CN'
+                      ? t('module.auth.submitFeedback')
+                      : t('module.auth.problem')}
                   </button>
                 </p>
               )}
