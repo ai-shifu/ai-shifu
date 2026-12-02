@@ -14,6 +14,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import {
   calcFrameLayout,
   FRAME_LAYOUT_MOBILE,
+  FRAME_LAYOUT_PC,
   inWechat,
   inMiniProgram,
 } from '@/constants/ui-constants';
@@ -28,7 +29,10 @@ import {
 import { useUserStore } from '@/store';
 import { useDisclosure } from '@/hooks/use-disclosure';
 import { useSingleFlight } from '@/hooks/use-single-flight';
-import { useTracking } from '@/hooks/use-tracking';
+import {
+  EVENT_NAMES as TRACKING_EVENTS,
+  useTracking,
+} from '@/hooks/use-tracking';
 import { useLessonTree, type LessonTree } from './hooks/use-lesson-tree';
 import type { LessonUpdateHandler } from './components/chat/use-lesson-conversation.types';
 import {
@@ -48,6 +52,7 @@ import { AppContext } from './components/app-context';
 import NavDrawer from './components/navigation/NavDrawer';
 import FeedbackModal from './components/feedback/FeedbackModal';
 import ChatUi from './components/chat/ChatUi';
+import { useLessonPdfDownloadAction } from './components/chat/LessonPdfDownloadButton';
 import {
   DEFAULT_LISTEN_MOBILE_VIEW_MODE,
   LISTEN_MODE_VH_FALLBACK_CLASSNAME,
@@ -187,8 +192,15 @@ export default function ChatPage() {
   /**
    * UI layout part
    */
-  const { frameLayout, updateFrameLayout } = useUiLayoutStore(state => state);
+  const { frameLayout: deviceLayout, updateFrameLayout } = useUiLayoutStore(
+    state => state,
+  );
+  const frameLayout =
+    learningMode === 'classroom' && deviceLayout !== FRAME_LAYOUT_PC
+      ? FRAME_LAYOUT_MOBILE
+      : deviceLayout;
   const mobileStyle = frameLayout === FRAME_LAYOUT_MOBILE;
+  const mobileDevice = deviceLayout === FRAME_LAYOUT_MOBILE;
   // WeChat JSAPI payment needs an openid: the code flow that grants one is
   // disabled on custom domains, and the binding can also be missing on domains
   // where it is enabled. Without an openid, guide the user to pay in an
@@ -326,12 +338,14 @@ export default function ChatPage() {
   }, [mobileStyle, updateFrameLayout]);
 
   const {
-    open: navOpen,
+    open: mobileNavOpen,
     onClose: onNavClose,
     onToggle: onNavToggle,
-  } = useDisclosure({
-    initOpen: mobileStyle ? false : true,
-  });
+  } = useDisclosure();
+  const navOpen = !mobileStyle || mobileNavOpen;
+  useEffect(() => {
+    if (!mobileStyle) onNavClose();
+  }, [mobileStyle, onNavClose]);
 
   const { open: feedbackModalOpen, onClose: onFeedbackModalClose } =
     useDisclosure();
@@ -486,21 +500,21 @@ export default function ChatPage() {
     }
   }, [currentLanguage, hasOutline, i18n.language, reloadOutline]);
 
+  const trackCatalogEvent = (name: string, data: Record<string, string>) => {
+    try {
+      void Promise.resolve(trackEvent(name, data)).catch(() => {});
+    } catch {
+      // Analytics delivery does not affect catalog navigation.
+    }
+  };
   const canRetryOutline = outlineLoadFailed && !hasOutline;
   const retryOutline = useSingleFlight(async () => {
     if (!canRetryOutline) return;
     const surface = previewMode ? 'teacher_preview' : 'published_learning';
-    const emit = (name: string, data: Record<string, string>) => {
-      try {
-        void Promise.resolve(trackEvent(name, data)).catch(() => {});
-      } catch {
-        // Analytics delivery does not affect recovery.
-      }
-    };
-    emit('learner_lesson_catalog_retry_attempt', { surface });
+    trackCatalogEvent('learner_lesson_catalog_retry_attempt', { surface });
     const loaded = await loadData();
     if (loaded !== undefined) {
-      emit('learner_lesson_catalog_retry_result', {
+      trackCatalogEvent('learner_lesson_catalog_retry_result', {
         surface,
         outcome: loaded ? 'success' : 'failed',
       });
@@ -530,6 +544,7 @@ export default function ChatPage() {
     )
       ? lessonId
       : undefined);
+  const lessonPdf = useLessonPdfDownloadAction(resolvedLessonId);
   const syncLessonUrl = useCallback((nextLessonId: string) => {
     if (!nextLessonId?.trim()) {
       return;
@@ -614,10 +629,7 @@ export default function ChatPage() {
         },
       }),
     );
-
-    if (mobileStyle) {
-      onNavClose();
-    }
+    if (mobileStyle) onNavClose();
   };
 
   const onLessonUpdate = useCallback<LessonUpdateHandler>(
@@ -821,14 +833,26 @@ export default function ChatPage() {
             navOpen={navOpen}
             className={styles.chatMobileHeader}
             iconPopoverPayload={tree?.bannerInfo}
-            onSettingClick={onNavToggle}
+            onSettingClick={() => {
+              onNavToggle();
+              if (initialized && !mobileDevice) {
+                trackCatalogEvent(
+                  navOpen
+                    ? TRACKING_EVENTS.NAV_TOP_COLLAPSE
+                    : TRACKING_EVENTS.NAV_TOP_EXPAND,
+                  {},
+                );
+              }
+            }}
             lessonUpdateNoticeVisible={lessonUpdateNoticeVisible}
             courseId={courseId}
             chapterId={chapterId}
             lessonId={resolvedLessonId}
             lessonTitle={currentLessonTitle}
             titleLanguage={tree?.titleLanguage}
-          />
+          >
+            {!mobileDevice && lessonPdf.lessonPdfButton}
+          </ChatMobileHeader>
         ) : null}
 
         {!initialized ? (
@@ -866,6 +890,8 @@ export default function ChatPage() {
 
         {initialized ? (
           <ChatUi
+            frameLayout={frameLayout}
+            {...lessonPdf}
             courseId={courseId}
             lessonId={resolvedLessonId}
             chapterId={chapterId}
@@ -917,7 +943,7 @@ export default function ChatPage() {
           />
         ) : null}
 
-        {payModalOpen && !showPayGuide && mobileStyle ? (
+        {payModalOpen && !showPayGuide && mobileDevice ? (
           <MobilePaymentDialog
             open={payModalOpen}
             onCancel={_onPayModalCancel}
@@ -927,7 +953,7 @@ export default function ChatPage() {
           />
         ) : null}
 
-        {payModalOpen && !showPayGuide && !mobileStyle ? (
+        {payModalOpen && !showPayGuide && !mobileDevice ? (
           <PayModal
             open={payModalOpen}
             onCancel={_onPayModalCancel}

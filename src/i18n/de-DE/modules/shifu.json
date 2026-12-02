@@ -1,5 +1,6 @@
 {
   "__namespace__": "module.shifu",
+  "catalog": "Inhaltsverzeichnis",
   "creationArea": {
     "descriptionPrefix": "Im",
     "descriptionSuffix": "Format schreiben, um der KI Anweisungen für den Unterricht zu geben",
@@ -30,7 +31,7 @@
     "copyTooltip": "Fügen Sie den Ausschnitt in den Lehranweisungen dort ein, wo er erscheinen soll. Im Unterricht wird er unverändert angezeigt",
     "description": "Erleben Sie die Sicht der Lernenden und prüfen Sie, wie die Lehranweisungen den Kurs personalisieren.",
     "disabled": "Wählen Sie eine bestimmte Lektion aus, bevor Sie den Test starten.",
-    "empty": "Geben Sie links Lehranweisungen ein und klicken Sie auf „Testen“, um die Lernsimulation zu starten.",
+    "empty": "Geben Sie Lehranweisungen ein und klicken Sie auf „Testen“, um die Lernsimulation zu starten.",
     "loading": "Lernsimulation wird erstellt …",
     "open": "Lernsimulation erweitern",
     "personalInfoPlaceholder": "{label} eingeben",

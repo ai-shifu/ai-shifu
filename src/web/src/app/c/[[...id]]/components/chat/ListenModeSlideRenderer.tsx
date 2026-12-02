@@ -612,9 +612,11 @@ const createEmptyStateElement = (
   type: 'slot',
   content: (
     <div className='flex h-full w-full flex-col items-center justify-center text-center text-primary'>
-      <div className='text-[40px] font-bold leading-[1.3]'>{sectionTitle}</div>
+      <div className='text-[40px] font-bold leading-[1.3] max-lg:text-balance max-lg:px-4'>
+        {sectionTitle}
+      </div>
       {sectionPlaceholderTips ? (
-        <div className='mt-4 text-[18px] font-normal leading-7 text-primary/65'>
+        <div className='mt-4 text-[18px] font-normal leading-7 text-primary/65 max-lg:px-4'>
           {sectionPlaceholderTips}
         </div>
       ) : null}

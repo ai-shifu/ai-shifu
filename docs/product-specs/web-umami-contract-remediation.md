@@ -203,6 +203,38 @@ keys, labels, personal information, answers and memory contents are excluded.
   only. No authored text is added. Tracking stays best-effort and never blocks
   the toggle or Debug.
 
+Product analytics uses `creator_editor_panel_open` to compare daily accepted
+opens of Catalog and Learning Simulation in the compact editor. The report
+groups raw opens by `panel` (`catalog` or `simulation`) and `entry`
+(`panel_control` or `debug`). These two bounded enums are the complete payload.
+Each explicit panel opening counts once, including repeated opens and read-only
+course access. Since the panel buttons became available inside an open workspace,
+this also includes directly switching to the other panel. Historical counts
+reflect the entry paths then available. Initial render,
+closes, resizing, desktop controls, missing course IDs and disabled actions
+are excluded. There is no exposure denominator, persistent deduplication,
+course identifier, or authored content. This additive event has no backfill.
+The existing keyboard-control and Debug events keep their original meanings.
+
+The same daily report counts `creator_editor_panel_fold` to measure use of
+the navigation buttons to dismiss panels. Count one accepted activation of
+the already-open panel's navigation button in a compact editor with a loaded
+course ID, including read-only access. Its only field is `panel` (`catalog` or
+`simulation`). Pointer and keyboard activations qualify. X, Escape, opening,
+switching, resizing and rerendering are excluded. Count subsequent folds
+independently. This additive count starts at release with no backfill.
+
+The editor accessibility report counts daily non-pointer activations of the
+outline and settings controls to decide which keyboard workflows to exercise
+in usability testing. `creator_editor_control_activate` counts one accepted
+native zero-detail click (keyboard or assistive activation) per control use in
+a loaded authoring course, including read-only courses. Its only field is
+`control`, one of `outline_expand`, `outline_collapse`, or `settings_open`.
+Pointer clicks, onboarding signals, initial layout and rerenders are excluded.
+The report groups event counts by control over each UTC day, with no exposure
+denominator or cross-activation deduplication. This is an additive event and
+has no historical backfill.
+
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
@@ -297,6 +329,16 @@ lesson settings retain their title, permission, and visibility behavior.
 - Consumer change: existing navigation/reset/support queries retain their event
   names; removed text/URL fields must not be queried. Generic `visit` is deleted
   without a replacement event.
+
+The navigation usage report compares daily counts of explicit outline opens
+and closes. Narrow desktop Classroom uses the existing `nav_top_expand` and
+`nav_top_collapse` events when a user activates the header catalog button.
+Both events retain their empty payload. Count each accepted activation once
+after the course initializes, including guests and teacher preview, matching
+the desktop sidebar. Initial
+render, resizing and automatic dismissal on lesson selection are excluded.
+Phone behavior is unchanged. Counts from earlier releases cover the desktop
+sidebar available then. No backfill is needed.
 
 | Event                   | Exact trigger                                                             | Complete payload                              |
 | ----------------------- | ------------------------------------------------------------------------- | --------------------------------------------- |

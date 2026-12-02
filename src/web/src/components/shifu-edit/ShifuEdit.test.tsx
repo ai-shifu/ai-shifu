@@ -1535,6 +1535,204 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(panelProps.onRetryAnswerEdit).toBe(mockRetryDebugAnswerEdit);
   });
 
+  describe('compact editor panels', () => {
+    const originalMatchMedia = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = jest.fn().mockReturnValue({
+        matches: true,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+      });
+      setLessonNode();
+      mockTrackEvent.mockResolvedValue(false);
+    });
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia;
+    });
+
+    test('keeps the lesson and catalog mounted and records each panel opening once', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<ScriptEditor id='shifu-1' />);
+      const editor = await screen.findByTestId('markdown-editor');
+      const tree = screen.getByTestId('outline-tree');
+      const catalog = screen.getByRole('button', {
+        name: 'module.shifu.catalog',
+      });
+      const simulation = screen.getByRole('button', {
+        name: 'module.shifu.previewArea.title',
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+
+      await user.click(catalog);
+      expect(screen.getByRole('dialog')).toContainElement(tree);
+      expect(screen.getByRole('banner').closest('[inert]')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'module.chat.closeCatalog' }),
+      ).toHaveFocus();
+      rerender(<ScriptEditor id='shifu-1' />);
+      await user.keyboard('{Escape}');
+      expect(catalog).toHaveFocus();
+
+      await user.click(simulation);
+      await user.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.close' }),
+      );
+      expect(simulation).toHaveFocus();
+      await user.click(catalog);
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByTestId('outline-tree')).toBe(tree);
+      expect(screen.getByTestId('markdown-editor')).toBe(editor);
+      expect(mockTrackEvent.mock.calls).toEqual([
+        [
+          'creator_editor_panel_open',
+          { panel: 'catalog', entry: 'panel_control' },
+        ],
+        [
+          'creator_editor_panel_open',
+          { panel: 'simulation', entry: 'panel_control' },
+        ],
+        [
+          'creator_editor_panel_open',
+          { panel: 'catalog', entry: 'panel_control' },
+        ],
+      ]);
+    });
+
+    test('folds each panel with its navigation button and switches directly between panels', async () => {
+      const user = userEvent.setup();
+      render(<ScriptEditor id='shifu-1' />);
+      const catalog = screen.getByRole('button', {
+        name: 'module.shifu.catalog',
+      });
+      const simulation = screen.getByRole('button', {
+        name: 'module.shifu.previewArea.title',
+      });
+      await user.click(catalog);
+      expect(catalog).toHaveAttribute('aria-expanded', 'true');
+      expect(catalog.closest('[inert]')).toBeNull();
+      await user.click(catalog);
+      expect(catalog).toHaveAttribute('aria-expanded', 'false');
+      expect(catalog).toHaveFocus();
+      await user.click(catalog);
+      await user.click(simulation);
+      expect(catalog).toHaveAttribute('aria-expanded', 'false');
+      expect(simulation).toHaveAttribute('aria-expanded', 'true');
+      simulation.focus();
+      await user.keyboard('{Enter}');
+      expect(simulation).toHaveFocus();
+      expect(simulation).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mockTrackEvent.mock.calls).toEqual([
+        [
+          'creator_editor_panel_open',
+          { panel: 'catalog', entry: 'panel_control' },
+        ],
+        ['creator_editor_panel_fold', { panel: 'catalog' }],
+        [
+          'creator_editor_panel_open',
+          { panel: 'catalog', entry: 'panel_control' },
+        ],
+        [
+          'creator_editor_panel_open',
+          { panel: 'simulation', entry: 'panel_control' },
+        ],
+        ['creator_editor_panel_fold', { panel: 'simulation' }],
+      ]);
+    });
+
+    test('distinguishes starting Debug from reopening its session', async () => {
+      const user = userEvent.setup();
+      baseActions.prepareDebugSession.mockResolvedValue({
+        variableValues: {},
+        blockCount: 1,
+        systemVariableKeys: [],
+        allVariableKeys: [],
+        unusedVariableKeys: [],
+      });
+      render(<ScriptEditor id='shifu-1' />);
+      const start = screen.getByRole('button', {
+        name: 'module.shifu.previewArea.action',
+      });
+      await user.click(start);
+      await waitFor(() => expect(mockStartDebugRun).toHaveBeenCalledTimes(1));
+      await user.keyboard('{Escape}');
+      expect(start).toHaveFocus();
+      await user.click(
+        screen.getByRole('button', { name: 'module.shifu.previewArea.title' }),
+      );
+      expect(mockStartDebugRun).toHaveBeenCalledTimes(1);
+      expect(
+        mockTrackEvent.mock.calls.filter(
+          ([name]) => name === 'creator_editor_panel_open',
+        ),
+      ).toEqual([
+        ['creator_editor_panel_open', { panel: 'simulation', entry: 'debug' }],
+        [
+          'creator_editor_panel_open',
+          { panel: 'simulation', entry: 'panel_control' },
+        ],
+      ]);
+    });
+
+    test('returns focus to the simulation toggle while Debug is preparing', async () => {
+      const user = userEvent.setup();
+      let finishSave: () => void = () => {};
+      baseActions.saveMdflow.mockReturnValueOnce(
+        new Promise<void>(resolve => {
+          finishSave = resolve;
+        }),
+      );
+      render(<ScriptEditor id='shifu-1' />);
+      await user.click(screen.getByTestId('learning-simulation-start'));
+      expect(screen.getByTestId('learning-simulation-start')).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(screen.getByTestId('learning-simulation-toggle')).toHaveFocus();
+      await act(async () => finishSave());
+    });
+
+    test('opens Catalog without emitting panel analytics when the course ID is missing', async () => {
+      const user = userEvent.setup();
+      mockShifuState.currentShifu.bid = '';
+      render(<ScriptEditor id='shifu-1' />);
+      await user.click(
+        screen.getByRole('button', { name: 'module.shifu.catalog' }),
+      );
+      expect(screen.getByRole('dialog')).toContainElement(
+        screen.getByTestId('outline-tree'),
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'module.shifu.catalog' }),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  test('folds the outline without replacing the editor and records only native non-pointer activations', async () => {
+    const user = userEvent.setup();
+    setLessonNode();
+    mockTrackEvent.mockResolvedValue(false);
+    render(<ScriptEditor id='shifu-1' />);
+    const editor = await screen.findByTestId('markdown-editor');
+    const toggle = screen.getByRole('button', {
+      name: 'module.chat.closeCatalog',
+    });
+    await user.click(toggle);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('markdown-editor')).toBe(editor);
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['creator_editor_control_activate', { control: 'outline_expand' }],
+      ['creator_editor_control_activate', { control: 'outline_collapse' }],
+    ]);
+    expect(mockTrackEvent.mock.calls[0][1]).not.toHaveProperty('shifu_bid');
+  });
+
   test('keeps keyboard focus on the Learning Simulation toggle in both directions', async () => {
     const user = userEvent.setup();
     setLessonNode();

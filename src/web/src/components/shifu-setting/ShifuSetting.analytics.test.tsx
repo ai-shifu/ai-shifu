@@ -1,4 +1,5 @@
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import {
   act,
   fireEvent,
@@ -154,21 +155,25 @@ jest.mock('@/components/ui/Sheet', () => ({
     children: React.ReactNode;
     open: boolean;
     onOpenChange: (open: boolean) => void;
-  }) => (
-    <div>
-      {children}
-      {open ? (
-        <button
-          type='button'
-          aria-label='close-settings'
-          onClick={() => onOpenChange(false)}
-        />
-      ) : null}
-    </div>
-  ),
-  SheetTrigger: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  }) => {
+    const { Sheet } = jest.requireActual('@/components/ui/Sheet');
+    return (
+      <Sheet
+        open={open}
+        onOpenChange={onOpenChange}
+      >
+        {children}
+        {open ? (
+          <button
+            type='button'
+            aria-label='close-settings'
+            onClick={() => onOpenChange(false)}
+          />
+        ) : null}
+      </Sheet>
+    );
+  },
+  SheetTrigger: jest.requireActual('@/components/ui/Sheet').SheetTrigger,
   SheetContent: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -236,6 +241,36 @@ describe('ShifuSettingDialog analytics producer', () => {
       use_learner_language: true,
     });
   });
+
+  it.each(['pointer', 'keyboard'])(
+    'opens settings by %s with tracking unavailable',
+    async input => {
+      const user = userEvent.setup();
+      mockTrackEvent.mockResolvedValue(false);
+      render(
+        <ShifuSettingDialog
+          shifuId='course-1'
+          onSave={jest.fn()}
+        />,
+      );
+      const trigger = screen.getByRole('button', {
+        name: 'module.shifuSetting.title',
+      });
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      if (input === 'pointer') {
+        await user.click(trigger);
+      } else {
+        trigger.focus();
+        await user.keyboard('{Enter}');
+      }
+      expect(await screen.findByLabelText('close-settings')).toBeVisible();
+      expect(mockTrackEvent.mock.calls).toEqual(
+        input === 'pointer'
+          ? []
+          : [['creator_editor_control_activate', { control: 'settings_open' }]],
+      );
+    },
+  );
 
   it.each([
     ['name', '', 'shifuNameEmpty', 'Valid course name'],
