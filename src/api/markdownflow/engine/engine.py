@@ -386,6 +386,27 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
     return text[cut:]
 
 
+def _after_retried_repeat(text: str, said: str) -> str:
+    """Return `text` from the end of its last whole line or sentence that repeats `said`.
+
+    `said` is what the learner saw of a rejected response, without whitespace; `text` is the
+    start of the response retried after it, which diverged from `said` somewhere. Unlike
+    `_after_the_repeat` there is no length floor: a retry is the same response asked again,
+    so even a short stem written again is the same stem twice. Only whole lines or sentences
+    are left out, so the new part never starts mid-sentence.
+    """
+    cut, seen = 0, ""
+    for i, ch in enumerate(text):
+        if not ch.isspace():
+            seen += ch
+            if not said.startswith(seen):
+                break
+        if ch in _BREAKS and seen:
+            # Whitespace before anything repeated is the response's own layout.
+            cut = i + 1
+    return text[cut:]
+
+
 def _previous_turn_text(
     messages: Sequence[object], history_len: int, *, keep_whitespace: bool = False
 ) -> str:
@@ -785,6 +806,12 @@ class Engine:
                 "If an ordinary answer interaction is rejected, the learner did not "
                 "see the prose from that response. Include any withheld teaching "
                 "with the corrected call, and include the complete question if withheld."
+            )
+        else:
+            parts.append(
+                "This host shows your prose as you write it. If a tool call is rejected "
+                "and you are asked to correct it, the learner has already seen the prose "
+                "from that response: send the corrected call without writing that prose again."
             )
         if render == "sandbox":
             parts.append(self.prompts.html_display)
@@ -1261,6 +1288,12 @@ class Engine:
         response_index = 0
         response_shown_start = 0
         shown_response = 0
+        # What the learner saw of a response whose tool call or output was rejected, without
+        # whitespace, and the retried response's text held back while it reads as that again.
+        # See `_retry_output`.
+        retry_said = ""
+        retry_holding = False
+        retry_held: list[str] = []
         after_pause = False
         history_saved = False
         was_interrupted = session.interrupted
@@ -1364,13 +1397,41 @@ class Engine:
             holding = False
             return _release_held(_held_output(trim_repeat=True))
 
+        def _retry_output(text: str) -> list[Event]:
+            """Leave out what a retried response writes again of the rejected one.
+
+            Streamed prose is already on the learner's screen when a tool call in its
+            response is rejected, and the model asked again often starts over with the
+            same words -- a question stem shown twice, or once per rejection. Text is held
+            while it reads as the start of what was shown; the repeated lines or sentences
+            are dropped when it diverges, and all of it when the response goes on to its
+            tool call without diverging.
+            """
+            nonlocal retry_holding
+            if not retry_holding:
+                return _display(text)
+            retry_held.append(text)
+            held_raw = "".join(retry_held)
+            if retry_said.startswith("".join(held_raw.split())):
+                return []
+            retry_holding = False
+            retry_held.clear()
+            remaining = _after_retried_repeat(held_raw, retry_said)
+            return _display(remaining) if remaining else []
+
+        def _settle_retry() -> None:
+            """Drop held text that matched the rejected response to its end."""
+            nonlocal retry_holding
+            retry_holding = False
+            retry_held.clear()
+
         def _markup_output(displayed: str) -> list[Event]:
             """Keep the first suppressed question pending across intervening tools."""
             nonlocal markup_noticed
             if markup.invalid and not markup_noticed:
                 deps.interaction_markup_pending = True
                 markup_noticed = True
-            return _display(displayed) if displayed else []
+            return _retry_output(displayed) if displayed else []
 
         def _text(text: str, *, from_model: bool = False) -> list[Event]:
             if from_model and deps.feedback_repair_tools is not None:
@@ -1464,6 +1525,26 @@ class Engine:
                         # including one rejected by output validation with no tool event.
                         for e in _flush_markup():
                             yield e
+                        _settle_retry()
+                        request = next(
+                            (
+                                m
+                                for m in reversed(events.new_messages())
+                                if isinstance(m, ModelRequest)
+                            ),
+                            None,
+                        )
+                        if request is not None and any(
+                            isinstance(part, RetryPromptPart) for part in request.parts
+                        ):
+                            # Asked again after a rejection: what the rejected response
+                            # showed is still on screen. Consecutive rejections add up.
+                            retry_said += "".join(
+                                "".join(shown[response_shown_start:]).split()
+                            )
+                        else:
+                            retry_said = ""
+                        retry_holding = bool(retry_said)
                         response_index += 1
                         response_shown_start = len(shown)
                     if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
@@ -1529,6 +1610,7 @@ class Engine:
                                 buffer_direction = False
                         for e in _flush_markup():
                             yield e
+                        _settle_retry()
                         if (
                             deps.stream_answer_feedback
                             and direction_call is not None
@@ -1629,6 +1711,7 @@ class Engine:
                             buffer_direction = False
                         for e in _flush_markup():
                             yield e
+                        _settle_retry()
                         result = ev.result
                         # A resumed request may use a projected copy of an old initial prompt.
                         # Keep its original saved evidence and append only this run's messages.
