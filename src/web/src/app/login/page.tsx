@@ -102,8 +102,6 @@ export default function AuthPage() {
     return methods;
   }, [isEmailEnabled, isGoogleEnabled, isPhoneEnabled, isPasswordEnabled]);
 
-  const passwordOnly = availableMethods.length === 1 && isPasswordEnabled;
-
   const initialLoginMethod = useMemo<LoginMethod>(() => {
     const normalizedDefault = defaultMethod as LoginMethod;
     if (normalizedDefault && availableMethods.includes(normalizedDefault)) {
@@ -297,10 +295,8 @@ export default function AuthPage() {
       return;
     }
 
-    document.title = passwordOnly
-      ? t('module.auth.login')
-      : t('module.auth.title');
-  }, [language, passwordOnly, ready, t]);
+    document.title = t('module.auth.title');
+  }, [language, ready, t]);
 
   // Successful login handlers own navigation. An automatic redirect here
   // would race the login-page guest-session reset above.
@@ -453,16 +449,16 @@ export default function AuthPage() {
         onConfirm={handleTermsConfirm}
         onCancel={handleTermsCancel}
       />
-      <div className='min-h-screen flex items-center justify-center p-4 max-[430px]:px-2'>
+      <div className='min-h-screen flex items-center justify-center p-4'>
         <div
           className='w-full max-w-md space-y-2'
           data-testid='login-page'
         >
           <div
             dir='ltr'
-            className='grid grid-cols-[1fr_minmax(0,auto)_1fr] items-start gap-x-1'
+            className='grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-x-1 max-[430px]:grid-cols-1'
           >
-            <h2 className='col-start-2 flex min-w-0 justify-center pb-2 font-semibold'>
+            <h2 className='col-start-2 flex justify-center pb-2 font-semibold max-[430px]:col-start-1 max-[430px]:row-start-2'>
               <Image
                 className='dark:invert'
                 src={resolvedLogo}
@@ -472,7 +468,7 @@ export default function AuthPage() {
                 priority
               />
             </h2>
-            <div className='justify-self-end'>
+            <div className='col-start-3 justify-self-end max-[430px]:col-start-1 max-[430px]:row-start-1'>
               <LanguageSelect
                 analyticsSurface='login'
                 language={language}
@@ -482,24 +478,25 @@ export default function AuthPage() {
             </div>
           </div>
           <Card data-testid='login-card'>
-            {authMode === 'feedback' && (
-              <CardHeader>
+            <CardHeader>
+              {authMode === 'login' && (
                 <CardTitle className='text-xl text-center'>
-                  {t('module.auth.feedback')}
+                  {t('module.auth.title')}
                 </CardTitle>
-                <CardDescription className='text-sm text-center'>
-                  {t('module.auth.feedback')}
-                </CardDescription>
-              </CardHeader>
-            )}
+              )}
+              {authMode === 'feedback' && (
+                <>
+                  <CardTitle className='text-xl text-center'>
+                    {t('module.auth.feedback')}
+                  </CardTitle>
+                  <CardDescription className='text-sm text-center'>
+                    {t('module.auth.feedback')}
+                  </CardDescription>
+                </>
+              )}
+            </CardHeader>
 
-            <CardContent
-              className={
-                authMode === 'login'
-                  ? 'pt-6 max-[430px]:px-3 max-[374px]:px-1.5'
-                  : undefined
-              }
-            >
+            <CardContent>
               <div
                 className='space-y-6'
                 hidden={authMode === 'feedback'}
@@ -513,15 +510,19 @@ export default function AuthPage() {
                       }
                       className='w-full'
                     >
-                      <TabsList className='flex h-auto w-full flex-wrap'>
+                      <TabsList
+                        className='grid w-full'
+                        style={{
+                          gridTemplateColumns: `repeat(${availableMethods.length}, minmax(0, 1fr))`,
+                        }}
+                      >
                         {availableMethods.map(method => (
                           <TabsTrigger
                             key={method}
                             value={method}
-                            className='min-w-max flex-1 px-2 sm:px-3'
                           >
                             {method === 'phone'
-                              ? t('module.auth.phoneTab')
+                              ? t('module.auth.phone')
                               : method === 'email'
                                 ? t('module.auth.email')
                                 : method === 'password'
@@ -569,15 +570,12 @@ export default function AuthPage() {
               )}
               {authMode !== 'feedback' && (
                 <p className='text-sm text-muted-foreground'>
-                  {language === 'zh-CN' && t('module.auth.problem')}
+                  {t('module.auth.problem')}
                   <button
-                    type='button'
                     onClick={handleFeedback}
-                    className='rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+                    className='hover:underline'
                   >
-                    {language === 'zh-CN'
-                      ? t('module.auth.submitFeedback')
-                      : t('module.auth.problem')}
+                    {t('module.auth.submitFeedback')}
                   </button>
                 </p>
               )}
