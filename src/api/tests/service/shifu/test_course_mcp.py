@@ -53,6 +53,7 @@ def grant(
     *,
     callback: str = CALLBACK,
     client_name: str = "",
+    display_client: str = "host.test",
 ) -> tuple[str, dict] | None:
     def post(url: str, **kwargs: object) -> TestResponse:
         return client.post(url, base_url=BASE, **kwargs)
@@ -84,10 +85,9 @@ def grant(
     assert auth.status_code == 302, auth.json
     ticket = parse_qs(urlsplit(auth.location).query)["request"][0]
     consent = MCP + "/oauth/consent?request=" + ticket
-    assert (
-        client.get(consent, base_url=BASE, headers={"Token": token}).json["scope"]
-        == scope
-    )
+    details = client.get(consent, base_url=BASE, headers={"Token": token})
+    assert details.status_code == 200
+    assert details.json == {"client": display_client, "scope": scope}
     decision = post(
         consent, json={"approve": approve}, headers={"Origin": BASE, "Token": token}
     )
@@ -724,7 +724,11 @@ def test_workbuddy_discovery_and_dynamic_callback(
         assert response.status_code == 400
 
     _, tokens = grant(
-        client, token, callback=callback, client_name="WorkBuddy Connector"
+        client,
+        token,
+        callback=callback,
+        client_name="WorkBuddy Connector",
+        display_client="sub.cloud.workbuddy.cn",
     )
     assert rpc(client, tokens["access_token"], "list_courses").status_code == 200
 
@@ -758,5 +762,11 @@ def test_workbuddy_desktop_requires_an_exact_configured_callback(
         assert denied.status_code == 400
         assert denied.json["error"] == "invalid_redirect_uri"
 
-    _, tokens = grant(client, token, callback=callback, client_name=client_name)
+    _, tokens = grant(
+        client,
+        token,
+        callback=callback,
+        client_name=client_name,
+        display_client="WorkBuddy",
+    )
     assert rpc(client, tokens["access_token"], "list_courses").status_code == 200

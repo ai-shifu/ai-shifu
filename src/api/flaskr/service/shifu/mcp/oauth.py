@@ -322,8 +322,12 @@ def register_oauth(app: Flask) -> None:
         ):
             raise GrantError(INVALID_REQUEST)
         if request.method == "GET":
+            callback = urlsplit(pending["redirect"])
             return jsonify(
-                client=urlsplit(pending["redirect"]).netloc, scope=pending["scope"]
+                client="WorkBuddy"
+                if callback.scheme == "workbuddy"
+                else callback.netloc,
+                scope=pending["scope"],
             )
         body = request.get_json(silent=True)
         if (

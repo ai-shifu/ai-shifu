@@ -1,6 +1,11 @@
+jest.unmock('i18next');
+
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import i18next from 'i18next';
+import ICU from 'i18next-icu';
 import Page from './page';
+import localeMetadata from '../../../../../i18n/locales.json';
 
 const mockRouter = { replace: jest.fn() };
 const mockParams = new URLSearchParams('request=private-ticket');
@@ -9,6 +14,10 @@ const mockState = {
   isLoggedIn: true,
 };
 const mockTrack = jest.fn();
+let mockTranslate: (
+  key: string,
+  options?: Record<string, string>,
+) => string = key => key;
 jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
   useSearchParams: () => mockParams,
@@ -17,7 +26,7 @@ jest.mock('@/store', () => ({
   useUserStore: (select: (s: typeof mockState) => unknown) => select(mockState),
 }));
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: mockTranslate }),
 }));
 jest.mock('@/hooks/use-tracking', () => ({
   useTracking: () => ({ trackEvent: mockTrack }),
@@ -36,10 +45,36 @@ jest.mock('@/lib/request', () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockState.isLoggedIn = true;
+  mockTranslate = key => key;
   mockGet.mockReset();
   mockPost.mockReset();
   mockTrack.mockRejectedValue(new Error('analytics offline'));
 });
+
+it.each(Object.keys(localeMetadata.locales))(
+  'renders the requesting client in %s using the production ICU format',
+  async locale => {
+    const auth = jest.requireActual(
+      `../../../../../i18n/${locale}/modules/auth.json`,
+    );
+    const i18n = i18next.createInstance().use(new ICU());
+    await i18n.init({
+      lng: locale,
+      fallbackLng: false,
+      resources: { [locale]: { translation: { module: { auth } } } },
+    });
+    mockTranslate = (key, options) => i18n.t(key, options);
+    mockGet.mockResolvedValueOnce({
+      client: 'WorkBuddy',
+      scope: 'courses:read',
+    });
+
+    render(<Page />);
+
+    expect(await screen.findByText(/WorkBuddy/)).toBeVisible();
+    expect(screen.queryByText(/\{+client\}+/)).not.toBeInTheDocument();
+  },
+);
 
 it('returns a signed-out user to this request after login', async () => {
   mockState.isLoggedIn = false;
