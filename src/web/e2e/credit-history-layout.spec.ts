@@ -135,6 +135,11 @@ function textLayout(value: Locator) {
       fits: rects.every(
         rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1,
       ),
+      // Against the element's own box, not the page viewport, so a note that
+      // sits below the fold can still be fully readable inside its scroller.
+      fitsVertically: rects.every(
+        rect => rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1,
+      ),
       lines: new Set(rects.map(rect => rect.top)).size,
     };
   });
@@ -287,7 +292,9 @@ for (const { language, labels, type, source } of allViews) {
     const note = rows.first().getByRole('definition').last();
     for (const value of [course, note]) {
       const layout = await textLayout(value);
-      expect(layout.fits).toBe(true);
+      const sample = (await value.innerText()).slice(0, 24);
+      expect(layout.fits, `${sample} horizontal`).toBe(true);
+      expect(layout.fitsVertically, `${sample} vertical`).toBe(true);
       expect(layout.lines).toBeGreaterThan(1);
     }
     expect(
