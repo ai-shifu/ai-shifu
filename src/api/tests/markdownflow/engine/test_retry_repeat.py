@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 import pytest
-from markdownflow.engine import ContentDelta, Engine, InteractionRequest
+from markdownflow.engine import ContentDelta, ContinueTurn, Engine, InteractionRequest
 from pydantic_ai.messages import RetryPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
@@ -191,3 +191,103 @@ async def test_an_output_retry_that_writes_the_stem_again_shows_it_once() -> Non
 
     assert attempts == 2
     assert _text(events).count("强化学习中") == 1
+
+
+def _attempts(*prose: str) -> Callable[[list[ModelMessage], AgentInfo], StreamChunks]:
+    """Write each prose in turn; every call but the last lacks its question and is refused."""
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        yield prose[attempts - 1]
+        arguments: dict[str, object] = {"type": "text", "placeholder": "填写"}
+        if attempts == len(prose):
+            arguments["question"] = STEM
+        yield _call("interact", f"c{attempts}", **arguments)
+
+    return script
+
+
+@pytest.mark.parametrize(
+    ("rejected", "retried", "shown"),
+    [
+        # A sentence end inside a code span, link, or a number is not a place to cut.
+        (
+            "Read `module.alpha()` next.\n",
+            "Read `module.beta()` next.\n",
+            "Read `module.beta()` next.",
+        ),
+        (
+            "See [the guide](https://example.com/a.html) first.\n",
+            "See [the guide](https://example.com/b.html) first.\n",
+            "See [the guide](https://example.com/b.html) first.",
+        ),
+        ("Use 3.14 radians.\n", "Use 3.15 radians.\n", "Use 3.15 radians."),
+        # Code is compared as written: a changed fence, indent or escape is a correction.
+        (
+            "```python\nprint(1)\n```\n",
+            "```python\nprint(2)\n```\n",
+            "```python\nprint(2)\n```",
+        ),
+        (
+            "```python\nif x:\nprint(x)\n```\n",
+            "```python\nif x:\n    print(x)\n```\n",
+            "```python\nif x:\n    print(x)\n```",
+        ),
+        ("Match `a\\.b` here.\n", "Match `a.b` here.\n", "Match `a.b` here."),
+        # A sentence cut short is a correction too, not a repeat.
+        (
+            "Translate cat into French or Spanish.\n",
+            "Translate cat into French\n",
+            "Translate cat into French\n",
+        ),
+    ],
+)
+async def test_a_retry_that_corrects_part_of_the_prose_shows_the_whole_correction(
+    rejected: str, retried: str, shown: str
+) -> None:
+    events = await _run(_attempts(rejected, retried))
+
+    text = _text(events)
+    assert text.startswith(rejected)
+    assert shown in text[len(rejected) :]
+
+
+async def test_a_stem_repeated_after_two_rejections_is_shown_once() -> None:
+    events = await _run(
+        _attempts("Draft one.\n", "Revised question.\n", "Revised question.\n")
+    )
+
+    assert _text(events) == "Draft one.\nRevised question.\n"
+
+
+async def test_a_stem_held_on_a_continue_is_shown_once_after_a_retry() -> None:
+    """On a continue, a short stem is held before it is shown; the retry repeats it."""
+    turns = 0
+    attempts = 0
+    stem = "填空：智能体根据______选择动作。"
+
+    async def script(messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        if turns == 1:
+            yield "先讲到这里。\n"
+            return
+        attempts += 1
+        assert (attempts > 1) == _retried(messages)
+        yield stem + "\n"
+        arguments: dict[str, object] = {"type": "text", "placeholder": "填写"}
+        if attempts > 1:
+            arguments["question"] = stem
+        yield _call("interact", f"c{attempts}", **arguments)
+
+    engine = Engine(FunctionModel(stream_function=script))
+    session = await engine.new_session(SCRIPT)
+    turns = 1
+    [event async for event in engine.run_turn(session)]
+    turns = 2
+    events = [event async for event in engine.run_turn(session, ContinueTurn())]
+
+    assert attempts == 2
+    assert _text(events).count(stem) == 1
+    assert len([e for e in events if isinstance(e, InteractionRequest)]) == 1

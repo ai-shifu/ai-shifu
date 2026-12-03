@@ -341,6 +341,29 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
     visible = "".join(text.split())
     if visible in said:
         return "" if len(visible) >= _REPEAT_FLOOR_CHARS else text
+    prose_end, protected = _leading_prose(text)
+    cut, seen = 0, ""
+    for i, ch in enumerate(text[:prose_end]):
+        if not ch.isspace():
+            seen += ch
+        if ch in _BREAKS and not protected[i]:
+            # A prefix that was not said cannot become said by growing, so the first one
+            # that was not ends the search.
+            if seen not in said:
+                break
+            cut = i + 1
+    if _visible_length(text[:cut]) < _REPEAT_FLOOR_CHARS:
+        return text
+    return text[cut:]
+
+
+def _leading_prose(text: str) -> tuple[int, bytearray]:
+    """Return where the prose `text` starts with ends, and which of its characters are code.
+
+    Repeat trimming stops before the first non-prose element: shared layout is not repeated
+    teaching, and cutting it breaks the visual. Punctuation inside a URL, tag or inline code
+    is not a sentence break, so those characters are marked protected.
+    """
     classifier = EnvelopeClassifier()
     prose_end = 0
     for line in text.splitlines(keepends=True):
@@ -352,7 +375,6 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
         if not is_text_family(classifier.classify_line(source).type):
             break
         prose_end += len(line)
-    cut, seen = 0, ""
     prose = text[:prose_end]
     protected = bytearray(prose_end)
     if any(marker in prose for marker in ("[", "<", "`", "$")):
@@ -373,39 +395,66 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
         # Punctuation inside a URL, tag or inline code is not a sentence break.
         for start, end in (*context.literals, (pending, prose_end)):
             protected[start:end] = b"\1" * (end - start)
-    for i, ch in enumerate(prose):
-        if not ch.isspace():
-            seen += ch
-        if ch in _BREAKS and not protected[i]:
-            # A prefix that was not said cannot become said by growing, so the first one
-            # that was not ends the search.
-            if seen not in said:
-                break
-            cut = i + 1
-    if _visible_length(text[:cut]) < _REPEAT_FLOOR_CHARS:
-        return text
-    return text[cut:]
+    return prose_end, protected
 
 
-def _after_retried_repeat(text: str, said: str) -> str:
+def _retry_cuts(text: str) -> list[int]:
+    """Return where a repeated start of `text` may be cut: after a whole line or sentence.
+
+    Only its leading prose counts, as in `_after_the_repeat`, so a code block, table or other
+    visual is never cut. Punctuation inside a code span, link or tag ends no sentence, and
+    neither does an ASCII stop followed directly by more text, as in `3.14` or `obj.attr`.
+    """
+    prose_end, protected = _leading_prose(text)
+    return [
+        i + 1
+        for i, ch in enumerate(text[:prose_end])
+        if ch in _BREAKS
+        and not protected[i]
+        and not (ch in ".!?" and i + 1 < len(text) and not text[i + 1].isspace())
+    ]
+
+
+def _whole_reads(said: Sequence[str]) -> set[str]:
+    """Return each rejected response, as read, up to the end of each of its lines or sentences."""
+    return {
+        as_read(rejected[:at])
+        for rejected in said
+        for at in (*_retry_cuts(rejected), len(rejected))
+    }
+
+
+def _after_retried_repeat(text: str, said: Sequence[str]) -> str:
     """Return `text` from the end of its last whole line or sentence that repeats `said`.
 
-    `said` is what the learner saw of a rejected response, as `as_read` gives it; `text` is the
-    start of the response retried after it, which diverged from `said` somewhere. Unlike
-    `_after_the_repeat` there is no length floor: a retry is the same response asked again,
-    so even a short stem written again is the same stem twice. Only whole lines or sentences
-    are left out, so the new part never starts mid-sentence.
+    `said` holds what the learner saw of each rejected response; `text` is the start of the
+    response retried after them. Unlike `_after_the_repeat` there is no length floor: a retry
+    is the same response asked again, so even a short stem written again is the same stem
+    twice. Only lines or sentences that end where one of `said` does are left out, so the new
+    part never starts mid-sentence or inside code, and a sentence cut short is shown.
     """
-    cut, seen = 0, ""
-    for i, ch in enumerate(text):
-        if not ch.isspace():
-            seen += ch
-            if not said.startswith(as_read(seen)):
-                break
-        if ch in _BREAKS and seen:
+    reads = [as_read(rejected) for rejected in said]
+    whole = _whole_reads(said)
+    cut = 0
+    for at in _retry_cuts(text):
+        read = as_read(text[:at])
+        if not read:
             # Whitespace before anything repeated is the response's own layout.
-            cut = i + 1
+            continue
+        if not any(rejected.startswith(read) for rejected in reads):
+            break
+        if read in whole:
+            cut = at
     return text[cut:]
+
+
+def _repeats_whole(text: str, said: Sequence[str]) -> bool:
+    """Whether `text` reads as a rejected response up to the end of a line or sentence.
+
+    A retry that stops short of that, such as an instruction cut down to fewer choices, is
+    a correction and is shown.
+    """
+    return as_read(text) in _whole_reads(said)
 
 
 def _previous_turn_text(
@@ -1289,10 +1338,11 @@ class Engine:
         response_index = 0
         response_shown_start = 0
         shown_response = 0
-        # What the learner saw of a response whose tool call or output was rejected, without
-        # whitespace, and the retried response's text held back while it reads as that again.
-        # See `_retry_output`.
-        retry_said = ""
+        # What the learner sees of each response whose tool call or output was rejected, as
+        # written and as read, and the retried response's text held back while it reads as
+        # one of them again. See `_retry_output`.
+        retry_said: list[str] = []
+        retry_reads: list[str] = []
         retry_holding = False
         retry_held: list[str] = []
         after_pause = False
@@ -1413,18 +1463,24 @@ class Engine:
                 return _display(text)
             retry_held.append(text)
             held_raw = "".join(retry_held)
-            if retry_said.startswith(as_read(held_raw)):
+            read = as_read(held_raw)
+            if any(rejected.startswith(read) for rejected in retry_reads):
                 return []
             retry_holding = False
             retry_held.clear()
             remaining = _after_retried_repeat(held_raw, retry_said)
             return _display(remaining) if remaining else []
 
-        def _settle_retry() -> None:
-            """Drop held text that matched the rejected response to its end."""
+        def _settle_retry() -> list[Event]:
+            """End the hold: drop a whole repeat, and show anything else held."""
             nonlocal retry_holding
+            held_raw = "".join(retry_held)
             retry_holding = False
             retry_held.clear()
+            if not held_raw.strip() or _repeats_whole(held_raw, retry_said):
+                return []
+            remaining = _after_retried_repeat(held_raw, retry_said)
+            return _display(remaining) if remaining.strip() else []
 
         def _markup_output(displayed: str) -> list[Event]:
             """Keep the first suppressed question pending across intervening tools."""
@@ -1526,7 +1582,8 @@ class Engine:
                         # including one rejected by output validation with no tool event.
                         for e in _flush_markup():
                             yield e
-                        _settle_retry()
+                        for e in _settle_retry():
+                            yield e
                         request = next(
                             (
                                 m
@@ -1539,11 +1596,18 @@ class Engine:
                             isinstance(part, RetryPromptPart) for part in request.parts
                         ):
                             # Asked again after a rejection: what the rejected response
-                            # showed is still on screen. Consecutive rejections add up.
-                            # Compared as read: a retry may drop or add Markdown escapes.
-                            retry_said += as_read("".join(shown[response_shown_start:]))
+                            # showed stays on screen, and text it left held back on a continue
+                            # is still to be shown. Each rejection is matched on its own.
+                            rejected = "".join(shown[response_shown_start:]) + "".join(
+                                chunk for at, chunk in held if at == response_index
+                            )
+                            if rejected.strip():
+                                retry_said.append(rejected)
+                                # Compared as read: a retry may drop or add Markdown escapes.
+                                retry_reads.append(as_read(rejected))
                         else:
-                            retry_said = ""
+                            retry_said.clear()
+                            retry_reads.clear()
                         retry_holding = bool(retry_said)
                         response_index += 1
                         response_shown_start = len(shown)
@@ -1610,7 +1674,8 @@ class Engine:
                                 buffer_direction = False
                         for e in _flush_markup():
                             yield e
-                        _settle_retry()
+                        for e in _settle_retry():
+                            yield e
                         if (
                             deps.stream_answer_feedback
                             and direction_call is not None
@@ -1711,7 +1776,8 @@ class Engine:
                             buffer_direction = False
                         for e in _flush_markup():
                             yield e
-                        _settle_retry()
+                        for e in _settle_retry():
+                            yield e
                         result = ev.result
                         # A resumed request may use a projected copy of an old initial prompt.
                         # Keep its original saved evidence and append only this run's messages.

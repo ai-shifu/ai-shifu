@@ -172,3 +172,32 @@ async def test_running_out_of_retries_without_a_question_asks_the_last_line() ->
     [asked] = _asked(events)
     assert asked.spec.question == stem
     assert asked.spec.placeholder == "填写空格处的内容"
+
+
+async def test_running_out_of_retries_keeps_the_authored_text_input() -> None:
+    """A mixed authored control keeps its free-text input in the fallback control."""
+    lesson = (
+        "Ask which language the learner will use.\n\n"
+        "?[{{ 你准备用哪种语言写这个练习？ }} Python | Go | ...填写其他语言]\n"
+    )
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        yield "选一种语言。\n"
+        yield _call(
+            f"c{attempts}",
+            type="single",
+            question="请选择语言",
+            options=[{"display": "Python"}, {"display": "Go"}],
+        )
+
+    events = await _run(script, lesson)
+
+    assert attempts == 4
+    [asked] = _asked(events)
+    assert asked.spec.question == "请选择语言"
+    assert asked.spec.type == "single_or_text"
+    assert asked.spec.placeholder == "填写其他语言"
+    assert [option.display for option in asked.spec.options] == ["Python", "Go"]

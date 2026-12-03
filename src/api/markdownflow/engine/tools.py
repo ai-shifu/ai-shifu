@@ -461,6 +461,9 @@ def _authored_binding(
 # A Markdown backslash escape of ASCII punctuation: `\[` reads as `[`.
 _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
+# The opening of a fenced code block: up to three spaces of indent, then its fence.
+_FENCE_OPEN = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
+
 # Below this many characters, an authored question found inside longer text is not taken as the
 # question being asked: a short wording can turn up inside an unrelated sentence.
 _WORDING_FLOOR_CHARS = 6
@@ -470,10 +473,48 @@ def as_read(text: str) -> str:
     r"""Return `text` as a reader compares it: no whitespace and no Markdown escapes.
 
     A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
-    A trailing lone backslash, the start of an escape still being streamed, is left out.
+    Code is compared as written: inside a code span or fenced block, spacing and backslashes
+    change what the code says. A code span or fence still being streamed reads as code to the
+    end, so the reading of a prefix is a prefix of the reading of the whole. A trailing lone
+    backslash, the start of an escape still being streamed, is left out.
     """
-    plain = _MARKDOWN_ESCAPE.sub(r"\1", "".join(text.split()))
-    return plain[:-1] if plain.endswith("\\") and not plain.endswith("\\\\") else plain
+    out: list[str] = []
+    index, line_start = 0, True
+    while index < len(text):
+        fence = _FENCE_OPEN.match(text, index) if line_start else None
+        if fence is not None:
+            marks = fence.group(1)
+            closing = re.compile(
+                r"\n[ \t]{0,3}"
+                + re.escape(marks[0])
+                + "{"
+                + str(len(marks))
+                + r",}[ \t]*(?=\n|$)"
+            ).search(text, fence.end())
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index, line_start = end, False
+            continue
+        ch = text[index]
+        line_start = ch == "\n"
+        if ch == "`":
+            run = len(text) - index - len(text[index:].lstrip("`"))
+            closing = re.compile(r"(?<!`)" + "`" * run + r"(?!`)").search(
+                text, index + run
+            )
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index = end
+        elif (escape := _MARKDOWN_ESCAPE.match(text, index)) is not None:
+            out.append(escape.group(1))
+            index = escape.end()
+        elif ch == "\\" and index + 1 == len(text):
+            index += 1
+        else:
+            if not ch.isspace():
+                out.append(ch)
+            index += 1
+    return "".join(out)
 
 
 def _intended_wording(
@@ -1192,6 +1233,24 @@ async def interact(
             question = _fallback_question(
                 question, _response_prose(response), placeholder
             )
+            if restore_missing_input:
+                # Keep the authored free-text input the call left out, when every matching
+                # authored control restores the same one.
+                restored: list[tuple[InteractionType, list[Option], str | None]] = []
+                for item in ctx.deps.script_questions:
+                    if item.variable not in authored_questions:
+                        continue
+                    control = _script_text_input_candidate(
+                        item,
+                        type,
+                        normalized_options,
+                        placeholder,
+                        restore_missing_input=True,
+                    )
+                    if control is not None and control not in restored:
+                        restored.append(control)
+                if len(restored) == 1:
+                    type, options, placeholder = restored[0]  # noqa: A001
             generated_control = True
             authored_questions, restore_missing_input = set(), False
         if (
