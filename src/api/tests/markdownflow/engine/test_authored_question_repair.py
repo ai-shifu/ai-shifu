@@ -1,0 +1,174 @@
+r"""A near copy of an authored question binds to it; out of retries, the learner still gets a control.
+
+Seen in published drill courses (2026-12): a lesson's authored text input wrote `SAR 10H\[DI\]`,
+the model asked `SAR 10H[DI]` and was refused; a redo round asked `【回炉 1 / 20】` before the
+original question, or no question at all, and was refused; a fourth refusal ended the turn with
+no input, leaving the learner nothing to answer.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING
+
+import pytest
+from markdownflow.engine import ContentDelta, Engine, InteractionRequest
+from pydantic_ai.messages import RetryPromptPart
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from markdownflow.engine import Event
+    from pydantic_ai.messages import ModelMessage
+    from pydantic_ai.models.function import AgentInfo
+
+pytestmark = pytest.mark.anyio
+StreamChunks = AsyncIterator[str | dict[int, DeltaToolCall]]
+
+ESCAPED = r"第 16 / 22 题：必须先把移位次数送入 ______ 寄存器，所以 SAR 10H\[DI\], 2 是错误的。"
+PLAIN = ESCAPED.replace("\\[", "[").replace("\\]", "]")
+SECOND = "第 2 / 22 题：设 (AX) = 0FFFFH，执行 INC AX 后 (AX) 是多少？"
+SCRIPT = (
+    "Ask these questions one at a time.\n\n"
+    f"?[ {{{{{ESCAPED}}}}} ...填写空格处的内容]\n\n"
+    f"?[ {{{{{SECOND}}}}} ...写出计算过程和结果]\n"
+)
+
+
+def _text(events: list[Event]) -> str:
+    return "".join(event.text for event in events if isinstance(event, ContentDelta))
+
+
+def _asked(events: list[Event]) -> list[InteractionRequest]:
+    return [event for event in events if isinstance(event, InteractionRequest)]
+
+
+def _call(call_id: str, **arguments: object) -> dict[int, DeltaToolCall]:
+    return {
+        0: DeltaToolCall(
+            name="interact", tool_call_id=call_id, json_args=json.dumps(arguments)
+        )
+    }
+
+
+def _retried(messages: list[ModelMessage]) -> bool:
+    return any(isinstance(part, RetryPromptPart) for part in messages[-1].parts)
+
+
+async def _run(
+    script: Callable[[list[ModelMessage], AgentInfo], StreamChunks],
+    lesson: str = SCRIPT,
+) -> list[Event]:
+    engine = Engine(FunctionModel(stream_function=script))
+    session = await engine.new_session(lesson)
+    return [event async for event in engine.run_turn(session)]
+
+
+@pytest.mark.parametrize(
+    ("question", "prose", "authored"),
+    [
+        # The model drops the script's Markdown escapes.
+        (PLAIN, PLAIN, ESCAPED),
+        # A redo round marks the question it asks again.
+        (f"【回炉 1 / 20】{SECOND}", f"【回炉 1 / 20】{SECOND}", SECOND),
+        # No question: the stem it just wrote is the one it asks.
+        (None, f"再做一次。\n\n【回炉 1 / 20】{SECOND}", SECOND),
+    ],
+)
+async def test_a_near_copy_of_one_authored_question_binds_to_it(
+    question: str | None, prose: str, authored: str
+) -> None:
+    retries = 0
+
+    async def script(messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal retries
+        retries += _retried(messages)
+        yield prose + "\n"
+        arguments: dict[str, object] = {"type": "text", "placeholder": "写出你的答案"}
+        if question is not None:
+            arguments["question"] = question
+        yield _call(f"c{retries}", **arguments)
+
+    events = await _run(script)
+
+    assert retries == 0
+    [asked] = _asked(events)
+    assert asked.spec.question == authored
+    assert asked.spec.variable == authored
+    assert not asked.spec.generated_control
+
+
+async def test_a_question_holding_two_authored_questions_is_still_refused() -> None:
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            yield _call("c1", type="text", question=f"{PLAIN} {SECOND}")
+        else:
+            yield _call("c2", type="text", question=SECOND)
+
+    events = await _run(script)
+
+    assert attempts == 2
+    assert [asked.spec.question for asked in _asked(events)] == [SECOND]
+
+
+async def test_a_retry_that_restores_the_escapes_shows_the_stem_once() -> None:
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            yield PLAIN + "\n"
+            # Matches no authored question: "Set question to the exact text ...".
+            yield _call("c1", type="text", question="请回答")
+        else:
+            yield ESCAPED + "\n"
+            yield _call("c2", type="text", question=ESCAPED)
+
+    events = await _run(script)
+
+    assert attempts == 2
+    assert _text(events).count("第 16 / 22 题") == 1
+    assert [asked.spec.question for asked in _asked(events)] == [ESCAPED]
+
+
+async def test_running_out_of_retries_still_asks_the_learner() -> None:
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        yield "【回炉 1 / 20】这道题再想一想。\n"
+        yield _call(f"c{attempts}", type="text", question="请写出你的答案")
+
+    events = await _run(script)
+
+    assert attempts == 4
+    [asked] = _asked(events)
+    assert asked.spec.question == "请写出你的答案"
+    assert asked.spec.generated_control
+    assert _text(events).count("【回炉 1 / 20】") == 1
+
+
+async def test_running_out_of_retries_without_a_question_asks_the_last_line() -> None:
+    attempts = 0
+    stem = "【第 1 / 20 题】强化学习中，智能体根据______选择动作。"
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        yield "好的。\n" + stem + "\n"
+        yield _call(f"c{attempts}", type="text", placeholder="填写空格处的内容")
+
+    events = await _run(script, "Ask the fill-in question below.\n\n" + stem)
+
+    assert attempts == 4
+    [asked] = _asked(events)
+    assert asked.spec.question == stem
+    assert asked.spec.placeholder == "填写空格处的内容"

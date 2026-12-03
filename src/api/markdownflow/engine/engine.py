@@ -120,6 +120,7 @@ from .stream_html_context import pending_html_prefix
 from .tools import (
     NO_PAUSE,
     Deps,
+    as_read,
     authored_interaction_questions,
     feedback_response_problem,
     finish,
@@ -389,7 +390,7 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
 def _after_retried_repeat(text: str, said: str) -> str:
     """Return `text` from the end of its last whole line or sentence that repeats `said`.
 
-    `said` is what the learner saw of a rejected response, without whitespace; `text` is the
+    `said` is what the learner saw of a rejected response, as `as_read` gives it; `text` is the
     start of the response retried after it, which diverged from `said` somewhere. Unlike
     `_after_the_repeat` there is no length floor: a retry is the same response asked again,
     so even a short stem written again is the same stem twice. Only whole lines or sentences
@@ -399,7 +400,7 @@ def _after_retried_repeat(text: str, said: str) -> str:
     for i, ch in enumerate(text):
         if not ch.isspace():
             seen += ch
-            if not said.startswith(seen):
+            if not said.startswith(as_read(seen)):
                 break
         if ch in _BREAKS and seen:
             # Whitespace before anything repeated is the response's own layout.
@@ -1412,7 +1413,7 @@ class Engine:
                 return _display(text)
             retry_held.append(text)
             held_raw = "".join(retry_held)
-            if retry_said.startswith("".join(held_raw.split())):
+            if retry_said.startswith(as_read(held_raw)):
                 return []
             retry_holding = False
             retry_held.clear()
@@ -1539,9 +1540,8 @@ class Engine:
                         ):
                             # Asked again after a rejection: what the rejected response
                             # showed is still on screen. Consecutive rejections add up.
-                            retry_said += "".join(
-                                "".join(shown[response_shown_start:]).split()
-                            )
+                            # Compared as read: a retry may drop or add Markdown escapes.
+                            retry_said += as_read("".join(shown[response_shown_start:]))
                         else:
                             retry_said = ""
                         retry_holding = bool(retry_said)

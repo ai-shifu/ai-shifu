@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -455,6 +456,87 @@ def _authored_binding(
     return {item.variable for item in matches}, bool(matches) and all(
         item.text for item in matches
     )
+
+
+# A Markdown backslash escape of ASCII punctuation: `\[` reads as `[`.
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+# Below this many characters, an authored question found inside longer text is not taken as the
+# question being asked: a short wording can turn up inside an unrelated sentence.
+_WORDING_FLOOR_CHARS = 6
+
+
+def as_read(text: str) -> str:
+    r"""Return `text` as a reader compares it: no whitespace and no Markdown escapes.
+
+    A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
+    A trailing lone backslash, the start of an escape still being streamed, is left out.
+    """
+    plain = _MARKDOWN_ESCAPE.sub(r"\1", "".join(text.split()))
+    return plain[:-1] if plain.endswith("\\") and not plain.endswith("\\\\") else plain
+
+
+def _intended_wording(
+    question: str, candidates: set[str | None], prose: str
+) -> str | None:
+    """Find the authored question an `interact` call means when it does not copy it exactly.
+
+    `candidates` are the authored questions whose controls match the call. The call means one
+    when its question reads the same apart from spacing and Markdown escapes, or holds exactly
+    one of them (a redo round writes `【回炉 1 / 20】` before the original question). With no
+    question, it means the one its response wrote last, as the stem just before the control.
+    Anything else is left to the model, which is told the exact wordings.
+    """
+    wordings = {w: as_read(w) for w in candidates if w}
+    if question:
+        asked = as_read(question)
+        same = [w for w, read in wordings.items() if read == asked]
+        if len(same) == 1:
+            return same[0]
+        inside = [
+            w
+            for w, read in wordings.items()
+            if len(read) >= _WORDING_FLOOR_CHARS and read in asked
+        ]
+        return inside[0] if len(inside) == 1 else None
+    written = as_read(prose)
+    ends = sorted(
+        (written.rfind(read) + len(read), w)
+        for w, read in wordings.items()
+        if len(read) >= _WORDING_FLOOR_CHARS and read in written
+    )
+    if not ends or (len(ends) > 1 and ends[-1][0] == ends[-2][0]):
+        return None
+    return ends[-1][1]
+
+
+def _response_prose(response: ModelResponse | None) -> str:
+    if response is None:
+        return ""
+    return "".join(p.content for p in response.parts if isinstance(p, TextPart))
+
+
+def _last_attempt(ctx: RunContext[Deps]) -> bool:
+    """Whether rejecting this call ends the turn, the tool's retries being used up."""
+    return ctx.max_retries > 0 and ctx.retry >= ctx.max_retries
+
+
+def _fallback_question(question: str, prose: str, placeholder: str | None) -> str:
+    """Return a question for a control the model could not bind on its last attempt.
+
+    Its own question if it gave one, else the last line it wrote (the stem it just showed),
+    else its input hint: anything the learner can answer beats ending the turn with no control.
+    """
+    lines = [line.strip() for line in prose.splitlines()]
+    for written in (question, *reversed(lines), placeholder or ""):
+        candidate = " ".join(written.split())[:_MEMORY_KEY_LIMIT].strip()
+        if (
+            candidate
+            and normalize_variable_name(candidate) is not None
+            and not candidate.startswith("sys_")
+        ):
+            return candidate
+    return "?"
 
 
 def _script_text_input_candidate(
@@ -1079,6 +1161,44 @@ async def interact(
             and authored_questions
             and None not in authored_questions
             and question not in authored_questions
+            and (
+                intended := _intended_wording(
+                    question, authored_questions, _response_prose(response)
+                )
+            )
+            is not None
+        ):
+            # A near copy of one authored question binds to it rather than spending a retry:
+            # each rejection is a response the learner may see again, and a fourth ends the
+            # turn with no control at all (44991 lesson 23 redo round, 2026-12-03).
+            question = intended
+            authored_questions, restore_missing_input = _authored_binding(
+                ctx.deps,
+                type,
+                question,
+                normalized_options,
+                placeholder,
+                allow_different_hint=True,
+            )
+        if (
+            direction is None
+            and authored_questions
+            and None not in authored_questions
+            and question not in authored_questions
+            and _last_attempt(ctx)
+        ):
+            # Out of retries: ask the model's question as a control of its own, so the learner
+            # can still answer, instead of ending the turn without one.
+            question = _fallback_question(
+                question, _response_prose(response), placeholder
+            )
+            generated_control = True
+            authored_questions, restore_missing_input = set(), False
+        if (
+            direction is None
+            and authored_questions
+            and None not in authored_questions
+            and question not in authored_questions
         ):
             authored_wordings = sorted(
                 wording for wording in authored_questions if wording is not None
@@ -1094,8 +1214,14 @@ async def interact(
             or generated_control
             or direction is not None
         ):
-            message = "Provide the complete question for this answer control."
-            raise ModelRetry(message)
+            if direction is not None or not _last_attempt(ctx):
+                message = "Provide the complete question for this answer control."
+                raise ModelRetry(message)
+            question = _fallback_question(
+                question, _response_prose(response), placeholder
+            )
+            generated_control = True
+            restore_missing_input = False
         owns_memory = bool(question)
         variable = question or None
         if owns_memory:
