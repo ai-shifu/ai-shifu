@@ -1,6 +1,13 @@
 'use client';
 
-import { useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
 import useMeasure from 'react-use/lib/useMeasure';
 import { useTranslation } from 'react-i18next';
 import AdminClearableInput from '@/components/admin/AdminClearableInput';
@@ -829,6 +836,11 @@ export default function UserCreditLedgerTab({
     new Map<string, AdminOperationUserCreditUsageDetailResponse>(),
   );
   const usageDetailRequestSeqRef = useRef(0);
+  const ledgerCardRef = useRef<HTMLDivElement | null>(null);
+  const focusedLedgerActionRef = useRef<{
+    ledgerBid: string;
+    action: string;
+  } | null>(null);
 
   const handleUsageDetailOpen = async (usageBid: string) => {
     const normalizedUsageBid = usageBid.trim();
@@ -912,6 +924,8 @@ export default function UserCreditLedgerTab({
           'h-auto max-w-full text-primary hover:text-primary',
           stacked ? 'min-w-0 whitespace-normal p-0 text-start' : 'px-1 py-0',
         )}
+        data-ledger-bid={item.ledger_bid}
+        data-ledger-action='course'
         onClick={() => onCourseOpen(courseBid)}
       >
         {renderText(displayText)}
@@ -1021,6 +1035,8 @@ export default function UserCreditLedgerTab({
                   aria-label={tOperationsUsers(
                     'detail.creditUsageDetail.actions.openAriaLabel',
                   )}
+                  data-ledger-bid={item.ledger_bid}
+                  data-ledger-action='usage-detail'
                   onClick={() => void handleUsageDetailOpen(item.usage_bid)}
                 >
                   {tOperationsUsers('detail.creditUsageDetail.actions.open')}
@@ -1080,6 +1096,43 @@ export default function UserCreditLedgerTab({
     ledgerWidth,
     columns.map(field => field.minWidth),
   );
+  const rememberLedgerFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const action = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+      '[data-ledger-action]',
+    );
+    focusedLedgerActionRef.current = action
+      ? {
+          ledgerBid: action.dataset.ledgerBid ?? '',
+          action: action.dataset.ledgerAction ?? '',
+        }
+      : null;
+  };
+  useLayoutEffect(() => {
+    const pending = focusedLedgerActionRef.current;
+    if (!pending?.ledgerBid || !pending.action) {
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest('[role="dialog"]')) {
+      return;
+    }
+    if (
+      active?.isConnected &&
+      active !== document.body &&
+      active !== document.documentElement
+    ) {
+      return;
+    }
+    const root = ledgerCardRef.current;
+    if (!root) {
+      return;
+    }
+    root
+      .querySelector<HTMLElement>(
+        `[data-ledger-bid="${CSS.escape(pending.ledgerBid)}"][data-ledger-action="${CSS.escape(pending.action)}"]`,
+      )
+      ?.focus();
+  }, [stacked]);
   const emptyContent = tOperationsUsers('detail.emptyCredits');
 
   if (error) {
@@ -1096,8 +1149,10 @@ export default function UserCreditLedgerTab({
 
   return (
     <Card
+      ref={ledgerCardRef}
       className='flex h-fit flex-none flex-col shadow-sm'
       data-testid='admin-operation-user-credit-ledger-card'
+      onFocusCapture={rememberLedgerFocus}
     >
       <CardContent
         ref={measureLedger}

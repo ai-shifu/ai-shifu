@@ -471,3 +471,93 @@ test('credit type, search, reset, pagination, and usage details work in stacked 
   const detailsCell = desktopRow.getByRole('cell').last();
   expect((await textLayout(detailsCell)).fits).toBe(true);
 });
+
+test('keeps keyboard focus on the same credit action when the ledger restacks', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await mockCreditsPage(page, 'en-US');
+  await page.goto(`${userPath}#credits`);
+  const card = page.getByTestId('admin-operation-user-credit-ledger-card');
+  const typeFilter = card.getByRole('combobox').first();
+  await typeFilter.click();
+  await page.getByRole('option', { name: 'Consume', exact: true }).click();
+
+  const detailsName = 'View credit usage details';
+  const tableButton = card
+    .getByRole('table')
+    .getByRole('button', { name: detailsName });
+  await tableButton.focus();
+  await expect(tableButton).toBeFocused();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card.getByRole('table')).toHaveCount(0);
+  const stackedButton = card
+    .getByRole('listitem')
+    .getByRole('button', { name: detailsName });
+  await expect(stackedButton).toBeFocused();
+
+  await page.setViewportSize({ width: 1512, height: 982 });
+  const widenedDetails = card
+    .getByRole('table')
+    .getByRole('button', { name: detailsName });
+  await expect(widenedDetails).toBeFocused();
+
+  await card
+    .getByRole('table')
+    .getByRole('button', { name: longCourse })
+    .focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    card.getByRole('listitem').getByRole('button', { name: longCourse }),
+  ).toBeFocused();
+});
+
+test('leaves focus in place when the ledger restacks away from an action', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await mockCreditsPage(page, 'en-US');
+  await page.goto(`${userPath}#credits`);
+  const card = page.getByTestId('admin-operation-user-credit-ledger-card');
+  await card.getByRole('combobox').first().click();
+  await page.getByRole('option', { name: 'Consume', exact: true }).click();
+
+  const courseQuery = card.getByPlaceholder('Course ID / Course name');
+  await courseQuery.focus();
+  await expect(courseQuery).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card.getByPlaceholder('Course ID / Course name')).toBeFocused();
+});
+
+test('leaves focus in the usage dialog when the ledger restacks', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await mockCreditsPage(page, 'en-US');
+  await page.goto(`${userPath}#credits`);
+  const card = page.getByTestId('admin-operation-user-credit-ledger-card');
+  await card.getByRole('combobox').first().click();
+  await page.getByRole('option', { name: 'Consume', exact: true }).click();
+
+  await card
+    .getByRole('table')
+    .getByRole('button', { name: 'View credit usage details' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Credit Usage Details' });
+  await expect(dialog).toBeVisible();
+  await expect
+    .poll(() =>
+      dialog.evaluate(element => element.contains(document.activeElement)),
+    )
+    .toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const openDialog = page.getByRole('dialog', { name: 'Credit Usage Details' });
+  await expect(openDialog).toBeVisible();
+  await expect(
+    await openDialog.evaluate(element =>
+      element.contains(document.activeElement),
+    ),
+  ).toBe(true);
+});
