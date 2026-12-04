@@ -267,6 +267,19 @@ async def test_a_stem_repeated_after_two_rejections_is_shown_once() -> None:
     assert _text(events) == "Draft one.\nRevised question.\n"
 
 
+async def test_a_rejection_that_extends_the_one_before_is_remembered_whole() -> None:
+    """The start a rejected retry repeated is still part of what it said."""
+    events = await _run(
+        _attempts(
+            "First sentence.\n",
+            "First sentence.\nExtra instruction.\n",
+            "First sentence.\nExtra instruction.\n",
+        )
+    )
+
+    assert _text(events) == "First sentence.\nExtra instruction.\n"
+
+
 async def test_a_stem_held_on_a_continue_is_shown_once_after_a_retry() -> None:
     """On a continue, a short stem is held before it is shown; the retry repeats it."""
     turns = 0

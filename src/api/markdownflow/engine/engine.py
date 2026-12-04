@@ -1343,11 +1343,13 @@ class Engine:
         shown_response = 0
         # What the learner sees of each response whose tool call or output was rejected, as
         # written and as read, and the retried response's text held back while it reads as
-        # one of them again. See `_retry_output`.
+        # one of them again. See `_retry_output`. `retry_dropped` is the start of the current
+        # response left out as such a repeat: still on screen, so still part of what it says.
         retry_said: list[str] = []
         retry_reads: list[str] = []
         retry_holding = False
         retry_held: list[str] = []
+        retry_dropped = ""
         after_pause = False
         history_saved = False
         was_interrupted = session.interrupted
@@ -1461,7 +1463,7 @@ class Engine:
             are dropped when it diverges, and all of it when the response goes on to its
             tool call without diverging.
             """
-            nonlocal retry_holding
+            nonlocal retry_holding, retry_dropped
             if not retry_holding:
                 return _display(text)
             retry_held.append(text)
@@ -1472,17 +1474,22 @@ class Engine:
             retry_holding = False
             retry_held.clear()
             remaining = _after_retried_repeat(held_raw, retry_said)
+            retry_dropped = held_raw[: len(held_raw) - len(remaining)]
             return _display(remaining) if remaining else []
 
         def _settle_retry() -> list[Event]:
             """End the hold: drop a whole repeat, and show anything else held."""
-            nonlocal retry_holding
+            nonlocal retry_holding, retry_dropped
+            if not retry_holding:
+                return []
             held_raw = "".join(retry_held)
             retry_holding = False
             retry_held.clear()
             if not held_raw.strip() or _repeats_whole(held_raw, retry_said):
+                retry_dropped = held_raw
                 return []
             remaining = _after_retried_repeat(held_raw, retry_said)
+            retry_dropped = held_raw[: len(held_raw) - len(remaining)]
             return _display(remaining) if remaining.strip() else []
 
         def _markup_output(displayed: str) -> list[Event]:
@@ -1600,9 +1607,14 @@ class Engine:
                         ):
                             # Asked again after a rejection: what the rejected response
                             # showed stays on screen, and text it left held back on a continue
-                            # is still to be shown. Each rejection is matched on its own.
-                            rejected = "".join(shown[response_shown_start:]) + "".join(
-                                chunk for at, chunk in held if at == response_index
+                            # is still to be shown. Each rejection is matched on its own, with
+                            # any start of it left out as a repeat of an earlier one.
+                            rejected = (
+                                retry_dropped
+                                + "".join(shown[response_shown_start:])
+                                + "".join(
+                                    chunk for at, chunk in held if at == response_index
+                                )
                             )
                             if rejected.strip():
                                 retry_said.append(rejected)
@@ -1612,6 +1624,7 @@ class Engine:
                             retry_said.clear()
                             retry_reads.clear()
                         retry_holding = bool(retry_said)
+                        retry_dropped = ""
                         response_index += 1
                         response_shown_start = len(shown)
                     if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
