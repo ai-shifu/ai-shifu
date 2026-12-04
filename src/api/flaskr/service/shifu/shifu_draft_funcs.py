@@ -153,24 +153,24 @@ def serialize_ask_provider_config(raw_config: object) -> str:
     return json.dumps(normalized, ensure_ascii=False, sort_keys=True)
 
 
-def get_latest_shifu_draft(shifu_id: str) -> DraftShifu:
+def get_latest_shifu_draft(shifu_id: str, *, for_update: bool = False) -> DraftShifu:
     """Get the latest shifu draft.
 
     Args:
         shifu_id: Shifu ID
+        for_update: Use a current, locked read inside a write transaction.
+
     Returns:
         DraftShifu: Shifu draft.
 
     """
-    shifu_draft: DraftShifu = (
-        DraftShifu.query.filter(
-            DraftShifu.shifu_bid == shifu_id,
-            DraftShifu.deleted == 0,
-        )
-        .order_by(DraftShifu.id.desc())
-        .first()
-    )
-    return shifu_draft
+    query = DraftShifu.query.filter(
+        DraftShifu.shifu_bid == shifu_id,
+        DraftShifu.deleted == 0,
+    ).order_by(DraftShifu.id.desc())
+    if for_update:
+        query = query.with_for_update().populate_existing()
+    return query.first()
 
 
 def return_shifu_draft_dto(
@@ -482,6 +482,8 @@ def save_shifu_draft_info(
     ask_temperature: float | None = None,
     ask_system_prompt: str | None = None,
     ask_provider_config: object = None,
+    *,
+    _prechecked_text: str | None = None,
 ) -> ShifuDetailDto:
     """Save shifu draft info.
 
@@ -512,6 +514,8 @@ def save_shifu_draft_info(
         ask_temperature: Ask model temperature
         ask_system_prompt: Ask model system prompt
         ask_provider_config: Ask provider config object or JSON string
+        _prechecked_text: Exact text already checked by the MCP caller before locking.
+
     Returns:
         ShifuDetailDto: Shifu detail dto.
 
@@ -523,7 +527,11 @@ def save_shifu_draft_info(
         # Fetch the current draft first — PATCH callers may omit TTS fields,
         # so we merge the incoming (non-None) values with the existing draft
         # before validation, rather than validating partial data.
-        shifu_draft = get_latest_shifu_draft(shifu_id)
+        shifu_draft = (
+            get_latest_shifu_draft(shifu_id, for_update=True)
+            if _prechecked_text is not None
+            else get_latest_shifu_draft(shifu_id)
+        )
         if shifu_model is not None and is_live_follow_up_model(shifu_model):
             raise_param_error("model")
 
@@ -754,9 +762,13 @@ def save_shifu_draft_info(
                 new_shifu_draft.llm_system_prompt = shifu_system_prompt
             if not new_shifu_draft.eq(shifu_draft):
                 risk_started_at = perf_counter()
-                check_text_with_risk_control(
-                    app, shifu_id, user_id, new_shifu_draft.get_str_to_check()
-                )
+                text_for_review = new_shifu_draft.get_str_to_check()
+                if _prechecked_text is None:
+                    check_text_with_risk_control(
+                        app, shifu_id, user_id, text_for_review
+                    )
+                elif _prechecked_text != text_for_review:
+                    raise_error("server.shifu.draftConflict")
                 risk_check_elapsed_ms = round(
                     (perf_counter() - risk_started_at) * 1000, 2
                 )

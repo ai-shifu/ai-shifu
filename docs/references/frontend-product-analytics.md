@@ -725,3 +725,9 @@ context are handled separately by the shared transport.
   no event for the baseline or no-op revisions, once per revision after a
   skipped attempt, deleted-selection flag, and refresh still applied when
   tracking throws.
+
+## MCP authorization
+
+Measure the share of consent prompts that reach an approved or denied result. Only signed-in users who see the verified requester and scopes are eligible. `mcp_consent` accepts one low-cardinality string field, `phase`, with values `shown`, `approved` and `denied`. Count one exposure per ticket per mount and one terminal decision after the server accepts it. Dismissals and network failures have no terminal outcome. The metric is an aggregate ratio per period.
+
+The producer omits the ticket, redirect URL, requester, account, scopes and grant material. It emits through the shared tracker without waiting for delivery. The new event has no historical equivalent. The page tests cover signed-out and expired requests, repeated clicks, exact payloads and analytics delivery failures.

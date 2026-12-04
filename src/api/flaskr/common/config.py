@@ -1270,6 +1270,30 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         group="auth",
         validator=lambda value: int(value) > 0,
     ),
+    "MCP_ALLOWED_ORIGINS": EnvVar(
+        name="MCP_ALLOWED_ORIGINS",
+        default="",
+        description="Exact HTTPS browser origins permitted to call the course MCP resource, comma separated. Native clients may omit Origin.",
+        group="auth",
+    ),
+    "MCP_OAUTH_REDIRECT_URIS": EnvVar(
+        name="MCP_OAUTH_REDIRECT_URIS",
+        default="",
+        description="Exact approved OAuth callback URIs for course MCP clients, comma separated. Supports HTTPS, HTTP loopback, and WorkBuddy desktop MCP deep links.",
+        group="auth",
+    ),
+    "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS": EnvVar(
+        name="MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS",
+        default="",
+        description="Approved HTTPS WorkBuddy callback hosts for WorkBuddy Connector and CodeBuddy, comma separated. Prefix a domain with *. to match subdomains. An empty value disables this policy.",
+        group="auth",
+    ),
+    "MCP_PUBLIC_ORIGIN": EnvVar(
+        name="MCP_PUBLIC_ORIGIN",
+        default="",
+        description="Canonical HTTPS origin serving both MCP and its consent page. Falls back to HOST_URL.",
+        group="auth",
+    ),
     "DEVICE_AUTH_EXPIRE_TIME": EnvVar(
         name="DEVICE_AUTH_EXPIRE_TIME",
         default=600,
