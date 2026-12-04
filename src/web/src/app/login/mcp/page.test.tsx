@@ -14,6 +14,9 @@ const mockState = {
   isLoggedIn: true,
 };
 const mockTrack = jest.fn();
+const mockAssign = jest.fn();
+const originalLocation = window.location;
+let mockTracker: typeof mockTrack | undefined = mockTrack;
 let mockTranslate: (
   key: string,
   options?: Record<string, string>,
@@ -29,7 +32,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: mockTranslate }),
 }));
 jest.mock('@/hooks/use-tracking', () => ({
-  useTracking: () => ({ trackEvent: mockTrack }),
+  useTracking: () => ({ trackEvent: mockTracker }),
   EVENT_NAMES: { MCP_CONSENT: 'mcp_consent' },
 }));
 
@@ -48,7 +51,18 @@ beforeEach(() => {
   mockTranslate = key => key;
   mockGet.mockReset();
   mockPost.mockReset();
+  mockTracker = mockTrack;
   mockTrack.mockRejectedValue(new Error('analytics offline'));
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, assign: mockAssign },
+  });
+});
+afterEach(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: originalLocation,
+  });
 });
 
 it.each(Object.keys(localeMetadata.locales))(
@@ -98,11 +112,10 @@ it.each([
       client: 'client.example',
       scope: 'courses:read',
     });
-    mockPost.mockResolvedValueOnce({
-      redirect_uri: approve
-        ? window.location.origin + '/#granted'
-        : window.location.origin + '/?error=access_denied',
-    });
+    const redirectUri = approve
+      ? window.location.origin + '/#granted'
+      : window.location.origin + '/?error=access_denied';
+    mockPost.mockResolvedValueOnce({ redirect_uri: redirectUri });
     render(<Page />);
     expect(await screen.findByText('module.auth.mcpRead')).toBeTruthy();
     const button = screen.getByRole('button', {
@@ -119,6 +132,7 @@ it.each([
       ]),
     );
     expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockAssign).toHaveBeenCalledWith(redirectUri);
     expect(mockPost).toHaveBeenCalledWith(
       window.location.origin + '/api/mcp/oauth/consent?request=private-ticket',
       { approve },
@@ -126,6 +140,50 @@ it.each([
     );
   },
 );
+
+it.each(['synchronous error', 'unavailable'])(
+  'still redirects when tracking has a %s',
+  async failure => {
+    if (failure === 'unavailable') {
+      mockTracker = undefined;
+    } else {
+      mockTrack.mockImplementation(() => {
+        throw new Error('Tracking unavailable');
+      });
+    }
+    mockGet.mockResolvedValueOnce({
+      client: 'WorkBuddy',
+      scope: 'courses:read',
+    });
+    const redirectUri = 'workbuddy://workbuddy/mcp/example/oauth/callback';
+    mockPost.mockResolvedValueOnce({ redirect_uri: redirectUri });
+    render(<Page />);
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'module.auth.deviceAuthApprove',
+      }),
+    );
+    await waitFor(() => expect(mockAssign).toHaveBeenCalledWith(redirectUri));
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('clears the busy state and directs failed decisions to a fresh request', async () => {
+  mockGet.mockResolvedValueOnce({ client: 'WorkBuddy', scope: 'courses:read' });
+  mockPost.mockRejectedValueOnce(new Error('Authorization request expired'));
+  render(<Page />);
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'module.auth.deviceAuthApprove',
+    }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'module.auth.mcpRestartAuthorization',
+  );
+  expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'false');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(mockAssign).not.toHaveBeenCalled();
+});
 
 it('withholds the decision controls for an expired request', async () => {
   mockGet.mockRejectedValueOnce(new Error('expired'));

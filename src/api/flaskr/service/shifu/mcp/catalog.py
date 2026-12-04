@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from flask import Flask, current_app, g
 from flaskr.dao.uow import unit_of_work
+from flaskr.service.check_risk.api import check_text_with_risk_control
 from flaskr.service.creator_analytics.api import run_credit_detail, run_dsl
 from flaskr.service.shifu import shifu_draft_funcs as drafts
 from flaskr.service.shifu import shifu_mdflow_funcs as lessons
@@ -35,7 +36,7 @@ REVISION_CONFLICT = "revision_conflict"
 TTS_CONFIGURATION_UNAVAILABLE = "tts_configuration_unavailable"
 
 
-class ToolError(ValueError):
+class ToolError(Exception):
     """Indicate a recoverable error with the requested course action."""
 
 
@@ -99,7 +100,8 @@ def check_revision(bid: str, revision: int | None) -> None:
     lock_shifu_for_outline_write(bid)
     if (
         revision is not None
-        and get_shifu_draft_meta(app(), bid).get("revision") != revision
+        and get_shifu_draft_meta(app(), bid, for_update=True).get("revision")
+        != revision
     ):
         raise ToolError(REVISION_CONFLICT)
 
@@ -217,8 +219,27 @@ def create_empty_course(name: Title, description: str = "") -> object:
 
 
 def _patch(bid: str, fields: dict, base_revision: int | None) -> object:
+    with unit_of_work(discard=True):
+        observed_revision = get_shifu_draft_meta(app(), bid)["revision"]
+        draft = drafts.get_latest_shifu_draft(bid)
+        if draft is None or (
+            base_revision is not None and observed_revision != base_revision
+        ):
+            raise ToolError(REVISION_CONFLICT)
+        candidate = draft.clone()
+        for field, attribute in (
+            ("name", "title"),
+            ("description", "description"),
+            ("system_prompt", "llm_system_prompt"),
+        ):
+            if fields.get(field) is not None:
+                setattr(candidate, attribute, fields[field])
+        candidate.ask_llm_system_prompt = candidate.ask_llm_system_prompt or ""
+        checked_text = candidate.get_str_to_check()
+    check_text_with_risk_control(app(), bid, user(), checked_text)
+
     with unit_of_work():
-        check_revision(bid, base_revision)
+        check_revision(bid, observed_revision)
         return drafts.save_shifu_draft_info(
             app(),
             user(),
@@ -232,6 +253,7 @@ def _patch(bid: str, fields: dict, base_revision: int | None) -> object:
             None,
             fields.get("system_prompt"),
             site(app()),
+            _prechecked_text=checked_text,
             **{k: v for k, v in fields.items() if k.startswith("tts_")},
         )
 
@@ -240,7 +262,7 @@ def _patch(bid: str, fields: dict, base_revision: int | None) -> object:
 def update_course(
     shifu_bid: ID,
     name: Title | None = None,
-    description: str | None = None,
+    description: Annotated[str, Field(max_length=500)] | None = None,
     system_prompt: str | None = None,
     base_revision: Revision | None = None,
 ) -> object:
@@ -257,26 +279,35 @@ def add_outline(
     shifu_bid: ID, name: Title, parent_bid: ID | None = None, content: str = ""
 ) -> object:
     """Create a chapter or child lesson and save its optional body in the same transaction."""
+    prepared = outlines.prepare_outline_creation(app(), user(), name)
+    if content:
+        check_text_with_risk_control(app(), prepared[1], user(), content)
     with unit_of_work():
-        node = outlines.create_outline(app(), user(), shifu_bid, parent_bid or "", name)
+        node = outlines.create_outline(
+            app(), user(), shifu_bid, parent_bid or "", name, _prepared_outline=prepared
+        )
         if content:
-            _save_body(shifu_bid, node.bid, content)
+            result = lessons.save_shifu_mdflow(
+                app(), user(), shifu_bid, node.bid, content, _prechecked_content=content
+            )
+            if result.get("conflict"):
+                raise ToolError(REVISION_CONFLICT)
         return node
-
-
-def _save_body(bid: str, node: str, content: str) -> None:
-    result = lessons.save_shifu_mdflow(app(), user(), bid, node, content)
-    if isinstance(result, dict) and result.get("conflict"):
-        raise ToolError(REVISION_CONFLICT)
 
 
 @tool("courses:write", "edit")
 def update_lesson(
-    shifu_bid: ID, outline_bid: ID, content: str, base_revision: Revision | None = None
+    shifu_bid: ID, outline_bid: ID, content: str, base_revision: Revision
 ) -> object:
     """Save lesson content against the observed baseline; inspect conflicts before retrying."""
     result = lessons.save_shifu_mdflow(
-        app(), user(), shifu_bid, outline_bid, content, base_revision
+        app(),
+        user(),
+        shifu_bid,
+        outline_bid,
+        content,
+        base_revision,
+        strict_revision=True,
     )
     if isinstance(result, dict) and result.get("conflict"):
         raise ToolError(REVISION_CONFLICT)
@@ -357,9 +388,7 @@ def upload_image(
     try:
         raw = base64.b64decode(image_base64, validate=True)
         with Image.open(BytesIO(raw)) as im:
-            extension = {"JPEG": "jpg", "PNG": "png", "GIF": "gif", "WEBP": "webp"}.get(
-                im.format
-            )
+            extension = {"JPEG": "jpg", "PNG": "png", "GIF": "gif"}.get(im.format)
             if not extension:
                 msg = "unsupported_image_format"
                 raise ToolError(msg)
@@ -411,7 +440,7 @@ def set_listen_mode(
     base_revision: Revision | None = None,
 ) -> object:
     """Change listen mode using this site's configured default provider, model and voice."""
-    from flaskr.api.tts import get_all_provider_configs
+    from flaskr.api.tts import get_all_provider_configs, get_provider_capabilities
 
     fields = {"tts_enabled": enabled}
     if enabled:
@@ -422,24 +451,30 @@ def set_listen_mode(
             (o for o in options if o.get("is_default")), options[0] if options else {}
         )
         provider = (
-            next((p for p in providers if p["name"] == option.get("provider")), None)
+            next(
+                (p for p in providers if p["name"].lower() == option.get("provider")),
+                None,
+            )
             if options
             else next(iter(providers), None)
         )
         if not provider:
             raise ToolError(TTS_CONFIGURATION_UNAVAILABLE)
+        provider_name = provider["name"].lower()
         model = option.get("model") or next(
             (m["value"] for m in provider.get("models", []) if m.get("value")), ""
         )
         voices = [v for v in provider.get("voices", []) if v.get("value")]
         if any(v.get("resource_id") for v in voices):
             voices = [v for v in voices if v.get("resource_id") == model]
-        if not model or not voices:
+        if not voices or (
+            not model and get_provider_capabilities(provider_name).requires_model
+        ):
             raise ToolError(TTS_CONFIGURATION_UNAVAILABLE)
         default = provider.get("speed")
         default = default.get("default") if isinstance(default, dict) else default
         fields.update(
-            tts_provider=provider["name"],
+            tts_provider=provider_name,
             tts_model=model,
             tts_voice_id=voices[0]["value"],
             tts_speed=speed if speed is not None else default or 1.0,
@@ -470,24 +505,28 @@ def get_course_snapshot(shifu_bid: ID) -> dict:
 
     def collect(nodes: list) -> None:
         for item in nodes:
+            rev = get_shifu_draft_meta(app(), shifu_bid, item.bid).get("revision")
+            if not isinstance(rev, int) or rev <= 0:
+                raise ToolError(LESSON_REVISION_UNAVAILABLE)
+            version = lessons.get_shifu_mdflow_history_version_detail(
+                app(), shifu_bid, item.bid, rev
+            )
+            if version.get("version_id") != rev or not isinstance(
+                version.get("content"), str
+            ):
+                raise ToolError(LESSON_REVISION_UNAVAILABLE)
+            if not item.children or version["content"]:
+                versions[item.bid] = {"revision": rev, "content": version["content"]}
             if item.children:
                 collect(item.children)
-            else:
-                rev = get_shifu_draft_meta(app(), shifu_bid, item.bid).get("revision")
-                if not isinstance(rev, int) or rev <= 0:
-                    raise ToolError(LESSON_REVISION_UNAVAILABLE)
-                version = lessons.get_shifu_mdflow_history_version_detail(
-                    app(), shifu_bid, item.bid, rev
-                )
-                if version.get("version_id") != rev or not isinstance(
-                    version.get("content"), str
-                ):
-                    raise ToolError(LESSON_REVISION_UNAVAILABLE)
-                versions[item.bid] = {"revision": rev, "content": version["content"]}
 
     collect(course["outlines"])
-    if get_shifu_draft_meta(app(), shifu_bid).get("revision") != before.get("revision"):
-        raise ToolError(REVISION_CONFLICT)
+    with unit_of_work(discard=True):
+        current_revision = get_shifu_draft_meta(app(), shifu_bid, for_update=True)[
+            "revision"
+        ]
+        if current_revision != before["revision"]:
+            raise ToolError(REVISION_CONFLICT)
     return {
         "site": site(app()),
         "shifu_bid": shifu_bid,

@@ -200,6 +200,7 @@ export type I18nKey =
   | 'module.auth.mcpPublish'
   | 'module.auth.mcpRead'
   | 'module.auth.mcpRequester'
+  | 'module.auth.mcpRestartAuthorization'
   | 'module.auth.mcpWrite'
   | 'module.auth.noLoginMethods'
   | 'module.auth.otpExpired'

@@ -5,13 +5,21 @@ import json
 from flask import Flask, Response, after_this_request, g, jsonify, request
 from flask.typing import ResponseReturnValue
 from flaskr.common.http import bypass_token_validation, fmt, sensitive_body
-from flaskr.service.common.models import AppError
+from flaskr.dao.uow import unit_of_work
+from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.user.api import get_user_entity_by_bid
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
-from .catalog import TOOLS, ToolError, check_permission
-from .oauth import DISCOVERY_PATH, GrantError, register_oauth, resolve_access, site
+from .catalog import REVISION_CONFLICT, TOOLS, ToolError, check_permission
+from .oauth import (
+    DISCOVERY_PATH,
+    GrantError,
+    is_allowed_browser_origin,
+    register_oauth,
+    resolve_access,
+    site,
+)
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 
@@ -29,15 +37,7 @@ def register_mcp(app: Flask) -> None:
     @sensitive_body(max_bytes=12 * 1024 * 1024)
     def course_mcp() -> ResponseReturnValue:
         origin = request.headers.get("Origin")
-        allowed_origins = {
-            site(app),
-            *(
-                v.strip()
-                for v in app.config.get("MCP_ALLOWED_ORIGINS", "").split(",")
-                if v.strip().startswith("https://")
-            ),
-        }
-        if origin and origin not in allowed_origins:
+        if origin and not is_allowed_browser_origin(app, origin):
             return Response(status=403)
         if origin:
 
@@ -72,9 +72,10 @@ def register_mcp(app: Flask) -> None:
             return Response(status=401, headers={"WWW-Authenticate": challenge})
         except RedisError:
             return jsonify(error="temporarily_unavailable"), 503
-        account = get_user_entity_by_bid(grant["user"])
-        if not account or not account.is_creator:
-            return Response(status=403)
+        with unit_of_work(discard=True):
+            account = get_user_entity_by_bid(grant["user"])
+            if not account or not account.is_creator:
+                return Response(status=403)
         g.course_mcp_user = grant["user"]
         if request.method != "POST":
             return Response(status=405, headers={"Allow": "POST"})
@@ -163,7 +164,8 @@ def register_mcp(app: Flask) -> None:
                 inputs = t.inputs.model_validate(args.get("arguments", {}))
                 kwargs = {k: getattr(inputs, k) for k in type(inputs).model_fields}
                 if t.permission:
-                    check_permission(kwargs["shifu_bid"], t.permission)
+                    with unit_of_work(discard=True):
+                        check_permission(kwargs["shifu_bid"], t.permission)
                 payload = json.dumps(
                     t.handler(**kwargs),
                     default=fmt,
@@ -177,15 +179,19 @@ def register_mcp(app: Flask) -> None:
             except ValidationError:
                 return error(-32602, "Arguments do not match inputSchema")
             except (AppError, ToolError) as exc:
+                if isinstance(exc, ToolError):
+                    message = str(exc)
+                elif exc.code == ERROR_CODE["server.shifu.draftConflict"]:
+                    message = REVISION_CONFLICT
+                else:
+                    code = (
+                        exc.code
+                        if type(exc.code) is int
+                        else ERROR_CODE["server.common.unknownError"]
+                    )
+                    message = f"Course operation rejected (code {code})"
                 result = {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": str(exc.message)
-                            if isinstance(exc, AppError)
-                            else str(exc),
-                        }
-                    ],
+                    "content": [{"type": "text", "text": message}],
                     "isError": True,
                 }
             except Exception:

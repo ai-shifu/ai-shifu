@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 from base64 import urlsafe_b64encode
 from collections.abc import Callable
 from functools import wraps
@@ -24,6 +25,18 @@ SCOPES = ("courses:read", "courses:write", "courses:publish", "analytics:read")
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 86400
+REGISTRATION_TTL = REFRESH_TTL
+REGISTRATION_WINDOW = 3600
+NEW_CLIENTS_PER_WINDOW = 120
+PUBLIC_OAUTH_BROWSER_ENDPOINTS = frozenset(
+    {
+        "course_mcp_issuer",
+        "course_mcp_resource",
+        "course_mcp_register",
+        "course_mcp_token",
+        "course_mcp_revoke",
+    }
+)
 
 
 INVALID_GRANT = "invalid_grant"
@@ -89,13 +102,23 @@ def _issue(app: Flask, kind: str, data: dict, ttl: int) -> str:
     return token
 
 
-def _consume(app: Flask, kind: str, token: str, data: dict) -> None:
+def _consume(
+    app: Flask, kind: str, token: str, data: dict, *, marker: str = "1"
+) -> None:
     # Immutable grants carry a single-use marker shared by all workers. Keeping
     # consumed refresh handles until expiry lets replay revoke the whole family.
     ttl = REFRESH_TTL if kind == "refresh" else CODE_TTL
-    if not _db().set(_key(app, kind + "-used", token), "1", nx=True, ex=ttl):
+    cache = _db()
+    used_key = _key(app, kind + "-used", token)
+    if not cache.set(used_key, marker, nx=True, ex=ttl):
         if kind == "refresh":
-            _db().delete(_key(app, "family", data["family"]))
+            cache.delete(_key(app, "family", data["family"]))
+        elif kind == "code":
+            previous_family = cache.get(used_key)
+            if isinstance(previous_family, bytes):
+                previous_family = previous_family.decode("ascii")
+            if isinstance(previous_family, str) and previous_family != "1":
+                cache.delete(_key(app, "family", previous_family))
         raise GrantError(INVALID_GRANT)
 
 
@@ -118,6 +141,14 @@ def _config_list(app: Flask, key: str) -> set[str]:
     }
 
 
+def is_allowed_browser_origin(app: Flask, origin: str) -> bool:
+    """Allow the site and exact configured HTTPS browser origins."""
+    return origin == site(app) or (
+        origin.startswith("https://")
+        and origin in _config_list(app, "MCP_ALLOWED_ORIGINS")
+    )
+
+
 def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
     if any(char.isspace() or ord(char) < 32 or char == "\\" for char in uri):
         return False
@@ -125,7 +156,10 @@ def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
         parsed = urlsplit(uri)
         if not parsed.hostname or parsed.username or parsed.password or "#" in uri:
             return False
-        if any(key in {"code", "state", "error"} for key, _ in parse_qsl(parsed.query)):
+        if any(
+            key in {"code", "state", "error"}
+            for key, _ in parse_qsl(parsed.query, keep_blank_values=True)
+        ):
             return False
         port = parsed.port
     except ValueError:
@@ -161,8 +195,8 @@ def _redirect_uri(uri: str, **params: str) -> str:
     return parsed._replace(query=urlencode([*query, *params.items()])).geturl()
 
 
-def _cookie_name(ticket: str) -> str:
-    return "__Host-shifu-mcp-" + ticket[:16]
+def _cookie_name(browser_digest: str) -> str:
+    return "__Host-shifu-mcp-" + browser_digest[:16]
 
 
 def handle_cache_outage(
@@ -186,6 +220,26 @@ def register_oauth(app: Flask) -> None:
     @app.errorhandler(GrantError)
     def grant_error(error: GrantError) -> ResponseReturnValue:
         return jsonify(error=str(error)), error.status
+
+    @app.after_request
+    def allow_public_oauth_browser(response: Response) -> Response:
+        if request.endpoint in PUBLIC_OAUTH_BROWSER_ENDPOINTS:
+            response.vary.add("Origin")
+            origin = request.headers.get("Origin")
+            try:
+                allowed = origin and is_allowed_browser_origin(app, origin)
+            except GrantError:
+                return response
+            if allowed:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                if request.method == "OPTIONS":
+                    response.headers["Access-Control-Allow-Methods"] = (
+                        response.headers.get("Allow", "GET, POST, OPTIONS")
+                    )
+                    response.headers["Access-Control-Allow-Headers"] = (
+                        "Accept, Content-Type, Authorization"
+                    )
+        return response
 
     @app.get("/.well-known/oauth-authorization-server/api/mcp/oauth")
     @app.get("/api/mcp/oauth/.well-known/openid-configuration")
@@ -224,14 +278,16 @@ def register_oauth(app: Flask) -> None:
         data = request.get_json(silent=True)
         uris = data.get("redirect_uris") if isinstance(data, dict) else None
         client_name = data.get("client_name", "") if isinstance(data, dict) else ""
-        if not isinstance(client_name, str):
+        if not isinstance(client_name, str) or len(client_name) > 128:
             msg = "invalid_client_metadata"
             raise GrantError(msg)
         if (
             not isinstance(uris, list)
             or not 1 <= len(uris) <= 8
             or not all(
-                isinstance(uri, str) and _allowed_callback(app, uri, client_name)
+                isinstance(uri, str)
+                and len(uri) <= 512
+                and _allowed_callback(app, uri, client_name)
                 for uri in uris
             )
         ):
@@ -244,8 +300,21 @@ def register_oauth(app: Flask) -> None:
         client = hashlib.sha256(
             json.dumps([client_name, sorted(set(uris))]).encode()
         ).hexdigest()
-        _db().set(
-            _key(app, "client", client),
+        cache = _db()
+        client_key = _key(app, "client", client)
+        if not cache.exists(client_key):
+            window = int(time.time()) // REGISTRATION_WINDOW
+            budget_key = _key(app, "registration-window", str(window))
+            cache.set(budget_key, 0, nx=True, ex=2 * REGISTRATION_WINDOW)
+            if cache.incr(budget_key) > NEW_CLIENTS_PER_WINDOW:
+                return (
+                    jsonify(error="temporarily_unavailable"),
+                    429,
+                    {"Retry-After": str(REGISTRATION_WINDOW)},
+                )
+        cache.setex(
+            client_key,
+            REGISTRATION_TTL,
             json.dumps({"uris": uris, "name": client_name}),
         )
         return jsonify(
@@ -281,7 +350,14 @@ def register_oauth(app: Flask) -> None:
             or args.get("resource") != resource(app)
         ):
             raise GrantError(INVALID_REQUEST)
+        _db().set(
+            _key(app, "client", client),
+            json.dumps(registered),
+            xx=True,
+            ex=REGISTRATION_TTL,
+        )
         browser = secrets.token_urlsafe(32)
+        browser_digest = hashlib.sha256(browser.encode()).hexdigest()
         ticket = _issue(
             app,
             "pending",
@@ -293,13 +369,13 @@ def register_oauth(app: Flask) -> None:
                 "challenge": challenge,
                 "state": args.get("state", ""),
                 "resource": resource(app),
-                "browser": hashlib.sha256(browser.encode()).hexdigest(),
+                "browser": browser_digest,
             },
             CODE_TTL,
         )
         response = redirect(site(app) + "/login/mcp?request=" + ticket, code=302)
         response.set_cookie(
-            _cookie_name(ticket),
+            _cookie_name(browser_digest),
             browser,
             secure=True,
             httponly=True,
@@ -316,7 +392,8 @@ def register_oauth(app: Flask) -> None:
     def course_mcp_consent() -> ResponseReturnValue:
         ticket = request.args.get("request", "")
         pending = _read(app, "pending", ticket)
-        cookie = request.cookies.get(_cookie_name(ticket), "")
+        cookie_name = _cookie_name(pending["browser"])
+        cookie = request.cookies.get(cookie_name, "")
         if not secrets.compare_digest(
             hashlib.sha256(cookie.encode()).hexdigest(), pending["browser"]
         ):
@@ -356,7 +433,7 @@ def register_oauth(app: Flask) -> None:
             params["error"] = "access_denied"
         response = jsonify(redirect_uri=_redirect_uri(pending["redirect"], **params))
         response.delete_cookie(
-            _cookie_name(ticket), path="/", secure=True, httponly=True, samesite="Lax"
+            cookie_name, path="/", secure=True, httponly=True, samesite="Lax"
         )
         return response
 
@@ -395,24 +472,42 @@ def register_oauth(app: Flask) -> None:
                 or args.get("redirect_uri") != data["redirect"]
             ):
                 raise GrantError(INVALID_GRANT)
-        else:
-            _read(app, "family", data["family"])
+        remaining = REFRESH_TTL
+        if kind == "refresh":
+            remaining = _db().ttl(_key(app, "family", data["family"]))
+            if remaining <= 0:
+                raise GrantError(INVALID_GRANT)
         scopes = args.get("scope", data["scope"]).split()
         if not scopes or not set(scopes) <= set(data["scope"].split()):
             msg = "invalid_scope"
             raise GrantError(msg)
-        _consume(app, kind, token, data)
         if kind == "code":
+            # Publish the family before claiming the code. A concurrent replay
+            # may delete it, but a conditional extension can never recreate it.
+            family = _issue(app, "family", {}, CODE_TTL)
+            family_key = _key(app, "family", family)
+            try:
+                _consume(app, kind, token, data, marker=family)
+            except GrantError:
+                _db().delete(family_key)
+                raise
+            if not _db().set(family_key, "{}", xx=True, ex=REFRESH_TTL):
+                raise GrantError(INVALID_GRANT)
             data.pop("challenge")
-            data["family"] = _issue(app, "family", {}, REFRESH_TTL)
+            data["family"] = family
+        else:
+            _consume(app, kind, token, data)
         data["scope"] = " ".join(scopes)
-        return jsonify(
-            access_token=_issue(app, "access", data, ACCESS_TTL),
+        access_ttl = min(ACCESS_TTL, remaining)
+        response = jsonify(
+            access_token=_issue(app, "access", data, access_ttl),
             token_type=BEARER_TYPE,
-            refresh_token=_issue(app, "refresh", data, REFRESH_TTL),
-            expires_in=ACCESS_TTL,
+            refresh_token=_issue(app, "refresh", data, remaining),
+            expires_in=access_ttl,
             scope=data["scope"],
         )
+        response.headers["Pragma"] = "no-cache"
+        return response
 
     @app.post("/api/mcp/oauth/revoke")
     @bypass_token_validation
@@ -445,4 +540,8 @@ def register_oauth(app: Flask) -> None:
                 _db()
             except (GrantError, RedisError):
                 return jsonify(error="temporarily_unavailable"), 503
+        if request.endpoint in PUBLIC_OAUTH_BROWSER_ENDPOINTS:
+            origin = request.headers.get("Origin")
+            if origin and not is_allowed_browser_origin(app, origin):
+                return Response(status=403)
         return None

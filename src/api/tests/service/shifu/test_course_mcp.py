@@ -54,6 +54,7 @@ def grant(
     callback: str = CALLBACK,
     client_name: str = "",
     display_client: str = "host.test",
+    replay_code: bool = False,
 ) -> tuple[str, dict] | None:
     def post(url: str, **kwargs: object) -> TestResponse:
         return client.post(url, base_url=BASE, **kwargs)
@@ -113,7 +114,9 @@ def grant(
     )
     tokens = post(MCP + "/oauth/token", data=data)
     assert tokens.status_code == 200, tokens.json
-    assert post(MCP + "/oauth/token", data=data).status_code == 400
+    assert tokens.headers["Pragma"] == "no-cache"
+    if replay_code:
+        assert post(MCP + "/oauth/token", data=data).status_code == 400
     return cid, tokens.json
 
 
@@ -350,6 +353,109 @@ def test_discovery_and_course_edits(connected_site: ConnectedSite) -> None:
     assert call("list_courses")["data"][0]["bid"] == bid
 
 
+def test_mcp_preflights_moderation_and_reads_parent_body(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.dao.uow import in_unit_of_work
+    from flaskr.service.shifu import (
+        shifu_draft_funcs,
+        shifu_mdflow_funcs,
+        shifu_outline_funcs,
+    )
+    from flaskr.service.shifu.mcp import catalog
+
+    client, _, web_token = connected_site
+    _, tokens = grant(client, web_token)
+    access = tokens["access_token"]
+    bid = output(rpc(client, access, "create_empty_course", name="Review test"))["bid"]
+    checks = []
+
+    def require_unlocked(_app: Flask, key: str, _user: str, content: str) -> None:
+        assert not in_unit_of_work()
+        checks.append((key, content))
+
+    for module in (catalog, shifu_draft_funcs, shifu_mdflow_funcs, shifu_outline_funcs):
+        monkeypatch.setattr(module, "check_text_with_risk_control", require_unlocked)
+
+    output(
+        rpc(
+            client,
+            access,
+            "update_course",
+            shifu_bid=bid,
+            description="Reviewed update",
+        )
+    )
+    body = "An introduction retained after adding a child."
+    chapter = output(
+        rpc(client, access, "add_outline", shifu_bid=bid, name="Chapter", content=body)
+    )["bid"]
+    output(
+        rpc(
+            client,
+            access,
+            "add_outline",
+            shifu_bid=bid,
+            name="Child",
+            parent_bid=chapter,
+        )
+    )
+    snapshot = output(rpc(client, access, "get_course_snapshot", shifu_bid=bid))
+    assert snapshot["lessons"][chapter]["content"] == body
+    assert [key for key, content in checks if content == body] == [chapter]
+    assert sum(key == bid and "Reviewed update" in text for key, text in checks) == 1
+
+
+def test_course_patch_rechecks_baseline_after_moderation(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.dao.uow import in_unit_of_work
+    from flaskr.service.shifu import shifu_draft_funcs
+    from flaskr.service.shifu.mcp import catalog
+
+    client, _, web_token = connected_site
+    _, tokens = grant(client, web_token)
+    access = tokens["access_token"]
+    bid = output(rpc(client, access, "create_empty_course", name="Original draft"))[
+        "bid"
+    ]
+    revision = output(rpc(client, access, "get_draft_revision", shifu_bid=bid))[
+        "revision"
+    ]
+
+    def save_intervening_edit(app: Flask, course: str, user: str, _text: str) -> None:
+        assert not in_unit_of_work()
+        shifu_draft_funcs.save_shifu_draft_info(
+            app,
+            user,
+            course,
+            "Newer draft",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            BASE,
+        )
+
+    monkeypatch.setattr(catalog, "check_text_with_risk_control", save_intervening_edit)
+    stale = rpc(
+        client,
+        access,
+        "update_course",
+        shifu_bid=bid,
+        name="Stale draft",
+        base_revision=revision,
+    )
+    assert stale.json["result"]["content"][0]["text"] == "revision_conflict"
+    assert (
+        output(rpc(client, access, "get_course", shifu_bid=bid))["detail"]["name"]
+        == "Newer draft"
+    )
+
+
 def test_public_grant_store_outage_is_retryable(
     connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -366,6 +472,87 @@ def test_public_grant_store_outage_is_retryable(
     )
     assert result.status_code == 503
     assert result.json == {"error": "temporarily_unavailable"}
+
+
+def test_replayed_authorization_code_revokes_issued_credentials(
+    connected_site: ConnectedSite,
+) -> None:
+    client, _, token = connected_site
+    client_id, tokens = grant(client, token, replay_code=True)
+    assert rpc(client, tokens["access_token"], "list_courses").status_code == 401
+    refresh = client.post(
+        MCP + "/oauth/token",
+        base_url=BASE,
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client_id,
+            "resource": BASE + MCP,
+        },
+    )
+    assert refresh.status_code == 400
+    assert refresh.json == {"error": "invalid_grant"}
+
+
+def test_registration_budget_and_expiry(
+    connected_site: ConnectedSite,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+) -> None:
+    from flaskr.service.shifu.mcp import oauth
+
+    client, _, _ = connected_site
+    monkeypatch.setattr(oauth, "NEW_CLIENTS_PER_WINDOW", 1)
+
+    def register(name: str) -> TestResponse:
+        return client.post(
+            MCP + "/oauth/register",
+            base_url=BASE,
+            json={"redirect_uris": [CALLBACK], "client_name": name},
+        )
+
+    first = register("First")
+    assert first.status_code == 201
+    assert register("First").json["client_id"] == first.json["client_id"]
+    assert register("Second").status_code == 429
+    client_key = oauth._key(client.application, "client", first.json["client_id"])
+    assert 0 < mock_redis_client.ttl(client_key) <= oauth.REGISTRATION_TTL
+
+
+def test_browser_oauth_discovery_and_preflight_use_exact_allowlist(
+    connected_site: ConnectedSite, app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = connected_site
+    origin = "https://client.example"
+    monkeypatch.setitem(app.config, "MCP_ALLOWED_ORIGINS", origin)
+    headers = {"Origin": origin}
+    for path in (
+        MCP + "/oauth/protected-resource",
+        "/.well-known/oauth-authorization-server/api/mcp/oauth",
+    ):
+        response = client.get(path, base_url=BASE, headers=headers)
+        assert response.status_code == 200
+        assert response.headers["Access-Control-Allow-Origin"] == origin
+    for path in ("/oauth/register", "/oauth/token"):
+        preflight = client.options(
+            MCP + path,
+            base_url=BASE,
+            headers={
+                **headers,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code in {200, 204}
+        assert preflight.headers["Access-Control-Allow-Origin"] == origin
+        assert "POST" in preflight.headers["Access-Control-Allow-Methods"]
+    unauthorised = client.get(
+        MCP + "/oauth/protected-resource",
+        base_url=BASE,
+        headers={"Origin": "https://client.example.net"},
+    )
+    assert unauthorised.status_code == 403
+    assert "Access-Control-Allow-Origin" not in unauthorised.headers
 
 
 def test_independent_cli_and_mcp_round_trip(
@@ -528,6 +715,39 @@ def test_refresh_after_access_expiry_and_browser_origins(
     )
 
 
+def test_oauth_refresh_reports_remaining_family_lifetime(
+    connected_site: ConnectedSite,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+) -> None:
+    from flaskr.service.shifu.mcp.oauth import REFRESH_TTL
+
+    client, _, user_token = connected_site
+    now = mock_redis_client._now()
+    monkeypatch.setattr(mock_redis_client, "_now", lambda: now)
+    client_id, tokens = grant(client, user_token)
+    remaining = 90
+    monkeypatch.setattr(
+        mock_redis_client, "_now", lambda: now + REFRESH_TTL - remaining
+    )
+    response = client.post(
+        MCP + "/oauth/token",
+        base_url=BASE,
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client_id,
+            "resource": BASE + MCP,
+        },
+    )
+
+    assert response.status_code == 200, response.json
+    assert response.json["expires_in"] == remaining
+    output(rpc(client, response.json["access_token"], "list_courses"))
+    monkeypatch.setattr(mock_redis_client, "_now", lambda: now + REFRESH_TTL + 1)
+    assert rpc(client, response.json["access_token"], "list_courses").status_code == 401
+
+
 def test_read_only_collaborator_cannot_edit(
     connected_site: ConnectedSite,
     app: Flask,
@@ -575,6 +795,84 @@ def test_read_only_collaborator_cannot_edit(
         ]["name"]
         == "Shared test"
     )
+
+
+def test_mcp_rejects_same_account_stale_lesson_revision_only(
+    connected_site: ConnectedSite,
+) -> None:
+    client, _, web_token = connected_site
+    _, tokens = grant(client, web_token)
+    access = tokens["access_token"]
+    bid = output(rpc(client, access, "create_empty_course", name="Version check"))[
+        "bid"
+    ]
+    draft = output(rpc(client, access, "get_course", shifu_bid=bid))
+    node = draft["outlines"][0]["children"][0]["bid"]
+    baseline = output(
+        rpc(client, access, "get_draft_revision", shifu_bid=bid, outline_bid=node)
+    )["revision"]
+    rest = f"/api/shifu/shifus/{bid}/outlines/{node}/mdflow"
+
+    def save_from_editor(content: str) -> dict:
+        response = client.post(
+            rest,
+            base_url=BASE,
+            headers={"Token": web_token},
+            json={"data": content, "base_revision": baseline},
+        )
+        assert response.status_code == 200
+        return response.json
+
+    assert save_from_editor("A newer edit saved in the web editor")["code"] == 0
+    stale = rpc(
+        client,
+        access,
+        "update_lesson",
+        shifu_bid=bid,
+        outline_bid=node,
+        content="An edit prepared from the old revision",
+        base_revision=baseline,
+    )
+    assert stale.json["result"]["isError"]
+    assert stale.json["result"]["content"][0]["text"] == "revision_conflict"
+    assert (
+        output(rpc(client, access, "get_lesson", shifu_bid=bid, outline_bid=node))[
+            "lesson"
+        ]
+        == "A newer edit saved in the web editor"
+    )
+    assert (
+        save_from_editor("The existing same-account REST save still works")["code"] == 0
+    )
+
+
+@pytest.mark.parametrize(
+    ("provider_name", "model"), [("MiniMax", "speech-2.8-hd"), ("baidu", "")]
+)
+def test_listen_mode_uses_site_tts_defaults(
+    provider_name: str, model: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.shifu.mcp import catalog
+
+    provider_key = provider_name.lower()
+    monkeypatch.setattr(
+        "flaskr.api.tts.get_all_provider_configs",
+        lambda: {
+            "providers": [
+                {"name": provider_name, "voices": [{"value": "default-voice"}]}
+            ],
+            "model_options": [
+                {"provider": provider_key, "model": model, "is_default": True}
+            ],
+        },
+    )
+    monkeypatch.setattr(catalog, "_patch", lambda _bid, fields, _revision: fields)
+
+    settings = catalog.set_listen_mode("course", enabled=True)
+
+    assert settings["tts_provider"] == provider_key
+    assert settings["tts_model"] == model
+    assert settings["tts_voice_id"] == "default-voice"
 
 
 def test_analytics_and_image_upload(
@@ -634,6 +932,21 @@ def test_analytics_and_image_upload(
     assert rpc(
         client, access, "upload_image", filename="broken.png", image_base64="invalid"
     ).json["result"]["isError"]
+    webp = BytesIO()
+    Image.new("RGB", (3, 3)).save(webp, format="WEBP")
+    for tool, args in [("upload_image", {}), ("set_course_avatar", {"shifu_bid": bid})]:
+        unsupported = rpc(
+            client,
+            access,
+            tool,
+            filename="unsupported.webp",
+            image_base64=base64.b64encode(webp.getvalue()).decode(),
+            **args,
+        )
+        assert (
+            unsupported.json["result"]["content"][0]["text"]
+            == "unsupported_image_format"
+        )
     output(
         rpc(
             client,
@@ -674,6 +987,7 @@ def test_workbuddy_discovery_and_dynamic_callback(
     callback = "https://sub.cloud.workbuddy.cn/oauth/callback"
     for name, uri in [
         ("Unregistered Client", callback),
+        ("CodeBuddy", callback + "?code=&state="),
         ("CodeBuddy", "https://workbuddy.cn.other.test/oauth/callback"),
         ("CodeBuddy", "https://sub.workbuddy.cn:444/oauth/callback"),
         ("CodeBuddy", "http://sub.workbuddy.cn/oauth/callback"),

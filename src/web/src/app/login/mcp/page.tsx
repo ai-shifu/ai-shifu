@@ -14,6 +14,15 @@ const scopeLabels = {
   'analytics:read': 'module.auth.mcpAnalytics',
 } as const;
 
+function trackConsent(
+  trackEvent: ReturnType<typeof useTracking>['trackEvent'] | undefined,
+  phase: 'shown' | 'approved' | 'denied',
+) {
+  void Promise.resolve()
+    .then(() => trackEvent?.(EVENT_NAMES.MCP_CONSENT, { phase }))
+    .catch(() => {});
+}
+
 function Consent() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -60,9 +69,7 @@ function Consent() {
         setPending(data);
         if (shown.current !== ticket) {
           shown.current = ticket;
-          void trackEvent(EVENT_NAMES.MCP_CONSENT, { phase: 'shown' }).catch(
-            () => {},
-          );
+          trackConsent(trackEvent, 'shown');
         }
       } catch {
         if (!controller.signal.aborted) setError(true);
@@ -84,11 +91,13 @@ function Consent() {
       );
       if (typeof data.redirect_uri !== 'string') throw Error();
       const target = new URL(data.redirect_uri);
-      void trackEvent(EVENT_NAMES.MCP_CONSENT, {
-        phase: target.searchParams.has('error') ? 'denied' : 'approved',
-      }).catch(() => {});
+      trackConsent(
+        trackEvent,
+        target.searchParams.has('error') ? 'denied' : 'approved',
+      );
       window.location.assign(target.href);
     } catch {
+      setBusy(false);
       setError(true);
     }
   };
@@ -101,7 +110,10 @@ function Consent() {
         {t('module.auth.deviceAuthTitle')}
       </h1>
       {error ? (
-        <p role='alert'>{t('module.auth.deviceAuthFailedTitle')}</p>
+        <div role='alert'>
+          <p>{t('module.auth.deviceAuthFailedTitle')}</p>
+          <p>{t('module.auth.mcpRestartAuthorization')}</p>
+        </div>
       ) : (
         pending && (
           <>
