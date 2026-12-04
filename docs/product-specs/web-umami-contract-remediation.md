@@ -298,6 +298,16 @@ lesson settings retain their title, permission, and visibility behavior.
   names; removed text/URL fields must not be queried. Generic `visit` is deleted
   without a replacement event.
 
+The navigation usage report compares daily counts of explicit outline opens
+and closes. Narrow desktop Classroom uses the existing `nav_top_expand` and
+`nav_top_collapse` events when a user activates the header catalog button.
+Both events retain their empty payload. Count each accepted activation once
+after the course initializes, including guests and teacher preview, matching
+the desktop sidebar. Initial
+render, resizing and automatic dismissal on lesson selection are excluded.
+Phone behavior is unchanged. Counts from earlier releases cover the desktop
+sidebar available then. No backfill is needed.
+
 | Event                   | Exact trigger                                                             | Complete payload                              |
 | ----------------------- | ------------------------------------------------------------------------- | --------------------------------------------- |
 | `nav_section_switch`    | An accepted live learner catalog navigation changes to a different lesson | `shifu_bid`, `from_lesson_id`, `to_lesson_id` |

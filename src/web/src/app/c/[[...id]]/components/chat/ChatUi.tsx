@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FRAME_LAYOUT_MOBILE, FRAME_LAYOUT_PC } from '@/constants/ui-constants';
 import { useSystemStore } from '@/store/use-system-store';
-import { useCourseStore, useUiLayoutStore } from '@/store';
+import { useCourseStore } from '@/store';
 import MarkdownFlowLink from '@/components/ui/MarkdownFlowLink';
 import { Button } from '@/components/ui/Button';
 import type { ListenMobileViewModeChangeHandler } from './listen-mode-types';
@@ -19,9 +19,7 @@ import LearningModeSwitch from '../LearningModeSwitch';
 import LearnerCourseShareButton from '../LearnerCourseShareButton';
 import PreviewHeaderBanner from '../PreviewHeaderBanner';
 import LessonUpdateNotice from '../LessonUpdateNotice';
-import LessonPdfDownloadButton, {
-  type LessonPdfDownloadAction,
-} from './LessonPdfDownloadButton';
+import type { LessonPdfDownloadAction } from './LessonPdfDownloadButton';
 import type {
   ChapterNavigationHandler,
   ChapterUpdateHandler,
@@ -36,6 +34,9 @@ const LessonConversation = dynamic(() => import('./LessonConversation'), {
 });
 
 interface ChatUiProps {
+  frameLayout: number;
+  lessonPdfButton: React.ReactNode;
+  onLessonPdfActionChange: (action: LessonPdfDownloadAction | null) => void;
   courseId: string;
   chapterId: string;
   lessonId?: string;
@@ -63,6 +64,9 @@ interface ChatUiProps {
  * Overall canvas for the chat area
  */
 export const ChatUi = ({
+  frameLayout,
+  lessonPdfButton,
+  onLessonPdfActionChange,
   courseId,
   chapterId,
   lessonId,
@@ -85,7 +89,6 @@ export const ChatUi = ({
   onLessonUpdateNoticeVisibilityChange,
 }: ChatUiProps) => {
   const { t } = useTranslation();
-  const { frameLayout } = useUiLayoutStore(state => state);
   const { courseAvatar, courseName } = useCourseStore(
     useShallow(state => ({
       courseAvatar: state.courseAvatar,
@@ -120,13 +123,6 @@ export const ChatUi = ({
   const footerSeparator = String.fromCharCode(124);
   const [showLessonUpdateNoticeInHeader, setShowLessonUpdateNoticeInHeader] =
     useState(false);
-  const [lessonPdfDownloadAction, setLessonPdfDownloadAction] =
-    useState<LessonPdfDownloadAction | null>(null);
-  const currentLessonPdfDownloadAction =
-    lessonPdfDownloadAction?.lessonId === (lessonId || '')
-      ? lessonPdfDownloadAction
-      : null;
-
   const handleLessonUpdateNoticeVisibilityChange = useCallback(
     (visible: boolean) => {
       setShowLessonUpdateNoticeInHeader(visible);
@@ -158,6 +154,7 @@ export const ChatUi = ({
           : '',
         isSlideMode ? styles.listenMode : '',
         isClassroomMode ? styles.classroomMode : '',
+        isClassroomMode && hideMobileFooter && 'invisible',
         hideMobileFooter ? styles.hideMobileFooter : '',
       )}
     >
@@ -203,16 +200,7 @@ export const ChatUi = ({
                     tooltipSide='bottom'
                   />
                 )}
-                <LessonPdfDownloadButton
-                  isContentReady={Boolean(currentLessonPdfDownloadAction)}
-                  isFollowUpStreaming={
-                    currentLessonPdfDownloadAction?.isFollowUpStreaming ?? false
-                  }
-                  isPreparing={
-                    currentLessonPdfDownloadAction?.isPreparing ?? false
-                  }
-                  onDownload={currentLessonPdfDownloadAction?.onDownload}
-                />
+                {lessonPdfButton}
                 {showModeToggle ? (
                   <LearningModeSwitch
                     size={
@@ -267,7 +255,7 @@ export const ChatUi = ({
           onLessonUpdateNoticeVisibilityChange={
             handleLessonUpdateNoticeVisibilityChange
           }
-          onLessonPdfActionChange={setLessonPdfDownloadAction}
+          onLessonPdfActionChange={onLessonPdfActionChange}
         />
       ) : (
         <div

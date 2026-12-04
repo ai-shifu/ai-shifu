@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
@@ -21,6 +22,22 @@ export interface LessonPdfDownloadButtonProps extends LessonPdfDownloadState {
 export interface LessonPdfDownloadAction extends LessonPdfDownloadState {
   lessonId: string;
   onDownload: () => void;
+}
+
+export function useLessonPdfDownloadAction(lessonId?: string) {
+  const [action, setAction] = useState<LessonPdfDownloadAction | null>(null);
+  const current = action?.lessonId === (lessonId || '') ? action : null;
+  return {
+    onLessonPdfActionChange: setAction,
+    lessonPdfButton: (
+      <LessonPdfDownloadButton
+        isContentReady={Boolean(current)}
+        isFollowUpStreaming={current?.isFollowUpStreaming ?? false}
+        isPreparing={current?.isPreparing ?? false}
+        onDownload={current?.onDownload}
+      />
+    ),
+  };
 }
 
 export default function LessonPdfDownloadButton({
