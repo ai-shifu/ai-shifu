@@ -586,43 +586,79 @@ def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> s
     return "".join(_text_up_to([response], call_id))
 
 
-def _questions_of_other_calls(
-    response: ModelResponse | None, call_id: str | None
-) -> set[str]:
-    """Return the questions the other `interact` calls of `response` ask."""
+def _sibling_wordings(
+    response: ModelResponse | None,
+    call_id: str | None,
+    candidates: set[str | None],
+) -> set[str | None] | None:
+    """Return the candidates the other `interact` calls of `response` already ask.
+
+    A sibling's question counts as one of them when it reads the same or holds exactly one, as
+    `_intended_wording` matches it. None when a sibling asks no question either: two calls
+    left to infer from the same text cannot tell which stem is whose.
+    """
     if response is None:
         return set()
-    asked: set[str] = set()
+    asked: set[str | None] = set()
     for part in response.parts:
         if (
-            isinstance(part, ToolCallPart)
-            and part.tool_name == "interact"
-            and part.tool_call_id != call_id
+            not isinstance(part, ToolCallPart)
+            or part.tool_name != "interact"
+            or part.tool_call_id == call_id
         ):
-            try:
-                question = part.args_as_dict().get("question")
-            except ValueError:
+            continue
+        try:
+            arguments = part.args_as_dict()
+        except ValueError:
+            continue
+        question = arguments.get("question")
+        if not isinstance(question, str) or not question.strip():
+            if arguments.get("generated_control") is True:
                 continue
-            if isinstance(question, str) and question.strip():
-                asked.add(question.strip())
+            return None
+        question = question.strip()
+        asked.add(
+            question
+            if question in candidates
+            else _intended_wording(question, candidates, "")
+        )
+    asked.discard(None)
     return asked
 
 
-def _restored_text_input(
+def _authored_fallback_input(
     deps: Deps,
     authored_questions: set[str | None],
     kind: InteractionType,
     options: list[Option],
     placeholder: str | None,
+    *,
+    restore_missing_input: bool,
 ) -> tuple[InteractionType, list[Option], str | None] | None:
-    """Return the authored free-text input a call left out, when its matches agree on one."""
+    """Return the authored input a last-attempt call left out, when its matches agree on one.
+
+    A choice keeps the free-text input of a mixed control; a text input with no hint takes the
+    authored one. An explicit hint of the call's own is kept.
+    """
+    matches = [q for q in deps.script_questions if q.variable in authored_questions]
     restored: list[tuple[InteractionType, list[Option], str | None]] = []
-    for item in deps.script_questions:
-        if item.variable not in authored_questions:
-            continue
-        control = _script_text_input_candidate(
-            item, kind, options, placeholder, restore_missing_input=True
+    for item in matches:
+        control = (
+            _script_text_input_candidate(
+                item, kind, options, placeholder, restore_missing_input=True
+            )
+            if restore_missing_input
+            else None
         )
+        if (
+            (control is None or not control[2])
+            and kind == "text"
+            and not options
+            and not placeholder
+            and item.placeholder
+            and not any(c.strip() for c in item.choices)
+        ):
+            control = ("text", [], item.placeholder)
         if control is not None and control not in restored:
             restored.append(control)
     return restored[0] if len(restored) == 1 else None
@@ -1275,11 +1311,18 @@ async def interact(
             and None not in authored_questions
             and question not in authored_questions
             and (
+                (
+                    taken := _sibling_wordings(
+                        response, ctx.tool_call_id, authored_questions
+                    )
+                )
+                is not None
+                # Only a call with no question infers from the text before it.
+                or question
+            )
+            and (
                 intended := _intended_wording(
-                    question,
-                    authored_questions
-                    - _questions_of_other_calls(response, ctx.tool_call_id),
-                    prose,
+                    question, authored_questions - (taken or set()), prose
                 )
             )
             is not None
@@ -1308,10 +1351,13 @@ async def interact(
             question = _fallback_question(question, prose, placeholder)
             # Keep the authored free-text input the call left out, when every matching
             # authored control restores the same one.
-            if restore_missing_input and (
-                restored := _restored_text_input(
-                    ctx.deps, authored_questions, type, normalized_options, placeholder
-                )
+            if restored := _authored_fallback_input(
+                ctx.deps,
+                authored_questions,
+                type,
+                normalized_options,
+                placeholder,
+                restore_missing_input=restore_missing_input,
             ):
                 type, options, placeholder = restored  # noqa: A001
             generated_control = True
@@ -1340,10 +1386,13 @@ async def interact(
                 message = "Provide the complete question for this answer control."
                 raise ModelRetry(message)
             question = _fallback_question(question, prose, placeholder)
-            if restore_missing_input and (
-                restored := _restored_text_input(
-                    ctx.deps, authored_questions, type, normalized_options, placeholder
-                )
+            if restored := _authored_fallback_input(
+                ctx.deps,
+                authored_questions,
+                type,
+                normalized_options,
+                placeholder,
+                restore_missing_input=restore_missing_input,
             ):
                 type, options, placeholder = restored  # noqa: A001
             generated_control = True

@@ -268,3 +268,68 @@ async def test_running_out_of_retries_keeps_an_unnamed_authored_text_input() -> 
     assert asked.spec.question == "你准备用哪种语言写这个练习？"
     assert asked.spec.type == "single_or_text"
     assert asked.spec.placeholder == "填写其他语言"
+
+
+def _both(first: dict[str, object], second: dict[str, object]) -> StreamChunks:
+    async def chunks() -> StreamChunks:
+        yield f"{FIRST}\n{SECOND}\n"
+        yield _call("a", **first)
+        yield {
+            1: DeltaToolCall(
+                name="interact", tool_call_id="b", json_args=json.dumps(second)
+            )
+        }
+
+    return chunks()
+
+
+async def test_two_question_less_calls_are_not_both_given_the_last_stem() -> None:
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        first: dict[str, object] = {"type": "text", "placeholder": "写出结果"}
+        second: dict[str, object] = {"type": "text", "placeholder": "写出结果"}
+        if attempts > 1:
+            first["question"], second["question"] = FIRST, SECOND
+        async for chunk in _both(first, second):
+            yield chunk
+
+    events = await _run(script, TWO_QUESTIONS)
+
+    assert attempts == 2
+    assert [asked.spec.variable for asked in _asked(events)] == [FIRST, SECOND]
+
+
+async def test_a_sibling_question_with_other_spacing_still_counts_as_asked() -> None:
+    spaced = SECOND.replace("= 0FFFFH", "=  0FFFFH")
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        async for chunk in _both(
+            {"type": "text", "placeholder": "写出结果"},
+            {"type": "text", "question": spaced, "placeholder": "写出结果"},
+        ):
+            yield chunk
+
+    events = await _run(script, TWO_QUESTIONS)
+
+    assert [asked.spec.variable for asked in _asked(events)] == [FIRST, SECOND]
+
+
+async def test_running_out_of_retries_keeps_the_authored_input_hint() -> None:
+    lesson = "Ask this.\n\n?[ {{Which result did you get?}} ...Show the calculation]\n"
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        yield "Work it out first.\n"
+        yield _call(f"c{attempts}", type="text", question="Your answer?")
+
+    events = await _run(script, lesson)
+
+    assert attempts == 4
+    [asked] = _asked(events)
+    assert asked.spec.question == "Your answer?"
+    assert asked.spec.placeholder == "Show the calculation"
