@@ -240,6 +240,11 @@ def _attempts(*prose: str) -> Callable[[list[ModelMessage], AgentInfo], StreamCh
             "Code:\n\n    if x:\n        print(x)\n",
             "    if x:\n        print(x)\n",
         ),
+        (
+            "Code:\n\n    x = 1\n    + 2\n",
+            "Code:\n\n    x = 1    + 2\n",
+            "    x = 1    + 2\n",
+        ),
         ("Match `a\\.b` here.\n", "Match `a.b` here.\n", "Match `a.b` here."),
         # A sentence cut short is a correction too, not a repeat.
         (

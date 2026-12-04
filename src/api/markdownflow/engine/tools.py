@@ -475,7 +475,8 @@ def indented_code_lines(text: str) -> list[tuple[int, int]]:
 
     A line indented by four spaces or a tab is code after a blank line, at the start of the
     text, or after another such line; elsewhere it continues a paragraph. A line with nothing
-    written after its indent yet is left out until its code arrives.
+    written after its indent yet is left out until its code arrives. A line ends after its
+    line break: where code breaks a line changes what it says.
     """
     spans: list[tuple[int, int]] = []
     start, after_blank, in_code = 0, True, False
@@ -484,7 +485,7 @@ def indented_code_lines(text: str) -> list[tuple[int, int]]:
         if not body.strip():
             after_blank = True
         elif (after_blank or in_code) and _INDENTED_CODE.match(body):
-            spans.append((start, start + len(body)))
+            spans.append((start, start + len(line)))
             after_blank, in_code = False, True
         else:
             after_blank, in_code = False, False
@@ -497,8 +498,9 @@ def as_read(text: str) -> str:
 
     A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
     Code is compared as written: inside a code span, fenced block or indented code block,
-    spacing and backslashes change what the code says. A code span or fence still being streamed reads as code to the
-    end, so the reading of a prefix is a prefix of the reading of the whole. A trailing lone
+    spacing, line breaks and backslashes change what the code says. A code span or fence still
+    being streamed reads as code to the end, so the reading of a prefix is a prefix of the
+    reading of the whole. A trailing lone
     backslash, the start of an escape still being streamed, is left out.
     """
     out: list[str] = []
@@ -506,8 +508,9 @@ def as_read(text: str) -> str:
     index, line_start = 0, True
     while index < len(text):
         if line_start and index in indented:
-            out.append(text[index : indented[index]])
-            index, line_start = indented[index], False
+            end = indented[index]
+            out.append(text[index:end])
+            index, line_start = end, text[end - 1] == "\n"
             continue
         fence = _FENCE_OPEN.match(text, index) if line_start else None
         if fence is not None:
