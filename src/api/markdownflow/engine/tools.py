@@ -494,19 +494,30 @@ def indented_code_lines(text: str) -> list[tuple[int, int]]:
 
 
 def as_read(text: str) -> str:
-    r"""Return `text` as a reader compares it: no whitespace and no Markdown escapes.
+    r"""Return `text` as a reader compares it: no layout whitespace and no Markdown escapes.
 
     A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
-    Code is compared as written: inside a code span, fenced block or indented code block,
-    spacing, line breaks and backslashes change what the code says. A code span or fence still
-    being streamed reads as code to the end, so the reading of a prefix is a prefix of the
-    reading of the whole. A trailing lone
-    backslash, the start of an escape still being streamed, is left out.
+    Whitespace is layout, read as nothing, except between two ASCII letters or digits, where
+    it separates words (`"a b"` is not `"ab"`) and reads as one space; spacing around CJK text
+    varies from copy to copy. Code is compared as written: inside a code span, fenced block or
+    indented code block, spacing, line breaks and backslashes change what the code says. A code
+    span or fence still being streamed reads as code to the end, so the reading of a prefix is
+    a prefix of the reading of the whole. A trailing lone backslash, the start of an escape
+    still being streamed, is left out.
     """
     out: list[str] = []
     indented = dict(indented_code_lines(text))
-    index, line_start = 0, True
+    index, line_start, word_gap = 0, True, False
     while index < len(text):
+        if (
+            word_gap
+            and not text[index].isspace()
+            and text[index].isascii()
+            and text[index].isalnum()
+        ):
+            out.append(" ")
+        if not text[index].isspace():
+            word_gap = False
         if line_start and index in indented:
             end = indented[index]
             out.append(text[index:end])
@@ -544,6 +555,8 @@ def as_read(text: str) -> str:
         else:
             if not ch.isspace():
                 out.append(ch)
+            elif out and out[-1] and out[-1][-1].isascii() and out[-1][-1].isalnum():
+                word_gap = True
             index += 1
     return "".join(out)
 

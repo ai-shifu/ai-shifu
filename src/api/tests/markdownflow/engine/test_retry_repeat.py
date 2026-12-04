@@ -252,6 +252,12 @@ def _attempts(*prose: str) -> Callable[[list[ModelMessage], AgentInfo], StreamCh
             "    x = 1    + 2\n",
         ),
         ("Match `a\\.b` here.\n", "Match `a.b` here.\n", "Match `a.b` here."),
+        # A space between two words is not layout.
+        (
+            'Type "a b", not "ab".\n',
+            'Type "ab", not "a b".\n',
+            'Type "ab", not "a b".',
+        ),
         # A sentence cut short is a correction too, not a repeat.
         (
             "Translate cat into French or Spanish.\n",
