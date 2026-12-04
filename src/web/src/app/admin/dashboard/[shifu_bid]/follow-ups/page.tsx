@@ -61,13 +61,15 @@ import {
   DASHBOARD_FILTER_FOLLOW_UPS_GRID_CLASS,
   DASHBOARD_FILTER_FOOTER_CLASS,
   DASHBOARD_FILTER_LABEL_CLASS,
-  DASHBOARD_FILTER_LABEL_STANDARD_CLASS,
   DASHBOARD_FILTER_PANEL_CLASS,
   DASHBOARD_FILTER_RESULT_COUNT_CLASS,
   DASHBOARD_FILTER_SELECT_CONTENT_CLASS,
   DASHBOARD_FILTER_TEXT_CONTENT_BALANCED_CLASS,
   DASHBOARD_FILTER_TEXT_CONTENT_LEAD_CLASS,
 } from '../../dashboard-filter-ui-shared';
+
+const FOLLOW_UP_PHONE_STACK_CLASS =
+  'flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-3';
 
 type ErrorState = CourseFeedbackErrorState;
 type FollowUpFilters = {
@@ -563,7 +565,8 @@ export default function AdminDashboardCourseFollowUpsPage() {
       onSubmit: handleSearch,
       placeholder: userKeywordPlaceholder,
       clearLabel,
-      labelClassName: DASHBOARD_FILTER_LABEL_STANDARD_CLASS,
+      itemClassName: FOLLOW_UP_PHONE_STACK_CLASS,
+      labelClassName: 'w-auto sm:w-[68px]',
       contentClassName: DASHBOARD_FILTER_TEXT_CONTENT_LEAD_CLASS,
       inputClassName: 'min-w-0',
     }),
@@ -579,7 +582,8 @@ export default function AdminDashboardCourseFollowUpsPage() {
       onSubmit: handleSearch,
       placeholder: outlineFilterPlaceholder,
       clearLabel,
-      labelClassName: DASHBOARD_FILTER_LABEL_STANDARD_CLASS,
+      itemClassName: FOLLOW_UP_PHONE_STACK_CLASS,
+      labelClassName: 'w-auto sm:w-[68px]',
       contentClassName: DASHBOARD_FILTER_TEXT_CONTENT_BALANCED_CLASS,
       inputClassName: 'min-w-0',
     }),
@@ -599,8 +603,9 @@ export default function AdminDashboardCourseFollowUpsPage() {
         'module.dashboard.detail.followUps.filters.sourceStatusAll',
       ),
       options: sourceStatusOptions,
-      itemClassName: 'gap-2',
-      labelClassName: 'w-auto max-w-[40%] whitespace-normal break-words',
+      itemClassName: 'flex-col items-stretch gap-2 sm:flex-row sm:items-center',
+      labelClassName:
+        'w-auto max-w-full whitespace-normal break-words sm:max-w-[40%]',
       contentClassName: DASHBOARD_FILTER_SELECT_CONTENT_CLASS,
       triggerClassName: 'min-w-0 gap-1 px-2 xl:px-1.5 [&>svg]:shrink-0',
     }),
@@ -623,6 +628,8 @@ export default function AdminDashboardCourseFollowUpsPage() {
       ),
       resetLabel: t('module.dashboard.detail.followUps.filters.reset'),
       clearLabel,
+      itemClassName: FOLLOW_UP_PHONE_STACK_CLASS,
+      labelClassName: 'w-auto sm:w-24',
     }),
   ];
 
