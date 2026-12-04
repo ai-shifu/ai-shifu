@@ -271,6 +271,63 @@ describe('useShifu lesson drafts', () => {
     },
   );
 
+  it('shows lesson autosaves in the save status until each one settles', async () => {
+    const outgoing = createDeferred<{ new_revision: number }>();
+    const current = createDeferred<{ new_revision: number }>();
+    mockSaveMdflow
+      .mockReturnValueOnce(outgoing.promise)
+      .mockReturnValueOnce(current.promise);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    try {
+      const result = await renderCourse();
+      await act(async () => {
+        result.current.actions.setCurrentNode(lesson('lesson-1'));
+        await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
+      });
+      expect(result.current.isSaving).toBe(false);
+
+      await act(async () => {
+        const { actions } = result.current;
+        actions.setCurrentMdflow('Outgoing edit');
+        actions.flushAutoSaveBlocks({
+          shifu_bid: 'shifu-1',
+          outline_bid: 'lesson-1',
+          data: 'Outgoing edit',
+        });
+        actions.setCurrentNode(lesson('lesson-2'));
+        await actions.loadMdflow('lesson-2', 'shifu-1');
+      });
+      expect(result.current.isSaving).toBe(true);
+
+      await act(async () => {
+        const { actions } = result.current;
+        actions.setCurrentMdflow('Current edit');
+        actions.flushAutoSaveBlocks({
+          shifu_bid: 'shifu-1',
+          outline_bid: 'lesson-2',
+          data: 'Current edit',
+        });
+      });
+      expect(mockSaveMdflow).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        outgoing.reject(Object.assign(new Error('Save failed'), { code: 500 }));
+        await outgoing.promise.catch(() => undefined);
+      });
+      expect(result.current.isSaving).toBe(true);
+
+      await act(async () => {
+        current.resolve({ new_revision: 10 });
+        await current.promise;
+      });
+      expect(result.current.isSaving).toBe(false);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('waits for an in-flight autosave and saves a subsequent edit with the returned revision', async () => {
     const pending = createDeferred<{ new_revision: number }>();
     mockSaveMdflow.mockReturnValueOnce(pending.promise);

@@ -228,6 +228,8 @@ export const ShifuProvider = ({
   const [currentShifu, setCurrentShifu] = useState<Shifu | null>(null);
   const [chapters, setChapters] = useState<Outline[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  // Lesson writes can overlap and outlive a lesson switch, so they are counted.
+  const [pendingLessonSaves, setPendingLessonSaves] = useState(0);
   const [lastSaveTime, setLastSaveTime] = useState<Date | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1868,6 +1870,7 @@ export const ShifuProvider = ({
     if (!previousSave && data === draft.persisted) {
       return;
     }
+    setPendingLessonSaves(count => count + 1);
     const save = (async () => {
       if (previousSave) {
         await previousSave.promise.catch(() => undefined);
@@ -1910,6 +1913,7 @@ export const ShifuProvider = ({
     try {
       await save;
     } finally {
+      setPendingLessonSaves(count => count - 1);
       if (saves.get(outlineId)?.promise === save) {
         saves.delete(outlineId);
       }
@@ -2077,7 +2081,7 @@ export const ShifuProvider = ({
     currentShifu,
     chapters,
     isLoading,
-    isSaving,
+    isSaving: isSaving || pendingLessonSaves > 0,
     error,
     lastSaveTime,
     focusId,
