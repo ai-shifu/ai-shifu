@@ -343,6 +343,71 @@ for (const [locale, statusLabel, value, chapterHint] of [
   });
 }
 
+async function expectTextFitsPhoneRow(control: Locator) {
+  await expectReadableText(control);
+  const widths = await control.evaluate(element => ({
+    text: element.textContent?.trim() ?? '',
+    available: element.clientWidth,
+    textWidth: element.scrollWidth,
+  }));
+  expect(widths.text.length, widths.text).toBeGreaterThan(0);
+  expect(widths.textWidth, widths.text).toBeGreaterThan(0);
+  expect(widths.available, widths.text).toBeGreaterThanOrEqual(
+    widths.textWidth - 1,
+  );
+  expect(widths.available, widths.text).toBeLessThanOrEqual(342);
+}
+
+test('English Follow-up List filter labels and hints fit on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openAdminPage(page, '/admin/dashboard/course-1/follow-ups');
+  await expect(page.getByText('Follow-up List', { exact: true })).toBeVisible();
+
+  const learner = page.getByPlaceholder('Mobile / Nickname', { exact: true });
+  const chapter = page.getByPlaceholder('Chapter / lesson name', {
+    exact: true,
+  });
+  const date = page.getByRole('button', {
+    name: 'Follow-up Time',
+    exact: true,
+  });
+  const field = (control: Locator) =>
+    control.locator('xpath=ancestor::div[span][1]');
+
+  const learnerLabel = field(learner).getByText('Learner', { exact: true });
+  const chapterLabel = field(chapter).getByText('Chapter', { exact: true });
+  const dateLabel = field(date).getByText('Follow-up Time', { exact: true });
+  const dateHint = date.getByText('Start time ~ End time', { exact: true });
+  for (const control of [learnerLabel, chapterLabel, dateLabel, dateHint]) {
+    await control.scrollIntoViewIfNeeded();
+    await expectTextFitsPhoneRow(control);
+  }
+  await learner.scrollIntoViewIfNeeded();
+  await chapter.scrollIntoViewIfNeeded();
+  await expectFullPlaceholder(learner);
+  await expectFullPlaceholder(chapter);
+
+  for (const input of [learner, chapter]) {
+    const widths = await input.evaluate((element: HTMLInputElement) => {
+      const style = getComputedStyle(element);
+      const placeholderStyle = getComputedStyle(element, '::placeholder');
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.font = placeholderStyle.font;
+      return {
+        available:
+          element.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight),
+        text: Math.ceil(context.measureText(element.placeholder).width),
+      };
+    });
+    expect(widths.text).toBeGreaterThan(0);
+    expect(widths.available).toBeLessThanOrEqual(342);
+  }
+});
+
 test('Promotions coupon search hints fit at 1440px', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openAdminPage(page, '/admin/operations/promotions');
