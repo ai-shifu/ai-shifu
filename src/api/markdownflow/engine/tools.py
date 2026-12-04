@@ -463,24 +463,52 @@ _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
 # The opening of a fenced code block: up to three spaces of indent, then its fence.
 _FENCE_OPEN = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
+_INDENTED_CODE = re.compile(r"(?: {0,3}\t| {4})[ \t]*\S")
 
 # Below this many characters, an authored question found inside longer text is not taken as the
 # question being asked: a short wording can turn up inside an unrelated sentence.
 _WORDING_FLOOR_CHARS = 6
 
 
+def indented_code_lines(text: str) -> list[tuple[int, int]]:
+    """Return where each line of an indented code block in `text` starts and ends.
+
+    A line indented by four spaces or a tab is code after a blank line, at the start of the
+    text, or after another such line; elsewhere it continues a paragraph. A line with nothing
+    written after its indent yet is left out until its code arrives.
+    """
+    spans: list[tuple[int, int]] = []
+    start, after_blank, in_code = 0, True, False
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        if not body.strip():
+            after_blank = True
+        elif (after_blank or in_code) and _INDENTED_CODE.match(body):
+            spans.append((start, start + len(body)))
+            after_blank, in_code = False, True
+        else:
+            after_blank, in_code = False, False
+        start += len(line)
+    return spans
+
+
 def as_read(text: str) -> str:
     r"""Return `text` as a reader compares it: no whitespace and no Markdown escapes.
 
     A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
-    Code is compared as written: inside a code span or fenced block, spacing and backslashes
-    change what the code says. A code span or fence still being streamed reads as code to the
+    Code is compared as written: inside a code span, fenced block or indented code block,
+    spacing and backslashes change what the code says. A code span or fence still being streamed reads as code to the
     end, so the reading of a prefix is a prefix of the reading of the whole. A trailing lone
     backslash, the start of an escape still being streamed, is left out.
     """
     out: list[str] = []
+    indented = dict(indented_code_lines(text))
     index, line_start = 0, True
     while index < len(text):
+        if line_start and index in indented:
+            out.append(text[index : indented[index]])
+            index, line_start = indented[index], False
+            continue
         fence = _FENCE_OPEN.match(text, index) if line_start else None
         if fence is not None:
             marks = fence.group(1)
@@ -551,10 +579,53 @@ def _intended_wording(
     return ends[-1][1]
 
 
-def _response_prose(response: ModelResponse | None) -> str:
+def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> str:
+    """Return the text `response` wrote before its call `call_id`."""
     if response is None:
         return ""
-    return "".join(p.content for p in response.parts if isinstance(p, TextPart))
+    return "".join(_text_up_to([response], call_id))
+
+
+def _questions_of_other_calls(
+    response: ModelResponse | None, call_id: str | None
+) -> set[str]:
+    """Return the questions the other `interact` calls of `response` ask."""
+    if response is None:
+        return set()
+    asked: set[str] = set()
+    for part in response.parts:
+        if (
+            isinstance(part, ToolCallPart)
+            and part.tool_name == "interact"
+            and part.tool_call_id != call_id
+        ):
+            try:
+                question = part.args_as_dict().get("question")
+            except ValueError:
+                continue
+            if isinstance(question, str) and question.strip():
+                asked.add(question.strip())
+    return asked
+
+
+def _restored_text_input(
+    deps: Deps,
+    authored_questions: set[str | None],
+    kind: InteractionType,
+    options: list[Option],
+    placeholder: str | None,
+) -> tuple[InteractionType, list[Option], str | None] | None:
+    """Return the authored free-text input a call left out, when its matches agree on one."""
+    restored: list[tuple[InteractionType, list[Option], str | None]] = []
+    for item in deps.script_questions:
+        if item.variable not in authored_questions:
+            continue
+        control = _script_text_input_candidate(
+            item, kind, options, placeholder, restore_missing_input=True
+        )
+        if control is not None and control not in restored:
+            restored.append(control)
+    return restored[0] if len(restored) == 1 else None
 
 
 def _last_attempt(ctx: RunContext[Deps]) -> bool:
@@ -1197,6 +1268,7 @@ async def interact(
                 placeholder,
                 allow_different_hint=True,
             )
+        prose = _prose_before_call(response, ctx.tool_call_id)
         if (
             direction is None
             and authored_questions
@@ -1204,7 +1276,10 @@ async def interact(
             and question not in authored_questions
             and (
                 intended := _intended_wording(
-                    question, authored_questions, _response_prose(response)
+                    question,
+                    authored_questions
+                    - _questions_of_other_calls(response, ctx.tool_call_id),
+                    prose,
                 )
             )
             is not None
@@ -1230,27 +1305,15 @@ async def interact(
         ):
             # Out of retries: ask the model's question as a control of its own, so the learner
             # can still answer, instead of ending the turn without one.
-            question = _fallback_question(
-                question, _response_prose(response), placeholder
-            )
-            if restore_missing_input:
-                # Keep the authored free-text input the call left out, when every matching
-                # authored control restores the same one.
-                restored: list[tuple[InteractionType, list[Option], str | None]] = []
-                for item in ctx.deps.script_questions:
-                    if item.variable not in authored_questions:
-                        continue
-                    control = _script_text_input_candidate(
-                        item,
-                        type,
-                        normalized_options,
-                        placeholder,
-                        restore_missing_input=True,
-                    )
-                    if control is not None and control not in restored:
-                        restored.append(control)
-                if len(restored) == 1:
-                    type, options, placeholder = restored[0]  # noqa: A001
+            question = _fallback_question(question, prose, placeholder)
+            # Keep the authored free-text input the call left out, when every matching
+            # authored control restores the same one.
+            if restore_missing_input and (
+                restored := _restored_text_input(
+                    ctx.deps, authored_questions, type, normalized_options, placeholder
+                )
+            ):
+                type, options, placeholder = restored  # noqa: A001
             generated_control = True
             authored_questions, restore_missing_input = set(), False
         if (
@@ -1276,9 +1339,13 @@ async def interact(
             if direction is not None or not _last_attempt(ctx):
                 message = "Provide the complete question for this answer control."
                 raise ModelRetry(message)
-            question = _fallback_question(
-                question, _response_prose(response), placeholder
-            )
+            question = _fallback_question(question, prose, placeholder)
+            if restore_missing_input and (
+                restored := _restored_text_input(
+                    ctx.deps, authored_questions, type, normalized_options, placeholder
+                )
+            ):
+                type, options, placeholder = restored  # noqa: A001
             generated_control = True
             restore_missing_input = False
         owns_memory = bool(question)

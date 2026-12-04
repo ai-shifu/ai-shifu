@@ -201,3 +201,70 @@ async def test_running_out_of_retries_keeps_the_authored_text_input() -> None:
     assert asked.spec.type == "single_or_text"
     assert asked.spec.placeholder == "填写其他语言"
     assert [option.display for option in asked.spec.options] == ["Python", "Go"]
+
+
+FIRST = "第 1 / 22 题：设 (AX) = 1234H，执行 XCHG AH, AL 后 (AX) 是多少？"
+TWO_QUESTIONS = (
+    "Ask both questions.\n\n"
+    f"?[ {{{{{FIRST}}}}} ...写出结果]\n\n"
+    f"?[ {{{{{SECOND}}}}} ...写出结果]\n"
+)
+
+
+@pytest.mark.parametrize("stems_first", [False, True])
+async def test_a_question_less_call_binds_the_stem_written_for_it(
+    stems_first: bool,
+) -> None:
+    """With two calls in one response, the one without a question is not given the other's."""
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        first = {"type": "text", "placeholder": "写出结果"}
+        second = {
+            "type": "text",
+            "question": SECOND,
+            "placeholder": "写出结果",
+        }
+        if stems_first:
+            yield f"{FIRST}\n{SECOND}\n"
+            yield _call("a", **first)
+        else:
+            yield f"{FIRST}\n"
+            yield _call("a", **first)
+            yield f"{SECOND}\n"
+        yield {
+            1: DeltaToolCall(
+                name="interact", tool_call_id="b", json_args=json.dumps(second)
+            )
+        }
+
+    events = await _run(script, TWO_QUESTIONS)
+
+    assert [asked.spec.variable for asked in _asked(events)] == [FIRST, SECOND]
+
+
+async def test_running_out_of_retries_keeps_an_unnamed_authored_text_input() -> None:
+    lesson = (
+        "Ask which language the learner will use.\n\n"
+        "你准备用哪种语言写这个练习？\n\n"
+        "?[Python | Go | ...填写其他语言]\n"
+    )
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        yield "你准备用哪种语言写这个练习？\n"
+        # A choice without its question is refused: "Provide the complete question".
+        yield _call(
+            f"c{attempts}",
+            type="single",
+            options=[{"display": "Python"}, {"display": "Go"}],
+        )
+
+    events = await _run(script, lesson)
+
+    assert attempts == 4
+    [asked] = _asked(events)
+    assert asked.spec.question == "你准备用哪种语言写这个练习？"
+    assert asked.spec.type == "single_or_text"
+    assert asked.spec.placeholder == "填写其他语言"

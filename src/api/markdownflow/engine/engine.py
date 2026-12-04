@@ -124,6 +124,7 @@ from .tools import (
     authored_interaction_questions,
     feedback_response_problem,
     finish,
+    indented_code_lines,
     interact,
     normalize_script_text_input,
     prepare_feedback_tool,
@@ -402,10 +403,12 @@ def _retry_cuts(text: str) -> list[int]:
     """Return where a repeated start of `text` may be cut: after a whole line or sentence.
 
     Only its leading prose counts, as in `_after_the_repeat`, so a code block, table or other
-    visual is never cut. Punctuation inside a code span, link or tag ends no sentence, and
+    visual, indented code included, is never cut. Punctuation inside a code span, link or tag ends no sentence, and
     neither does an ASCII stop followed directly by more text, as in `3.14` or `obj.attr`.
     """
     prose_end, protected = _leading_prose(text)
+    for start, _end in indented_code_lines(text)[:1]:
+        prose_end = min(prose_end, start)
     return [
         i + 1
         for i, ch in enumerate(text[:prose_end])
