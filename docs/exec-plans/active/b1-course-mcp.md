@@ -29,7 +29,7 @@ The original MCP bulk import failed on the development database because its rece
 - Use a site-specific resource identifier. Expose the individual course operations with the same per-operation write boundaries as the CLI and use the existing SQL schema. The WorkBuddy package coordinates these operations in order.
 - Require MCP lesson writes to supply the observed content revision. Check it against the current row under the course write lock, including when the newer content was saved by the same account. Course settings patches compare their baseline again after moderation. The existing web and CLI callers use their current save rules.
 - Perform the MCP text moderation checks before locking the course. A failed or stale write leaves the course draft intact, and a new outline and its optional body persist together.
-- Bound OAuth registration records with a 30-day idle lifetime and a site-wide budget of 120 new registrations per hour. Allow browser discovery and token requests only for the site's configured origins.
+- Expire OAuth client registrations 30 days after their most recent registration or valid authorization request. Limit the site to 120 new registrations per hour. Allow browser discovery and token requests only for the site's configured origins.
 
 ## Outcomes & Retrospective
 

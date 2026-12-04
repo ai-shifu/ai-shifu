@@ -519,6 +519,77 @@ def test_registration_budget_and_expiry(
     assert 0 < mock_redis_client.ttl(client_key) <= oauth.REGISTRATION_TTL
 
 
+def test_authorize_renews_registration_and_redirects_validated_client_errors(
+    connected_site: ConnectedSite, mock_redis_client: object
+) -> None:
+    from flaskr.service.shifu.mcp import oauth
+
+    client, _, _ = connected_site
+    registration = client.post(
+        MCP + "/oauth/register", base_url=BASE, json={"redirect_uris": [CALLBACK]}
+    )
+    assert registration.status_code == 201
+    client_id = registration.json["client_id"]
+    client_key = oauth._key(client.application, "client", client_id)
+    mock_redis_client.setex(client_key, 90, mock_redis_client.get(client_key))
+    params = {
+        "client_id": client_id,
+        "redirect_uri": CALLBACK,
+        "response_type": "code",
+        "resource": BASE + MCP,
+        "scope": "courses:read",
+        "state": "caller-state",
+        "code_challenge_method": "S256",
+        "code_challenge": base64.urlsafe_b64encode(
+            hashlib.sha256(VERIFIER.encode()).digest()
+        )
+        .decode()
+        .rstrip("="),
+    }
+
+    def authorize(**changes: str) -> TestResponse:
+        return client.get(
+            MCP + "/oauth/authorize", base_url=BASE, query_string={**params, **changes}
+        )
+
+    invalid_callback = authorize(redirect_uri="https://unregistered.example/callback")
+    assert invalid_callback.status_code == 400
+    assert invalid_callback.location is None
+    bad_scope = authorize(scope="courses:unrecognized")
+    assert bad_scope.status_code == 302
+    callback = urlsplit(bad_scope.location)
+    assert callback._replace(query="").geturl() == CALLBACK
+    assert parse_qs(callback.query) == {
+        "error": ["invalid_scope"],
+        "state": ["caller-state"],
+    }
+    assert mock_redis_client.ttl(client_key) <= 90
+    assert authorize().status_code == 302
+    assert mock_redis_client.ttl(client_key) > oauth.REGISTRATION_TTL - 2
+
+
+def test_mcp_does_not_echo_an_unrecognized_tool_exception(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from flaskr.service.shifu.mcp.catalog import TOOLS, ToolError
+
+    client, _, web_token = connected_site
+    _, tokens = grant(client, web_token)
+
+    def fail() -> None:
+        detail = "internal diagnostic details"
+        raise ToolError(detail)
+
+    monkeypatch.setitem(
+        TOOLS, "get_connection", replace(TOOLS["get_connection"], handler=fail)
+    )
+    response = rpc(client, tokens["access_token"], "get_connection")
+    assert response.json["result"]["isError"]
+    assert response.json["result"]["content"][0]["text"] == "course_operation_rejected"
+
+
 def test_browser_oauth_discovery_and_preflight_use_exact_allowlist(
     connected_site: ConnectedSite, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:

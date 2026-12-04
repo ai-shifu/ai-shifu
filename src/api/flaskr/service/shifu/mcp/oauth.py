@@ -341,15 +341,23 @@ def register_oauth(app: Flask) -> None:
             raise GrantError(msg)
         scopes = args.get("scope", " ".join(SCOPES)).split()
         challenge = args.get("code_challenge", "")
-        if (
-            args.get("response_type") != "code"
-            or args.get("code_challenge_method") != "S256"
+        state = args.get("state")
+        error = None
+        if args.get("response_type") != "code":
+            error = "unsupported_response_type"
+        elif not scopes or not set(scopes) <= set(SCOPES):
+            error = "invalid_scope"
+        elif (
+            args.get("code_challenge_method") != "S256"
             or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge)
-            or not scopes
-            or not set(scopes) <= set(SCOPES)
             or args.get("resource") != resource(app)
         ):
-            raise GrantError(INVALID_REQUEST)
+            error = INVALID_REQUEST
+        if error:
+            parameters = {"error": error}
+            if state is not None:
+                parameters["state"] = state
+            return redirect(_redirect_uri(uri, **parameters), code=302)
         _db().set(
             _key(app, "client", client),
             json.dumps(registered),
@@ -367,7 +375,7 @@ def register_oauth(app: Flask) -> None:
                 "redirect": uri,
                 "scope": " ".join(scopes),
                 "challenge": challenge,
-                "state": args.get("state", ""),
+                "state": state or "",
                 "resource": resource(app),
                 "browser": browser_digest,
             },

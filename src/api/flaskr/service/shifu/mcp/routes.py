@@ -11,7 +11,14 @@ from flaskr.service.user.api import get_user_entity_by_bid
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
-from .catalog import REVISION_CONFLICT, TOOLS, ToolError, check_permission
+from .catalog import (
+    LESSON_REVISION_UNAVAILABLE,
+    REVISION_CONFLICT,
+    TOOLS,
+    TTS_CONFIGURATION_UNAVAILABLE,
+    ToolError,
+    check_permission,
+)
 from .oauth import (
     DISCOVERY_PATH,
     GrantError,
@@ -22,6 +29,20 @@ from .oauth import (
 )
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+PUBLIC_TOOL_ERRORS = {
+    code: code
+    for code in (
+        LESSON_REVISION_UNAVAILABLE,
+        REVISION_CONFLICT,
+        TTS_CONFIGURATION_UNAVAILABLE,
+        "conflicting_course_id",
+        "course_permission_denied",
+        "image_too_large",
+        "invalid_image",
+        "keyword_too_short",
+        "unsupported_image_format",
+    )
+}
 
 
 def register_mcp(app: Flask) -> None:
@@ -180,16 +201,13 @@ def register_mcp(app: Flask) -> None:
                 return error(-32602, "Arguments do not match inputSchema")
             except (AppError, ToolError) as exc:
                 if isinstance(exc, ToolError):
-                    message = str(exc)
+                    message = PUBLIC_TOOL_ERRORS.get(
+                        exc.code, "course_operation_rejected"
+                    )
                 elif exc.code == ERROR_CODE["server.shifu.draftConflict"]:
                     message = REVISION_CONFLICT
                 else:
-                    code = (
-                        exc.code
-                        if type(exc.code) is int
-                        else ERROR_CODE["server.common.unknownError"]
-                    )
-                    message = f"Course operation rejected (code {code})"
+                    message = "course_operation_rejected"
                 result = {
                     "content": [{"type": "text", "text": message}],
                     "isError": True,

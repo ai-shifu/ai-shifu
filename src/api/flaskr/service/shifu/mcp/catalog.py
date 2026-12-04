@@ -39,6 +39,11 @@ TTS_CONFIGURATION_UNAVAILABLE = "tts_configuration_unavailable"
 class ToolError(Exception):
     """Indicate a recoverable error with the requested course action."""
 
+    def __init__(self, code: str) -> None:
+        """Store the internal error code separately from exception diagnostics."""
+        super().__init__(code)
+        self.code = code
+
 
 @dataclass(frozen=True)
 class Tool:
