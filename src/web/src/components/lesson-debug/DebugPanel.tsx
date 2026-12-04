@@ -45,6 +45,7 @@ import {
 } from './debug-typewriter-gate';
 
 interface DebugPanelProps {
+  showHeading?: boolean;
   isLoading: boolean;
   errorMessage?: string | null;
   items: ChatContentItem[];
@@ -147,6 +148,7 @@ const resolveDebugContentRenderKey = (
 };
 
 const DebugPanel: React.FC<DebugPanelProps> = ({
+  showHeading = true,
   isLoading,
   errorMessage,
   items = [],
@@ -339,12 +341,14 @@ const DebugPanel: React.FC<DebugPanelProps> = ({
 
   return (
     <div className={cn(styles.debugPanel, 'text-sm')}>
-      <div className='flex items-baseline gap-2 pt-[4px]'>
-        <h2 className='text-base font-semibold text-foreground whitespace-nowrap shrink-0'>
-          {t('module.shifu.previewArea.title')}
-        </h2>
+      <div className='flex items-baseline gap-2 pt-[4px] max-md:flex-col max-md:gap-1'>
+        {showHeading && (
+          <h2 className='text-base font-semibold text-foreground whitespace-nowrap shrink-0'>
+            {t('module.shifu.previewArea.title')}
+          </h2>
+        )}
         <span
-          className='flex-1 min-w-0 text-xs text-[rgba(0,0,0,0.45)] truncate'
+          className='flex-1 min-w-0 text-xs text-muted-foreground truncate max-md:whitespace-normal'
           title={t('module.shifu.previewArea.description')}
         >
           {t('module.shifu.previewArea.description')}

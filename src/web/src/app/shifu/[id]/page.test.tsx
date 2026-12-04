@@ -38,11 +38,6 @@ jest.mock('@/components/loading', () => ({
   default: () => null,
 }));
 
-jest.mock('@/components/MobileUnsupportedDialog', () => ({
-  __esModule: true,
-  default: () => null,
-}));
-
 jest.mock('@/lib/url-utils', () => ({
   __esModule: true,
   getLessonIdFromQuery: jest.fn(() => 'lesson-42'),
