@@ -20,7 +20,6 @@ from flaskr.service.user.repository import (
     get_user_entity_by_bid,
     load_user_aggregate,
     load_user_aggregate_by_identifier,
-    lock_user_for_auth,
     set_user_state,
     upsert_credential,
 )
@@ -47,7 +46,6 @@ __all__ = [
     "load_user_aggregate",
     "load_user_aggregate_by_identifier",
     "load_user_contact_map",
-    "lock_user_for_auth",
     "mark_creator_role_if_needed",
     "request_user_account_cancellation",
     "run_creator_granted_post_auth",

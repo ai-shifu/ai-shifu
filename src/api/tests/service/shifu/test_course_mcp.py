@@ -11,11 +11,11 @@ import pytest
 import requests
 from flask import Flask
 from flask.testing import FlaskClient
+from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.shifu.mcp import import_course
-from flaskr.service.shifu.models import CourseMcpReceipt, DraftShifu
 from flaskr.service.user.repository import create_user_entity
 from flaskr.service.user.utils import generate_token
+from sqlalchemy import inspect
 from werkzeug.test import TestResponse
 
 ConnectedSite = tuple[FlaskClient, str, str]
@@ -216,80 +216,11 @@ def test_oauth_rotation_revocation_and_scopes(connected_site: ConnectedSite) -> 
     assert rpc(client, tokens["access_token"], "list_courses").status_code == 401
 
 
-def test_course_readback_and_retry(
-    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch, app: Flask
-) -> None:
-    client, owner, web_token = connected_site
-    _, tokens = grant(client, web_token)
-    access = tokens["access_token"]
-    payload = sample()
-    original = import_course._save_body
-
-    def fail_second(bid: str, node: str, content: str) -> None:
-        if content.startswith("Second"):
-            msg = "interrupted import"
-            raise RuntimeError(msg)
-        original(bid, node, content)
-
-    monkeypatch.setattr(import_course, "_save_body", fail_second)
-    args = {"course": payload, "request_id": "request-1"}
-    failed = rpc(client, access, "create_course_draft", **args)
-    assert failed.json.get("error") or failed.json["result"]["isError"]
-    with app.app_context():
-        assert DraftShifu.query.filter_by(created_user_bid=owner).count() == 0
-    monkeypatch.setattr(import_course, "_save_body", original)
-    created = output(rpc(client, access, "create_course_draft", **args))
-    bid = created["shifu_bid"]
-    assert created["preview_url"] == BASE + "/c/" + bid + "?preview=true"
-    assert output(rpc(client, access, "create_course_draft", **args)) == created
-    changed = sample()
-    changed["shifu"]["title"] = "Changed"
-    conflict = rpc(
-        client, access, "create_course_draft", course=changed, request_id="request-1"
-    )
-    assert "idempotency_key_conflict" in conflict.get_data(as_text=True)
-    courses = output(rpc(client, access, "list_courses"))
-    assert [row["bid"] for row in courses["data"]] == [bid]
-    snapshot = output(rpc(client, access, "get_course_snapshot", shifu_bid=bid))
-    assert snapshot["account"] == owner
-    assert [item["content"] for item in snapshot["lessons"].values()] == [
-        "First teaching prompt",
-        "Second teaching prompt",
-    ]
-    assert all(item["revision"] > 0 for item in snapshot["lessons"].values())
-    api = client.get(
-        "/api/shifu/shifus/" + bid + "/outlines",
-        base_url=BASE,
-        headers={"Token": web_token},
-    ).json
-    assert api["code"] == 0, api
-    assert [n["name"] for n in api["data"][0]["children"]] == ["First", "Second"]
-    for node in api["data"][0]["children"]:
-        body = client.get(
-            "/api/shifu/shifus/" + bid + "/outlines/" + node["bid"] + "/mdflow",
-            base_url=BASE,
-            headers={"Token": web_token},
-        ).json
-        assert node["name"] + " teaching prompt" in json.dumps(body)
-    with app.app_context():
-        assert CourseMcpReceipt.query.filter_by(shifu_bid=bid).count() == 1
-
-
-def test_invalid_graph_and_separate_accounts(
+def test_separate_accounts_cannot_read_other_courses(
     connected_site: ConnectedSite, app: Flask
 ) -> None:
     client, _, token = connected_site
     _, tokens = grant(client, token)
-    bad = sample()
-    bad["outline_items"][1]["parent_bid"] = "unrelated"
-    result = rpc(
-        client,
-        tokens["access_token"],
-        "create_course_draft",
-        course=bad,
-        request_id="bad",
-    )
-    assert "invalid_outline_hierarchy" in result.get_data(as_text=True)
     other = uuid4().hex
     with app.app_context(), unit_of_work():
         identity = create_user_entity(
@@ -340,23 +271,52 @@ def test_discovery_and_course_edits(connected_site: ConnectedSite) -> None:
         "get_connection",
         "update_lesson",
         "get_course_snapshot",
-        "create_course_draft",
+        "create_empty_course",
         "query_learning_data",
     } <= names
+    assert {"create_course_draft", "import_course_content"}.isdisjoint(names)
     assert output(rpc(client, access, "get_connection"))["user_id"] == owner
 
     def call(tool_name: str, **args: object) -> dict | list | str:
         return output(rpc(client, access, tool_name, **args))
 
-    bid = call("create_empty_course", name="Example course")["bid"]
+    bid = call("create_empty_course", name="Course with two lessons")["bid"]
 
     def course(tool_name: str, **args: object) -> dict | list | str:
         return call(tool_name, shifu_bid=bid, **args)
 
-    course("import_course_content", course=sample(), request_id="replace-1")
-    tree = course("get_course")["outlines"]
-    chapter = tree[0]["bid"]
-    a, b = [n["bid"] for n in tree[0]["children"]]
+    (default_chapter,) = course("get_course")["outlines"]
+    (default_lesson,) = default_chapter["children"]
+    chapter = default_chapter["bid"]
+    a = default_lesson["bid"]
+    course("edit_outline", outline_bid=chapter, name="Chapter")
+    course("edit_outline", outline_bid=a, name="First")
+    b = course("add_outline", name="Second", parent_bid=chapter)["bid"]
+    for lesson_bid, content in (
+        (a, "First teaching prompt"),
+        (b, "Second teaching prompt"),
+    ):
+        baseline = course("get_draft_revision", outline_bid=lesson_bid)["revision"]
+        course(
+            "update_lesson",
+            outline_bid=lesson_bid,
+            content=content,
+            base_revision=baseline,
+        )
+        web_body = client.get(
+            f"/api/shifu/shifus/{bid}/outlines/{lesson_bid}/mdflow",
+            base_url=BASE,
+            headers={"Token": web_token},
+        ).json
+        assert web_body["code"] == 0, web_body
+        assert content in json.dumps(web_body)
+
+    snapshot = course("get_course_snapshot")
+    assert snapshot["account"] == owner
+    assert [item["content"] for item in snapshot["lessons"].values()] == [
+        "First teaching prompt",
+        "Second teaching prompt",
+    ]
     rev = course("get_draft_revision", outline_bid=a)["revision"]
     course("update_lesson", outline_bid=a, content="Edited lesson", base_revision=rev)
     assert course("get_lesson", outline_bid=a)["lesson"] == "Edited lesson"
@@ -409,9 +369,11 @@ def test_public_grant_store_outage_is_retryable(
 
 
 def test_independent_cli_and_mcp_round_trip(
-    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    connected_site: ConnectedSite,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    """Run the real CLI entry point against this Flask app when a checkout is supplied."""
+    """Both authoring paths can import and read a course without the MCP receipt table."""
     import importlib.util
     import os
     import sys
@@ -424,15 +386,44 @@ def test_independent_cli_and_mcp_round_trip(
     client, _, session = connected_site
     _, tokens = grant(client, session)
     access = tokens["access_token"]
-    initial = output(
-        rpc(
-            client,
-            access,
-            "create_course_draft",
-            course=sample(),
-            request_id="round-trip",
-        )
+    with client.application.app_context():
+        assert "shifu_mcp_import_receipts" not in inspect(db.engine).get_table_names()
+
+    def call(tool_name: str, **args: object) -> dict | list | str:
+        return output(rpc(client, access, tool_name, **args))
+
+    payload = sample()
+    info = payload["shifu"]
+    bid = call("create_empty_course", name=info["title"])["bid"]
+    baseline = call("get_draft_revision", shifu_bid=bid)["revision"]
+    call(
+        "update_course",
+        shifu_bid=bid,
+        description="",
+        system_prompt=info["course_prompt"],
+        base_revision=baseline,
     )
+    for root in call("get_course", shifu_bid=bid)["outlines"]:
+        for child in root["children"]:
+            call("delete_outline", shifu_bid=bid, outline_bid=child["bid"])
+        call("delete_outline", shifu_bid=bid, outline_bid=root["bid"])
+
+    chapter, *items = payload["outline_items"]
+    chapter_bid = call("add_outline", shifu_bid=bid, name=chapter["title"])["bid"]
+    for item in items:
+        lesson_bid = call(
+            "add_outline", shifu_bid=bid, name=item["title"], parent_bid=chapter_bid
+        )["bid"]
+        rev = call("get_draft_revision", shifu_bid=bid, outline_bid=lesson_bid)[
+            "revision"
+        ]
+        call(
+            "update_lesson",
+            shifu_bid=bid,
+            outline_bid=lesson_bid,
+            content=item["content"],
+            base_revision=rev,
+        )
     monkeypatch.syspath_prepend(str(Path(script).parent))
     monkeypatch.setenv("AI_SHIFU_STANDALONE_CLI", "1")
     monkeypatch.setenv("AI_SHIFU_CONFIG_DIR", str(tmp_path / "profile"))
@@ -471,19 +462,30 @@ def test_independent_cli_and_mcp_round_trip(
         monkeypatch.setattr(sys, "argv", [script, *args])
         cli.main()
 
-    run("pull", initial["shifu_bid"], "--course-dir", str(workspace))
+    run("pull", bid, "--course-dir", str(workspace))
     bodies = sorted(file.read_text() for file in (workspace / "lessons").glob("*.md"))
     assert bodies == ["First teaching prompt", "Second teaching prompt"]
     run("status", "--course-dir", str(workspace), "--exit-code")
-    run("create", "--name", "Created using CLI", "--description", "Cross-entry test")
-    found = output(rpc(client, access, "find_courses", keyword="Created using CLI"))
+    info["title"] = "Created using CLI"
+    info["description"] = "Cross-entry test"
+    course_file = tmp_path / "course.json"
+    course_file.write_text(json.dumps(payload), encoding="utf-8")
+    run("import", "--new", "--json-file", str(course_file))
+    found = call("find_courses", keyword=info["title"])
     assert len(found) == 1
-    assert (
-        output(rpc(client, access, "get_course", shifu_bid=found[0]["bid"]))["detail"][
-            "description"
-        ]
-        == "Cross-entry test"
-    )
+    assert found[0]["published_title"] is None
+    cli_bid = found[0]["bid"]
+    cli_course = call("get_course", shifu_bid=cli_bid)
+    assert cli_course["detail"]["description"] == info["description"]
+    (cli_chapter,) = cli_course["outlines"]
+    assert cli_chapter["name"] == chapter["title"]
+    assert [node["name"] for node in cli_chapter["children"]] == [
+        item["title"] for item in items
+    ]
+    assert [
+        call("get_lesson", shifu_bid=cli_bid, outline_bid=node["bid"])["lesson"]
+        for node in cli_chapter["children"]
+    ] == [item["content"] for item in items]
 
 
 def test_refresh_after_access_expiry_and_browser_origins(
@@ -530,7 +532,6 @@ def test_read_only_collaborator_cannot_edit(
     connected_site: ConnectedSite,
     app: Flask,
 ) -> None:
-    from flaskr.dao import db
     from flaskr.service.shifu.models import AiCourseAuth
 
     client, _, session = connected_site
@@ -574,45 +575,6 @@ def test_read_only_collaborator_cannot_edit(
         ]["name"]
         == "Shared test"
     )
-
-
-def test_concurrent_retries_return_one_course(
-    connected_site: ConnectedSite, app: Flask
-) -> None:
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
-
-    client, owner, session = connected_site
-    _, tokens = grant(client, session)
-    barrier = Barrier(2, timeout=8)
-
-    def create(_index: int) -> dict:
-        with app.test_client() as worker:
-            barrier.wait()
-            return output(
-                rpc(
-                    worker,
-                    tokens["access_token"],
-                    "create_course_draft",
-                    course=sample(),
-                    request_id="parallel",
-                )
-            )
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        first, second = executor.map(create, range(2))
-    assert first == second
-    with app.app_context():
-        assert (
-            DraftShifu.query.filter_by(created_user_bid=owner)
-            .with_entities(DraftShifu.shifu_bid)
-            .distinct()
-            .count()
-            == 1
-        )
-        assert (
-            CourseMcpReceipt.query.filter_by(shifu_bid=first["shifu_bid"]).count() == 1
-        )
 
 
 def test_analytics_and_image_upload(

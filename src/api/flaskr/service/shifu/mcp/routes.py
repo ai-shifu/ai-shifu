@@ -10,7 +10,6 @@ from flaskr.service.user.api import get_user_entity_by_bid
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
-from . import import_course  # noqa: F401 - register the two import tools
 from .catalog import TOOLS, ToolError, check_permission
 from .oauth import DISCOVERY_PATH, GrantError, register_oauth, resolve_access, site
 
@@ -130,7 +129,6 @@ def register_mcp(app: Flask) -> None:
                             in {"courses:read", "analytics:read"},
                             "destructiveHint": name
                             in {
-                                "import_course_content",
                                 "delete_outline",
                                 "publish_course",
                                 "set_course_archive",

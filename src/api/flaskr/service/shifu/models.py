@@ -897,12 +897,3 @@ class LogPublishedStruct(db.Model):
         default="",
         comment="Last updater user business identifier",
     )
-
-
-class CourseMcpReceipt(db.Model):
-    """Deduplicate retried MCP imports in the transaction that mutates the draft."""
-
-    __tablename__ = "shifu_mcp_import_receipts"
-    key = Column(String(64), primary_key=True)
-    digest = Column(String(64), nullable=False)
-    shifu_bid = Column(String(36), nullable=False)
