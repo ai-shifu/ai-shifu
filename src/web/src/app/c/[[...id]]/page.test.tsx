@@ -9,6 +9,7 @@ import {
 import { PROFILE_ONBOARDING_ELIGIBILITY_TIMEOUT_MS } from './hooks/use-course-profile-onboarding-gate';
 import { WECHAT_OPENID_BINDING_TIMEOUT_MS } from './hooks/use-wechat-open-id-binding';
 import ChatPage from './page';
+import { EVENT_NAMES, events } from './events';
 import type { LessonPdfDownloadAction } from './components/chat/LessonPdfDownloadButton';
 
 let mockRouteCourseId = 'course-1';
@@ -52,6 +53,8 @@ interface MockChatUiProps {
   titleLanguage?: string;
   followUpMode?: 'text' | 'live_voice' | 'disabled';
   runtimeReady?: boolean;
+  frameLayout?: string;
+  isNavOpen?: boolean;
   onRetryOutline?: () => void;
   onPurchased?: () => void;
   lessonUpdate?: (value: {
@@ -127,25 +130,35 @@ const mockChatUi = jest.fn(
     followUpMode,
     runtimeReady,
     titleLanguage,
+    frameLayout,
+    isNavOpen,
     onRetryOutline,
-  }: MockChatUiProps) => (
-    <div
-      data-testid='chat-ui'
-      data-lesson-id={lessonId}
-      data-follow-up-mode={followUpMode}
-      data-runtime-ready={String(runtimeReady)}
-      data-title-language={titleLanguage}
-    >
-      {onRetryOutline ? (
-        <button
-          type='button'
-          onClick={onRetryOutline}
-        >
-          retry outline
-        </button>
-      ) : null}
-    </div>
-  ),
+  }: MockChatUiProps) => {
+    // Mirror ChatUi: classroom hides the whole slide while the compact catalog is open.
+    const slideHidden =
+      mockSystemStoreState.learningMode === 'classroom' &&
+      frameLayout === 'mobile' &&
+      Boolean(isNavOpen);
+    return (
+      <div
+        data-testid='chat-ui'
+        className={slideHidden ? 'invisible' : undefined}
+        data-lesson-id={lessonId}
+        data-follow-up-mode={followUpMode}
+        data-runtime-ready={String(runtimeReady)}
+        data-title-language={titleLanguage}
+      >
+        {onRetryOutline ? (
+          <button
+            type='button'
+            onClick={onRetryOutline}
+          >
+            retry outline
+          </button>
+        ) : null}
+      </div>
+    );
+  },
 );
 const mockNavDrawer = jest.fn(({ onPersonalInfoClick }: MockNavDrawerProps) => (
   <button
@@ -1056,6 +1069,49 @@ describe('ChatPage profile onboarding gate', () => {
       ['nav_top_collapse', {}],
       ['nav_top_expand', {}],
     ]);
+  });
+
+  test('closes the compact classroom catalog and shows the slide when the open lesson is selected again', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    const navigationEvents: Event[] = [];
+    const recordNavigation = (event: Event) => {
+      navigationEvents.push(event);
+    };
+    events.addEventListener(
+      EVENT_NAMES.GO_TO_NAVIGATION_NODE,
+      recordNavigation,
+    );
+
+    try {
+      render(<ChatPage />);
+      const catalog = await screen.findByRole('button', { name: 'Catalog' });
+      fireEvent.click(catalog);
+
+      expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+      expect(screen.getByTestId('chat-ui')).toHaveClass('invisible');
+
+      act(() => {
+        mockNavDrawer.mock.lastCall?.[0].onLessonSelect?.({ id: 'lesson-1' });
+      });
+
+      expect({
+        catalogOpen: screen.queryByText(openLearnerProfileLabel) !== null,
+        slideHidden: screen
+          .getByTestId('chat-ui')
+          .classList.contains('invisible'),
+        navigationEvents,
+      }).toEqual({
+        catalogOpen: false,
+        slideHidden: false,
+        navigationEvents: [],
+      });
+    } finally {
+      events.removeEventListener(
+        EVENT_NAMES.GO_TO_NAVIGATION_NODE,
+        recordNavigation,
+      );
+    }
   });
 
   test('keeps phone classroom catalog toggles outside desktop navigation counts', async () => {

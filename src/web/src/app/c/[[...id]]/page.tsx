@@ -618,6 +618,8 @@ export default function ChatPage() {
       return;
     }
 
+    if (mobileStyle) onNavClose();
+
     if (lessonId === id) {
       return;
     }
@@ -629,7 +631,6 @@ export default function ChatPage() {
         },
       }),
     );
-    if (mobileStyle) onNavClose();
   };
 
   const onLessonUpdate = useCallback<LessonUpdateHandler>(
