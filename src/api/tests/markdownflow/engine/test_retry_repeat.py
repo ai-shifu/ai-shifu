@@ -224,6 +224,12 @@ def _attempts(*prose: str) -> Callable[[list[ModelMessage], AgentInfo], StreamCh
             "See [the guide](https://example.com/b.html) first.",
         ),
         ("Use 3.14 radians.\n", "Use 3.15 radians.\n", "Use 3.15 radians."),
+        # Nor is a sentence inside emphasis, which would leave its delimiter unmatched.
+        (
+            "**Important. Use the old value.**\n",
+            "**Important. Use the new value.**\n",
+            "**Important. Use the new value.**",
+        ),
         # Code is compared as written: a changed fence, indent or escape is a correction.
         (
             "```python\nprint(1)\n```\n",
@@ -270,6 +276,22 @@ async def test_a_stem_repeated_after_two_rejections_is_shown_once() -> None:
     )
 
     assert _text(events) == "Draft one.\nRevised question.\n"
+
+
+@pytest.mark.parametrize(
+    "stem",
+    [
+        "【第 2 / 20 题】奖励信号来自（______）。",
+        "【第 3 / 20 题】每轮约 3~5 步，snake_case 不是强调。",
+    ],
+)
+async def test_a_stem_with_blanks_or_ranges_is_still_left_out_when_repeated(
+    stem: str,
+) -> None:
+    """Underscores of a blank or tildes of a range are not emphasis left open."""
+    events = await _run(_attempts(stem + "\n", stem + "\n请作答。\n"))
+
+    assert _text(events) == stem + "\n请作答。\n"
 
 
 async def test_a_rejection_that_extends_the_one_before_is_remembered_whole() -> None:

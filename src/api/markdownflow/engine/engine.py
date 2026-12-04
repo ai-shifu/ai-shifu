@@ -403,19 +403,44 @@ def _retry_cuts(text: str) -> list[int]:
     """Return where a repeated start of `text` may be cut: after a whole line or sentence.
 
     Only its leading prose counts, as in `_after_the_repeat`, so a code block, table or other
-    visual, indented code included, is never cut. Punctuation inside a code span, link or tag ends no sentence, and
-    neither does an ASCII stop followed directly by more text, as in `3.14` or `obj.attr`.
+    visual, indented code included, is never cut. Punctuation inside a code span, link or tag
+    ends no sentence, and neither does an ASCII stop followed directly by more text, as in
+    `3.14` or `obj.attr`. Nor is a sentence inside emphasis cut from its opening delimiter.
     """
     prose_end, protected = _leading_prose(text)
     for start, _end in indented_code_lines(text)[:1]:
         prose_end = min(prose_end, start)
-    return [
-        i + 1
-        for i, ch in enumerate(text[:prose_end])
-        if ch in _BREAKS
-        and not protected[i]
-        and not (ch in ".!?" and i + 1 < len(text) and not text[i + 1].isspace())
-    ]
+    cuts: list[int] = []
+    open_runs = {"*": False, "_": False, "~": False}
+    i = 0
+    while i < prose_end:
+        ch = text[i]
+        if ch in open_runs and not protected[i] and (i == 0 or text[i - 1] != "\\"):
+            end = i
+            while end < len(text) and text[end] == ch:
+                end += 1
+            before = text[i - 1] if i else " "
+            after = text[end] if end < len(text) else " "
+            # A run with space on both sides (a list bullet, `a * b`) delimits nothing; nor
+            # does an underscore or tilde inside a word (`snake_case`, `3~5`), or a fill-in
+            # blank of three or more underscores (`(______)`).
+            if not (
+                (before.isspace() and after.isspace())
+                or (ch in "_~" and before.isalnum() and after.isalnum())
+                or (ch == "_" and end - i >= 3)
+            ):
+                open_runs[ch] = not open_runs[ch]
+            i = end
+            continue
+        if (
+            ch in _BREAKS
+            and not protected[i]
+            and not (ch in ".!?" and i + 1 < len(text) and not text[i + 1].isspace())
+            and not any(open_runs.values())
+        ):
+            cuts.append(i + 1)
+        i += 1
+    return cuts
 
 
 def _whole_reads(said: Sequence[str]) -> set[str]:
