@@ -2259,6 +2259,105 @@ describe('ListenModeSlideRenderer', () => {
     }
   });
 
+  it('lets page keys scroll the compact classroom catalog and restores slide shortcuts after it closes', () => {
+    const observedKeys: string[] = [];
+    const handleKeyDown = (event: KeyboardEvent) => {
+      observedKeys.push(event.key);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+
+    const dispatchPageKey = (key: 'PageUp' | 'PageDown') => {
+      const event = new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key,
+      });
+      document.dispatchEvent(event);
+      return event;
+    };
+    const items = [
+      {
+        type: 'content' as const,
+        content: 'Slide',
+        element_bid: 'content-1',
+        is_speakable: true,
+      },
+    ];
+    const chatRef = createChatRef();
+
+    try {
+      const { rerender } = render(
+        <ListenModeSlideRenderer
+          variant='classroom'
+          items={items}
+          mobileStyle={true}
+          isNavOpen={true}
+          chatRef={chatRef}
+        />,
+      );
+
+      const pageDownWhileOpen = dispatchPageKey('PageDown');
+      const pageUpWhileOpen = dispatchPageKey('PageUp');
+
+      expect({
+        pageDownCanceled: pageDownWhileOpen.defaultPrevented,
+        pageUpCanceled: pageUpWhileOpen.defaultPrevented,
+        observedKeys: [...observedKeys],
+      }).toEqual({
+        pageDownCanceled: false,
+        pageUpCanceled: false,
+        observedKeys: ['PageDown', 'PageUp'],
+      });
+
+      observedKeys.length = 0;
+      rerender(
+        <ListenModeSlideRenderer
+          variant='classroom'
+          items={items}
+          mobileStyle={true}
+          isNavOpen={false}
+          chatRef={chatRef}
+        />,
+      );
+
+      const pageDownAfterClose = dispatchPageKey('PageDown');
+      const pageUpAfterClose = dispatchPageKey('PageUp');
+
+      expect({
+        pageDownCanceled: pageDownAfterClose.defaultPrevented,
+        pageUpCanceled: pageUpAfterClose.defaultPrevented,
+        observedKeys: [...observedKeys],
+      }).toEqual({
+        pageDownCanceled: true,
+        pageUpCanceled: true,
+        observedKeys: ['ArrowRight', 'ArrowLeft'],
+      });
+
+      observedKeys.length = 0;
+      rerender(
+        <ListenModeSlideRenderer
+          variant='classroom'
+          items={items}
+          mobileStyle={false}
+          isNavOpen={true}
+          chatRef={chatRef}
+        />,
+      );
+
+      const desktopPageDown = dispatchPageKey('PageDown');
+
+      expect({
+        canceled: desktopPageDown.defaultPrevented,
+        observedKeys: [...observedKeys],
+      }).toEqual({
+        canceled: true,
+        observedKeys: ['ArrowRight'],
+      });
+    } finally {
+      document.removeEventListener('keydown', handleKeyDown);
+    }
+  });
+
   it('keeps the classroom fullscreen entry aligned to the slide corner in preview', async () => {
     render(
       <ListenModeSlideRenderer

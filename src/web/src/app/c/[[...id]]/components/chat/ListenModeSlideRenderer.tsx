@@ -226,6 +226,7 @@ interface ListenModeSlideRendererProps {
   disableInteractionEdits?: boolean;
   followUpMode?: FollowUpPresentationMode;
   pendingAudioBackfillElementBids?: ReadonlySet<string>;
+  isNavOpen?: boolean;
 }
 
 interface ListenSlidePresentationProfile {
@@ -802,6 +803,7 @@ const ListenModeSlideRenderer = ({
   disableInteractionEdits = false,
   followUpMode = 'text',
   pendingAudioBackfillElementBids = EMPTY_PENDING_AUDIO_BACKFILL_ELEMENT_BIDS,
+  isNavOpen = false,
 }: ListenModeSlideRendererProps) => {
   const { t, i18n } = useTranslation();
   const { trackEvent } = useTracking();
@@ -1651,6 +1653,16 @@ const ListenModeSlideRenderer = ({
         return;
       }
 
+      // The compact catalog covers the still-mounted slide. Page keys scroll
+      // that catalog; arrow and space shortcuts keep their classroom mapping.
+      if (
+        mobileStyle &&
+        isNavOpen &&
+        (event.key === 'PageUp' || event.key === 'PageDown')
+      ) {
+        return;
+      }
+
       event.preventDefault();
       event.stopImmediatePropagation();
 
@@ -1674,7 +1686,7 @@ const ListenModeSlideRenderer = ({
         true,
       );
     };
-  }, [enablePageShortcutBridge]);
+  }, [enablePageShortcutBridge, isNavOpen, mobileStyle]);
 
   const syncMediaPlaybackState = useCallback(() => {
     const trackedAudioElements = Array.from(
