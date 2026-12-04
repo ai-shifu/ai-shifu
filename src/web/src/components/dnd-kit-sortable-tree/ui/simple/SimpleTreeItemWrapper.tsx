@@ -75,6 +75,19 @@ export const SimpleTreeItemWrapper = forwardRef<
           }
         }
       : undefined;
+  const handleWrapperKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !handleWrapperClick ||
+      disableInteraction ||
+      event.repeat ||
+      event.target !== event.currentTarget ||
+      (event.key !== 'Enter' && event.key !== ' ')
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.click();
+  };
 
   return (
     <li
@@ -103,6 +116,7 @@ export const SimpleTreeItemWrapper = forwardRef<
         ref={ref}
         {...(manualDrag ? undefined : handleProps)}
         onClick={handleWrapperClick}
+        onKeyDown={handleWrapperClick ? handleWrapperKeyDown : undefined}
       >
         {!disableSorting && showDragHandle !== false && (
           <div
