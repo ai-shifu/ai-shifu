@@ -57,6 +57,7 @@ import { OnboardingOverlay } from '@/components/onboarding/OnboardingOverlay';
 import { buildCourseEditorOnboardingSteps } from '@/components/onboarding/editor-onboarding-steps';
 import OutlineTree from '@/components/outline-tree';
 import DraftConflictDialog from './DraftConflictDialog';
+import { LessonSaveRecovery } from './LessonSaveRecovery';
 import Loading from '../loading';
 import Header from '../header';
 import MarkdownFlowLink from '@/components/ui/MarkdownFlowLink';
@@ -254,7 +255,11 @@ const ScriptEditor = ({
     latestDraftMeta,
     hasDraftConflict,
     autosavePaused,
+    failedLessonSaves = [],
   } = useShifu();
+  const activeSaveFailure = failedLessonSaves.some(
+    failure => failure.outlineId === currentNode?.bid,
+  );
   const currentUserId = profile?.user_bid || profile?.user_id || '';
   const isCourseOwner = profile
     ? Boolean(
@@ -876,7 +881,7 @@ const ScriptEditor = ({
   useEffect(() => {
     const shifuBid = currentShifu?.bid;
     const outlineBid = currentNode?.bid;
-    if (!shifuBid || !outlineBid || !isLessonNode) {
+    if (!shifuBid || !outlineBid || !isLessonNode || activeSaveFailure) {
       return;
     }
 
@@ -903,6 +908,7 @@ const ScriptEditor = ({
       isActive = false;
     };
   }, [
+    activeSaveFailure,
     currentNode?.bid,
     currentShifu?.bid,
     isLessonNode,
@@ -915,7 +921,12 @@ const ScriptEditor = ({
   const detectDraftConflict = useCallback(async () => {
     const shifuId = currentShifuBidRef.current;
     const outlineBid = currentLessonBidRef.current;
-    if (!shifuId || !outlineBid || shouldSkipConflictCheck) {
+    if (
+      !shifuId ||
+      !outlineBid ||
+      shouldSkipConflictCheck ||
+      activeSaveFailure
+    ) {
       return;
     }
     if (
@@ -959,6 +970,7 @@ const ScriptEditor = ({
     }
     markDraftConflict(meta, mode);
   }, [
+    activeSaveFailure,
     markDraftConflict,
     resolveDraftConflictMode,
     shouldSkipConflictCheck,
@@ -1542,7 +1554,9 @@ const ScriptEditor = ({
       : !hasHiddenVariables;
 
   const onChangeMdflow = (value: string) => {
-    commitMdflowChange(value);
+    if (!activeSaveFailure) {
+      commitMdflowChange(value);
+    }
   };
 
   const uploadProps: UploadProps = useMemo(() => {
@@ -1851,6 +1865,12 @@ const ScriptEditor = ({
           onLessonHistoryClick={handleHistoryEntryClick}
         />
       </header>
+      {!currentShifu?.readonly && (
+        <LessonSaveRecovery
+          failures={failedLessonSaves}
+          actions={actions}
+        />
+      )}
       {compact && (
         <nav className='flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b bg-white px-3 py-1'>
           <Button
@@ -2142,7 +2162,11 @@ const ScriptEditor = ({
                         i18n.resolvedLanguage ?? i18n.language,
                       )}
                       lang=''
-                      disabled={currentShifu?.readonly || !isMdflowLoaded}
+                      disabled={
+                        currentShifu?.readonly ||
+                        !isMdflowLoaded ||
+                        activeSaveFailure
+                      }
                       content={editorContent}
                       onChange={onChangeMdflow}
                       editMode={editMode}
@@ -2243,7 +2267,7 @@ const ScriptEditor = ({
         </div>
 
         <DraftConflictDialog
-          open={isDraftConflictDialogOpen}
+          open={isDraftConflictDialogOpen && !activeSaveFailure}
           mode={draftConflictMode}
           phone={latestDraftMeta?.updated_user?.phone}
           onRefresh={handleDraftConflictRefresh}

@@ -8,6 +8,23 @@
     "modeText": "Freundlich",
     "title": "Lehranweisungen"
   },
+  "draftRecovery": {
+    "actionFailed": "Die Aktion konnte nicht abgeschlossen werden. Deine Änderungen sind weiterhin verfügbar.",
+    "conflict": "Für „{lesson}“ gibt es eine neuere gespeicherte Version. Kopiere deine Änderungen und lade dann den gespeicherten Entwurf, um sie zusammenzuführen.",
+    "copied": "Ungespeicherte Änderungen kopiert",
+    "copy": "Änderungen kopieren",
+    "courseDescription": "Die folgenden Lektionen enthalten ungespeicherte Änderungen. Beim Fortfahren wird der gespeicherte Kursentwurf verwendet, und deine Änderungen bleiben in diesem Editor erhalten.",
+    "discard": "Ungespeicherte Änderungen verwerfen",
+    "discardDescription": "Ungespeicherte Änderungen an „{lesson}“ verwerfen und den gespeicherten Entwurf verwenden?",
+    "failed": "„{lesson}“ konnte nicht gespeichert werden. Deine Änderungen sind weiterhin verfügbar.",
+    "previewSaved": "Vorschau des gespeicherten Entwurfs",
+    "publishSaved": "Gespeicherten Entwurf veröffentlichen",
+    "retry": "Erneut speichern",
+    "returnToEditing": "Zur Bearbeitung zurückkehren",
+    "unnamedLesson": "Unbenannte Lektion",
+    "unsavedTitle": "Ungespeicherte Änderungen an Lektionen",
+    "useSaved": "Gespeicherten Entwurf verwenden"
+  },
   "history": {
     "backToDocument": "Zurück zum Dokument",
     "confirmDescription": "Nach Bestätigung wird der aktuelle Unterrichtsinhalt vollständig durch diese Version ersetzt.",

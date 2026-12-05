@@ -8,6 +8,23 @@
     "modeText": "Sencillo",
     "title": "Instrucciones de enseñanza"
   },
+  "draftRecovery": {
+    "actionFailed": "No se pudo completar la acción. Tus cambios siguen disponibles.",
+    "conflict": "Hay una versión guardada más reciente de «{lesson}». Copia tus cambios y carga el borrador guardado para combinarlos.",
+    "copied": "Cambios sin guardar copiados",
+    "copy": "Copiar cambios",
+    "courseDescription": "Las siguientes lecciones tienen cambios sin guardar. Si continúas, se usará el borrador guardado y tus cambios se conservarán en este editor.",
+    "discard": "Descartar cambios sin guardar",
+    "discardDescription": "¿Descartar los cambios sin guardar de «{lesson}» y usar el borrador guardado?",
+    "failed": "No se pudo guardar «{lesson}». Tus cambios siguen disponibles.",
+    "previewSaved": "Previsualizar el borrador guardado",
+    "publishSaved": "Publicar el borrador guardado",
+    "retry": "Reintentar el guardado",
+    "returnToEditing": "Volver a editar",
+    "unnamedLesson": "Lección sin título",
+    "unsavedTitle": "Cambios de lecciones sin guardar",
+    "useSaved": "Usar el borrador guardado"
+  },
   "history": {
     "backToDocument": "Volver al documento",
     "confirmDescription": "Al confirmar, esta versión sustituirá por completo el contenido actual de la lección.",

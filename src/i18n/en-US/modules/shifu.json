@@ -8,6 +8,23 @@
     "modeText": "Easy",
     "title": "Teaching Prompts"
   },
+  "draftRecovery": {
+    "actionFailed": "Could not complete the action. Your edits are still available.",
+    "conflict": "“{lesson}” has a newer saved version. Copy your edits, then load the saved draft to merge them.",
+    "copied": "Unsaved edits copied",
+    "copy": "Copy edits",
+    "courseDescription": "The following lessons have unsaved edits. Continuing uses the saved course draft and keeps these edits in this editor.",
+    "discard": "Discard unsaved edits",
+    "discardDescription": "Discard your unsaved edits to “{lesson}” and use the saved draft?",
+    "failed": "Could not save “{lesson}”. Your edits are still available.",
+    "previewSaved": "Preview saved draft",
+    "publishSaved": "Publish saved draft",
+    "retry": "Retry save",
+    "returnToEditing": "Return to editing",
+    "unnamedLesson": "Untitled lesson",
+    "unsavedTitle": "Unsaved lesson edits",
+    "useSaved": "Use saved draft"
+  },
   "history": {
     "backToDocument": "Back to document",
     "confirmDescription": "After confirmation, the current lesson content will be fully replaced by this version.",

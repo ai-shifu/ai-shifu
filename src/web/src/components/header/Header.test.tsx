@@ -11,7 +11,11 @@ import api from '@/api';
 import { AlertProvider } from '@/components/ui/AlertProvider';
 import Header from './Header';
 
-import { ShifuProvider, useShifu } from '@/store/use-shifu';
+import {
+  ShifuProvider,
+  UnresolvedLessonSavesError,
+  useShifu,
+} from '@/store/use-shifu';
 
 let mockUseRealShifu = false;
 const mockSaveMdflow = jest.fn();
@@ -263,6 +267,73 @@ describe('Header publish success link', () => {
       expect(await loading).toBe(true);
     });
     expect(api.saveMdflow).not.toHaveBeenCalled();
+  });
+
+  test('publishes only after the teacher approves the affected lessons for this attempt', async () => {
+    const failure = {
+      shifuId: 'course-1',
+      outlineId: 'lesson-1',
+      lessonName: 'First retained lesson',
+      reason: 'conflict' as const,
+    };
+    const additionalFailure = {
+      ...failure,
+      outlineId: 'lesson-2',
+      lessonName: 'Second retained lesson',
+    };
+    mockSaveMdflow
+      .mockRejectedValueOnce(new UnresolvedLessonSavesError([failure]))
+      .mockRejectedValueOnce(new UnresolvedLessonSavesError([failure]))
+      .mockRejectedValueOnce(
+        new UnresolvedLessonSavesError([failure, additionalFailure]),
+      );
+    (api.publishShifu as jest.Mock).mockResolvedValue(
+      'https://example.test/c/course-1',
+    );
+    renderHeader();
+
+    const publish = screen.getByRole('button', {
+      name: 'component.header.publish',
+    });
+    fireEvent.click(publish);
+    expect(await screen.findByText(failure.lessonName)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.shifu.draftRecovery.returnToEditing',
+      }),
+    );
+    await waitFor(() => expect(publish).toBeEnabled());
+    expect(api.publishShifu).not.toHaveBeenCalled();
+    expect(mockTrackEvent).toHaveBeenCalledWith('creator_publish_result', {
+      shifu_bid: 'course-1',
+      learning_mode: 'default',
+      outcome: 'cancelled',
+    });
+
+    const confirm = () =>
+      screen.findByRole('button', {
+        name: 'module.shifu.draftRecovery.publishSaved',
+      });
+    fireEvent.click(publish);
+    fireEvent.click(await confirm());
+    expect(await screen.findByText(additionalFailure.lessonName)).toBeVisible();
+    expect(api.publishShifu).not.toHaveBeenCalled();
+    fireEvent.click(await confirm());
+    await waitFor(() => expect(api.publishShifu).toHaveBeenCalledTimes(1));
+    expect(mockSaveMdflow.mock.calls).toEqual([
+      [],
+      [],
+      [undefined, [failure]],
+      [undefined, [failure, additionalFailure]],
+    ]);
+    const recoveryEvent = 'creator_lesson_draft_recovery_action';
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toStrictEqual([
+      [recoveryEvent, { surface: 'publish', action: 'return_to_editing' }],
+      [recoveryEvent, { surface: 'publish', action: 'use_saved_draft' }],
+      [recoveryEvent, { surface: 'publish', action: 'use_saved_draft' }],
+    ]);
   });
 
   test('keeps one accessible tooltip on the lesson history link', async () => {

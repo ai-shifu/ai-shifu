@@ -3,6 +3,9 @@ import type { LearningPermission } from '@/api/learning';
 import { act, renderHook } from '@testing-library/react';
 
 const mockSaveMdflow = jest.fn();
+const mockRecoverMdflow = jest.fn((...args: unknown[]) =>
+  mockSaveMdflow(...args),
+);
 const mockGetMdflow = jest.fn();
 const mockRestoreMdflowHistory = jest.fn();
 const mockGetShifuDraftMeta = jest.fn();
@@ -21,6 +24,7 @@ jest.mock('@/api', () => ({
     restoreMdflowHistory: (...args: unknown[]) =>
       mockRestoreMdflowHistory(...args),
     saveMdflow: (...args: unknown[]) => mockSaveMdflow(...args),
+    recoverMdflow: (...args: unknown[]) => mockRecoverMdflow(...args),
     getShifuDraftMeta: (...args: unknown[]) => mockGetShifuDraftMeta(...args),
     getShifuDetail: (...args: unknown[]) => mockGetShifuDetail(...args),
     getShifuOutlineTree: (...args: unknown[]) =>
@@ -55,7 +59,11 @@ jest.mock('@/api/learning', () => ({
   },
 }));
 
-import { ShifuProvider, useShifu } from './use-shifu';
+import {
+  ShifuProvider,
+  UnresolvedLessonSavesError,
+  useShifu,
+} from './use-shifu';
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <ShifuProvider>{children}</ShifuProvider>
@@ -85,6 +93,7 @@ describe('useShifu lesson drafts', () => {
     mockGetMdflow.mockReset().mockResolvedValue('Saved lesson content');
     mockRestoreMdflowHistory.mockReset();
     mockSaveMdflow.mockReset().mockResolvedValue({ new_revision: 9 });
+    mockRecoverMdflow.mockClear();
     mockTrackEvent.mockReset().mockResolvedValue(undefined);
     mockTrackingIdentityGeneration = 1;
     mockGetShifuDraftMeta.mockReset().mockResolvedValue({ revision: 9 });
@@ -662,11 +671,217 @@ describe('useShifu lesson drafts', () => {
         expect(mockTrackEvent).not.toHaveBeenCalled();
 
         await act(async () => {
-          await result.current.actions.saveMdflow();
+          await result.current.actions.recoverLessonSave(
+            result.current.failedLessonSaves[0],
+            'retry',
+          );
         });
         expect(mockTrackEvent.mock.calls).toStrictEqual([
           ['creator_lesson_draft_save_result', { outcome: 'success' }],
         ]);
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
+
+  it('does not replay older queued snapshots after recovering the latest edit', async () => {
+    const write = createDeferred<{ new_revision: number }>();
+    mockSaveMdflow.mockReturnValueOnce(write.promise);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    try {
+      const result = await renderCourse();
+      const target = { shifu_bid: 'shifu-1', outline_bid: 'lesson-1' };
+      await act(async () => {
+        const { actions } = result.current;
+        actions.setCurrentNode(lesson('lesson-1'));
+        await actions.loadMdflow('lesson-1', 'shifu-1');
+      });
+      await act(async () => {
+        const { actions } = result.current;
+        for (const data of [
+          'In-flight edit',
+          'First queued edit',
+          'Second queued edit',
+        ]) {
+          actions.setCurrentMdflow(data);
+          actions.flushAutoSaveBlocks({ ...target, data });
+        }
+        actions.setCurrentMdflow('Latest edit');
+        actions.setCurrentNode(lesson('lesson-2'));
+        write.reject(new Error('Connection lost'));
+        await actions.saveMdflow();
+      });
+      expect(mockSaveMdflow).toHaveBeenCalledTimes(2);
+      expect(mockRecoverMdflow).toHaveBeenCalledWith({
+        ...target,
+        base_revision: 9,
+        data: 'Latest edit',
+      });
+      expect(result.current.failedLessonSaves).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it.each([
+    { recovery: 'a strict retry', alreadySaved: false },
+    { recovery: 'a readback of an already saved edit', alreadySaved: true },
+  ])(
+    'keeps a failed outgoing edit through reselection until $recovery',
+    async ({ alreadySaved }) => {
+      const pending = createDeferred<{ new_revision: number }>();
+      mockSaveMdflow.mockReturnValueOnce(pending.promise);
+      const result = await renderCourse();
+      const target = { shifu_bid: 'shifu-1', outline_bid: 'lesson-1' };
+      await act(async () => {
+        const { actions } = result.current;
+        actions.setCurrentNode(lesson('lesson-1'));
+        await actions.loadMdflow('lesson-1', 'shifu-1');
+      });
+
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      try {
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentMdflow('Submitted edit');
+          actions.flushAutoSaveBlocks({ ...target, data: 'Submitted edit' });
+          actions.setCurrentMdflow('Latest local edit');
+          actions.setCurrentNode(lesson('lesson-2'));
+          await actions.loadMdflow('lesson-2', 'shifu-1');
+        });
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentNode(lesson('lesson-1'));
+          const selecting = actions.loadMdflow('lesson-1', 'shifu-1');
+          pending.reject(new Error('Connection lost'));
+          await selecting;
+        });
+
+        const [failure] = result.current.failedLessonSaves;
+        expect(failure).toMatchObject({
+          outlineId: 'lesson-1',
+          reason: 'failed',
+        });
+        expect(result.current.isMdflowLoaded).toBe(true);
+        expect(result.current.mdflow).toBe('Latest local edit');
+        await act(async () => {
+          const { actions } = result.current;
+          await actions.loadMdflow('lesson-1', 'shifu-1');
+          await expect(actions.saveMdflow()).rejects.toBeInstanceOf(
+            UnresolvedLessonSavesError,
+          );
+          await expect(actions.saveMdflow()).rejects.toBeInstanceOf(
+            UnresolvedLessonSavesError,
+          );
+          await actions.saveMdflow(undefined, [failure]);
+        });
+        expect(result.current.failedLessonSaves).toEqual([failure]);
+        expect(mockSaveMdflow).toHaveBeenCalledTimes(1);
+
+        if (alreadySaved) {
+          mockGetMdflow.mockResolvedValueOnce('Latest local edit');
+        }
+        await act(async () => {
+          await result.current.actions.recoverLessonSave(failure, 'retry');
+        });
+        if (alreadySaved) {
+          expect(mockRecoverMdflow).not.toHaveBeenCalled();
+        } else {
+          expect(mockRecoverMdflow).toHaveBeenCalledWith({
+            ...target,
+            data: 'Latest local edit',
+            base_revision: 9,
+          });
+        }
+        expect(result.current.failedLessonSaves).toEqual([]);
+        expect(result.current.mdflow).toBe('Latest local edit');
+        expect(result.current.actions.hasUnsavedMdflow('lesson-1')).toBe(false);
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    'write conflict',
+    'new server content',
+    'new revision during retry',
+  ])(
+    'keeps a conflict recoverable until the teacher discards it after %s',
+    async scenario => {
+      const conflict = Object.assign(new Error('Revision conflict'), {
+        code: 4007,
+      });
+      mockSaveMdflow.mockRejectedValueOnce(
+        scenario === 'write conflict' ? conflict : new Error('Connection lost'),
+      );
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      try {
+        const result = await renderCourse();
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentNode(lesson('lesson-1'));
+          await actions.loadMdflow('lesson-1', 'shifu-1');
+        });
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentMdflow('Retained edit');
+          await actions.autoSaveBlocks();
+          actions.setCurrentNode(lesson('lesson-2'));
+          await actions.loadMdflow('lesson-2', 'shifu-1');
+        });
+        if (scenario !== 'write conflict') {
+          if (scenario === 'new server content') {
+            mockGetMdflow.mockResolvedValueOnce('Newer saved lesson');
+          } else {
+            mockSaveMdflow.mockRejectedValueOnce(conflict);
+          }
+          await act(async () => {
+            await result.current.actions.recoverLessonSave(
+              result.current.failedLessonSaves[0],
+              'retry',
+            );
+          });
+        }
+
+        const [failure] = result.current.failedLessonSaves;
+        expect(failure.reason).toBe('conflict');
+        expect(result.current.actions.getRetainedLessonContent(failure)).toBe(
+          'Retained edit',
+        );
+        expect(mockSaveMdflow).toHaveBeenCalledTimes(
+          scenario === 'new revision during retry' ? 2 : 1,
+        );
+
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentNode(lesson('lesson-1'));
+          await actions.loadMdflow('lesson-1', 'shifu-1');
+        });
+        expect(result.current.mdflow).toBe('Retained edit');
+        await act(async () => {
+          mockGetMdflow.mockRejectedValueOnce(new Error('Still offline'));
+          await expect(
+            result.current.actions.recoverLessonSave(failure, 'discard'),
+          ).rejects.toThrow('Still offline');
+        });
+        expect(result.current.mdflow).toBe('Retained edit');
+        expect(result.current.failedLessonSaves).toEqual([failure]);
+
+        await act(async () => {
+          mockGetMdflow.mockResolvedValueOnce('Newer saved lesson');
+          await result.current.actions.recoverLessonSave(failure, 'discard');
+        });
+        expect(result.current.mdflow).toBe('Newer saved lesson');
+        expect(result.current.failedLessonSaves).toEqual([]);
+        expect(result.current.actions.hasUnsavedMdflow('lesson-1')).toBe(false);
       } finally {
         consoleError.mockRestore();
       }

@@ -2,7 +2,7 @@ import React from 'react';
 import { deserialize, serialize } from 'node:v8';
 import { toast } from '@/hooks/use-toast';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
-import type { DraftMeta } from '@/types/shifu';
+import type { DraftMeta, FailedLessonSave } from '@/types/shifu';
 import {
   act,
   fireEvent,
@@ -22,6 +22,7 @@ const mockMarkdownFlowEditor = jest.fn();
 const mockDebugPanel = jest.fn();
 let mockDebugItems: ChatContentItem[] | null = null;
 const mockTrackEvent = jest.fn();
+const mockCopyText = jest.fn();
 const mockUseDebugSession = jest.fn();
 const mockStartDebugRun = jest.fn();
 const mockStopDebugRun = jest.fn();
@@ -200,6 +201,10 @@ jest.mock('react-rnd', () => ({
   Rnd: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
+jest.mock('@/lib/text-utils', () => ({
+  ...jest.requireActual('@/lib/text-utils'),
+  copyText: (text: string) => mockCopyText(text),
+}));
 jest.mock('@/store', () => ({
   useEnvStore: jest.fn(() => 'https://example.com'),
   __esModule: true,
@@ -321,6 +326,8 @@ const baseActions = {
   restoreHiddenVariables: jest.fn(),
   hideVariableByKey: jest.fn(),
   saveMdflow: jest.fn(),
+  recoverLessonSave: jest.fn(),
+  getRetainedLessonContent: jest.fn(),
   prepareDebugSession: jest.fn(),
   unhideVariablesByKeys: jest.fn(),
   refreshProfileDefinitions: jest.fn(),
@@ -370,6 +377,7 @@ const mockShifuState = {
   lastSaveTime: null as Date | null,
   hasDraftConflict: false,
   autosavePaused: false,
+  failedLessonSaves: [] as FailedLessonSave[],
 };
 
 const mockUserStoreState: {
@@ -412,6 +420,7 @@ describe('ShifuEdit draft conflict checks', () => {
     mockDebugPanel.mockReset();
     mockDebugItems = null;
     mockTrackEvent.mockReset();
+    mockCopyText.mockReset();
     mockUseDebugSession.mockReset();
     mockStartDebugRun.mockReset();
     mockPersistDebugVariables.mockReset();
@@ -458,6 +467,7 @@ describe('ShifuEdit draft conflict checks', () => {
     mockShifuState.lastSaveTime = null;
     mockShifuState.hasDraftConflict = false;
     mockShifuState.autosavePaused = false;
+    mockShifuState.failedLessonSaves = [];
     mockShifuState.mdflow = '';
     mockShifuState.variables = [];
     mockShifuState.systemVariables = [];
@@ -600,6 +610,83 @@ describe('ShifuEdit draft conflict checks', () => {
     mockShifuState.isMdflowLoaded = true;
     rerender(<ScriptEditor id='shifu-1' />);
     expect(debugButton).toBeEnabled();
+  });
+
+  test('keeps recovery visible across lesson switches and requires discard confirmation', async () => {
+    setLessonNode();
+    const failure: FailedLessonSave = {
+      shifuId: 'shifu-1',
+      outlineId: 'lesson-1',
+      lessonName: 'Private lesson title',
+      reason: 'failed',
+    };
+    mockShifuState.failedLessonSaves = [failure];
+    mockShifuState.mdflow = 'Private local edit';
+    baseActions.getRetainedLessonContent.mockReturnValue(mockShifuState.mdflow);
+    let finishRetry!: () => void;
+    baseActions.recoverLessonSave.mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        finishRetry = resolve;
+      }),
+    );
+    const { rerender } = render(<ScriptEditor id='shifu-1' />);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'module.shifu.draftRecovery.failed',
+    );
+    expect(mockMarkdownFlowEditor.mock.lastCall?.[0]).toMatchObject({
+      disabled: true,
+      content: 'Private local edit',
+    });
+    mockShifuState.currentNode = {
+      ...mockShifuState.currentNode,
+      bid: 'lesson-2',
+    };
+    rerender(<ScriptEditor id='shifu-1' />);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'module.shifu.draftRecovery.failed',
+    );
+    expect(mockMarkdownFlowEditor.mock.lastCall?.[0]).toMatchObject({
+      disabled: false,
+    });
+
+    const recoveryEvent = 'creator_lesson_draft_recovery_action';
+    mockTrackEvent.mockImplementation(event => {
+      if (event === recoveryEvent)
+        return Promise.reject(new Error('Tracking unavailable'));
+    });
+    const button = (key: string) =>
+      screen.getByRole('button', {
+        name: `module.shifu.draftRecovery.${key}`,
+      });
+    await act(async () => {
+      const retry = button('retry');
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      finishRetry();
+    });
+    expect(baseActions.recoverLessonSave.mock.calls).toStrictEqual([
+      [failure, 'retry'],
+    ]);
+
+    await act(async () => fireEvent.click(button('copy')));
+    expect(mockCopyText).toHaveBeenCalledWith('Private local edit');
+    fireEvent.click(button('discard'));
+    fireEvent.click(screen.getByRole('button', { name: 'common.core.cancel' }));
+    expect(baseActions.recoverLessonSave).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(button('discard'));
+    await act(async () => fireEvent.click(button('useSaved')));
+    expect(baseActions.recoverLessonSave.mock.calls).toStrictEqual([
+      [failure, 'retry'],
+      [failure, 'discard'],
+    ]);
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toStrictEqual([
+      [recoveryEvent, { surface: 'editor', action: 'retry' }],
+      [recoveryEvent, { surface: 'editor', action: 'copy' }],
+      [recoveryEvent, { surface: 'editor', action: 'discard' }],
+    ]);
   });
 
   test('passes the collaborator credit audience for another owner course', () => {

@@ -67,6 +67,8 @@ const api = {
 
   getMdflow: 'GET /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow',
   saveMdflow: 'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow',
+  recoverMdflow:
+    'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow/recover',
   parseMdflow:
     'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow/parse',
   getMdflowHistory:

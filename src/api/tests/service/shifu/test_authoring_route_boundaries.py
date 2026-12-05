@@ -704,6 +704,9 @@ def test_mdflow_save_returns_only_the_new_revision_on_success(
     ("operation", "body"),
     [
         ("", {"base_revision": "bad"}),
+        ("/recover", {}),
+        ("/recover", {"base_revision": -1}),
+        ("/recover", {"base_revision": "bad"}),
         ("/history/restore", {"version_id": "bad"}),
         ("/history/restore", {"version_id": 0}),
         ("/history/restore", {"version_id": 1, "base_revision": "bad"}),

@@ -719,13 +719,14 @@ context are handled separately by the shared transport.
   result represents one save call. These are request-level shares, and
   best-effort delivery can leave gaps.
 - Event and trigger: `creator_lesson_draft_save_result` when an
-  `api.saveMdflow` call resolves or rejects, as its contribution to the
+  `api.saveMdflow` or `api.recoverMdflow` call resolves or rejects, as its contribution to the
   editor's pending-save status ends. Emit before the follow-up draft metadata
   read. The event measures the write outcome even when another write keeps
   the indicator visible.
 - Population: Signed-in teachers and collaborators with lesson edit access.
   Include debounced autosaves, outgoing lesson flushes, and writes made by
-  the editor to prepare Debug, Preview, or Publish. Exclude writes from
+  the editor to prepare Debug, Preview, or Publish, and recovery retries that
+  reach the write endpoint. Exclude writes from
   outside the editor, published learning and preview sessions, unchanged
   snapshots, and actions blocked locally. History restore uses its own
   endpoint and emits no result here. Use the shared tracking identity
@@ -747,6 +748,33 @@ context are handled separately by the shared transport.
   outcomes, no-op writes, concurrent saves and slow metadata reads,
   identity replacement during auth recovery, and save behavior when tracking
   fails.
+
+## Course editor lesson draft recovery
+
+- Decision and metric: Count accepted recovery decisions to see whether
+  teachers retry retained edits, copy them for manual reconciliation, discard
+  them, or proceed with the saved course draft. Break down course decisions
+  by Preview and Publish to see where unresolved edits interrupt work.
+- Trigger and deduplication: Emit `creator_lesson_draft_recovery_action`
+  once per accepted retry or copy click, confirmed discard, or resolved
+  course confirmation. Closing a course confirmation counts as returning to
+  editing. Discard cancellation, stale clicks, and repeat clicks during a
+  pending recovery operation are excluded. A new deliberate action counts again.
+- Population: Signed-in teachers and collaborators editing a course in the
+  web editor with retained lesson edits. Exclude read-only viewers and
+  actions that encounter no retained edits.
+- Complete payload: `action` is `retry`, `copy`, `discard`,
+  `use_saved_draft`, or `return_to_editing`. `surface` is `editor`,
+  `preview`, or `publish`. Send no content, titles, identifiers, revisions,
+  URLs, or errors. Actual retry writes continue to report their result through
+  `creator_lesson_draft_save_result`.
+- Consumer and compatibility: The course authoring quality review uses an
+  Umami breakdown by action and surface. This event is additive with no
+  backfill or dual write. Publish cancellation adds a terminal outcome under
+  the [publish contract](../product-specs/web-umami-contract-remediation.md#creator-publishing).
+- Delivery and verification: Track best-effort via `useTracking`. Cover
+  accepted and cancelled decisions, exact payloads, and action completion when
+  tracking is unavailable.
 
 ## Course editor remote change sync
 
