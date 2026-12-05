@@ -34,17 +34,20 @@ const chapter = {
   id: 'chapter-1',
   bid: 'chapter-1',
   name: 'Chapter',
+  depth: 0,
   children: [
     {
       id: 'lesson-1',
       bid: 'lesson-1',
       name: 'First lesson',
+      depth: 1,
       children: [],
     },
     {
       id: 'lesson-2',
       bid: 'lesson-2',
       name: 'Second lesson',
+      depth: 1,
       children: [],
     },
   ],
