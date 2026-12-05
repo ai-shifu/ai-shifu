@@ -709,6 +709,45 @@ context are handled separately by the shared transport.
   empty payload, prohibited fields absent, and printing when tracking throws
   or rejects.
 
+## Course editor lesson draft save results
+
+- Business question: How often does an editor lesson draft write fail or
+  encounter a revision conflict? Use the outcome split to prioritize recovery
+  for conflicts or other save failures.
+- Metric: Weekly counts of completed write requests by `outcome`, and the
+  share of each outcome among all delivered results in the same week. One
+  result represents one save call. These are request-level shares, and
+  best-effort delivery can leave gaps.
+- Event and trigger: `creator_lesson_draft_save_result` when an
+  `api.saveMdflow` call resolves or rejects, as its contribution to the
+  editor's pending-save status ends. Emit before the follow-up draft metadata
+  read. The event measures the write outcome even when another write keeps
+  the indicator visible.
+- Population: Signed-in teachers and collaborators with lesson edit access.
+  Include debounced autosaves, outgoing lesson flushes, and writes made by
+  the editor to prepare Debug, Preview, or Publish. Exclude writes from
+  outside the editor, published learning and preview sessions, unchanged
+  snapshots, and actions blocked locally. History restore uses its own
+  endpoint and emits no result here. Use the shared tracking identity
+  generation from when the save was scheduled. Omit the result if the identity
+  or analytics eligibility changes before delivery.
+- Deduplication and correlation: At most one result within a save call's
+  lifecycle, even across lesson switches and metadata refreshes. A subsequent
+  request, including a retry, contributes its own result. No per-attempt
+  identifier or cross-event join is needed.
+- Complete payload: `outcome` is a low-cardinality, non-personal string enum
+  with `success` for an accepted write, `conflict` for revision conflict,
+  or `failed` for any other rejection. This field provides the report split.
+  No lesson content, identifiers, revision values, URLs, or error details
+  enter the payload.
+- Consumer and compatibility: Course authoring quality review via a weekly
+  Umami event breakdown by `outcome`. This is additive, with no predecessor,
+  dual write, or backfill.
+- Verification: Store tests cover exact names and payloads, terminal
+  outcomes, no-op writes, concurrent saves and slow metadata reads,
+  identity replacement during auth recovery, and save behavior when tracking
+  fails.
+
 ## Course editor remote change sync
 
 - Business question and metric: how often do changes made outside an open

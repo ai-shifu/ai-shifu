@@ -43,6 +43,7 @@ import type {
   StoredDebugVariableValues,
 } from '@/types/debug-session';
 import { useTracking } from '@/hooks/use-tracking';
+import { getTrackingIdentityGeneration } from '@/lib/tracking';
 import {
   buildOutlineCreateAnalytics,
   OUTLINE_CREATE_EVENT,
@@ -57,7 +58,18 @@ interface LessonDraft {
   revision: number | null;
   conflicted: boolean;
   loading: boolean;
+  queuedSaveCleanups: Set<() => void>;
 }
+
+const updateLessonDraftConflict = (draft: LessonDraft, conflicted: boolean) => {
+  draft.conflicted = conflicted;
+  if (conflicted) {
+    for (const cleanup of draft.queuedSaveCleanups) {
+      cleanup();
+    }
+    draft.queuedSaveCleanups.clear();
+  }
+};
 
 const ShifuContext = createContext<ShifuContextType | undefined>(undefined);
 const PROFILE_CACHE_TTL = 5000; // 5s
@@ -228,6 +240,8 @@ export const ShifuProvider = ({
   const [currentShifu, setCurrentShifu] = useState<Shifu | null>(null);
   const [chapters, setChapters] = useState<Outline[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  // Lesson writes can overlap and outlive a lesson switch, so they are counted.
+  const [pendingLessonSaves, setPendingLessonSaves] = useState(0);
   const [lastSaveTime, setLastSaveTime] = useState<Date | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -304,7 +318,7 @@ export const ShifuProvider = ({
 
   const setDraftConflict = (conflicted: boolean) => {
     if (lessonDraftRef.current) {
-      lessonDraftRef.current.conflicted = conflicted;
+      updateLessonDraftConflict(lessonDraftRef.current, conflicted);
     }
     setHasDraftConflict(conflicted);
   };
@@ -329,6 +343,7 @@ export const ShifuProvider = ({
             revision: null,
             conflicted: false,
             loading: false,
+            queuedSaveCleanups: new Set(),
           }
         : null;
     mdflowRequestRef.current += 1;
@@ -821,7 +836,7 @@ export const ShifuProvider = ({
         if (error?.code === 4007) {
           await loadDraftMeta(shifuId, outlineId);
           if (isCurrentTarget() && draft) {
-            draft.conflicted = true;
+            updateLessonDraftConflict(draft, true);
             setHasDraftConflict(true);
             setAutosavePaused(true);
           }
@@ -1854,62 +1869,107 @@ export const ShifuProvider = ({
     if (data !== currentMdflow.current) {
       return;
     }
-    return () => persistMdflow(draft, data, payload?.base_revision);
+    const trackingIdentity = getTrackingIdentityGeneration();
+    return () =>
+      persistMdflow(draft, data, trackingIdentity, payload?.base_revision);
   };
 
   const persistMdflow = async (
     draft: LessonDraft,
     data: string,
+    trackingIdentity: number,
     revision?: number,
   ) => {
     const { shifuId, outlineId } = draft;
     const saves = savesByOutlineRef.current;
     const previousSave = saves.get(outlineId);
-    if (!previousSave && data === draft.persisted) {
+    if (draft.conflicted || (!previousSave && data === draft.persisted)) {
       return;
+    }
+    let writeCounted = false;
+    const countWrite = () => {
+      if (!writeCounted) {
+        writeCounted = true;
+        setPendingLessonSaves(count => count + 1);
+      }
+    };
+    const settleWrite = () => {
+      if (writeCounted) {
+        writeCounted = false;
+        setPendingLessonSaves(count => count - 1);
+      }
+    };
+    // A matching snapshot shares the previous write's status until it retries.
+    if (previousSave?.draft !== draft || previousSave.data !== data) {
+      countWrite();
     }
     const save = (async () => {
       if (previousSave) {
+        draft.queuedSaveCleanups.add(settleWrite);
         await previousSave.promise.catch(() => undefined);
+        draft.queuedSaveCleanups.delete(settleWrite);
       }
       if (draft.conflicted || data === draft.persisted) {
         return;
       }
+      countWrite();
+      let result;
+      let outcome: 'success' | 'conflict' | 'failed' = 'failed';
       try {
-        const result = await api.saveMdflow({
+        result = await api.saveMdflow({
           shifu_bid: shifuId,
           outline_bid: outlineId,
           data,
           base_revision: revision ?? draft.revision ?? undefined,
         });
-        draft.persisted = data;
-        if (typeof result?.new_revision === 'number') {
-          draft.revision = result.new_revision;
-          if (lessonDraftRef.current === draft) {
-            setBaseRevision(draft.revision);
-          }
-        }
-        setLastSaveTime(new Date());
-        if (lessonDraftRef.current === draft) {
-          await loadDraftMeta(shifuId, outlineId);
-        }
+        outcome = 'success';
       } catch (error: any) {
         if (error?.code !== 4007) {
           throw error;
         }
-        draft.conflicted = true;
+        outcome = 'conflict';
+      } finally {
+        // A following metadata read does not extend the write status.
+        settleWrite();
+        try {
+          if (getTrackingIdentityGeneration() === trackingIdentity) {
+            void trackEvent('creator_lesson_draft_save_result', {
+              outcome,
+            }).catch(() => undefined);
+          }
+        } catch {
+          // Analytics failures must not interrupt saves or conflict handling.
+        }
+      }
+
+      if (outcome === 'conflict') {
+        updateLessonDraftConflict(draft, true);
         if (lessonDraftRef.current === draft) {
           setHasDraftConflict(true);
           setAutosavePaused(true);
           debouncedAutoSaveRef.current.cancel();
           await loadDraftMeta(shifuId, outlineId);
         }
+        return;
+      }
+
+      draft.persisted = data;
+      if (typeof result?.new_revision === 'number') {
+        draft.revision = result.new_revision;
+        if (lessonDraftRef.current === draft) {
+          setBaseRevision(draft.revision);
+        }
+      }
+      setLastSaveTime(new Date());
+      if (lessonDraftRef.current === draft) {
+        await loadDraftMeta(shifuId, outlineId);
       }
     })();
     saves.set(outlineId, { draft, data, promise: save });
     try {
       await save;
     } finally {
+      settleWrite();
       if (saves.get(outlineId)?.promise === save) {
         saves.delete(outlineId);
       }
@@ -2077,7 +2137,7 @@ export const ShifuProvider = ({
     currentShifu,
     chapters,
     isLoading,
-    isSaving,
+    isSaving: isSaving || pendingLessonSaves > 0,
     error,
     lastSaveTime,
     focusId,
