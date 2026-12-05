@@ -1,0 +1,17 @@
+{
+  "name": "frontend-label-check",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "check": "node cli.mjs",
+    "test": "node --test",
+    "type-check": "tsc --noEmit --strict --target ES2022 --module NodeNext --allowImportingTsExtensions check.mts"
+  },
+  "dependencies": {
+    "parse5": "7.3.0",
+    "typescript": "5.8.3"
+  }
+}
