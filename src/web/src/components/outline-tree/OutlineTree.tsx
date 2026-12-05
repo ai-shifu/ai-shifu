@@ -7,6 +7,7 @@ import {
 import React, { useMemo } from 'react';
 import { Outline } from '@/types/shifu';
 import { useShifu } from '@/store/use-shifu';
+import { useTracking } from '@/hooks/use-tracking';
 import { ItemChangedReason } from '../dnd-kit-sortable-tree/types';
 import './outline-tree.css';
 import MinimalTreeItemComponent from './MinimalTreeItem';
@@ -38,7 +39,8 @@ export const CataTree = React.memo((props: ICataTreeProps) => {
     addLessonTargetId,
     forceShowAddLessonAction,
   } = props;
-  const { actions, focusId } = useShifu();
+  const { actions, focusId, currentShifu } = useShifu();
+  const { trackEvent } = useTracking();
   const TreeItemWithSelect = useMemo(() => {
     const ForwardRefComponent = React.forwardRef<
       HTMLDivElement,
@@ -62,7 +64,15 @@ export const CataTree = React.memo((props: ICataTreeProps) => {
   ) => {
     if (reason.type == 'dropped') {
       const reorderOutlineDtos = getReorderOutlineDto(data);
+      const shouldTrackSave =
+        currentShifu?.bid &&
+        !currentShifu.readonly &&
+        JSON.stringify(reorderOutlineDtos) !==
+          JSON.stringify(getReorderOutlineDto(items));
       await actions.reorderOutlineTree(reorderOutlineDtos);
+      if (shouldTrackSave) {
+        void trackEvent('creator_catalog_reorder_save', {});
+      }
     }
 
     onChange?.(data);

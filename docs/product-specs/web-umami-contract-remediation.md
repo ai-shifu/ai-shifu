@@ -265,6 +265,27 @@ follow-up instruction resolution use the course prompt exclusively;
 see [Course Prompts](course-prompts.md). Existing chapter and
 lesson settings retain their title, permission, and visibility behavior.
 
+### Catalog reorder saves
+
+- Business question and metric: how often do teachers persist a changed catalog
+  order? The product analytics editor adoption report counts raw
+  `creator_catalog_reorder_save` events per UTC day. It has no exposure
+  denominator and does not measure attempts or the save success rate.
+- Trigger and population: emit after the reorder API succeeds for a drag-handle
+  drop that changes sibling order or parentage in an editable, loaded course.
+  The catalog on compact and desktop layouts uses the same event. Read-only
+  viewers, missing course IDs, learner and preview surfaces, cancelled drags,
+  no-op drops, expand and collapse, and failed saves are excluded. The shared
+  analytics user exclusions still apply.
+- Count and deduplication: one event per eligible successful drop callback.
+  Renders emit nothing, and later eligible drops count independently. There
+  is no persisted deduplication or cross-event join.
+- Payload and compatibility: an empty object. The event is additive with no
+  backfill and sends no course or outline identifiers, names, or tree data.
+- Verification: cover the exact event after persistence, an unchanged drop,
+  the absence of tracking for ineligible courses, and continued reordering
+  when the tracking transport throws.
+
 ### Lesson body retry outcomes
 
 - Business question: how often does selecting the same lesson again recover

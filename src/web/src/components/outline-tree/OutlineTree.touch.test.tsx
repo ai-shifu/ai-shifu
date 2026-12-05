@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import api from '@/api';
+import { tracking } from '@/lib/tracking';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
 import type { Outline } from '@/types/shifu';
 import type { TreeItems } from '../dnd-kit-sortable-tree';
@@ -82,7 +83,9 @@ function layoutCatalogRows() {
           return rect;
         },
       };
-      (row as HTMLElement).getBoundingClientRect = () => rect;
+      row.getBoundingClientRect = () => rect;
+      const item = row.querySelector('.dnd-sortable-tree_simple_tree-item')!;
+      item.getBoundingClientRect = () => rect;
     });
 }
 
@@ -102,14 +105,19 @@ function installPointerEvent() {
     CatalogPointerEvent as unknown as typeof window.PointerEvent;
 }
 
-async function dragVertically(target: Element, fromY: number, toY: number) {
+async function dragVertically(
+  target: Element,
+  fromY: number,
+  toY: number,
+  pointerType = 'touch',
+) {
   installPointerEvent();
   const pointer = {
     button: 0,
     buttons: 1,
     isPrimary: true,
     pointerId: 1,
-    pointerType: 'touch' as const,
+    pointerType,
     clientX: 16,
   };
   layoutCatalogRows();
@@ -158,17 +166,31 @@ async function renderCatalog() {
   return view;
 }
 
-it('reorders a lesson from its handle and keeps a row drag from changing the catalog', async () => {
+const track = jest.mocked(tracking);
+const reorder = api.reorderOutlineTree as jest.Mock;
+
+beforeEach(() => {
   (api.getShifuDetail as jest.Mock).mockResolvedValue({ bid: 'course-1' });
-  (api.reorderOutlineTree as jest.Mock).mockResolvedValue(undefined);
+  reorder.mockReset().mockResolvedValue(undefined);
+  track.mockReset().mockResolvedValue(undefined);
+});
+
+it('tracks a changed order once after saving it from the touch handle', async () => {
+  let finishSave!: () => void;
+  reorder.mockReturnValueOnce(
+    new Promise<void>(resolve => {
+      finishSave = resolve;
+    }),
+  );
 
   await renderCatalog();
   expect(lessonNames()).toEqual(['First lesson', 'Second lesson']);
 
   await dragVertically(dragHandle('Second lesson'), 100, 50);
 
-  expect(lessonNames()).toEqual(['Second lesson', 'First lesson']);
-  expect(api.reorderOutlineTree).toHaveBeenCalledWith({
+  expect(lessonNames()).toEqual(['First lesson', 'Second lesson']);
+  expect(track).not.toHaveBeenCalled();
+  expect(reorder).toHaveBeenCalledWith({
     shifu_bid: 'course-1',
     outlines: [
       {
@@ -180,9 +202,44 @@ it('reorders a lesson from its handle and keeps a row drag from changing the cat
       },
     ],
   });
+  await act(async () => finishSave());
+  expect(lessonNames()).toEqual(['Second lesson', 'First lesson']);
+  expect(track.mock.calls).toEqual([['creator_catalog_reorder_save', {}]]);
 
   await dragVertically(screen.getByText('Second lesson'), 20, 70);
 
   expect(lessonNames()).toEqual(['Second lesson', 'First lesson']);
-  expect(api.reorderOutlineTree).toHaveBeenCalledTimes(1);
+  expect(reorder).toHaveBeenCalledTimes(1);
+
+  await dragVertically(dragHandle('First lesson'), 100, 108);
+
+  expect(reorder).toHaveBeenCalledTimes(2);
+  expect(reorder.mock.calls[1]).toEqual(reorder.mock.calls[0]);
+  expect(track).toHaveBeenCalledTimes(1);
+});
+
+it('still reorders from the mouse handle when tracking throws', async () => {
+  track.mockImplementation(() => {
+    throw new Error('Tracker unavailable');
+  });
+  await renderCatalog();
+
+  await dragVertically(dragHandle('Second lesson'), 100, 50, 'mouse');
+
+  expect(reorder).toHaveBeenCalledTimes(1);
+  expect(track.mock.calls).toEqual([['creator_catalog_reorder_save', {}]]);
+  expect(lessonNames()).toEqual(['Second lesson', 'First lesson']);
+});
+
+it.each([
+  { bid: 'course-1', readonly: true },
+  { bid: '', readonly: false },
+])('excludes catalog saves for an ineligible course (%j)', async course => {
+  (api.getShifuDetail as jest.Mock).mockResolvedValue(course);
+  await renderCatalog();
+
+  await dragVertically(dragHandle('Second lesson'), 100, 50);
+
+  expect(reorder).toHaveBeenCalledTimes(1);
+  expect(track).not.toHaveBeenCalled();
 });
