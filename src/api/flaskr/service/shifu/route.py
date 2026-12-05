@@ -1556,13 +1556,14 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
             raise_param_error("json body")
         content = json_data.get("data") or ""
         base_revision = json_data.get("base_revision")
-        if base_revision is not None:
+        if strict_revision:
+            if type(base_revision) is not int or base_revision < 0:
+                raise_param_error("base_revision")
+        elif base_revision is not None:
             try:
                 base_revision = int(base_revision)
             except (TypeError, ValueError):
                 raise_param_error("base_revision")
-        if strict_revision and (base_revision is None or base_revision < 0):
-            raise_param_error("base_revision")
         result = save_shifu_mdflow(
             app,
             user_id,
