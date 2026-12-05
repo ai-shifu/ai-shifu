@@ -242,7 +242,8 @@ export const SidebarContent = ({
         {loading ? (
           <div
             className='space-y-3 px-2 pt-2 animate-pulse'
-            aria-label='admin-sidebar-loading'
+            aria-hidden='true'
+            data-testid='admin-sidebar-loading'
           >
             <div className='h-10 rounded-lg bg-gray-200' />
             <div className='h-10 rounded-lg bg-gray-200' />

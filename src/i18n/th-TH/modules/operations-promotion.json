@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "กรอกจำนวนเครดิตแถม",
     "campaignPrice": "ราคากิจกรรม",
     "campaignPricePlaceholder": "กรอกราคากิจกรรม",
+    "currencyFallback": "CNY",
     "dialogTitle": "สร้างกิจกรรมแพ็กเกจ",
     "editDialogTitle": "แก้ไขกิจกรรมแพ็กเกจ",
     "hitOrderCount": "จำนวนคำสั่งซื้อที่ตรงเงื่อนไข",

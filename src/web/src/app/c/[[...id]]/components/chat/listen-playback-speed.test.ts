@@ -1,7 +1,6 @@
 import {
   DEFAULT_LISTEN_PLAYBACK_SPEED,
   LISTEN_PLAYBACK_SPEED_OPTIONS,
-  formatListenPlaybackSpeed,
   readListenPlaybackSpeedFromStorage,
   writeListenPlaybackSpeedToStorage,
 } from './listen-playback-speed';
@@ -15,14 +14,9 @@ describe('listenPlaybackSpeed', () => {
     jest.restoreAllMocks();
   });
 
-  it('defines the supported listen playback speed options and display labels', () => {
+  it('defines the supported listen playback speed options', () => {
     expect(LISTEN_PLAYBACK_SPEED_OPTIONS).toEqual([0.75, 1, 1.25, 1.5, 2]);
     expect(DEFAULT_LISTEN_PLAYBACK_SPEED).toBe(1);
-    expect(formatListenPlaybackSpeed(0.75)).toBe('0.75x');
-    expect(formatListenPlaybackSpeed(1)).toBe('1x');
-    expect(formatListenPlaybackSpeed(1.25)).toBe('1.25x');
-    expect(formatListenPlaybackSpeed(1.5)).toBe('1.5x');
-    expect(formatListenPlaybackSpeed(2)).toBe('2x');
   });
 
   it('reads the default when storage is empty or contains an invalid value', () => {

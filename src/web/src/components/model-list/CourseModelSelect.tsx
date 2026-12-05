@@ -75,7 +75,9 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
     const optionLabel = (option: ModelIndexOption) => {
       const multiplier =
         option.credit_multiplier_label ||
-        (option.credit_multiplier ? `${option.credit_multiplier}x` : '');
+        (option.credit_multiplier
+          ? `${option.credit_multiplier}${t('module.operationsConfig.fields.multiplierSuffix')}`
+          : '');
       return (
         <span className='flex w-full items-center gap-2'>
           <span>{option.display_name}</span>

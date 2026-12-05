@@ -1,6 +1,7 @@
 {
   "__namespace__": "module.chapterSetting",
   "addLesson": "Add Lesson",
+  "addLessonAriaLabel": "Add Lesson",
   "chapterName": "Chapter Name",
   "chapterNamePlaceholder": "Enter chapter name",
   "chapterSettingsTitle": "Chapter Settings",

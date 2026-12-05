@@ -32,7 +32,14 @@ jest.mock('@/api/learning', () => ({
 
 jest.mock('../chapter-setting', () => () => null);
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) =>
+      ({
+        'module.chapterSetting.addLessonAriaLabel': 'Add Lesson',
+        'module.chapterSetting.chapterSettingsTitle': 'Chapter Settings',
+        'module.chapterSetting.lessonSettingsTitle': 'Lesson Settings',
+      })[key] ?? key,
+  }),
 }));
 
 const chapter = {
@@ -128,7 +135,7 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
       </style>
       <div class="catalog">${view.container.innerHTML}</div>`;
     await page.setContent(catalogHtml);
-    const names = ['chapter-add-section', 'chapter-settings'];
+    const names = ['Add Lesson', 'Chapter Settings', 'Lesson Settings'];
     for (const name of names) {
       const buttons = page.getByRole('button', {
         name,
@@ -149,9 +156,14 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
     }
     expect(
       await page
-        .getByRole('button', { name: 'chapter-settings', exact: true })
+        .getByRole('button', { name: 'Chapter Settings', exact: true })
         .count(),
-    ).toBe(3);
+    ).toBe(1);
+    expect(
+      await page
+        .getByRole('button', { name: 'Lesson Settings', exact: true })
+        .count(),
+    ).toBe(2);
 
     const handles = page.locator('.dnd-sortable-tree_simple_handle');
     expect(await handles.count()).toBeGreaterThan(0);
@@ -190,7 +202,7 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
     expect(
       await desktop
         .getByRole('button', {
-          name: 'chapter-add-section',
+          name: 'Add Lesson',
           exact: true,
           includeHidden: true,
         })

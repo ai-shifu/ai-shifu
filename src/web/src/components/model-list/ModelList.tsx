@@ -24,8 +24,12 @@ function ModelOptionLabel({
   creditMultiplier?: number | null;
   creditMultiplierLabel?: string;
 }) {
+  const { t } = useTranslation();
   const multiplierLabel =
-    creditMultiplierLabel || (creditMultiplier ? `${creditMultiplier}x` : '');
+    creditMultiplierLabel ||
+    (creditMultiplier
+      ? `${creditMultiplier}${t('module.operationsConfig.fields.multiplierSuffix')}`
+      : '');
   return (
     <span className='flex w-full min-w-0 items-center'>
       <span className='min-w-0 flex-1 truncate text-left'>{label}</span>
