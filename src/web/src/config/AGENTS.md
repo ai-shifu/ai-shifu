@@ -1,4 +1,4 @@
-# Cook Web Domain: config
+# Web Frontend Domain: config
 
 This module owns frontend runtime environment helpers and supporting
 documentation for browser-visible configuration.
@@ -11,8 +11,7 @@ Entry files in this directory: `environment.ts`, `ENVIRONMENT_CONFIG.md`.
   not branch on raw process variables.
 - Preserve the contract between backend `/api/runtime-config` output and local
   environment defaults consumed on the frontend.
-- Treat configuration docs as part of the public developer interface for Cook
-  Web setup and troubleshooting.
+- Treat configuration docs as part of the public developer interface for Web frontend setup and troubleshooting.
 
 ## Avoid
 

@@ -44,7 +44,7 @@ from the current capability registry.
 | Mobile 404, language analytics, element backfill | Course layout and API suites, `LanguageSelect` producer and tests, and removal commit `275311933` |
 | Credit notification design and product scope, notification analytics | `billing/credit_notifications.py`, operator template/rule tracking and page tests, and the active email delivery plan |
 | Billing design, preorder, purchase SMS, native payments, referrals | Billing capability registry and models, preorder/renewal and paid-order side effects, native adapters and callback routing, referral runtime and campaign tests |
-| Operator request optimization, course detail, users, follow-ups, creator transfer | `shifu/admin_operations` services and corresponding Cook Web pages, `test_admin_courses.py`, and `test_admin_course_detail.py` |
+| Operator request optimization, course detail, users, follow-ups, creator transfer | `shifu/admin_operations` services and corresponding Web frontend pages, `test_admin_courses.py`, and `test_admin_course_detail.py` |
 | Operator orders, promotions, role, credit reads and grants | Order and promo services, role bootstrap, user credit summary and write services, operator page tests, and validity/idempotency tests |
 
 This was a source and test review. Deployment-only checks such as SMTP

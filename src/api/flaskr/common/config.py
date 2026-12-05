@@ -293,7 +293,7 @@ ENV_VARS: dict[str, EnvVar] = {
     "CURRENCY_SYMBOL": EnvVar(
         name="CURRENCY_SYMBOL",
         default="\u00a5",
-        description="Currency symbol used in Cook Web (default: ¥)",
+        description="Currency symbol used in the Web frontend (default: ¥)",
         group="frontend",
     ),
     "BILL_CREDIT_PRECISION": EnvVar(
@@ -308,14 +308,14 @@ ENV_VARS: dict[str, EnvVar] = {
         name="BILL_ENABLED",
         default=False,
         type=bool,
-        description="Enable the creator billing runtime surface (Cook Web /admin/billing and /api/billing/*). Leave off until billing is configured for the environment.",
+        description="Enable the creator billing runtime surface (Web frontend /admin/billing and /api/billing/*). Leave off until billing is configured for the environment.",
         group="frontend",
     ),
     "HOME_URL": EnvVar(
         name="HOME_URL",
         default="/admin",
         description=(
-            "Cook Web logo and entry redirect URL. Set /c/<shifu_bid> to use "
+            "Web frontend logo and entry redirect URL. Set /c/<shifu_bid> to use "
             "a course as the landing page (default: /admin)"
         ),
         group="frontend",
@@ -323,7 +323,7 @@ ENV_VARS: dict[str, EnvVar] = {
     "CONTACT_US_URL": EnvVar(
         name="CONTACT_US_URL",
         default="",
-        description="Cook Web floating contact CTA URL (default: empty string to hide the CTA)",
+        description="Web frontend floating contact CTA URL (default: empty string to hide the CTA)",
         group="frontend",
     ),
     "OFFICIAL_SITE_URL": EnvVar(
@@ -463,14 +463,14 @@ Default: "phone".""",
         name="STRIPE_ENABLED",
         default=False,
         type=bool,
-        description="Enable Stripe payment entry points on Cook Web",
+        description="Enable Stripe payment entry points on the Web frontend",
         group="frontend",
     ),
     "UI_ALWAYS_SHOW_LESSON_TREE": EnvVar(
         name="UI_ALWAYS_SHOW_LESSON_TREE",
         default=False,
         type=bool,
-        description="Always show lesson tree in Cook Web",
+        description="Always show lesson tree in the Web frontend",
         group="frontend",
     ),
     "WECHAT_APP_ID": EnvVar(

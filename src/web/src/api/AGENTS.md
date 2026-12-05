@@ -1,6 +1,6 @@
-# Cook Web Domain: api
+# Web Frontend Domain: api
 
-This module owns thin endpoint definition wrappers that expose Cook Web API
+This module owns thin endpoint definition wrappers that expose Web frontend API
 calls on top of the shared request and generated-client helpers.
 
 Entry files in this directory: `endpoint-definitions.ts`, `index.ts`, `user.ts`, `course.ts`,

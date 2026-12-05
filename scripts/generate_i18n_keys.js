@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generate TypeScript union of all i18n keys used by Cook Web
+// Generate TypeScript union of all i18n keys used by Web frontend
 // Writes src/web/src/types/i18n-keys.d.ts
 
 const fs = require('fs');
