@@ -197,6 +197,50 @@ export function scan(
     }
   }
 
+  function displaysLinkTarget(use: ts.Node): boolean {
+    const container = use.parent;
+    if (!ts.isIdentifier(use) || !ts.isJsxExpression(container)) return false;
+    const link = container.parent;
+    if (!ts.isJsxElement(link) || link.openingElement.tagName.getText() !== 'a')
+      return false;
+    for (const attr of [
+      ...link.openingElement.attributes.properties,
+    ].reverse()) {
+      if (ts.isJsxSpreadAttribute(attr)) return false;
+      if (attr.name.getText() !== 'href') continue;
+      const init = attr.initializer;
+      const target = init && ts.isJsxExpression(init) && init.expression;
+      const symbol = checker.getSymbolAtLocation(use);
+      return (
+        !!symbol && !!target && checker.getSymbolAtLocation(target) === symbol
+      );
+    }
+    return false;
+  }
+
+  function displaysTemplateToken(use: ts.Node): boolean {
+    const container = ts.isJsxExpression(use.parent)
+      ? use.parent.parent
+      : use.parent;
+    if (
+      !ts.isJsxElement(container) ||
+      container.openingElement.tagName.getText() !== 'code'
+    )
+      return false;
+    for (const attr of [
+      ...container.openingElement.attributes.properties,
+    ].reverse()) {
+      if (ts.isJsxSpreadAttribute(attr)) return false;
+      if (attr.name.getText() !== 'translate') continue;
+      return (
+        !!attr.initializer &&
+        ts.isStringLiteral(attr.initializer) &&
+        attr.initializer.text === 'no'
+      );
+    }
+    return false;
+  }
+
   function inspect(
     root: ValueNode,
     role: string,
@@ -206,6 +250,9 @@ export function scan(
   ) {
     const active = createTraceStack();
     let output = { role, markup: asMarkup };
+    const showsLinkTarget = role === 'visible text' && displaysLinkTarget(use);
+    const showsTemplateToken =
+      role === 'visible text' && displaysTemplateToken(use);
 
     function record(
       node: ts.Node,
@@ -213,6 +260,21 @@ export function scan(
       kind: Finding['kind'],
       offset?: number,
     ) {
+      if (
+        showsLinkTarget &&
+        kind === 'literal' &&
+        ts.isStringLiteralLike(node) &&
+        /^https?:\/\//i.test(wording) &&
+        URL.canParse(wording)
+      )
+        return;
+      if (
+        showsTemplateToken &&
+        kind === 'literal' &&
+        (ts.isStringLiteralLike(node) || ts.isJsxText(node)) &&
+        /^\$\{[A-Za-z_][A-Za-z_0-9]*\}$/.test(wording.trim())
+      )
+        return;
       report(use, node, output.role, wording, kind, offset);
     }
     function trace(node: ts.Expression | ts.JsxText, bindings: Bindings): void {
@@ -303,11 +365,9 @@ export function scan(
             // Nested JSX is checked at its own usage. Resolve the mapped
             // collection here so an opaque operation still gets reported.
             const elements = [
-              ...forwarding.resolve(
-                { node: collection, bindings },
-                false,
-                [collectionItem],
-              ),
+              ...forwarding.resolve({ node: collection, bindings }, false, [
+                collectionItem,
+              ]),
             ];
             if (
               elements.some(

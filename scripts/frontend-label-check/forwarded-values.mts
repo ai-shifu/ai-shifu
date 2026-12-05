@@ -1,5 +1,12 @@
 import ts from 'typescript';
 import {
+  createMembershipTest,
+  earlyReturnTest,
+  evaluateTest,
+  scalarLiteral,
+  type Scalar,
+} from './branch-conditions.mts';
+import {
   collectionItem,
   createCollectionIndex,
   filteredCollection,
@@ -76,6 +83,7 @@ export function createForwarding(
   ) => 'known' | 'unknown' | undefined,
 ) {
   const collection = createCollectionIndex(checker, declaration);
+  const membershipTest = createMembershipTest(declaration);
   const returns = new Map<ts.ConciseBody, ts.Expression[]>();
   const componentParameters = new Map<
     ts.ParameterDeclaration,
@@ -127,7 +135,28 @@ export function createForwarding(
     const results =
       returns.get(target.body) ?? returnedExpressions(target.body);
     returns.set(target.body, results);
-    return results.map(node => ({ node, bindings }));
+    function suppliedLiteral(
+      node: ts.Expression,
+      scope: Bindings = bindings,
+    ): Scalar | undefined {
+      const binding = ts.isIdentifier(node) && declaration(node);
+      if (binding && ts.isParameter(binding)) {
+        const supplied = scope.get(binding);
+        if (supplied && !ts.isJsxText(supplied.node))
+          return suppliedLiteral(supplied.node, supplied.bindings);
+      }
+      return scalarLiteral(node);
+    }
+    return results
+      .filter(node => {
+        const guard = earlyReturnTest(target.body, node);
+        return (
+          !guard ||
+          (evaluateTest(guard, suppliedLiteral) !== true &&
+            membershipTest(guard, suppliedLiteral) !== true)
+        );
+      })
+      .map(node => ({ node, bindings }));
   }
 
   // Retain the scope in which each value was supplied. A helper can forward
@@ -227,6 +256,12 @@ export function createForwarding(
         }
         const receiver = collection.callbackCollection(decl);
         if (receiver) {
+          const guard =
+            !path.length &&
+            declaration(reference) === decl &&
+            isCallable(decl.parent)
+              ? earlyReturnTest(decl.parent.body, reference)
+              : undefined;
           let found = false;
           for (const result of read(
             { node: receiver, bindings },
@@ -235,6 +270,16 @@ export function createForwarding(
           )) {
             if (result.kind === 'missing') continue;
             found = true;
+            if (guard && result.kind === 'value') {
+              const literal = scalarLiteral(result.node);
+              if (
+                literal !== undefined &&
+                evaluateTest(guard, node =>
+                  declaration(node) === decl ? literal : scalarLiteral(node),
+                ) === true
+              )
+                continue;
+            }
             yield result;
           }
           if (found) return;

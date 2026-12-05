@@ -158,3 +158,102 @@ test('a nested call to the same forwarding helper is still traceable', t => {
   });
   assert.equal(fixture.run(), '');
 });
+
+test('a link can display its own configured address while its wording still uses the picker', t => {
+  const fixture = project(t, {
+    'Print.tsx': [
+      'declare const configured: string;',
+      "const address = configured || 'https://example.test';",
+      "const otherAddress = 'https://elsewhere.test';",
+      'export const Print = () => <>',
+      '  <a href={address}>{address}</a>',
+      "  <a href={address}>{'Visit the site'}</a>",
+      '  <a href={address}>{otherAddress}</a>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.equal(
+    fixture.run(),
+    [
+      'src/Print.tsx:5:22 visible text unresolved "configured" from src/Print.tsx:2:17',
+      'src/Print.tsx:6:22 visible text literal "Visit the site" from src/Print.tsx:6:22',
+      'src/Print.tsx:7:22 visible text literal "https://elsewhere.test" from src/Print.tsx:3:22',
+    ].join('\n'),
+  );
+});
+
+test('an untranslatable code example may display a template token while ordinary copy is checked', t => {
+  const fixture = project(t, {
+    'Template.tsx': [
+      "const token = '${expires_at}';",
+      'export const Editor = () => <>',
+      '  <code translate="no">{token}</code>',
+      '  <code translate="no">{\'Insert expiration date\'}</code>',
+      '  <span translate="no">{token}</span>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.equal(
+    fixture.run(),
+    [
+      'src/Template.tsx:4:25 visible text literal "Insert expiration date" from src/Template.tsx:4:25',
+      'src/Template.tsx:5:25 visible text literal "${expires_at}" from src/Template.tsx:1:15',
+    ].join('\n'),
+  );
+});
+
+test('a pagination sentinel guarded by an early return does not become the page label', t => {
+  const fixture = project(t, {
+    'Pages.tsx': [
+      "const items = [1, 'before-pages', 5, 'After the last page'];",
+      'export const Pages = () => <>{items.map(item => {',
+      "  if (item === 'before-pages' || item === 'after-pages') return <span>…</span>;",
+      '  return <button>{item}</button>;',
+      '})}</>;',
+    ].join('\n'),
+  });
+  assert.equal(
+    fixture.run(),
+    [
+      'src/Pages.tsx:2:31 visible text unresolved "items.map()" from src/Pages.tsx:2:31',
+      'src/Pages.tsx:4:19 visible text literal "After the last page" from src/Pages.tsx:1:38',
+    ].join('\n'),
+  );
+});
+
+test('a known provider reaches its picker label while an unrecognized provider can render', t => {
+  const options = [
+    "import { useTranslation } from 'react-i18next';",
+    "const KNOWN = ['stripe', 'manual'] as const;",
+    'function isKnown(value: string) {',
+    '  return (KNOWN as readonly string[]).includes(value);',
+    '}',
+    'function label(t, provider) {',
+    "  if (isKnown(provider)) return t('provider.' + provider);",
+    "  return provider || t('provider.unknown');",
+    '}',
+    'export function Options() {',
+    '  const { t } = useTranslation();',
+    "  return <button>{label(t, 'stripe')} {label(t, 'Unknown provider')}</button>;",
+    '}',
+  ].join('\n');
+  const fixture = project(t, { 'Options.tsx': options });
+  assert.equal(
+    fixture.run(),
+    'src/Options.tsx:12:40 visible text literal "Unknown provider" from src/Options.tsx:12:49',
+  );
+  fixture.write(
+    'Options.tsx',
+    options.replace(
+      "['stripe', 'manual'] as const;",
+      "['stripe', 'manual']; KNOWN.splice(0, 1);",
+    ),
+  );
+  assert.equal(
+    fixture.run(),
+    [
+      'src/Options.tsx:12:19 visible text literal "stripe" from src/Options.tsx:12:28',
+      'src/Options.tsx:12:40 visible text literal "Unknown provider" from src/Options.tsx:12:49',
+    ].join('\n'),
+  );
+});
