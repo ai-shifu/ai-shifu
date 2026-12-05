@@ -104,7 +104,7 @@ MANUAL_AGENTS = {
         "../../docs/engineering-baseline.md",
         "../../docs/references/frontend-product-analytics.md",
         "Umami",
-        "new user-facing Cook Web capability or interaction path",
+        "new user-facing Web frontend capability or interaction path",
         "useTracking",
         "fail-open",
         "src/lib/request.ts",

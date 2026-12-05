@@ -1,6 +1,6 @@
 ---
 name: async-confirm-dialog-loading
-description: Use for Cook Web confirmation dialogs that trigger asynchronous restart, deletion, or restore requests. Prevent duplicate clicks, show loading state, and close the dialog only when the request completes.
+description: Use for Web frontend confirmation dialogs that trigger asynchronous restart, deletion, or restore requests. Prevent duplicate clicks, show loading state, and close the dialog only when the request completes.
 ---
 
 # 异步确认弹窗请求态

@@ -1,16 +1,16 @@
 ---
-title: Cook Web Umami Contract Remediation
+title: Web Frontend Umami Contract Remediation
 status: implemented
 owner_surface: frontend
 last_reviewed: 2026-11-03
 canonical: true
 ---
 
-# Cook Web Umami Contract Remediation
+# Web Frontend Umami Contract Remediation
 
 ## Goal and boundary
 
-This specification owns the Cook Web event families migrated during the 2026-08-30
+This specification owns the Web frontend event families migrated during the 2026-08-30
 analytics remediation. It complements, and does not replace,
 `docs/references/frontend-product-analytics.md`.
 
@@ -121,7 +121,7 @@ keys, labels, personal information, answers and memory contents are excluded.
   `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`,
   `main_model_fallback` and `follow_up_model_fallback`. These are usage counts, not exact user
   funnels.
-- Actor and surface: authenticated teachers in Cook Web authoring surfaces.
+- Actor and surface: authenticated teachers in the Web frontend authoring surfaces.
 - Population: normal and read-only-aware producer eligibility as implemented by
   each control; failed validation, rejected API calls, and disabled controls are
   excluded unless the event explicitly represents the accepted click.
@@ -297,6 +297,17 @@ lesson settings retain their title, permission, and visibility behavior.
 - Consumer change: existing navigation/reset/support queries retain their event
   names; removed text/URL fields must not be queried. Generic `visit` is deleted
   without a replacement event.
+
+The navigation usage report compares daily counts of explicit outline opens
+and closes. Narrow desktop Classroom uses the existing `nav_top_expand` and
+`nav_top_collapse` events when a user activates the header catalog button.
+Both events retain their empty payload. Count each accepted activation once
+after user initialization, including guests and teacher preview, while the
+outline request is still pending and after it loads. Exclude an outline
+request that failed. This matches the desktop sidebar for a loaded course.
+Initial render, resizing and automatic dismissal on lesson selection are
+excluded. Phone behavior is unchanged. Counts from earlier releases cover the
+desktop sidebar available then. No backfill is needed.
 
 | Event                   | Exact trigger                                                             | Complete payload                              |
 | ----------------------- | ------------------------------------------------------------------------- | --------------------------------------------- |

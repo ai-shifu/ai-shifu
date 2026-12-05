@@ -80,7 +80,7 @@ perfect AI behavior.
 - Keep shared instruction surfaces aligned. When shared rules move, update the
   owning `AGENTS.md` files and any affected navigation links in the same change.
 - Treat product analytics as a completion requirement for every new user-facing
-  Cook Web capability or interaction path. In the same change, define or extend
+  Web frontend capability or interaction path. In the same change, define or extend
   a decision-relevant Umami event family, implement its producer, and add
   focused regression coverage according to
   `docs/references/frontend-product-analytics.md`; the feature is not complete
@@ -89,7 +89,7 @@ perfect AI behavior.
   not require a new event. Any new user-observable action, state transition, or
   invocation path, including one introduced for accessibility, does; changed
   behavior already covered by analytics must update its existing contract.
-- Treat new or changed Cook Web Umami events as versioned product-analytics
+- Treat new or changed Web frontend Umami events as versioned product-analytics
   contracts. Before implementation, define the decision or metric, exact
   trigger, eligible population and exclusions, deduplication scope, stable
   payload schema, and downstream consumer according to

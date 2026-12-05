@@ -8,18 +8,24 @@ import {
 import AdminOperationPromotionsPage from './page';
 
 describe('AdminOperationPromotionsPage list and pagination', () => {
-  test('renders collapsed coupon filters shrinkable beside actions', async () => {
-    const { container } = render(<AdminOperationPromotionsPage />);
+  test('keeps coupon code, name, and course search in the collapsed filters', async () => {
+    render(<AdminOperationPromotionsPage />);
 
-    const collapsedGrid = Array.from(container.querySelectorAll('.grid')).find(
-      element => element.className.includes('minmax(0,180px)'),
-    );
-
-    expect(collapsedGrid).toBeInTheDocument();
-    expect(collapsedGrid).toHaveClass(
-      'xl:grid-cols-[minmax(0,180px)_minmax(0,210px)_minmax(0,190px)_minmax(0,250px)]',
-    );
-    expect(collapsedGrid).not.toHaveClass('xl:flex-none');
+    expect(
+      screen.getByPlaceholderText(
+        'module.operationsPromotion.filters.keywordPlaceholder',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByPlaceholderText(
+        'module.operationsPromotion.filters.namePlaceholder',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByPlaceholderText(
+        'module.operationsPromotion.filters.courseQueryPlaceholder',
+      ),
+    ).toBeVisible();
     await waitFor(() => expect(mockGetCoupons).toHaveBeenCalled());
   });
 

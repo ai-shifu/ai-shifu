@@ -226,6 +226,7 @@ interface ListenModeSlideRendererProps {
   disableInteractionEdits?: boolean;
   followUpMode?: FollowUpPresentationMode;
   pendingAudioBackfillElementBids?: ReadonlySet<string>;
+  isNavOpen?: boolean;
 }
 
 interface ListenSlidePresentationProfile {
@@ -612,9 +613,11 @@ const createEmptyStateElement = (
   type: 'slot',
   content: (
     <div className='flex h-full w-full flex-col items-center justify-center text-center text-primary'>
-      <div className='text-[40px] font-bold leading-[1.3]'>{sectionTitle}</div>
+      <div className='text-[40px] font-bold leading-[1.3] max-lg:text-balance max-lg:px-4'>
+        {sectionTitle}
+      </div>
       {sectionPlaceholderTips ? (
-        <div className='mt-4 text-[18px] font-normal leading-7 text-primary/65'>
+        <div className='mt-4 text-[18px] font-normal leading-7 text-primary/65 max-lg:px-4'>
           {sectionPlaceholderTips}
         </div>
       ) : null}
@@ -800,6 +803,7 @@ const ListenModeSlideRenderer = ({
   disableInteractionEdits = false,
   followUpMode = 'text',
   pendingAudioBackfillElementBids = EMPTY_PENDING_AUDIO_BACKFILL_ELEMENT_BIDS,
+  isNavOpen = false,
 }: ListenModeSlideRendererProps) => {
   const { t, i18n } = useTranslation();
   const { trackEvent } = useTracking();
@@ -1649,6 +1653,16 @@ const ListenModeSlideRenderer = ({
         return;
       }
 
+      // The compact catalog covers the still-mounted slide. Page keys scroll
+      // that catalog; arrow and space shortcuts keep their classroom mapping.
+      if (
+        mobileStyle &&
+        isNavOpen &&
+        (event.key === 'PageUp' || event.key === 'PageDown')
+      ) {
+        return;
+      }
+
       event.preventDefault();
       event.stopImmediatePropagation();
 
@@ -1672,7 +1686,7 @@ const ListenModeSlideRenderer = ({
         true,
       );
     };
-  }, [enablePageShortcutBridge]);
+  }, [enablePageShortcutBridge, isNavOpen, mobileStyle]);
 
   const syncMediaPlaybackState = useCallback(() => {
     const trackedAudioElements = Array.from(

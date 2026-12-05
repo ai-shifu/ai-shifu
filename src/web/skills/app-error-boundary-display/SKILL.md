@@ -1,6 +1,6 @@
 ---
 name: app-error-boundary-display
-description: Use when changing Next.js App Router global or route error fallbacks in Cook Web. Show the error name, message, digest, cause, URL, and available stack directly instead of only referring users to the console.
+description: Use when changing Next.js App Router global or route error fallbacks in the Web frontend. Show the error name, message, digest, cause, URL, and available stack directly instead of only referring users to the console.
 ---
 
 # 应用错误兜底展示

@@ -17,5 +17,5 @@ else
   rm -f "$script_path/../src/web/.app-build-sha"
 fi
 
-docker build "$script_path/../src/web" -t ai-shifu-cook-web-dev -f "$script_path/../src/web/Dockerfile_DEV"
+docker build "$script_path/../src/web" -t ai-shifu-web-dev -f "$script_path/../src/web/Dockerfile_DEV"
 docker compose -f "$script_path/docker-compose.dev.yml" up

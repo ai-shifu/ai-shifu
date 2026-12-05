@@ -14,7 +14,7 @@ all code blocks and is remembered in the browser.
 - [x] 2026-11-27: Implemented the toggle, the browser-stored preference and its
   host observer in `markdown-flow-ui` on branch `sunner/code-wrap-toggle`, with
   unit tests, localized labels for all eleven library locales and API docs.
-- [x] 2026-11-27: Added the learner analytics observer in Cook Web and validated
+- [x] 2026-11-27: Added the learner analytics observer in the Web frontend and validated
   it against a local tarball of the library build.
 - [x] 2026-11-27: Opened [library PR #325](https://github.com/ai-shifu/markdown-flow-ui/pull/325).
 - [x] 2026-11-27: Pinned the `markdown-flow-ui` 0.3.14 release, which contains
@@ -47,14 +47,14 @@ all code blocks and is remembered in the browser.
 - The default stays unwrapped, matching current behavior. Server rendering and
   hydration use the default and apply the stored choice right after hydration.
 - The toggle is an icon button with `aria-pressed` and a localized accessible
-  name from the library `locale`; Cook Web adds no i18n keys.
+  name from the library `locale`; Web frontend adds no i18n keys.
 - The lesson PDF print rule that forces wrapping keeps overriding the toggle.
   The wrap button is hidden in lesson PDFs, like the copy button.
-- The library observer does not say which button was pressed, so the Cook Web
+- The library observer does not say which button was pressed, so the Web frontend
   hook remembers the press target and skips regions marked
   `data-code-wrap-tracking-excluded`. Profile onboarding carries that marker
   because its dialog opens over a mounted lesson.
-- Cook Web observes toggles through the library's `subscribeCodeWrapToggle`
+- Web frontend observes toggles through the library's `subscribeCodeWrapToggle`
   instead of a prop on every renderer host. Programmatic changes and changes
   from other tabs are not reported, so one press yields one event.
 
@@ -106,7 +106,7 @@ Local validation on 2026-11-27:
 The library renders fenced code through `CodeBlock`, which owns the header with
 the language name and copy button. The preference store lives in
 `src/lib/codeWrapPreference.ts` in the library and is exported from
-`markdown-flow-ui/renderer`. In Cook Web, `ChatUi` hosts the learner reading,
+`markdown-flow-ui/renderer`. In Web frontend, `ChatUi` hosts the learner reading,
 listening and classroom modes and knows whether the page is a preview, so it
 mounts `useCodeWrapToggleTracking` from
 `src/web/src/hooks/use-code-wrap-toggle-tracking.ts`.
@@ -114,7 +114,7 @@ mounts `useCodeWrapToggleTracking` from
 ## Plan of Work
 
 Ship the control and preference in the library, then consume the published
-build in Cook Web and add the learner analytics observer.
+build in the Web frontend and add the learner analytics observer.
 
 ## Concrete Steps
 
@@ -145,4 +145,4 @@ ignored by library versions without the feature.
 
 - `markdown-flow-ui/renderer` exports `subscribeCodeWrapToggle`,
   `getCodeWrapPreference`, `setCodeWrapPreference` and `CODE_WRAP_STORAGE_KEY`.
-- Cook Web depends on the first of these and on the shared `useTracking` path.
+- Web frontend depends on the first of these and on the shared `useTracking` path.

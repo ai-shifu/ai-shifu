@@ -1,6 +1,6 @@
 # Frontend Product Analytics
 
-This reference is the canonical contract for new or changed Cook Web Umami
+This reference is the canonical contract for new or changed Web frontend Umami
 product-behavior events. Existing events are grandfathered only while they
 remain untouched. Legacy behavior described at the end of this document is
 debt to migrate, not a precedent for new code.
@@ -25,7 +25,7 @@ change the user workflow. Product behavior must not depend on an event being
 accepted by Umami.
 
 This document is intentionally not a registry of all events. It defines the
-contract required whenever a Cook Web Umami event is added or changed.
+contract required whenever a Web frontend Umami event is added or changed.
 
 ## Contract-First Changes
 
@@ -44,7 +44,7 @@ old event name for a new meaning.
 ## New UI Feature Requirement
 
 Product analytics is part of the definition of done for every new user-facing
-Cook Web capability or interaction path. The same feature change must include:
+Web frontend capability or interaction path. The same feature change must include:
 
 - a documented new or extended event family with a business question and
   metric definition;
@@ -557,10 +557,10 @@ included in analytics.
   timing, exclusions, per-run deduplication and continued panel and cache
   updates when tracking throws or rejects.
 
-| Field | Type | Allowed values | Cardinality | Privacy class | Why required |
-| --- | --- | --- | --- | --- | --- |
-| `shifu_bid` | string | Stable course identifier | high | pseudonymous | Group eligible runs by course |
-| `outline_bid` | string | Stable lesson identifier | high | pseudonymous | Identify the lessons where memory was committed |
+| Field         | Type   | Allowed values           | Cardinality | Privacy class | Why required                                    |
+| ------------- | ------ | ------------------------ | ----------- | ------------- | ----------------------------------------------- |
+| `shifu_bid`   | string | Stable course identifier | high        | pseudonymous  | Group eligible runs by course                   |
+| `outline_bid` | string | Stable lesson identifier | high        | pseudonymous  | Identify the lessons where memory was committed |
 
 These two fields are the complete application-event data. Do not include
 variable names or values, course or lesson titles, session or interaction IDs,
@@ -685,6 +685,30 @@ context are handled separately by the shared transport.
   outline recovery, without inferring that teaching started. No backfill or
   dual writing. Analytics is best-effort and never affects the retry.
 
+## Lesson PDF print
+
+- Business question and metric: how often do learners accept printing a
+  prepared lesson? Count accepted PDF actions per UTC day. This is an accepted
+  use count, not a print-dialog success rate and not an exposure funnel.
+- Event: `learner_lesson_pdf_download`, emitted when the enabled lesson PDF
+  action accepts a click, before printing starts. The same action is the
+  compact classroom header control and the desktop lesson header control.
+- Population: learners and teacher preview when the lesson PDF action is
+  enabled. Guests are included when the action is shown. Generating lessons,
+  follow-up streaming, an in-progress preparation, a stale lesson action, and
+  phone layouts that do not show the control are excluded.
+- Deduplication: one event per accepted click. A second accepted click counts
+  again. Disabled clicks emit nothing. There is no persisted deduplication.
+- Payload: `{}`. Do not send course, lesson, or chapter identifiers or titles,
+  URLs, account data, lesson text, or errors. Shared transport owns identity.
+- Consumer and compatibility: additive event for weekly lesson-PDF adoption.
+  No predecessor, backfill, or dual write.
+- Delivery: `useTracking` without awaiting it. A synchronous throw or rejected
+  promise must not prevent `printLessonPdf`.
+- Verification: accepted clicks and repeat clicks, disabled and stale actions,
+  empty payload, prohibited fields absent, and printing when tracking throws
+  or rejects.
+
 ## Course editor lesson draft save results
 
 - Business question: How often does an editor lesson draft write fail or
@@ -744,15 +768,16 @@ context are handled separately by the shared transport.
   what was on screen. No persistent deduplication.
 - Complete feature payload:
 
-| Field | Type | Allowed values | Cardinality | Privacy class | Why required |
-| --- | --- | --- | --- | --- | --- |
-| `shifu_bid` | string | Stable course identifier | high | pseudonymous | Count distinct courses receiving remote changes |
-| `course_settings_changed` | boolean | `true`, `false` | low | non-personal | Split settings and prompt changes from outline changes |
-| `outline_changed` | boolean | `true`, `false` | low | non-personal | Count outline structure, name and permission changes |
-| `selection_cleared` | boolean | `true`, `false` | low | non-personal | Measure how often the open outline was deleted elsewhere |
+| Field                     | Type    | Allowed values           | Cardinality | Privacy class | Why required                                             |
+| ------------------------- | ------- | ------------------------ | ----------- | ------------- | -------------------------------------------------------- |
+| `shifu_bid`               | string  | Stable course identifier | high        | pseudonymous  | Count distinct courses receiving remote changes          |
+| `course_settings_changed` | boolean | `true`, `false`          | low         | non-personal  | Split settings and prompt changes from outline changes   |
+| `outline_changed`         | boolean | `true`, `false`          | low         | non-personal  | Count outline structure, name and permission changes     |
+| `selection_cleared`       | boolean | `true`, `false`          | low         | non-personal  | Measure how often the open outline was deleted elsewhere |
 
-  Do not add course, chapter or lesson titles, prompts, settings values,
-  revision numbers, updater identity, URLs or errors.
+Do not add course, chapter or lesson titles, prompts, settings values,
+revision numbers, updater identity, URLs or errors.
+
 - Consumer and compatibility: additive event with no predecessor; weekly
   aggregation in Umami. No backfill or dual write.
 - Delivery: `useTracking` from the shared course store after state is applied,
@@ -761,3 +786,9 @@ context are handled separately by the shared transport.
   no event for the baseline or no-op revisions, once per revision after a
   skipped attempt, deleted-selection flag, and refresh still applied when
   tracking throws.
+
+## MCP authorization
+
+Measure the share of consent prompts that reach an approved or denied result. Only signed-in users who see the verified requester and scopes are eligible. `mcp_consent` accepts one low-cardinality string field, `phase`, with values `shown`, `approved` and `denied`. Count one exposure per ticket per mount and one terminal decision after the server accepts it. Dismissals and network failures have no terminal outcome. The metric is an aggregate ratio per period.
+
+The producer omits the ticket, redirect URL, requester, account, scopes and grant material. It emits through the shared tracker without waiting for delivery. The new event has no historical equivalent. The page tests cover signed-out and expired requests, repeated clicks, exact payloads and analytics delivery failures.

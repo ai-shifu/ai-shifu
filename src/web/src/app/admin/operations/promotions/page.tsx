@@ -1848,7 +1848,10 @@ export default function AdminOperationPromotionsPage() {
         <AdminTitle
           title={tPromotion('title')}
           tabs={
-            <TabsList className='h-9'>
+            <TabsList
+              scrollable
+              className='h-auto min-h-9 [&>[role=tab]]:px-2 sm:[&>[role=tab]]:px-3'
+            >
               <TabsTrigger value='coupons'>
                 {tPromotion('tabs.coupons')}
               </TabsTrigger>

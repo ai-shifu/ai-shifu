@@ -85,6 +85,18 @@ const withMDX = createMDX({
 });
 
 const nextConfig: NextConfig = {
+  async headers() {
+    return [
+      {
+        source: '/login/mcp',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+    ];
+  },
   // Enable standalone output to reduce production image size
   output: 'standalone',
 
