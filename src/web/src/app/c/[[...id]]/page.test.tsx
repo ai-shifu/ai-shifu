@@ -1071,6 +1071,75 @@ describe('ChatPage profile onboarding gate', () => {
     ]);
   });
 
+  test.each([
+    { audience: 'guest', previewMode: false, isLoggedIn: false },
+    { audience: 'teacher preview', previewMode: true, isLoggedIn: true },
+  ])(
+    'records compact catalog toggles for a loaded $audience course',
+    async ({ previewMode, isLoggedIn }) => {
+      mockSystemStoreState.learningMode = 'classroom';
+      mockSystemStoreState.previewMode = previewMode;
+      mockUserStoreState.isLoggedIn = isLoggedIn;
+      mockUiLayoutStoreState.frameLayout = 'tablet';
+
+      render(<ChatPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Catalog' }));
+
+      expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+      expect(mockTrackEvent.mock.calls).toEqual([['nav_top_expand', {}]]);
+    },
+  );
+
+  test('records compact catalog toggles while the outline request is still pending', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    mockOutlineAvailable = false;
+    mockSelectedLessonId = '';
+    let finishOutline: (value: unknown) => void = () => {};
+    mockLoadTree.mockReturnValue(
+      new Promise(resolve => {
+        finishOutline = resolve;
+      }),
+    );
+
+    try {
+      render(<ChatPage />);
+      const catalog = await screen.findByRole('button', { name: 'Catalog' });
+      expect(
+        screen.queryByRole('button', { name: 'retry outline' }),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(catalog);
+
+      expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+      expect(mockTrackEvent.mock.calls).toEqual([['nav_top_expand', {}]]);
+    } finally {
+      await act(async () => {
+        finishOutline({ catalogs: [] });
+      });
+    }
+  });
+
+  test('does not record compact catalog toggles after the outline request fails', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    mockOutlineAvailable = false;
+    mockSelectedLessonId = '';
+    mockLoadTree.mockRejectedValueOnce(new Error('Private outline error'));
+
+    render(<ChatPage />);
+    const catalog = await screen.findByRole('button', { name: 'Catalog' });
+    await screen.findByRole('button', { name: 'retry outline' });
+
+    fireEvent.click(catalog);
+    expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(catalog);
+    expect(screen.queryByText(openLearnerProfileLabel)).toBeNull();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
   test('closes the compact classroom catalog and shows the slide when the open lesson is selected again', async () => {
     mockSystemStoreState.learningMode = 'classroom';
     mockUiLayoutStoreState.frameLayout = 'tablet';

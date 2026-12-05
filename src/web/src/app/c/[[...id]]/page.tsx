@@ -836,7 +836,7 @@ export default function ChatPage() {
             iconPopoverPayload={tree?.bannerInfo}
             onSettingClick={() => {
               onNavToggle();
-              if (initialized && !mobileDevice) {
+              if (initialized && !outlineLoadFailed && !mobileDevice) {
                 trackCatalogEvent(
                   navOpen
                     ? TRACKING_EVENTS.NAV_TOP_COLLAPSE
