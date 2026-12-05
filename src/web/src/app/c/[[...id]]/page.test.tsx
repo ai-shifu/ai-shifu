@@ -9,6 +9,8 @@ import {
 import { PROFILE_ONBOARDING_ELIGIBILITY_TIMEOUT_MS } from './hooks/use-course-profile-onboarding-gate';
 import { WECHAT_OPENID_BINDING_TIMEOUT_MS } from './hooks/use-wechat-open-id-binding';
 import ChatPage from './page';
+import { EVENT_NAMES, events } from './events';
+import type { LessonPdfDownloadAction } from './components/chat/LessonPdfDownloadButton';
 
 let mockRouteCourseId = 'course-1';
 let mockLanguage = 'zh-CN';
@@ -38,16 +40,21 @@ const skipOnboardingLabel = 'skip onboarding';
 const dismissOnboardingLabel = 'dismiss onboarding';
 
 interface MockChatMobileHeaderProps {
+  children?: React.ReactNode;
+  onSettingClick?: () => void;
   lessonId?: string;
   lessonTitle?: string;
   titleLanguage?: string;
 }
 
 interface MockChatUiProps {
+  onLessonPdfActionChange?: (action: LessonPdfDownloadAction) => void;
   lessonId?: string;
   titleLanguage?: string;
   followUpMode?: 'text' | 'live_voice' | 'disabled';
   runtimeReady?: boolean;
+  frameLayout?: string;
+  isNavOpen?: boolean;
   onRetryOutline?: () => void;
   onPurchased?: () => void;
   lessonUpdate?: (value: {
@@ -58,6 +65,7 @@ interface MockChatUiProps {
 }
 
 interface MockNavDrawerProps {
+  onLessonSelect?: (lesson: { id: string }) => void;
   onPersonalInfoClick?: () => void;
 }
 
@@ -98,13 +106,22 @@ const getResetChapterEventHandler = () => {
 };
 
 const mockChatMobileHeader = jest.fn(
-  ({ lessonId, lessonTitle, titleLanguage }: MockChatMobileHeaderProps) => (
+  ({
+    lessonId,
+    lessonTitle,
+    titleLanguage,
+    onSettingClick,
+    children,
+  }: MockChatMobileHeaderProps) => (
     <div
       data-testid='mobile-header'
       data-lesson-id={lessonId}
       data-lesson-title={lessonTitle}
       data-title-language={titleLanguage}
-    />
+    >
+      {children}
+      <button onClick={onSettingClick}>Catalog</button>
+    </div>
   ),
 );
 const mockChatUi = jest.fn(
@@ -113,25 +130,35 @@ const mockChatUi = jest.fn(
     followUpMode,
     runtimeReady,
     titleLanguage,
+    frameLayout,
+    isNavOpen,
     onRetryOutline,
-  }: MockChatUiProps) => (
-    <div
-      data-testid='chat-ui'
-      data-lesson-id={lessonId}
-      data-follow-up-mode={followUpMode}
-      data-runtime-ready={String(runtimeReady)}
-      data-title-language={titleLanguage}
-    >
-      {onRetryOutline ? (
-        <button
-          type='button'
-          onClick={onRetryOutline}
-        >
-          retry outline
-        </button>
-      ) : null}
-    </div>
-  ),
+  }: MockChatUiProps) => {
+    // Mirror ChatUi: classroom hides the whole slide while the compact catalog is open.
+    const slideHidden =
+      mockSystemStoreState.learningMode === 'classroom' &&
+      frameLayout === 'mobile' &&
+      Boolean(isNavOpen);
+    return (
+      <div
+        data-testid='chat-ui'
+        className={slideHidden ? 'invisible' : undefined}
+        data-lesson-id={lessonId}
+        data-follow-up-mode={followUpMode}
+        data-runtime-ready={String(runtimeReady)}
+        data-title-language={titleLanguage}
+      >
+        {onRetryOutline ? (
+          <button
+            type='button'
+            onClick={onRetryOutline}
+          >
+            retry outline
+          </button>
+        ) : null}
+      </div>
+    );
+  },
 );
 const mockNavDrawer = jest.fn(({ onPersonalInfoClick }: MockNavDrawerProps) => (
   <button
@@ -358,6 +385,7 @@ jest.mock('zustand/react/shallow', () => ({
 
 jest.mock('@/constants/ui-constants', () => ({
   FRAME_LAYOUT_MOBILE: 'mobile',
+  FRAME_LAYOUT_PC: 'desktop',
   LISTEN_MODE_VH_FALLBACK_CLASSNAME: 'listen-mode-vh-fallback',
   calcFrameLayout: () => 'desktop',
   inWechat: () => mockInWechat,
@@ -398,15 +426,8 @@ jest.mock('@/store', () => ({
   ),
 }));
 
-jest.mock('@/hooks/use-disclosure', () => ({
-  useDisclosure: () => ({
-    open: true,
-    onClose: jest.fn(),
-    onToggle: jest.fn(),
-  }),
-}));
-
 jest.mock('@/hooks/use-tracking', () => ({
+  EVENT_NAMES: jest.requireActual('@/lib/tracking').EVENT_NAMES,
   useTracking: () => ({
     trackEvent: mockTrackEvent,
   }),
@@ -1001,6 +1022,204 @@ describe('ChatPage profile onboarding gate', () => {
     expect(
       screen.queryByTestId('learner-profile-dialog'),
     ).not.toBeInTheDocument();
+  });
+
+  test('uses the classroom drawer on a narrow desktop and restores the sidebar on resize', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    const { rerender } = render(<ChatPage />);
+    const catalog = await screen.findByRole('button', { name: 'Catalog' });
+    expect(screen.queryByText(openLearnerProfileLabel)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: /lessonPdfDownload/ }),
+    ).toBeVisible();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    const current = mockChatUi.mock.lastCall![0];
+    const onDownload = jest.fn();
+    act(() =>
+      current.onLessonPdfActionChange?.({
+        lessonId: current.lessonId!,
+        onDownload,
+        isFollowUpStreaming: false,
+        isPreparing: false,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /lessonPdfDownload/ }));
+    expect(onDownload).toHaveBeenCalledTimes(1);
+    mockTrackEvent
+      .mockImplementationOnce(() => {
+        throw new Error('tracking unavailable');
+      })
+      .mockRejectedValueOnce(new Error('tracking unavailable'));
+    fireEvent.click(catalog);
+    expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+    fireEvent.click(catalog);
+    expect(screen.queryByText(openLearnerProfileLabel)).toBeNull();
+    fireEvent.click(catalog);
+    act(() =>
+      mockNavDrawer.mock.lastCall?.[0].onLessonSelect?.({ id: 'lesson-2' }),
+    );
+    expect(screen.queryByText(openLearnerProfileLabel)).toBeNull();
+    mockUiLayoutStoreState.frameLayout = 'desktop';
+    rerender(<ChatPage />);
+    expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+    expect(screen.queryByTestId('mobile-header')).toBeNull();
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_lesson_pdf_download', {}],
+      ['nav_top_expand', {}],
+      ['nav_top_collapse', {}],
+      ['nav_top_expand', {}],
+    ]);
+  });
+
+  test.each([
+    { audience: 'guest', previewMode: false, isLoggedIn: false },
+    { audience: 'teacher preview', previewMode: true, isLoggedIn: true },
+  ])(
+    'records compact catalog toggles for a loaded $audience course',
+    async ({ previewMode, isLoggedIn }) => {
+      mockSystemStoreState.learningMode = 'classroom';
+      mockSystemStoreState.previewMode = previewMode;
+      mockUserStoreState.isLoggedIn = isLoggedIn;
+      mockUiLayoutStoreState.frameLayout = 'tablet';
+
+      render(<ChatPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Catalog' }));
+
+      expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+      expect(mockTrackEvent.mock.calls).toEqual([['nav_top_expand', {}]]);
+    },
+  );
+
+  test('records compact catalog toggles while the outline request is still pending', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    mockOutlineAvailable = false;
+    mockSelectedLessonId = '';
+    let finishOutline: (value: unknown) => void = () => {};
+    mockLoadTree.mockReturnValue(
+      new Promise(resolve => {
+        finishOutline = resolve;
+      }),
+    );
+
+    try {
+      render(<ChatPage />);
+      const catalog = await screen.findByRole('button', { name: 'Catalog' });
+      expect(
+        screen.queryByRole('button', { name: 'retry outline' }),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(catalog);
+
+      expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+      expect(mockTrackEvent.mock.calls).toEqual([['nav_top_expand', {}]]);
+    } finally {
+      await act(async () => {
+        finishOutline({ catalogs: [] });
+      });
+    }
+  });
+
+  test('does not record compact catalog toggles after the outline request fails', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    mockOutlineAvailable = false;
+    mockSelectedLessonId = '';
+    mockLoadTree.mockRejectedValueOnce(new Error('Private outline error'));
+
+    render(<ChatPage />);
+    const catalog = await screen.findByRole('button', { name: 'Catalog' });
+    await screen.findByRole('button', { name: 'retry outline' });
+
+    fireEvent.click(catalog);
+    expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(catalog);
+    expect(screen.queryByText(openLearnerProfileLabel)).toBeNull();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  test('closes the compact classroom catalog and shows the slide when the open lesson is selected again', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    const navigationEvents: Event[] = [];
+    const recordNavigation = (event: Event) => {
+      navigationEvents.push(event);
+    };
+    events.addEventListener(
+      EVENT_NAMES.GO_TO_NAVIGATION_NODE,
+      recordNavigation,
+    );
+
+    try {
+      render(<ChatPage />);
+      const catalog = await screen.findByRole('button', { name: 'Catalog' });
+      fireEvent.click(catalog);
+
+      expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+      expect(screen.getByTestId('chat-ui')).toHaveClass('invisible');
+
+      act(() => {
+        mockNavDrawer.mock.lastCall?.[0].onLessonSelect?.({ id: 'lesson-1' });
+      });
+
+      expect({
+        catalogOpen: screen.queryByText(openLearnerProfileLabel) !== null,
+        slideHidden: screen
+          .getByTestId('chat-ui')
+          .classList.contains('invisible'),
+        navigationEvents,
+      }).toEqual({
+        catalogOpen: false,
+        slideHidden: false,
+        navigationEvents: [],
+      });
+    } finally {
+      events.removeEventListener(
+        EVENT_NAMES.GO_TO_NAVIGATION_NODE,
+        recordNavigation,
+      );
+    }
+  });
+
+  test('keeps phone classroom catalog toggles outside desktop navigation counts', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'mobile';
+    render(<ChatPage />);
+    const catalog = await screen.findByRole('button', { name: 'Catalog' });
+    expect(
+      screen.queryByRole('button', { name: /lessonPdfDownload/ }),
+    ).toBeNull();
+    fireEvent.click(catalog);
+    fireEvent.click(catalog);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  test('starts with a closed catalog when resizing a classroom from desktop to tablet', async () => {
+    mockSystemStoreState.learningMode = 'classroom';
+    mockUiLayoutStoreState.frameLayout = 'desktop';
+    const { rerender } = render(<ChatPage />);
+    expect(await screen.findByText(openLearnerProfileLabel)).toBeVisible();
+
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    rerender(<ChatPage />);
+    const catalog = screen.getByRole('button', { name: 'Catalog' });
+    expect(screen.queryByText(openLearnerProfileLabel)).toBeNull();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    fireEvent.click(catalog);
+    expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+
+    mockUiLayoutStoreState.frameLayout = 'desktop';
+    rerender(<ChatPage />);
+    expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
+
+    mockUiLayoutStoreState.frameLayout = 'tablet';
+    rerender(<ChatPage />);
+    expect(screen.queryByText(openLearnerProfileLabel)).toBeNull();
+    expect(mockTrackEvent.mock.calls).toEqual([['nav_top_expand', {}]]);
   });
 
   test('passes the resolved selected lesson id to chat headers when the store id is stale', async () => {

@@ -1459,6 +1459,7 @@ export const LessonConversation = ({
             <ListenModeSlideRenderer
               items={slideModeItems}
               mobileStyle={mobileStyle}
+              isNavOpen={isNavOpen}
               chatRef={chatRef as React.RefObject<HTMLDivElement>}
               isLoading={isLoading}
               isGenerating={isOutputInProgress}
