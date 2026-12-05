@@ -229,11 +229,17 @@ outline and settings controls to decide which keyboard workflows to exercise
 in usability testing. `creator_editor_control_activate` counts one accepted
 native zero-detail click (keyboard or assistive activation) per control use in
 a loaded authoring course, including read-only courses. Its only field is
-`control`, one of `outline_expand`, `outline_collapse`, or `settings_open`.
-Pointer clicks, onboarding signals, initial layout and rerenders are excluded.
-The report groups event counts by control over each UTC day, with no exposure
-denominator or cross-activation deduplication. This is an additive event and
-has no historical backfill.
+`control`, one of `outline_expand`, `outline_collapse`, `settings_open`, or
+`lesson_select`. `lesson_select` is Enter or Space on a focused catalog lesson
+that is not the current lesson, counted when the editor accepts that selection
+and starts loading its body. That value excludes pointer clicks, the already
+selected lesson, chapters, placeholders, and a missing course ID. The lesson
+still opens when tracking is unavailable, and the payload has no lesson name,
+body, or identifier. Pointer clicks, onboarding signals, initial layout and
+rerenders are excluded for every control. The report groups event counts by
+control over each UTC day, with no exposure denominator or cross-activation
+deduplication. This is an additive event and has no historical backfill.
+`lesson_select` starts when this value ships; earlier rows are not backfilled.
 
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

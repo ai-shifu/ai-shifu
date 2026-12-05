@@ -252,6 +252,12 @@ const MinimalTreeItemComponent = React.forwardRef<
       return;
     }
 
+    if (event?.detail === 0 && currentShifu?.bid) {
+      void trackEvent('creator_editor_control_activate', {
+        control: 'lesson_select',
+      });
+    }
+
     await actions.setCurrentNode(props.item);
     await actions.loadMdflow(props.item.bid || '', currentShifu?.bid || '');
   };
