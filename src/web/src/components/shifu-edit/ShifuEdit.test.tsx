@@ -1523,6 +1523,31 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(historyLink).not.toHaveAttribute('rel');
   });
 
+  test('keeps history unavailable while another lesson has retained edits', () => {
+    setLessonNode();
+    mockShifuState.failedLessonSaves = [
+      {
+        shifuId: 'shifu-1',
+        outlineId: 'lesson-2',
+        lessonName: 'Other lesson',
+        reason: 'conflict',
+      },
+    ];
+    const { rerender } = render(<ScriptEditor id='shifu-1' />);
+    expect(screen.queryByTestId('lesson-history-link')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('module.shifu.draftRecovery.historyBlocked'),
+    ).toBeVisible();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    mockShifuState.failedLessonSaves = [];
+    rerender(<ScriptEditor id='shifu-1' />);
+    expect(screen.getByTestId('lesson-history-link')).toBeVisible();
+    expect(
+      screen.queryByText('module.shifu.draftRecovery.historyBlocked'),
+    ).not.toBeInTheDocument();
+  });
+
   test('does not use global save time as lesson history timestamp fallback', async () => {
     setLessonNode();
     mockShifuState.lastSaveTime = new Date('2026-06-30T12:00:00Z');

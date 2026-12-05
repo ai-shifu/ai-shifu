@@ -17,6 +17,7 @@
     "discard": "Abandonner les modifications non enregistrées",
     "discardDescription": "Abandonner vos modifications non enregistrées de « {lesson} » et utiliser le brouillon enregistré ?",
     "failed": "Impossible d’enregistrer « {lesson} ». Vos modifications restent disponibles.",
+    "historyBlocked": "Récupérez ou abandonnez les modifications non enregistrées avant d’ouvrir l’historique de la leçon.",
     "previewSaved": "Prévisualiser le brouillon enregistré",
     "publishSaved": "Publier le brouillon enregistré",
     "retry": "Réessayer l’enregistrement",

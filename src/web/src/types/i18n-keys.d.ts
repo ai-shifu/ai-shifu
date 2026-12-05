@@ -3493,6 +3493,7 @@ export type I18nKey =
   | 'module.shifu.draftRecovery.discard'
   | 'module.shifu.draftRecovery.discardDescription'
   | 'module.shifu.draftRecovery.failed'
+  | 'module.shifu.draftRecovery.historyBlocked'
   | 'module.shifu.draftRecovery.previewSaved'
   | 'module.shifu.draftRecovery.publishSaved'
   | 'module.shifu.draftRecovery.retry'

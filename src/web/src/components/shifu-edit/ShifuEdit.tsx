@@ -1877,7 +1877,9 @@ const ScriptEditor = ({
             courseEditorOnboardingStep?.panel === 'shifu_settings'
           }
           publishTargetId={ONBOARDING_TARGET_IDS.editorPublish}
-          lessonHistoryUrl={currentLessonHistoryUrl}
+          lessonHistoryUrl={
+            failedLessonSaves.length ? null : currentLessonHistoryUrl
+          }
           lessonHistoryUpdatedAt={currentLessonHistoryUpdatedAt}
           onLessonHistoryClick={handleHistoryEntryClick}
         />
@@ -1886,6 +1888,7 @@ const ScriptEditor = ({
         <LessonSaveRecovery
           failures={failedLessonSaves}
           actions={actions}
+          historyBlocked={Boolean(currentLessonHistoryUrl)}
         />
       )}
       {compact && (

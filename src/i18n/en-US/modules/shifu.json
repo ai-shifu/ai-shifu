@@ -17,6 +17,7 @@
     "discard": "Discard unsaved edits",
     "discardDescription": "Discard your unsaved edits to “{lesson}” and use the saved draft?",
     "failed": "Could not save “{lesson}”. Your edits are still available.",
+    "historyBlocked": "Recover or discard unsaved edits before opening lesson history.",
     "previewSaved": "Preview saved draft",
     "publishSaved": "Publish saved draft",
     "retry": "Retry save",

@@ -766,6 +766,10 @@ context are handled separately by the shared transport.
 - Population: Signed-in teachers and collaborators editing a course in the
   web editor with retained lesson edits. Exclude read-only viewers and
   actions that encounter no retained edits.
+- Lesson History remains unavailable while the course has retained edits.
+  Record the existing `creator_lesson_history_click` only when the teacher
+  activates an available History link. The recovery notice sends no history
+  event.
 - Complete payload: `action` is `retry`, `copy`, `discard`,
   `use_saved_draft`, or `return_to_editing`. `surface` is `editor`,
   `preview`, or `publish`. Send no content, titles, identifiers, revisions,

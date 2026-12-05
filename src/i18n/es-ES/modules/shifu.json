@@ -17,6 +17,7 @@
     "discard": "Descartar cambios sin guardar",
     "discardDescription": "¿Descartar los cambios sin guardar de «{lesson}» y usar el borrador guardado?",
     "failed": "No se pudo guardar «{lesson}». Tus cambios siguen disponibles.",
+    "historyBlocked": "Recupera o descarta los cambios sin guardar antes de abrir el historial de la lección.",
     "previewSaved": "Previsualizar el borrador guardado",
     "publishSaved": "Publicar el borrador guardado",
     "retry": "Reintentar el guardado",

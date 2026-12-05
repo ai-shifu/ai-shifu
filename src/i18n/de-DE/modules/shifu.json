@@ -17,6 +17,7 @@
     "discard": "Ungespeicherte Änderungen verwerfen",
     "discardDescription": "Ungespeicherte Änderungen an „{lesson}“ verwerfen und den gespeicherten Entwurf verwenden?",
     "failed": "„{lesson}“ konnte nicht gespeichert werden. Deine Änderungen sind weiterhin verfügbar.",
+    "historyBlocked": "Stelle ungespeicherte Änderungen wieder her oder verwirf sie, bevor du den Lektionsverlauf öffnest.",
     "previewSaved": "Vorschau des gespeicherten Entwurfs",
     "publishSaved": "Gespeicherten Entwurf veröffentlichen",
     "retry": "Erneut speichern",

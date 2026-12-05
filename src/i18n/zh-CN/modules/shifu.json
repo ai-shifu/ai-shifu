@@ -17,6 +17,7 @@
     "discard": "放弃未保存的修改",
     "discardDescription": "放弃「{lesson}」中未保存的修改，并使用已保存的草稿？",
     "failed": "「{lesson}」保存失败。未保存的修改仍在编辑器中。",
+    "historyBlocked": "请先恢复或放弃未保存的修改，再打开课节历史。",
     "previewSaved": "预览已保存的草稿",
     "publishSaved": "发布已保存的草稿",
     "retry": "重试保存",

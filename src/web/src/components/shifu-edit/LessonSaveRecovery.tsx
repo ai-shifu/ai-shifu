@@ -127,22 +127,32 @@ function FailedLesson({ failure, actions }: RecoveryProps) {
 export function LessonSaveRecovery({
   failures,
   actions,
+  historyBlocked,
 }: {
   failures: FailedLessonSave[];
   actions: RecoveryProps['actions'];
+  historyBlocked: boolean;
 }) {
+  const { t } = useTranslation();
   if (!failures.length) {
     return null;
   }
   return (
-    <ul className='max-h-40 shrink-0 divide-y divide-amber-200 overflow-auto border-b border-amber-200 bg-amber-50 px-4 text-amber-950'>
-      {failures.map(failure => (
-        <FailedLesson
-          key={failure.outlineId}
-          failure={failure}
-          actions={actions}
-        />
-      ))}
-    </ul>
+    <div className='max-h-40 shrink-0 overflow-auto border-b border-amber-200 bg-amber-50 px-4 text-amber-950'>
+      {historyBlocked && (
+        <p className='border-b border-amber-200 py-2 text-sm'>
+          {t('module.shifu.draftRecovery.historyBlocked')}
+        </p>
+      )}
+      <ul className='divide-y divide-amber-200'>
+        {failures.map(failure => (
+          <FailedLesson
+            key={failure.outlineId}
+            failure={failure}
+            actions={actions}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
