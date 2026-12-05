@@ -67,6 +67,9 @@ services:
     networks:
       - ai-shifu-proxy
   ai-shifu-nginx:
+    labels:
+      # Recreate the gateway when its statically resolved Web upstream changes.
+      ai-shifu.web-upstream: ai-shifu-web
     container_name: ai-shifu-nginx
     image: nginx:latest
     ports:

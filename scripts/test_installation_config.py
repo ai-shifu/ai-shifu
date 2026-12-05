@@ -9,8 +9,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -200,3 +202,131 @@ def test_template_has_no_public_authentication_key() -> None:
     template = (ROOT / "docker/.env.example.full").read_text()
     assert '\nSECRET_KEY=""\n' in template
     assert '\nSECRET_KEY="ai-shifu"\n' not in template
+
+
+@pytest.mark.skipif(
+    os.environ.get("TEST_COMPOSE_UPGRADE_RUNTIME") != "1",
+    reason="Opt in to starting temporary Docker containers",
+)
+@pytest.mark.parametrize(
+    ("filename", "gateway_name", "frontend", "nginx_config"),
+    [
+        ("docker-compose.yml", "ai-shifu-nginx", "ai-shifu-web", "nginx.conf"),
+        ("docker-compose.latest.yml", "ai-shifu-nginx", "ai-shifu-web", "nginx.conf"),
+        (
+            "docker-compose.dev.yml",
+            "ai-shifu-nginx-dev-dev",
+            "ai-shifu-web-dev",
+            "nginx.dev.conf",
+        ),
+    ],
+)
+def test_running_compose_upgrade(
+    tmp_path: Path, filename: str, gateway_name: str, frontend: str, nginx_config: str
+) -> None:
+    """Recreate a running gateway and serve the frontend at a different address."""
+    docker_dir = ROOT / "docker"
+    services = yaml.safe_load((docker_dir / filename).read_text())["services"]
+    gateway = services[gateway_name]
+    api_name = next(name for name in gateway["depends_on"] if name != frontend)
+    image = gateway["image"]
+    current_nginx = (docker_dir / nginx_config).read_text()
+    previous_frontend = frontend.replace("ai-shifu-web", "ai-shifu-cook-web", 1)
+
+    gateway.pop("container_name", None)
+    gateway["networks"] = ["upgrade"]
+    gateway["ports"] = ["127.0.0.1::8080"]
+
+    compose_file = tmp_path / "compose.json"
+    command = [
+        *compose_command(),
+        "-p",
+        f"compose-web-upgrade-{uuid4().hex[:12]}",
+        "-f",
+        str(compose_file),
+    ]
+
+    def compose(*args: str) -> str:
+        return subprocess.check_output(
+            [*command, *args], cwd=tmp_path, text=True, timeout=180
+        ).strip()
+
+    def upstream(port: int, body: str) -> dict:
+        return {
+            "image": image,
+            "command": [
+                "/bin/sh",
+                "-ec",
+                f"""printf 'server {{ listen {port}; return 200 "{body}"; }}\\n' """
+                """> /etc/nginx/conf.d/default.conf; exec nginx -g 'daemon off;'""",
+            ],
+        }
+
+    def write_stack(*, upgrade: bool) -> None:
+        target = frontend if upgrade else previous_frontend
+        gateway_config = {**gateway, "depends_on": [api_name, target]}
+        if not upgrade:
+            gateway_config.pop("labels", None)
+        nginx = (
+            current_nginx
+            if upgrade
+            else current_nginx.replace(
+                f"http://{frontend}:5000", f"http://{previous_frontend}:5000"
+            )
+        )
+        (tmp_path / nginx_config).write_text(nginx)
+        web = upstream(5000, "upgraded-web" if upgrade else "legacy-web")
+        web["networks"] = {
+            "upgrade": {"ipv4_address": "192.0.2.20" if upgrade else "192.0.2.10"}
+        }
+        compose_file.write_text(
+            json.dumps(
+                {
+                    "services": {
+                        api_name: {**upstream(5800, "api"), "networks": ["upgrade"]},
+                        target: web,
+                        gateway_name: gateway_config,
+                    },
+                    "networks": {
+                        "upgrade": {"ipam": {"config": [{"subnet": "192.0.2.0/24"}]}}
+                    },
+                }
+            )
+        )
+
+    def request_login() -> str:
+        address = compose("port", gateway_name, "8080")
+        return subprocess.check_output(
+            [
+                "curl",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--retry",
+                "10",
+                "--retry-connrefused",
+                "--retry-delay",
+                "1",
+                "--max-time",
+                "5",
+                f"http://{address}/login",
+            ],
+            text=True,
+            timeout=70,
+        )
+
+    write_stack(upgrade=False)
+    try:
+        compose("up", "-d", "--wait", "--wait-timeout", "35", "--remove-orphans")
+        old_gateway = compose("ps", "-q", gateway_name)
+        assert old_gateway
+        assert request_login() == "legacy-web"
+
+        write_stack(upgrade=True)
+        compose("up", "-d", "--wait", "--wait-timeout", "35", "--remove-orphans")
+        new_gateway = compose("ps", "-q", gateway_name)
+        assert new_gateway
+        assert new_gateway != old_gateway
+        assert request_login() == "upgraded-web"
+    finally:
+        compose("down", "--remove-orphans")
