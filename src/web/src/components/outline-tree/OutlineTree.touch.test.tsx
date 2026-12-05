@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import api from '@/api';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
+import type { Outline } from '@/types/shifu';
+import type { TreeItems } from '../dnd-kit-sortable-tree';
 import OutlineTree from './OutlineTree';
 
 jest.mock('@/lib/tracking', () => ({
@@ -125,7 +127,7 @@ async function dragVertically(target: Element, fromY: number, toY: number) {
 }
 
 function Catalog() {
-  const [items, setItems] = useState([chapter]);
+  const [items, setItems] = useState<TreeItems<Outline>>([chapter]);
   return (
     <div style={{ width: 360, height: 160, overflowY: 'auto' }}>
       <ol>

@@ -7,6 +7,8 @@ import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 import api from '@/api';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
+import type { Outline } from '@/types/shifu';
+import type { TreeItems } from '../dnd-kit-sortable-tree';
 import OutlineTree from './OutlineTree';
 
 jest.mock('@/lib/tracking', () => ({
@@ -57,7 +59,7 @@ const chapter = {
 };
 
 function Catalog() {
-  const [items, setItems] = useState([chapter]);
+  const [items, setItems] = useState<TreeItems<Outline>>([chapter]);
   return (
     <div style={{ width: 360, height: 160, overflowY: 'auto' }}>
       <ol>
