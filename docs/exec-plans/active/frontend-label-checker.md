@@ -1,8 +1,8 @@
-# Evaluate the TypeScript frontend label checker
+# Roll out the TypeScript frontend wording checker
 
 ## Purpose / Big Picture
 
-Find product-authored UI wording that bypasses the lookup controlled by the language picker, including wording returned by an imported helper. Acceptance concerns the code path supplying the wording. The check stops once it identifies the source. Evaluate findings in report-only CI before enforcing them.
+Find product-authored UI wording that bypasses the lookup controlled by the language picker, including wording returned by an imported helper. Acceptance concerns the code path supplying the wording. The check stops once it identifies the source. Review the launch wording and measure the enforcing command on a hosted runner before activating it in Frontend Tests.
 
 ## Progress
 
@@ -10,7 +10,12 @@ Find product-authored UI wording that bypasses the lookup controlled by the lang
 - [x] 2026-12-05 15:59 UTC — Ported the candidate to the current fork base and verified the compiler pin, helper-only change, unchanged catalog verdict, and production scan.
 - [x] 2026-12-05 16:32 UTC — Integrated template coverage, source provenance, library prop tracing and trusted revision comparison.
 - [x] 2026-12-05 16:45 UTC — Triaged the pinned upstream and launch scans, cleaned up product wording and froze a snapshot with zero exemptions.
-- [ ] Measure the complete gate on a hosted runner before enabling enforcement.
+- [x] 2026-12-05 16:54 UTC — Verified staged-index enforcement, including a
+  helper-only picker lookup, a literal and a syntax error with a fixed working
+  copy. Verified that the PR path uses both event parents of the merge preview.
+- [x] 2026-12-05 17:05 UTC — Verified the complete enforcing path on
+  GitHub-hosted runners. All eight scenarios met the ten-second budget.
+- [ ] Verify the required Frontend Tests job on the upstream pull request.
 
 ## Surprises & Discoveries
 
@@ -84,19 +89,26 @@ Accept library-owned labels automatically and trace app-supplied wording or over
 
 ## Outcomes & Retrospective
 
-A helper-only edit is detectable without installing frontend dependencies. The candidate reports both the control and the source. Its findings require classification before enforcement.
+The hook and Frontend Tests enforce the same version-pinned CLI. The
+learning-mode fixture changes only the helper supplying the control's accessible
+name. The output identifies the literal and the unchanged control. Users can
+prepare the checker independently of the Web application's dependencies.
 
 ## Context and Orientation
 
-The candidate and its npm-generated lockfile live in `scripts/frontend-label-check/`. The earlier Python gate is available through the rollback reference below.
+The checker and its npm-generated lockfile live in `scripts/frontend-label-check/`.
+See the [script reference](../../references/scripts.md) for setup and usage.
+The earlier Python gate remains in the historical revision below.
 
 ## Plan of Work
 
-Record the candidate output on a pinned commit. Verify supported source patterns, identify genuine product copy, then fix confirmed findings before freezing the snapshot.
+Apply the pinned launch snapshot. Run the enforcing command on the staged
+index and an immutable PR merge preview. Measure the hosted setup and scan
+together using the existing Frontend Tests checkout.
 
 ## Concrete Steps
 
-In the candidate directory run `npm ci --ignore-scripts`, `npm run type-check`, `npm test`, and `npm run check`. The scan uses the proposed checkout's Web frontend by default. For a separate checkout or fixture, pass `npm run check -- --root /path/to/src/web`.
+In the checker directory run `npm ci --ignore-scripts`, `npm run type-check`, `npm test`, and `npm run check`. The scan uses the proposed checkout's Web frontend by default. For a separate checkout or fixture, pass `npm run check -- --root /path/to/src/web`.
 
 Compare the same checker against archived sources from the pinned revisions.
 Run these commands from the repository root with Node 22.23.4.
@@ -117,12 +129,61 @@ cmp "$audit_dir/baseline.json" scripts/frontend-label-check/baseline.json
 
 ## Validation and Acceptance
 
-Record the hosted job duration including setup against the ten-second budget before cutover. The pinned launch scan and snapshot comparison are recorded above.
+The [hosted proof](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884)
+checked out immutable merge-preview commits on four-vCPU `ubuntu-latest`
+runners. The merge preview and target came from the same full-history checkout
+that Frontend Tests already uses. Each timer includes event SHA verification,
+path selection, the locked checker dependency install, and the full enforcing
+comparison and scan. The cold trials start with an empty npm cache and use the
+runner's Node 24.22.3. The ordinary application trial uses the existing
+Node 22.23.4 setup and Web install, which took 17 seconds separately and made
+the checker install take 254 milliseconds. The existing checkout, Node setup
+and Web install are outside the added-time measurement.
+
+| Scenario | Gate exit | Added time |
+| --- | ---: | ---: |
+| [Complete cutover, cold run 1](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753670115) | 0 | 4.829 s |
+| [Complete cutover, cold run 2](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753669868) | 0 | 8.140 s |
+| [Complete cutover, cold run 3](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753670032) | 0 | 6.510 s |
+| [Ordinary application change, Web npm cache](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753669936) | 0 | 5.151 s |
+| [Checker-only change, cold](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753670030) | 0 | 6.706 s |
+| [Picker-backed helper, cold](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753670014) | 0 | 5.525 s |
+| [Hardcoded helper fallback, cold](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753669687) | 1 | 6.507 s |
+| [Malformed helper, cold](https://github.com/LollaFox/ai-shifu/actions/runs/47545685884/job/145753669940) | 1 | 6.362 s |
+
+The three cutover trials scanned 597 production files, found zero literals and
+reported the same seven unresolved sources as the pinned launch comparison.
+The hardcoded fallback pointed to the unchanged accessible control at
+`LearningModeSwitch.tsx:114:31` and its source at
+`learning-mode-options.ts:50:51`. The incomplete scan named the malformed
+helper. The full local pre-commit hook returned the same three outcomes when
+the helper was the only staged file and the working copy retained the original
+source. All 48 checker tests and the checker typecheck passed.
+
+Earlier shallow-checkout trials had longer tails. The
+[initial enforcing run](https://github.com/LollaFox/ai-shifu/actions/runs/47544531884)
+reached 11.595 seconds. The
+[serial optimization](https://github.com/LollaFox/ai-shifu/actions/runs/47544999056)
+still reached 10.299 seconds, and the
+[parallel trial](https://github.com/LollaFox/ai-shifu/actions/runs/47545356683)
+reached 12.947 seconds. The required Frontend Tests job already checks out
+full history and installs frontend dependencies for application changes. The
+final gate uses that job and keeps serial scans with in-memory Git inputs.
 
 ## Idempotence and Recovery
 
-The candidate scan is read-only. The original Python revision is `8925bae8d7f816fe5f3961b47bd0c0055955ab1a`. The local rollback branch `codex/frontend-label-gate-python-v1` preserves that exact tree for optional use.
+The checker is read-only. A malformed revision fails without editing the
+snapshot. The original Python revision is
+`8925bae8d7f816fe5f3961b47bd0c0055955ab1a`, preserved in the local historical
+branch `codex/frontend-label-gate-python-v1`.
 
 ## Interfaces and Dependencies
 
-The candidate uses the frontend's Node version and its own exact `typescript` dependency. The workflow evaluates frontend and checker changes in pull requests, runs on pushes to the fork's `codex/picker-wording-gate` integration branch, and supports manual dispatch.
+The checker uses Node 22.23.4 or later and TypeScript 5.8.3. The staged
+hook checks the index against the current commit by default. Frontend Tests
+compares GitHub's verified PR merge preview to the target SHA and checks
+pushes to main against the prior SHA. The gate scopes both paths to Web
+source, checker inputs and wiring, and shared locale changes. Frontend Tests reuses its full-history
+checkout and can use the npm cache from its existing Web dependency install.
+Checker-only changes install the independent checker package. The separate
+checker test workflow runs the typecheck and fixtures when checker code changes.

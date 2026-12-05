@@ -62,11 +62,22 @@ function returnedExpressions(body: ts.ConciseBody): ts.Expression[] {
   return values;
 }
 
+type RevisionHost = Pick<
+  ts.CompilerHost,
+  'readFile' | 'fileExists' | 'directoryExists' | 'getDirectories' | 'realpath'
+>;
+
+type ScanContext = {
+  inspectProgram?: (program: ts.Program) => void;
+  host?: RevisionHost;
+};
+
 export function scan(
   files: string[],
   options: ts.CompilerOptions,
   packages: ReadonlySet<string> = new Set(),
   sourceRoot?: string,
+  context?: ScanContext,
 ): Finding[] {
   // Only application declarations participate in tracing. Dependency contents
   // may be absent in CI and must not change a finding on a developer machine.
@@ -78,6 +89,7 @@ export function scan(
     allowJs: true,
   };
   const host = ts.createCompilerHost(settings, true);
+  if (context?.host) Object.assign(host, context.host);
   if (sourceRoot) {
     const projectRoot = ts.sys.resolvePath(sourceRoot + '/..');
     host.getCurrentDirectory = () => projectRoot;
@@ -86,11 +98,21 @@ export function scan(
   host.fileExists = file =>
     !file.includes('/node_modules/') && fileExists(file);
   const program = ts.createProgram(files, settings, host);
+  context?.inspectProgram?.(program);
   const checker = program.getTypeChecker();
   const findings: Finding[] = [];
   const seen = new Set<string>();
 
+  const libraryOrigins = new WeakMap<ts.Node, boolean>();
   function comesFromLibrary(node: ts.Node): boolean {
+    const cached = libraryOrigins.get(node);
+    if (cached !== undefined) return cached;
+    const result = libraryOrigin(node);
+    libraryOrigins.set(node, result);
+    return result;
+  }
+
+  function libraryOrigin(node: ts.Node): boolean {
     if (ts.isPropertyAccessExpression(node)) {
       if (comesFromLibrary(node.name)) return true;
       return comesFromLibrary(node.expression);
@@ -102,8 +124,9 @@ export function scan(
       );
     }
     if (!ts.isIdentifier(node)) return false;
-    const visited = new Set<ts.Symbol>();
     let symbol = checker.getSymbolAtLocation(node);
+    if (!symbol || !(symbol.flags & ts.SymbolFlags.Alias)) return false;
+    const visited = new Set<ts.Symbol>();
     // Follow one alias at a time so a local re-export stays visible when
     // the external dependency itself is absent.
     while (
@@ -125,13 +148,18 @@ export function scan(
     return false;
   }
 
-  function declaration(name: ts.Node) {
+  const declarations = new WeakMap<ts.Node, ts.Declaration | null>();
+  function declaration(name: ts.Node): ts.Declaration | undefined {
+    const cached = declarations.get(name);
+    if (cached !== undefined) return cached ?? undefined;
     let symbol = ts.isShorthandPropertyAssignment(name.parent)
       ? checker.getShorthandAssignmentValueSymbol(name.parent)
       : checker.getSymbolAtLocation(name);
     if (symbol && symbol.flags & ts.SymbolFlags.Alias)
       symbol = checker.getAliasedSymbol(symbol);
-    return symbol?.valueDeclaration;
+    const value = symbol?.valueDeclaration;
+    declarations.set(name, value ?? null);
+    return value;
   }
 
   function isPickerHook(node: ts.Expression): boolean {

@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { scanProject } from './project.mjs';
@@ -99,20 +98,18 @@ function anchor(source, loc) {
 }
 
 function scanRevision(repo, revision) {
-  return readRevision(repo, revision, (root, baseline) => {
-    const project = scanProject(root);
-    const sources = new Map();
+  return readRevision(repo, revision, (root, baseline, revision) => {
+    let program;
+    const project = scanProject(root, revision, {
+      inspectProgram(checkerProgram) {
+        program = checkerProgram;
+      },
+    });
     function sourceFor(file) {
-      if (!sources.has(file)) {
-        const source = ts.createSourceFile(
-          file,
-          readFileSync(file, 'utf8'),
-          ts.ScriptTarget.Latest,
-          true,
-        );
-        sources.set(file, source);
-      }
-      return sources.get(file);
+      const source = program.getSourceFile(file);
+      if (!source)
+        throw new Error(file + ': could not recover scanner syntax tree');
+      return source;
     }
     const findings = project.findings.map(finding => {
       const { kind, wording, role, usage, origin } = finding;

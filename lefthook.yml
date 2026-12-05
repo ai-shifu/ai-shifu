@@ -87,6 +87,10 @@ pre-commit:
       run: bash -c 'cd src/web && args=(); for f in "$@"; do args+=("${f#src/web/}"); done; npm run lint-file -- "${args[@]}"' -- {staged_files}
       stage_fixed: true
 
+    check-frontend-labels:
+      # The checker scopes changes itself and reads Git index blobs, including deletions.
+      run: bash scripts/frontend-label-check/gate.sh --staged
+
     # --- Repo guardrails (Python, run once; glob only gates whether) ----------
     # Any tracked target can be linked from documentation, including deleted assets.
     check-repo-harness:

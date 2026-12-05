@@ -1,14 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { isSource } from './project.mjs';
 
@@ -150,27 +141,56 @@ export function readRevision(repo, revision, inspect) {
             return entry;
           }),
         );
-  const directory = mkdtempSync(path.join(tmpdir(), 'label-revision-'));
+  // Expose only this revision's input blobs to TypeScript. A stable logical
+  // path preserves project-relative module resolution without writing the tree.
+  const root = path.join(repo.root, repo.webPath);
+  const files = new Map();
+  let baseline;
+  for (const [index, { file }] of entries.entries()) {
+    if (file === baselineFile) baseline = contents[index].toString('utf8');
+    else files.set(path.join(repo.root, file), contents[index]);
+  }
+  const directories = new Map([[root, new Set(['src'])]]);
+  directories.set(path.join(root, 'src'), new Set());
+  for (const file of files.keys()) {
+    let directory = path.dirname(file);
+    while (!directories.has(directory)) {
+      directories.set(directory, new Set());
+      directory = path.dirname(directory);
+    }
+    for (directory = path.dirname(file); directory !== root; ) {
+      const parent = path.dirname(directory);
+      directories.get(parent).add(path.basename(directory));
+      directory = parent;
+    }
+  }
+  const sourceRoot = path.join(root, 'src') + path.sep;
+  const inputs = {
+    files: [...files.keys()].filter(
+      file => file.startsWith(sourceRoot) && isSource(file),
+    ),
+    host: {
+      readFile: file => {
+        const contents = files.get(path.resolve(file));
+        if (!contents) return;
+        if (contents[0] === 0xff && contents[1] === 0xfe)
+          return new TextDecoder('utf-16le').decode(contents);
+        if (contents[0] === 0xfe && contents[1] === 0xff)
+          return new TextDecoder('utf-16be').decode(contents);
+        return new TextDecoder().decode(contents);
+      },
+      fileExists: file => files.has(path.resolve(file)),
+      directoryExists: directory => directories.has(path.resolve(directory)),
+      getDirectories: directory => [
+        ...(directories.get(path.resolve(directory)) ?? []),
+      ],
+      realpath: file => path.resolve(file),
+    },
+  };
   try {
-    const root = path.join(directory, repo.webPath);
-    mkdirSync(path.join(root, 'src'), { recursive: true });
-    let baseline;
-    for (const [index, { file }] of entries.entries()) {
-      if (file === baselineFile) {
-        baseline = contents[index].toString('utf8');
-      } else {
-        const destination = path.join(directory, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, contents[index]);
-      }
-    }
-    try {
-      return inspect(root, baseline);
-    } catch (error) {
-      throw new Error(error.message.replaceAll(directory + '/', ''));
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+    return inspect(root, baseline, inputs);
+  } catch (error) {
+    throw new Error(error.message.replaceAll(repo.root + path.sep, ''));
   }
 }
 
@@ -203,6 +223,19 @@ function renamedFiles(repo, base, revision) {
 
 export function continuity(repo, base, revision, historical = false) {
   const renames = renamedFiles(repo, base, revision);
+  const changed = commitPattern.test(revision)
+    ? new Set(
+        records(
+          diff(
+            repo,
+            base,
+            revision,
+            ['--name-only', '-z', '--no-renames'],
+            [path.join(repo.webPath, 'src')],
+          ),
+        ),
+      )
+    : undefined;
   const hunks = new Map();
   const originalFiles = new Map();
 
@@ -254,7 +287,12 @@ export function continuity(repo, base, revision, historical = false) {
   function samePosition(old, current) {
     if (!sameFile(old.file, current.file) || old.column !== current.column)
       return false;
-    if (old.file !== current.file && renames.get(old.file) === current.file)
+    if (
+      (old.file !== current.file && renames.get(old.file) === current.file) ||
+      (old.file === current.file &&
+        changed &&
+        !changed.has(path.join(repo.webPath, current.file)))
+    )
       return old.line === current.line;
     const key = JSON.stringify([old.file, current.file]);
     if (!hunks.has(key)) {

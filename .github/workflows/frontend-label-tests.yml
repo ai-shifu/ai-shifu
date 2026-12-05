@@ -1,0 +1,21 @@
+name: Frontend wording checker tests
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/frontend-label-check/**'
+      - '.github/workflows/frontend-label-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scripts/frontend-label-check
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm_config_engine_strict=true npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run type-check && npm test
