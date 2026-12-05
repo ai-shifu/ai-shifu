@@ -13,6 +13,12 @@ const customJestConfig = {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
   testEnvironment: 'jest-environment-jsdom',
+  // Launches Chromium, so the browser suite runs this file explicitly.
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '/.next/',
+    '<rootDir>/src/components/outline-tree/OutlineTree.touch-layout.test.tsx',
+  ],
   testMatch: [
     '<rootDir>/src/__tests__/**/*.{test,spec}.{js,jsx,ts,tsx}',
     '<rootDir>/src/**/*.{test,spec}.{js,jsx,ts,tsx}',
