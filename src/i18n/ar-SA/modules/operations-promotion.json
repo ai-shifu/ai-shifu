@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "أدخل عدد الأرصدة المجانية",
     "campaignPrice": "سعر الحملة",
     "campaignPricePlaceholder": "أدخل سعر الحملة",
+    "currencyFallback": "CNY",
     "dialogTitle": "إنشاء حملة باقة",
     "editDialogTitle": "تعديل حملة الباقة",
     "hitOrderCount": "عدد الطلبات المطابقة",

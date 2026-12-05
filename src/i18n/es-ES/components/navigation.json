@@ -1,6 +1,8 @@
 {
   "__namespace__": "component.navigation",
+  "breadcrumb": "Ruta de navegación",
   "contactUs": "Contacta con nosotros",
   "foldSidebar": "Contraer la navegación",
-  "openSidebar": "Expandir la navegación"
+  "openSidebar": "Expandir la navegación",
+  "pagination": "Paginación"
 }

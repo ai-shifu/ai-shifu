@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "براہ کرم گفٹ کریڈٹس کی تعداد درج کریں۔",
     "campaignPrice": "سرگرمی کی قیمت",
     "campaignPricePlaceholder": "براہ کرم ایونٹ کی قیمت درج کریں۔",
+    "currencyFallback": "CNY",
     "dialogTitle": "ایک نیا پلان سرگرمی بنائیں",
     "editDialogTitle": "پلان کی سرگرمیوں میں ترمیم کریں۔",
     "hitOrderCount": "پیشکش لاگو ہونے والے آرڈرز کی تعداد",

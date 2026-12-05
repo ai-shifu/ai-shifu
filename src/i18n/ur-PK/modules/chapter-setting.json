@@ -1,6 +1,7 @@
 {
   "__namespace__": "module.chapterSetting",
   "addLesson": "شامل کریں",
+  "addLessonAriaLabel": "سبق شامل کریں",
   "chapterName": "باب کا نام",
   "chapterNamePlaceholder": "باب کا نام درج کریں",
   "chapterSettingsTitle": "باب کی ترتیبات",

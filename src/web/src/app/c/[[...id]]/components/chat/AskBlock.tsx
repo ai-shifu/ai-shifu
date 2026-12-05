@@ -1016,7 +1016,11 @@ export default function AskBlock({
                     type='button'
                     className={styles.mobileActionButton}
                     onClick={handleToggleFullscreen}
-                    aria-label={isFullscreen ? 'Collapse' : 'Expand'}
+                    aria-label={
+                      isFullscreen
+                        ? t('common.core.collapse')
+                        : t('common.core.expand')
+                    }
                   >
                     {isFullscreen ? (
                       <Minimize2 size={18} />
@@ -1028,7 +1032,7 @@ export default function AskBlock({
                     type='button'
                     className={styles.mobileActionButton}
                     onClick={handleClose}
-                    aria-label='Close'
+                    aria-label={t('common.core.close')}
                   >
                     <X size={18} />
                   </button>
@@ -1075,7 +1079,7 @@ export default function AskBlock({
             type='button'
             className={styles.desktopSlideActionButton}
             onClick={handleClose}
-            aria-label='Close'
+            aria-label={t('common.core.close')}
           >
             <X size={18} />
           </button>

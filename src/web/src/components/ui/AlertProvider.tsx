@@ -1,5 +1,6 @@
 'use client';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,12 +35,11 @@ const AlertContext = React.createContext<AlertContextType | undefined>(
 );
 
 export function AlertProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
   const [options, setOptions] = React.useState<AlertOptions>({
     title: '',
     description: '',
-    confirmText: 'Ok',
-    cancelText: 'Cancel',
   });
 
   const showAlert = React.useCallback((options: AlertOptions) => {
@@ -88,7 +88,9 @@ export function AlertProvider({ children }: { children: React.ReactNode }) {
                 className='h-8'
                 onClick={handleConfirm}
               >
-                {options.confirmText || options.cancelText || 'Close'}
+                {options.confirmText ||
+                  options.cancelText ||
+                  t('common.core.close')}
               </AlertDialogAction>
             ) : (
               <>
@@ -96,13 +98,13 @@ export function AlertProvider({ children }: { children: React.ReactNode }) {
                   className='h-8'
                   onClick={handleCancel}
                 >
-                  {options.cancelText || 'Cancel'}
+                  {options.cancelText || t('common.core.cancel')}
                 </AlertDialogCancel>
                 <AlertDialogAction
                   className='h-8'
                   onClick={handleConfirm}
                 >
-                  {options.confirmText || 'Confirm'}
+                  {options.confirmText || t('common.core.confirm')}
                 </AlertDialogAction>
               </>
             )}

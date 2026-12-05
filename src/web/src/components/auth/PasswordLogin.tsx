@@ -328,7 +328,11 @@ export function PasswordLogin({
                 className='absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground'
                 onClick={() => setShowPassword(!showPassword)}
                 tabIndex={-1}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={
+                  showPassword
+                    ? t('module.auth.hidePassword')
+                    : t('module.auth.showPassword')
+                }
               >
                 {showPassword ? (
                   <EyeOff className='h-4 w-4' />
