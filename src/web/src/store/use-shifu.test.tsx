@@ -1056,6 +1056,60 @@ describe('useShifu lesson drafts', () => {
     },
   );
 
+  it('keeps the retained edit when discard reads a body from a different revision', async () => {
+    const conflict = Object.assign(new Error('Revision conflict'), {
+      code: 4007,
+    });
+    mockSaveMdflow.mockRejectedValueOnce(conflict);
+    const result = await renderCourse();
+    const target = { shifu_bid: 'shifu-1', outline_bid: 'lesson-1' };
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentNode(lesson('lesson-1'));
+      await actions.loadMdflow('lesson-1', 'shifu-1');
+    });
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow('Retained local edit');
+      await actions.saveMdflow({
+        ...target,
+        data: 'Retained local edit',
+      });
+    });
+    const [failure] = result.current.failedLessonSaves;
+    mockGetShifuDraftMeta
+      .mockResolvedValueOnce({ revision: 9 })
+      .mockResolvedValueOnce({ revision: 10 });
+    mockGetMdflow.mockResolvedValueOnce('Draft changed during the read');
+    await act(async () => {
+      await expect(
+        result.current.actions.recoverLessonSave(failure, 'discard'),
+      ).rejects.toThrow('The saved revision changed while loading the lesson');
+    });
+    expect(result.current.failedLessonSaves).toEqual([failure]);
+    expect(result.current.mdflow).toBe('Retained local edit');
+
+    mockGetShifuDraftMeta.mockResolvedValue({ revision: 10 });
+    mockGetMdflow.mockResolvedValueOnce('Stable saved body');
+    await act(async () => {
+      await result.current.actions.recoverLessonSave(failure, 'discard');
+    });
+    expect(result.current.mdflow).toBe('Stable saved body');
+    expect(result.current.baseRevision).toBe(10);
+    expect(result.current.failedLessonSaves).toEqual([]);
+
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow('New edit');
+      await actions.saveMdflow({ ...target, data: 'New edit' });
+    });
+    expect(mockSaveMdflow).toHaveBeenLastCalledWith({
+      ...target,
+      data: 'New edit',
+      base_revision: 10,
+    });
+  });
+
   it('waits for an in-flight autosave and saves a subsequent edit with the returned revision', async () => {
     const pending = createDeferred<{ new_revision: number }>();
     mockSaveMdflow.mockReturnValueOnce(pending.promise);

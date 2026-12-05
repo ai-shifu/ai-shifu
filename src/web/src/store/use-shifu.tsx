@@ -2220,17 +2220,24 @@ export const ShifuProvider = ({
         return;
       }
       const target = { shifu_bid: shifuId, outline_bid: outlineId };
-      const meta: DraftMeta = await api.getShifuDraftMeta(target);
-      const serverContent: string | undefined = meta?.deleted
+      const before: DraftMeta = await api.getShifuDraftMeta(target);
+      const serverContent: string | undefined = before?.deleted
         ? undefined
         : ((await api.getMdflow(target)) ?? '');
+      const meta: DraftMeta = await api.getShifuDraftMeta(target);
       if (failedDraftsRef.current.get(outlineId) !== retained) {
         return;
       }
+      if (
+        !Number.isInteger(meta?.revision) ||
+        meta.revision !== before?.revision ||
+        Boolean(meta.deleted) !== Boolean(before?.deleted)
+      ) {
+        throw new Error('The saved revision changed while loading the lesson');
+      }
       draft.persisted = serverContent;
       draft.content = serverContent ?? '';
-      draft.revision =
-        typeof meta?.revision === 'number' ? meta.revision : null;
+      draft.revision = meta.revision;
       updateLessonDraftConflict(draft, false);
       if (lessonDraftRef.current === draft) {
         setMdflow(draft.content);
