@@ -72,6 +72,8 @@ export class UnresolvedLessonSavesError extends Error {
   }
 }
 
+const RESERVED_PROFILE_KEY_CODE = 4022;
+
 const updateLessonDraftConflict = (draft: LessonDraft, conflicted: boolean) => {
   draft.conflicted = conflicted;
   if (conflicted) {
@@ -305,7 +307,10 @@ export const ShifuProvider = ({
     setIsMdflowLoadedState(loaded);
   }, []);
   const failedDraftsRef = useRef(
-    new Map<string, { draft: LessonDraft; failure: FailedLessonSave }>(),
+    new Map<
+      string,
+      { draft: LessonDraft; content: string; failure: FailedLessonSave }
+    >(),
   );
   const recoveringLessonsRef = useRef(new Set<string>());
   const listFailedLessonSaves = (shifuId: string) =>
@@ -322,11 +327,16 @@ export const ShifuProvider = ({
     reason: FailedLessonSave['reason'],
   ) => {
     const previous = failedDraftsRef.current.get(draft.outlineId);
-    if (previous?.draft === draft && previous.failure.reason === reason) {
+    if (
+      previous?.draft === draft &&
+      previous.failure.reason === reason &&
+      previous.content === draft.content
+    ) {
       return;
     }
     failedDraftsRef.current.set(draft.outlineId, {
       draft,
+      content: draft.content,
       failure: {
         shifuId: draft.shifuId,
         outlineId: draft.outlineId,
@@ -1950,14 +1960,22 @@ export const ShifuProvider = ({
     }
     const trackingIdentity = getTrackingIdentityGeneration();
     return () =>
-      persistMdflow(draft, data, trackingIdentity, payload?.base_revision);
+      persistMdflow(draft, data, trackingIdentity, {
+        revision: payload?.base_revision,
+      });
   };
 
   const persistMdflow = async (
     draft: LessonDraft,
     data: string,
     trackingIdentity: number,
-    revision?: number,
+    {
+      revision,
+      explicitRetry = false,
+    }: {
+      revision?: number;
+      explicitRetry?: boolean;
+    } = {},
   ) => {
     const { shifuId, outlineId } = draft;
     const recoveryGeneration = draft.recoveryGeneration;
@@ -1999,6 +2017,7 @@ export const ShifuProvider = ({
         draft.conflicted ||
         draft.recoveryGeneration !== recoveryGeneration ||
         retained?.failure.reason === 'conflict' ||
+        (retained?.failure.reason === 'validation' && !explicitRetry) ||
         (!retained && data === draft.persisted)
       ) {
         return;
@@ -2049,7 +2068,10 @@ export const ShifuProvider = ({
         outcome = 'success';
       } catch (error: any) {
         if (error?.code !== 4007) {
-          retainFailedSave(draft, 'failed');
+          const canCorrect =
+            error?.code === RESERVED_PROFILE_KEY_CODE ||
+            retained?.failure.reason === 'validation';
+          retainFailedSave(draft, canCorrect ? 'validation' : 'failed');
           if (lessonDraftRef.current === draft) {
             debouncedAutoSaveRef.current.cancel();
           }
@@ -2171,6 +2193,7 @@ export const ShifuProvider = ({
           draft,
           draft.content,
           getTrackingIdentityGeneration(),
+          { explicitRetry: true },
         );
         return;
       }
@@ -2186,6 +2209,9 @@ export const ShifuProvider = ({
       const serverContent: string | undefined = meta?.deleted
         ? undefined
         : ((await api.getMdflow(target)) ?? '');
+      if (failedDraftsRef.current.get(outlineId) !== retained) {
+        return;
+      }
       draft.persisted = serverContent;
       draft.content = serverContent ?? '';
       draft.revision =
@@ -2211,22 +2237,26 @@ export const ShifuProvider = ({
       retained?.failure === failure &&
       failure.shifuId === latestCourseStateRef.current.currentShifuBid
     ) {
-      return retained.draft.content;
+      return retained.content;
     }
   };
 
   const setCurrentMdflow = (value: string) => {
     const draft = lessonDraftRef.current;
+    const retained = draft && failedDraftsRef.current.get(draft.outlineId);
     if (
       draft?.persisted === undefined ||
       !draft.loaded ||
-      failedDraftsRef.current.has(draft.outlineId) ||
+      (retained && retained.failure.reason !== 'validation') ||
       draft.outlineId !== currentNode?.bid ||
       draft.shifuId !== currentShifu?.bid
     ) {
       return;
     }
     draft.content = value;
+    if (retained) {
+      retainFailedSave(draft, 'validation');
+    }
     setMdflow(value);
   };
 

@@ -23,7 +23,8 @@
     "returnToEditing": "Revenir à la modification",
     "unnamedLesson": "Leçon sans titre",
     "unsavedTitle": "Modifications de leçons non enregistrées",
-    "useSaved": "Utiliser le brouillon enregistré"
+    "useSaved": "Utiliser le brouillon enregistré",
+    "validation": "« {lesson} » utilise un nom de variable réservé. Renommez la variable, puis réessayez d’enregistrer."
   },
   "history": {
     "backToDocument": "Retour au document",

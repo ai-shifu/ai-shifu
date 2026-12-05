@@ -23,7 +23,8 @@
     "returnToEditing": "返回编辑",
     "unnamedLesson": "未命名课节",
     "unsavedTitle": "课节有未保存的修改",
-    "useSaved": "使用已保存的草稿"
+    "useSaved": "使用已保存的草稿",
+    "validation": "「{lesson}」使用了保留变量名。请修改变量名，再重试保存。"
   },
   "history": {
     "backToDocument": "返回文档",

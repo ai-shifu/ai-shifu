@@ -66,10 +66,12 @@ function FailedLesson({ failure, actions }: RecoveryProps) {
       >
         {failure.reason === 'conflict'
           ? t('module.shifu.draftRecovery.conflict', { lesson })
-          : t('module.shifu.draftRecovery.failed', { lesson })}
+          : failure.reason === 'validation'
+            ? t('module.shifu.draftRecovery.validation', { lesson })
+            : t('module.shifu.draftRecovery.failed', { lesson })}
       </p>
       <div className='flex flex-wrap gap-2'>
-        {failure.reason === 'failed' && (
+        {failure.reason !== 'conflict' && (
           <Button
             type='button'
             variant='outline'

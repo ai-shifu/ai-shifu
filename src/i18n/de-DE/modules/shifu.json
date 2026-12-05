@@ -23,7 +23,8 @@
     "returnToEditing": "Zur Bearbeitung zurückkehren",
     "unnamedLesson": "Unbenannte Lektion",
     "unsavedTitle": "Ungespeicherte Änderungen an Lektionen",
-    "useSaved": "Gespeicherten Entwurf verwenden"
+    "useSaved": "Gespeicherten Entwurf verwenden",
+    "validation": "„{lesson}“ enthält einen reservierten Variablennamen. Benenne die Variable um und speichere erneut."
   },
   "history": {
     "backToDocument": "Zurück zum Dokument",

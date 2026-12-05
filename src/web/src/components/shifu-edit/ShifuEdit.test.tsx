@@ -696,6 +696,52 @@ describe('ShifuEdit draft conflict checks', () => {
     ]);
   });
 
+  test('lets the teacher correct a validation-rejected draft and choose Retry save', async () => {
+    setLessonNode();
+    const failure: FailedLessonSave = {
+      shifuId: 'shifu-1',
+      outlineId: 'lesson-1',
+      lessonName: 'Lesson 1',
+      reason: 'validation',
+    };
+    mockShifuState.failedLessonSaves = [failure];
+    mockShifuState.mdflow = '?[{{ sys_custom }} ...Answer]';
+    baseActions.getRetainedLessonContent.mockImplementation(
+      () => mockShifuState.mdflow,
+    );
+    render(<ScriptEditor id='shifu-1' />);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'module.shifu.draftRecovery.validation',
+    );
+    const editorProps = mockMarkdownFlowEditor.mock.lastCall?.[0] as {
+      disabled: boolean;
+      onChange: (value: string) => void;
+    };
+    expect(editorProps.disabled).toBe(false);
+    const corrected = '?[{{ learner_custom }} ...Answer]';
+    act(() => editorProps.onChange(corrected));
+    expect(baseActions.setCurrentMdflow).toHaveBeenCalledWith(corrected);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'module.shifu.draftRecovery.retry',
+        }),
+      );
+    });
+    expect(baseActions.recoverLessonSave).toHaveBeenCalledWith(
+      failure,
+      'retry',
+    );
+    expect(mockTrackEvent.mock.calls).toStrictEqual([
+      [
+        'creator_lesson_draft_recovery_action',
+        { surface: 'editor', action: 'retry' },
+      ],
+    ]);
+  });
+
   test('autosaves the first edit after recovery while draft metadata is loading', async () => {
     jest.useFakeTimers();
     mockUseRealShifu = true;

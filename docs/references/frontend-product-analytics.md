@@ -760,6 +760,9 @@ context are handled separately by the shared transport.
   course confirmation. Closing a course confirmation counts as returning to
   editing. Discard cancellation, stale clicks, and repeat clicks during a
   pending recovery operation are excluded. A new deliberate action counts again.
+  A teacher correcting a validation-rejected draft enters the same recovery
+  funnel when they choose Retry save. Typing a correction emits no recovery
+  event. Its retry write still reports a request outcome.
 - Population: Signed-in teachers and collaborators editing a course in the
   web editor with retained lesson edits. Exclude read-only viewers and
   actions that encounter no retained edits.

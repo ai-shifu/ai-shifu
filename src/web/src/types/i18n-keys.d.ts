@@ -3500,6 +3500,7 @@ export type I18nKey =
   | 'module.shifu.draftRecovery.unnamedLesson'
   | 'module.shifu.draftRecovery.unsavedTitle'
   | 'module.shifu.draftRecovery.useSaved'
+  | 'module.shifu.draftRecovery.validation'
   | 'module.shifu.history.backToDocument'
   | 'module.shifu.history.confirmDescription'
   | 'module.shifu.history.confirmLoadFailed'

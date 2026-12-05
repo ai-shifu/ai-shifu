@@ -23,7 +23,8 @@
     "returnToEditing": "Return to editing",
     "unnamedLesson": "Untitled lesson",
     "unsavedTitle": "Unsaved lesson edits",
-    "useSaved": "Use saved draft"
+    "useSaved": "Use saved draft",
+    "validation": "“{lesson}” uses a reserved variable name. Rename the variable, then retry saving."
   },
   "history": {
     "backToDocument": "Back to document",

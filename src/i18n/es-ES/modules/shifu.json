@@ -23,7 +23,8 @@
     "returnToEditing": "Volver a editar",
     "unnamedLesson": "Lección sin título",
     "unsavedTitle": "Cambios de lecciones sin guardar",
-    "useSaved": "Usar el borrador guardado"
+    "useSaved": "Usar el borrador guardado",
+    "validation": "«{lesson}» usa un nombre de variable reservado. Cambia el nombre de la variable y vuelve a intentar guardar."
   },
   "history": {
     "backToDocument": "Volver al documento",

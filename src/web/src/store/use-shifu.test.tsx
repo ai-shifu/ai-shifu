@@ -685,6 +685,58 @@ describe('useShifu lesson drafts', () => {
     },
   );
 
+  it('retains corrections to validation-rejected text until an explicit strict retry', async () => {
+    const rejection = Object.assign(new Error('Reserved key'), { code: 4022 });
+    mockSaveMdflow.mockRejectedValueOnce(rejection);
+    const result = await renderCourse();
+    const target = { shifu_bid: 'shifu-1', outline_bid: 'lesson-1' };
+    const invalid = '?[{{ sys_custom }} ...Answer]';
+    const corrected = '?[{{ learner_custom }} ...Answer]';
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentNode(lesson('lesson-1'));
+      await actions.loadMdflow('lesson-1', 'shifu-1');
+    });
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow(invalid);
+      await expect(
+        actions.saveMdflow({ ...target, data: invalid }),
+      ).rejects.toBe(rejection);
+    });
+    const [rejected] = result.current.failedLessonSaves;
+    expect(rejected.reason).toBe('validation');
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow(corrected);
+      await actions.autoSaveBlocks({ ...target, data: corrected });
+      actions.flushAutoSaveBlocks({ ...target, data: corrected });
+      await expect(
+        actions.saveMdflow(undefined, [rejected]),
+      ).rejects.toBeInstanceOf(UnresolvedLessonSavesError);
+      actions.setCurrentNode(lesson('lesson-2'));
+      await actions.loadMdflow('lesson-2', 'shifu-1');
+      actions.setCurrentNode(lesson('lesson-1'));
+      await actions.loadMdflow('lesson-1', 'shifu-1');
+    });
+    expect(mockSaveMdflow).toHaveBeenCalledTimes(1);
+    expect(mockRecoverMdflow).not.toHaveBeenCalled();
+    expect(result.current.mdflow).toBe(corrected);
+    expect(result.current.failedLessonSaves[0]).not.toBe(rejected);
+
+    await act(async () => {
+      await result.current.actions.recoverLessonSave(
+        result.current.failedLessonSaves[0],
+        'retry',
+      );
+    });
+    expect(mockRecoverMdflow.mock.calls).toStrictEqual([
+      [{ ...target, base_revision: 9, data: corrected }],
+    ]);
+    expect(result.current.failedLessonSaves).toEqual([]);
+    expect(result.current.actions.hasUnsavedMdflow('lesson-1')).toBe(false);
+  });
+
   it('does not replay older queued snapshots after recovering the latest edit', async () => {
     const write = createDeferred<{ new_revision: number }>();
     mockSaveMdflow.mockReturnValueOnce(write.promise);

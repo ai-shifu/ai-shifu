@@ -140,7 +140,7 @@ export interface FailedLessonSave {
   shifuId: string;
   outlineId: string;
   lessonName: string;
-  reason: 'failed' | 'conflict';
+  reason: 'failed' | 'conflict' | 'validation';
 }
 
 export interface ShifuState {

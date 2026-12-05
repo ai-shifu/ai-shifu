@@ -257,9 +257,12 @@ const ScriptEditor = ({
     autosavePaused,
     failedLessonSaves = [],
   } = useShifu();
-  const activeSaveFailure = failedLessonSaves.some(
+  const activeFailedSave = failedLessonSaves.find(
     failure => failure.outlineId === currentNode?.bid,
   );
+  const activeSaveFailure = Boolean(activeFailedSave);
+  const isRetainedDraftLocked =
+    activeSaveFailure && activeFailedSave?.reason !== 'validation';
   const currentUserId = profile?.user_bid || profile?.user_id || '';
   const isCourseOwner = profile
     ? Boolean(
@@ -1568,7 +1571,7 @@ const ScriptEditor = ({
       : !hasHiddenVariables;
 
   const onChangeMdflow = (value: string) => {
-    if (!activeSaveFailure) {
+    if (!isRetainedDraftLocked) {
       commitMdflowChange(value);
     }
   };
@@ -2179,7 +2182,7 @@ const ScriptEditor = ({
                       disabled={
                         currentShifu?.readonly ||
                         !isMdflowLoaded ||
-                        activeSaveFailure
+                        isRetainedDraftLocked
                       }
                       content={editorContent}
                       onChange={onChangeMdflow}
