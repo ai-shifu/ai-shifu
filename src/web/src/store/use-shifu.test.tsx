@@ -482,10 +482,16 @@ describe('useShifu lesson drafts', () => {
       actions.setCurrentMdflow('Third edit');
       saving = actions.saveMdflow();
     });
-    const saveOutcome = saving.then(
-      () => 'ready',
-      () => 'blocked',
-    );
+    const saveFinished = jest.fn();
+    const saveOutcome = saving
+      .then(
+        () => 'ready',
+        () => 'blocked',
+      )
+      .then(outcome => {
+        saveFinished();
+        return outcome;
+      });
     expect(result.current.isSaving).toBe(true);
 
     await act(async () => {
@@ -526,18 +532,91 @@ describe('useShifu lesson drafts', () => {
 
     await act(async () => {
       metadata.resolve({ revision: 10 });
-      expect(await saveOutcome).toBe('blocked');
+      await metadata.promise;
     });
+    expect(saveFinished).not.toHaveBeenCalled();
     expect(result.current.isSaving).toBe(true);
     expect(mockSaveMdflow).toHaveBeenCalledTimes(2);
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       otherWrite.resolve({ new_revision: 11 });
-      await otherWrite.promise;
+      expect(await saveOutcome).toBe('blocked');
     });
     expect(result.current.isSaving).toBe(false);
   });
+
+  it.each(['submitted', 'debounced'])(
+    'includes a %s edit made while course preparation waits for another lesson',
+    async timing => {
+      const first = createDeferred<{ new_revision: number }>();
+      const second = createDeferred<{ new_revision: number }>();
+      mockSaveMdflow
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        const result = await renderCourse();
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentNode(lesson('lesson-1'));
+          await actions.loadMdflow('lesson-1', 'shifu-1');
+        });
+        let preparing!: Promise<unknown>;
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentMdflow('First lesson edit');
+          await actions.autoSaveBlocks();
+          actions.setCurrentNode({ ...lesson('chapter-1'), depth: 0 });
+        });
+        const prepared = jest.fn();
+        act(() => {
+          preparing = result.current.actions.saveMdflow().then(
+            () => prepared(),
+            error => {
+              prepared(error);
+              return error;
+            },
+          );
+        });
+        await act(async () => {
+          const { actions } = result.current;
+          actions.setCurrentNode(lesson('lesson-2'));
+          await actions.loadMdflow('lesson-2', 'shifu-1');
+        });
+        act(() => {
+          const { actions } = result.current;
+          actions.setCurrentMdflow('Second lesson edit');
+          void actions.autoSaveBlocks();
+          if (timing === 'submitted') {
+            actions.flushAutoSaveBlocks();
+          }
+        });
+        expect(mockSaveMdflow).toHaveBeenCalledTimes(
+          timing === 'submitted' ? 2 : 1,
+        );
+        await act(async () => {
+          first.resolve({ new_revision: 10 });
+          await first.promise;
+        });
+        expect(mockSaveMdflow).toHaveBeenCalledTimes(2);
+        expect(prepared).not.toHaveBeenCalled();
+        await act(async () => {
+          second.reject(new Error('Connection lost'));
+          expect(await preparing).toMatchObject({
+            failures: [{ outlineId: 'lesson-2', reason: 'failed' }],
+          });
+        });
+        await expect(
+          result.current.actions.saveMdflow(),
+        ).rejects.toBeInstanceOf(UnresolvedLessonSavesError);
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
 
   it('shows the saving status when a queued duplicate retries a failed write', async () => {
     const first = createDeferred<{ new_revision: number }>();

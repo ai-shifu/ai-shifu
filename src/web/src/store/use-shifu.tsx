@@ -2155,27 +2155,34 @@ export const ShifuProvider = ({
 
     // Course preview and publish consume saved drafts from every lesson.
     const shifuId = currentShifu?.bid ?? '';
-    const pendingCourseSaves = [...savesByOutlineRef.current.values()]
-      .filter(({ draft }) => draft.shifuId === shifuId)
-      .map(({ promise }) => promise);
-    const results = await Promise.allSettled([
-      savingCurrentLesson,
-      ...pendingCourseSaves,
-    ]);
-    if (latestCourseStateRef.current.currentShifuBid !== shifuId) {
-      throw new Error('The course changed while preparing its draft');
+    const assertSameCourse = () => {
+      if (latestCourseStateRef.current.currentShifuBid !== shifuId) {
+        throw new Error('The course changed while preparing its draft');
+      }
+    };
+    const getPendingCourseSaves = () =>
+      [...savesByOutlineRef.current.values()]
+        .filter(({ draft }) => draft.shifuId === shifuId)
+        .map(({ promise }) => promise);
+    assertSameCourse();
+    let pending = getPendingCourseSaves();
+    if (savingCurrentLesson) {
+      pending.push(savingCurrentLesson);
+    }
+    const waitedFor = new Set<Promise<void>>();
+    while (pending.length) {
+      pending.forEach(promise => waitedFor.add(promise));
+      // Failed writes remain represented by their retained snapshots.
+      await Promise.allSettled(pending);
+      assertSameCourse();
+      debouncedAutoSaveRef.current.flush();
+      pending = getPendingCourseSaves().filter(
+        promise => !waitedFor.has(promise),
+      );
     }
     const failures = listFailedLessonSaves(shifuId);
     if (failures.some(failure => !acceptedFailures.includes(failure))) {
       throw new UnresolvedLessonSavesError(failures);
-    }
-    // A known retained failure has its own confirmation. Preserve reporting
-    // for any other rejection when no retained edits can account for it.
-    if (!failures.length) {
-      const rejected = results.find(result => result.status === 'rejected');
-      if (rejected) {
-        throw rejected.reason;
-      }
     }
   };
 

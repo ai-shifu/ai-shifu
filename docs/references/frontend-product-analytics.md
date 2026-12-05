@@ -763,6 +763,8 @@ context are handled separately by the shared transport.
   A teacher correcting a validation-rejected draft enters the same recovery
   funnel when they choose Retry save. Typing a correction emits no recovery
   event. Its retry write still reports a request outcome.
+  Preview and Publish wait for writes started during draft preparation before
+  showing the lessons that still have unsaved edits.
 - Population: Signed-in teachers and collaborators editing a course in the
   web editor with retained lesson edits. Exclude read-only viewers and
   actions that encounter no retained edits.
