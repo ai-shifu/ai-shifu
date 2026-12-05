@@ -135,7 +135,10 @@ migration explicitly replaces them.
 
 ## Decision Log
 
-- Decision: treat this as a path-contract migration, not a Web frontend product or
+These entries record the names and compatibility decisions in effect during
+the 2026 migration.
+
+- Decision: treat this as a path-contract migration, not a Cook Web product or
   container rename.
   Rationale: the requested change is the repository directory name. Renaming
   deployed images, Compose services, Nginx upstreams, secrets, or registry
@@ -147,7 +150,7 @@ migration explicitly replaces them.
   while clickable commands and continuation instructions stay executable.
   Date/Author: 2026-08-30 / Codex
 - Decision: rename internal technical labels and generated rule filenames when
-  they encode the old directory identity, while retaining explicit Web frontend
+  they encode the old directory identity, while retaining explicit Cook Web
   branding and stable deployment identifiers.
   Rationale: contributor-facing automation should match `src/web` clearly,
   but externally consumed names require backwards compatibility.
@@ -164,7 +167,8 @@ migration explicitly replaces them.
   workflow still needs one bounded fallback for tags created before the rename.
   Date/Author: 2026-09-01 / Codex
 - Decision: supersede the earlier choice to retain `cook-web` as the private
-  frontend npm package name; use `web` in the manifest and lockfile. Keep Web frontend product branding and deployed image, service, and configuration names.
+  frontend npm package name; use `web` in the manifest and lockfile. Keep Cook
+  Web product branding and deployed image, service, and configuration names.
   Rationale: the user explicitly requested this package and guide rename. The
   package is private, and tracked build and deployment consumers reference
   paths or deployment identifiers rather than its npm package name.
@@ -175,7 +179,7 @@ migration explicitly replaces them.
 The Next.js application now lives solely under `src/web/`. GitHub Actions path
 filters, cache inputs, working directories, release metadata, Docker build
 contexts, local helpers, Codex actions, generators, checkers, skills, and
-documentation all resolve that path. The deployment-facing Web frontend image,
+documentation all resolve that path. The deployment-facing Cook Web image,
 service, cache-scope, and environment-variable names remain unchanged.
 
 The release workflow reads the current MarkdownFlow UI lockfile path first and
@@ -185,7 +189,7 @@ checkout and reuses compatible dependencies from that same path. Legacy
 checkout migration and old-path artifact compatibility are intentionally no
 longer supported; users must update their checkout and install dependencies
 under `src/web`. The private npm package name is now `web` in the
-manifest and lockfile; deployment-facing Web frontend identifiers stay unchanged.
+manifest and lockfile. This migration retained the deployment identifiers in use at the time.
 
 The repository harness requires `src/web` and verifies the direct frontend
 development and build entry points. It no longer maintains checks or fixtures

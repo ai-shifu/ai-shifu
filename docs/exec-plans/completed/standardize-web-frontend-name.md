@@ -17,6 +17,8 @@ local development image, and CI targets with the published Web image name.
 - [x] 2026-12-05 12:02 CST: Inventory the current names and legacy compatibility.
 - [x] 2026-12-05 12:08 CST: Validated all Compose modes, the installation overlay, and the packaging and release regressions.
 
+- [x] 2026-12-05 12:48 CST: Added gateway recreation, documented override migration, and covered both paths with upgrade tests.
+
 ## Surprises & Discoveries
 
 The public image names are already current. The Compose services, Nginx
@@ -52,12 +54,15 @@ Update Nginx upstreams, the local image build, and CI build and smoke steps.
 ## Validation and Acceptance
 
 Render each Compose variant and verify service dependencies and image references.
-Run the packaging, release, and document checks.
+Run the packaging, release, and document checks. The Docker packaging workflow
+also upgrades a running gateway against a replacement frontend at a different
+address. The installation tests render the old and migrated GHCR overrides.
 
 ## Idempotence and Recovery
 
-An existing Compose installation can reconcile the retired frontend container
-by applying the same project with orphan removal. Reverting restores the old names.
+Migrate local override keys and reapply the same Compose project with orphan
+removal. The gateway label changes when the upstream name changes, so Compose
+recreates Nginx during the upgrade. See the [installation manual](../../../INSTALL_MANUAL.md#upgrade-an-existing-compose-installation).
 
 ## Interfaces and Dependencies
 
