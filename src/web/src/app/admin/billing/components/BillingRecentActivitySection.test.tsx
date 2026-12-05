@@ -229,7 +229,9 @@ describe('BillingRecentActivitySection', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText('usage-1')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('navigation', { name: 'pagination' }),
+      screen.getByRole('navigation', {
+        name: 'component.navigation.pagination',
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '1' })).toBeInTheDocument();
     const scrollContainer = screen.getByTestId('billing-usage-table-scroll');
@@ -419,7 +421,9 @@ describe('BillingRecentActivitySection', () => {
       screen.getByTestId('billing-usage-table-scroll').style.minHeight,
     ).toBe('');
     expect(
-      screen.queryByRole('navigation', { name: 'pagination' }),
+      screen.queryByRole('navigation', {
+        name: 'component.navigation.pagination',
+      }),
     ).not.toBeInTheDocument();
   });
 
@@ -432,7 +436,9 @@ describe('BillingRecentActivitySection', () => {
       await screen.findByText('module.billing.ledger.loadError'),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('navigation', { name: 'pagination' }),
+      screen.queryByRole('navigation', {
+        name: 'component.navigation.pagination',
+      }),
     ).not.toBeInTheDocument();
   });
 
@@ -531,7 +537,9 @@ describe('BillingRecentActivitySection', () => {
       'ml-auto',
     );
     expect(
-      screen.getByRole('navigation', { name: 'pagination' }),
+      screen.getByRole('navigation', {
+        name: 'component.navigation.pagination',
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '2' })).toHaveAttribute(
       'aria-current',

@@ -945,7 +945,12 @@ export function CreditNotificationTemplateManagementTab({
                             );
                           }}
                         >
-                          <span>{variable.token}</span>
+                          <code
+                            translate='no'
+                            className='font-sans'
+                          >
+                            {variable.token}
+                          </code>
                           <span className='ms-1 text-muted-foreground'>
                             {t(variable.labelKey)}
                           </span>

@@ -127,8 +127,12 @@ const LiveVoiceErrorMessage = ({
       {detail.capacityKeys.map(key => (
         <span key={key}>{t(key)} </span>
       ))}
-      ({detail.code}
-      {detail.closeCode !== null ? `; WebSocket ${detail.closeCode}` : ''})
+      {detail.closeCode === null
+        ? t('module.chat.liveVoiceDiagnosticCode', { code: detail.code })
+        : t('module.chat.liveVoiceDiagnosticWebSocketCode', {
+            code: detail.code,
+            closeCode: detail.closeCode,
+          })}
     </>
   );
 };

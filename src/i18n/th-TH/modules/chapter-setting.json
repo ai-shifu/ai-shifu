@@ -1,6 +1,7 @@
 {
   "__namespace__": "module.chapterSetting",
   "addLesson": "เพิ่ม",
+  "addLessonAriaLabel": "เพิ่มบทเรียน",
   "chapterName": "ชื่อบท",
   "chapterNamePlaceholder": "กรอกชื่อบท",
   "chapterSettingsTitle": "การตั้งค่าบท",

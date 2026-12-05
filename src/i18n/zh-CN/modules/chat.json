@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "课堂模式只展示幻灯片；按 F 切换全屏，按方向键或空格翻页。",
   "closeCatalog": "关闭目录",
   "contentGenerationUnavailable": "内容生成暂时不可用，请稍后再试",
+  "debugConsole": {
+    "clear": "清空",
+    "empty": "等待控制台输出…",
+    "entryCount": "本页已捕获 {count} 条日志",
+    "title": "调试控制台"
+  },
   "generating": "插图生成中...",
   "imageInputInvalid": "最多添加 4 张 JPEG、PNG 或 WebP 图片，每张不超过 5 MB。",
   "imageUploadFailed": "图片上传失败，请重试。",
@@ -40,6 +46,8 @@
   "listenModeTtsDisabled": "当前课程未开启听课模式，无法使用该模式",
   "listenPlaybackSpeedAriaLabel": "播放倍速：{speed}",
   "listenPlaybackSpeedLabel": "播放倍速",
+  "listenPlaybackSpeedOptionAriaLabel": "正常速度的 {speed} 倍",
+  "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "全站活跃语音会话数量已达上限。",
     "global_credentials": "全站未过期语音凭证数量已达上限。",
@@ -49,6 +57,8 @@
     "user_mint_rate": "你发起语音会话的频率过高。",
     "worker_credentials": "当前服务进程的语音凭证数量已达上限。"
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
   "liveVoiceErrorStages": {
     "heartbeat": "维持语音会话",
     "resume": "恢复语音会话",

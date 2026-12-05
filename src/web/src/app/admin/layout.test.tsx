@@ -862,7 +862,10 @@ describe('AdminLayout', () => {
       </AdminLayout>,
     );
 
-    expect(screen.getByLabelText('admin-sidebar-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-sidebar-loading')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     expect(
       screen.queryByRole('link', { name: 'common.core.shifu' }),
     ).not.toBeInTheDocument();
@@ -883,7 +886,10 @@ describe('AdminLayout', () => {
       </AdminLayout>,
     );
 
-    expect(screen.getByLabelText('admin-sidebar-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-sidebar-loading')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     expect(
       screen.queryByRole('link', { name: 'common.core.shifu' }),
     ).not.toBeInTheDocument();
@@ -904,7 +910,10 @@ describe('AdminLayout', () => {
       </AdminLayout>,
     );
 
-    expect(screen.getByLabelText('admin-sidebar-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-sidebar-loading')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     expect(
       screen.queryByRole('link', { name: 'common.core.shifu' }),
     ).not.toBeInTheDocument();
@@ -1172,7 +1181,10 @@ describe('AdminLayout', () => {
       </AdminLayout>,
     );
 
-    expect(screen.getByLabelText('admin-sidebar-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-sidebar-loading')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     expect(
       screen.queryByRole('link', { name: 'common.core.shifu' }),
     ).not.toBeInTheDocument();
@@ -1185,14 +1197,13 @@ describe('AdminLayout', () => {
       </AdminLayout>,
     );
 
-    expect(screen.getAllByAltText('logo')[0].closest('a')).toHaveAttribute(
+    const homeLink = screen.getByRole('link', { name: 'common.core.home' });
+    expect(homeLink).toHaveAttribute(
       'href',
       'https://creator.example.com/home',
     );
-    expect(screen.getAllByAltText('logo')[0].closest('a')).toHaveAttribute(
-      'target',
-      '_blank',
-    );
+    expect(homeLink).toHaveAttribute('target', '_blank');
+    expect(homeLink.querySelectorAll('img[alt=""]')).toHaveLength(2);
   });
 
   test.each([
@@ -1216,14 +1227,9 @@ describe('AdminLayout', () => {
       );
 
       const expectHostBranding = () => {
-        expect(screen.getAllByAltText('logo')[0]).toHaveAttribute(
-          'src',
-          logoUrl,
-        );
-        expect(screen.getAllByAltText('logo')[0].closest('a')).toHaveAttribute(
-          'href',
-          homeUrl,
-        );
+        const homeLink = screen.getByRole('link', { name: 'common.core.home' });
+        expect(homeLink.querySelector('img')).toHaveAttribute('src', logoUrl);
+        expect(homeLink).toHaveAttribute('href', homeUrl);
         expect(mockApplyCreatorBranding).not.toHaveBeenCalled();
       };
 

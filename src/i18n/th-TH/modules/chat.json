@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "โหมดห้องเรียนจะแสดงเฉพาะสไลด์ กด F เพื่อสลับเต็มหน้าจอ และกดปุ่มลูกศรหรือ Space เพื่อเปลี่ยนหน้า",
   "closeCatalog": "ปิดสารบัญ",
   "contentGenerationUnavailable": "การสร้างเนื้อหาไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งภายหลัง",
+  "debugConsole": {
+    "clear": "ล้าง",
+    "empty": "กำลังรอเอาต์พุตจากคอนโซล…",
+    "entryCount": "บันทึกจากหน้านี้ {count} รายการ",
+    "title": "คอนโซลดีบัก"
+  },
   "generating": "กำลังสร้างภาพประกอบ...",
   "imageInputInvalid": "แนบรูปภาพ JPEG, PNG หรือ WebP ได้สูงสุด 4 รูป รูปละไม่เกิน 5 MB",
   "imageUploadFailed": "อัปโหลดรูปภาพไม่สำเร็จ โปรดลองอีกครั้ง",
@@ -40,6 +46,8 @@
   "listenModeTtsDisabled": "หลักสูตรปัจจุบันยังไม่ได้เปิดโหมดฟัง จึงไม่สามารถใช้โหมดนี้ได้",
   "listenPlaybackSpeedAriaLabel": "ความเร็วการเล่น: {speed}",
   "listenPlaybackSpeedLabel": "ความเร็วการเล่น",
+  "listenPlaybackSpeedOptionAriaLabel": "{speed} เท่าของความเร็วปกติ",
+  "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "เซสชันเสียงที่ใช้งานอยู่ของทั้งระบบถึงขีดจำกัดแล้ว",
     "global_credentials": "ข้อมูลรับรองเสียงที่ยังไม่หมดอายุของทั้งระบบถึงขีดจำกัดแล้ว",
@@ -49,6 +57,8 @@
     "user_mint_rate": "คุณเริ่มเซสชันเสียงบ่อยเกินไป",
     "worker_credentials": "โปรเซสเซิร์ฟเวอร์นี้มีข้อมูลรับรองเสียงถึงขีดจำกัดแล้ว"
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
   "liveVoiceErrorStages": {
     "heartbeat": "รักษาเซสชันเสียง",
     "resume": "กลับเข้าสู่เซสชันเสียง",

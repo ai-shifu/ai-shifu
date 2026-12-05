@@ -313,7 +313,7 @@ function RateTable({
                     ) : row.multiplier == null ? (
                       '-'
                     ) : (
-                      `${formatNumber(row.multiplier)}x`
+                      `${formatNumber(row.multiplier)}${t('fields.multiplierSuffix')}`
                     )}
                   </TableCell>
                   <TableCell>

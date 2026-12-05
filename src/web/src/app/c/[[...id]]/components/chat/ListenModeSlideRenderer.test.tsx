@@ -125,7 +125,17 @@ let mockLanguage = 'zh-CN';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { speed: number }) => {
+      if (key === 'module.chat.listenPlaybackSpeedValue') {
+        return `${options?.speed}x`;
+      }
+      if (key === 'module.chat.listenPlaybackSpeedOptionAriaLabel') {
+        return options?.speed === 1
+          ? 'Normal speed'
+          : `${options?.speed} times normal speed`;
+      }
+      return key;
+    },
     i18n: {
       language: mockLanguage,
       resolvedLanguage: mockLanguage,
@@ -2798,10 +2808,12 @@ describe('ListenModeSlideRenderer', () => {
       }),
     );
 
-    for (const label of ['0.75x', '1x', '1.25x', '1.5x', '2x']) {
-      const option = await screen.findByRole('radio', { name: label });
+    for (const speed of [0.75, 1, 1.25, 1.5, 2]) {
+      const option = await screen.findByRole('radio', {
+        name: speed === 1 ? 'Normal speed' : `${speed} times normal speed`,
+      });
 
-      expect(option).toHaveTextContent(label);
+      expect(option).toHaveTextContent(`${speed}x`);
       expect(option.querySelector('img')).not.toBeInTheDocument();
     }
   });
@@ -2830,7 +2842,9 @@ describe('ListenModeSlideRenderer', () => {
         name: 'module.chat.listenPlaybackSpeedAriaLabel',
       }),
     );
-    fireEvent.click(await screen.findByRole('radio', { name: '2x' }));
+    fireEvent.click(
+      await screen.findByRole('radio', { name: '2 times normal speed' }),
+    );
 
     await waitFor(() => {
       expect(audioElement.defaultPlaybackRate).toBe(2);

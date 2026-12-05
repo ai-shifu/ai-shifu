@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "کلاس روم موڈ صرف سلائیڈز دکھاتا ہے۔ فل سکرین پر سوئچ کرنے کے لیے F دبائیں، اور صفحات کو موڑنے کے لیے تیر والے بٹنوں یا اسپیس کو دبائیں۔",
   "closeCatalog": "ڈائریکٹری بند کریں۔",
   "contentGenerationUnavailable": "مواد کی تخلیق عارضی طور پر دستیاب نہیں ہے، براہ کرم بعد میں دوبارہ کوشش کریں۔",
+  "debugConsole": {
+    "clear": "صاف کریں",
+    "empty": "کنسول کی آؤٹ پٹ کا انتظار ہے…",
+    "entryCount": "اس صفحے پر درج شدہ لاگ کی تعداد: {count}",
+    "title": "ڈیبگ کنسول"
+  },
   "generating": "تصویریں تیار کی جا رہی ہیں...",
   "imageInputInvalid": "زیادہ سے زیادہ 4 JPEG، PNG یا WebP تصاویر شامل کریں، ہر تصویر 5 MB تک ہو۔",
   "imageUploadFailed": "تصویر اپ لوڈ نہیں ہو سکی۔ دوبارہ کوشش کریں۔",
@@ -40,6 +46,8 @@
   "listenModeTtsDisabled": "سننے کا موڈ موجودہ کورس کے لیے فعال نہیں ہے اور اسے استعمال نہیں کیا جا سکتا۔",
   "listenPlaybackSpeedAriaLabel": "پلے بیک کی رفتار: {speed}",
   "listenPlaybackSpeedLabel": "پلے بیک کی رفتار",
+  "listenPlaybackSpeedOptionAriaLabel": "عام رفتار سے {speed} گنا",
+  "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "پوری سائٹ پر فعال صوتی سیشنز کی تعداد بالائی حد تک پہنچ گئی ہے۔",
     "global_credentials": "پوری سائٹ پر درست صوتی رسائی کی اسناد کی تعداد حد تک پہنچ گئی ہے۔",
@@ -49,6 +57,8 @@
     "user_mint_rate": "آپ کی صوتی گفتگو شروع کرنے کی شرح حد سے زیادہ ہے۔",
     "worker_credentials": "سروس کے موجودہ عمل میں صوتی رسائی کی اسناد کی تعداد حد تک پہنچ گئی ہے۔"
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
   "liveVoiceErrorStages": {
     "heartbeat": "صوتی سیشن برقرار رکھنا",
     "resume": "صوتی سیشن بحال کرنا",

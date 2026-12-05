@@ -1,4 +1,20 @@
 {
   "__namespace__": "common.errors",
+  "appError": {
+    "badge": "Error de la aplicación",
+    "browserInfo": "Información del navegador",
+    "cause": "Causa",
+    "copied": "Copiado",
+    "copyDetails": "Copiar los detalles del error",
+    "description": "Puedes hacer una captura de pantalla o copiar los datos de abajo para enviárselos al equipo de soporte.",
+    "digest": "Identificador de diagnóstico",
+    "errorName": "Nombre del error",
+    "message": "Mensaje",
+    "pageResourcesUpdatedRefreshing": "Se han actualizado los recursos de la página. Se recargará automáticamente...",
+    "retryAfterRefresh": "Actualizar y volver a intentarlo",
+    "title": "Se ha producido un error en la aplicación",
+    "unknownClientError": "Error desconocido del cliente",
+    "url": "URL"
+  },
   "noPermission": "No tienes permiso para acceder a este contenido"
 }
