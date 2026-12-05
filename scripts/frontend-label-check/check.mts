@@ -5,6 +5,7 @@ import {
   type Bindings,
   type ValueNode,
 } from './forwarded-values.mts';
+import { markupLabels } from './markup.mts';
 
 const labelAttributes = new Set([
   'alt',
@@ -26,11 +27,9 @@ export type Finding = {
   origin: Location;
 };
 
-function location(node: ts.Node): Location {
+function location(node: ts.Node, offset = node.getStart()): Location {
   const file = node.getSourceFile();
-  const { line, character } = file.getLineAndCharacterOfPosition(
-    node.getStart(file),
-  );
+  const { line, character } = file.getLineAndCharacterOfPosition(offset);
   return { file: file.fileName, line: line + 1, column: character + 1 };
 }
 
@@ -111,7 +110,9 @@ export function scan(
   }
 
   function declaration(name: ts.Node) {
-    let symbol = checker.getSymbolAtLocation(name);
+    let symbol = ts.isShorthandPropertyAssignment(name.parent)
+      ? checker.getShorthandAssignmentValueSymbol(name.parent)
+      : checker.getSymbolAtLocation(name);
     if (symbol && symbol.flags & ts.SymbolFlags.Alias)
       symbol = checker.getAliasedSymbol(symbol);
     return symbol?.valueDeclaration;
@@ -134,18 +135,48 @@ export function scan(
     returnedExpressions,
   );
 
-  function inspect(root: ts.Expression | ts.JsxText, role: string) {
+  function memoizedExpressions(
+    node: ts.CallExpression,
+  ): ts.Expression[] | undefined {
+    const hook = checker.getSymbolAtLocation(node.expression)
+      ?.declarations?.[0];
+    const callback = node.arguments[0];
+    if (
+      hook &&
+      ts.isImportSpecifier(hook) &&
+      (hook.propertyName ?? hook.name).text === 'useMemo' &&
+      importSource(hook) === 'react' &&
+      callback &&
+      (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
+    ) {
+      return returnedExpressions(callback.body);
+    }
+  }
+
+  function inspect(
+    root: ts.Expression | ts.JsxText,
+    role: string,
+    asMarkup = false,
+    useNode: ts.Node = root,
+  ) {
     const active = createTraceStack();
-    const usage = location(root);
-    function record(node: ts.Node, wording: string, kind: Finding['kind']) {
+    const usage = location(useNode);
+    let output = { role, markup: asMarkup };
+
+    function record(
+      node: ts.Node,
+      wording: string,
+      kind: Finding['kind'],
+      offset?: number,
+    ) {
       const text = wording.trim().replace(/\s+/g, ' ');
       if (kind === 'literal' && !/\p{L}/u.test(text)) return;
       const finding = {
         kind,
         wording: text,
-        role,
+        role: output.role,
         usage,
-        origin: location(node),
+        origin: location(node, offset),
       };
       const key = JSON.stringify(finding);
       if (!seen.has(key)) {
@@ -159,7 +190,24 @@ export function scan(
         return;
       }
       try {
-        if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) {
+        if (
+          output.markup &&
+          (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node))
+        ) {
+          const previousOutput = output;
+          try {
+            for (const label of markupLabels(node, labelAttributes)) {
+              output = {
+                role: label.role,
+                markup: label.role === 'HTML visible text',
+              };
+              if ('expression' in label) trace(label.expression, bindings);
+              else record(label.origin, label.wording, 'literal', label.offset);
+            }
+          } finally {
+            output = previousOutput;
+          }
+        } else if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) {
           record(node, node.text, 'literal');
         } else if (
           (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
@@ -220,6 +268,13 @@ export function scan(
             }
           }
         } else if (ts.isCallExpression(node)) {
+          if (output.markup) {
+            const memoized = memoizedExpressions(node);
+            if (memoized) {
+              for (const value of memoized) trace(value, bindings);
+              return;
+            }
+          }
           // Arguments may supply the displayed words. Keep opaque calls with
           // inputs unresolved rather than trusting the package name.
           if (!node.arguments.length && comesFromLibrary(node.expression))
@@ -341,6 +396,44 @@ export function scan(
     else inspect(node, 'visible text');
   }
 
+  function inspectLessonButtonMarkup(
+    callee: ts.Expression,
+    props: ts.Expression,
+  ) {
+    // The learner projection inserts this argument into MarkdownFlow content.
+    // Resolve the actual export so that unrelated markup strings stay outside
+    // the scan, even if their variable or function names match.
+    const projection = declaration(callee);
+    if (
+      !projection ||
+      !(
+        ts.isFunctionDeclaration(projection) ||
+        ts.isVariableDeclaration(projection)
+      ) ||
+      !projection.name ||
+      projection.name.getText() !== 'projectReadModeItems' ||
+      !projection
+        .getSourceFile()
+        .fileName.endsWith(
+          '/src/app/c/[[...id]]/components/chat/chat-ui-mode-projection.ts',
+        )
+    )
+      return;
+    inspectObject(
+      props,
+      (name, value) => {
+        if (name === 'askButtonMarkup')
+          inspect(
+            value,
+            'lesson button HTML',
+            true,
+            ts.isObjectLiteralExpression(props) ? value : props,
+          );
+      },
+      () => inspect(props, 'lesson button HTML', true),
+    );
+  }
+
   function visit(node: ts.Node): void {
     if (ts.isJsxText(node)) inspectChild(node, node.parent);
     else if (
@@ -353,7 +446,27 @@ export function scan(
       const name = node.name.getText();
       const init = node.initializer;
       const value = ts.isJsxExpression(init) ? init.expression : init;
-      if (value && labelAttributes.has(name)) {
+      const tag = node.parent.parent.tagName;
+      if (
+        value &&
+        name === 'dangerouslySetInnerHTML' &&
+        ts.isIdentifier(tag) &&
+        /^[a-z]/.test(tag.text)
+      ) {
+        inspectObject(
+          value,
+          (key, item) => {
+            if (key === '__html')
+              inspect(
+                item,
+                'rendered HTML',
+                true,
+                ts.isObjectLiteralExpression(value) ? item : node,
+              );
+          },
+          () => inspect(value, 'rendered HTML', true, node),
+        );
+      } else if (value && labelAttributes.has(name)) {
         if (forwarding.localComponents.has(node.parent.parent))
           forwardedCandidates.push({ node: value, role: name });
         else inspect(value, name);
@@ -369,6 +482,7 @@ export function scan(
     } else if (ts.isCallExpression(node) && node.arguments[0]) {
       const name = node.expression.getText();
       const first = node.arguments[0];
+      inspectLessonButtonMarkup(node.expression, first);
       if (name === 'confirm' || name === 'window.confirm')
         inspect(first, 'confirmation');
       if (name === 'toast' && ts.isObjectLiteralExpression(first)) {
