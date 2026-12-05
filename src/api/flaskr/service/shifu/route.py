@@ -1494,6 +1494,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
 
     @app.route(
         path_prefix + "/shifus/<shifu_bid>/outlines/<outline_bid>/mdflow/recover",
+        endpoint="recover_mdflow_api",
         defaults={"strict_revision": True},
         methods=["POST"],
     )
@@ -1564,14 +1565,9 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                 base_revision = int(base_revision)
             except (TypeError, ValueError):
                 raise_param_error("base_revision")
+        save_options = {"strict_revision": True} if strict_revision else {}
         result = save_shifu_mdflow(
-            app,
-            user_id,
-            shifu_bid,
-            outline_bid,
-            content,
-            base_revision,
-            strict_revision=strict_revision,
+            app, user_id, shifu_bid, outline_bid, content, base_revision, **save_options
         )
         if result.get("conflict"):
             body = json.dumps(
