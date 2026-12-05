@@ -328,6 +328,43 @@ describe('useShifu lesson drafts', () => {
     }
   });
 
+  it('clears the save status when the write settles, before the draft metadata refresh', async () => {
+    const write = createDeferred<{ new_revision: number }>();
+    const meta = createDeferred<{ revision: number }>();
+    mockSaveMdflow.mockReturnValueOnce(write.promise);
+    const result = await renderCourse();
+    await act(async () => {
+      result.current.actions.setCurrentNode(lesson('lesson-1'));
+      await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
+    });
+    mockGetShifuDraftMeta.mockReturnValueOnce(meta.promise);
+
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow('Edited lesson');
+      actions.flushAutoSaveBlocks({
+        shifu_bid: 'shifu-1',
+        outline_bid: 'lesson-1',
+        data: 'Edited lesson',
+      });
+    });
+    expect(result.current.isSaving).toBe(true);
+
+    await act(async () => {
+      write.resolve({ new_revision: 10 });
+      await write.promise;
+    });
+    expect(result.current.baseRevision).toBe(10);
+    expect(result.current.lastSaveTime).not.toBeNull();
+    expect(result.current.isSaving).toBe(false);
+
+    await act(async () => {
+      meta.resolve({ revision: 10 });
+      await meta.promise;
+    });
+    expect(result.current.isSaving).toBe(false);
+  });
+
   it('waits for an in-flight autosave and saves a subsequent edit with the returned revision', async () => {
     const pending = createDeferred<{ new_revision: number }>();
     mockSaveMdflow.mockReturnValueOnce(pending.promise);

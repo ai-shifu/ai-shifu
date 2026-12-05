@@ -1871,6 +1871,15 @@ export const ShifuProvider = ({
       return;
     }
     setPendingLessonSaves(count => count + 1);
+    // The write counts toward the save status until it settles, not until
+    // the draft metadata read that follows it does.
+    let writeSettled = false;
+    const settleWrite = () => {
+      if (!writeSettled) {
+        writeSettled = true;
+        setPendingLessonSaves(count => count - 1);
+      }
+    };
     const save = (async () => {
       if (previousSave) {
         await previousSave.promise.catch(() => undefined);
@@ -1879,12 +1888,17 @@ export const ShifuProvider = ({
         return;
       }
       try {
-        const result = await api.saveMdflow({
-          shifu_bid: shifuId,
-          outline_bid: outlineId,
-          data,
-          base_revision: revision ?? draft.revision ?? undefined,
-        });
+        let result;
+        try {
+          result = await api.saveMdflow({
+            shifu_bid: shifuId,
+            outline_bid: outlineId,
+            data,
+            base_revision: revision ?? draft.revision ?? undefined,
+          });
+        } finally {
+          settleWrite();
+        }
         draft.persisted = data;
         if (typeof result?.new_revision === 'number') {
           draft.revision = result.new_revision;
@@ -1913,7 +1927,7 @@ export const ShifuProvider = ({
     try {
       await save;
     } finally {
-      setPendingLessonSaves(count => count - 1);
+      settleWrite();
       if (saves.get(outlineId)?.promise === save) {
         saves.delete(outlineId);
       }
