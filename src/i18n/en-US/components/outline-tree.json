@@ -4,5 +4,6 @@
   "confirm": "Confirm",
   "confirmDelete": "Confirm Delete",
   "confirmDeleteDescription": "This action cannot be undone. Are you sure you want to delete?",
-  "delete": "Delete"
+  "delete": "Delete",
+  "reorder": "Reorder"
 }

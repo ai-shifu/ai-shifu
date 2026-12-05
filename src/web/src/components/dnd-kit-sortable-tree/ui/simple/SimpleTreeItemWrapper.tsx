@@ -4,6 +4,7 @@
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, Plus, Settings } from 'lucide-react';
 import React, { forwardRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { TreeItemComponentProps } from '../../types';
 import './simple-tree-item-wrapper.css';
 
@@ -58,6 +59,7 @@ export const SimpleTreeItemWrapper = forwardRef<
     onItemClick,
     ...rest
   } = props;
+  const { t } = useTranslation();
 
   const shouldHandleCollapse = !disableCollapseOnItemClick && !!onCollapse;
   const hasCustomItemClick = typeof onItemClick === 'function';
@@ -125,7 +127,7 @@ export const SimpleTreeItemWrapper = forwardRef<
           <div
             className={'dnd-sortable-tree_simple_handle'}
             role='button'
-            aria-label='reorder'
+            aria-label={t('component.outlineTree.reorder')}
             tabIndex={-1}
             onPointerDown={onPointerDown}
           />

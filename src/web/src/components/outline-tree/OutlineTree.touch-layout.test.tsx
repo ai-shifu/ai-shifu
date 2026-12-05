@@ -152,7 +152,7 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
     ).toBe(3);
 
     const handles = page.getByRole('button', {
-      name: 'reorder',
+      name: 'component.outlineTree.reorder',
       exact: true,
       includeHidden: true,
     });

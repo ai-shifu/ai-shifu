@@ -57,7 +57,9 @@ function lessonNames() {
 
 function dragHandle(lessonName: string) {
   const row = screen.getByRole('button', { name: new RegExp(lessonName) });
-  return within(row).getByRole('button', { name: 'reorder' });
+  return within(row).getByRole('button', {
+    name: 'component.outlineTree.reorder',
+  });
 }
 
 function layoutCatalogRows() {
