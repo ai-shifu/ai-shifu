@@ -89,9 +89,13 @@ jest.mock('@/store', () => ({
 jest.mock('@/store/use-user-store', () => ({
   useUserStore: { getState: () => ({ getToken: () => '' }) },
 }));
-jest.mock('@/hooks/use-tracking', () => ({
-  useTracking: () => ({ trackEvent: mockTrackEvent }),
-}));
+jest.mock('@/lib/tracking', () => {
+  const actual = jest.requireActual('@/lib/tracking');
+  return {
+    ...actual,
+    tracking: (...args: unknown[]) => mockTrackEvent(...args),
+  };
+});
 
 jest.mock('@/hooks/use-billing-data', () => ({
   useBillingOverview: () => ({ data: mockBillingOverview }),
@@ -246,7 +250,9 @@ describe('ShifuSettingDialog analytics producer', () => {
     'opens settings by %s with tracking unavailable',
     async input => {
       const user = userEvent.setup();
-      mockTrackEvent.mockResolvedValue(false);
+      mockTrackEvent.mockImplementation(() => {
+        throw new Error('Analytics unavailable');
+      });
       render(
         <ShifuSettingDialog
           shifuId='course-1'
