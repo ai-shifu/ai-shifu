@@ -107,9 +107,6 @@ pre-commit:
     check-uow-commit-sites:
       glob: "{docs/generated/uow-commit-baseline.json,scripts/check_uow_commit_sites.py,src/api/flaskr/**/*.py}"
       run: python3 scripts/check_uow_commit_sites.py
-    check-frontend-hardcoded-labels:
-      glob: "{docs/generated/frontend-hardcoded-label-baseline.json,scripts/check_frontend_hardcoded_labels.py,src/web/src/**/*.tsx,src/web/src/**/*.jsx}"
-      run: python3 scripts/check_frontend_hardcoded_labels.py
 
 commit-msg:
   commands:

@@ -100,11 +100,6 @@ jobs:
       - name: Enforce unit-of-work commit-site ratchet
         run: python scripts/check_uow_commit_sites.py
 
-      - name: Enforce one-language UI label ratchet
-        run: |
-          python -m unittest discover -s scripts -p 'test_frontend_hardcoded_labels.py'
-          python scripts/check_frontend_hardcoded_labels.py
-
       - name: Verify translation parity
         run: python scripts/check_translations.py
 

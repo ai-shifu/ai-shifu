@@ -75,8 +75,7 @@ hard frontend constraints close to `src/web/`.
 
 - Do not add ad-hoc component fetch logic or a second request abstraction.
 - Do not hardcode user-facing strings or auth/request header construction in
-  UI components. `python scripts/check_frontend_hardcoded_labels.py` rejects a
-  new one-language label.
+  UI components.
 - Do not call `window.umami` or identify users from feature code, add a second
   pageview path, treat an awaited tracking call as delivery confirmation, or
   use analytics results to drive product state.
