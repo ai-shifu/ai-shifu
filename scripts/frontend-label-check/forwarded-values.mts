@@ -10,7 +10,7 @@ export type Bindings = ReadonlyMap<
   ts.ParameterDeclaration,
   BoundValue | undefined
 >;
-type BoundValue = { node: ValueNode; bindings: Bindings };
+export type BoundValue = { node: ValueNode; bindings: Bindings };
 type Callable =
   | ts.FunctionDeclaration
   | ts.ArrowFunction
@@ -18,7 +18,10 @@ type Callable =
   | ts.MethodDeclaration;
 type Resolution =
   | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
-  | { kind: 'picker' | 'boundary' }
+  | { kind: 'picker' }
+  | { kind: 'provider' }
+  | { kind: 'component-props'; caller: ts.JsxOpeningLikeElement }
+  | { kind: 'boundary' }
   | { kind: 'missing' }
   | { kind: 'unknown'; node: ts.Node; operation?: string };
 
@@ -65,6 +68,7 @@ export function createForwarding(
   checker: ts.TypeChecker,
   declaration: (node: ts.Node) => ts.Declaration | undefined,
   isPickerHook: (node: ts.Expression) => boolean,
+  comesFromLibrary: (node: ts.Node) => boolean,
   returnedExpressions: (body: ts.ConciseBody) => ts.Expression[],
   sourceBoundary: (
     node: ts.CallExpression,
@@ -130,6 +134,7 @@ export function createForwarding(
   // the same parameter through several calls before the lookup is invoked.
   function* resolve(
     value: BoundValue,
+    includeProps = false,
     initialPath: readonly string[] = [],
   ): Generator<Resolution> {
     const active = createTraceStack();
@@ -199,15 +204,22 @@ export function createForwarding(
           return;
         }
         const callers = componentParameters.get(decl);
-        if (callers && path.length && !decl.dotDotDotToken) {
-          for (const caller of callers)
-            yield* withDefault(
-              readProps(caller, path, reference),
-              decl.initializer,
-              bindings,
-              path,
-            );
-          return;
+        if (callers && !decl.dotDotDotToken) {
+          if (path.length) {
+            for (const caller of callers)
+              yield* withDefault(
+                readProps(caller, path, reference),
+                decl.initializer,
+                bindings,
+                path,
+              );
+            return;
+          }
+          if (includeProps) {
+            for (const caller of callers)
+              yield { kind: 'component-props', caller };
+            return;
+          }
         }
         if (decl.initializer) {
           yield* read({ node: decl.initializer, bindings }, path, reference);
@@ -323,6 +335,14 @@ export function createForwarding(
         ts.isAwaitExpression(node)
       ) {
         yield* read({ node: node.expression, bindings }, path, reference);
+        return;
+      }
+
+      if (comesFromLibrary(node)) {
+        yield { kind: 'provider' };
+        // A provider object can supply wording without guaranteeing that it
+        // defines a property used by an application fallback.
+        if (path.length) yield { kind: 'missing' };
         return;
       }
 

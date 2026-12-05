@@ -11,6 +11,7 @@
     "type-check": "tsc --noEmit --strict --target ES2022 --module NodeNext --allowImportingTsExtensions check.mts"
   },
   "dependencies": {
+    "parse5": "7.3.0",
     "typescript": "5.8.3"
   }
 }
