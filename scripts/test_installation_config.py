@@ -204,6 +204,42 @@ def test_template_has_no_public_authentication_key() -> None:
     assert '\nSECRET_KEY="ai-shifu"\n' not in template
 
 
+@pytest.mark.parametrize(
+    "filename",
+    ["docker-compose.latest.yml", "docker-compose.yml"],
+)
+def test_migrated_ghcr_override_selects_the_serving_frontend(
+    tmp_path: Path, filename: str
+) -> None:
+    """Migrating an existing override keeps the published image on the live key."""
+    compose_file = tmp_path / filename
+    shutil.copy2(ROOT / "docker" / filename, compose_file)
+    (tmp_path / ".env").touch()
+    override = tmp_path / "compose.ghcr.yaml"
+    current_key = "ai-shifu-web"
+    bundle = yaml.safe_load(compose_file.read_text())
+    tag = bundle["services"][current_key]["image"].rsplit(":", 1)[1]
+    image = f"ghcr.io/ai-shifu/ai-shifu-web:{tag}"
+    command = [*compose_command(), "-f", filename, "-f", override.name]
+
+    def services_for(key: str) -> dict:
+        override.write_text(yaml.safe_dump({"services": {key: {"image": image}}}))
+        rendered = subprocess.check_output(
+            [*command, "config", "--format", "json"], cwd=tmp_path, text=True
+        )
+        return json.loads(rendered)["services"]
+
+    old_key = "ai-shifu-cook-web"
+    original = services_for(old_key)
+    assert original[old_key]["image"] == image
+    assert original[current_key]["image"] != image
+
+    migrated = services_for(current_key)
+    assert old_key not in migrated
+    assert migrated[current_key]["image"] == image
+    assert current_key in migrated["ai-shifu-nginx"]["depends_on"]
+
+
 @pytest.mark.skipif(
     os.environ.get("TEST_COMPOSE_UPGRADE_RUNTIME") != "1",
     reason="Opt in to starting temporary Docker containers",

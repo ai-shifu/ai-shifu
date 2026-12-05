@@ -269,11 +269,6 @@ release installation, use the following instructions instead.
 
 #### Fresh pinned-release installation
 
-The frontend Compose service is named `ai-shifu-web`. When upgrading an
-existing installation across this rename, run the same Compose command with
-`--remove-orphans` in the same project to remove the retired frontend container.
-For local development, the corresponding service is named `ai-shifu-web-dev`.
-
 Requires Docker Compose 2.24.4+. After creating `docker/.env` in Step 2,
 run this command from `docker/` to start the pinned images:
 
@@ -283,6 +278,22 @@ docker compose -f docker-compose.yml -f docker-compose.secret-key.yml up -d
 
 Keep both `-f` options on every Compose command for this new deployment,
 including restarts and upgrades.
+
+
+#### Upgrade an existing Compose installation
+
+1. In local Compose overrides, rename the frontend service key
+   `ai-shifu-cook-web` to `ai-shifu-web`, including any local references to
+   the old key. For the local development bundle, rename
+   `ai-shifu-cook-web-dev` to `ai-shifu-web-dev`. Update any custom Nginx
+   upstreams to use the same service name.
+2. Keep the same Compose project name and all of its `-f` arguments. Run
+   `docker compose config` with those arguments to verify that the desired
+   image is assigned to the new frontend service and the old key is absent.
+   See the [GHCR override example](docs/references/docker-image-publication.md#compose-consumers).
+3. Run `docker compose up -d --remove-orphans` with the same project and
+   file arguments. Compose replaces the gateway to load the new upstream.
+   Once the stack is ready, verify that `/login` responds through Nginx.
 
 Pinned images up to `v3.1.3` predate LiteLLM model configuration: they read
 the earlier variable names and model prefixes listed in
