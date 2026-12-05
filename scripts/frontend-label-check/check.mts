@@ -172,7 +172,7 @@ export function scan(
     );
   }
 
-  function applicationFunction(node: ts.Declaration | undefined, file: string) {
+  function applicationFunction(node: ts.Node | undefined, file: string) {
     if (
       node &&
       ts.isFunctionDeclaration(node) &&
@@ -713,13 +713,11 @@ export function scan(
   }
 
   function inspectLessonButtonMarkup(
-    callee: ts.Expression,
+    projection: ts.Declaration | undefined,
     props: ts.Expression,
   ) {
     // The learner projection inserts this argument into MarkdownFlow content.
-    // Resolve the actual export so that unrelated markup strings stay outside
-    // the scan, even if their variable or function names match.
-    const projection = declaration(callee);
+    // Confirm the actual declaration so similarly named functions are ignored.
     if (
       !projection ||
       !(
@@ -869,6 +867,7 @@ export function scan(
   function inspectNotification(
     call: ts.CallExpression,
     first: ts.Expression,
+    direct: ts.Declaration | undefined,
   ): void {
     function options(
       node: ts.Expression | undefined,
@@ -908,7 +907,6 @@ export function scan(
       }
     }
 
-    const direct = declaration(callee);
     const toast = applicationFunction(direct, 'hooks/use-toast.tsx');
     if (toast) {
       inspectToast(toast);
@@ -950,6 +948,50 @@ export function scan(
     }
   }
 
+  // A qualified call can reach one of these declarations by its original
+  // name or a module export alias. Ordinary property calls do not need a
+  // semantic lookup for these two module-owned surfaces.
+  const moduleCallNames = new Set(['default', 'projectReadModeItems']);
+  function indexModuleCallNames(statements: ts.NodeArray<ts.Statement>) {
+    for (const statement of statements) {
+      const toast = applicationFunction(statement, 'hooks/use-toast.tsx');
+      if (toast) moduleCallNames.add(toast);
+      if (
+        ts.isExportDeclaration(statement) &&
+        statement.exportClause &&
+        ts.isNamedExports(statement.exportClause)
+      ) {
+        for (const alias of statement.exportClause.elements)
+          moduleCallNames.add(alias.name.text);
+      } else if (ts.isImportEqualsDeclaration(statement)) {
+        moduleCallNames.add(statement.name.text);
+      } else if (ts.isModuleDeclaration(statement)) {
+        let body = statement.body;
+        while (body && ts.isModuleDeclaration(body)) body = body.body;
+        if (body && ts.isModuleBlock(body))
+          indexModuleCallNames(body.statements);
+      }
+    }
+  }
+  const programSources = program.getSourceFiles();
+  // The compiler also resolves aliases assigned through CommonJS exports.
+  // JavaScript projects keep full symbol resolution for qualified calls.
+  const hasJavaScript = programSources.some(source =>
+    /\.[cm]?jsx?$/.test(source.fileName),
+  );
+  if (!hasJavaScript) {
+    for (const source of programSources)
+      indexModuleCallNames(source.statements);
+  }
+
+  function directModuleCall(node: ts.Expression) {
+    return !hasJavaScript &&
+      ts.isPropertyAccessExpression(node) &&
+      !moduleCallNames.has(node.name.text)
+      ? undefined
+      : declaration(node);
+  }
+
   function visit(node: ts.Node): void {
     if (ts.isJsxText(node)) inspectChild(node, node.parent);
     else if (
@@ -958,15 +1000,24 @@ export function scan(
       node.expression
     )
       inspectChild(node.expression, node.parent);
-    else if (ts.isJsxAttribute(node) || ts.isJsxSpreadAttribute(node))
-      inspectJsxAttribute(node);
-    else if (ts.isCallExpression(node) && node.arguments[0]) {
+    else if (ts.isJsxSpreadAttribute(node)) inspectJsxAttribute(node);
+    else if (ts.isJsxAttribute(node)) {
+      const name = node.name.getText();
+      if (
+        name === 'dangerouslySetInnerHTML' ||
+        name === 'labels' ||
+        libraryLabelProp(name) ||
+        inputValueProps.has(name)
+      )
+        inspectJsxAttribute(node);
+    } else if (ts.isCallExpression(node) && node.arguments[0]) {
       const name = node.expression.getText();
       const first = node.arguments[0];
-      inspectLessonButtonMarkup(node.expression, first);
+      const direct = directModuleCall(node.expression);
+      inspectLessonButtonMarkup(direct, first);
       if (name === 'confirm' || name === 'window.confirm')
         inspect(first, 'confirmation');
-      inspectNotification(node, first);
+      inspectNotification(node, first, direct);
     }
     ts.forEachChild(node, visit);
   }

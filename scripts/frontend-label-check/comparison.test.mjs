@@ -407,3 +407,14 @@ test('an unexplained operation is reported separately when introduced and leaves
   assert.match(result.stdout, /visible text unresolved "newValue\(\)"/);
   assert.doesNotMatch(result.stdout, /oldValue|literal/);
 });
+
+test('unchanged immutable Web inputs still fail validation when their source is malformed', t => {
+  const { write, run, commit } = project(t);
+  write(page, 'export const Page = () => <button>{broken(}</button>;\n');
+  const base = commit();
+  write('README.md', 'A checker-only comparison keeps the same Web tree.\n');
+  const result = run('--base', base, '--head', commit(), '--enforce');
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /Frontend label check incomplete: .*Page\.tsx/);
+});

@@ -7,6 +7,8 @@ import {
   commitPattern,
   commitSha,
   continuity,
+  hasSameWebInputs,
+  readBaseline,
   readRevision,
   repository,
 } from './revision.mjs';
@@ -235,8 +237,18 @@ export function compare(web, options) {
       : options.staged
         ? 'staged'
         : 'working';
-  const base = scanRevision(repo, baseCommit);
-  const proposed = scanRevision(repo, revision);
+  let base;
+  let proposed;
+  if (hasSameWebInputs(repo, baseCommit, revision)) {
+    // These immutable trees feed the same checker. The trusted baseline is
+    // still read from the target, independently of the proposed baseline.
+    const baseline = readBaseline(repo, baseCommit);
+    proposed = scanRevision(repo, revision);
+    base = { ...proposed, baseline };
+  } else {
+    base = scanRevision(repo, baseCommit);
+    proposed = scanRevision(repo, revision);
+  }
   const trusted = parseBaseline(base.baseline);
   const exemptions = byFingerprint(trusted?.exemptions ?? []);
   const launch =

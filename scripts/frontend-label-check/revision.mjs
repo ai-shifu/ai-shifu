@@ -46,14 +46,20 @@ function relevant(webPath, file) {
   );
 }
 
-function descriptors(repo, revision) {
-  const { root, webPath } = repo;
-  const paths = [
+function webInputPaths(webPath) {
+  return [
     path.join(webPath, 'src'),
     path.join(webPath, 'package.json'),
     path.join(webPath, 'tsconfig.json'),
-    baselineFile,
   ];
+}
+
+function descriptors(
+  repo,
+  revision,
+  paths = [...webInputPaths(repo.webPath), baselineFile],
+) {
+  const { root } = repo;
   if (revision === 'working') {
     return [
       ...new Set(
@@ -113,6 +119,22 @@ function readBlobs(root, entries) {
   });
 }
 
+function regularBlob(entry) {
+  if (entry.stage !== '0' || !blobMode.test(entry.mode))
+    throw new Error(
+      entry.file + ': expected a regular file with no merge conflicts',
+    );
+  return entry;
+}
+
+export function readBaseline(repo, revision) {
+  const entry = descriptors(repo, revision, [baselineFile]).find(
+    ({ file }) => file === baselineFile,
+  );
+  if (entry)
+    return readBlobs(repo.root, [regularBlob(entry)])[0].toString('utf8');
+}
+
 export function readRevision(repo, revision, inspect) {
   const entries = descriptors(repo, revision).filter(({ file }) =>
     relevant(repo.webPath, file),
@@ -130,17 +152,7 @@ export function readRevision(repo, revision, inspect) {
             throw new Error(file + ': source is unreadable');
           return readFileSync(absolute);
         })
-      : readBlobs(
-          repo.root,
-          entries.map(entry => {
-            if (entry.stage !== '0' || !blobMode.test(entry.mode))
-              throw new Error(
-                entry.file +
-                  ': expected a regular file with no merge conflicts',
-              );
-            return entry;
-          }),
-        );
+      : readBlobs(repo.root, entries.map(regularBlob));
   // Expose only this revision's input blobs to TypeScript. A stable logical
   // path preserves project-relative module resolution without writing the tree.
   const root = path.join(repo.root, repo.webPath);
@@ -200,6 +212,19 @@ function diff(repo, base, revision, flags, files) {
   else if (revision === 'working') args.push(base);
   else args.push(base, revision);
   return git(repo.root, [...args, '--', ...files]);
+}
+
+export function hasSameWebInputs(repo, base, revision) {
+  return (
+    commitPattern.test(revision) &&
+    diff(
+      repo,
+      base,
+      revision,
+      ['--name-only', '-z', '--no-renames'],
+      webInputPaths(repo.webPath),
+    ).length === 0
+  );
 }
 
 function renamedFiles(repo, base, revision) {

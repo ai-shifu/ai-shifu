@@ -333,3 +333,40 @@ test('application notifications trace titles and descriptions through imported h
     ],
   );
 });
+
+test('a namespace member reached through a renamed module export traces its notification text', () => {
+  const findings = fixture({
+    'src/hooks/use-toast.tsx': 'export function showErrorToast(description) {}',
+    'src/notification-api.ts':
+      "export { showErrorToast as reportFailure } from './hooks/use-toast';",
+    'src/notifications.ts': "export * from './notification-api';",
+    'src/Page.tsx': [
+      "import * as notifications from './notifications';",
+      'notifications.reportFailure("Save failed");',
+      'const unrelated = { reportFailure: description => {} };',
+      'unrelated.reportFailure("Developer status");',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [['toast description', 'Save failed', 2, 2]],
+  );
+});
+
+test('a namespace member assigned by a CommonJS exporter traces its notification text', () => {
+  const findings = fixture({
+    'src/hooks/use-toast.tsx': 'export function showErrorToast(description) {}',
+    'src/notification-api.js': [
+      "const { showErrorToast } = require('./hooks/use-toast');",
+      'exports.reportFailure = showErrorToast;',
+    ].join('\n'),
+    'src/Page.tsx': [
+      "import * as notifications from './notification-api';",
+      'notifications.reportFailure("Save failed");',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [['toast description', 'Save failed', 2, 2]],
+  );
+});
