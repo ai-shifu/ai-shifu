@@ -49,6 +49,7 @@ This repository includes a small set of scripts focused on internationalization 
 - scripts/check_frontend_hardcoded_labels.py
   - Ratchet for hardcoded frontend labels. It counts one-language `aria-label`, `alt`, `title`, `placeholder`, and visible tag text in `src/web/src` production components and compares them with `docs/generated/frontend-hardcoded-label-baseline.json`.
   - Fails when a file gains a label, and also when a grandfathered label disappears without shrinking the baseline. `--update` refuses to grow the baseline. New wording goes through `t()` and `src/i18n/`.
+  - `&` and `,` inside visible text still count (`Save & Continue`, `Hello, world!`). The same marks in a type continuation or a comparison do not.
   - Runs in lefthook pre-commit and in the `Static Checks` workflow. Tests live in `scripts/test_frontend_hardcoded_labels.py`.
 
 - scripts/check_uow_commit_sites.py

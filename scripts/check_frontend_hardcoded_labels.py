@@ -43,12 +43,19 @@ ATTR_LITERAL = re.compile(
 ATTR_EXPR_LITERAL = re.compile(
     rf"(?<![-\w.])(?P<attr>{ATTR_PATTERN})\s*=\s*\{{\s*{QUOTED}\s*\}}",
 )
-JSX_TEXT = re.compile(r">([^<>{}]*[^\W\d_][^<>{}]*)<", re.UNICODE)
+# The "<" must open a tag (`<Icon`) or a closing tag (`</button`). A comparison
+# such as `count, next < limit` is not visible text. `&` and `,` stay out of
+# CODE_MARK so "Save & Continue" and "Hello, world!" are labels; a span that
+# starts with those marks is a type continuation (`& VariantProps`).
+JSX_TEXT = re.compile(
+    r">([^<>{}]*[^\W\d_][^<>{}]*)<(?=/|[^\W\d_])",
+    re.UNICODE,
+)
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 LINE_COMMENT = re.compile(r"(^|[^:\\])//.*?$", re.MULTILINE)
 HAS_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
 CODE_MARK = re.compile(
-    r"[(){}\[\];=|&,]|=>|&&|\|\||\bextends\b|\bPromise\b|\bvoid\b|"
+    r"[(){}\[\];=|]|=>|&&|\|\||\bextends\b|\bPromise\b|\bvoid\b|"
     r"\bstring\b|\bboolean\b|\bnumber\b|\bnull\b|\bundefined\b|"
     r"\bReact\b|ComponentProps|RefAttributes|HTMLAttributes"
 )
@@ -79,6 +86,12 @@ def _is_label(text: str) -> bool:
     )
 
 
+def _is_code_text(text: str) -> bool:
+    if text.startswith(("&", ",")):
+        return True
+    return CODE_MARK.search(text) is not None
+
+
 def label_occurrences(source: str) -> list[tuple[str, str]]:
     """Return ``(kind, text)`` for hardcoded labels in one component source."""
     without_blocks = BLOCK_COMMENT.sub("", source)
@@ -91,7 +104,7 @@ def label_occurrences(source: str) -> list[tuple[str, str]]:
                 found.append((match.group("attr"), text))
     for match in JSX_TEXT.finditer(code):
         text = _normalize(match.group(1))
-        if _is_label(text) and not CODE_MARK.search(text):
+        if _is_label(text) and not _is_code_text(text):
             found.append(("text", text))
     return found
 
