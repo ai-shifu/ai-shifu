@@ -47,7 +47,9 @@
   },
   "src/web/src/components/debug/DebugConsoleOverlay.tsx": {
     "text\tClear": 1,
+    "text\tCollapse": 1,
     "text\tDebug Console": 1,
+    "text\tExpand": 1,
     "text\tWaiting for console output...": 1,
     "text\tlogs captured on this page": 1
   },
@@ -61,6 +63,11 @@
   "src/web/src/components/logo/LogoWithText.tsx": {
     "alt\tlogo": 2
   },
+  "src/web/src/components/ui/AlertProvider.tsx": {
+    "text\tCancel": 1,
+    "text\tClose": 1,
+    "text\tConfirm": 1
+  },
   "src/web/src/components/ui/Breadcrumb.tsx": {
     "aria-label\tbreadcrumb": 1
   },
@@ -68,6 +75,8 @@
     "aria-label\tGo to next page": 1,
     "aria-label\tGo to previous page": 1,
     "aria-label\tpagination": 1,
-    "text\tMore pages": 1
+    "text\tMore pages": 1,
+    "text\tNext": 1,
+    "text\tPrevious": 1
   }
 }

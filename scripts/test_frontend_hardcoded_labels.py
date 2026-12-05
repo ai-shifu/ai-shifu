@@ -95,7 +95,7 @@ class FrontendHardcodedLabelTest(unittest.TestCase):
     def test_attribute_fallback_branches_are_labels(self) -> None:
         source = """
         <button aria-label={showPassword ? 'Hide password' : 'Show password'} />
-        <button aria-label={ready ? t('module.auth.password') : 'Show password'} />
+        <button aria-label={ready ? t('module.auth.password') : 'Reveal password'} />
         <button aria-label={mode === 'edit' ? 'Hide password' : 'Show password'} />
         <button aria-label={name || 'Guest'} />
         <button
@@ -106,6 +106,7 @@ class FrontendHardcodedLabelTest(unittest.TestCase):
         """
         found = labels.label_occurrences(source)
         assert ("aria-label", "Hide password") in found
+        assert ("aria-label", "Reveal password") in found
         assert ("aria-label", "Show password") in found
         assert ("aria-label", "Hide passphrase") in found
         assert ("aria-label", "Show passphrase") in found
@@ -114,6 +115,151 @@ class FrontendHardcodedLabelTest(unittest.TestCase):
             "module.auth.password" not in text and text != "edit"
             for _kind, text in found
         )
+
+    def test_child_expression_results_are_labels(self) -> None:
+        source = """
+        <button>{busy ? 'Saving draft' : 'Save draft now'}</button>
+        <button>{busy ? t('module.child.saving') : tOperations('module.child.saved')}</button>
+        """
+        found = labels.label_occurrences(source)
+        assert ("text", "Saving draft") in found, found
+        assert ("text", "Save draft now") in found, found
+        assert all(
+            "module.child.saving" not in text and "module.child.saved" not in text
+            for _kind, text in found
+        )
+
+    def test_object_and_class_strings_inside_jsx_are_not_labels(self) -> None:
+        source = """
+        export function Panel() {
+          return (
+            <section>
+              {[{ id: 'menu-opened-id' }].map(item => item.id)}
+              {ready ? (
+                <img
+                  alt="Panel portrait"
+                  className={
+                    shape === 'square' ? 'tile-square-class' : 'tile-wide-class'
+                  }
+                />
+              ) : (
+                <span>Shown after image</span>
+              )}
+            </section>
+          );
+        }
+        """
+        found = labels.label_occurrences(source)
+        assert ("alt", "Panel portrait") in found, found
+        assert ("text", "Shown after image") in found, found
+        assert all(
+            text not in {"menu-opened-id", "tile-square-class", "tile-wide-class"}
+            for _kind, text in found
+        ), found
+
+    def test_template_html_is_a_label_only_inside_markup(self) -> None:
+        source = """
+        const markup = `<img alt="Ask icon" /><button>{'Keep template changes'}</button>`;
+        const note = `>{'Save changes'}`;
+        """
+        found = labels.label_occurrences(source)
+        assert ("alt", "Ask icon") in found, found
+        assert ("text", "Keep template changes") in found, found
+        assert all("Save changes" not in text for _kind, text in found), found
+
+    def test_nested_tag_text_is_a_label(self) -> None:
+        source = "<div>Read aloud<strong>more details</strong></div>"
+        found = labels.label_occurrences(source)
+        assert ("text", "Read aloud") in found, found
+        assert ("text", "more details") in found, found
+
+    def test_apostrophe_in_jsx_text_keeps_later_labels(self) -> None:
+        source = """
+        <button>Don't wait</button>
+        // placeholder="Secret search"
+        <input placeholder="Find lessons" />
+        """
+        found = labels.label_occurrences(source)
+        assert ("text", "Don't wait") in found, found
+        assert ("placeholder", "Find lessons") in found, found
+        assert all("Secret search" not in text for _kind, text in found)
+
+    def test_text_after_a_child_element_is_a_label(self) -> None:
+        source = """
+        <button><Icon /> Continue later</button>
+        <div><span>Inner word</span> After the span</div>
+        <Spinner />
+        const note = 'After spinner';
+        """
+        found = labels.label_occurrences(source)
+        assert ("text", "Continue later") in found, found
+        assert ("text", "Inner word") in found, found
+        assert ("text", "After the span") in found, found
+        assert all(text != "After spinner" for _kind, text in found)
+
+    def test_static_template_attribute_is_a_label(self) -> None:
+        source = """
+        <input placeholder={`Find courses`} />
+        <input placeholder={t(`module.search.courses`)} />
+        """
+        found = labels.label_occurrences(source)
+        assert ("placeholder", "Find courses") in found, found
+        assert all("module.search.courses" not in text for _kind, text in found)
+
+    def test_attribute_inside_handler_is_not_a_label(self) -> None:
+        source = """
+        <button
+          onClick={() => { const title = 'Menu opened'; log(title); }}
+          title="Open menu"
+        />
+        """
+        found = labels.label_occurrences(source)
+        assert ("title", "Open menu") in found, found
+        assert all(text != "Menu opened" for _kind, text in found)
+
+    def test_generic_call_argument_is_not_a_label(self) -> None:
+        source = """
+        <input title={format<string>('ready now')} placeholder="Type a query" />
+        <input title={format('plain ready')} />
+        """
+        found = labels.label_occurrences(source)
+        assert ("placeholder", "Type a query") in found, found
+        assert all(text not in {"ready now", "plain ready"} for _kind, text in found)
+
+    def test_grouped_condition_does_not_hide_results(self) -> None:
+        source = """
+        <input title={(mode === ('sketch')) ? 'Draft mode' : 'Live mode'} />
+        <input title={(mode === ('edit')) ? t('editing') : t('viewing')} />
+        """
+        found = labels.label_occurrences(source)
+        assert ("title", "Draft mode") in found, found
+        assert ("title", "Live mode") in found, found
+        assert all(
+            text not in {"sketch", "edit", "editing", "viewing"}
+            for _kind, text in found
+        )
+
+    def test_nullish_fallback_is_a_label(self) -> None:
+        source = "<input title={name ?? 'Guest name' ?? t('profile.title')} />"
+        found = labels.label_occurrences(source)
+        assert ("title", "Guest name") in found, found
+        assert all("profile.title" not in text for _kind, text in found)
+
+    def test_type_arguments_are_not_jsx_text(self) -> None:
+        source = """
+        type Props = Record <string, string> & Partial<Base>;
+        <em>Cats & dogs</em>
+        """
+        found = labels.label_occurrences(source)
+        assert ("text", "Cats & dogs") in found, found
+        assert all("Partial" not in text for _kind, text in found)
+
+    def test_string_child_outside_jsx_is_not_a_label(self) -> None:
+        assert (
+            labels.label_occurrences("""const example = ">{'Save changes'}";""") == []
+        )
+        found = labels.label_occurrences("<button>{'Keep changes'}</button>")
+        assert ("text", "Keep changes") in found, found
 
     def test_assignment_is_not_a_jsx_label_attribute(self) -> None:
         source = """
