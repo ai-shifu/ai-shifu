@@ -444,6 +444,85 @@ describe('useShifu lesson drafts', () => {
     },
   );
 
+  it('clears queued write status on conflict while draft metadata is pending', async () => {
+    const write = createDeferred<{ new_revision: number }>();
+    const metadata = createDeferred<{ revision: number }>();
+    mockSaveMdflow.mockReturnValueOnce(write.promise);
+    const result = await renderCourse();
+    await act(async () => {
+      result.current.actions.setCurrentNode(lesson('lesson-1'));
+      await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
+    });
+    mockGetShifuDraftMeta.mockClear().mockReturnValueOnce(metadata.promise);
+
+    const target = { shifu_bid: 'shifu-1', outline_bid: 'lesson-1' };
+    let saving!: Promise<void>;
+    act(() => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow('First edit');
+      actions.flushAutoSaveBlocks({ ...target, data: 'First edit' });
+      actions.setCurrentMdflow('Second edit');
+      actions.flushAutoSaveBlocks({ ...target, data: 'Second edit' });
+      actions.setCurrentMdflow('Third edit');
+      saving = actions.saveMdflow();
+    });
+    const saveOutcome = saving.then(
+      () => 'ready',
+      () => 'blocked',
+    );
+    expect(result.current.isSaving).toBe(true);
+
+    await act(async () => {
+      write.reject(
+        Object.assign(new Error('Revision conflict'), { code: 4007 }),
+      );
+      await write.promise.catch(() => undefined);
+    });
+    expect(result.current.hasDraftConflict).toBe(true);
+    expect(mockGetShifuDraftMeta).toHaveBeenCalledWith(target);
+    expect(result.current.isSaving).toBe(false);
+    expect(mockSaveMdflow).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent.mock.calls).toStrictEqual([
+      ['creator_lesson_draft_save_result', { outcome: 'conflict' }],
+    ]);
+
+    const otherWrite = createDeferred<{ new_revision: number }>();
+    mockSaveMdflow.mockReturnValueOnce(otherWrite.promise);
+    await act(async () => {
+      result.current.actions.setCurrentNode(lesson('lesson-2'));
+      await result.current.actions.loadMdflow('lesson-2', 'shifu-1');
+    });
+    act(() => {
+      const { actions } = result.current;
+      actions.setAutosavePaused(false);
+      actions.setDraftConflict(false);
+    });
+    act(() => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow('Other lesson edit');
+      actions.flushAutoSaveBlocks({
+        shifu_bid: 'shifu-1',
+        outline_bid: 'lesson-2',
+        data: 'Other lesson edit',
+      });
+    });
+    expect(result.current.isSaving).toBe(true);
+
+    await act(async () => {
+      metadata.resolve({ revision: 10 });
+      expect(await saveOutcome).toBe('blocked');
+    });
+    expect(result.current.isSaving).toBe(true);
+    expect(mockSaveMdflow).toHaveBeenCalledTimes(2);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      otherWrite.resolve({ new_revision: 11 });
+      await otherWrite.promise;
+    });
+    expect(result.current.isSaving).toBe(false);
+  });
+
   it('shows the saving status when a queued duplicate retries a failed write', async () => {
     const first = createDeferred<{ new_revision: number }>();
     const retry = createDeferred<{ new_revision: number }>();

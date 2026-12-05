@@ -57,7 +57,18 @@ interface LessonDraft {
   revision: number | null;
   conflicted: boolean;
   loading: boolean;
+  queuedSaveCleanups: Set<() => void>;
 }
+
+const updateLessonDraftConflict = (draft: LessonDraft, conflicted: boolean) => {
+  draft.conflicted = conflicted;
+  if (conflicted) {
+    for (const cleanup of draft.queuedSaveCleanups) {
+      cleanup();
+    }
+    draft.queuedSaveCleanups.clear();
+  }
+};
 
 const ShifuContext = createContext<ShifuContextType | undefined>(undefined);
 const PROFILE_CACHE_TTL = 5000; // 5s
@@ -306,7 +317,7 @@ export const ShifuProvider = ({
 
   const setDraftConflict = (conflicted: boolean) => {
     if (lessonDraftRef.current) {
-      lessonDraftRef.current.conflicted = conflicted;
+      updateLessonDraftConflict(lessonDraftRef.current, conflicted);
     }
     setHasDraftConflict(conflicted);
   };
@@ -331,6 +342,7 @@ export const ShifuProvider = ({
             revision: null,
             conflicted: false,
             loading: false,
+            queuedSaveCleanups: new Set(),
           }
         : null;
     mdflowRequestRef.current += 1;
@@ -823,7 +835,7 @@ export const ShifuProvider = ({
         if (error?.code === 4007) {
           await loadDraftMeta(shifuId, outlineId);
           if (isCurrentTarget() && draft) {
-            draft.conflicted = true;
+            updateLessonDraftConflict(draft, true);
             setHasDraftConflict(true);
             setAutosavePaused(true);
           }
@@ -1867,7 +1879,7 @@ export const ShifuProvider = ({
     const { shifuId, outlineId } = draft;
     const saves = savesByOutlineRef.current;
     const previousSave = saves.get(outlineId);
-    if (!previousSave && data === draft.persisted) {
+    if (draft.conflicted || (!previousSave && data === draft.persisted)) {
       return;
     }
     let writeCounted = false;
@@ -1889,7 +1901,9 @@ export const ShifuProvider = ({
     }
     const save = (async () => {
       if (previousSave) {
+        draft.queuedSaveCleanups.add(settleWrite);
         await previousSave.promise.catch(() => undefined);
+        draft.queuedSaveCleanups.delete(settleWrite);
       }
       if (draft.conflicted || data === draft.persisted) {
         return;
@@ -1923,7 +1937,7 @@ export const ShifuProvider = ({
       }
 
       if (outcome === 'conflict') {
-        draft.conflicted = true;
+        updateLessonDraftConflict(draft, true);
         if (lessonDraftRef.current === draft) {
           setHasDraftConflict(true);
           setAutosavePaused(true);
