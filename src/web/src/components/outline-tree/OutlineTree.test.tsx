@@ -1,8 +1,16 @@
-import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import React, { useState } from 'react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import api from '@/api';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
+import type { Outline } from '@/types/shifu';
+import type { TreeItems } from '../dnd-kit-sortable-tree';
 import OutlineTree from './OutlineTree';
 
 const mockTrackEvent = jest.fn();
@@ -193,4 +201,83 @@ it('records keyboard selection of another catalog lesson and still opens it when
     expect(screen.getByText('Second lesson body')).toBeInTheDocument();
   });
   expect(screen.queryByText('Analytics unavailable')).not.toBeInTheDocument();
+});
+
+async function renderChapterCatalog(courseBid: string) {
+  (api.getShifuDetail as jest.Mock).mockResolvedValue({
+    bid: courseBid,
+    readonly: true,
+  });
+  mockTrackEvent.mockReset();
+  mockTrackEvent.mockResolvedValue(undefined);
+  let actions!: ReturnType<typeof useShifu>['actions'];
+
+  function Editor() {
+    actions = useShifu().actions;
+    const [items, setItems] = useState<TreeItems<Outline>>([
+      { ...chapter, children: chapter.children.map(lesson => ({ ...lesson })) },
+      { id: 'empty', bid: 'empty', name: 'Empty chapter', depth: 0 },
+    ]);
+    return (
+      <OutlineTree
+        items={items}
+        onChange={setItems}
+      />
+    );
+  }
+
+  render(
+    <ShifuProvider>
+      <Editor />
+    </ShifuProvider>,
+  );
+  await act(async () => {
+    await actions.loadShifu('course-1');
+  });
+  return screen.getByRole('button', { name: /^Chapter/ });
+}
+
+it('tracks keyboard chapter toggles once each and still expands when tracking throws', async () => {
+  const chapterRow = await renderChapterCatalog('course-1');
+  const user = userEvent.setup();
+  expect(lessonRow('First lesson')).toBeInTheDocument();
+  expect(mockTrackEvent).not.toHaveBeenCalled();
+
+  chapterRow.focus();
+  await user.keyboard('{Enter}');
+
+  expect(screen.queryByText('First lesson')).not.toBeInTheDocument();
+  const collapseEvent = [
+    'creator_editor_control_activate',
+    { control: 'chapter_collapse' },
+  ];
+  expect(mockTrackEvent.mock.calls).toEqual([collapseEvent]);
+  fireEvent.keyDown(chapterRow, { key: 'Enter', repeat: true });
+  expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+
+  mockTrackEvent.mockImplementation(() => {
+    throw new Error('Analytics unavailable');
+  });
+  await user.keyboard(' ');
+
+  expect(lessonRow('First lesson')).toBeInTheDocument();
+  expect(mockTrackEvent.mock.calls).toEqual([
+    collapseEvent,
+    ['creator_editor_control_activate', { control: 'chapter_expand' }],
+  ]);
+
+  await user.click(chapterRow);
+  expect(screen.queryByText('First lesson')).not.toBeInTheDocument();
+  screen.getByRole('button', { name: /^Empty chapter/ }).focus();
+  await user.keyboard('{Enter}');
+  expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+});
+
+it('does not track chapter toggles without a course ID', async () => {
+  const chapterRow = await renderChapterCatalog('');
+  const user = userEvent.setup();
+  chapterRow.focus();
+  await user.keyboard('{Enter}');
+  expect(screen.queryByText('First lesson')).not.toBeInTheDocument();
+  expect(mockTrackEvent).not.toHaveBeenCalled();
 });

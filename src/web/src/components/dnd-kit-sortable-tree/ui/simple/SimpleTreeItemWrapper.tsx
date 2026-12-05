@@ -20,6 +20,7 @@ interface SimpleTreeItemWrapperProps<T = {}> extends TreeItemComponentProps<T> {
     addActionTargetProps?: Record<string, string>;
   };
   onItemClick?: React.MouseEventHandler<HTMLDivElement>;
+  onCollapse?: (event?: React.MouseEvent<HTMLElement>) => void;
 }
 
 export const SimpleTreeItemWrapper = forwardRef<
@@ -73,7 +74,7 @@ export const SimpleTreeItemWrapper = forwardRef<
           }
 
           if (shouldHandleCollapse) {
-            onCollapse?.();
+            onCollapse?.(event);
           }
         }
       : undefined;
@@ -141,7 +142,7 @@ export const SimpleTreeItemWrapper = forwardRef<
               }
               e.preventDefault();
               e.stopPropagation();
-              onCollapse?.();
+              onCollapse?.(e);
             }}
             className={clsx(
               'dnd-sortable-tree_simple_tree-item-collapse_button',

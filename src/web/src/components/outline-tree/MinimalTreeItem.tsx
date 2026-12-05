@@ -262,6 +262,15 @@ const MinimalTreeItemComponent = React.forwardRef<
     await actions.loadMdflow(props.item.bid || '', currentShifu?.bid || '');
   };
 
+  const handleCollapse = (event?: React.MouseEvent<HTMLElement>) => {
+    props.onCollapse?.();
+    if (showChapter && event?.detail === 0 && currentShifu?.bid) {
+      void trackEvent('creator_editor_control_activate', {
+        control: props.collapsed ? 'chapter_expand' : 'chapter_collapse',
+      });
+    }
+  };
+
   const handleConfirmDelete = async () => {
     await actions.removeOutline({
       ...props.item,
@@ -311,6 +320,7 @@ const MinimalTreeItemComponent = React.forwardRef<
         disableCollapseOnItemClick={!isChapterNode}
         className={cn(shouldHighlight && !isChapterNode && 'select')}
         onItemClick={onSelect}
+        onCollapse={props.onCollapse && handleCollapse}
         chapter={
           shouldShowMeta
             ? {

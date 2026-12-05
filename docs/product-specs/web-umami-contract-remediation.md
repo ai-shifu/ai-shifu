@@ -229,8 +229,9 @@ outline and settings controls to decide which keyboard workflows to exercise
 in usability testing. `creator_editor_control_activate` counts one accepted
 native zero-detail click (keyboard or assistive activation) per control use in
 a loaded authoring course, including read-only courses. Its only field is
-`control`, one of `outline_expand`, `outline_collapse`, `settings_open`, or
-`lesson_select`. `lesson_select` is Enter or Space on a focused catalog lesson
+`control`, one of `outline_expand`, `outline_collapse`, `settings_open`,
+`lesson_select`, `chapter_expand`, or `chapter_collapse`.
+`lesson_select` is Enter or Space on a focused catalog lesson
 that is not the current lesson, counted when the editor accepts that selection
 and starts loading its body. That value excludes pointer clicks, the already
 selected lesson, chapters, placeholders, and a missing course ID. The lesson
@@ -239,7 +240,14 @@ body, or identifier. Pointer clicks, onboarding signals, initial layout and
 rerenders are excluded for every control. The report groups event counts by
 control over each UTC day, with no exposure denominator or cross-activation
 deduplication. This is an additive event and has no historical backfill.
-`lesson_select` starts when this value ships; earlier rows are not backfilled.
+`chapter_expand` and `chapter_collapse` count an accepted non-pointer click
+that toggles the children of a catalog chapter, including Enter or Space on the
+focused row. Count one event per accepted toggle, including repeated use of a
+selected chapter. Empty chapters, placeholders, and courses without IDs
+are excluded. The chapter values are distinct from the sidebar controls
+`outline_expand` and `outline_collapse`. Tests cover visible chapter changes,
+pointer and key-repeat exclusions, and continued toggling when tracking fails.
+New control values start at release with no backfill.
 
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
