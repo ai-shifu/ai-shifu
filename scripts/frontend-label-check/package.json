@@ -7,8 +7,8 @@
   },
   "scripts": {
     "check": "node cli.mjs",
-    "test": "node --test check.test.mjs",
-    "type-check": "tsc --noEmit --strict --target ES2022 --module NodeNext check.mts"
+    "test": "node --test",
+    "type-check": "tsc --noEmit --strict --target ES2022 --module NodeNext --allowImportingTsExtensions check.mts"
   },
   "dependencies": {
     "typescript": "5.8.3"
