@@ -1,83 +1,83 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
-import { scan } from './check.mts';
+import { compare, snapshot } from './comparison.mjs';
+import { scanProject } from './project.mjs';
+import { baselineFile } from './revision.mjs';
 import manifest from './package.json' with { type: 'json' };
 
-const { values } = parseArgs({ options: { root: { type: 'string' } } });
-const root = values.root
-  ? path.resolve(values.root)
-  : fileURLToPath(new URL('../../src/web/', import.meta.url));
-const configFile = path.join(root, 'tsconfig.json');
-const config = ts.readConfigFile(configFile, ts.sys.readFile);
-if (config.error)
-  throw new Error(
-    ts.flattenDiagnosticMessageText(config.error.messageText, '\n'),
-  );
-const options = ts.convertCompilerOptionsFromJson(
-  config.config.compilerOptions,
-  root,
-);
-if (options.errors.length)
-  throw new Error(
-    ts.flattenDiagnosticMessageText(options.errors[0].messageText, '\n'),
-  );
-
-function sources(directory) {
-  const result = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name);
-    if (
-      entry.isDirectory() &&
-      !['node_modules', '__tests__'].includes(entry.name)
-    )
-      result.push(...sources(file));
-    if (
-      entry.isFile() &&
-      /\.[jt]sx?$/.test(file) &&
-      !/\.(?:test|spec|test-support|d)\.[jt]sx?$/.test(file)
-    )
-      result.push(file);
+function main() {
+  const { values } = parseArgs({
+    options: {
+      root: { type: 'string' },
+      base: { type: 'string' },
+      head: { type: 'string' },
+      staged: { type: 'boolean' },
+      enforce: { type: 'boolean' },
+      snapshot: { type: 'string' },
+    },
+  });
+  const root = values.root
+    ? path.resolve(values.root)
+    : fileURLToPath(new URL('../../src/web/', import.meta.url));
+  if (ts.version !== manifest.dependencies.typescript)
+    throw new Error(
+      'Compiler version mismatch. Run npm ci in scripts/frontend-label-check.',
+    );
+  const comparing = values.base !== undefined;
+  const explicitHead = values.head !== undefined;
+  if (values.snapshot !== undefined) {
+    if (comparing || explicitHead || values.staged || values.enforce)
+      throw new Error('Use --snapshot separately from comparison options.');
+    console.log(JSON.stringify(snapshot(root, values.snapshot), null, 2));
+    return;
   }
-  return result;
+  if ((explicitHead || values.staged || values.enforce) && !comparing)
+    throw new Error('Use --base with --head, --staged or --enforce.');
+  if (explicitHead && values.staged)
+    throw new Error('Use either --head or --staged.');
+
+  const result = comparing ? compare(root, values) : scanProject(root);
+  const at = loc =>
+    (comparing ? loc.file : path.relative(root, loc.file)) +
+    ':' +
+    loc.line +
+    ':' +
+    loc.column;
+  for (const finding of result.findings) {
+    console.log(
+      at(finding.usage),
+      finding.role,
+      finding.kind,
+      JSON.stringify(finding.wording),
+      'from',
+      at(finding.origin),
+    );
+  }
+  const literals = result.findings.filter(f => f.kind === 'literal').length;
+  console.error(
+    'TypeScript',
+    ts.version,
+    '|',
+    result.files,
+    'files |',
+    literals,
+    'literal findings |',
+    result.findings.length - literals,
+    'unresolved sources',
+  );
+  if (result.baselineChanged)
+    console.error(
+      baselineFile + ': preserve the label baseline from the target revision.',
+    );
+  if (values.enforce && (literals || result.baselineChanged))
+    process.exitCode = 1;
 }
 
-const files = sources(path.join(root, 'src')).sort();
-if (ts.version !== manifest.dependencies.typescript)
-  throw new Error(
-    'Compiler version mismatch. Run npm ci in scripts/frontend-label-check.',
-  );
-const frontend = JSON.parse(
-  readFileSync(path.join(root, 'package.json'), 'utf8'),
-);
-const findings = scan(
-  files,
-  options.options,
-  new Set(Object.keys(frontend.dependencies)),
-);
-for (const finding of findings) {
-  const at = loc =>
-    path.relative(root, loc.file) + ':' + loc.line + ':' + loc.column;
-  console.log(
-    at(finding.usage),
-    finding.role,
-    finding.kind,
-    JSON.stringify(finding.wording),
-    'from',
-    at(finding.origin),
-  );
+try {
+  main();
+} catch (error) {
+  console.error('Frontend label check incomplete: ' + error.message);
+  process.exitCode = 1;
 }
-console.error(
-  'TypeScript',
-  ts.version,
-  '|',
-  files.length,
-  'files |',
-  findings.filter(f => f.kind === 'literal').length,
-  'literal findings |',
-  findings.filter(f => f.kind === 'unresolved').length,
-  'unresolved sources',
-);
-// Report-only during migration. A read or syntax error still exits nonzero.

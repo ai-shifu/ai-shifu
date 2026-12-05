@@ -7,7 +7,7 @@
   },
   "scripts": {
     "check": "node cli.mjs",
-    "test": "node --test check.test.mjs",
+    "test": "node --test",
     "type-check": "tsc --noEmit --strict --target ES2022 --module NodeNext check.mts"
   },
   "dependencies": {
