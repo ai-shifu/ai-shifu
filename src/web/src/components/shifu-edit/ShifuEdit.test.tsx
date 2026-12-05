@@ -334,6 +334,7 @@ const baseActions = {
   saveMdflow: jest.fn(),
   recoverLessonSave: jest.fn(),
   getRetainedLessonContent: jest.fn(),
+  hasRetainedLessonSave: jest.fn(),
   prepareDebugSession: jest.fn(),
   unhideVariablesByKeys: jest.fn(),
   refreshProfileDefinitions: jest.fn(),
@@ -1328,6 +1329,38 @@ describe('ShifuEdit draft conflict checks', () => {
     });
     expect(baseActions.setAutosavePaused).toHaveBeenCalledWith(true);
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  test('leaves a retained failure to recovery when an earlier conflict poll returns', async () => {
+    setLessonNode();
+    mockShifuState.baseRevision = 8;
+    mockLoadDraftMeta.mockResolvedValue({ revision: 8 });
+    baseActions.loadMdflow.mockResolvedValue(true);
+    render(<ScriptEditor id='shifu-1' />);
+    await waitFor(() =>
+      expect(baseActions.setBaseRevision).toHaveBeenCalledWith(8),
+    );
+    baseActions.setDraftConflict.mockClear();
+    mockCancelAutoSaveBlocks.mockClear();
+
+    let finishPoll!: (meta: DraftMeta) => void;
+    mockLoadDraftMeta.mockReturnValueOnce(
+      new Promise<DraftMeta>(resolve => {
+        finishPoll = resolve;
+      }),
+    );
+    act(() => window.dispatchEvent(new Event('focus')));
+    baseActions.hasUnsavedMdflow.mockReturnValue(true);
+    // The store has retained the edit before the editor's next render.
+    baseActions.hasRetainedLessonSave.mockReturnValue(true);
+    await act(async () => {
+      finishPoll({ revision: 9, updated_user: { user_bid: 'another-editor' } });
+    });
+    expect(baseActions.setDraftConflict).not.toHaveBeenCalled();
+    expect(mockCancelAutoSaveBlocks).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId('draft-conflict-dialog'),
+    ).not.toBeInTheDocument();
   });
 
   test('does not open conflict dialog on lesson switch when remote revision is not newer', async () => {

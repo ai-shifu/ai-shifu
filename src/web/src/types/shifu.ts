@@ -260,6 +260,7 @@ export interface ShifuActions {
     action: 'retry' | 'discard',
   ) => Promise<void>;
   getRetainedLessonContent: (failure: FailedLessonSave) => string | undefined;
+  hasRetainedLessonSave: (outlineId: string) => boolean;
   loadDraftMeta: (
     shifuId: string,
     outlineId?: string,

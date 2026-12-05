@@ -737,6 +737,43 @@ describe('useShifu lesson drafts', () => {
     expect(result.current.actions.hasUnsavedMdflow('lesson-1')).toBe(false);
   });
 
+  it('can recover a rejected write after a background conflict check paused autosave', async () => {
+    const write = createDeferred<{ new_revision: number }>();
+    mockSaveMdflow.mockReturnValueOnce(write.promise);
+    const result = await renderCourse();
+    const target = { shifu_bid: 'shifu-1', outline_bid: 'lesson-1' };
+    const data = 'Edit also accepted on the server';
+    await act(async () => {
+      const { actions } = result.current;
+      actions.setCurrentNode(lesson('lesson-1'));
+      await actions.loadMdflow('lesson-1', 'shifu-1');
+    });
+    let saving!: Promise<void>;
+    act(() => {
+      const { actions } = result.current;
+      actions.setCurrentMdflow(data);
+      saving = actions.saveMdflow({ ...target, data });
+      actions.setDraftConflict(true);
+      actions.setAutosavePaused(true);
+    });
+    const caught = saving.catch(error => error);
+    await act(async () => {
+      write.reject(new Error('Connection lost'));
+      await caught;
+    });
+    expect(result.current.failedLessonSaves[0]?.reason).toBe('failed');
+    expect(result.current.autosavePaused).toBe(false);
+    mockGetMdflow.mockResolvedValueOnce(data);
+    await act(async () => {
+      await result.current.actions.recoverLessonSave(
+        result.current.failedLessonSaves[0],
+        'retry',
+      );
+    });
+    expect(result.current.failedLessonSaves).toEqual([]);
+    expect(mockRecoverMdflow).not.toHaveBeenCalled();
+  });
+
   it('does not replay older queued snapshots after recovering the latest edit', async () => {
     const write = createDeferred<{ new_revision: number }>();
     mockSaveMdflow.mockReturnValueOnce(write.promise);

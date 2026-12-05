@@ -353,6 +353,9 @@ export const ShifuProvider = ({
       publishFailedLessonSaves();
     }
   };
+  const hasRetainedLessonSave = (outlineId: string) =>
+    failedDraftsRef.current.get(outlineId)?.draft.shifuId ===
+    latestCourseStateRef.current.currentShifuBid;
   const savesByOutlineRef = useRef(
     new Map<
       string,
@@ -2072,7 +2075,12 @@ export const ShifuProvider = ({
             error?.code === RESERVED_PROFILE_KEY_CODE ||
             retained?.failure.reason === 'validation';
           retainFailedSave(draft, canCorrect ? 'validation' : 'failed');
+          // Recovery owns the next revision check, even if a background
+          // check paused this lesson while the rejected write was pending.
+          updateLessonDraftConflict(draft, false);
           if (lessonDraftRef.current === draft) {
+            setHasDraftConflict(false);
+            setAutosavePaused(false);
             debouncedAutoSaveRef.current.cancel();
           }
           throw error;
@@ -2428,6 +2436,7 @@ export const ShifuProvider = ({
       saveMdflow,
       recoverLessonSave,
       getRetainedLessonContent,
+      hasRetainedLessonSave,
       loadDraftMeta,
       loadMdflowHistory,
       loadMdflowHistoryVersionDetail,

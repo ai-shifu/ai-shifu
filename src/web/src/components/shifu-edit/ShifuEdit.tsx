@@ -475,7 +475,6 @@ const ScriptEditor = ({
   const conflictStateRef = useRef({
     hasDraftConflict: false,
     autosavePaused: false,
-    activeSaveFailure: false,
   });
   const currentUserIdRef = useRef<string | null>(null);
   const currentShifuBidRef = useRef<string | null>(null);
@@ -603,12 +602,8 @@ const ScriptEditor = ({
   }, [baseRevision]);
 
   useEffect(() => {
-    conflictStateRef.current = {
-      hasDraftConflict,
-      autosavePaused,
-      activeSaveFailure,
-    };
-  }, [hasDraftConflict, autosavePaused, activeSaveFailure]);
+    conflictStateRef.current = { hasDraftConflict, autosavePaused };
+  }, [hasDraftConflict, autosavePaused]);
 
   useEffect(() => {
     currentUserIdRef.current = currentUserId || null;
@@ -710,7 +705,10 @@ const ScriptEditor = ({
 
   const markDraftConflict = useCallback(
     (meta?: DraftMeta | null, mode: DraftConflictMode = 'other-user') => {
+      const outlineBid = currentLessonBidRef.current;
       if (
+        !outlineBid ||
+        actionsRef.current.hasRetainedLessonSave(outlineBid) ||
         conflictStateRef.current.hasDraftConflict ||
         conflictStateRef.current.autosavePaused
       ) {
@@ -781,7 +779,7 @@ const ScriptEditor = ({
           !isEditorMountedRef.current ||
           currentShifuBidRef.current !== shifuBid ||
           currentLessonBidRef.current !== outlineBid ||
-          conflictStateRef.current.activeSaveFailure
+          actionsRef.current.hasRetainedLessonSave(outlineBid)
         ) {
           return;
         }
@@ -896,7 +894,7 @@ const ScriptEditor = ({
       !shifuBid ||
       !outlineBid ||
       !isLessonNode ||
-      conflictStateRef.current.activeSaveFailure
+      actionsRef.current.hasRetainedLessonSave(outlineBid)
     ) {
       return;
     }
@@ -909,7 +907,7 @@ const ScriptEditor = ({
         !isActive ||
         currentShifuBidRef.current !== shifuBid ||
         currentLessonBidRef.current !== outlineBid ||
-        conflictStateRef.current.activeSaveFailure
+        actionsRef.current.hasRetainedLessonSave(outlineBid)
       ) {
         return;
       }
@@ -962,7 +960,7 @@ const ScriptEditor = ({
     if (
       currentShifuBidRef.current !== shifuId ||
       currentLessonBidRef.current !== outlineBid ||
-      conflictStateRef.current.activeSaveFailure
+      actionsRef.current.hasRetainedLessonSave(outlineBid)
     ) {
       return;
     }
@@ -1037,10 +1035,12 @@ const ScriptEditor = ({
   }, [courseSyncShifuBid, detectDraftConflict, shouldSkipConflictCheck]);
 
   useEffect(() => {
-    if (hasDraftConflict) {
+    if (activeSaveFailure) {
+      setIsDraftConflictDialogOpen(false);
+    } else if (hasDraftConflict) {
       setIsDraftConflictDialogOpen(true);
     }
-  }, [hasDraftConflict]);
+  }, [activeSaveFailure, hasDraftConflict]);
 
   useEffect(() => {
     isEditorMountedRef.current = true;
