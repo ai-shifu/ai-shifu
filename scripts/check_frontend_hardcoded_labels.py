@@ -40,9 +40,11 @@ QUOTED = r"(?P<q>['\"])(?P<text>(?:\\.|(?!(?P=q)).)*)(?P=q)"
 ATTR_LITERAL = re.compile(
     rf"(?<![-\w.])(?P<attr>{ATTR_PATTERN})\s*=\s*{QUOTED}",
 )
-ATTR_EXPR_LITERAL = re.compile(
-    rf"(?<![-\w.])(?P<attr>{ATTR_PATTERN})\s*=\s*\{{\s*{QUOTED}\s*\}}",
+ATTR_EXPR_OPEN = re.compile(
+    rf"(?<![-\w.])(?P<attr>{ATTR_PATTERN})\s*=\s*\{{",
 )
+_COMPARISON_BEFORE = re.compile(r"(?:===|!==|==|!=|>=|<=|>|<)\s*$")
+_COMPARISON_AFTER = re.compile(r"^\s*(?:===|!==|==|!=|>=|<=|>|<)")
 # The "<" must open a tag (`<Icon`) or a closing tag (`</button`). A comparison
 # such as `count, next < limit` is not visible text. `&` and `,` stay out of
 # CODE_MARK so "Save & Continue" and "Hello, world!" are labels; a span that
@@ -51,8 +53,17 @@ JSX_TEXT = re.compile(
     r">([^<>{}]*[^\W\d_][^<>{}]*)<(?=/|[^\W\d_])",
     re.UNICODE,
 )
-BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
-LINE_COMMENT = re.compile(r"(^|[^:\\])//.*?$", re.MULTILINE)
+JSX_TEXT_BEFORE_EXPR = re.compile(
+    r">([^<>{}]*[^\W\d_][^<>{}]*)\{",
+    re.UNICODE,
+)
+JSX_TEXT_AFTER_EXPR = re.compile(
+    r"\}([^<>{}]*[^\W\d_][^<>{}]*)<(?=/|[^\W\d_])",
+    re.UNICODE,
+)
+JSX_STRING_CHILD = re.compile(
+    r">\s*\{\s*(?P<q>['\"])(?P<text>(?:\\.|(?!(?P=q)).)*)(?P=q)\s*\}",
+)
 HAS_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
 CODE_MARK = re.compile(
     r"[(){}\[\];=|]|=>|&&|\|\||\bextends\b|\bPromise\b|\bvoid\b|"
@@ -72,7 +83,17 @@ SKIP_SUFFIXES = (
 
 
 def _normalize(text: str) -> str:
-    return " ".join(text.replace("\\n", " ").replace("\\'", "'").split())
+    rendered = (
+        text.replace("&amp;", "&")
+        .replace("&quot;", '"')
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("\\n", " ")
+        .replace("\\'", "'")
+    )
+    return " ".join(rendered.split())
 
 
 def _is_label(text: str) -> bool:
@@ -92,19 +113,387 @@ def _is_code_text(text: str) -> bool:
     return CODE_MARK.search(text) is not None
 
 
+def _skip_quoted(source: str, index: int) -> int:
+    quote = source[index]
+    index += 1
+    size = len(source)
+    while index < size:
+        if source[index] == "\\":
+            index += 2
+            continue
+        if source[index] == quote:
+            return index + 1
+        index += 1
+    return size
+
+
+def _starts_jsx_tag(source: str, index: int) -> bool:
+    if index >= len(source) or source[index] != "<":
+        return False
+    if index > 0 and (source[index - 1].isalnum() or source[index - 1] in "_$."):
+        return False
+    nxt = index + 1
+    if nxt >= len(source):
+        return False
+    if source[nxt] in "/>":
+        return True
+    return source[nxt].isalpha() or source[nxt] in "_$"
+
+
+def _preceded_by_name(expr: str, index: int) -> bool:
+    prev = index - 1
+    while prev >= 0 and expr[prev] in " \t\r\n":
+        prev -= 1
+    return prev >= 0 and (expr[prev].isalnum() or expr[prev] in "_$.")
+
+
+def _match_paren(expr: str, open_index: int) -> int:
+    depth = 0
+    index = open_index
+    size = len(expr)
+    quote = ""
+    while index < size:
+        char = expr[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "'\"`":
+            quote = char
+            index += 1
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return size
+
+
+def _blank_ranges(expr: str) -> list[tuple[int, int]]:
+    """Spans that are ternary conditions or arguments to a call."""
+    ranges: list[tuple[int, int]] = []
+    size = len(expr)
+    index = 0
+    boundaries = [0]
+    questions: list[list[int]] = [[]]
+    while index < size:
+        char = expr[index]
+        if char in "'\"":
+            index = _skip_quoted(expr, index)
+            continue
+        if char == "(" and _preceded_by_name(expr, index):
+            end = _match_paren(expr, index)
+            ranges.append((index + 1, max(index + 1, end - 1)))
+            index = end
+            continue
+        if char in "([{":
+            boundaries.append(index + 1)
+            questions.append([])
+            index += 1
+            continue
+        if char in ")]}" and len(boundaries) > 1:
+            boundaries.pop()
+            questions.pop()
+            boundaries[-1] = index + 1
+            index += 1
+            continue
+        if char == ",":
+            boundaries[-1] = index + 1
+            index += 1
+            continue
+        if char == "?" and not (index + 1 < size and expr[index + 1] in ".?"):
+            ranges.append((boundaries[-1], index))
+            questions[-1].append(index)
+            boundaries[-1] = index + 1
+            index += 1
+            continue
+        if char == ":" and questions[-1]:
+            questions[-1].pop()
+            boundaries[-1] = index + 1
+            index += 1
+            continue
+        index += 1
+    return ranges
+
+
+def _read_braced(source: str, open_index: int) -> str:
+    depth = 0
+    index = open_index
+    size = len(source)
+    quote = ""
+    while index < size:
+        char = source[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "'\"":
+            quote = char
+            index += 1
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return source[open_index + 1 : index]
+        index += 1
+    return source[open_index + 1 :]
+
+
+def _result_literals(expr: str) -> list[str]:
+    blocked = _blank_ranges(expr)
+    literals: list[str] = []
+    index = 0
+    size = len(expr)
+    while index < size:
+        if expr[index] not in "'\"":
+            index += 1
+            continue
+        end = _skip_quoted(expr, index)
+        if end <= index or end > size or expr[end - 1] != expr[index]:
+            break
+        if any(start < end and index < stop for start, stop in blocked):
+            index = end
+            continue
+        if _COMPARISON_BEFORE.search(expr[:index]) or _COMPARISON_AFTER.search(
+            expr[end:]
+        ):
+            index = end
+            continue
+        literals.append(expr[index + 1 : end - 1])
+        index = end
+    return literals
+
+
+def _jsx_text_end(source: str, index: int) -> int:
+    size = len(source)
+    while index < size:
+        if source.startswith("{/*", index):
+            end = source.find("*/}", index + 3)
+            index = size if end < 0 else end + 3
+            continue
+        if _starts_jsx_tag(source, index):
+            return index
+        index += 1
+    return size
+
+
+def _opening_tags(
+    source: str,
+) -> tuple[set[int], list[tuple[int, int]], list[tuple[int, int]]]:
+    """Opening-tag ends, tag spans, and the JSX text that follows each tag."""
+    ends: set[int] = set()
+    spans: list[tuple[int, int]] = []
+    texts: list[tuple[int, int]] = []
+    size = len(source)
+
+    def parse_tag(start: int) -> int:
+        cursor = start + 1
+        quote = ""
+        braces = 0
+        while cursor < size:
+            char = source[cursor]
+            if quote:
+                if char == "\\":
+                    cursor += 2
+                    continue
+                if char == quote:
+                    quote = ""
+                cursor += 1
+                continue
+            if char in "'\"":
+                quote = char
+                cursor += 1
+                continue
+            if char == "{":
+                braces += 1
+                cursor += 1
+                continue
+            if char == "}" and braces:
+                braces -= 1
+                cursor += 1
+                continue
+            if (
+                braces
+                and _starts_jsx_tag(source, cursor)
+                and cursor + 1 < size
+                and source[cursor + 1] != "/"
+            ):
+                cursor = parse_tag(cursor)
+                continue
+            if char == ">" and braces == 0:
+                spans.append((start, cursor))
+                if source[cursor - 1] != "/":
+                    ends.add(cursor)
+                    texts.append((cursor + 1, _jsx_text_end(source, cursor + 1)))
+                return cursor + 1
+            cursor += 1
+        return size
+
+    index = 0
+    while index < size:
+        if source[index] in "'\"":
+            index = _skip_quoted(source, index)
+            continue
+        if _starts_jsx_tag(source, index) and not (
+            index + 1 < size and source[index + 1] == "/"
+        ):
+            index = parse_tag(index)
+            continue
+        index += 1
+    return ends, spans, texts
+
+
+def _drop_comment(source: str, index: int, out: list[str]) -> int | None:
+    size = len(source)
+    if source.startswith("/*", index):
+        end = source.find("*/", index + 2)
+        out.append(" ")
+        return size if end < 0 else end + 2
+    if source.startswith("//", index):
+        end = source.find("\n", index)
+        out.append("\n" if end >= 0 else "")
+        return size if end < 0 else end + 1
+    return None
+
+
+def _copy_opening_tag(source: str, index: int, out: list[str]) -> tuple[int, bool]:
+    """Copy one opening tag and drop comments that sit outside its strings."""
+    size = len(source)
+    out.append("<")
+    index += 1
+    quote = ""
+    braces = 0
+    while index < size:
+        if quote:
+            if source[index] == "\\":
+                out.append(source[index : index + 2])
+                index += 2
+                continue
+            out.append(source[index])
+            if source[index] == quote:
+                quote = ""
+            index += 1
+            continue
+        if source[index] in "'\"`":
+            quote = source[index]
+            out.append(quote)
+            index += 1
+            continue
+        skipped = _drop_comment(source, index, out)
+        if skipped is not None:
+            index = skipped
+            continue
+        if source[index] == "{":
+            braces += 1
+        elif source[index] == "}" and braces:
+            braces -= 1
+        elif source[index] == ">" and braces == 0:
+            out.append(">")
+            return index + 1, index > 0 and source[index - 1] == "/"
+        out.append(source[index])
+        index += 1
+    return size, False
+
+
+def _copy_jsx_text(source: str, index: int, out: list[str]) -> int:
+    """Copy text between tags, including ``//`` that the reader sees."""
+    size = len(source)
+    while index < size:
+        if source.startswith("{/*", index):
+            end = source.find("*/}", index + 3)
+            out.append(" ")
+            index = size if end < 0 else end + 3
+            continue
+        if _starts_jsx_tag(source, index):
+            return index
+        out.append(source[index])
+        index += 1
+    return index
+
+
+def _strip_comments(source: str) -> str:
+    """Drop source comments while leaving strings and JSX text intact."""
+    out: list[str] = []
+    index = 0
+    size = len(source)
+    while index < size:
+        if source[index] in "'\"`":
+            end = _skip_quoted(source, index)
+            out.append(source[index:end])
+            index = end
+            continue
+        skipped = _drop_comment(source, index, out)
+        if skipped is not None:
+            index = skipped
+            continue
+        if (
+            _starts_jsx_tag(source, index)
+            and index + 1 < size
+            and source[index + 1] != "/"
+        ):
+            index, self_closing = _copy_opening_tag(source, index, out)
+            if not self_closing:
+                index = _copy_jsx_text(source, index, out)
+            continue
+        out.append(source[index])
+        index += 1
+    return "".join(out)
+
+
 def label_occurrences(source: str) -> list[tuple[str, str]]:
     """Return ``(kind, text)`` for hardcoded labels in one component source."""
-    without_blocks = BLOCK_COMMENT.sub("", source)
-    code = LINE_COMMENT.sub(r"\1", without_blocks)
+    code = _strip_comments(source)
     found: list[tuple[str, str]] = []
-    for pattern in (ATTR_LITERAL, ATTR_EXPR_LITERAL):
-        for match in pattern.finditer(code):
-            text = _normalize(match.group("text"))
+    tag_ends, tag_spans, text_spans = _opening_tags(code)
+
+    def in_tag(position: int) -> bool:
+        return any(start < position < end for start, end in tag_spans)
+
+    def in_jsx_text(position: int) -> bool:
+        return any(start <= position < end for start, end in text_spans)
+
+    for match in ATTR_LITERAL.finditer(code):
+        if not in_tag(match.start()):
+            continue
+        text = _normalize(match.group("text"))
+        if _is_label(text):
+            found.append((match.group("attr"), text))
+    for match in ATTR_EXPR_OPEN.finditer(code):
+        if not in_tag(match.start()):
+            continue
+        expr = _read_braced(code, match.end() - 1)
+        for literal in _result_literals(expr):
+            text = _normalize(literal)
             if _is_label(text):
                 found.append((match.group("attr"), text))
     for match in JSX_TEXT.finditer(code):
         text = _normalize(match.group(1))
-        if _is_label(text) and not _is_code_text(text):
+        if _is_label(text) and match.start() in tag_ends:
+            found.append(("text", text))
+    for match in JSX_TEXT_BEFORE_EXPR.finditer(code):
+        text = _normalize(match.group(1))
+        if _is_label(text) and match.start() in tag_ends and not _is_code_text(text):
+            found.append(("text", text))
+    for match in JSX_TEXT_AFTER_EXPR.finditer(code):
+        text = _normalize(match.group(1))
+        if _is_label(text) and in_jsx_text(match.start()) and not _is_code_text(text):
+            found.append(("text", text))
+    for match in JSX_STRING_CHILD.finditer(code):
+        text = _normalize(match.group("text"))
+        if _is_label(text):
             found.append(("text", text))
     return found
 

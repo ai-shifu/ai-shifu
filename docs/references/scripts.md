@@ -50,6 +50,9 @@ This repository includes a small set of scripts focused on internationalization 
   - Ratchet for hardcoded frontend labels. It counts one-language `aria-label`, `alt`, `title`, `placeholder`, and visible tag text in `src/web/src` production components and compares them with `docs/generated/frontend-hardcoded-label-baseline.json`.
   - Fails when a file gains a label, and also when a grandfathered label disappears without shrinking the baseline. `--update` refuses to grow the baseline. New wording goes through `t()` and `src/i18n/`.
   - `&` and `,` inside visible text still count (`Save & Continue`, `Hello, world!`). The same marks in a type continuation or a comparison do not.
+  - Text beside an expression counts (`Delete {name}`, `{count} logs captured`), including a quoted string child (`{'Reorder'}`). A label attribute counts only on a JSX tag. Ternary and fallback result strings count (`Hide password` / `Show password`); a condition, a comparison operand, and an argument to `t()` or another call do not.
+  - Parentheses, an HTML entity, or the word `number` do not by themselves make JSX text code (`Save (optional)`, `Save &amp; Continue`, `Order number`). A `>` starts visible text only when it closes a JSX tag.
+  - `//` and `/* */` are removed only outside strings and JSX text, so `placeholder="Search // comments"` still counts and a real source comment does not.
   - Runs in lefthook pre-commit and in the `Static Checks` workflow. Tests live in `scripts/test_frontend_hardcoded_labels.py`.
 
 - scripts/check_uow_commit_sites.py

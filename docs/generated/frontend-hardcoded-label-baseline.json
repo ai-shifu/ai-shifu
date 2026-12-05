@@ -7,7 +7,9 @@
     "aria-label\tMinute": 1
   },
   "src/web/src/app/c/[[...id]]/components/chat/AskBlock.tsx": {
-    "aria-label\tClose": 2
+    "aria-label\tClose": 2,
+    "aria-label\tCollapse": 1,
+    "aria-label\tExpand": 1
   },
   "src/web/src/app/c/[[...id]]/components/chat/LessonConversation.tsx": {
     "alt\task": 1
@@ -31,6 +33,10 @@
   "src/web/src/components/auth/GoogleLoginButton.tsx": {
     "alt\tGoogle logo": 1
   },
+  "src/web/src/components/auth/PasswordLogin.tsx": {
+    "aria-label\tHide password": 1,
+    "aria-label\tShow password": 1
+  },
   "src/web/src/components/chapter-setting/ChapterSetting.tsx": {
     "alt\tguest": 2,
     "alt\tpaid": 1
@@ -42,7 +48,8 @@
   "src/web/src/components/debug/DebugConsoleOverlay.tsx": {
     "text\tClear": 1,
     "text\tDebug Console": 1,
-    "text\tWaiting for console output...": 1
+    "text\tWaiting for console output...": 1,
+    "text\tlogs captured on this page": 1
   },
   "src/web/src/components/dnd-kit-sortable-tree/ui/simple/SimpleTreeItemWrapper.tsx": {
     "aria-label\tchapter-add-section": 1,

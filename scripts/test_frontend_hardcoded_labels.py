@@ -56,6 +56,75 @@ class FrontendHardcodedLabelTest(unittest.TestCase):
         found = labels.label_occurrences("<button>Reorder</button>")
         assert ("text", "Reorder") in found
 
+    def test_rendered_punctuation_and_number_are_labels(self) -> None:
+        samples = (
+            ("<button>Save &amp; Continue</button>", "Save & Continue"),
+            ("<button>Save (optional)</button>", "Save (optional)"),
+            ("<span>Order number</span>", "Order number"),
+        )
+        for source, text in samples:
+            found = labels.label_occurrences(source)
+            assert ("text", text) in found, found
+
+    def test_text_beside_an_expression_is_a_label(self) -> None:
+        samples = (
+            ("<button>Delete {name}</button>", "Delete"),
+            ("<button>Save {count}</button>", "Save"),
+            ("<button>{'Reorder'}</button>", "Reorder"),
+        )
+        for source, text in samples:
+            found = labels.label_occurrences(source)
+            assert ("text", text) in found, found
+        assert (
+            labels.label_occurrences("<button>{t('common.core.save')}</button>") == []
+        )
+
+    def test_comment_markers_inside_labels_stay_labels(self) -> None:
+        source = """
+        // placeholder="Secret label"
+        <button>Shown</button>
+        <input placeholder="Search // comments" />
+        <button>Save // draft</button>
+        """
+        found = labels.label_occurrences(source)
+        assert ("placeholder", "Search // comments") in found, found
+        assert ("text", "Shown") in found
+        assert ("text", "Save // draft") in found
+        assert all("Secret" not in text for _kind, text in found)
+
+    def test_attribute_fallback_branches_are_labels(self) -> None:
+        source = """
+        <button aria-label={showPassword ? 'Hide password' : 'Show password'} />
+        <button aria-label={ready ? t('module.auth.password') : 'Show password'} />
+        <button aria-label={mode === 'edit' ? 'Hide password' : 'Show password'} />
+        <button aria-label={name || 'Guest'} />
+        <button
+          onClick={() => setShowPassword(!showPassword)}
+          aria-label={showPassword ? 'Hide passphrase' : 'Show passphrase'}
+        />
+        <input placeholder={tOperations('module.auth.password')} />
+        """
+        found = labels.label_occurrences(source)
+        assert ("aria-label", "Hide password") in found
+        assert ("aria-label", "Show password") in found
+        assert ("aria-label", "Hide passphrase") in found
+        assert ("aria-label", "Show passphrase") in found
+        assert ("aria-label", "Guest") in found
+        assert all(
+            "module.auth.password" not in text and text != "edit"
+            for _kind, text in found
+        )
+
+    def test_assignment_is_not_a_jsx_label_attribute(self) -> None:
+        source = """
+        const title = 'common.core.save';
+        return <button title={t(title)}>Go</button>;
+        """
+        found = labels.label_occurrences(source)
+        assert ("text", "Go") in found
+        assert ("title", "common.core.save") not in found
+        assert all(text != "common.core.save" for _kind, text in found)
+
     def test_data_attribute_is_not_a_title_label(self) -> None:
         source = "<div data-lesson-print-lesson-title='true' />"
         assert labels.label_occurrences(source) == []
@@ -98,6 +167,17 @@ class FrontendHardcodedLabelTest(unittest.TestCase):
 
         export function range() {
           return items.length > count, next < limit;
+        }
+
+        export function pending(count: number, limit: number) {
+          return count > limit ? <Spinner /> : null;
+        }
+
+        export function gate(ready: boolean) {
+          if (!ready) {
+            return <Spinner />;
+          }
+          return <Page />;
         }
         """
         assert labels.label_occurrences(source) == []
