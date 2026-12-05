@@ -2,11 +2,11 @@ import { createRoot } from 'react-dom/client';
 import { createElement } from 'react';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import chatCopy from '../../../src/i18n/en-US/modules/chat.json';
+import chatCopy from '../../i18n/en-US/modules/chat.json';
 import ListenModeSlideRenderer from '@/app/c/[[...id]]/components/chat/ListenModeSlideRenderer';
 
 const root = document.getElementById('root');
-if (!root) {
+if (!(root instanceof HTMLDivElement)) {
   throw new Error('Classroom layout root is missing');
 }
 
@@ -30,7 +30,7 @@ createRoot(root).render(
     variant: 'classroom',
     items: [],
     mobileStyle: true,
-    sectionTitle: 'Choose a first step for this lesson',
-    chatRef: { current: null },
+    sectionTitle: root.dataset.title,
+    chatRef: { current: root },
   }),
 );

@@ -1,17 +1,21 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { expect, test, type Locator } from '@playwright/test';
+import tailwind from '@tailwindcss/postcss';
+import { build } from 'esbuild';
+import postcss from 'postcss';
 import { compile } from 'sass';
+import chatCopy from '../../i18n/en-US/modules/chat.json';
 
 const classroomCss = compile(
   'src/app/c/[[...id]]/components/chat/listen-mode-renderer.scss',
 ).css;
 
-for (const viewport of [
+const viewports = [
   { width: 390, height: 844 },
   { width: 820, height: 1180 },
-]) {
+];
+
+for (const viewport of viewports) {
   test(`keeps Fullscreen above the classroom slide at ${viewport.width}px`, async ({
     page,
   }) => {
@@ -38,201 +42,131 @@ for (const viewport of [
   });
 }
 
-const classroomCopy = JSON.parse(
-  readFileSync(
-    path.resolve(process.cwd(), '../i18n/en-US/modules/chat.json'),
-    'utf8',
-  ),
-) as {
-  classroomEnterFullscreen: string;
-  classroomTitlePlaceholderTips: string;
-};
+type ClassroomHarness = { script: string; css: string };
 
-const sectionTitle = 'Choose a first step for this lesson';
-const harnessBundlePath = path.resolve(
-  '/tmp/classroom-fullscreen-layout-harness.js',
-);
-
-const buildProductionHarness = () => {
-  execFileSync(
-    'npx',
-    [
-      '--yes',
-      'esbuild',
-      'e2e/classroom-fullscreen-layout.harness.tsx',
-      '--bundle',
-      '--format=iife',
-      '--platform=browser',
-      `--outfile=${harnessBundlePath}`,
-      '--alias:@=./src',
-      '--alias:next/image=./e2e/next-image-stub.tsx',
-      '--loader:.scss=empty',
-      '--loader:.css=empty',
-      '--loader:.svg=dataurl',
-      '--loader:.png=dataurl',
-      '--loader:.jpg=dataurl',
-      '--loader:.webp=dataurl',
-      '--jsx=automatic',
-      '--log-level=warning',
-    ],
-    { stdio: 'inherit' },
-  );
-};
-
-let productionCss = '';
-
-test.beforeAll(() => {
-  buildProductionHarness();
-  execFileSync(
-    'node',
-    [
-      '--input-type=module',
-      '-e',
-      `
-        import fs from 'node:fs';
-        import postcss from 'postcss';
-        import tailwind from '@tailwindcss/postcss';
-        const from = 'src/app/globals.css';
-        const result = await postcss([tailwind()]).process(fs.readFileSync(from, 'utf8'), { from });
-        fs.writeFileSync('/tmp/classroom-globals.css', result.css);
-      `,
-    ],
-    { stdio: 'inherit' },
-  );
-  productionCss = `${readFileSync('/tmp/classroom-globals.css', 'utf8')}\n${classroomCss}`;
+const layoutTest = test.extend<
+  Record<never, never>,
+  { harness: ClassroomHarness }
+>({
+  harness: [
+    async ({}, use) => {
+      const globals = 'src/app/globals.css';
+      const [bundle, utilities] = await Promise.all([
+        build({
+          entryPoints: ['e2e/classroom-fullscreen-layout.harness.tsx'],
+          bundle: true,
+          write: false,
+          format: 'iife',
+          jsx: 'automatic',
+          define: {
+            'process.env.NODE_ENV': '"production"',
+            'process.env': '{}',
+          },
+          alias: { 'next/image': './e2e/next-image-stub.tsx' },
+          loader: {
+            '.scss': 'empty',
+            '.css': 'empty',
+            '.svg': 'dataurl',
+            '.png': 'dataurl',
+            '.jpg': 'dataurl',
+            '.webp': 'dataurl',
+          },
+        }),
+        postcss([tailwind()]).process(readFileSync(globals, 'utf8'), {
+          from: globals,
+        }),
+      ]);
+      // RootLayout loads globals and the package stylesheet before the route styles.
+      const slideCss = readFileSync(
+        require.resolve('markdown-flow-ui/dist/markdown-flow-ui.css'),
+        'utf8',
+      );
+      await use({
+        script: bundle.outputFiles[0].text,
+        css: [utilities.css, slideCss, classroomCss].join('\n'),
+      });
+    },
+    { scope: 'worker' },
+  ],
 });
 
-type VisibleBox = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  visibleWidth: number;
-  visibleHeight: number;
-};
-
-const readVisibleBox = async (locator: Locator) =>
-  locator.evaluate((element): VisibleBox => {
-    const rect = element.getBoundingClientRect();
-    let left = rect.left;
-    let top = rect.top;
-    let right = rect.right;
-    let bottom = rect.bottom;
-    let parent = element.parentElement;
-    while (parent) {
-      const style = window.getComputedStyle(parent);
-      const clips = ['hidden', 'clip', 'scroll', 'auto'].some(value =>
-        `${style.overflow} ${style.overflowX} ${style.overflowY}`.includes(
-          value,
-        ),
-      );
-      if (clips) {
-        const parentRect = parent.getBoundingClientRect();
-        left = Math.max(left, parentRect.left);
-        top = Math.max(top, parentRect.top);
-        right = Math.min(right, parentRect.right);
-        bottom = Math.min(bottom, parentRect.bottom);
-      }
-      parent = parent.parentElement;
-    }
-    left = Math.max(left, 0);
-    top = Math.max(top, 0);
-    right = Math.min(right, window.innerWidth);
-    bottom = Math.min(bottom, window.innerHeight);
+const expectTextFitsSlide = async (text: Locator, slide: Locator) => {
+  await expect(text).toBeVisible();
+  await expect(text).toBeInViewport({ ratio: 1 });
+  const slideBox = (await slide.boundingBox())!;
+  const { words, box, fontSize } = await text.evaluate(element => {
+    // The element can fit while its last words are clipped or ellipsized.
+    const range = document.createRange();
+    range.selectNodeContents(element);
     return {
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-      visibleWidth: Math.max(0, right - left),
-      visibleHeight: Math.max(0, bottom - top),
+      words: range.getBoundingClientRect().toJSON(),
+      box: element.getBoundingClientRect().toJSON(),
+      fontSize: parseFloat(getComputedStyle(element).fontSize),
     };
   });
 
-const expectUnclipped = (box: VisibleBox) => {
-  expect(box.width).toBeGreaterThan(0);
-  expect(box.height).toBeGreaterThan(0);
-  expect(box.visibleWidth).toBeCloseTo(box.width, 0);
-  expect(box.visibleHeight).toBeCloseTo(box.height, 0);
-};
-
-const expectInside = (inner: VisibleBox, outer: VisibleBox) => {
-  expect(inner.x).toBeGreaterThanOrEqual(outer.x - 1);
-  expect(inner.y).toBeGreaterThanOrEqual(outer.y - 1);
-  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
-  expect(inner.y + inner.height).toBeLessThanOrEqual(
-    outer.y + outer.height + 1,
+  const gutter = 16;
+  const tolerance = 1; // DOM text and element bounds can differ by a fractional pixel.
+  expect(words.width).toBeGreaterThan(0);
+  expect(words.height).toBeGreaterThan(0);
+  expect(words.left).toBeGreaterThanOrEqual(
+    Math.max(box.left, slideBox.x + gutter) - tolerance,
   );
+  expect(words.right).toBeLessThanOrEqual(
+    Math.min(box.right, slideBox.x + slideBox.width - gutter) + tolerance,
+  );
+  expect(words.top).toBeGreaterThanOrEqual(
+    Math.max(box.top, slideBox.y) - tolerance,
+  );
+  expect(words.bottom).toBeLessThanOrEqual(
+    Math.min(box.bottom, slideBox.y + slideBox.height) + tolerance,
+  );
+  return fontSize;
 };
 
-for (const viewport of [
-  { width: 390, height: 844 },
-  { width: 820, height: 1180 },
-]) {
-  test(`keeps the production classroom fullscreen control and empty title visible at ${viewport.width}px`, async ({
-    page,
-  }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', error => {
-      pageErrors.push(error.message);
-    });
-    await page.setViewportSize(viewport);
-    await page.route('http://classroom.test/layout', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'text/html',
-        body: `<!doctype html>
-          <html>
-            <head>
-              <style>
-                html, body, #root { height: 100%; margin: 0; }
-                #root { display: flex; min-height: 0; }
-                #root > .listen-reveal-wrapper { flex: 1 1 auto; min-height: 0; }
-              </style>
-            </head>
-            <body>
-              <script>
-                window.process = { env: { NODE_ENV: 'production' } };
-              </script>
-              <div id="root"></div>
-            </body>
-          </html>`,
+for (const viewport of viewports) {
+  layoutTest(
+    `keeps Fullscreen above the slide and all empty-state text readable at ${viewport.width}px`,
+    async ({ page, harness }) => {
+      const title =
+        'Start by comparing two possible explanations for the same observation';
+      await page.setViewportSize(viewport);
+      await page.route('http://classroom.test/layout', route =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><html lang="en"><head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>html, body, #root { height: 100%; margin: 0; }</style>
+          </head><body><div id="root" data-title="${title}"></div></body></html>`,
+        }),
+      );
+      await page.goto('http://classroom.test/layout');
+      await page.addStyleTag({ content: harness.css });
+      await page.addScriptTag({ content: harness.script });
+      const slide = page.locator('.listen-slide-root');
+      const fullscreen = page.getByRole('button', {
+        name: chatCopy.classroomEnterFullscreen,
       });
-    });
-    await page.goto('http://classroom.test/layout');
-    await page.addStyleTag({ content: productionCss });
-    await page.addScriptTag({ path: harnessBundlePath });
-
-    const fullscreen = page.getByRole('button', {
-      name: classroomCopy.classroomEnterFullscreen,
-    });
-    const title = page.getByText(sectionTitle);
-    const tips = page.getByText(classroomCopy.classroomTitlePlaceholderTips);
-    const slide = page.locator('.listen-slide-root');
-    await expect(fullscreen).toBeVisible();
-    await expect(title).toBeVisible();
-    await expect(tips).toBeVisible();
-    await expect(
-      page.locator('.listen-reveal-wrapper--classroom'),
-    ).toBeVisible();
-    await expect(title).toHaveClass(/text-\[40px\]/);
-    await expect(title).toHaveClass(/max-lg:text-balance/);
-    await expect(title).toHaveClass(/max-lg:px-4/);
-    await expect(tips).toHaveClass(/text-\[18px\]/);
-    await expect(tips).toHaveClass(/leading-7/);
-    await expect(tips).toHaveClass(/max-lg:px-4/);
-
-    const buttonBox = await readVisibleBox(fullscreen);
-    const titleBox = await readVisibleBox(title);
-    const tipsBox = await readVisibleBox(tips);
-    const slideBox = await readVisibleBox(slide);
-
-    expectUnclipped(buttonBox);
-    expectUnclipped(titleBox);
-    expectUnclipped(tipsBox);
-    expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(slideBox.y + 1);
-    expectInside(titleBox, slideBox);
-    expectInside(tipsBox, slideBox);
-    expect(pageErrors).toEqual([]);
-  });
+      await expect(fullscreen).toBeInViewport({ ratio: 1 });
+      await fullscreen.click({ trial: true });
+      const buttonBox = (await fullscreen.boundingBox())!;
+      const slideBox = (await slide.boundingBox())!;
+      expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(
+        slideBox.y + 1,
+      );
+      const titleSize = await expectTextFitsSlide(
+        slide.getByText(title, { exact: true }),
+        slide,
+      );
+      const tipsSize = await expectTextFitsSlide(
+        slide.getByText(chatCopy.classroomTitlePlaceholderTips, {
+          exact: true,
+        }),
+        slide,
+      );
+      expect(tipsSize).toBeGreaterThanOrEqual(16);
+      expect(titleSize).toBeGreaterThan(tipsSize);
+      expect(await page.pageErrors()).toEqual([]);
+    },
+  );
 }
