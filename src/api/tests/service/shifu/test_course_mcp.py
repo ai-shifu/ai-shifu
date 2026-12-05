@@ -13,6 +13,7 @@ from flask import Flask
 from flask.testing import FlaskClient
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
+from flaskr.service.common.models import ERROR_CODE
 from flaskr.service.user.repository import create_user_entity
 from flaskr.service.user.utils import generate_token
 from sqlalchemy import inspect
@@ -884,17 +885,22 @@ def test_mcp_rejects_same_account_stale_lesson_revision_only(
     )["revision"]
     rest = f"/api/shifu/shifus/{bid}/outlines/{node}/mdflow"
 
-    def save_from_editor(content: str) -> dict:
+    def save_from_editor(
+        content: str, recovery: bool = False, revision: int = baseline
+    ) -> dict:
         response = client.post(
-            rest,
+            f"{rest}/recover" if recovery else rest,
             base_url=BASE,
             headers={"Token": web_token},
-            json={"data": content, "base_revision": baseline},
+            json={"data": content, "base_revision": revision},
         )
         assert response.status_code == 200
         return response.json
 
-    assert save_from_editor("A newer edit saved in the web editor")["code"] == 0
+    saved = save_from_editor("A newer edit saved in the web editor")
+    assert saved["code"] == 0
+    recovery = save_from_editor("An old recovered edit", recovery=True)
+    assert recovery["code"] == ERROR_CODE["server.shifu.draftConflict"]
     stale = rpc(
         client,
         access,
@@ -911,6 +917,14 @@ def test_mcp_rejects_same_account_stale_lesson_revision_only(
             "lesson"
         ]
         == "A newer edit saved in the web editor"
+    )
+    assert (
+        save_from_editor(
+            "Recovered edit based on the current draft",
+            recovery=True,
+            revision=saved["data"]["new_revision"],
+        )["code"]
+        == 0
     )
     assert (
         save_from_editor("The existing same-account REST save still works")["code"] == 0

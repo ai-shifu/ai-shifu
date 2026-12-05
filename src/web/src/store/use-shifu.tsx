@@ -18,6 +18,7 @@ import {
   MdflowHistoryVersionDetail,
   MdflowHistoryRestoreResult,
   LoadMdflowOptions,
+  FailedLessonSave,
 } from '../types/shifu';
 import api from '@/api';
 import { debounce } from 'lodash';
@@ -54,12 +55,24 @@ import {
 interface LessonDraft {
   shifuId: string;
   outlineId: string;
+  lessonName: string;
+  content: string;
   persisted: string | undefined;
   revision: number | null;
+  recoveryGeneration: number;
   conflicted: boolean;
+  loaded: boolean;
   loading: boolean;
   queuedSaveCleanups: Set<() => void>;
 }
+
+export class UnresolvedLessonSavesError extends Error {
+  constructor(readonly failures: FailedLessonSave[]) {
+    super('Some lesson edits have not been saved');
+  }
+}
+
+const RESERVED_PROFILE_KEY_CODE = 4022;
 
 const updateLessonDraftConflict = (draft: LessonDraft, conflicted: boolean) => {
   draft.conflicted = conflicted;
@@ -251,7 +264,7 @@ export const ShifuProvider = ({
   const [currentNode, setCurrentNode] = useState<Outline | null>(null);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [mdflow, setMdflow] = useState<string>('');
-  const [isMdflowLoaded, setIsMdflowLoaded] = useState(false);
+  const [isMdflowLoaded, setIsMdflowLoadedState] = useState(false);
   const [variables, setVariables] = useState<string[]>([]);
   const [hiddenVariables, setHiddenVariables] = useState<string[]>([]);
   const [unusedVariables, setUnusedVariables] = useState<string[]>([]);
@@ -262,7 +275,9 @@ export const ShifuProvider = ({
   );
   const [hasDraftConflict, setHasDraftConflict] = useState(false);
   const [autosavePaused, setAutosavePaused] = useState(false);
-  const currentMdflow = useRef<string>('');
+  const [failedLessonSaves, setFailedLessonSaves] = useState<
+    FailedLessonSave[]
+  >([]);
   const latestCourseStateRef = useRef({
     currentShifuBid: '',
     currentShifu: null as Shifu | null,
@@ -285,6 +300,62 @@ export const ShifuProvider = ({
   };
   const courseSyncRef = useRef({ shifuId: '', revision: 0, inFlight: false });
   const lessonDraftRef = useRef<LessonDraft | null>(null);
+  const setIsMdflowLoaded = useCallback((loaded: boolean) => {
+    if (lessonDraftRef.current) {
+      lessonDraftRef.current.loaded = loaded;
+    }
+    setIsMdflowLoadedState(loaded);
+  }, []);
+  const failedDraftsRef = useRef(
+    new Map<
+      string,
+      { draft: LessonDraft; content: string; failure: FailedLessonSave }
+    >(),
+  );
+  const recoveringLessonsRef = useRef(new Set<string>());
+  const listFailedLessonSaves = (shifuId: string) =>
+    [...failedDraftsRef.current.values()]
+      .map(({ failure }) => failure)
+      .filter(failure => failure.shifuId === shifuId);
+  const publishFailedLessonSaves = () => {
+    setFailedLessonSaves(
+      [...failedDraftsRef.current.values()].map(({ failure }) => failure),
+    );
+  };
+  const retainFailedSave = (
+    draft: LessonDraft,
+    reason: FailedLessonSave['reason'],
+  ) => {
+    const previous = failedDraftsRef.current.get(draft.outlineId);
+    if (
+      previous?.draft === draft &&
+      previous.failure.reason === reason &&
+      previous.content === draft.content
+    ) {
+      return;
+    }
+    failedDraftsRef.current.set(draft.outlineId, {
+      draft,
+      content: draft.content,
+      failure: {
+        shifuId: draft.shifuId,
+        outlineId: draft.outlineId,
+        lessonName: draft.lessonName,
+        reason,
+      },
+    });
+    publishFailedLessonSaves();
+  };
+  const clearFailedSave = (draft: LessonDraft) => {
+    if (failedDraftsRef.current.get(draft.outlineId)?.draft === draft) {
+      failedDraftsRef.current.delete(draft.outlineId);
+      draft.recoveryGeneration += 1;
+      publishFailedLessonSaves();
+    }
+  };
+  const hasRetainedLessonSave = (outlineId: string) =>
+    failedDraftsRef.current.get(outlineId)?.draft.shifuId ===
+    latestCourseStateRef.current.currentShifuBid;
   const savesByOutlineRef = useRef(
     new Map<
       string,
@@ -334,22 +405,34 @@ export const ShifuProvider = ({
     }
     // Submit pending edits for the outgoing lesson before changing identity.
     debouncedAutoSaveRef.current.flush();
+    const outlineId = node?.bid ?? '';
+    const retainedDraft = failedDraftsRef.current.get(outlineId)?.draft;
+    const pendingDraft = savesByOutlineRef.current.get(outlineId)?.draft;
+    const reusableDraft = retainedDraft ?? pendingDraft;
     lessonDraftRef.current =
       shifuId && node?.bid && node.bid !== 'new_lesson' && (node.depth ?? 0) > 0
-        ? {
-            shifuId,
-            outlineId: node.bid,
-            persisted: undefined,
-            revision: null,
-            conflicted: false,
-            loading: false,
-            queuedSaveCleanups: new Set(),
-          }
+        ? reusableDraft?.shifuId === shifuId
+          ? reusableDraft
+          : {
+              shifuId,
+              outlineId: node.bid,
+              lessonName: node.name ?? '',
+              content: '',
+              persisted: undefined,
+              revision: null,
+              recoveryGeneration: 0,
+              conflicted: false,
+              loaded: false,
+              loading: false,
+              queuedSaveCleanups: new Set(),
+            }
         : null;
     mdflowRequestRef.current += 1;
     setIsMdflowLoaded(false);
-    setBaseRevision(null);
-    currentMdflow.current = '';
+    setBaseRevisionState(lessonDraftRef.current?.revision ?? null);
+    setLatestDraftMeta(null);
+    setHasDraftConflict(false);
+    setAutosavePaused(false);
     setMdflow('');
     setIsLoading(false);
   };
@@ -642,7 +725,7 @@ export const ShifuProvider = ({
     try {
       // A lesson can be reselected while its outgoing save is still pending.
       const pending = savesByOutlineRef.current.get(outlineId);
-      if (pending) {
+      if (pending && !failedDraftsRef.current.has(outlineId)) {
         await pending.promise.catch(() => undefined);
       }
       const restore = restoresByOutlineRef.current.get(outlineId);
@@ -652,7 +735,12 @@ export const ShifuProvider = ({
       if (!isLatest()) {
         return false;
       }
-      const initialContent = currentMdflow.current;
+      if (failedDraftsRef.current.get(outlineId)?.draft === draft) {
+        setMdflow(draft.content);
+        setIsMdflowLoaded(true);
+        return false;
+      }
+      const initialContent = draft.content;
       const initialPersisted = draft.persisted;
       const mdflow = await api.getMdflow({
         shifu_bid: shifuId,
@@ -660,17 +748,18 @@ export const ShifuProvider = ({
       });
       if (
         !isLatest() ||
-        initialContent !== currentMdflow.current ||
+        initialContent !== draft.content ||
         initialPersisted !== draft.persisted ||
         savesByOutlineRef.current.has(outlineId) ||
         restoresByOutlineRef.current.has(outlineId) ||
+        failedDraftsRef.current.has(outlineId) ||
         (options?.canApply && !options.canApply())
       ) {
         return false;
       }
       const loadedContent: string = mdflow ?? '';
       draft.persisted = loadedContent;
-      currentMdflow.current = loadedContent;
+      draft.content = loadedContent;
       setMdflow(loadedContent);
       setIsMdflowLoaded(true);
       await refreshProfileDefinitions(shifuId).catch(console.error);
@@ -695,7 +784,7 @@ export const ShifuProvider = ({
       draft?.outlineId !== outlineId ||
       draft.shifuId !== shifuId ||
       draft.loading ||
-      draft.persisted !== undefined
+      draft.loaded
     ) {
       return;
     }
@@ -791,7 +880,8 @@ export const ShifuProvider = ({
         !shifuId ||
         !outlineId ||
         versionId == null ||
-        restores.has(outlineId)
+        restores.has(outlineId) ||
+        failedDraftsRef.current.has(outlineId)
       ) {
         return null;
       }
@@ -848,7 +938,7 @@ export const ShifuProvider = ({
         restores.delete(outlineId);
       }
     },
-    [loadDraftMeta, setBaseRevision],
+    [loadDraftMeta, setBaseRevision, setIsMdflowLoaded],
   );
 
   const loadChapters = async (
@@ -1857,33 +1947,49 @@ export const ShifuProvider = ({
     const draft = lessonDraftRef.current;
     if (
       draft?.persisted === undefined ||
+      !draft.loaded ||
       autosavePaused ||
       draft.conflicted ||
+      failedDraftsRef.current.has(draft.outlineId) ||
       restoresByOutlineRef.current.has(draft.outlineId) ||
       (payload?.outline_bid ?? currentNode?.bid) !== draft.outlineId ||
       (payload?.shifu_bid ?? currentShifu?.bid) !== draft.shifuId
     ) {
       return;
     }
-    const data = payload?.data ?? currentMdflow.current;
-    if (data !== currentMdflow.current) {
+    const data = payload?.data ?? draft.content;
+    if (data !== draft.content) {
       return;
     }
     const trackingIdentity = getTrackingIdentityGeneration();
     return () =>
-      persistMdflow(draft, data, trackingIdentity, payload?.base_revision);
+      persistMdflow(draft, data, trackingIdentity, {
+        revision: payload?.base_revision,
+      });
   };
 
   const persistMdflow = async (
     draft: LessonDraft,
     data: string,
     trackingIdentity: number,
-    revision?: number,
+    {
+      revision,
+      explicitRetry = false,
+    }: {
+      revision?: number;
+      explicitRetry?: boolean;
+    } = {},
   ) => {
     const { shifuId, outlineId } = draft;
+    const recoveryGeneration = draft.recoveryGeneration;
     const saves = savesByOutlineRef.current;
     const previousSave = saves.get(outlineId);
-    if (draft.conflicted || (!previousSave && data === draft.persisted)) {
+    if (
+      draft.conflicted ||
+      (!previousSave &&
+        data === draft.persisted &&
+        !failedDraftsRef.current.has(outlineId))
+    ) {
       return;
     }
     let writeCounted = false;
@@ -1909,22 +2015,86 @@ export const ShifuProvider = ({
         await previousSave.promise.catch(() => undefined);
         draft.queuedSaveCleanups.delete(settleWrite);
       }
-      if (draft.conflicted || data === draft.persisted) {
+      const retained = failedDraftsRef.current.get(outlineId);
+      if (
+        draft.conflicted ||
+        draft.recoveryGeneration !== recoveryGeneration ||
+        retained?.failure.reason === 'conflict' ||
+        (retained?.failure.reason === 'validation' && !explicitRetry) ||
+        (!retained && data === draft.persisted)
+      ) {
         return;
       }
       countWrite();
+      const target = { shifu_bid: shifuId, outline_bid: outlineId };
+      let recoveryRevision: number | undefined;
+      if (retained) {
+        // Read the revision before the body so a concurrent edit cannot give
+        // an old body the authority to replace a newer revision.
+        const meta: DraftMeta = await api.getShifuDraftMeta(target);
+        if (meta?.deleted) {
+          retainFailedSave(draft, 'conflict');
+          return;
+        }
+        if (!Number.isInteger(meta?.revision) || meta.revision < 0) {
+          throw new Error('Could not verify the saved lesson revision');
+        }
+        const serverContent: string = (await api.getMdflow(target)) ?? '';
+        if (serverContent === draft.content) {
+          const confirmedMeta: DraftMeta = await api.getShifuDraftMeta(target);
+          if (
+            confirmedMeta?.revision !== meta.revision ||
+            confirmedMeta.deleted
+          ) {
+            throw new Error(
+              'The saved revision changed while verifying the lesson',
+            );
+          }
+          draft.persisted = serverContent;
+          draft.revision = confirmedMeta.revision;
+          if (lessonDraftRef.current === draft) {
+            setBaseRevision(confirmedMeta.revision);
+            setLatestDraftMeta(confirmedMeta);
+          }
+          if (serverContent === draft.content) {
+            clearFailedSave(draft);
+          }
+          return;
+        }
+        if (serverContent !== draft.persisted) {
+          retainFailedSave(draft, 'conflict');
+          return;
+        }
+        recoveryRevision = meta.revision;
+      }
+      // A queued write may be older than the retained editor snapshot.
+      const writeData = retained ? draft.content : data;
       let result;
       let outcome: 'success' | 'conflict' | 'failed' = 'failed';
       try {
-        result = await api.saveMdflow({
-          shifu_bid: shifuId,
-          outline_bid: outlineId,
-          data,
-          base_revision: revision ?? draft.revision ?? undefined,
+        const write =
+          recoveryRevision === undefined ? api.saveMdflow : api.recoverMdflow;
+        result = await write({
+          ...target,
+          data: writeData,
+          base_revision:
+            recoveryRevision ?? revision ?? draft.revision ?? undefined,
         });
         outcome = 'success';
       } catch (error: any) {
         if (error?.code !== 4007) {
+          const canCorrect =
+            error?.code === RESERVED_PROFILE_KEY_CODE ||
+            retained?.failure.reason === 'validation';
+          retainFailedSave(draft, canCorrect ? 'validation' : 'failed');
+          // Recovery owns the next revision check, even if a background
+          // check paused this lesson while the rejected write was pending.
+          updateLessonDraftConflict(draft, false);
+          if (lessonDraftRef.current === draft) {
+            setHasDraftConflict(false);
+            setAutosavePaused(false);
+            debouncedAutoSaveRef.current.cancel();
+          }
           throw error;
         }
         outcome = 'conflict';
@@ -1943,6 +2113,7 @@ export const ShifuProvider = ({
       }
 
       if (outcome === 'conflict') {
+        retainFailedSave(draft, 'conflict');
         updateLessonDraftConflict(draft, true);
         if (lessonDraftRef.current === draft) {
           setHasDraftConflict(true);
@@ -1953,7 +2124,7 @@ export const ShifuProvider = ({
         return;
       }
 
-      draft.persisted = data;
+      draft.persisted = writeData;
       if (typeof result?.new_revision === 'number') {
         draft.revision = result.new_revision;
         if (lessonDraftRef.current === draft) {
@@ -1961,6 +2132,9 @@ export const ShifuProvider = ({
         }
       }
       setLastSaveTime(new Date());
+      if (writeData === draft.content) {
+        clearFailedSave(draft);
+      }
       if (lessonDraftRef.current === draft) {
         await loadDraftMeta(shifuId, outlineId);
       }
@@ -1976,7 +2150,10 @@ export const ShifuProvider = ({
     }
   };
 
-  const saveMdflow = async (payload?: SaveMdflowPayload) => {
+  const saveMdflow = async (
+    payload?: SaveMdflowPayload,
+    acceptedFailures: readonly FailedLessonSave[] = [],
+  ) => {
     const save = getMdflowSave(payload);
     if (save) {
       // This snapshot also covers edits waiting on the debounce timer.
@@ -1989,34 +2166,135 @@ export const ShifuProvider = ({
     }
 
     // Course preview and publish consume saved drafts from every lesson.
-    const pendingCourseSaves = [...savesByOutlineRef.current.values()].filter(
-      ({ draft }) => draft.shifuId === currentShifu?.bid,
-    );
-    await Promise.all([
-      savingCurrentLesson,
-      ...pendingCourseSaves.map(async ({ draft, promise }) => {
-        await promise;
-        if (draft.conflicted) {
-          throw new Error('A pending lesson save conflicted');
-        }
-      }),
-    ]);
+    const shifuId = currentShifu?.bid ?? '';
+    const assertSameCourse = () => {
+      if (latestCourseStateRef.current.currentShifuBid !== shifuId) {
+        throw new Error('The course changed while preparing its draft');
+      }
+    };
+    const getPendingCourseSaves = () =>
+      [...savesByOutlineRef.current.values()]
+        .filter(({ draft }) => draft.shifuId === shifuId)
+        .map(({ promise }) => promise);
+    assertSameCourse();
+    let pending = getPendingCourseSaves();
+    if (savingCurrentLesson) {
+      pending.push(savingCurrentLesson);
+    }
+    const waitedFor = new Set<Promise<void>>();
+    while (pending.length) {
+      pending.forEach(promise => waitedFor.add(promise));
+      // Failed writes remain represented by their retained snapshots.
+      await Promise.allSettled(pending);
+      assertSameCourse();
+      debouncedAutoSaveRef.current.flush();
+      pending = getPendingCourseSaves().filter(
+        promise => !waitedFor.has(promise),
+      );
+    }
+    const failures = listFailedLessonSaves(shifuId);
+    if (failures.some(failure => !acceptedFailures.includes(failure))) {
+      throw new UnresolvedLessonSavesError(failures);
+    }
+  };
+
+  const recoverLessonSave = async (
+    failure: FailedLessonSave,
+    action: 'retry' | 'discard',
+  ) => {
+    const retained = failedDraftsRef.current.get(failure.outlineId);
+    if (
+      !retained ||
+      retained.failure !== failure ||
+      failure.shifuId !== latestCourseStateRef.current.currentShifuBid ||
+      recoveringLessonsRef.current.has(failure.outlineId)
+    ) {
+      return;
+    }
+    const { draft } = retained;
+    const { shifuId, outlineId } = draft;
+    recoveringLessonsRef.current.add(outlineId);
+    try {
+      if (action === 'retry') {
+        await persistMdflow(
+          draft,
+          draft.content,
+          getTrackingIdentityGeneration(),
+          { explicitRetry: true },
+        );
+        return;
+      }
+
+      // Keep the local snapshot until the saved draft can be loaded.
+      const pending = savesByOutlineRef.current.get(outlineId);
+      await pending?.promise.catch(() => undefined);
+      if (failedDraftsRef.current.get(outlineId) !== retained) {
+        return;
+      }
+      const target = { shifu_bid: shifuId, outline_bid: outlineId };
+      const before: DraftMeta = await api.getShifuDraftMeta(target);
+      const serverContent: string | undefined = before?.deleted
+        ? undefined
+        : ((await api.getMdflow(target)) ?? '');
+      const meta: DraftMeta = await api.getShifuDraftMeta(target);
+      if (failedDraftsRef.current.get(outlineId) !== retained) {
+        return;
+      }
+      if (
+        !Number.isInteger(meta?.revision) ||
+        meta.revision !== before?.revision ||
+        Boolean(meta.deleted) !== Boolean(before?.deleted)
+      ) {
+        throw new Error('The saved revision changed while loading the lesson');
+      }
+      draft.persisted = serverContent;
+      draft.content = serverContent ?? '';
+      draft.revision = meta.revision;
+      updateLessonDraftConflict(draft, false);
+      if (lessonDraftRef.current === draft) {
+        setMdflow(draft.content);
+        setIsMdflowLoaded(serverContent !== undefined);
+        setBaseRevision(draft.revision);
+        setLatestDraftMeta(meta);
+        setHasDraftConflict(false);
+        setAutosavePaused(false);
+      }
+      clearFailedSave(draft);
+    } finally {
+      recoveringLessonsRef.current.delete(outlineId);
+    }
+  };
+
+  const getRetainedLessonContent = (failure: FailedLessonSave) => {
+    const retained = failedDraftsRef.current.get(failure.outlineId);
+    if (
+      retained?.failure === failure &&
+      failure.shifuId === latestCourseStateRef.current.currentShifuBid
+    ) {
+      return retained.content;
+    }
   };
 
   const setCurrentMdflow = (value: string) => {
     const draft = lessonDraftRef.current;
+    const retained = draft && failedDraftsRef.current.get(draft.outlineId);
     if (
       draft?.persisted === undefined ||
+      !draft.loaded ||
+      (retained && retained.failure.reason !== 'validation') ||
       draft.outlineId !== currentNode?.bid ||
       draft.shifuId !== currentShifu?.bid
     ) {
       return;
     }
-    currentMdflow.current = value;
+    draft.content = value;
+    if (retained) {
+      retainFailedSave(draft, 'validation');
+    }
     setMdflow(value);
   };
 
-  const getCurrentMdflow = () => currentMdflow.current;
+  const getCurrentMdflow = () => lessonDraftRef.current?.content ?? '';
 
   const hasUnsavedMdflow = (outlineId?: string, value?: string) => {
     const draft = lessonDraftRef.current;
@@ -2026,7 +2304,7 @@ export const ShifuProvider = ({
     ) {
       return false;
     }
-    const latest = value ?? currentMdflow.current;
+    const latest = value ?? draft.content;
     const pending = savesByOutlineRef.current.get(draft.outlineId);
     return (
       latest !== draft.persisted || Boolean(pending && pending.data !== latest)
@@ -2156,6 +2434,9 @@ export const ShifuProvider = ({
     latestDraftMeta,
     hasDraftConflict,
     autosavePaused,
+    failedLessonSaves: failedLessonSaves.filter(
+      failure => failure.shifuId === currentShifu?.bid,
+    ),
     actions: {
       setFocusId,
       addRootOutline,
@@ -2179,6 +2460,9 @@ export const ShifuProvider = ({
       loadMdflow,
       retryMdflow,
       saveMdflow,
+      recoverLessonSave,
+      getRetainedLessonContent,
+      hasRetainedLessonSave,
       loadDraftMeta,
       loadMdflowHistory,
       loadMdflowHistoryVersionDetail,

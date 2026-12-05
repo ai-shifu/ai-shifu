@@ -54,6 +54,7 @@ import {
 } from '@/lib/lesson-history-time';
 import { CourseShareMenu } from '@/components/course-share';
 import { normalizeCourseShareUrl } from '@/lib/course-share';
+import { useCourseDraftConfirmation } from '@/components/shifu-edit/use-course-draft-confirmation';
 
 const publishModeIcons: Record<LearningMode, LucideIcon> = {
   read: BookOpen,
@@ -112,6 +113,7 @@ const Header = ({
   const { t } = useTranslation();
   const alert = useAlert();
   const [publishing, setPublishing] = useState(false);
+  const draftConfirmation = useCourseDraftConfirmation('publish');
   const [relativeTimeNow, setRelativeTimeNow] = useState(() => Date.now());
   const { toast } = useToast();
   const { trackEvent } = useTracking();
@@ -356,11 +358,31 @@ const Header = ({
       shifu_bid: currentShifu.bid,
       learning_mode: mode || 'default',
     });
-    const pendingWindow = mode ? window.open('about:blank', '_blank') : null;
+    const openSelectedModeWindow = () =>
+      mode ? window.open('about:blank', '_blank') : null;
+    let pendingWindow = openSelectedModeWindow();
+    const closePendingWindow = () => {
+      pendingWindow?.close();
+      pendingWindow = null;
+    };
     setPublishing(true);
     let failureStage: 'save' | 'publish' = 'save';
     try {
-      await actions.saveMdflow();
+      const ready = await draftConfirmation.prepare(actions.saveMdflow, {
+        onConfirmation: closePendingWindow,
+        onConfirm: () => {
+          pendingWindow = openSelectedModeWindow();
+        },
+      });
+      if (!ready) {
+        closePendingWindow();
+        trackEvent('creator_publish_result', {
+          shifu_bid: currentShifu.bid,
+          learning_mode: mode || 'default',
+          outcome: 'cancelled',
+        });
+        return;
+      }
       failureStage = 'publish';
       const result = await api.publishShifu({
         shifu_bid: currentShifu?.bid || '',
@@ -381,7 +403,7 @@ const Header = ({
 
       showPublishSuccessAlert(result);
     } catch (error) {
-      pendingWindow?.close();
+      closePendingWindow();
       trackEvent('creator_publish_result', {
         shifu_bid: currentShifu.bid,
         learning_mode: mode || 'default',
@@ -403,6 +425,7 @@ const Header = ({
   };
   return (
     <div className='flex items-center w-full h-16 overflow-x-auto px-4 py-[11px] bg-white border-b border-gray-200'>
+      {draftConfirmation.confirmation}
       <div className='flex items-center space-x-4'>
         <Link
           href={'/admin'}

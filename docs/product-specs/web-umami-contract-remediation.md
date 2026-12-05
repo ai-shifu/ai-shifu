@@ -395,7 +395,10 @@ The only contact enum is `surface=admin|invite|other`.
   attempt ID, so the ratio is aggregate and must not be presented as a row-level
   join.
 - Trigger: attempt after enabled/re-entry guards and before saving; result once
-  after save and publish complete or one of them throws.
+  after publication succeeds, saving or publishing fails, or the teacher
+  returns to editing from the retained-edits confirmation. Existing success
+  and failure values retain their meaning. Include the new cancellation
+  outcome in attempt totals and report it separately from failures.
 - Population: eligible authenticated teachers; invalid or disabled controls are
   excluded.
 - Count unit and dedupe: one accepted handler invocation; the existing publish
@@ -407,7 +410,7 @@ The only contact enum is `surface=admin|invite|other`.
 | Event                     | Fields and allowed values                                                                               |
 | ------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `creator_publish_attempt` | `shifu_bid`; `learning_mode` is `read`, `listen`, `classroom`, or `default`                             |
-| `creator_publish_result`  | attempt fields; `outcome` is `success` or `failed`; failed only: `failure_stage` is `save` or `publish` |
+| `creator_publish_result`  | attempt fields; `outcome` is `success`, `failed`, or `cancelled`; failed only: `failure_stage` is `save` or `publish` |
 
 ## Learner authentication
 

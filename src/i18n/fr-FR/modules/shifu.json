@@ -8,6 +8,25 @@
     "modeText": "Simple",
     "title": "Prompts pédagogiques"
   },
+  "draftRecovery": {
+    "actionFailed": "L’action a échoué. Vos modifications restent disponibles.",
+    "conflict": "« {lesson} » a une version enregistrée plus récente. Copiez vos modifications, puis chargez le brouillon enregistré pour les fusionner.",
+    "copied": "Modifications non enregistrées copiées",
+    "copy": "Copier les modifications",
+    "courseDescription": "Les leçons suivantes contiennent des modifications non enregistrées. Si vous continuez, le brouillon enregistré sera utilisé et vos modifications resteront dans cet éditeur.",
+    "discard": "Abandonner les modifications non enregistrées",
+    "discardDescription": "Abandonner vos modifications non enregistrées de « {lesson} » et utiliser le brouillon enregistré ?",
+    "failed": "Impossible d’enregistrer « {lesson} ». Vos modifications restent disponibles.",
+    "historyBlocked": "Récupérez ou abandonnez les modifications non enregistrées avant d’ouvrir l’historique de la leçon.",
+    "previewSaved": "Prévisualiser le brouillon enregistré",
+    "publishSaved": "Publier le brouillon enregistré",
+    "retry": "Réessayer l’enregistrement",
+    "returnToEditing": "Revenir à la modification",
+    "unnamedLesson": "Leçon sans titre",
+    "unsavedTitle": "Modifications de leçons non enregistrées",
+    "useSaved": "Utiliser le brouillon enregistré",
+    "validation": "« {lesson} » utilise un nom de variable réservé. Renommez la variable, puis réessayez d’enregistrer."
+  },
   "history": {
     "backToDocument": "Retour au document",
     "confirmDescription": "Après confirmation, le contenu actuel de la leçon sera entièrement remplacé par cette version.",
