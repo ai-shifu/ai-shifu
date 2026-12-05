@@ -143,13 +143,13 @@ for automatic triggers, manual backfills and use with the existing Compose bundl
 
 After Docker starts:
 
-1. Open `http://localhost:8080` in your browser to access Cook Web (learner interface and authoring console)
+1. Open `http://localhost:8080` in your browser to access the Web frontend (learner interface and authoring console)
 2. Use any phone number for login; the default universal verification code is **1024** (for demo/testing only — change or disable in production)
 3. The first verified user becomes Admin and Creator
 
 ## Internationalization (i18n)
 
-- Shared translations live in `src/i18n/<locale>/**/*.json` and are consumed by both Backend and Cook Web.
+- Shared translations live in `src/i18n/<locale>/**/*.json` and are consumed by both the backend and the Web frontend.
 - See the [consolidated i18n guide](docs/references/i18n.md) for the product-locale
   checklist, conventions, scripts, and CI checks.
 - Supported frontend languages are declared in `src/i18n/locales.json`.

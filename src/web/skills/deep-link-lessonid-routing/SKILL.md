@@ -1,6 +1,6 @@
 ---
 name: deep-link-lessonid-routing
-description: Use when routing Cook Web deep links to lessons consistently across learner and admin surfaces. Use lessonid, reuse table-of-contents click handling, cover login, payment, and invalid-lesson fallbacks, and diagnose debug=1 initialization and authentication recovery.
+description: Use when routing Web frontend deep links to lessons consistently across learner and admin surfaces. Use lessonid, reuse table-of-contents click handling, cover login, payment, and invalid-lesson fallbacks, and diagnose debug=1 initialization and authentication recovery.
 ---
 
 # 深链课节定位（`lessonid`）

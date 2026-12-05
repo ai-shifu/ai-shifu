@@ -58,7 +58,7 @@ in the classroom history reference.
 The learn host, `agent/lesson_entry.py`, `agent/run_agent.py`, and
 `agent/session_store.py` run and retain the lesson. `elements/run_adapter.py`
 and `learn_funcs.py` expose its history and outline. Text and live follow-up
-use the learn service's existing anchors. The Cook Web course layout chooses
+use the learn service's existing anchors. The Web frontend course layout chooses
 the version and renders the shared conversation.
 
 ## Plan of Work

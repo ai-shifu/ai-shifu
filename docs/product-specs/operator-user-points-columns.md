@@ -55,7 +55,7 @@ The operator detail page therefore now follows this display rule:
   - `display_entry_type`
   - `display_source_type`
   - `note_code`
-- translate those codes in Cook Web through shared i18n files
+- translate those codes in the Web frontend through shared i18n files
 
 This keeps the billing model unchanged while letting the operator page show
 business-readable rows such as:

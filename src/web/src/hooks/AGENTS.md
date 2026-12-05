@@ -1,4 +1,4 @@
-# Cook Web Domain: hooks
+# Web Frontend Domain: hooks
 
 This module owns shared React hooks for auth, audio coordination, and other
 reusable frontend behavior.

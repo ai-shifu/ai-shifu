@@ -1,4 +1,4 @@
-# Cook Web Domain: constants
+# Web Frontend Domain: constants
 
 This module owns shared course and UI constants used across learner and
 teacher flows.

@@ -1,4 +1,4 @@
-# Cook Web Domain: lib/shifu
+# Web Frontend Domain: lib/shifu
 
 This module owns course business orchestration for shifu and state transform
 helpers consumed by learner flows and shared stores.

@@ -40,7 +40,7 @@ provider.
 - Decision: Preserve a successful zero-value order rather than inventing a
   separate free entitlement. Reason: existing access checks, audit history,
   and analytics already use successful orders.
-- Decision: The server owns price policy and returns it to Cook Web; the web
+- Decision: The server owns price policy and returns it to the Web frontend; the web
   app must not infer market rules from hostnames.
 - Decision: Initializing a zero-value order completes it atomically. Reason:
   the client must never declare payment success from amount alone.
@@ -48,7 +48,7 @@ provider.
 ## Outcomes & Retrospective
 
 Implemented a server-owned market price contract and atomic, idempotent free
-course orders without a schema migration. Cook Web consumes the contract for
+course orders without a schema migration. The Web frontend consumes the contract for
 authoring validation and waits for server-confirmed success before unlocking a
 free course. Prices are also constrained to the exact `DECIMAL(10, 2)` storage
 range. Focused backend tests, frontend tests, type-check, lint, Ruff, and
@@ -85,7 +85,7 @@ Legacy course orders are initialized and charged in
 First expose one backend course-price policy derived from deployment config,
 use Decimal-safe validation for draft create/update, preserve explicit zero,
 and complete zero-value orders during initialization. Then consume the policy
-in Cook Web, remove the hard-coded 0.5, and require a server SUCCESS state for
+in the Web frontend, remove the hard-coded 0.5, and require a server SUCCESS state for
 free unlock. Keep the backend and frontend commits in separate stacked PRs.
 
 ## Concrete Steps
@@ -98,7 +98,7 @@ free unlock. Keep the backend and frontend commits in separate stacked PRs.
    unit of work and return the committed state.
 4. Extend backend tests for zero, China 0.01, global 0.01 rejection/global 0.50,
    and proof that no provider is invoked for zero.
-5. Extend Cook Web environment state and replace authoring constants with the
+5. Extend Web frontend environment state and replace authoring constants with the
    server policy.
 6. Make learner payment completion depend on order SUCCESS, with focused tests
    for zero-value initialization.
@@ -124,6 +124,5 @@ required.
 
 ## Interfaces and Dependencies
 
-The backend runtime configuration gains course-price policy fields consumed by
-Cook Web. The frontend PR therefore depends on the backend PR. Payment provider
+The backend runtime configuration gains course-price policy fields consumed by the Web frontend. The frontend PR therefore depends on the backend PR. Payment provider
 interfaces do not change; zero-value orders stop before provider dispatch.

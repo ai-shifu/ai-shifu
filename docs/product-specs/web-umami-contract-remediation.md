@@ -1,16 +1,16 @@
 ---
-title: Cook Web Umami Contract Remediation
+title: Web Frontend Umami Contract Remediation
 status: implemented
 owner_surface: frontend
 last_reviewed: 2026-11-03
 canonical: true
 ---
 
-# Cook Web Umami Contract Remediation
+# Web Frontend Umami Contract Remediation
 
 ## Goal and boundary
 
-This specification owns the Cook Web event families migrated during the 2026-08-30
+This specification owns the Web frontend event families migrated during the 2026-08-30
 analytics remediation. It complements, and does not replace,
 `docs/references/frontend-product-analytics.md`.
 
@@ -121,7 +121,7 @@ keys, labels, personal information, answers and memory contents are excluded.
   `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`,
   `main_model_fallback` and `follow_up_model_fallback`. These are usage counts, not exact user
   funnels.
-- Actor and surface: authenticated teachers in Cook Web authoring surfaces.
+- Actor and surface: authenticated teachers in the Web frontend authoring surfaces.
 - Population: normal and read-only-aware producer eligibility as implemented by
   each control; failed validation, rejected API calls, and disabled controls are
   excluded unless the event explicitly represents the accepted click.

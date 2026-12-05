@@ -60,4 +60,4 @@ Each successful CLI-style write persists before the next step. After a later fai
 
 ## Interfaces and Dependencies
 
-The resource uses Streamable HTTP at `/api/mcp`, OAuth discovery with PKCE and the existing creator permission checks. The development deployment requires HTTPS ingress, shared Redis, the course database and Cook Web.
+The resource uses Streamable HTTP at `/api/mcp`, OAuth discovery with PKCE and the existing creator permission checks. The development deployment requires HTTPS ingress, shared Redis, the course database and Web frontend.

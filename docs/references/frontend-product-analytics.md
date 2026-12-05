@@ -1,6 +1,6 @@
 # Frontend Product Analytics
 
-This reference is the canonical contract for new or changed Cook Web Umami
+This reference is the canonical contract for new or changed Web frontend Umami
 product-behavior events. Existing events are grandfathered only while they
 remain untouched. Legacy behavior described at the end of this document is
 debt to migrate, not a precedent for new code.
@@ -25,7 +25,7 @@ change the user workflow. Product behavior must not depend on an event being
 accepted by Umami.
 
 This document is intentionally not a registry of all events. It defines the
-contract required whenever a Cook Web Umami event is added or changed.
+contract required whenever a Web frontend Umami event is added or changed.
 
 ## Contract-First Changes
 
@@ -44,7 +44,7 @@ old event name for a new meaning.
 ## New UI Feature Requirement
 
 Product analytics is part of the definition of done for every new user-facing
-Cook Web capability or interaction path. The same feature change must include:
+Web frontend capability or interaction path. The same feature change must include:
 
 - a documented new or extended event family with a business question and
   metric definition;

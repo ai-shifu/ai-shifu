@@ -269,6 +269,11 @@ release installation, use the following instructions instead.
 
 #### Fresh pinned-release installation
 
+The frontend Compose service is named `ai-shifu-web`. When upgrading an
+existing installation across this rename, run the same Compose command with
+`--remove-orphans` in the same project to remove the retired frontend container.
+For local development, the corresponding service is named `ai-shifu-web-dev`.
+
 Requires Docker Compose 2.24.4+. After creating `docker/.env` in Step 2,
 run this command from `docker/` to start the pinned images:
 

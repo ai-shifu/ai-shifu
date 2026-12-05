@@ -1056,7 +1056,7 @@ exact payloads, exclusions, deduplication, all terminal outcomes, and fail-open.
   merge, or depend on pull request #2732.
   - Why: the user explicitly replaced the earlier delivery-order instruction.
 - Decision: route by backend `interaction_mode` and resolved
-  `follow_up_mode`, never model labels or `-live-` string matching in Cook Web.
+  `follow_up_mode`, never model labels or `-live-` string matching in the Web frontend.
   - Why: capability and availability are server-owned contracts.
 - Decision (superseded by the 2026-09-16 Gemini 3.8 Live replacement): expose
   only `gemini-3.1-flash-live-preview` when the flag is on and

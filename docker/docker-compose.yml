@@ -55,8 +55,8 @@ services:
     depends_on:
       - ai-shifu-mysql
       - ai-shifu-redis
-  ai-shifu-cook-web:
-    container_name: ai-shifu-cook-web
+  ai-shifu-web:
+    container_name: ai-shifu-web
     image: aishifu/ai-shifu-web:v3.1.5
     env_file:
       - ./.env
@@ -73,7 +73,7 @@ services:
       - "8080:8080"
     depends_on:
       - ai-shifu-api
-      - ai-shifu-cook-web
+      - ai-shifu-web
     restart: always
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf

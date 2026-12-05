@@ -62,7 +62,7 @@ acceptable; changing the business operation because tracking failed is not.
 - Device authorization route: `src/api/flaskr/route/user.py`.
 - CLI Umami transport lives in the Skills repository in
   `skills/ai-shifu-course-creator/scripts/usage_tracker.py`.
-- Browser authorization events are implemented by the stacked Cook Web PR and
+- Browser authorization events are implemented by the stacked Web frontend PR and
   documented in the canonical frontend analytics contract.
 
 ## Plan of Work
@@ -70,12 +70,12 @@ acceptable; changing the business operation because tracking failed is not.
 1. Accept optional attribution only when creating a device authorization.
 2. Validate the complete object and store it inside the existing Redis session
    with the same TTL; invalid or partial objects fail before session creation.
-3. Return the validated object from the pending-device endpoint so Cook Web can
+3. Return the validated object from the pending-device endpoint so Web frontend can
    build sanitized Umami dimensions.
 4. Have the Skills CLI report authorization completion, new-course creation or
    import, and publication milestones directly to Umami. Keep tracking opt-out,
    short timeout, privacy allowlist, and fail-open behavior.
-5. Have Cook Web report prompt, approve, and deny outcomes through the existing
+5. Have Web frontend report prompt, approve, and deny outcomes through the existing
    `useTracking` contract. Tracking failures must not affect authorization.
 6. Keep package channel stamping and verification in the release repository.
 

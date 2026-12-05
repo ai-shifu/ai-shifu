@@ -134,12 +134,12 @@ docker compose -f docker-compose.dev.yml up --build -d
 
 Docker 启动后：
 
-1. 用浏览器打开 `http://localhost:8080`，访问 Cook Web（学习端与内容管理界面）
+1. 用浏览器打开 `http://localhost:8080`，访问 Web 前端（学习端与课程管理端）
 2. 登录时可使用任意手机号，默认万能验证码为 **1024**（仅用于演示/测试，生产环境务必修改或禁用）
 3. 第一个验证通过的用户会成为管理员与老师
 
 ## 国际化（i18n）
 
-- 共享翻译位于 `src/i18n/<locale>/**/*.json`，后端与 Cook Web 共用。
+- 共享翻译位于 `src/i18n/<locale>/**/*.json`，后端与 Web 前端共用。
 - [统一 i18n 指南](docs/references/i18n.md)包含产品语言交付清单、规范、脚本与 CI 校验。
 - 前端支持的语言以 `src/i18n/locales.json` 为准。
