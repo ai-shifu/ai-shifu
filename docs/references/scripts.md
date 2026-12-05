@@ -47,7 +47,7 @@ This repository includes a small set of scripts focused on internationalization 
   - Fails if Chinese (CJK) characters are found hardcoded in backend Python. All user‑facing text must use i18n keys.
 
 - scripts/check_frontend_hardcoded_labels.py
-  - Ratchet for Cook Web labels. It counts one-language `aria-label`, `alt`, `title`, `placeholder`, and visible tag text in `src/web/src` production components and compares them with `docs/generated/frontend-hardcoded-label-baseline.json`.
+  - Ratchet for hardcoded frontend labels. It counts one-language `aria-label`, `alt`, `title`, `placeholder`, and visible tag text in `src/web/src` production components and compares them with `docs/generated/frontend-hardcoded-label-baseline.json`.
   - Fails when a file gains a label, and also when a grandfathered label disappears without shrinking the baseline. `--update` refuses to grow the baseline. New wording goes through `t()` and `src/i18n/`.
   - Runs in lefthook pre-commit and in the `Static Checks` workflow. Tests live in `scripts/test_frontend_hardcoded_labels.py`.
 

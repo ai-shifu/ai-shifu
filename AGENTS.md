@@ -137,7 +137,7 @@ perfect AI behavior.
 - Do not raise review findings about unrelated or pre-existing problems
   outside the current pull request's responsibility boundary.
 - Do not hardcode user-facing strings, secrets, or environment-specific URLs.
-  A new one-language Cook Web label fails
+  A new hardcoded frontend label fails
   `python scripts/check_frontend_hardcoded_labels.py`.
 - Do not add free-form or user-authored text, prompts or model output, names,
   contact details, profile content, titles or descriptions, coupon codes,
@@ -212,7 +212,7 @@ Contributors have one place to check the required commit title and body format.
 
 | Rule | What enforces it |
 | --- | --- |
-| Do not hardcode a user-facing label in one language in the Cook Web UI. Read it with `t()` from `src/i18n/`. | `python scripts/check_frontend_hardcoded_labels.py` |
+| Do not hardcode a user-facing label in the Web frontend. Read it with `t()` from `src/i18n/`. | `python scripts/check_frontend_hardcoded_labels.py` |
 
 ## Commands
 
@@ -225,7 +225,7 @@ Contributors have one place to check the required commit title and body format.
 - `python scripts/check_uow_commit_sites.py` enforces the backend
   unit-of-work ratchet: no new `db.session.commit()` outside `flaskr/dao/`,
   and `--update` shrinks the baseline after a migration removes sites.
-- `python scripts/check_frontend_hardcoded_labels.py` enforces the Cook Web
+- `python scripts/check_frontend_hardcoded_labels.py` enforces the frontend
   label ratchet: no new one-language label in a production component, and
   `--update` shrinks the baseline after a label moves into `src/i18n/`.
 - `python scripts/check_ruff_policies.py` checks that `ruff.toml` still flags

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ratchet: no new one-language label in the Cook Web interface.
+"""Ratchet: no new one-language label in the Web frontend.
 
 User-facing labels belong in ``src/i18n/`` and are read with ``t()``. A string
 literal on a label attribute or between tags is one language only. Existing
@@ -105,7 +105,7 @@ def _is_skipped(path: Path) -> bool:
 
 
 def scan(web_src: Path = WEB_SRC) -> dict[str, dict[str, int]]:
-    """Count hardcoded labels in production Cook Web components."""
+    """Count hardcoded labels in production frontend components."""
     counts: dict[str, Counter[str]] = {}
     if not web_src.exists():
         return {}
@@ -161,7 +161,7 @@ def compare(
 
 
 def main() -> int:
-    """Fail when a Cook Web component gains a one-language label."""
+    """Fail when a frontend component gains a one-language label."""
     current = scan()
     if "--update" in sys.argv:
         if BASELINE_PATH.exists():
