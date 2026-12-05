@@ -4,6 +4,5 @@
   "confirm": "ยืนยัน",
   "confirmDelete": "ยืนยันการลบ",
   "confirmDeleteDescription": "เมื่อลบแล้วจะไม่สามารถกู้คืนได้ ยืนยันการลบหรือไม่",
-  "delete": "ลบ",
-  "reorder": "จัดเรียงใหม่"
+  "delete": "ลบ"
 }

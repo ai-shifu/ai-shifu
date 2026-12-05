@@ -4,6 +4,5 @@
   "confirm": "تأكيد",
   "confirmDelete": "تأكيد الحذف",
   "confirmDeleteDescription": "لا يمكن التراجع عن الحذف. هل تريد المتابعة؟",
-  "delete": "حذف",
-  "reorder": "إعادة الترتيب"
+  "delete": "حذف"
 }

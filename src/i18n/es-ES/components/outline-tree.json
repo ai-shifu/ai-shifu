@@ -4,6 +4,5 @@
   "confirm": "Confirmar",
   "confirmDelete": "Confirmar eliminación",
   "confirmDeleteDescription": "Esta acción no se puede deshacer. ¿Quieres eliminarlo?",
-  "delete": "Eliminar",
-  "reorder": "Reordenar"
+  "delete": "Eliminar"
 }

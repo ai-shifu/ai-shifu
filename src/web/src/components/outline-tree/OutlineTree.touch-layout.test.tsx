@@ -153,11 +153,7 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
         .count(),
     ).toBe(3);
 
-    const handles = page.getByRole('button', {
-      name: 'component.outlineTree.reorder',
-      exact: true,
-      includeHidden: true,
-    });
+    const handles = page.locator('.dnd-sortable-tree_simple_handle');
     expect(await handles.count()).toBeGreaterThan(0);
     for (const handle of await handles.all()) {
       const box = await handle.boundingBox();

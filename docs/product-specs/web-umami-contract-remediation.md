@@ -279,8 +279,9 @@ lesson settings retain their title, permission, and visibility behavior.
   order? The product analytics editor adoption report counts raw
   `creator_catalog_reorder_save` events per UTC day. It has no exposure
   denominator and does not measure attempts or the save success rate.
-- Trigger and population: emit after the reorder API succeeds for a drag-handle
-  drop that changes sibling order or parentage in an editable, loaded course.
+- Trigger and population: emit after the reorder API succeeds for a pointer
+  drop from the drag handle that changes sibling order or parentage in an
+  editable, loaded course.
   The catalog on compact and desktop layouts uses the same event. Read-only
   viewers, missing course IDs, learner and preview surfaces, cancelled drags,
   no-op drops, expand and collapse, and failed saves are excluded. The shared

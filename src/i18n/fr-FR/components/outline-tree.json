@@ -4,6 +4,5 @@
   "confirm": "Confirmer",
   "confirmDelete": "Confirmer la suppression",
   "confirmDeleteDescription": "Cette action est irréversible. Voulez-vous vraiment supprimer ?",
-  "delete": "Supprimer",
-  "reorder": "Réorganiser"
+  "delete": "Supprimer"
 }

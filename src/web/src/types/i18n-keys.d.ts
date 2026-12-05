@@ -135,7 +135,6 @@ export type I18nKey =
   | 'component.outlineTree.confirmDelete'
   | 'component.outlineTree.confirmDeleteDescription'
   | 'component.outlineTree.delete'
-  | 'component.outlineTree.reorder'
   | 'module.auth.agree'
   | 'module.auth.backToLogin'
   | 'module.auth.captcha'

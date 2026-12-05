@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import api from '@/api';
 import { tracking } from '@/lib/tracking';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
@@ -60,9 +60,7 @@ function lessonNames() {
 
 function dragHandle(lessonName: string) {
   const row = screen.getByRole('button', { name: new RegExp(lessonName) });
-  return within(row).getByRole('button', {
-    name: 'component.outlineTree.reorder',
-  });
+  return row.querySelector('.dnd-sortable-tree_simple_handle')!;
 }
 
 function layoutCatalogRows() {
