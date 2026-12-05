@@ -126,7 +126,7 @@ export default function InteractionBlock({
         {showGenerateBtn ? (
           <button
             type='button'
-            aria-label='Refresh'
+            aria-label={t('module.chat.regenerate')}
             aria-pressed={false}
             style={refreshBtnStyle}
             disabled={disabled || readonly}

@@ -1,6 +1,8 @@
 {
   "__namespace__": "component.navigation",
+  "breadcrumb": "面包屑导航",
   "contactUs": "联系我们",
   "foldSidebar": "收起导航",
-  "openSidebar": "展开导航"
+  "openSidebar": "展开导航",
+  "pagination": "分页导航"
 }

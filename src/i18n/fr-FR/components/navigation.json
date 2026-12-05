@@ -1,6 +1,8 @@
 {
   "__namespace__": "component.navigation",
+  "breadcrumb": "Fil d’Ariane",
   "contactUs": "Nous contacter",
   "foldSidebar": "Replier la navigation",
-  "openSidebar": "Déployer la navigation"
+  "openSidebar": "Déployer la navigation",
+  "pagination": "Pagination des résultats"
 }

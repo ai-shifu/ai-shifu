@@ -215,7 +215,9 @@ describe('AdminDashboardEntryPage', () => {
       'dashboard-course-list-scroll-region',
     );
     const footer = await screen.findByTestId('dashboard-course-list-footer');
-    const pagination = screen.getByRole('navigation', { name: 'pagination' });
+    const pagination = screen.getByRole('navigation', {
+      name: 'component.navigation.pagination',
+    });
     const footnote = screen.getByText('module.dashboard.entry.table.footnote');
 
     expect(scrollRegion).not.toContainElement(pagination);

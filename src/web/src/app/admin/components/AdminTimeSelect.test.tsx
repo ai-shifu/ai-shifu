@@ -1,6 +1,24 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { createInstance } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
+import english from '@i18n/en-US/common/core.json';
+import arabic from '@i18n/ar-SA/common/core.json';
 import AdminTimeSelect, { parseAdminTimeValue } from './AdminTimeSelect';
+
+jest.unmock('i18next');
+
+const i18n = createInstance();
+
+beforeAll(async () => {
+  await i18n.init({
+    lng: 'en-US',
+    resources: {
+      'en-US': { translation: { common: { core: english } } },
+      'ar-SA': { translation: { common: { core: arabic } } },
+    },
+  });
+});
 
 const ControlledTimeSelect = ({
   initialValue,
@@ -15,15 +33,17 @@ const ControlledTimeSelect = ({
 }) => {
   const [value, setValue] = useState(initialValue);
   return (
-    <AdminTimeSelect
-      value={value}
-      minTime={minTime}
-      maxTime={maxTime}
-      onChange={nextValue => {
-        setValue(nextValue);
-        onChange(nextValue);
-      }}
-    />
+    <I18nextProvider i18n={i18n}>
+      <AdminTimeSelect
+        value={value}
+        minTime={minTime}
+        maxTime={maxTime}
+        onChange={nextValue => {
+          setValue(nextValue);
+          onChange(nextValue);
+        }}
+      />
+    </I18nextProvider>
   );
 };
 
@@ -88,6 +108,42 @@ describe('AdminTimeSelect', () => {
     );
 
     expect(handleChange).toHaveBeenLastCalledWith('10:45');
+  });
+
+  test('updates the open hour and minute groups when the interface language changes', async () => {
+    const onChange = jest.fn();
+    render(
+      <ControlledTimeSelect
+        initialValue='08:15'
+        onChange={onChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '08:15' }));
+    expect(screen.getByRole('group', { name: 'Hour' })).toBeInTheDocument();
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('ar-SA');
+      });
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'الساعة' })).getByRole(
+          'button',
+          { name: '10' },
+        ),
+      );
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'الدقيقة' })).getByRole(
+          'button',
+          { name: '45' },
+        ),
+      );
+      expect(onChange).toHaveBeenLastCalledWith('10:45');
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en-US');
+      });
+    }
   });
 
   test('disables options outside the min and max time range', () => {

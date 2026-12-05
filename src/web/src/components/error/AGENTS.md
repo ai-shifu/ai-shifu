@@ -3,14 +3,13 @@
 This directory owns `AppErrorFallback.tsx`, shared by App Router route and
 root-layout error entries. Inherit all other frontend/component rules.
 
-## Local i18n exception
+## Crash screen localization
 
-Minimal static fallback labels are allowed only in this shared crash component.
-It uses those same labels for route-level and root-layout failures because it
-cannot assume i18n or its providers initialized successfully, regardless of the
-subsystem that failed. Keep ordinary business errors and normal
-UI copy in shared i18n JSON. This exception does not authorize new static copy
-in unrelated components, pages, or analytics payloads.
+Keep crash wording in the shared `common.errors.appError` catalog. The crash
+screen bundles those catalog entries and uses the same interface language when
+remote translation resources are unavailable. Keep the bundle small so the
+route-level and root-layout fallbacks remain usable during startup and API
+failures.
 
 Do not import the store barrel or require runtime providers to show a crash.
 Use the [error-boundary skill](../../../skills/app-error-boundary-display/SKILL.md)
