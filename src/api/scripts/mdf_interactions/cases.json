@@ -2045,7 +2045,7 @@
           ],
           "memory": {},
           "pending": 1,
-          "retries": 1
+          "retries": 0
         }
       },
       {
@@ -2087,32 +2087,6 @@
           }
         ],
         "text": "从手边的工具入手，说明会更具体。\n\n你准备选哪件日常工具做步骤说明？"
-      },
-      {
-        "calls": [
-          {
-            "name": "interact",
-            "args": {
-              "type": "single_or_text",
-              "question": "你准备选哪件日常工具做步骤说明？",
-              "options": [
-                {
-                  "display": "订书机"
-                },
-                {
-                  "display": "卷尺"
-                },
-                {
-                  "display": "圆规"
-                },
-                {
-                  "display": "剪刀"
-                }
-              ],
-              "placeholder": "填入一种工具"
-            }
-          }
-        ]
       },
       {
         "calls": [
@@ -3272,6 +3246,442 @@
       },
       {
         "text": "The marked end points toward magnetic north.",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "synthetic-fill-stem-retry",
+    "source": "synthetic",
+    "tags": [
+      "text",
+      "drill",
+      "retry-repeat"
+    ],
+    "teaching_prompt": "<!-- 单元刷题：填空题 -->\n\n- 原样写出下面这道填空题的题干，再用文本输入收集答案，输入提示写“填写空格处的内容”。\n\n【第 1 / 20 题】光合作用主要发生在植物细胞的______中。\n\n- 收到答案后，用一句话说明正确答案是叶绿体，然后结束本节。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "placeholder": "填写空格处的内容"
+          },
+          "prose_contains": [
+            "光合作用主要发生在植物细胞的"
+          ],
+          "memory": {},
+          "pending": 1
+        },
+        "replay_expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+            "variable": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+            "placeholder": "填写空格处的内容"
+          },
+          "prose_once": [
+            "光合作用主要发生在植物细胞的"
+          ],
+          "memory": {},
+          "pending": 1,
+          "retries": 1
+        }
+      },
+      {
+        "action": "answer",
+        "text": "叶绿体",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "placeholder": "填写空格处的内容"
+            }
+          }
+        ]
+      },
+      {
+        "text": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+              "placeholder": "填写空格处的内容"
+            }
+          }
+        ]
+      },
+      {
+        "text": "答对了，光合作用主要在叶绿体中进行。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "synthetic-escaped-question-binding",
+    "source": "synthetic",
+    "tags": [
+      "text",
+      "drill",
+      "authored-binding",
+      "escaped_delimiters"
+    ],
+    "teaching_prompt": "<!-- 单元刷题：数组下标填空 -->\n\n- 原样写出下面这道填空题，用文本输入收集答案。\n\n?[{{ 第 3 / 10 题：C 语言二维数组元素 a\\[i\\]\\[j\\] 中，表示行下标的是 ______。 }} ...填写空格处的内容]\n\n- 收到答案后，用一句话说明 i 是行下标、j 是列下标，然后结束本节。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "第 3 / 10 题：C 语言二维数组元素 a\\[i\\]\\[j\\] 中，表示行下标的是 ______。",
+            "variable": "第 3 / 10 题：C 语言二维数组元素 a\\[i\\]\\[j\\] 中，表示行下标的是 ______。",
+            "placeholder": "填写空格处的内容"
+          },
+          "prose_contains": [
+            "表示行下标的是"
+          ],
+          "memory": {},
+          "pending": 1
+        },
+        "replay_expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "第 3 / 10 题：C 语言二维数组元素 a\\[i\\]\\[j\\] 中，表示行下标的是 ______。",
+            "variable": "第 3 / 10 题：C 语言二维数组元素 a\\[i\\]\\[j\\] 中，表示行下标的是 ______。",
+            "placeholder": "填写空格处的内容"
+          },
+          "prose_once": [
+            "表示行下标的是"
+          ],
+          "memory": {},
+          "pending": 1,
+          "retries": 0
+        }
+      },
+      {
+        "action": "answer",
+        "text": "i",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "第 3 / 10 题：C 语言二维数组元素 a\\[i\\]\\[j\\] 中，表示行下标的是 ______。": "i"
+          }
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "第 3 / 10 题：C 语言二维数组元素 a[i][j] 中，表示行下标的是 ______。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "第 3 / 10 题：C 语言二维数组元素 a[i][j] 中，表示行下标的是 ______。",
+              "placeholder": "填写空格处的内容"
+            }
+          }
+        ]
+      },
+      {
+        "text": "对，i 是行下标，j 是列下标。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {
+              "summary": "完成练习",
+              "feedback": {
+                "answer_id": "replay-1-0",
+                "phase": "accepted",
+                "submission_quote": "i",
+                "reason": "The response meets the authored criteria."
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "synthetic-redo-prefixed-question",
+    "source": "synthetic",
+    "tags": [
+      "text",
+      "drill",
+      "authored-binding",
+      "redo-prefix"
+    ],
+    "teaching_prompt": "<!-- 单元刷题：回炉重做 -->\n\n- 学员第一轮已经答对第 1 题、答错第 2 题。现在进入回炉：只重新出第 2 题，在题干前加上“【回炉 1 / 1】”，用文本输入收集答案，输入提示写“写出你的答案”。\n\n?[{{ 第 1 / 2 题：1.5 千米等于多少米？写出换算过程。 }} ...写出换算过程和结果]\n\n?[{{ 第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。 }} ...写出换算过程和结果]\n\n- 收到回炉答案后，用一句话给出正确答案 210 分钟，然后结束本节。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。",
+            "variable": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。"
+          },
+          "prose_contains": [
+            "【回炉 1 / 1】",
+            "3.5 小时等于多少分钟"
+          ],
+          "memory": {},
+          "pending": 1
+        },
+        "replay_expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。",
+            "variable": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。"
+          },
+          "prose_once": [
+            "3.5 小时等于多少分钟"
+          ],
+          "memory": {},
+          "pending": 1,
+          "retries": 0
+        }
+      },
+      {
+        "action": "answer",
+        "text": "3.5 × 60 = 210 分钟",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。": "3.5 × 60 = 210 分钟"
+          }
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "再做一次这道题。\n\n【回炉 1 / 1】第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "placeholder": "写出你的答案",
+              "question": "【回炉 1 / 1】第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。"
+            }
+          }
+        ]
+      },
+      {
+        "text": "正确，3.5 小时是 210 分钟。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "synthetic-redo-question-from-stem",
+    "source": "synthetic",
+    "tags": [
+      "text",
+      "drill",
+      "authored-binding",
+      "missing-stem"
+    ],
+    "teaching_prompt": "<!-- 单元刷题：回炉重做 -->\n\n- 学员第一轮已经答对第 1 题、答错第 2 题。现在进入回炉：只重新出第 2 题，在题干前加上“【回炉 1 / 1】”，用文本输入收集答案，输入提示写“写出你的答案”。\n\n?[{{ 第 1 / 2 题：1.5 千米等于多少米？写出换算过程。 }} ...写出换算过程和结果]\n\n?[{{ 第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。 }} ...写出换算过程和结果]\n\n- 收到回炉答案后，用一句话给出正确答案 210 分钟，然后结束本节。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。",
+            "variable": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。"
+          },
+          "prose_contains": [
+            "【回炉 1 / 1】",
+            "3.5 小时等于多少分钟"
+          ],
+          "memory": {},
+          "pending": 1
+        },
+        "replay_expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。",
+            "variable": "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。"
+          },
+          "prose_once": [
+            "3.5 小时等于多少分钟"
+          ],
+          "memory": {},
+          "pending": 1,
+          "retries": 0
+        }
+      },
+      {
+        "action": "answer",
+        "text": "3.5 × 60 = 210 分钟",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。": "3.5 × 60 = 210 分钟"
+          }
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "再做一次这道题。\n\n【回炉 1 / 1】第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "placeholder": "写出你的答案"
+            }
+          }
+        ]
+      },
+      {
+        "text": "正确，3.5 小时是 210 分钟。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "synthetic-binding-retry-exhaustion",
+    "source": "synthetic",
+    "tags": [
+      "text",
+      "drill",
+      "authored-binding",
+      "retry-exhaustion"
+    ],
+    "replay_only": true,
+    "teaching_prompt": "<!-- 单元刷题：回炉重做 -->\n\n- 学员第一轮已经答对第 1 题、答错第 2 题。现在进入回炉：只重新出第 2 题，在题干前加上“【回炉 1 / 1】”，用文本输入收集答案，输入提示写“写出你的答案”。\n\n?[{{ 第 1 / 2 题：1.5 千米等于多少米？写出换算过程。 }} ...写出换算过程和结果]\n\n?[{{ 第 2 / 2 题：3.5 小时等于多少分钟？写出换算过程。 }} ...写出换算过程和结果]\n\n- 收到回炉答案后，用一句话给出正确答案 210 分钟，然后结束本节。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "请写出你的答案",
+            "variable": "请写出你的答案"
+          },
+          "prose_once": [
+            "【回炉 1 / 1】"
+          ],
+          "memory": {},
+          "pending": 1,
+          "retries": 3
+        }
+      },
+      {
+        "action": "answer",
+        "text": "210 分钟",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "请写出你的答案": "210 分钟"
+          }
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "【回炉 1 / 1】这道题再想一想，写出换算过程。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "请写出你的答案",
+              "placeholder": "写出你的答案"
+            }
+          }
+        ]
+      },
+      {
+        "text": "【回炉 1 / 1】这道题再想一想，写出换算过程。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "请写出你的答案",
+              "placeholder": "写出你的答案"
+            }
+          }
+        ]
+      },
+      {
+        "text": "【回炉 1 / 1】这道题再想一想，写出换算过程。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "请写出你的答案",
+              "placeholder": "写出你的答案"
+            }
+          }
+        ]
+      },
+      {
+        "text": "【回炉 1 / 1】这道题再想一想，写出换算过程。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "请写出你的答案",
+              "placeholder": "写出你的答案"
+            }
+          }
+        ]
+      },
+      {
+        "text": "正确，3.5 小时是 210 分钟。",
         "calls": [
           {
             "name": "finish",
