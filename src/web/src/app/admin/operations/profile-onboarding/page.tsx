@@ -82,9 +82,10 @@ export default function ProfileOnboardingAdminPage() {
         title={t('module.profileOnboarding.admin.title')}
         description={t('module.profileOnboarding.admin.description')}
         actions={
-          <div className='flex gap-2'>
+          <div className='flex gap-1 sm:gap-2'>
             <Button
               type='button'
+              className='px-0.5 sm:px-4'
               variant='outline'
               disabled={!configLoaded || saving || generating}
               onClick={startPreview}
@@ -95,6 +96,7 @@ export default function ProfileOnboardingAdminPage() {
             </Button>
             <Button
               type='button'
+              className='px-0.5 sm:px-4'
               disabled={!configLoaded || saving || generating}
               onClick={() => void save()}
             >

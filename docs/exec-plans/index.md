@@ -227,6 +227,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Repeated Classroom Questions](./completed/repeated-classroom-questions.md)
 - [Repository Knowledge Cleanup](./completed/repository-knowledge-cleanup.md)
 - [Reserve System Question Names](./completed/reserve-system-question-prefix.md)
+- [Keep billing and operations controls readable](./completed/responsive-admin-controls.md)
 - [Restrict learner order actions to their owner](./completed/restrict-learner-order-actions.md)
 - [Refresh Nicknames in Existing Agent Lessons](./completed/resumed-learner-nickname.md)
 - [Retire the AI Instruction Generator](./completed/retire-ai-instruction-generator.md)

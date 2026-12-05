@@ -7,10 +7,10 @@ export const ADMIN_TITLE_HEADING_CLASSNAME =
   'text-[var(--heading-md-font-size,30px)]';
 
 export const ADMIN_TITLE_HEADLINE_TABS_LIST_CLASSNAME =
-  '!inline-flex !h-auto !items-end !justify-start !gap-10 !rounded-none !bg-transparent !p-0';
+  '!inline-flex !h-auto !items-end !justify-start !gap-4 sm:!gap-10 !rounded-none !bg-transparent !p-0';
 
 export const ADMIN_TITLE_HEADLINE_TABS_TRIGGER_CLASSNAME =
-  "!relative !h-auto !rounded-none !bg-transparent !px-0 !pb-4 !pt-0 text-[var(--heading-md-font-size,30px)] [font-style:normal] font-[var(--heading-md-font-weight,700)] leading-[var(--heading-md-line-height,36px)] tracking-[var(--heading-md-letter-spacing,0)] !text-[var(--base-foreground,#0A0A0A)] !shadow-none transition-colors focus-visible:!outline-none focus-visible:!ring-0 data-[state=active]:!bg-transparent data-[state=active]:!text-[var(--base-foreground,#0A0A0A)] data-[state=active]:!shadow-none after:pointer-events-none after:absolute after:bottom-0 after:left-0 after:h-1 after:w-full after:origin-left after:scale-x-0 after:bg-black after:transition-transform after:content-[''] data-[state=active]:after:scale-x-100";
+  "!relative !h-auto !rounded-none !bg-transparent !px-0 !pb-4 !pt-0 text-[var(--heading-md-font-size,30px)] [font-style:normal] font-[var(--heading-md-font-weight,700)] leading-[var(--heading-md-line-height,36px)] tracking-[var(--heading-md-letter-spacing,0)] !text-[var(--base-foreground,#0A0A0A)] !shadow-none transition-colors focus-visible:!outline-none focus-visible:!ring-2 focus-visible:!ring-ring data-[state=active]:!bg-transparent data-[state=active]:!text-[var(--base-foreground,#0A0A0A)] data-[state=active]:!shadow-none after:pointer-events-none after:absolute after:bottom-0 after:left-0 after:h-1 after:w-full after:origin-left after:scale-x-0 after:bg-black after:transition-transform after:content-[''] data-[state=active]:after:scale-x-100";
 
 const ADMIN_TITLE_HEADING_STYLE = {
   color: 'var(--base-foreground, #0A0A0A)',
