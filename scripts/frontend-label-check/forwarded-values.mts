@@ -25,7 +25,7 @@ type Callable =
   | ts.MethodDeclaration;
 type Resolution =
   | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
-  | { kind: 'picker' }
+  | { kind: 'picker'; hook: ts.CallExpression }
   | { kind: 'alert' }
   | { kind: 'provider' }
   | { kind: 'component-props'; caller: ts.JsxOpeningLikeElement }
@@ -83,6 +83,7 @@ export function createForwarding(
     node: ts.CallExpression,
     path: readonly string[],
   ) => 'known' | 'unknown' | undefined,
+  trackCallers: (target: Callable) => boolean,
 ) {
   const collection = createCollectionIndex(checker, declaration);
   const membershipTest = createMembershipTest(declaration);
@@ -94,11 +95,72 @@ export function createForwarding(
   const assignments = new Map<ts.VariableDeclaration, ts.BinaryExpression[]>();
   const localComponents = new Set<ts.JsxOpeningLikeElement>();
   const forwardedInputs = new Set<ValueNode>();
+  const functionCalls = new Map<Callable, ts.CallExpression[]>();
   const empty: Bindings = new Map();
+
+  function unwrapExpression(node: ts.Expression): ts.Expression {
+    while (
+      ts.isParenthesizedExpression(node) ||
+      ts.isAsExpression(node) ||
+      ts.isSatisfiesExpression(node) ||
+      ts.isNonNullExpression(node) ||
+      ts.isAwaitExpression(node)
+    )
+      node = node.expression;
+    return node;
+  }
+
+  function callableTarget(expression: ts.Expression): Callable | undefined {
+    const node = unwrapExpression(expression);
+    if (isCallable(node)) return node;
+    if (
+      !ts.isIdentifier(node) &&
+      !ts.isPropertyAccessExpression(node) &&
+      !ts.isElementAccessExpression(node)
+    )
+      return;
+    const decl = declaration(node);
+    if (!decl) return;
+    if (isCallable(decl)) return decl;
+    if (
+      (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) &&
+      decl.initializer
+    ) {
+      const init = unwrapExpression(decl.initializer);
+      if (isCallable(init)) return init;
+    }
+  }
+
+  function callerArguments(
+    param: ts.ParameterDeclaration,
+  ): ts.Expression[] | undefined {
+    if (param.dotDotDotToken) return;
+    const owner = param.parent;
+    if (!isCallable(owner)) return;
+    const calls = functionCalls.get(owner);
+    if (!calls?.length) return;
+    const index = owner.parameters.indexOf(param);
+    if (index < 0) return;
+    const args: ts.Expression[] = [];
+    for (const call of calls) {
+      const arg = call.arguments[index];
+      if (arg && !ts.isSpreadElement(arg)) args.push(arg);
+    }
+    return args.length ? args : undefined;
+  }
 
   function index(source: ts.SourceFile) {
     function visit(node: ts.Node) {
       collection.index(node);
+      if (ts.isCallExpression(node) && node.arguments.length) {
+        const target = callableTarget(node.expression);
+        // Toast helpers already report their own arguments at the call site.
+        if (target && trackCallers(target)) {
+          const calls = functionCalls.get(target) ?? [];
+          calls.push(node);
+          functionCalls.set(target, calls);
+        }
+      }
       if (
         ts.isBinaryExpression(node) &&
         node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
@@ -549,7 +611,7 @@ export function createForwarding(
           ['t', '0'].includes(path[0]) &&
           isPickerHook(node.expression)
         ) {
-          yield { kind: 'picker' };
+          yield { kind: 'picker', hook: node };
           return;
         }
         if (
@@ -600,6 +662,7 @@ export function createForwarding(
 
   return {
     bindCall,
+    callerArguments,
     index,
     isCallable,
     resolve,

@@ -200,6 +200,8 @@ export function scan(
     comesFromLibrary,
     returnedExpressions,
     createSourceBoundary(program, sourceRoot, declaration),
+    target =>
+      !target.getSourceFile().fileName.endsWith('/src/hooks/use-toast.tsx'),
   );
 
   function memoizedExpressions(
@@ -451,14 +453,26 @@ export function scan(
             bindings,
           })) {
             if (result.kind === 'picker') {
-              for (const options of node.arguments.slice(1, 3)) {
-                if (ts.isStringLiteralLike(options)) continue;
+              function suppliesDefault(options: ts.Expression): boolean {
+                for (const value of forwarding.resolve(
+                  { node: options, bindings },
+                  false,
+                  ['defaultValue'],
+                )) {
+                  if (value.kind !== 'missing') return true;
+                }
+                return false;
+              }
+              function inspectLanguage(options: ts.Expression): boolean {
+                let found = false;
                 for (const property of ['lng', 'lngs']) {
                   for (const language of forwarding.resolve(
                     { node: options, bindings },
                     false,
                     [property],
                   )) {
+                    if (language.kind === 'missing') continue;
+                    found = true;
                     if (
                       language.kind === 'value' &&
                       !forwarding.isCallable(language.node)
@@ -485,7 +499,62 @@ export function scan(
                     }
                   }
                 }
+                return found;
               }
+              function inspectDefaults(options: ts.Expression): void {
+                for (const value of forwarding.resolve(
+                  { node: options, bindings },
+                  false,
+                  ['defaultValue'],
+                )) {
+                  if (
+                    value.kind === 'value' &&
+                    !forwarding.isCallable(value.node)
+                  )
+                    inspect(
+                      value.node,
+                      'translation default',
+                      value.bindings,
+                      use,
+                    );
+                  else if (
+                    value.kind === 'unknown' &&
+                    ts.isObjectLiteralExpression(options)
+                  )
+                    record(
+                      value.node,
+                      value.operation ?? value.node.getText(),
+                      'unresolved',
+                    );
+                }
+              }
+              const optionArguments = [];
+              for (const options of node.arguments.slice(1, 3)) {
+                if (
+                  !options ||
+                  ts.isStringLiteralLike(options) ||
+                  ts.isTemplateExpression(options)
+                )
+                  continue;
+                optionArguments.push(options);
+              }
+              const positional = node.arguments[1];
+              if (
+                positional &&
+                (ts.isStringLiteralLike(positional) ||
+                  ts.isTemplateExpression(positional)) &&
+                !optionArguments.some(suppliesDefault)
+              )
+                inspect(positional, 'translation default', bindings, use);
+              let callSetsLanguage = false;
+              for (const options of optionArguments) {
+                if (inspectLanguage(options)) callSetsLanguage = true;
+                inspectDefaults(options);
+              }
+              // A hook option such as { lng: 'en-US' } fixes every lookup
+              // unless that lookup passes its own language.
+              const hookOptions = result.hook.arguments[1];
+              if (!callSetsLanguage && hookOptions) inspectLanguage(hookOptions);
               continue;
             }
             if (result.kind === 'provider' && !node.arguments.length) continue;
@@ -814,6 +883,7 @@ export function scan(
       if (!visible(name)) return;
       if (library) inspectLibraryProp(name, value, use);
       else if (
+        (intrinsic && name === 'children') ||
         labelAttributes.has(name) ||
         (inputValueProps.has(name) && isButtonInput(caller))
       ) {
@@ -869,6 +939,32 @@ export function scan(
     first: ts.Expression,
     direct: ts.Declaration | undefined,
   ): void {
+    const supplied = new Set<ts.ParameterDeclaration>();
+    function inspectSupplied(
+      expression: ValueNode,
+      role: string,
+      bindings: Bindings = empty,
+      use: ts.Node = expression,
+    ): void {
+      if (ts.isIdentifier(expression)) {
+        const param = declaration(expression);
+        if (
+          param &&
+          ts.isParameter(param) &&
+          !bindings.has(param) &&
+          !supplied.has(param)
+        ) {
+          const args = forwarding.callerArguments(param);
+          if (args?.length) {
+            supplied.add(param);
+            for (const arg of args) inspectSupplied(arg, role, empty, use);
+            return;
+          }
+        }
+      }
+      inspect(expression, role, bindings, use);
+    }
+
     function options(
       node: ts.Expression | undefined,
       role: string,
@@ -884,7 +980,7 @@ export function scan(
             value.node.getSourceFile() === node.getSourceFile() &&
             value.node.pos >= node.pos &&
             value.node.end <= node.end;
-          inspect(
+          inspectSupplied(
             value.node,
             role + ' ' + name,
             value.bindings,
@@ -901,7 +997,7 @@ export function scan(
       if (toastOptionCalls.has(name))
         options(first, 'toast', ['title', 'description']);
       else if (toastDescriptionCalls.has(name)) {
-        inspect(first, 'toast description');
+        inspectSupplied(first, 'toast description');
         if (name === 'showErrorToast' || name === 'showDefaultToast')
           options(call.arguments[1], 'toast', ['title']);
       }

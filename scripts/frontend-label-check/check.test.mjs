@@ -279,6 +279,100 @@ test('picker wording may follow the active language but may not force a single l
   );
 });
 
+test('a hook language override is fixed wording unless a lookup overrides it', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { i18n } = useTranslation();',
+      "const { t: fixedT } = useTranslation('common', { lng: 'en-US' });",
+      "const { t: activeT } = useTranslation('common', { lng: i18n.language });",
+      'export const view = <>',
+      '  <button>{fixedT("close")}</button>',
+      '  <button>{activeT("close")}</button>',
+      '  <button>{fixedT("close", { lng: i18n.resolvedLanguage })}</button>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [['translation language', 'en-US', 6, 3]],
+  );
+});
+
+test('a picker default is wording and a translator note is not', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      "const saved = 'Saved locally';",
+      'export const view = <>',
+      '  <button>{t("close")}</button>',
+      '  <button>{t("close", "Close now")}</button>',
+      '  <button>{t("close", "Close now", "Shown to translators")}</button>',
+      '  <button>{t("close", "Close now", { defaultValue: "Prefer this" })}</button>',
+      '  <button>{t("close", { defaultValue: saved, count: 1 })}</button>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [
+      ['translation default', 'Close now', 6, 6],
+      ['translation default', 'Close now', 7, 7],
+      ['translation default', 'Prefer this', 8, 8],
+      ['translation default', 'Saved locally', 9, 3],
+    ],
+  );
+});
+
+test('a toast wrapper reports the caller message rather than its parameter', () => {
+  const findings = fixture({
+    'src/hooks/use-toast.tsx': [
+      'export function showErrorToast(description, options = {}) {}',
+      'export function toast(options) {}',
+    ].join('\n'),
+    'src/Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      "import { showErrorToast, toast } from './hooks/use-toast';",
+      'const showInputError = message =>',
+      "  showErrorToast(message, { 'data-failure-category': 'input' });",
+      'const showStatus = message => toast({ description: message });',
+      'const { t } = useTranslation();',
+      "showInputError('Enter a coupon name');",
+      "showStatus('Lesson saved');",
+      "showInputError(t('validation.required'));",
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.role, f.wording]),
+    [
+      ['literal', 'toast description', 'Enter a coupon name'],
+      ['literal', 'toast description', 'Lesson saved'],
+    ],
+  );
+});
+
+test('a native children prop is visible wording', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      'export const view = <>',
+      '  <button children="Save" />',
+      '  <button children={t("save")} />',
+      '  <div {...{ children: "Keep going" }} />',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording]),
+    [
+      ['children', 'Save'],
+      ['children', 'Keep going'],
+    ],
+  );
+});
+
 test('a value reassigned on an alternate path retains the authored wording source', () => {
   const findings = fixture({
     'Page.tsx': [

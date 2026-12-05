@@ -36,14 +36,20 @@ function records(raw) {
   return raw.toString().split('\0').filter(Boolean);
 }
 
+export function acceptsWordingInput(local) {
+  // Git paths use '/', while path.relative on Windows keeps '\'.
+  const normalized = local.replaceAll('\\', '/');
+  if (normalized === 'tsconfig.json' || normalized === 'package.json')
+    return true;
+  return (
+    normalized.startsWith('src/') &&
+    (isSource(normalized) || /(?:\.d\.ts|\.json)$/.test(normalized))
+  );
+}
+
 function relevant(webPath, file) {
   if (file === baselineFile) return true;
-  const local = path.relative(webPath, file);
-  if (local === 'tsconfig.json' || local === 'package.json') return true;
-  return (
-    local.startsWith('src/') &&
-    (isSource(local) || /(?:\.d\.ts|\.json)$/.test(local))
-  );
+  return acceptsWordingInput(path.relative(webPath, file));
 }
 
 function webInputPaths(webPath) {
