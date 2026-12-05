@@ -1870,16 +1870,23 @@ export const ShifuProvider = ({
     if (!previousSave && data === draft.persisted) {
       return;
     }
-    setPendingLessonSaves(count => count + 1);
-    // The write counts toward the save status until it settles, not until
-    // the draft metadata read that follows it does.
-    let writeSettled = false;
+    let writeCounted = false;
+    const countWrite = () => {
+      if (!writeCounted) {
+        writeCounted = true;
+        setPendingLessonSaves(count => count + 1);
+      }
+    };
     const settleWrite = () => {
-      if (!writeSettled) {
-        writeSettled = true;
+      if (writeCounted) {
+        writeCounted = false;
         setPendingLessonSaves(count => count - 1);
       }
     };
+    // A matching snapshot shares the previous write's status until it retries.
+    if (previousSave?.draft !== draft || previousSave.data !== data) {
+      countWrite();
+    }
     const save = (async () => {
       if (previousSave) {
         await previousSave.promise.catch(() => undefined);
@@ -1887,6 +1894,7 @@ export const ShifuProvider = ({
       if (draft.conflicted || data === draft.persisted) {
         return;
       }
+      countWrite();
       let result;
       let outcome: 'success' | 'conflict' | 'failed' = 'failed';
       try {
@@ -1903,6 +1911,7 @@ export const ShifuProvider = ({
         }
         outcome = 'conflict';
       } finally {
+        // A following metadata read does not extend the write status.
         settleWrite();
         try {
           void trackEvent('creator_lesson_draft_save_result', {

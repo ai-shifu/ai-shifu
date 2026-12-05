@@ -390,37 +390,110 @@ describe('useShifu lesson drafts', () => {
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
-  it('emits one result when a queued duplicate becomes an unchanged snapshot', async () => {
-    const pending = createDeferred<{ new_revision: number }>();
-    mockSaveMdflow.mockReturnValueOnce(pending.promise);
-    const result = await renderCourse();
-    await act(async () => {
-      result.current.actions.setCurrentNode(lesson('lesson-1'));
-      await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
-    });
-
-    let saving!: Promise<void>;
-    act(() => {
-      const { actions } = result.current;
-      actions.setCurrentMdflow('Edited lesson');
-      actions.flushAutoSaveBlocks({
-        shifu_bid: 'shifu-1',
-        outline_bid: 'lesson-1',
-        data: 'Edited lesson',
+  it.each(['before', 'after'])(
+    'keeps the status clear during metadata refresh when a duplicate is queued %s the write settles',
+    async timing => {
+      const pending = createDeferred<{ new_revision: number }>();
+      const metadata = createDeferred<{ revision: number }>();
+      mockSaveMdflow.mockReturnValueOnce(pending.promise);
+      const result = await renderCourse();
+      await act(async () => {
+        result.current.actions.setCurrentNode(lesson('lesson-1'));
+        await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
       });
-      saving = actions.saveMdflow();
-    });
-    expect(mockTrackEvent).not.toHaveBeenCalled();
+      mockGetShifuDraftMeta.mockReturnValueOnce(metadata.promise);
 
-    await act(async () => {
-      pending.resolve({ new_revision: 10 });
-      await saving;
-    });
-    expect(mockSaveMdflow).toHaveBeenCalledTimes(1);
-    expect(mockTrackEvent.mock.calls).toStrictEqual([
-      ['creator_lesson_draft_save_result', { outcome: 'success' }],
-    ]);
-    expect(result.current.isSaving).toBe(false);
+      let saving!: Promise<void>;
+      act(() => {
+        const { actions } = result.current;
+        actions.setCurrentMdflow('Edited lesson');
+        actions.flushAutoSaveBlocks({
+          shifu_bid: 'shifu-1',
+          outline_bid: 'lesson-1',
+          data: 'Edited lesson',
+        });
+        if (timing === 'before') {
+          saving = actions.saveMdflow();
+        }
+      });
+      expect(result.current.isSaving).toBe(true);
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+
+      await act(async () => {
+        pending.resolve({ new_revision: 10 });
+        await pending.promise;
+      });
+      if (timing === 'after') {
+        act(() => {
+          saving = result.current.actions.saveMdflow();
+        });
+      }
+      expect(result.current.isSaving).toBe(false);
+      expect(mockSaveMdflow).toHaveBeenCalledTimes(1);
+      expect(mockTrackEvent.mock.calls).toStrictEqual([
+        ['creator_lesson_draft_save_result', { outcome: 'success' }],
+      ]);
+
+      await act(async () => {
+        metadata.resolve({ revision: 10 });
+        await saving;
+      });
+      expect(result.current.isSaving).toBe(false);
+      expect(mockSaveMdflow).toHaveBeenCalledTimes(1);
+      expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('shows the saving status when a queued duplicate retries a failed write', async () => {
+    const first = createDeferred<{ new_revision: number }>();
+    const retry = createDeferred<{ new_revision: number }>();
+    mockSaveMdflow
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(retry.promise);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    try {
+      const result = await renderCourse();
+      await act(async () => {
+        result.current.actions.setCurrentNode(lesson('lesson-1'));
+        await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
+      });
+
+      let saving!: Promise<void>;
+      act(() => {
+        const { actions } = result.current;
+        actions.setCurrentMdflow('Edited lesson');
+        actions.flushAutoSaveBlocks({
+          shifu_bid: 'shifu-1',
+          outline_bid: 'lesson-1',
+          data: 'Edited lesson',
+        });
+        saving = actions.saveMdflow();
+      });
+
+      await act(async () => {
+        first.reject(new Error('Save failed'));
+        await first.promise.catch(() => undefined);
+      });
+      expect(mockSaveMdflow).toHaveBeenCalledTimes(2);
+      expect(result.current.isSaving).toBe(true);
+      expect(mockTrackEvent.mock.calls).toStrictEqual([
+        ['creator_lesson_draft_save_result', { outcome: 'failed' }],
+      ]);
+
+      await act(async () => {
+        retry.resolve({ new_revision: 10 });
+        await saving;
+      });
+      expect(result.current.isSaving).toBe(false);
+      expect(mockTrackEvent.mock.calls).toStrictEqual([
+        ['creator_lesson_draft_save_result', { outcome: 'failed' }],
+        ['creator_lesson_draft_save_result', { outcome: 'success' }],
+      ]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it.each([
