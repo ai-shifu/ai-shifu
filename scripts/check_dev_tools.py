@@ -4,9 +4,10 @@
 The repository runs its pre-commit / commit-msg checks through lefthook. Those
 git hooks only fire after ``lefthook install`` has wired them into
 ``.git/hooks``, and even then each hook shells out to tools that must already be
-on ``PATH`` (ruff, commitizen, the pre-commit-hooks console scripts, and the
-Web frontend prettier binary). If lefthook or any of those tools is missing the
-local checks are silently skipped or fail with a cryptic ``command not found``.
+on ``PATH`` or installed in the matching npm package. These include Ruff,
+Commitizen, the pre-commit-hooks console scripts, Web Prettier, and the frontend
+wording checker packages. If lefthook or a dependency is missing, local checks
+are silently skipped or fail with a cryptic ``command not found``.
 The repository harness also needs markdown-it-py in the current Python environment.
 
 Run this from the repository root before committing to find what is missing and
@@ -50,6 +51,7 @@ PIP_INSTALL = (
 RUFF_VERSION = "0.17.6"
 MARKDOWN_IT_VERSION = "4.3.0"
 NPM_INSTALL = "cd src/web && npm ci"
+LABEL_CHECKER_INSTALL = "npm ci --prefix scripts/frontend-label-check --ignore-scripts"
 LEFTHOOK_INSTALL = "lefthook install"
 NODE_INSTALL = "install Node.js (see INSTALL_MANUAL.md for the supported version)"
 
@@ -68,6 +70,7 @@ PRE_COMMIT_HOOKS_SCRIPTS = (
 
 # Web frontend prettier is installed locally, not on PATH (see lefthook.yml).
 WEB_PRETTIER = ROOT / "src" / "web" / "node_modules" / ".bin" / "prettier"
+LABEL_CHECKER_MODULES = ROOT / "scripts" / "frontend-label-check" / "node_modules"
 
 
 class Check:
@@ -182,6 +185,15 @@ def collect_checks() -> tuple[list[Check], list[Check]]:
             "Web frontend prettier (node_modules)",
             WEB_PRETTIER.is_file(),
             NPM_INSTALL,
+            required=False,
+        ),
+        Check(
+            "frontend wording checker (typescript, parse5)",
+            all(
+                (LABEL_CHECKER_MODULES / package / "package.json").is_file()
+                for package in ("typescript", "parse5")
+            ),
+            LABEL_CHECKER_INSTALL,
             required=False,
         ),
     ]
