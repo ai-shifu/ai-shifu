@@ -46,6 +46,12 @@ This repository includes a small set of scripts focused on internationalization 
 - scripts/check_backend_hardcoded_cn.py
   - Fails if Chinese (CJK) characters are found hardcoded in backend Python. All user‑facing text must use i18n keys.
 
+- scripts/frontend-label-check/
+  - Reports Web frontend wording that bypasses the language picker. With the repository's frontend Node version, run `npm ci --ignore-scripts`, `npm test`, and `npm run check` from this directory. The checker installs its pinned compiler independently.
+  - Check out the proposed revision to evaluate it locally. The candidate CI workflow runs the same `npm run check` command. To use a separate checkout or fixture, pass `npm run check -- --root /path/to/src/web`.
+  - Each report includes the UI use, category, and source expression. Wording findings return a successful exit status during evaluation. A source read or syntax failure returns a nonzero status.
+  - The candidate traces JSX labels and text, common toast and confirmation calls, helper returns, and imports. Unresolved expressions need triage. See the [rollout plan](../exec-plans/active/frontend-label-checker.md) for remaining coverage.
+
 - scripts/check_uow_commit_sites.py
   - Ratchet for the backend unit-of-work migration (`src/api/flaskr/dao/uow.py`): counts `db.session.commit()` call sites under `src/api/flaskr/` outside `dao/` and compares them with `docs/generated/uow-commit-baseline.json`.
   - Fails when any file gains call sites, and also when sites disappear without shrinking the baseline; run with `--update` after a migration so the baseline only ratchets down.

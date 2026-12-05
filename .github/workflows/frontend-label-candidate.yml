@@ -1,0 +1,35 @@
+name: Frontend label checker candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/picker-wording-gate
+  pull_request:
+    paths:
+      - 'scripts/frontend-label-check/**'
+      - '.github/workflows/frontend-label-candidate.yml'
+      - 'src/web/src/**'
+      - 'src/web/package.json'
+      - 'src/web/tsconfig.json'
+      - 'src/i18n/**'
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: scripts/frontend-label-check
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run type-check && npm test
+      - name: Report candidate findings and elapsed scan time
+        run: time npm run check

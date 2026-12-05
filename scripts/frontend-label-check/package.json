@@ -1,0 +1,16 @@
+{
+  "name": "frontend-label-check",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "check": "node cli.mjs",
+    "test": "node --test check.test.mjs",
+    "type-check": "tsc --noEmit --strict --target ES2022 --module NodeNext check.mts"
+  },
+  "dependencies": {
+    "typescript": "5.8.3"
+  }
+}
