@@ -472,6 +472,7 @@ const ScriptEditor = ({
   const conflictStateRef = useRef({
     hasDraftConflict: false,
     autosavePaused: false,
+    activeSaveFailure: false,
   });
   const currentUserIdRef = useRef<string | null>(null);
   const currentShifuBidRef = useRef<string | null>(null);
@@ -599,8 +600,12 @@ const ScriptEditor = ({
   }, [baseRevision]);
 
   useEffect(() => {
-    conflictStateRef.current = { hasDraftConflict, autosavePaused };
-  }, [hasDraftConflict, autosavePaused]);
+    conflictStateRef.current = {
+      hasDraftConflict,
+      autosavePaused,
+      activeSaveFailure,
+    };
+  }, [hasDraftConflict, autosavePaused, activeSaveFailure]);
 
   useEffect(() => {
     currentUserIdRef.current = currentUserId || null;
@@ -740,7 +745,9 @@ const ScriptEditor = ({
       }
       const mode = options?.mode ?? resolveDraftConflictMode(meta);
       remoteDraftSyncingTargetsRef.current.add(syncTargetKey);
-      actionsRef.current.cancelAutoSaveBlocks();
+      if (options?.forceApply) {
+        actionsRef.current.cancelAutoSaveBlocks();
+      }
       try {
         const didApplyRemote = await actionsRef.current.loadMdflow(
           outlineBid,
@@ -770,7 +777,8 @@ const ScriptEditor = ({
         if (
           !isEditorMountedRef.current ||
           currentShifuBidRef.current !== shifuBid ||
-          currentLessonBidRef.current !== outlineBid
+          currentLessonBidRef.current !== outlineBid ||
+          conflictStateRef.current.activeSaveFailure
         ) {
           return;
         }
@@ -881,7 +889,12 @@ const ScriptEditor = ({
   useEffect(() => {
     const shifuBid = currentShifu?.bid;
     const outlineBid = currentNode?.bid;
-    if (!shifuBid || !outlineBid || !isLessonNode || activeSaveFailure) {
+    if (
+      !shifuBid ||
+      !outlineBid ||
+      !isLessonNode ||
+      conflictStateRef.current.activeSaveFailure
+    ) {
       return;
     }
 
@@ -892,7 +905,8 @@ const ScriptEditor = ({
       if (
         !isActive ||
         currentShifuBidRef.current !== shifuBid ||
-        currentLessonBidRef.current !== outlineBid
+        currentLessonBidRef.current !== outlineBid ||
+        conflictStateRef.current.activeSaveFailure
       ) {
         return;
       }
@@ -908,7 +922,6 @@ const ScriptEditor = ({
       isActive = false;
     };
   }, [
-    activeSaveFailure,
     currentNode?.bid,
     currentShifu?.bid,
     isLessonNode,
@@ -945,7 +958,8 @@ const ScriptEditor = ({
     const meta = await actionsRef.current.loadDraftMeta(shifuId, outlineBid);
     if (
       currentShifuBidRef.current !== shifuId ||
-      currentLessonBidRef.current !== outlineBid
+      currentLessonBidRef.current !== outlineBid ||
+      conflictStateRef.current.activeSaveFailure
     ) {
       return;
     }

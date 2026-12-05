@@ -1,6 +1,8 @@
 import React from 'react';
 import { deserialize, serialize } from 'node:v8';
+import api from '@/api';
 import { toast } from '@/hooks/use-toast';
+import { ShifuProvider } from '@/store/use-shifu';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 import type { DraftMeta, FailedLessonSave } from '@/types/shifu';
 import {
@@ -34,6 +36,7 @@ const mockRetryDebugAnswerEdit = jest.fn();
 const mockRefreshUserInfo = jest.fn();
 let mockUserToken = 'token';
 let mockCanRetryAnswerEdit = true;
+let mockUseRealShifu = false;
 
 // Load the real shared name helpers without the unrelated ESM remark plugins.
 jest.mock('remark-flow', () =>
@@ -208,7 +211,10 @@ jest.mock('@/lib/text-utils', () => ({
 jest.mock('@/store', () => ({
   useEnvStore: jest.fn(() => 'https://example.com'),
   __esModule: true,
-  useShifu: () => mockShifuState,
+  useShifu: () =>
+    mockUseRealShifu
+      ? jest.requireActual('@/store/use-shifu').useShifu()
+      : mockShifuState,
   useUserStore: Object.assign(
     (selector: (state: typeof mockUserStoreState) => unknown) =>
       selector(mockUserStoreState),
@@ -414,6 +420,7 @@ describe('ShifuEdit draft conflict checks', () => {
   };
 
   beforeEach(() => {
+    mockUseRealShifu = false;
     mockShifuState.isMdflowLoaded = true;
     jest.mocked(toast).mockClear();
     mockMarkdownFlowEditor.mockReset();
@@ -687,6 +694,93 @@ describe('ShifuEdit draft conflict checks', () => {
       [recoveryEvent, { surface: 'editor', action: 'copy' }],
       [recoveryEvent, { surface: 'editor', action: 'discard' }],
     ]);
+  });
+
+  test('autosaves the first edit after recovery while draft metadata is loading', async () => {
+    jest.useFakeTimers();
+    mockUseRealShifu = true;
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const savedBody = 'Saved lesson';
+    const recoveredBody = 'Recovered lesson';
+    const subsequentEdit = 'Recovered lesson with a new sentence';
+    let serverBody = savedBody;
+    let revision = 8;
+    let finishMetadata!: (meta: DraftMeta) => void;
+    const postRecoveryMetadata = new Promise<DraftMeta>(resolve => {
+      finishMetadata = resolve;
+    });
+    jest.spyOn(api, 'getModelList').mockResolvedValue([]);
+    jest
+      .spyOn(api, 'getShifuDetail')
+      .mockResolvedValue(mockShifuState.currentShifu);
+    jest.spyOn(api, 'getShifuOutlineTree').mockResolvedValue([
+      {
+        bid: 'chapter-1',
+        name: 'Chapter 1',
+        children: [{ bid: 'lesson-1', name: 'Lesson 1' }],
+      },
+    ]);
+    jest.spyOn(api, 'getProfileItemDefinitions').mockResolvedValue([]);
+    jest.spyOn(api, 'getProfileVariableUsage').mockResolvedValue({});
+    jest.spyOn(api, 'getMdflow').mockImplementation(async () => serverBody);
+    jest
+      .spyOn(api, 'getShifuDraftMeta')
+      .mockImplementation(async payload =>
+        payload?.outline_bid && revision === 9
+          ? postRecoveryMetadata
+          : { revision },
+      );
+    const save = jest
+      .spyOn(api, 'saveMdflow')
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValue({ new_revision: 10 });
+    jest.spyOn(api, 'recoverMdflow').mockImplementation(async payload => {
+      serverBody = payload.data;
+      revision = 9;
+      return { new_revision: revision };
+    });
+
+    const editorProps = () =>
+      mockMarkdownFlowEditor.mock.lastCall?.[0] as {
+        disabled: boolean;
+        onChange: (value: string) => void;
+      };
+    await act(async () => {
+      render(
+        <ShifuProvider>
+          <ScriptEditor id='shifu-1' />
+        </ShifuProvider>,
+      );
+    });
+    expect(editorProps().disabled).toBe(false);
+    act(() => editorProps().onChange(recoveredBody));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3000);
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'module.shifu.draftRecovery.retry',
+        }),
+      );
+    });
+    expect(editorProps().disabled).toBe(false);
+    act(() => editorProps().onChange(subsequentEdit));
+    await act(async () => {
+      finishMetadata({ revision: 9 });
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3000);
+    });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith({
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+      data: subsequentEdit,
+      base_revision: 9,
+    });
   });
 
   test('passes the collaborator credit audience for another owner course', () => {
