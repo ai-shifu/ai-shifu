@@ -1,0 +1,402 @@
+import ts from 'typescript';
+
+export type ValueNode = ts.Expression | ts.JsxText;
+export type Bindings = ReadonlyMap<
+  ts.ParameterDeclaration,
+  BoundValue | undefined
+>;
+type BoundValue = { node: ValueNode; bindings: Bindings };
+type Callable =
+  | ts.FunctionDeclaration
+  | ts.ArrowFunction
+  | ts.FunctionExpression
+  | ts.MethodDeclaration;
+type Resolution =
+  | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
+  | { kind: 'picker' }
+  | { kind: 'missing' }
+  | { kind: 'unknown'; node: ts.Node; operation?: string };
+
+// Reference expressions can recur through different non-recursive helper
+// invocations. Re-entering the same call expression instead signals a cycle.
+export function createTraceStack() {
+  const active = new Map<ValueNode, Set<Bindings>>();
+  return {
+    enter(node: ValueNode, bindings: Bindings) {
+      const current = active.get(node);
+      if (current && (ts.isCallExpression(node) || current.has(bindings)))
+        return false;
+      if (current) current.add(bindings);
+      else active.set(node, new Set([bindings]));
+      return true;
+    },
+    leave(node: ValueNode, bindings: Bindings) {
+      const current = active.get(node);
+      current?.delete(bindings);
+      if (!current?.size) active.delete(node);
+    },
+  };
+}
+
+function isCallable(node: ts.Node): node is Callable {
+  return (
+    ts.isFunctionDeclaration(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isMethodDeclaration(node)
+  );
+}
+
+function propertyName(node: ts.Node): string | undefined {
+  if (
+    ts.isIdentifier(node) ||
+    ts.isStringLiteralLike(node) ||
+    ts.isNumericLiteral(node)
+  )
+    return node.text;
+}
+
+export function createForwarding(
+  checker: ts.TypeChecker,
+  declaration: (node: ts.Node) => ts.Declaration | undefined,
+  isPickerHook: (node: ts.Expression) => boolean,
+  returnedExpressions: (body: ts.ConciseBody) => ts.Expression[],
+) {
+  const returns = new Map<ts.ConciseBody, ts.Expression[]>();
+  const componentParameters = new Map<
+    ts.ParameterDeclaration,
+    ts.JsxOpeningLikeElement[]
+  >();
+  const localComponents = new Set<ts.JsxOpeningLikeElement>();
+  const forwardedInputs = new Set<ValueNode>();
+  const empty: Bindings = new Map();
+
+  function index(source: ts.SourceFile) {
+    function visit(node: ts.Node) {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        if (
+          !ts.isJsxNamespacedName(node.tagName) &&
+          !(ts.isIdentifier(node.tagName) && /^[a-z]/.test(node.tagName.text))
+        ) {
+          for (const result of resolve({
+            node: node.tagName,
+            bindings: empty,
+          })) {
+            if (result.kind !== 'value' || !isCallable(result.node)) continue;
+            const first = result.node.parameters[0];
+            if (!first || !result.node.body) continue;
+            const callers = componentParameters.get(first) ?? [];
+            callers.push(node);
+            componentParameters.set(first, callers);
+            localComponents.add(node);
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+  }
+
+  function bindCall(
+    target: Callable,
+    args: readonly ts.Expression[],
+    caller: Bindings,
+    closure: Bindings,
+  ): BoundValue[] {
+    if (!target.body) return [];
+    const bindings = new Map(closure);
+    for (const [index, param] of target.parameters.entries()) {
+      const argument = args[index];
+      bindings.set(param, argument && { node: argument, bindings: caller });
+    }
+    const results =
+      returns.get(target.body) ?? returnedExpressions(target.body);
+    returns.set(target.body, results);
+    return results.map(node => ({ node, bindings }));
+  }
+
+  // Retain the scope in which each value was supplied. A helper can forward
+  // the same parameter through several calls before the lookup is invoked.
+  function* resolve(value: BoundValue): Generator<Resolution> {
+    const active = createTraceStack();
+
+    function* read(
+      { node, bindings }: BoundValue,
+      path: readonly string[],
+      reference: ts.Node = node,
+    ): Generator<Resolution> {
+      if (!active.enter(node, bindings)) {
+        yield { kind: 'unknown', node, operation: 'recursive value' };
+        return;
+      }
+      try {
+        yield* follow(node, bindings, path, reference);
+      } finally {
+        active.leave(node, bindings);
+      }
+    }
+
+    function* withDefault(
+      values: Iterable<Resolution>,
+      fallback: ts.Expression | undefined,
+      bindings: Bindings,
+      path: readonly string[],
+    ): Generator<Resolution> {
+      for (const result of values) {
+        if (result.kind === 'missing' && fallback)
+          yield* read({ node: fallback, bindings }, path);
+        else yield result;
+      }
+    }
+
+    function* readDeclaration(
+      decl: ts.Declaration,
+      bindings: Bindings,
+      path: readonly string[],
+      reference: ts.Node,
+    ): Generator<Resolution> {
+      if (ts.isBindingElement(decl) && !decl.dotDotDotToken) {
+        const key = ts.isArrayBindingPattern(decl.parent)
+          ? String(decl.parent.elements.indexOf(decl))
+          : propertyName(decl.propertyName ?? decl.name);
+        const owner = decl.parent.parent;
+        if (key !== undefined) {
+          yield* withDefault(
+            readDeclaration(owner, bindings, [key, ...path], reference),
+            decl.initializer,
+            bindings,
+            path,
+          );
+          return;
+        }
+      } else if (ts.isParameter(decl)) {
+        const bound = bindings.get(decl);
+        if (bindings.has(decl)) {
+          if (bound)
+            yield* withDefault(
+              read(bound, path, reference),
+              decl.initializer,
+              bindings,
+              path,
+            );
+          else if (decl.initializer)
+            yield* read({ node: decl.initializer, bindings }, path, reference);
+          else yield { kind: 'missing' };
+          return;
+        }
+        const callers = componentParameters.get(decl);
+        if (callers && path.length && !decl.dotDotDotToken) {
+          for (const caller of callers)
+            yield* withDefault(
+              readProps(caller, path, reference),
+              decl.initializer,
+              bindings,
+              path,
+            );
+          return;
+        }
+        if (decl.initializer) {
+          yield* read({ node: decl.initializer, bindings }, path, reference);
+          return;
+        }
+      } else if (
+        (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) &&
+        decl.initializer
+      ) {
+        yield* read(
+          { node: decl.initializer, bindings },
+          path,
+          path.length ? reference : decl.initializer,
+        );
+        return;
+      } else if (isCallable(decl) && !path.length) {
+        yield { kind: 'value', node: decl, bindings };
+        return;
+      }
+      yield { kind: 'unknown', node: reference };
+    }
+
+    function* readSpread(
+      value: BoundValue,
+      path: readonly string[],
+      reference: ts.Node,
+    ): Generator<Resolution, boolean> {
+      let overrides = true;
+      for (const result of read(value, path, reference)) {
+        if (result.kind === 'missing' || result.kind === 'unknown')
+          overrides = false;
+        if (result.kind !== 'missing') yield result;
+      }
+      return overrides;
+    }
+
+    function* readProps(
+      caller: ts.JsxOpeningLikeElement,
+      path: readonly string[],
+      reference: ts.Node,
+    ): Generator<Resolution> {
+      const [key, ...rest] = path;
+      if (key === 'children' && ts.isJsxElement(caller.parent)) {
+        const children: ValueNode[] = [];
+        for (const child of caller.parent.children) {
+          if (ts.isJsxExpression(child)) {
+            if (child.expression) children.push(child.expression);
+          } else if (!ts.isJsxText(child) || child.text.trim())
+            children.push(child);
+        }
+        if (children.length) {
+          for (const node of children) {
+            forwardedInputs.add(node);
+            yield* read({ node, bindings: empty }, rest, reference);
+          }
+          return;
+        }
+      }
+      for (const attr of [...caller.attributes.properties].reverse()) {
+        if (ts.isJsxSpreadAttribute(attr)) {
+          const overrides = yield* readSpread(
+            { node: attr.expression, bindings: empty },
+            path,
+            reference,
+          );
+          if (overrides) return;
+        } else if (attr.name.getText() === key) {
+          const init = attr.initializer;
+          if (init) {
+            const node = ts.isJsxExpression(init) ? init.expression : init;
+            if (node) {
+              forwardedInputs.add(node);
+              yield* read({ node, bindings: empty }, rest, reference);
+              return;
+            }
+          }
+          if (init) yield { kind: 'missing' };
+          else yield { kind: 'unknown', node: attr };
+          return;
+        }
+      }
+      yield { kind: 'missing' };
+    }
+
+    function* follow(
+      node: ValueNode,
+      bindings: Bindings,
+      path: readonly string[],
+      reference: ts.Node,
+    ): Generator<Resolution> {
+      if (
+        ts.isParenthesizedExpression(node) ||
+        ts.isAsExpression(node) ||
+        ts.isSatisfiesExpression(node) ||
+        ts.isNonNullExpression(node)
+      ) {
+        yield* read({ node: node.expression, bindings }, path, reference);
+        return;
+      }
+
+      if (ts.isIdentifier(node)) {
+        if (node.text === 'undefined') {
+          yield { kind: 'missing' };
+          return;
+        }
+        const decl = declaration(node);
+        if (decl) {
+          yield* readDeclaration(decl, bindings, path, reference);
+          return;
+        }
+      } else if (
+        ts.isPropertyAccessExpression(node) ||
+        ts.isElementAccessExpression(node)
+      ) {
+        const key = ts.isPropertyAccessExpression(node)
+          ? node.name.text
+          : ts.isStringLiteralLike(node.argumentExpression) ||
+              ts.isNumericLiteral(node.argumentExpression)
+            ? node.argumentExpression.text
+            : undefined;
+        if (key !== undefined) {
+          yield* read(
+            { node: node.expression, bindings },
+            [key, ...path],
+            reference,
+          );
+          return;
+        }
+      } else if (!path.length) {
+        yield { kind: 'value', node, bindings };
+        return;
+      } else if (ts.isConditionalExpression(node)) {
+        yield* read({ node: node.whenTrue, bindings }, path, reference);
+        yield* read({ node: node.whenFalse, bindings }, path, reference);
+        return;
+      } else if (ts.isObjectLiteralExpression(node)) {
+        const [key, ...rest] = path;
+        for (const member of [...node.properties].reverse()) {
+          if (ts.isSpreadAssignment(member)) {
+            const overrides = yield* readSpread(
+              { node: member.expression, bindings },
+              path,
+              reference,
+            );
+            if (overrides) return;
+          } else if (propertyName(member.name) === key) {
+            if (ts.isShorthandPropertyAssignment(member)) {
+              const decl =
+                checker.getShorthandAssignmentValueSymbol(
+                  member,
+                )?.valueDeclaration;
+              if (decl) yield* readDeclaration(decl, bindings, rest, reference);
+              else yield { kind: 'unknown', node: member.name };
+            } else yield* readDeclaration(member, bindings, rest, reference);
+            return;
+          }
+        }
+        yield { kind: 'missing' };
+        return;
+      } else if (ts.isCallExpression(node)) {
+        if (
+          path.length === 1 &&
+          ['t', '0'].includes(path[0]) &&
+          isPickerHook(node.expression)
+        ) {
+          yield { kind: 'picker' };
+          return;
+        }
+        for (const callee of read({ node: node.expression, bindings }, [])) {
+          if (
+            callee.kind === 'value' &&
+            isCallable(callee.node) &&
+            callee.node.body
+          ) {
+            for (const result of bindCall(
+              callee.node,
+              node.arguments,
+              bindings,
+              callee.bindings,
+            ))
+              yield* read(result, path, reference);
+          } else {
+            yield {
+              kind: 'unknown',
+              node,
+              operation: node.expression.getText() + '()',
+            };
+          }
+        }
+        return;
+      }
+      yield { kind: 'unknown', node: reference };
+    }
+
+    yield* read(value, []);
+  }
+
+  return {
+    bindCall,
+    index,
+    isCallable,
+    resolve,
+    localComponents,
+    forwardedInputs,
+  };
+}

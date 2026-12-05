@@ -1,4 +1,19 @@
 {
   "__namespace__": "common.errors",
+  "appError": {
+    "badge": "Anwendungsfehler",
+    "browserInfo": "Browserinformationen",
+    "cause": "Ursache",
+    "copied": "Kopiert",
+    "copyDetails": "Fehlerdetails kopieren",
+    "description": "Erstellen Sie einen Screenshot oder kopieren Sie die folgenden Details für den Support.",
+    "digest": "Diagnose-ID",
+    "errorName": "Fehlername",
+    "message": "Meldung",
+    "retryAfterRefresh": "Aktualisieren und erneut versuchen",
+    "title": "Ein Anwendungsfehler ist aufgetreten",
+    "unknownClientError": "Unbekannter Clientfehler",
+    "url": "URL"
+  },
   "noPermission": "Sie haben keine Berechtigung, auf diesen Inhalt zuzugreifen"
 }

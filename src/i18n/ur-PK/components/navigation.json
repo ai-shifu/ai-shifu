@@ -1,6 +1,8 @@
 {
   "__namespace__": "component.navigation",
+  "breadcrumb": "نیویگیشن کا راستہ",
   "contactUs": "ہم سے رابطہ کریں۔",
   "foldSidebar": "نیویگیشن سمیٹیں",
-  "openSidebar": "نیویگیشن کھولیں"
+  "openSidebar": "نیویگیشن کھولیں",
+  "pagination": "صفحات کی نیویگیشن"
 }

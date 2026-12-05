@@ -82,7 +82,7 @@ const persistPreferredLanguage = (language: string): void => {
   }
 };
 
-const initialLanguage = readPreferredLanguage() || browserLanguage;
+export const initialLanguage = readPreferredLanguage() || browserLanguage;
 
 if (typeof window !== 'undefined' && !i18n.isInitialized) {
   setI18nLoading(true);
