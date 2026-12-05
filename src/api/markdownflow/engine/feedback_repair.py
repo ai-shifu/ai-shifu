@@ -1,4 +1,4 @@
-"""Repair a missing or rejected answer-feedback tool call once."""
+"""Repair a missing or rejected answer-feedback tool call a bounded number of times."""
 
 from __future__ import annotations
 
@@ -119,7 +119,11 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 f"{MAX_FEEDBACK_REPAIRS} repairs"
             )
             raise FeedbackRepairError(message, reason="repair_exhausted")
+        # Targets belong to the batch being repaired now, not to an earlier repair.
         deps.feedback_repair_memory_targets = {}
+        # A tool an earlier repair still owed stays owed: a failed question must not be
+        # replaced by `finish` on the next attempt.
+        owed_interact = "interact" in (deps.feedback_repair_tools or ())
 
         rejected = tuple(p.tool_name for p in retries if p.tool_name is not None)
         offered_tools = {
@@ -144,7 +148,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
             and not (set(rejected) & (offered_tools - _TERMINAL_TOOLS))
         ):
             # A printed control already tells us which tool is missing.
-            if deps.interaction_markup_pending:
+            if deps.interaction_markup_pending or owed_interact:
                 deps.feedback_repair_tools = ("interact",)
                 action = "interact"
             else:
