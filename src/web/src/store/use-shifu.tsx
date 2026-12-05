@@ -2041,12 +2041,24 @@ export const ShifuProvider = ({
         }
         const serverContent: string = (await api.getMdflow(target)) ?? '';
         if (serverContent === draft.content) {
-          draft.persisted = serverContent;
-          draft.revision = meta.revision;
-          if (lessonDraftRef.current === draft) {
-            setBaseRevision(meta.revision);
+          const confirmedMeta: DraftMeta = await api.getShifuDraftMeta(target);
+          if (
+            confirmedMeta?.revision !== meta.revision ||
+            confirmedMeta.deleted
+          ) {
+            throw new Error(
+              'The saved revision changed while verifying the lesson',
+            );
           }
-          clearFailedSave(draft);
+          draft.persisted = serverContent;
+          draft.revision = confirmedMeta.revision;
+          if (lessonDraftRef.current === draft) {
+            setBaseRevision(confirmedMeta.revision);
+            setLatestDraftMeta(confirmedMeta);
+          }
+          if (serverContent === draft.content) {
+            clearFailedSave(draft);
+          }
           return;
         }
         if (serverContent !== draft.persisted) {

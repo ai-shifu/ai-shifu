@@ -952,13 +952,25 @@ describe('useShifu lesson drafts', () => {
         expect(mockSaveMdflow).toHaveBeenCalledTimes(1);
 
         if (alreadySaved) {
-          mockGetMdflow.mockResolvedValueOnce('Latest local edit');
+          mockGetMdflow.mockResolvedValue('Latest local edit');
+          mockGetShifuDraftMeta
+            .mockResolvedValueOnce({ revision: 9 })
+            .mockResolvedValue({ revision: 10 });
+          await act(async () => {
+            await expect(
+              result.current.actions.recoverLessonSave(failure, 'retry'),
+            ).rejects.toThrow(
+              'The saved revision changed while verifying the lesson',
+            );
+          });
+          expect(result.current.failedLessonSaves).toEqual([failure]);
         }
         await act(async () => {
           await result.current.actions.recoverLessonSave(failure, 'retry');
         });
         if (alreadySaved) {
           expect(mockRecoverMdflow).not.toHaveBeenCalled();
+          expect(result.current.baseRevision).toBe(10);
         } else {
           expect(mockRecoverMdflow).toHaveBeenCalledWith({
             ...target,
