@@ -3,6 +3,7 @@ import {
   createForwarding,
   createTraceStack,
   type Bindings,
+  type BoundValue,
   type ValueNode,
 } from './forwarded-values.mts';
 import { markupLabels } from './markup.mts';
@@ -33,11 +34,13 @@ function location(node: ts.Node, offset = node.getStart()): Location {
   return { file: file.fileName, line: line + 1, column: character + 1 };
 }
 
-function importSource(node: ts.Node | undefined): string | undefined {
-  while (node && !ts.isImportDeclaration(node)) node = node.parent;
+function moduleSource(node: ts.Node | undefined): string | undefined {
+  while (node && !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node))
+    node = node.parent;
   if (
     node &&
-    ts.isImportDeclaration(node) &&
+    (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+    node.moduleSpecifier &&
     ts.isStringLiteral(node.moduleSpecifier)
   ) {
     return node.moduleSpecifier.text;
@@ -81,32 +84,38 @@ export function scan(
   const seen = new Set<string>();
 
   function comesFromLibrary(node: ts.Node): boolean {
-    // Follow the import binding, including named subpath exports. A local
-    // component with the same name as a package component stays local.
-    while (
-      ts.isPropertyAccessExpression(node) ||
-      ts.isElementAccessExpression(node)
-    ) {
-      node = node.expression;
+    if (ts.isPropertyAccessExpression(node)) {
+      if (comesFromLibrary(node.name)) return true;
+      return comesFromLibrary(node.expression);
+    }
+    if (ts.isElementAccessExpression(node)) {
+      return (
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        comesFromLibrary(node.expression)
+      );
     }
     if (!ts.isIdentifier(node)) return false;
-    const decl = checker.getSymbolAtLocation(node)?.declarations?.[0];
-    if (
-      !decl ||
-      !(
-        ts.isImportSpecifier(decl) ||
-        ts.isImportClause(decl) ||
-        ts.isNamespaceImport(decl)
-      )
-    )
-      return false;
-    const source = importSource(decl);
-    if (!source) return false;
-    const parts = source.split('/');
-    const packageName = parts
-      .slice(0, source.startsWith('@') ? 2 : 1)
-      .join('/');
-    return packages.has(packageName);
+    const visited = new Set<ts.Symbol>();
+    let symbol = checker.getSymbolAtLocation(node);
+    // Follow one alias at a time so a local re-export stays visible when
+    // the external dependency itself is absent.
+    while (
+      symbol &&
+      symbol.flags & ts.SymbolFlags.Alias &&
+      !visited.has(symbol)
+    ) {
+      visited.add(symbol);
+      const source = moduleSource(symbol.declarations?.[0]);
+      if (source) {
+        const packageName = source
+          .split('/')
+          .slice(0, source.startsWith('@') ? 2 : 1)
+          .join('/');
+        if (packages.has(packageName)) return true;
+      }
+      symbol = checker.getImmediateAliasedSymbol(symbol);
+    }
+    return false;
   }
 
   function declaration(name: ts.Node) {
@@ -124,7 +133,7 @@ export function scan(
       !!hook &&
       ts.isImportSpecifier(hook) &&
       (hook.propertyName ?? hook.name).text === 'useTranslation' &&
-      importSource(hook) === 'react-i18next'
+      moduleSource(hook) === 'react-i18next'
     );
   }
 
@@ -132,6 +141,7 @@ export function scan(
     checker,
     declaration,
     isPickerHook,
+    comesFromLibrary,
     returnedExpressions,
   );
 
@@ -145,7 +155,7 @@ export function scan(
       hook &&
       ts.isImportSpecifier(hook) &&
       (hook.propertyName ?? hook.name).text === 'useMemo' &&
-      importSource(hook) === 'react' &&
+      moduleSource(hook) === 'react' &&
       callback &&
       (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
     ) {
@@ -153,14 +163,40 @@ export function scan(
     }
   }
 
-  function inspect(
-    root: ts.Expression | ts.JsxText,
+  const empty: Bindings = new Map();
+
+  function report(
+    use: ts.Node,
+    origin: ts.Node,
     role: string,
+    wording: string,
+    kind: Finding['kind'],
+    offset?: number,
+  ) {
+    const text = wording.trim().replace(/\s+/g, ' ');
+    if (kind === 'literal' && !/\p{L}/u.test(text)) return;
+    const finding = {
+      kind,
+      wording: text,
+      role,
+      usage: location(use),
+      origin: location(origin, offset),
+    };
+    const key = JSON.stringify(finding);
+    if (!seen.has(key)) {
+      seen.add(key);
+      findings.push(finding);
+    }
+  }
+
+  function inspect(
+    root: ValueNode,
+    role: string,
+    bindings: Bindings = empty,
+    use: ts.Node = root,
     asMarkup = false,
-    useNode: ts.Node = root,
   ) {
     const active = createTraceStack();
-    const usage = location(useNode);
     let output = { role, markup: asMarkup };
 
     function record(
@@ -169,20 +205,7 @@ export function scan(
       kind: Finding['kind'],
       offset?: number,
     ) {
-      const text = wording.trim().replace(/\s+/g, ' ');
-      if (kind === 'literal' && !/\p{L}/u.test(text)) return;
-      const finding = {
-        kind,
-        wording: text,
-        role: output.role,
-        usage,
-        origin: location(node, offset),
-      };
-      const key = JSON.stringify(finding);
-      if (!seen.has(key)) {
-        seen.add(key);
-        findings.push(finding);
-      }
+      report(use, node, output.role, wording, kind, offset);
     }
     function trace(node: ts.Expression | ts.JsxText, bindings: Bindings): void {
       if (!active.enter(node, bindings)) {
@@ -249,15 +272,13 @@ export function scan(
           ts.isPropertyAccessExpression(node) ||
           ts.isElementAccessExpression(node)
         ) {
-          if (comesFromLibrary(node)) return;
           for (const result of forwarding.resolve({ node, bindings })) {
             if (result.kind === 'unknown') {
-              if (!comesFromLibrary(result.node))
-                record(
-                  result.node,
-                  result.operation ?? result.node.getText(),
-                  'unresolved',
-                );
+              record(
+                result.node,
+                result.operation ?? result.node.getText(),
+                'unresolved',
+              );
             } else if (result.kind === 'value') {
               if (
                 ts.isFunctionDeclaration(result.node) ||
@@ -277,13 +298,15 @@ export function scan(
           }
           // Arguments may supply the displayed words. Keep opaque calls with
           // inputs unresolved rather than trusting the package name.
-          if (!node.arguments.length && comesFromLibrary(node.expression))
-            return;
           for (const result of forwarding.resolve({
             node: node.expression,
             bindings,
           })) {
-            if (result.kind === 'picker') continue;
+            if (
+              result.kind === 'picker' ||
+              (result.kind === 'provider' && !node.arguments.length)
+            )
+              continue;
             if (
               result.kind === 'value' &&
               forwarding.isCallable(result.node) &&
@@ -319,7 +342,26 @@ export function scan(
         active.leave(node, bindings);
       }
     }
-    trace(root, new Map());
+    trace(root, bindings);
+  }
+
+  const libraryControls = new WeakMap<ts.JsxTagNameExpression, boolean>();
+  function isLibraryControl(node: ts.JsxTagNameExpression): boolean {
+    if (
+      ts.isJsxNamespacedName(node) ||
+      (ts.isIdentifier(node) && /^[a-z]/.test(node.text))
+    )
+      return false;
+    const cached = libraryControls.get(node);
+    if (cached !== undefined) return cached;
+    for (const result of forwarding.resolve({ node, bindings: empty })) {
+      if (result.kind === 'provider') {
+        libraryControls.set(node, true);
+        return true;
+      }
+    }
+    libraryControls.set(node, false);
+    return false;
   }
 
   function libraryLabelProp(name: string): boolean {
@@ -331,58 +373,101 @@ export function scan(
     );
   }
 
-  // Inspect only values in the library control's label map; the object keys
-  // select which control to override. A callback supplies the displayed value.
-  function inspectLibraryProp(name: string, value: ts.Expression) {
-    if (name !== 'labels' && !libraryLabelProp(name)) return;
-    if (name !== 'labels') {
-      inspect(value, name);
-      return;
+  // The keys in a label map identify the controls to override. Only the
+  // values, which can be callbacks, supply the displayed words.
+  function inspectLibraryProp(
+    name: string,
+    value: BoundValue,
+    use: ValueNode = value.node,
+  ) {
+    if (name === 'labels') {
+      inspectObject(
+        value,
+        (key, item) => inspect(item.node, 'labels.' + key, item.bindings, use),
+        'labels',
+        use,
+      );
+    } else if (libraryLabelProp(name)) {
+      inspect(value.node, name, value.bindings, use);
     }
-    inspectObject(
-      value,
-      (key, item) => inspect(item, 'labels.' + key),
-      () => inspect(value, name),
-    );
   }
 
   function inspectObject(
-    value: ts.Expression,
-    property: (name: string, item: ts.Expression) => void,
-    unknown: () => void,
-    visited = new Set<ts.Node>(),
+    root: BoundValue,
+    property: (name: string, item: BoundValue) => void,
+    role: string,
+    use: ts.Node = root.node,
   ): void {
-    if (visited.has(value)) return unknown();
-    visited.add(value);
-    if (ts.isObjectLiteralExpression(value)) {
-      for (const member of value.properties) {
-        if (ts.isSpreadAssignment(member))
-          inspectObject(member.expression, property, unknown, visited);
-        else if (ts.isPropertyAssignment(member))
-          property(
-            member.name.getText().replace(/^['"]|['"]$/g, ''),
-            member.initializer,
-          );
-        else if (ts.isShorthandPropertyAssignment(member))
-          property(member.name.text, member.name);
-        else if (ts.isMethodDeclaration(member) && member.body) {
-          for (const result of returnedExpressions(member.body))
-            property(member.name.getText(), result);
-        } else unknown();
-      }
-    } else if (
-      ts.isAsExpression(value) ||
-      ts.isSatisfiesExpression(value) ||
-      ts.isParenthesizedExpression(value)
-    ) {
-      inspectObject(value.expression, property, unknown, visited);
-    } else {
-      const decl = declaration(value);
-      if (decl && ts.isVariableDeclaration(decl) && decl.initializer)
-        inspectObject(decl.initializer, property, unknown, visited);
-      else unknown();
+    const active = createTraceStack();
+    function unknown(node: ts.Node, operation = node.getText()) {
+      report(use, node, role, operation, 'unresolved');
     }
-    visited.delete(value);
+
+    function visit(value: BoundValue): void {
+      const { node, bindings } = value;
+      if (!active.enter(node, bindings)) {
+        unknown(node, 'recursive object');
+        return;
+      }
+      try {
+        for (const result of forwarding.resolve(value, true)) {
+          if (result.kind === 'unknown') {
+            unknown(result.node, result.operation);
+          } else if (result.kind === 'component-props') {
+            for (const attr of result.caller.attributes.properties) {
+              if (ts.isJsxSpreadAttribute(attr)) {
+                visit({ node: attr.expression, bindings: empty });
+              } else if (attr.initializer) {
+                const init = attr.initializer;
+                const input = ts.isJsxExpression(init) ? init.expression : init;
+                if (input) {
+                  if (labelAttributes.has(attr.name.getText()))
+                    forwarding.forwardedInputs.add(input);
+                  property(attr.name.getText(), {
+                    node: input,
+                    bindings: empty,
+                  });
+                }
+              }
+            }
+          } else if (result.kind === 'value') {
+            const object = result.node;
+            const scope = result.bindings;
+            if (ts.isObjectLiteralExpression(object)) {
+              for (const member of object.properties) {
+                if (ts.isSpreadAssignment(member)) {
+                  visit({ node: member.expression, bindings: scope });
+                } else if (ts.isPropertyAssignment(member)) {
+                  property(member.name.getText().replace(/^['"]|['"]$/g, ''), {
+                    node: member.initializer,
+                    bindings: scope,
+                  });
+                } else if (ts.isShorthandPropertyAssignment(member)) {
+                  property(member.name.text, {
+                    node: member.name,
+                    bindings: scope,
+                  });
+                } else if (ts.isMethodDeclaration(member) && member.body) {
+                  for (const node of returnedExpressions(member.body))
+                    property(member.name.getText(), { node, bindings: scope });
+                } else unknown(member);
+              }
+            } else if (ts.isConditionalExpression(object)) {
+              visit({ node: object.whenTrue, bindings: scope });
+              visit({ node: object.whenFalse, bindings: scope });
+            } else if (
+              !ts.isJsxText(object) &&
+              object.kind !== ts.SyntaxKind.NullKeyword
+            ) {
+              unknown(object);
+            }
+          }
+        }
+      } finally {
+        active.leave(node, bindings);
+      }
+    }
+    visit(root);
   }
 
   const forwardedCandidates: { node: ValueNode; role: string }[] = [];
@@ -420,17 +505,18 @@ export function scan(
     )
       return;
     inspectObject(
-      props,
+      { node: props, bindings: empty },
       (name, value) => {
         if (name === 'askButtonMarkup')
           inspect(
-            value,
+            value.node,
             'lesson button HTML',
+            value.bindings,
+            ts.isObjectLiteralExpression(props) ? value.node : props,
             true,
-            ts.isObjectLiteralExpression(props) ? value : props,
           );
       },
-      () => inspect(props, 'lesson button HTML', true),
+      'lesson button HTML',
     );
   }
 
@@ -454,30 +540,34 @@ export function scan(
         /^[a-z]/.test(tag.text)
       ) {
         inspectObject(
-          value,
+          { node: value, bindings: empty },
           (key, item) => {
             if (key === '__html')
               inspect(
-                item,
+                item.node,
                 'rendered HTML',
+                item.bindings,
+                ts.isObjectLiteralExpression(value) ? item.node : node,
                 true,
-                ts.isObjectLiteralExpression(value) ? item : node,
               );
           },
-          () => inspect(value, 'rendered HTML', true, node),
+          'rendered HTML',
+          node,
         );
       } else if (value && labelAttributes.has(name)) {
         if (forwarding.localComponents.has(node.parent.parent))
           forwardedCandidates.push({ node: value, role: name });
         else inspect(value, name);
-      } else if (value && comesFromLibrary(node.parent.parent.tagName))
-        inspectLibraryProp(name, value);
+      } else if (value && isLibraryControl(node.parent.parent.tagName))
+        inspectLibraryProp(name, { node: value, bindings: empty });
     } else if (
       ts.isJsxSpreadAttribute(node) &&
-      comesFromLibrary(node.parent.parent.tagName)
+      isLibraryControl(node.parent.parent.tagName)
     ) {
-      inspectObject(node.expression, inspectLibraryProp, () =>
-        inspect(node.expression, 'library control props'),
+      inspectObject(
+        { node: node.expression, bindings: empty },
+        (name, value) => inspectLibraryProp(name, value, node.expression),
+        'library control props',
       );
     } else if (ts.isCallExpression(node) && node.arguments[0]) {
       const name = node.expression.getText();
