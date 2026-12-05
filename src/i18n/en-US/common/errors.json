@@ -10,6 +10,7 @@
     "digest": "Diagnostic ID",
     "errorName": "Error Name",
     "message": "Message",
+    "pageResourcesUpdatedRefreshing": "Page resources have been updated. Refreshing automatically...",
     "retryAfterRefresh": "Refresh and try again",
     "title": "An application error occurred",
     "unknownClientError": "Unknown client error",

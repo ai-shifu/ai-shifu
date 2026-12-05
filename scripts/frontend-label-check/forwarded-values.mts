@@ -26,6 +26,7 @@ type Callable =
 type Resolution =
   | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
   | { kind: 'picker' }
+  | { kind: 'alert' }
   | { kind: 'provider' }
   | { kind: 'component-props'; caller: ts.JsxOpeningLikeElement }
   | { kind: 'boundary' }
@@ -75,6 +76,7 @@ export function createForwarding(
   checker: ts.TypeChecker,
   declaration: (node: ts.Node) => ts.Declaration | undefined,
   isPickerHook: (node: ts.Expression) => boolean,
+  isAlertHook: (node: ts.Expression) => boolean,
   comesFromLibrary: (node: ts.Node) => boolean,
   returnedExpressions: (body: ts.ConciseBody) => ts.Expression[],
   sourceBoundary: (
@@ -89,6 +91,7 @@ export function createForwarding(
     ts.ParameterDeclaration,
     ts.JsxOpeningLikeElement[]
   >();
+  const assignments = new Map<ts.VariableDeclaration, ts.BinaryExpression[]>();
   const localComponents = new Set<ts.JsxOpeningLikeElement>();
   const forwardedInputs = new Set<ValueNode>();
   const empty: Bindings = new Map();
@@ -96,6 +99,19 @@ export function createForwarding(
   function index(source: ts.SourceFile) {
     function visit(node: ts.Node) {
       collection.index(node);
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+        ts.isIdentifier(node.left)
+      ) {
+        const target = declaration(node.left);
+        if (target && ts.isVariableDeclaration(target)) {
+          const writes = assignments.get(target) ?? [];
+          writes.push(node);
+          assignments.set(target, writes);
+        }
+      }
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
         if (
           !ts.isJsxNamespacedName(node.tagName) &&
@@ -285,18 +301,32 @@ export function createForwarding(
           if (found) return;
         }
       } else if (
-        (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) &&
-        decl.initializer
+        ts.isVariableDeclaration(decl) ||
+        ts.isPropertyAssignment(decl)
       ) {
-        yield* read(
-          { node: decl.initializer, bindings },
-          path,
-          path.length ? reference : decl.initializer,
-        );
+        if (decl.initializer)
+          yield* read(
+            { node: decl.initializer, bindings },
+            path,
+            path.length ? reference : decl.initializer,
+          );
+        const writes = ts.isVariableDeclaration(decl) && assignments.get(decl);
+        if (writes) {
+          for (const write of writes) {
+            if (write.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+              yield* read({ node: write.right, bindings }, path, reference);
+            else
+              yield {
+                kind: 'unknown',
+                node: write,
+                operation: 'compound assignment',
+              };
+          }
+        }
         if (path[0] === collectionItem)
           for (const appended of collection.appends.get(decl) ?? [])
             yield* read({ node: appended, bindings }, path.slice(1), reference);
-        return;
+        if (decl.initializer || writes) return;
       } else if (isCallable(decl) && !path.length) {
         yield { kind: 'value', node: decl, bindings };
         return;
@@ -520,6 +550,23 @@ export function createForwarding(
           isPickerHook(node.expression)
         ) {
           yield { kind: 'picker' };
+          return;
+        }
+        if (
+          path.length === 2 &&
+          ['i18n', '1'].includes(path[0]) &&
+          ['language', 'resolvedLanguage'].includes(path[1]) &&
+          isPickerHook(node.expression)
+        ) {
+          yield { kind: 'boundary' };
+          return;
+        }
+        if (
+          path.length === 1 &&
+          path[0] === 'showAlert' &&
+          isAlertHook(node.expression)
+        ) {
+          yield { kind: 'alert' };
           return;
         }
         for (const callee of read({ node: node.expression, bindings }, [])) {

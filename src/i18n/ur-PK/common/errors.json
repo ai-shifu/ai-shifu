@@ -10,6 +10,7 @@
     "digest": "تشخیصی شناخت",
     "errorName": "خرابی کا نام",
     "message": "پیغام",
+    "pageResourcesUpdatedRefreshing": "صفحہ کے وسائل کو اپ ڈیٹ کر دیا گیا ہے اور خود بخود تازہ کیا جا رہا ہے...",
     "retryAfterRefresh": "صفحہ تازہ کر کے دوبارہ کوشش کریں",
     "title": "ایپلیکیشن میں خرابی پیش آئی",
     "unknownClientError": "کلائنٹ کی نامعلوم خرابی",

@@ -10,6 +10,7 @@
     "digest": "Identifiant de diagnostic",
     "errorName": "Nom de l’erreur",
     "message": "Message",
+    "pageResourcesUpdatedRefreshing": "Les ressources de la page ont été mises à jour. Actualisation automatique...",
     "retryAfterRefresh": "Actualiser et réessayer",
     "title": "Une erreur est survenue dans l’application",
     "unknownClientError": "Erreur cliente inconnue",

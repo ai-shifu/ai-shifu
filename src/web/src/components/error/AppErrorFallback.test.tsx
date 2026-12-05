@@ -9,7 +9,6 @@ import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import type { ReactElement } from 'react';
 import englishErrors from '@i18n/en-US/common/errors.json';
-import chineseCore from '@i18n/zh-CN/common/core.json';
 import AppErrorFallback from './AppErrorFallback';
 
 jest.unmock('i18next');
@@ -27,7 +26,7 @@ beforeEach(async () => {
     lng: 'zh-CN',
     fallbackLng: 'en-US',
     resources: {
-      'zh-CN': { translation: { common: { core: chineseCore } } },
+      'zh-CN': { translation: {} },
       'fr-FR': { translation: {} },
       'en-US': { translation: { common: { errors: englishErrors } } },
     },
@@ -128,7 +127,7 @@ describe('AppErrorFallback chunk load recovery', () => {
     jest.restoreAllMocks();
   });
 
-  it('automatically reloads once when a deployed chunk cannot be loaded', async () => {
+  it('renders the selected-language reload banner without fetched resources', async () => {
     const reload = mockLocationReload();
     const error = new Error(
       'Loading chunk 5365 failed. (error: https://dev.ai-shifu.com/_next/static/chunks/5365.js)',

@@ -76,6 +76,7 @@ export type I18nKey =
   | 'common.errors.appError.digest'
   | 'common.errors.appError.errorName'
   | 'common.errors.appError.message'
+  | 'common.errors.appError.pageResourcesUpdatedRefreshing'
   | 'common.errors.appError.retryAfterRefresh'
   | 'common.errors.appError.title'
   | 'common.errors.appError.unknownClientError'

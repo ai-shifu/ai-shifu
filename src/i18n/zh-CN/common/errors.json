@@ -10,6 +10,7 @@
     "digest": "诊断标识",
     "errorName": "错误名称",
     "message": "错误消息",
+    "pageResourcesUpdatedRefreshing": "页面资源已更新，正在自动刷新...",
     "retryAfterRefresh": "刷新后重试",
     "title": "应用程序发生错误",
     "unknownClientError": "未知客户端错误",

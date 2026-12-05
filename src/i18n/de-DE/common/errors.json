@@ -10,6 +10,7 @@
     "digest": "Diagnose-ID",
     "errorName": "Fehlername",
     "message": "Meldung",
+    "pageResourcesUpdatedRefreshing": "Die Seite wurde aktualisiert und wird neu geladen …",
     "retryAfterRefresh": "Aktualisieren und erneut versuchen",
     "title": "Ein Anwendungsfehler ist aufgetreten",
     "unknownClientError": "Unbekannter Clientfehler",

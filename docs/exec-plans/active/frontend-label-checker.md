@@ -83,6 +83,30 @@ The product wording snapshot contains zero exemptions. The 46 checker tests,
 strict checker and frontend type checks, 4,179 frontend tests across 321
 suites, translation validation and repository hooks passed.
 
+### Final review follow-up
+
+The updated checker scanned 597 production files and reported zero literal
+findings and 1,843 unresolved sources. The staged enforcing comparison
+against upstream main `143d58b15af535415c64f4371d331997aced4f02` passed with
+zero literals and 11 newly reported unresolved sources. Seven are listed
+above. The four additional reports trace unresolved model multiplier
+data through its shared display formatter. The frozen baseline still has
+zero exemptions.
+
+The review fixtures cover button input captions, native and library property
+precedence, a fixed translation language, reassigned labels, and notification
+wording. Mutating the referral validation toast, its shared form notification,
+and the publish alert title produced three located findings in a production
+scan. The strict tool doctor failed with the checker packages missing and passed
+after the locked install. The crash-screen reload banner now renders from the
+bundled catalog in all eight locales when the translation API is unavailable.
+The shared catalog retains the previous key for clients on either version.
+
+On the same local machine, three single scans each took approximately 1.2
+seconds before and after review. The local staged comparison against upstream
+took approximately 2.5 seconds. The hosted trials above refer to the original
+cutover and the revised gate still needs hosted timing.
+
 ## Decision Log
 
 Accept library-owned labels automatically and trace app-supplied wording or overrides. The provider registry used in the initial experiment has been removed. Use a tool-local compiler dependency. The [parser decision](../../adr/0002-trace-frontend-wording-with-typescript.md) and [baseline decision](../../adr/0001-preserve-the-original-label-baseline.md) define the target behavior.

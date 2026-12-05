@@ -13,8 +13,10 @@ import lock from './package-lock.json' with { type: 'json' };
 function fixture(files, packages) {
   const root = mkdtempSync(path.join(tmpdir(), 'label-check-'));
   try {
-    for (const [name, content] of Object.entries(files))
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
       writeFileSync(path.join(root, name), content);
+    }
     return scan(
       Object.keys(files).map(name => path.join(root, name)),
       {
@@ -149,7 +151,9 @@ test('an unchanged accessible button traces through a renamed re-export and help
 
 test('presented text includes toast and dialog fallbacks, excludes developer logs and keys', () => {
   const found = fixture({
-    'view.tsx': `
+    'src/hooks/use-toast.tsx': 'export function toast(options) {}',
+    'src/view.tsx': `
+    import { toast } from './hooks/use-toast';
     const mode = 'teacher';
     const answer = mode === 'teacher' ? 'Save' : 'Edit';
     toast({ title: answer, description: data.name || 'Unknown' });
@@ -224,5 +228,108 @@ test('an opaque library call with app input remains unresolved', () => {
   assert.deepEqual(
     fixture(files, new Set(['vendor-ui'])).map(f => [f.kind, f.wording]),
     [['unresolved', 'format()']],
+  );
+});
+
+test('button inputs and native spread labels report their reachable wording', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      'const props = { "aria-label": "Open lesson", className: "wide" };',
+      'const button = { type: "button", value: "Return to lesson" };',
+      'export const view = <>',
+      '  <button {...props} />',
+      '  <button {...props} aria-label={t("open")} />',
+      '  <button aria-label="Hidden fallback" {...{ ...props, "aria-label": t("open") }} />',
+      '  <input type="submit" value="Save lesson" />',
+      '  <input type="reset" defaultValue="Reset lesson" />',
+      '  <input {...button} />',
+      '  <input type="text" value="Course data" />',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [
+      ['aria-label', 'Open lesson', 6, 3],
+      ['value', 'Save lesson', 9, 9],
+      ['defaultValue', 'Reset lesson', 10, 10],
+      ['value', 'Return to lesson', 11, 4],
+    ],
+  );
+});
+
+test('picker wording may follow the active language but may not force a single language', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t, i18n } = useTranslation();',
+      'const fixed = { lng: "en-US" };',
+      'export const view = <>',
+      '  <button>{t("close", { lng: i18n.language })}</button>',
+      '  <button>{t("close", { ...fixed, lng: i18n.resolvedLanguage })}</button>',
+      '  <button>{t("close", { ...fixed })}</button>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [['translation language', 'en-US', 7, 3]],
+  );
+});
+
+test('a value reassigned on an alternate path retains the authored wording source', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'export function Page({ offline }) {',
+      '  const { t } = useTranslation();',
+      '  let label = t("close");',
+      '  if (offline) label = "Manual close";',
+      '  return <button>{label}</button>;',
+      '}',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [['visible text', 'Manual close', 6, 5]],
+  );
+});
+
+test('application notifications trace titles and descriptions through imported helpers and option spreads', () => {
+  const findings = fixture({
+    'src/hooks/use-toast.tsx': [
+      'export function showErrorToast(description, options = {}) {}',
+      'export function toast(options) {}',
+      'export function useToast() { return { toast }; }',
+    ].join('\n'),
+    'src/components/ui/AlertProvider.tsx': 'export function useAlert() {}',
+    'src/Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      "import { showErrorToast as notify, useToast } from './hooks/use-toast';",
+      "import { useAlert as useDialog } from './components/ui/AlertProvider';",
+      'const { t } = useTranslation();',
+      'const alert = useDialog();',
+      'const { toast } = useToast();',
+      'const title = "Close this page";',
+      'const common = { title, description: t("dialog.details"), id: "leave" };',
+      'alert.showAlert({ ...common, confirmText: "Leave lesson" });',
+      'notify("The lesson could not be saved", { ...common, description: "Overridden description" });',
+      'toast({ title: t("save"), description: "Keep studying" });',
+      'const unrelated = { showAlert: options => {}, toast: options => {} };',
+      'unrelated.showAlert({ title: "Metadata title" });',
+      'unrelated.toast({ title: "Metadata description" });',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [
+      ['alert title', 'Close this page', 9, 7],
+      ['alert confirmText', 'Leave lesson', 9, 9],
+      ['toast description', 'The lesson could not be saved', 10, 10],
+      ['toast title', 'Close this page', 10, 7],
+      ['toast description', 'Keep studying', 11, 11],
+    ],
   );
 });

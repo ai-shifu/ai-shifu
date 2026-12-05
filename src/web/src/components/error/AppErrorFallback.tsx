@@ -221,7 +221,7 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
   const { t, i18n } = useTranslation(undefined, { useSuspense: false });
   const language = normalizeLanguage(i18n?.language || initialLanguage);
   const fallback = getAppErrorCatalog(language);
-  const translationOptions = { lng: language, fallbackLng: false as const };
+  const translationOptions = { fallbackLng: false as const };
   const title = t('common.errors.appError.title', {
     ...translationOptions,
     defaultValue: fallback.title,
@@ -283,7 +283,16 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
       <main className='flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6'>
         <section className='w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-lg sm:p-8'>
           <p className='text-sm leading-6 text-muted-foreground'>
-            {t('common.core.pageResourcesUpdatedRefreshing')}
+            {t(
+              [
+                'common.errors.appError.pageResourcesUpdatedRefreshing',
+                'common.core.pageResourcesUpdatedRefreshing',
+              ],
+              {
+                ...translationOptions,
+                defaultValue: fallback.pageResourcesUpdatedRefreshing,
+              },
+            )}
           </p>
         </section>
       </main>

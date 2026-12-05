@@ -58,6 +58,7 @@ function project(t) {
       '};',
     ].join('\n'),
   );
+  write('src/hooks/use-toast.tsx', 'export function toast(options) {}');
   return {
     write,
     scan() {
@@ -124,6 +125,7 @@ test('a request notification accepts the localized requeue message and checks th
     [
       "import api from '@/api';",
       "import { useTranslation } from 'react-i18next';",
+      "import { toast } from './hooks/use-toast';",
       'export async function Requeue() {',
       '  const { t } = useTranslation();',
       '  const response = await api.requeueAdminOperationCreditNotification({});',
@@ -140,7 +142,7 @@ test('a request notification accepts the localized requeue message and checks th
   write('src/Requeue.tsx', render("response.message || 'Try again'"));
   assert.equal(
     scan(),
-    'src/Requeue.tsx:7:26 toast description literal "Try again" from src/Requeue.tsx:7:46',
+    'src/Requeue.tsx:8:26 toast description literal "Try again" from src/Requeue.tsx:8:46',
   );
 });
 
@@ -155,6 +157,7 @@ test('an arbitrary API message and a lookalike client remain unresolved', t => {
     [
       "import api from '@/api';",
       "import other from './other/api';",
+      "import { toast } from './hooks/use-toast';",
       'export async function UnknownSources() {',
       '  const info = await api.getProviderInfo();',
       '  const copy = await other.requeueAdminOperationCreditNotification();',
@@ -165,8 +168,8 @@ test('an arbitrary API message and a lookalike client remain unresolved', t => {
   assert.equal(
     scan(),
     [
-      'src/Unknown.tsx:6:18 toast title unresolved "api.getProviderInfo().message" from src/Unknown.tsx:4:22',
-      'src/Unknown.tsx:6:45 toast description unresolved "other.requeueAdminOperationCreditNotification()" from src/Unknown.tsx:5:22',
+      'src/Unknown.tsx:7:18 toast title unresolved "api.getProviderInfo().message" from src/Unknown.tsx:5:22',
+      'src/Unknown.tsx:7:45 toast description unresolved "other.requeueAdminOperationCreditNotification()" from src/Unknown.tsx:6:22',
     ].join('\n'),
   );
 });
