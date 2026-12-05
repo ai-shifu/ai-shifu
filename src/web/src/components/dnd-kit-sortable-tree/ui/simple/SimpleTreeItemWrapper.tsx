@@ -75,6 +75,9 @@ export const SimpleTreeItemWrapper = forwardRef<
           }
         }
       : undefined;
+  const { onPointerDown, ...sortableRowProps } = (handleProps ?? {}) as {
+    onPointerDown?: React.PointerEventHandler<HTMLDivElement>;
+  };
   const handleWrapperKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (
       !handleWrapperClick ||
@@ -114,14 +117,17 @@ export const SimpleTreeItemWrapper = forwardRef<
           handleWrapperClick && !disableInteraction ? 'true' : undefined
         }
         ref={ref}
-        {...(manualDrag ? undefined : handleProps)}
+        {...(manualDrag ? undefined : sortableRowProps)}
         onClick={handleWrapperClick}
         onKeyDown={handleWrapperClick ? handleWrapperKeyDown : undefined}
       >
         {!disableSorting && showDragHandle !== false && (
           <div
             className={'dnd-sortable-tree_simple_handle'}
-            {...handleProps}
+            role='button'
+            aria-label='reorder'
+            tabIndex={-1}
+            onPointerDown={onPointerDown}
           />
         )}
         {!manualDrag && !hideCollapseButton && !!onCollapse && !!childCount ? (

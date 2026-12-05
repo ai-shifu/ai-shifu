@@ -56,6 +56,12 @@
   line-height: 1.4;
 }
 
+@media (hover: none) {
+  .outline-tree_action-buttons {
+    display: flex !important;
+  }
+}
+
 .outline-tree_action-button {
   border: 0;
   padding: 0;
