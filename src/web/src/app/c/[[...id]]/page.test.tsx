@@ -1065,6 +1065,7 @@ describe('ChatPage profile onboarding gate', () => {
     expect(screen.getByText(openLearnerProfileLabel)).toBeVisible();
     expect(screen.queryByTestId('mobile-header')).toBeNull();
     expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_lesson_pdf_download', {}],
       ['nav_top_expand', {}],
       ['nav_top_collapse', {}],
       ['nav_top_expand', {}],
