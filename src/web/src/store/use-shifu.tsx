@@ -1887,33 +1887,33 @@ export const ShifuProvider = ({
       if (draft.conflicted || data === draft.persisted) {
         return;
       }
+      let result;
+      let outcome: 'success' | 'conflict' | 'failed' = 'failed';
       try {
-        let result;
-        try {
-          result = await api.saveMdflow({
-            shifu_bid: shifuId,
-            outline_bid: outlineId,
-            data,
-            base_revision: revision ?? draft.revision ?? undefined,
-          });
-        } finally {
-          settleWrite();
-        }
-        draft.persisted = data;
-        if (typeof result?.new_revision === 'number') {
-          draft.revision = result.new_revision;
-          if (lessonDraftRef.current === draft) {
-            setBaseRevision(draft.revision);
-          }
-        }
-        setLastSaveTime(new Date());
-        if (lessonDraftRef.current === draft) {
-          await loadDraftMeta(shifuId, outlineId);
-        }
+        result = await api.saveMdflow({
+          shifu_bid: shifuId,
+          outline_bid: outlineId,
+          data,
+          base_revision: revision ?? draft.revision ?? undefined,
+        });
+        outcome = 'success';
       } catch (error: any) {
         if (error?.code !== 4007) {
           throw error;
         }
+        outcome = 'conflict';
+      } finally {
+        settleWrite();
+        try {
+          void trackEvent('creator_lesson_draft_save_result', {
+            outcome,
+          }).catch(() => undefined);
+        } catch {
+          // Analytics failures must not interrupt saves or conflict handling.
+        }
+      }
+
+      if (outcome === 'conflict') {
         draft.conflicted = true;
         if (lessonDraftRef.current === draft) {
           setHasDraftConflict(true);
@@ -1921,6 +1921,19 @@ export const ShifuProvider = ({
           debouncedAutoSaveRef.current.cancel();
           await loadDraftMeta(shifuId, outlineId);
         }
+        return;
+      }
+
+      draft.persisted = data;
+      if (typeof result?.new_revision === 'number') {
+        draft.revision = result.new_revision;
+        if (lessonDraftRef.current === draft) {
+          setBaseRevision(draft.revision);
+        }
+      }
+      setLastSaveTime(new Date());
+      if (lessonDraftRef.current === draft) {
+        await loadDraftMeta(shifuId, outlineId);
       }
     })();
     saves.set(outlineId, { draft, data, promise: save });
