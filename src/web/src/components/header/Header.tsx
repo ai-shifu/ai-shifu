@@ -358,15 +358,24 @@ const Header = ({
       shifu_bid: currentShifu.bid,
       learning_mode: mode || 'default',
     });
-    let pendingWindow = mode ? window.open('about:blank', '_blank') : null;
+    const openSelectedModeWindow = () =>
+      mode ? window.open('about:blank', '_blank') : null;
+    let pendingWindow = openSelectedModeWindow();
+    const closePendingWindow = () => {
+      pendingWindow?.close();
+      pendingWindow = null;
+    };
     setPublishing(true);
     let failureStage: 'save' | 'publish' = 'save';
     try {
-      const ready = await draftConfirmation.prepare(actions.saveMdflow, () => {
-        pendingWindow?.close();
-        pendingWindow = null;
+      const ready = await draftConfirmation.prepare(actions.saveMdflow, {
+        onConfirmation: closePendingWindow,
+        onConfirm: () => {
+          pendingWindow = openSelectedModeWindow();
+        },
       });
       if (!ready) {
+        closePendingWindow();
         trackEvent('creator_publish_result', {
           shifu_bid: currentShifu.bid,
           learning_mode: mode || 'default',
@@ -394,7 +403,7 @@ const Header = ({
 
       showPublishSuccessAlert(result);
     } catch (error) {
-      pendingWindow?.close();
+      closePendingWindow();
       trackEvent('creator_publish_result', {
         shifu_bid: currentShifu.bid,
         learning_mode: mode || 'default',

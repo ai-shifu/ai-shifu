@@ -470,6 +470,86 @@ describe('Header publish success link', () => {
     expectNoRejectedLearningLink();
   });
 
+  test('opens the selected mode from the saved-draft approval click', async () => {
+    const failure = {
+      shifuId: 'course-1',
+      outlineId: 'lesson-1',
+      lessonName: 'Retained lesson',
+      reason: 'failed' as const,
+    };
+    let completeSave!: () => void;
+    const acceptedSave = new Promise<void>(resolve => {
+      completeSave = resolve;
+    });
+    mockSaveMdflow
+      .mockRejectedValueOnce(new UnresolvedLessonSavesError([failure]))
+      .mockReturnValueOnce(acceptedSave);
+    const firstWindow = { close: jest.fn() };
+    const approvedWindow = {
+      closed: false,
+      close: jest.fn(),
+      location: { href: 'about:blank' },
+      opener: {} as Window | null,
+    };
+    const open = jest
+      .spyOn(window, 'open')
+      .mockReturnValueOnce(firstWindow as unknown as Window)
+      .mockReturnValueOnce(approvedWindow as unknown as Window);
+    (api.publishShifu as jest.Mock).mockResolvedValue(
+      'https://example.test/c/course-1',
+    );
+
+    renderHeader();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'component.header.publishAndOpenListenMode',
+      }),
+    );
+    const confirm = await screen.findByRole('button', {
+      name: 'module.shifu.draftRecovery.publishSaved',
+    });
+    expect(firstWindow.close).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls).toEqual([['about:blank', '_blank']]);
+    fireEvent.click(confirm);
+    expect(open.mock.calls).toEqual([
+      ['about:blank', '_blank'],
+      ['about:blank', '_blank'],
+    ]);
+    expect(api.publishShifu).not.toHaveBeenCalled();
+
+    await act(async () => completeSave());
+    expect(approvedWindow.location.href).toBe(
+      'https://example.test/c/course-1?mode=listen',
+    );
+    expect(approvedWindow.opener).toBeNull();
+    expect(approvedWindow.close).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  test('closes the selected mode window when the editor unmounts during save', async () => {
+    let completeSave!: () => void;
+    mockSaveMdflow.mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        completeSave = resolve;
+      }),
+    );
+    const pendingWindow = { close: jest.fn() };
+    jest
+      .spyOn(window, 'open')
+      .mockReturnValue(pendingWindow as unknown as Window);
+
+    const { unmount } = renderHeader();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'component.header.publishAndOpenListenMode',
+      }),
+    );
+    unmount();
+    await act(async () => completeSave());
+    expect(pendingWindow.close).toHaveBeenCalledTimes(1);
+    expect(api.publishShifu).not.toHaveBeenCalled();
+  });
+
   test('closes the pending tab instead of navigating when the published URL is rejected', async () => {
     const pendingWindow = {
       closed: false,

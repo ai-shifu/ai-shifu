@@ -39,16 +39,22 @@ export function useCourseDraftConfirmation(surface: 'preview' | 'publish') {
     }
     resolveChoice.current = null;
     setFailures([]);
+    resolve(accepted);
     trackDraftRecovery(trackEvent, {
       surface,
       action: accepted ? 'use_saved_draft' : 'return_to_editing',
     });
-    resolve(accepted);
   };
 
   const prepare = async (
     save: ShifuActions['saveMdflow'],
-    onConfirmation?: () => void,
+    {
+      onConfirmation,
+      onConfirm,
+    }: {
+      onConfirmation?: () => void;
+      onConfirm?: () => void;
+    } = {},
   ) => {
     let accepted: FailedLessonSave[] | undefined;
     while (mounted.current) {
@@ -68,7 +74,12 @@ export function useCourseDraftConfirmation(surface: 'preview' | 'publish') {
         }
         onConfirmation?.();
         const proceed = await new Promise<boolean>(resolve => {
-          resolveChoice.current = resolve;
+          resolveChoice.current = accepted => {
+            if (accepted) {
+              onConfirm?.();
+            }
+            resolve(accepted);
+          };
           setFailures(error.failures);
         });
         if (!proceed) {
