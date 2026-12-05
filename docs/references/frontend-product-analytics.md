@@ -728,7 +728,9 @@ context are handled separately by the shared transport.
   the editor to prepare Debug, Preview, or Publish. Exclude writes from
   outside the editor, published learning and preview sessions, unchanged
   snapshots, and actions blocked locally. History restore uses its own
-  endpoint and emits no result here.
+  endpoint and emits no result here. Use the shared tracking identity
+  generation from when the save was scheduled. Omit the result if the identity
+  or analytics eligibility changes before delivery.
 - Deduplication and correlation: At most one result within a save call's
   lifecycle, even across lesson switches and metadata refreshes. A subsequent
   request, including a retry, contributes its own result. No per-attempt
@@ -743,7 +745,8 @@ context are handled separately by the shared transport.
   dual write, or backfill.
 - Verification: Store tests cover exact names and payloads, terminal
   outcomes, no-op writes, concurrent saves and slow metadata reads,
-  and save behavior when tracking fails.
+  identity replacement during auth recovery, and save behavior when tracking
+  fails.
 
 ## Course editor remote change sync
 

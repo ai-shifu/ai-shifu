@@ -12,6 +12,7 @@ const mockCreateOutline = jest.fn();
 const mockGetProfileItemDefinitions = jest.fn();
 const mockGetProfileVariableUsage = jest.fn();
 const mockTrackEvent = jest.fn();
+let mockTrackingIdentityGeneration = 1;
 
 jest.mock('@/api', () => ({
   __esModule: true,
@@ -36,6 +37,11 @@ jest.mock('@/hooks/use-tracking', () => ({
   useTracking: () => ({
     trackEvent: mockTrackEvent,
   }),
+}));
+
+jest.mock('@/lib/tracking', () => ({
+  ...jest.requireActual('@/lib/tracking'),
+  getTrackingIdentityGeneration: () => mockTrackingIdentityGeneration,
 }));
 
 jest.mock('@/lib/browser-timezone', () => ({
@@ -80,6 +86,7 @@ describe('useShifu lesson drafts', () => {
     mockRestoreMdflowHistory.mockReset();
     mockSaveMdflow.mockReset().mockResolvedValue({ new_revision: 9 });
     mockTrackEvent.mockReset().mockResolvedValue(undefined);
+    mockTrackingIdentityGeneration = 1;
     mockGetShifuDraftMeta.mockReset().mockResolvedValue({ revision: 9 });
     mockGetShifuDetail.mockReset().mockResolvedValue({ bid: 'shifu-1' });
     mockGetProfileItemDefinitions.mockReset().mockResolvedValue([]);
@@ -602,6 +609,69 @@ describe('useShifu lesson drafts', () => {
     expect(result.current.actions.hasUnsavedMdflow('lesson-1')).toBe(false);
     expect(result.current.isSaving).toBe(false);
   });
+
+  it.each(['while queued', 'while writing'])(
+    'drops autosave analytics when auth recovery replaces the identity %s',
+    async timing => {
+      const pending = createDeferred<{ new_revision: number }>();
+      const authError = Object.assign(new Error('Login expired'), {
+        code: 1004,
+      });
+      mockSaveMdflow.mockReturnValueOnce(pending.promise);
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      try {
+        const result = await renderCourse();
+        await act(async () => {
+          result.current.actions.setCurrentNode(lesson('lesson-1'));
+          await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
+        });
+
+        act(() => {
+          const { actions } = result.current;
+          actions.setCurrentMdflow('Edited lesson');
+          void actions.autoSaveBlocks({
+            shifu_bid: 'shifu-1',
+            outline_bid: 'lesson-1',
+            data: 'Edited lesson',
+          });
+        });
+        expect(mockSaveMdflow).not.toHaveBeenCalled();
+        if (timing === 'while queued') {
+          mockTrackingIdentityGeneration += 1;
+        }
+        act(() => {
+          result.current.actions.flushAutoSaveBlocks();
+        });
+        expect(result.current.isSaving).toBe(true);
+        if (timing === 'while writing') {
+          mockTrackingIdentityGeneration += 1;
+        }
+
+        await act(async () => {
+          pending.reject(authError);
+          await pending.promise.catch(() => undefined);
+        });
+        expect(consoleError).toHaveBeenCalledWith(
+          'Failed to autosave lesson',
+          authError,
+        );
+        expect(result.current.isSaving).toBe(false);
+        expect(result.current.actions.hasUnsavedMdflow('lesson-1')).toBe(true);
+        expect(mockTrackEvent).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await result.current.actions.saveMdflow();
+        });
+        expect(mockTrackEvent.mock.calls).toStrictEqual([
+          ['creator_lesson_draft_save_result', { outcome: 'success' }],
+        ]);
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
 
   it('waits for an in-flight autosave and saves a subsequent edit with the returned revision', async () => {
     const pending = createDeferred<{ new_revision: number }>();

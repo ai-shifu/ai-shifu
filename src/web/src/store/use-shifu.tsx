@@ -43,6 +43,7 @@ import type {
   StoredDebugVariableValues,
 } from '@/types/debug-session';
 import { useTracking } from '@/hooks/use-tracking';
+import { getTrackingIdentityGeneration } from '@/lib/tracking';
 import {
   buildOutlineCreateAnalytics,
   OUTLINE_CREATE_EVENT,
@@ -1868,12 +1869,15 @@ export const ShifuProvider = ({
     if (data !== currentMdflow.current) {
       return;
     }
-    return () => persistMdflow(draft, data, payload?.base_revision);
+    const trackingIdentity = getTrackingIdentityGeneration();
+    return () =>
+      persistMdflow(draft, data, trackingIdentity, payload?.base_revision);
   };
 
   const persistMdflow = async (
     draft: LessonDraft,
     data: string,
+    trackingIdentity: number,
     revision?: number,
   ) => {
     const { shifuId, outlineId } = draft;
@@ -1928,9 +1932,11 @@ export const ShifuProvider = ({
         // A following metadata read does not extend the write status.
         settleWrite();
         try {
-          void trackEvent('creator_lesson_draft_save_result', {
-            outcome,
-          }).catch(() => undefined);
+          if (getTrackingIdentityGeneration() === trackingIdentity) {
+            void trackEvent('creator_lesson_draft_save_result', {
+              outcome,
+            }).catch(() => undefined);
+          }
         } catch {
           // Analytics failures must not interrupt saves or conflict handling.
         }
