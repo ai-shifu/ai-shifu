@@ -30,6 +30,7 @@ type AdminTitleProps = ComponentPropsWithoutRef<'div'> & {
   actions?: ReactNode;
   tabs?: ReactNode;
   contentClassName?: string;
+  headingRowClassName?: string;
   titleClassName?: string;
   descriptionClassName?: string;
   actionsClassName?: string;
@@ -43,6 +44,7 @@ export default function AdminTitle({
   tabs,
   className,
   contentClassName,
+  headingRowClassName,
   titleClassName,
   descriptionClassName,
   actionsClassName,
@@ -58,7 +60,12 @@ export default function AdminTitle({
     >
       <div className={cn('py-6 pl-0 pr-0', contentClassName)}>
         {hasHeaderContent ? (
-          <div className='flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between'>
+          <div
+            className={cn(
+              'flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between',
+              headingRowClassName,
+            )}
+          >
             <div className='min-w-0 space-y-1'>
               {title ? (
                 <h1
