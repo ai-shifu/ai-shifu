@@ -226,6 +226,42 @@ describe('PreviewSettingsModal', () => {
     ]);
   });
 
+  it('tracks cancellation once when the editor unmounts with confirmation open', async () => {
+    mockUseBillingOverview.mockReturnValue({ data: { debug_allowed: true } });
+    mockSaveMdflow.mockRejectedValueOnce(
+      new UnresolvedLessonSavesError([
+        {
+          shifuId: 'shifu-1',
+          outlineId: 'lesson-1',
+          lessonName: 'Retained lesson',
+          reason: 'failed',
+        },
+      ]),
+    );
+    const recoveryEvent = 'creator_lesson_draft_recovery_action';
+    mockTrackEvent.mockImplementation(event => {
+      if (event === recoveryEvent) {
+        return Promise.reject(new Error('Tracking unavailable'));
+      }
+    });
+    const { unmount } = render(<PreviewSettingsModal />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.preview.previewAll' }),
+    );
+    expect(await screen.findByRole('alertdialog')).toBeVisible();
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toEqual([]);
+
+    await act(async () => unmount());
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toStrictEqual([
+      [recoveryEvent, { surface: 'preview', action: 'return_to_editing' }],
+    ]);
+    expect(api.previewShifu).not.toHaveBeenCalled();
+  });
+
   it('shows a permanent purchase toast when billing softlimit blocks debug', async () => {
     mockUseBillingOverview.mockReturnValue({
       data: {

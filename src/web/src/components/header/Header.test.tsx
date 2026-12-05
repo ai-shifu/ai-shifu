@@ -548,6 +548,11 @@ describe('Header publish success link', () => {
     await act(async () => completeSave());
     expect(pendingWindow.close).toHaveBeenCalledTimes(1);
     expect(api.publishShifu).not.toHaveBeenCalled();
+    expect(
+      mockTrackEvent.mock.calls.filter(
+        ([event]) => event === 'creator_lesson_draft_recovery_action',
+      ),
+    ).toEqual([]);
   });
 
   test('closes the pending tab instead of navigating when the published URL is rejected', async () => {

@@ -27,8 +27,9 @@ export function useCourseDraftConfirmation(surface: 'preview' | 'publish') {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      resolveChoice.current?.(false);
+      const resolve = resolveChoice.current;
       resolveChoice.current = null;
+      resolve?.(false);
     };
   }, []);
 
@@ -40,10 +41,6 @@ export function useCourseDraftConfirmation(surface: 'preview' | 'publish') {
     resolveChoice.current = null;
     setFailures([]);
     resolve(accepted);
-    trackDraftRecovery(trackEvent, {
-      surface,
-      action: accepted ? 'use_saved_draft' : 'return_to_editing',
-    });
   };
 
   const prepare = async (
@@ -79,6 +76,10 @@ export function useCourseDraftConfirmation(surface: 'preview' | 'publish') {
               onConfirm?.();
             }
             resolve(accepted);
+            trackDraftRecovery(trackEvent, {
+              surface,
+              action: accepted ? 'use_saved_draft' : 'return_to_editing',
+            });
           };
           setFailures(error.failures);
         });
