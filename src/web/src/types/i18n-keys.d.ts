@@ -3479,6 +3479,7 @@ export type I18nKey =
   | 'module.settings.verificationCodeRequired'
   | 'module.settings.verifyByEmail'
   | 'module.settings.verifyByPhone'
+  | 'module.shifu.catalog'
   | 'module.shifu.creationArea.descriptionPrefix'
   | 'module.shifu.creationArea.descriptionSuffix'
   | 'module.shifu.creationArea.modeCode'

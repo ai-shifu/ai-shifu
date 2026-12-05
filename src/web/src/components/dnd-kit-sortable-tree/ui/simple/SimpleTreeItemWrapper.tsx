@@ -19,6 +19,7 @@ interface SimpleTreeItemWrapperProps<T = {}> extends TreeItemComponentProps<T> {
     addActionTargetProps?: Record<string, string>;
   };
   onItemClick?: React.MouseEventHandler<HTMLDivElement>;
+  onCollapse?: (event?: React.MouseEvent<HTMLElement>) => void;
 }
 
 export const SimpleTreeItemWrapper = forwardRef<
@@ -58,7 +59,6 @@ export const SimpleTreeItemWrapper = forwardRef<
     onItemClick,
     ...rest
   } = props;
-
   const shouldHandleCollapse = !disableCollapseOnItemClick && !!onCollapse;
   const hasCustomItemClick = typeof onItemClick === 'function';
   const handleWrapperClick =
@@ -71,10 +71,26 @@ export const SimpleTreeItemWrapper = forwardRef<
           }
 
           if (shouldHandleCollapse) {
-            onCollapse?.();
+            onCollapse?.(event);
           }
         }
       : undefined;
+  const { onPointerDown, ...sortableRowProps } = (handleProps ?? {}) as {
+    onPointerDown?: React.PointerEventHandler<HTMLDivElement>;
+  };
+  const handleWrapperKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !handleWrapperClick ||
+      disableInteraction ||
+      event.repeat ||
+      event.target !== event.currentTarget ||
+      (event.key !== 'Enter' && event.key !== ' ')
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.click();
+  };
 
   return (
     <li
@@ -101,13 +117,16 @@ export const SimpleTreeItemWrapper = forwardRef<
           handleWrapperClick && !disableInteraction ? 'true' : undefined
         }
         ref={ref}
-        {...(manualDrag ? undefined : handleProps)}
+        {...(manualDrag ? undefined : sortableRowProps)}
         onClick={handleWrapperClick}
+        onKeyDown={handleWrapperClick ? handleWrapperKeyDown : undefined}
       >
         {!disableSorting && showDragHandle !== false && (
           <div
-            className={'dnd-sortable-tree_simple_handle'}
-            {...handleProps}
+            className='dnd-sortable-tree_simple_handle'
+            aria-hidden='true'
+            onPointerDown={onPointerDown}
+            onClick={event => event.stopPropagation()}
           />
         )}
         {!manualDrag && !hideCollapseButton && !!onCollapse && !!childCount ? (
@@ -119,7 +138,7 @@ export const SimpleTreeItemWrapper = forwardRef<
               }
               e.preventDefault();
               e.stopPropagation();
-              onCollapse?.();
+              onCollapse?.(e);
             }}
             className={clsx(
               'dnd-sortable-tree_simple_tree-item-collapse_button',

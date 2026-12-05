@@ -1,5 +1,6 @@
 {
   "__namespace__": "module.shifu",
+  "catalog": "Índice",
   "creationArea": {
     "descriptionPrefix": "Escribe en formato",
     "descriptionSuffix": "para guiar a la IA durante la enseñanza",
@@ -30,7 +31,7 @@
     "copyTooltip": "Pega el fragmento en el punto de las instrucciones de enseñanza donde quieras que aparezca. Se mostrará tal cual durante la lección",
     "description": "Experimenta lo que verá el alumno y descubre cómo las instrucciones personalizan el curso",
     "disabled": "Selecciona una lección antes de iniciar la prueba.",
-    "empty": "Escribe las instrucciones de enseñanza a la izquierda y haz clic en «Probar» para experimentar la simulación de aprendizaje",
+    "empty": "Escribe las instrucciones de enseñanza y haz clic en «Probar» para experimentar la simulación de aprendizaje",
     "loading": "Generando la simulación de aprendizaje...",
     "open": "Mostrar simulación de aprendizaje",
     "personalInfoPlaceholder": "Introduce: {label}",

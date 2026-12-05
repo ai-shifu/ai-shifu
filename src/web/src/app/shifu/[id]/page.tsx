@@ -3,7 +3,6 @@ import { use } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import Loading from '@/components/loading';
-import MobileUnsupportedDialog from '@/components/MobileUnsupportedDialog';
 import { getLessonIdFromQuery } from '@/lib/url-utils';
 
 const ShifuRoot = dynamic(() => import('@/components/shifu-root'), {
@@ -23,14 +22,11 @@ export default function Page({ params }: { params: Promise<ShifuPageParams> }) {
   const initialLessonId = getLessonIdFromQuery(searchParams);
 
   return (
-    <>
-      <MobileUnsupportedDialog />
-      <div className='h-screen w-full'>
-        <ShifuRoot
-          id={id}
-          initialLessonId={initialLessonId}
-        />
-      </div>
-    </>
+    <div className='h-dvh w-full'>
+      <ShifuRoot
+        id={id}
+        initialLessonId={initialLessonId}
+      />
+    </div>
   );
 }
