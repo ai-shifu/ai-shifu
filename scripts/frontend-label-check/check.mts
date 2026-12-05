@@ -1,10 +1,12 @@
 import ts from 'typescript';
+import { collectionItem, jsxMapCollection } from './collection-values.mts';
 import {
   createForwarding,
   createTraceStack,
   type Bindings,
   type ValueNode,
 } from './forwarded-values.mts';
+import { createSourceBoundary } from './source-boundaries.mts';
 
 const labelAttributes = new Set([
   'alt',
@@ -62,6 +64,7 @@ export function scan(
   files: string[],
   options: ts.CompilerOptions,
   packages: ReadonlySet<string> = new Set(),
+  sourceRoot?: string,
 ): Finding[] {
   // Only application declarations participate in tracing. Dependency contents
   // may be absent in CI and must not change a finding on a developer machine.
@@ -73,6 +76,10 @@ export function scan(
     allowJs: true,
   };
   const host = ts.createCompilerHost(settings, true);
+  if (sourceRoot) {
+    const projectRoot = ts.sys.resolvePath(sourceRoot + '/..');
+    host.getCurrentDirectory = () => projectRoot;
+  }
   const fileExists = host.fileExists;
   host.fileExists = file =>
     !file.includes('/node_modules/') && fileExists(file);
@@ -132,6 +139,7 @@ export function scan(
     declaration,
     isPickerHook,
     returnedExpressions,
+    createSourceBoundary(program, sourceRoot, declaration),
   );
 
   function inspect(root: ts.Expression | ts.JsxText, role: string) {
@@ -174,7 +182,8 @@ export function scan(
           ts.isParenthesizedExpression(node) ||
           ts.isAsExpression(node) ||
           ts.isSatisfiesExpression(node) ||
-          ts.isNonNullExpression(node)
+          ts.isNonNullExpression(node) ||
+          ts.isAwaitExpression(node)
         ) {
           trace(node.expression, bindings);
         } else if (ts.isBinaryExpression(node)) {
@@ -220,6 +229,34 @@ export function scan(
             }
           }
         } else if (ts.isCallExpression(node)) {
+          const collection = jsxMapCollection(node, returnedExpressions);
+          if (collection) {
+            // Nested JSX is checked at its own usage. Resolve the mapped
+            // collection here so an opaque operation still gets reported.
+            const elements = [
+              ...forwarding.resolve({ node: collection, bindings }, [
+                collectionItem,
+              ]),
+            ];
+            if (
+              elements.some(
+                element =>
+                  element.kind === 'boundary' ||
+                  (element.kind === 'value' &&
+                    ts.isObjectLiteralExpression(element.node)),
+              )
+            ) {
+              for (const element of elements) {
+                if (element.kind === 'unknown')
+                  record(
+                    element.node,
+                    element.operation ?? element.node.getText(),
+                    'unresolved',
+                  );
+              }
+              return;
+            }
+          }
           // Arguments may supply the displayed words. Keep opaque calls with
           // inputs unresolved rather than trusting the package name.
           if (!node.arguments.length && comesFromLibrary(node.expression))

@@ -1,4 +1,9 @@
 import ts from 'typescript';
+import {
+  collectionItem,
+  createCollectionIndex,
+  filteredCollection,
+} from './collection-values.mts';
 
 export type ValueNode = ts.Expression | ts.JsxText;
 export type Bindings = ReadonlyMap<
@@ -13,7 +18,7 @@ type Callable =
   | ts.MethodDeclaration;
 type Resolution =
   | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
-  | { kind: 'picker' }
+  | { kind: 'picker' | 'boundary' }
   | { kind: 'missing' }
   | { kind: 'unknown'; node: ts.Node; operation?: string };
 
@@ -61,7 +66,12 @@ export function createForwarding(
   declaration: (node: ts.Node) => ts.Declaration | undefined,
   isPickerHook: (node: ts.Expression) => boolean,
   returnedExpressions: (body: ts.ConciseBody) => ts.Expression[],
+  sourceBoundary: (
+    node: ts.CallExpression,
+    path: readonly string[],
+  ) => 'known' | 'unknown' | undefined,
 ) {
+  const collection = createCollectionIndex(checker, declaration);
   const returns = new Map<ts.ConciseBody, ts.Expression[]>();
   const componentParameters = new Map<
     ts.ParameterDeclaration,
@@ -73,6 +83,7 @@ export function createForwarding(
 
   function index(source: ts.SourceFile) {
     function visit(node: ts.Node) {
+      collection.index(node);
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
         if (
           !ts.isJsxNamespacedName(node.tagName) &&
@@ -117,7 +128,10 @@ export function createForwarding(
 
   // Retain the scope in which each value was supplied. A helper can forward
   // the same parameter through several calls before the lookup is invoked.
-  function* resolve(value: BoundValue): Generator<Resolution> {
+  function* resolve(
+    value: BoundValue,
+    initialPath: readonly string[] = [],
+  ): Generator<Resolution> {
     const active = createTraceStack();
 
     function* read(
@@ -199,6 +213,20 @@ export function createForwarding(
           yield* read({ node: decl.initializer, bindings }, path, reference);
           return;
         }
+        const receiver = collection.callbackCollection(decl);
+        if (receiver) {
+          let found = false;
+          for (const result of read(
+            { node: receiver, bindings },
+            [collectionItem, ...path],
+            reference,
+          )) {
+            if (result.kind === 'missing') continue;
+            found = true;
+            yield result;
+          }
+          if (found) return;
+        }
       } else if (
         (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl)) &&
         decl.initializer
@@ -208,6 +236,9 @@ export function createForwarding(
           path,
           path.length ? reference : decl.initializer,
         );
+        if (path[0] === collectionItem)
+          for (const appended of collection.appends.get(decl) ?? [])
+            yield* read({ node: appended, bindings }, path.slice(1), reference);
         return;
       } else if (isCallable(decl) && !path.length) {
         yield { kind: 'value', node: decl, bindings };
@@ -288,7 +319,8 @@ export function createForwarding(
         ts.isParenthesizedExpression(node) ||
         ts.isAsExpression(node) ||
         ts.isSatisfiesExpression(node) ||
-        ts.isNonNullExpression(node)
+        ts.isNonNullExpression(node) ||
+        ts.isAwaitExpression(node)
       ) {
         yield* read({ node: node.expression, bindings }, path, reference);
         return;
@@ -329,8 +361,31 @@ export function createForwarding(
         yield* read({ node: node.whenTrue, bindings }, path, reference);
         yield* read({ node: node.whenFalse, bindings }, path, reference);
         return;
+      } else if (
+        path.includes(collectionItem) &&
+        ts.isBinaryExpression(node) &&
+        [
+          ts.SyntaxKind.BarBarToken,
+          ts.SyntaxKind.QuestionQuestionToken,
+        ].includes(node.operatorToken.kind)
+      ) {
+        yield* read({ node: node.left, bindings }, path, reference);
+        yield* read({ node: node.right, bindings }, path, reference);
+        return;
+      } else if (
+        path[0] === collectionItem &&
+        ts.isArrayLiteralExpression(node)
+      ) {
+        for (const element of node.elements)
+          yield* read({ node: element, bindings }, path.slice(1), reference);
+        if (!node.elements.length) yield { kind: 'missing' };
+        return;
       } else if (ts.isObjectLiteralExpression(node)) {
         const [key, ...rest] = path;
+        if (key === collectionItem) {
+          yield { kind: 'unknown', node: reference };
+          return;
+        }
         for (const member of [...node.properties].reverse()) {
           if (ts.isSpreadAssignment(member)) {
             const overrides = yield* readSpread(
@@ -354,6 +409,46 @@ export function createForwarding(
         yield { kind: 'missing' };
         return;
       } else if (ts.isCallExpression(node)) {
+        const boundary = sourceBoundary(node, path);
+        if (boundary) {
+          yield boundary === 'known'
+            ? { kind: 'boundary' }
+            : {
+                kind: 'unknown',
+                node,
+                operation: node.expression.getText() + '().' + path.join('.'),
+              };
+          return;
+        }
+        if (path.includes(collectionItem)) {
+          const filtered = filteredCollection(node);
+          if (filtered && path[0] === collectionItem) {
+            yield* read({ node: filtered, bindings }, path, reference);
+            return;
+          }
+          if (path[0] === '0') {
+            const values = collection.stateValues(node);
+            if (values) {
+              for (const value of values)
+                yield* read(
+                  { node: value, bindings },
+                  path.slice(1),
+                  reference,
+                );
+              return;
+            }
+          }
+          const factory = node.arguments[0];
+          if (
+            factory &&
+            ts.isArrowFunction(factory) &&
+            collection.reactHook(node, 'useMemo')
+          ) {
+            for (const value of returnedExpressions(factory.body))
+              yield* read({ node: value, bindings }, path, reference);
+            return;
+          }
+        }
         if (
           path.length === 1 &&
           ['t', '0'].includes(path[0]) &&
@@ -388,7 +483,7 @@ export function createForwarding(
       yield { kind: 'unknown', node: reference };
     }
 
-    yield* read(value, []);
+    yield* read(value, initialPath);
   }
 
   return {

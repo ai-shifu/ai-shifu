@@ -56,6 +56,7 @@ const findings = scan(
   files,
   options.options,
   new Set(Object.keys(frontend.dependencies)),
+  path.join(root, 'src'),
 );
 for (const finding of findings) {
   const at = loc =>
