@@ -11,6 +11,11 @@ const customJestConfig = {
   moduleNameMapper: {
     // Handle module aliases (this will be automatically configured for you based on your tsconfig.json paths)
     '^@/(.*)$': '<rootDir>/src/$1',
+    '^@i18n/(.*)$': [
+      '<rootDir>/../i18n/$1',
+      '<rootDir>/i18n/$1',
+      '<rootDir>/src/i18n/$1',
+    ],
   },
   testEnvironment: 'jest-environment-jsdom',
   // Launches Chromium, so the browser suite runs this file explicitly.

@@ -350,7 +350,7 @@ const ChapterSettingsDialog = ({
                       <Image
                         className='ml-2 mr-1'
                         src={guestIcon}
-                        alt='guest'
+                        alt=''
                         width={16}
                         height={16}
                       />
@@ -369,7 +369,7 @@ const ChapterSettingsDialog = ({
                       <Image
                         className='ml-2 mr-1'
                         src={trialIcon}
-                        alt='guest'
+                        alt=''
                         width={16}
                         height={16}
                       />
@@ -388,7 +388,7 @@ const ChapterSettingsDialog = ({
                       <Image
                         className='ml-2 mr-1'
                         src={normalIcon}
-                        alt='paid'
+                        alt=''
                         width={16}
                         height={16}
                       />

@@ -85,7 +85,9 @@ const AboutVersion = ({
   const { trackEvent } = useTracking();
   const appVersion = environment.appVersion;
   const appBuildSha = environment.appBuildSha.slice(0, 7);
-  const versionText = `v${appVersion}${appBuildSha ? ` (${appBuildSha})` : ''}`;
+  const versionText = `${t('component.menus.navigationMenus.versionNumber', {
+    version: appVersion,
+  })}${appBuildSha ? ` (${appBuildSha})` : ''}`;
 
   // This component mounts with the portal content, after the version is visible.
   useEffect(() => {

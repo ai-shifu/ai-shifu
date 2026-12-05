@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "يعرض وضع الفصل الشرائح فقط؛ اضغط F للتبديل إلى ملء الشاشة، واضغط مفاتيح الأسهم أو المسافة لتغيير الصفحة.",
   "closeCatalog": "إغلاق الفهرس",
   "contentGenerationUnavailable": "إنشاء المحتوى غير متاح مؤقتًا، يرجى المحاولة لاحقًا",
+  "debugConsole": {
+    "clear": "مسح",
+    "empty": "في انتظار مخرجات وحدة التحكم…",
+    "entryCount": "عدد سجلات هذه الصفحة: {count}",
+    "title": "وحدة تحكم تصحيح الأخطاء"
+  },
   "generating": "جارٍ إنشاء الرسم التوضيحي...",
   "imageInputInvalid": "أضف حتى 4 صور JPEG أو PNG أو WebP، بحد أقصى 5 ميغابايت لكل صورة.",
   "imageUploadFailed": "تعذر رفع الصورة. حاول مجددًا.",
@@ -40,6 +46,8 @@
   "listenModeTtsDisabled": "لم يتم تفعيل وضع الاستماع للدورة الحالية، ولا يمكن استخدامه",
   "listenPlaybackSpeedAriaLabel": "سرعة التشغيل: {speed}",
   "listenPlaybackSpeedLabel": "سرعة التشغيل",
+  "listenPlaybackSpeedOptionAriaLabel": "{speed} ضعف السرعة العادية",
+  "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "تم بلوغ الحد العام للجلسات الصوتية النشطة.",
     "global_credentials": "تم بلوغ الحد العام لبيانات اعتماد الصوت غير المنتهية.",
@@ -49,6 +57,8 @@
     "user_mint_rate": "تبدأ جلسات صوتية بوتيرة مرتفعة جداً.",
     "worker_credentials": "بلغت عملية الخادم هذه حد بيانات اعتماد الصوت."
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
   "liveVoiceErrorStages": {
     "heartbeat": "الحفاظ على الجلسة الصوتية",
     "resume": "استئناف الجلسة الصوتية",

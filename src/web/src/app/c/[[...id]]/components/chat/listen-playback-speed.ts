@@ -28,10 +28,6 @@ const normalizeListenPlaybackSpeed = (
   return parsedValue;
 };
 
-export const formatListenPlaybackSpeed = (
-  speed: ListenPlaybackSpeed | number,
-) => `${Number.isInteger(speed) ? speed.toFixed(0) : String(speed)}x`;
-
 export const readListenPlaybackSpeedFromStorage = (
   courseId: string,
 ): ListenPlaybackSpeed => {

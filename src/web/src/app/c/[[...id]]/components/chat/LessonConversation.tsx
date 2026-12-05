@@ -185,7 +185,7 @@ export const LessonConversation = ({
   const lessonPdfCourseQrLabel = t('module.chat.lessonPdfCourseQrLabel');
   const askButtonMarkup = useMemo(
     () =>
-      `<custom-button-after-content><img src="${AskIcon.src}" alt="ask" width="14" height="14" /><span>${t('module.chat.ask')}</span></custom-button-after-content>`,
+      `<custom-button-after-content><img src="${AskIcon.src}" alt="" width="14" height="14" /><span>${t('module.chat.ask')}</span></custom-button-after-content>`,
     [t],
   );
   const chatBoxBottomRef = useRef<HTMLDivElement | null>(null);

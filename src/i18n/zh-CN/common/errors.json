@@ -1,4 +1,20 @@
 {
   "__namespace__": "common.errors",
+  "appError": {
+    "badge": "应用程序错误",
+    "browserInfo": "浏览器信息",
+    "cause": "错误原因",
+    "copied": "已复制",
+    "copyDetails": "复制错误信息",
+    "description": "页面运行时捕获到以下错误信息，可直接截图或复制给技术团队排查。",
+    "digest": "诊断标识",
+    "errorName": "错误名称",
+    "message": "错误消息",
+    "pageResourcesUpdatedRefreshing": "页面资源已更新，正在自动刷新...",
+    "retryAfterRefresh": "刷新后重试",
+    "title": "应用程序发生错误",
+    "unknownClientError": "未知客户端错误",
+    "url": "网址"
+  },
   "noPermission": "您当前没有权限访问此内容"
 }

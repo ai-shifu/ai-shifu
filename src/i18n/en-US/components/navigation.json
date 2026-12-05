@@ -1,6 +1,8 @@
 {
   "__namespace__": "component.navigation",
+  "breadcrumb": "Breadcrumb",
   "contactUs": "Contact Us",
   "foldSidebar": "Collapse navigation",
-  "openSidebar": "Expand navigation"
+  "openSidebar": "Expand navigation",
+  "pagination": "Pagination"
 }

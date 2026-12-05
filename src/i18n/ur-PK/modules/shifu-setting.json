@@ -115,6 +115,7 @@
     "ownerRequired": "صرف کورس کے ذمہ دار یہ کارروائی کر سکتے ہیں۔",
     "publicationRequired": "کورس شائع ہونے کے بعد یہ کارروائی دستیاب ہوگی۔"
   },
+  "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "اسے آن کرنے کے بعد، طلبا بطور ڈیفالٹ سیکھنے کے لیے لیکچر موڈ میں داخل ہوں گے۔",
   "defaultListenModeTitle": "بطور ڈیفالٹ سننے کے موڈ میں کھولیں",
   "draftConflictDescription": "کورس میں {phone} کی طرف سے ترمیم کی گئی ہے، تازہ ترین ریکارڈز حاصل کرنے کے لیے براہ کرم تازہ ترین مواد لوڈ کریں",

@@ -217,7 +217,7 @@ export function ReferralInviteLanding({
   const logo = (
     <Image
       src={logoHorizontal}
-      alt='AI-Shifu'
+      alt={officialSiteUrl ? '' : t('inviteLanding.brandName')}
       width={180}
       height={40}
       priority
@@ -228,7 +228,7 @@ export function ReferralInviteLanding({
       href={officialSiteUrl}
       target='_blank'
       rel='noopener noreferrer'
-      aria-label='AI-Shifu'
+      aria-label={t('inviteLanding.brandName')}
       className='inline-flex w-fit'
     >
       {logo}
