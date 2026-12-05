@@ -15,6 +15,9 @@ Find product-authored UI wording that bypasses the lookup controlled by the lang
   copy. Verified that the PR path uses both event parents of the merge preview.
 - [x] 2026-12-05 17:05 UTC — Verified the complete enforcing path on
   GitHub-hosted runners. All eight scenarios met the ten-second budget.
+- [x] 2026-12-05 17:43 UTC — Remeasured the optimized checker at the final
+  reviewed source. Both production setup paths met the ten-second budget.
+  One cold application stress trial exceeded it.
 - [ ] Verify the required Frontend Tests job on the upstream pull request.
 
 ## Surprises & Discoveries
@@ -193,6 +196,49 @@ still reached 10.299 seconds, and the
 reached 12.947 seconds. The required Frontend Tests job already checks out
 full history and installs frontend dependencies for application changes. The
 final gate uses that job and keeps serial scans with in-memory Git inputs.
+
+### Timing after review
+
+The [first reviewed proof](https://github.com/LollaFox/ai-shifu/actions/runs/47547520371/job/145759401968)
+returned the expected passing verdict and measured 12.741 seconds in one cold
+complete-cutover trial. The
+[subsequent cold proof](https://github.com/LollaFox/ai-shifu/actions/runs/47548707557)
+also returned every expected verdict, with three timing misses from 10.947
+to 11.286 seconds. The actual
+[upstream Frontend Tests job](https://github.com/ai-shifu/ai-shifu/actions/runs/47547591244)
+reported nine seconds for the gate before the final optimization.
+
+The final scanner limits semantic lookup to possible notification and lesson
+markup calls and possible JSX wording attributes. It keeps full qualified
+call resolution when the compiler reads JavaScript. Comparisons with identical
+immutable Web inputs scan once and read both baselines independently. On the
+same local revisions, three alternating complete comparisons went from a
+median of 1.96 seconds to 1.74 seconds. A checker-only comparison went from
+1.98 seconds to 1.04 seconds. The raw trusted and proposed reports and the
+enforcing comparison's 11 unresolved findings were identical byte for byte.
+All 55 checker tests and the strict checker typecheck passed.
+
+The [final hosted proof](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466)
+ran implementation commit `6a9d3a094dc5a092d40adf3a5da26e5f1fb39155`.
+Each measurement includes the gate's revision verification, relevant-path
+check, checker dependency install, and scan. The application path already
+installs Web dependencies and uses their npm cache. The checker-only path
+has a cold cache and installs only the three checker dependencies. The cold
+application stress trials intentionally omit the existing Web install.
+Every scenario returned the expected gate status. One cold stress trial
+exceeded the time budget.
+
+| Scenario | Setup | Gate exit | Added time |
+| --- | --- | ---: | ---: |
+| [Full cutover](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954345) | Existing Web install | 0 | 7.856 s |
+| [Picker-backed helper](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954327) | Existing Web install | 0 | 4.425 s |
+| [Checker-only change](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954370) | Cold checker install | 0 | 8.280 s |
+| [Full cutover stress 1](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954293) | Cold checker install | 0 | 8.935 s |
+| [Full cutover stress 2](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954025) | Cold checker install | 0 | 11.309 s |
+| [Full cutover stress 3](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954377) | Cold checker install | 0 | 4.619 s |
+| [Picker-backed helper stress](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954331) | Cold checker install | 0 | 6.213 s |
+| [Hardcoded helper stress](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954263) | Cold checker install | 1 | 6.642 s |
+| [Malformed helper stress](https://github.com/LollaFox/ai-shifu/actions/runs/47549268466/job/145764954256) | Cold checker install | 1 | 5.342 s |
 
 ## Idempotence and Recovery
 
