@@ -46,6 +46,11 @@ This repository includes a small set of scripts focused on internationalization 
 - scripts/check_backend_hardcoded_cn.py
   - Fails if Chinese (CJK) characters are found hardcoded in backend Python. All user‑facing text must use i18n keys.
 
+- scripts/check_frontend_hardcoded_labels.py
+  - Ratchet for hardcoded frontend labels. It counts one-language `aria-label`, `alt`, `title`, `placeholder`, and visible tag text in `src/web/src` production components and compares them with `docs/generated/frontend-hardcoded-label-baseline.json`.
+  - Fails when a file gains a label, and also when a grandfathered label disappears without shrinking the baseline. `--update` refuses to grow the baseline. New wording goes through `t()` and `src/i18n/`.
+  - Runs in lefthook pre-commit and in the `Static Checks` workflow. Tests live in `scripts/test_frontend_hardcoded_labels.py`.
+
 - scripts/check_uow_commit_sites.py
   - Ratchet for the backend unit-of-work migration (`src/api/flaskr/dao/uow.py`): counts `db.session.commit()` call sites under `src/api/flaskr/` outside `dao/` and compares them with `docs/generated/uow-commit-baseline.json`.
   - Fails when any file gains call sites, and also when sites disappear without shrinking the baseline; run with `--update` after a migration so the baseline only ratchets down.

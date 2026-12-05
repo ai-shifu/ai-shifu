@@ -1,0 +1,66 @@
+{
+  "src/web/src/app/admin/SidebarContent.tsx": {
+    "aria-label\tadmin-sidebar-loading": 1
+  },
+  "src/web/src/app/admin/components/AdminTimeSelect.tsx": {
+    "aria-label\tHour": 1,
+    "aria-label\tMinute": 1
+  },
+  "src/web/src/app/c/[[...id]]/components/chat/AskBlock.tsx": {
+    "aria-label\tClose": 2
+  },
+  "src/web/src/app/c/[[...id]]/components/chat/LessonConversation.tsx": {
+    "alt\task": 1
+  },
+  "src/web/src/app/c/[[...id]]/components/chat/ListenModeSlideRenderer.tsx": {
+    "alt\task": 1
+  },
+  "src/web/src/app/c/[[...id]]/components/navigation/NavHeader.tsx": {
+    "text\tX": 1
+  },
+  "src/web/src/app/c/[[...id]]/components/payment/MobilePaymentDialog.tsx": {
+    "alt\tpay-success-bg": 1
+  },
+  "src/web/src/app/invite/ReferralInviteLanding.tsx": {
+    "alt\tAI-Shifu": 1,
+    "aria-label\tAI-Shifu": 1
+  },
+  "src/web/src/app/login/page.tsx": {
+    "alt\tAI-Shifu": 2
+  },
+  "src/web/src/components/auth/GoogleLoginButton.tsx": {
+    "alt\tGoogle logo": 1
+  },
+  "src/web/src/components/chapter-setting/ChapterSetting.tsx": {
+    "alt\tguest": 2,
+    "alt\tpaid": 1
+  },
+  "src/web/src/components/chat/InteractionBlock.tsx": {
+    "alt\task": 1,
+    "aria-label\tRefresh": 1
+  },
+  "src/web/src/components/debug/DebugConsoleOverlay.tsx": {
+    "text\tClear": 1,
+    "text\tDebug Console": 1,
+    "text\tWaiting for console output...": 1
+  },
+  "src/web/src/components/dnd-kit-sortable-tree/ui/simple/SimpleTreeItemWrapper.tsx": {
+    "aria-label\tchapter-add-section": 1,
+    "aria-label\tchapter-settings": 1
+  },
+  "src/web/src/components/header/Header.tsx": {
+    "alt\tProfile": 1
+  },
+  "src/web/src/components/logo/LogoWithText.tsx": {
+    "alt\tlogo": 2
+  },
+  "src/web/src/components/ui/Breadcrumb.tsx": {
+    "aria-label\tbreadcrumb": 1
+  },
+  "src/web/src/components/ui/Pagination.tsx": {
+    "aria-label\tGo to next page": 1,
+    "aria-label\tGo to previous page": 1,
+    "aria-label\tpagination": 1,
+    "text\tMore pages": 1
+  }
+}

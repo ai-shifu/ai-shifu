@@ -137,6 +137,8 @@ perfect AI behavior.
 - Do not raise review findings about unrelated or pre-existing problems
   outside the current pull request's responsibility boundary.
 - Do not hardcode user-facing strings, secrets, or environment-specific URLs.
+  A new hardcoded frontend label fails
+  `python scripts/check_frontend_hardcoded_labels.py`.
 - Do not add free-form or user-authored text, prompts or model output, names,
   contact details, profile content, titles or descriptions, coupon codes,
   tokens, raw errors, or complete URLs, queries, or referrers to new or changed
@@ -206,6 +208,12 @@ Benefit:
 Contributors have one place to check the required commit title and body format.
 ```
 
+## Enforced rules
+
+| Rule | What enforces it |
+| --- | --- |
+| Do not hardcode a user-facing label in the Web frontend. Read it with `t()` from `src/i18n/`. | `python scripts/check_frontend_hardcoded_labels.py` |
+
 ## Commands
 
 - `python scripts/build_repo_knowledge_index.py` regenerates repository
@@ -217,6 +225,9 @@ Contributors have one place to check the required commit title and body format.
 - `python scripts/check_uow_commit_sites.py` enforces the backend
   unit-of-work ratchet: no new `db.session.commit()` outside `flaskr/dao/`,
   and `--update` shrinks the baseline after a migration removes sites.
+- `python scripts/check_frontend_hardcoded_labels.py` enforces the frontend
+  label ratchet: no new one-language label in a production component, and
+  `--update` shrinks the baseline after a label moves into `src/i18n/`.
 - `python scripts/check_ruff_policies.py` checks that `ruff.toml` still flags
   production code for ANN201, D103 and RUF001 and exempts only tests, fixtures
   and migration history, and that reviewed return annotations stay concrete.
