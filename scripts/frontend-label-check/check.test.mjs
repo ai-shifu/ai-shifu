@@ -606,3 +606,52 @@ test('forwarding follows distinct functions at the same call site and literal ar
     ],
   );
 });
+
+test('array and object reads account for writes that can reach the caption', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      "const labels = [t('open'), t('close')];",
+      "labels[0] = 'Save draft';",
+      "labels[1] = 'Other caption';",
+      "const copy = { menu: { label: t('save') } };",
+      "copy.menu.label = 'Save changes';",
+      'const appended: string[] = [];',
+      "appended.push('A possible caption');",
+      'declare const key: string;',
+      "copy[key] = { label: t('delete') };",
+      'const view = <>',
+      '  <button>{labels[0]}</button>',
+      '  <button>{copy.menu.label}</button>',
+      '  <button>{appended[0]}</button>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording]),
+    [
+      ['literal', 'Save draft'],
+      ['literal', 'Save changes'],
+      ['unresolved', 'property assignment'],
+      ['unresolved', 'array index after append'],
+    ],
+  );
+});
+
+test('literal computed property names are found and unknown keys stay diagnostic', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      'declare const key: string;',
+      "const labels = { ['close']: 'Close', [key]: 'Maybe' };",
+      'const view = <button>{labels.close}</button>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording]),
+    [
+      ['unresolved', 'computed property'],
+      ['literal', 'Close'],
+    ],
+  );
+});
