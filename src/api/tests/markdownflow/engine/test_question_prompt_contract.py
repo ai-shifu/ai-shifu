@@ -166,20 +166,25 @@ async def test_question_is_shown_before_controls_and_keys_the_answer(
 )
 @pytest.mark.parametrize("competing_control", [False, True])
 @pytest.mark.parametrize("placeholder", ["Share your goal", None])
-async def test_bound_control_retries_rewritten_question_with_localized_or_omitted_hint(
+async def test_bound_control_rewritten_question_keeps_the_original_binding(
     wrong_question: str, competing_control: bool, placeholder: str | None
 ) -> None:
-    """A localized question uses the original binding as the only answer key."""
+    """A localized question uses the original binding as the only answer key.
+
+    With one matching authored control the binding is adopted at once; with several the
+    model is asked to choose.
+    """
     question = "learning_goal"
     translation = "What would you like to learn?"
     attempts = 0
+    asked = 2 if competing_control else 1
 
     async def model(
         messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
         nonlocal attempts
         attempts += 1
-        if attempts == 3:
+        if attempts > asked:
             yield "Continue teaching."
             return
         if attempts == 2:
@@ -221,7 +226,7 @@ async def test_bound_control_retries_rewritten_question_with_localized_or_omitte
     session = await engine.new_session(lesson)
     events = [event async for event in engine.run_turn(session)]
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
-    assert interaction.id == "attempt-2"
+    assert interaction.id == f"attempt-{asked}"
     assert "".join(e.text for e in events if isinstance(e, ContentDelta)) == translation
     session = Session.loads(session.dumps())
     assert session.pending[0].spec.question == question
@@ -390,3 +395,207 @@ async def test_answer_control_without_a_real_question_is_retried(
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
     assert interaction.id == "attempt-2"
     assert interaction.spec.question == question
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("output_language", "sent", "presented"),
+    [
+        (None, "Your learning goal?", "learning_goal"),
+        ("en-US", "What would you like to learn?", "What would you like to learn?"),
+    ],
+)
+async def test_unique_authored_binding_is_adopted_without_a_retry(
+    output_language: str | None, sent: str, presented: str
+) -> None:
+    """One matching authored control leaves no doubt about the answer key."""
+    attempts = 0
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal attempts
+        attempts += 1
+        if attempts > 1:
+            yield "Continue teaching."
+            return
+        yield "What would you like to learn?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id="goal",
+                json_args=json.dumps(
+                    {"type": "text", "question": sent, "placeholder": "Share your goal"}
+                ),
+            )
+        }
+
+    engine = Engine(
+        FunctionModel(stream_function=model),
+        output_language=output_language,
+        buffer_model_responses=True,
+        memory_admission=True,
+    )
+    session = await engine.new_session("?[{{ learning_goal }}...Share your goal]")
+    events = [event async for event in engine.run_turn(session)]
+    assert not any(event.type == "error" for event in events)
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.id == "goal"
+    assert attempts == 1
+    spec = Session.loads(session.dumps()).pending[0].spec
+    assert spec.question == "learning_goal"
+    assert spec.presented_question == presented
+    events = [
+        e
+        async for e in engine.run_turn(session, InteractionResponseTurn(text="Graphs"))
+    ]
+    assert session.all_memory() == {"learning_goal": "Graphs"}
+
+
+@pytest.mark.anyio
+async def test_different_input_hint_still_asks_to_choose_the_binding() -> None:
+    """A loose match on control shape alone is not enough to pick the answer key."""
+    attempts = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal attempts
+        attempts += 1
+        if attempts > 2:
+            yield "Continue teaching."
+            return
+        if attempts == 2:
+            assert any(
+                isinstance(part, RetryPromptPart)
+                and "learning_goal" in str(part.content)
+                for part in messages[-1].parts
+            )
+        yield "What would you like to learn?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"attempt-{attempts}",
+                json_args=json.dumps(
+                    {
+                        "type": "text",
+                        "question": "Your goal?" if attempts == 1 else "learning_goal",
+                        "placeholder": "Something else",
+                    }
+                ),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
+    session = await engine.new_session("?[{{ learning_goal }}...Share your goal]")
+    events = [event async for event in engine.run_turn(session)]
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.id == "attempt-2"
+
+
+@pytest.mark.anyio
+async def test_question_naming_another_binding_is_not_adopted() -> None:
+    """Naming one authored binding with another's hint asks the model to choose."""
+    attempts = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal attempts
+        attempts += 1
+        if attempts > 2:
+            yield "Continue teaching."
+            return
+        if attempts == 2:
+            assert any(
+                isinstance(part, RetryPromptPart)
+                and "learning_goal" in str(part.content)
+                for part in messages[-1].parts
+            )
+        yield "Tell me about it."
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"attempt-{attempts}",
+                json_args=json.dumps(
+                    {
+                        "type": "text",
+                        "question": "topic" if attempts == 1 else "learning_goal",
+                        "placeholder": "Share your goal",
+                    }
+                ),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
+    session = await engine.new_session(
+        "?[{{topic}}...Name a topic]\n?[{{learning_goal}}...Share your goal]"
+    )
+    events = [event async for event in engine.run_turn(session)]
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.id == "attempt-2"
+    assert interaction.spec.question == "learning_goal"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "repeat", ["reworded", "binding", "restored_hint", "omitted_hint"]
+)
+async def test_adopted_binding_still_trips_the_repeated_question_guard(
+    repeat: str,
+) -> None:
+    """A repeat is caught whether it resends the reworded question or its adopted binding."""
+    lead_in = "Before we choose a topic, think about what you want to build next."
+    reworded = "What would you like to learn?"
+    calls = 0
+    retried = False
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls, retried
+        calls += 1
+        if any(
+            isinstance(part, RetryPromptPart)
+            and "has just answered this question" in str(part.content)
+            for part in messages[-1].parts
+        ):
+            retried = True
+            yield "Let us move on."
+            return
+        yield f"{lead_in}\n\n{reworded}"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"goal-{calls}",
+                json_args=json.dumps(
+                    {
+                        "type": "text",
+                        "question": reworded
+                        if calls == 1 or repeat == "reworded"
+                        else "learning_goal",
+                        # `restored_hint`: the first call omits the hint the host restores,
+                        # and the repeat sends it; `omitted_hint` is the reverse.
+                        **(
+                            {}
+                            if (calls == 1 and repeat == "restored_hint")
+                            or (calls > 1 and repeat == "omitted_hint")
+                            else {"placeholder": "Goal"}
+                        ),
+                    }
+                ),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
+    session = await engine.new_session("?[{{ learning_goal }}...Goal]")
+    events = [event async for event in engine.run_turn(session)]
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.spec.question == "learning_goal"
+    events = [
+        e
+        async for e in engine.run_turn(session, InteractionResponseTurn(text="Graphs"))
+    ]
+    assert retried
+    assert not [e for e in events if isinstance(e, InteractionRequest)]
+    assert session.all_memory() == {"learning_goal": "Graphs"}
