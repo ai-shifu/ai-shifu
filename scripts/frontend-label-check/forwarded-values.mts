@@ -101,7 +101,7 @@ export function createForwarding(
     ts.JsxOpeningLikeElement[]
   >();
   const assignments = new Map<
-    ts.VariableDeclaration,
+    ts.VariableDeclaration | ts.ParameterDeclaration,
     { path: (string | undefined)[]; write: ts.BinaryExpression }[]
   >();
   const localComponents = new Set<ts.JsxOpeningLikeElement>();
@@ -237,7 +237,10 @@ export function createForwarding(
           receiver = access.expression;
         }
         const target = ts.isIdentifier(receiver) && declaration(receiver);
-        if (target && ts.isVariableDeclaration(target)) {
+        if (
+          target &&
+          (ts.isVariableDeclaration(target) || ts.isParameter(target))
+        ) {
           const writes = assignments.get(target) ?? [];
           writes.push({ path, write: node });
           assignments.set(target, writes);
@@ -294,7 +297,7 @@ export function createForwarding(
       scope: Bindings = bindings,
     ): Scalar | undefined {
       const binding = ts.isIdentifier(node) && declaration(node);
-      if (binding && ts.isParameter(binding)) {
+      if (binding && ts.isParameter(binding) && !assignments.has(binding)) {
         const supplied = scope.get(binding);
         if (supplied && !ts.isJsxText(supplied.node))
           return suppliedLiteral(supplied.node, supplied.bindings);
@@ -351,6 +354,45 @@ export function createForwarding(
       }
     }
 
+    function* readWrites(
+      decl: ts.VariableDeclaration | ts.ParameterDeclaration,
+      bindings: Bindings,
+      path: readonly string[],
+      reference: ts.Node,
+    ): Generator<Resolution> {
+      const writes = assignments.get(decl);
+      if (writes) {
+        for (const { path: changed, write } of writes) {
+          const affectsRead = changed.every(
+            (key, index) =>
+              key === undefined ||
+              index >= path.length ||
+              path[index] === collectionItem ||
+              key === path[index],
+          );
+          if (!affectsRead) continue;
+          if (changed.length > path.length || changed.includes(undefined))
+            yield {
+              kind: 'unknown',
+              node: write,
+              operation: 'property assignment',
+            };
+          else if (write.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+            yield* read(
+              { node: write.right, bindings },
+              path.slice(changed.length),
+              reference,
+            );
+          else
+            yield {
+              kind: 'unknown',
+              node: write,
+              operation: 'compound assignment',
+            };
+        }
+      }
+    }
+
     function* readDeclaration(
       decl: ts.Declaration,
       bindings: Bindings,
@@ -372,6 +414,7 @@ export function createForwarding(
           return;
         }
       } else if (ts.isParameter(decl)) {
+        yield* readWrites(decl, bindings, path, reference);
         const bound = bindings.get(decl);
         if (bindings.has(decl)) {
           if (bound)
@@ -447,37 +490,9 @@ export function createForwarding(
             path,
             path.length ? reference : decl.initializer,
           );
-        const writes = ts.isVariableDeclaration(decl) && assignments.get(decl);
-        if (writes) {
-          for (const { path: changed, write } of writes) {
-            const affectsRead = changed.every(
-              (key, index) =>
-                key === undefined ||
-                index >= path.length ||
-                path[index] === collectionItem ||
-                key === path[index],
-            );
-            if (!affectsRead) continue;
-            if (changed.length > path.length || changed.includes(undefined))
-              yield {
-                kind: 'unknown',
-                node: write,
-                operation: 'property assignment',
-              };
-            else if (write.operatorToken.kind === ts.SyntaxKind.EqualsToken)
-              yield* read(
-                { node: write.right, bindings },
-                path.slice(changed.length),
-                reference,
-              );
-            else
-              yield {
-                kind: 'unknown',
-                node: write,
-                operation: 'compound assignment',
-              };
-          }
-        }
+        const writes = ts.isVariableDeclaration(decl) && assignments.has(decl);
+        if (ts.isVariableDeclaration(decl))
+          yield* readWrites(decl, bindings, path, reference);
         const appends = collection.appends.get(decl);
         if (appends && path[0] === collectionItem)
           for (const appended of appends)

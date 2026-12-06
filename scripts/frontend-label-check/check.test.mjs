@@ -677,3 +677,23 @@ test('JSX text is classified by its rendered entities without changing JavaScrip
     ],
   );
 });
+
+test('helper parameter writes can change the caption supplied by the caller', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      "function caption(label) { label = 'Save draft'; return label; }",
+      "function detail(copy) { copy.label = 'Save changes'; return copy.label; }",
+      "const view = <><button>{caption(t('save'))}</button>",
+      "  <button>{detail({ label: t('save') })}</button></>;",
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording]),
+    [
+      ['literal', 'Save draft'],
+      ['literal', 'Save changes'],
+    ],
+  );
+});
