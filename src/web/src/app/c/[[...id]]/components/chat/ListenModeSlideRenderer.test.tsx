@@ -125,7 +125,12 @@ let mockLanguage = 'zh-CN';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { speed: number }) => {
+      if (key === 'module.chat.listenPlaybackSpeedValue') {
+        return `${options?.speed}x`;
+      }
+      return key;
+    },
     i18n: {
       language: mockLanguage,
       resolvedLanguage: mockLanguage,

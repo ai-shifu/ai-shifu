@@ -1,4 +1,5 @@
 {
   "__namespace__": "common.errors",
-  "noPermission": "Vous n'avez pas l'autorisation d'accéder à ce contenu"
+  "noPermission": "Vous n'avez pas l'autorisation d'accéder à ce contenu",
+  "unknownClientError": "Erreur cliente inconnue"
 }

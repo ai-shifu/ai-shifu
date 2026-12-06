@@ -227,7 +227,9 @@ export default function ShifuSettingDialog({
     billingEnabled &&
     billingOverview?.debug_allowed === false;
   const selectModelHint = t('module.shifuSetting.modelOptions.hint');
-  const [keywords, setKeywords] = useState(['AIGC']);
+  const [keywords, setKeywords] = useState([
+    t('module.shifuSetting.defaultKeyword'),
+  ]);
   const [shifuImage, setShifuImage] = useState<File | null>(null);
   const [imageError, setImageError] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);

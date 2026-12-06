@@ -62,7 +62,6 @@ import {
 } from './listen-playback-state';
 import {
   applyListenPlaybackSpeedToAudioElement,
-  formatListenPlaybackSpeed,
   LISTEN_PLAYBACK_SPEED_OPTIONS,
   readListenPlaybackSpeedFromStorage,
   type ListenPlaybackSpeed,
@@ -405,8 +404,14 @@ const ListenPlaybackSpeedPlayerAction = memo(
     portalContainer,
     onPlaybackSpeedChange,
   }: ListenPlaybackSpeedPlayerActionProps) => {
+    const { t } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
-    const currentPlaybackSpeedLabel = formatListenPlaybackSpeed(playbackSpeed);
+    const currentPlaybackSpeedLabel = t(
+      'module.chat.listenPlaybackSpeedValue',
+      {
+        speed: playbackSpeed,
+      },
+    );
 
     const handlePlaybackSpeedChange = useCallback(
       (nextPlaybackSpeed: ListenPlaybackSpeed) => {
@@ -448,7 +453,9 @@ const ListenPlaybackSpeedPlayerAction = memo(
             <div className='listen-playback-speed-menu__title'>{label}</div>
             {LISTEN_PLAYBACK_SPEED_OPTIONS.map(option => {
               const isSelected = option === playbackSpeed;
-              const optionLabel = formatListenPlaybackSpeed(option);
+              const optionLabel = t('module.chat.listenPlaybackSpeedValue', {
+                speed: option,
+              });
               return (
                 <button
                   aria-checked={isSelected}
@@ -2261,7 +2268,9 @@ const ListenModeSlideRenderer = ({
 
   const playerCustomActions = useCallback(
     (context: SlidePlayerCustomActionContext) => {
-      const playbackSpeedLabel = formatListenPlaybackSpeed(playbackSpeed);
+      const playbackSpeedLabel = t('module.chat.listenPlaybackSpeedValue', {
+        speed: playbackSpeed,
+      });
       const playbackSpeedAction = (
         <ListenPlaybackSpeedPlayerAction
           ariaLabel={t('module.chat.listenPlaybackSpeedAriaLabel', {
@@ -2462,7 +2471,7 @@ const ListenModeSlideRenderer = ({
     >
       <Image
         src={AskIcon.src}
-        alt='ask'
+        alt={t('module.chat.ask')}
         width={14}
         height={14}
       />

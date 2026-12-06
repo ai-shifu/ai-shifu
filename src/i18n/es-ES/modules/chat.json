@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "El modo Aula solo muestra diapositivas. Pulsa F para activar o desactivar la pantalla completa y usa las flechas o la barra espaciadora para cambiar de diapositiva.",
   "closeCatalog": "Cerrar índice",
   "contentGenerationUnavailable": "La generación de contenido no está disponible temporalmente. Inténtalo de nuevo más tarde.",
+  "debugConsole": {
+    "clear": "Borrar",
+    "empty": "Esperando la salida de la consola…",
+    "entryCount": "{count, plural, one {# registro capturado en esta página} other {# registros capturados en esta página}}",
+    "title": "Consola de depuración"
+  },
   "generating": "Generando ilustración...",
   "imageInputInvalid": "Añade hasta 4 imágenes JPEG, PNG o WebP de un máximo de 5 MB cada una.",
   "imageUploadFailed": "Error al subir la imagen. Inténtalo de nuevo.",
@@ -40,6 +46,7 @@
   "listenModeTtsDisabled": "El modo Escuchar no está activado para este curso.",
   "listenPlaybackSpeedAriaLabel": "Velocidad de reproducción: {speed}",
   "listenPlaybackSpeedLabel": "Velocidad de reproducción",
+  "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Se ha alcanzado el límite de sesiones de voz activas del sitio.",
     "global_credentials": "Se ha alcanzado el límite de credenciales de voz vigentes del sitio.",
@@ -49,6 +56,8 @@
     "user_mint_rate": "Estás iniciando sesiones de voz con demasiada frecuencia.",
     "worker_credentials": "Este servidor ha alcanzado su límite de credenciales de voz."
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
   "liveVoiceErrorStages": {
     "heartbeat": "Manteniendo la sesión de voz",
     "resume": "Reanudando la sesión de voz",

@@ -6,6 +6,8 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import englishCore from '@i18n/en-US/common/core.json';
+import chineseCore from '@i18n/zh-CN/common/core.json';
 import AskBlock from './AskBlock';
 import { AppContext } from '../app-context';
 import { BLOCK_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
@@ -18,7 +20,19 @@ let mockLanguage = 'zh-CN';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string) => {
+      const catalog = mockLanguage === 'zh-CN' ? chineseCore : englishCore;
+      switch (key) {
+        case 'common.core.expand':
+          return catalog.expand;
+        case 'common.core.collapse':
+          return catalog.collapse;
+        case 'common.core.close':
+          return catalog.close;
+        default:
+          return key;
+      }
+    },
     i18n: {
       language: mockLanguage,
       resolvedLanguage: mockLanguage,
@@ -225,6 +239,72 @@ class MockRunSource {
 }
 
 describe('AskBlock', () => {
+  it('uses the selected language for both fullscreen states and closes the mobile panel', () => {
+    const onToggleAskExpanded = jest.fn();
+    const mobilePanel = () => (
+      <AppContext.Provider
+        value={{
+          isLoggedIn: false,
+          mobileStyle: true,
+          userInfo: null,
+          theme: 'light',
+          frameLayout: 0,
+        }}
+      >
+        <AskBlock
+          className='listen-slide-ask-block'
+          shifu_bid='course-1'
+          outline_bid='lesson-1'
+          element_bid='element-1'
+          isExpanded
+          onToggleAskExpanded={onToggleAskExpanded}
+        />
+      </AppContext.Provider>
+    );
+    mockLanguage = 'en-US';
+    try {
+      const { rerender } = render(mobilePanel());
+      fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+      expect(
+        screen.getByRole('button', { name: 'Collapse' }),
+      ).toBeInTheDocument();
+      mockLanguage = 'zh-CN';
+      rerender(mobilePanel());
+      fireEvent.click(screen.getByRole('button', { name: '收起' }));
+      expect(screen.getByRole('button', { name: '展开' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+      expect(onToggleAskExpanded).toHaveBeenCalledWith('element-1');
+    } finally {
+      mockLanguage = 'zh-CN';
+    }
+  });
+
+  it('uses the selected language for the desktop panel close control', () => {
+    const onToggleAskExpanded = jest.fn();
+    render(
+      <AppContext.Provider
+        value={{
+          isLoggedIn: false,
+          mobileStyle: false,
+          userInfo: null,
+          theme: 'light',
+          frameLayout: 0,
+        }}
+      >
+        <AskBlock
+          className='listen-slide-ask-block'
+          shifu_bid='course-1'
+          outline_bid='lesson-1'
+          element_bid='element-1'
+          isExpanded
+          onToggleAskExpanded={onToggleAskExpanded}
+        />
+      </AppContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(onToggleAskExpanded).toHaveBeenCalledWith('element-1');
+  });
+
   it('disables unready Live input while retaining its draft and history', () => {
     const controller = mockLiveVoiceController();
     const props = {
@@ -737,7 +817,7 @@ describe('AskBlock', () => {
     expect(screen.getByText('Transcribed answer')).toBeInTheDocument();
     expect(screen.queryByLabelText('ask-input')).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Close' }),
+      screen.queryByRole('button', { name: '关闭' }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Transcribed question'));
     expect(onToggleAskExpanded).not.toHaveBeenCalled();

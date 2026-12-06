@@ -1,4 +1,5 @@
 {
   "__namespace__": "common.errors",
-  "noPermission": "ليس لديك إذن حاليًا للوصول إلى هذا المحتوى"
+  "noPermission": "ليس لديك إذن حاليًا للوصول إلى هذا المحتوى",
+  "unknownClientError": "خطأ غير معروف في جهة العميل"
 }

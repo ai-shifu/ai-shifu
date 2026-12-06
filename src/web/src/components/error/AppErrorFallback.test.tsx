@@ -1,17 +1,51 @@
-import { render, screen, waitFor } from '@testing-library/react';
-
+import {
+  act,
+  render as renderElement,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { createInstance } from 'i18next';
+import type { ReactElement } from 'react';
+import { I18nextProvider } from 'react-i18next';
+import frenchErrors from '@i18n/fr-FR/common/errors.json';
+import chineseCore from '@i18n/zh-CN/common/core.json';
 import AppErrorFallback from './AppErrorFallback';
 
+jest.unmock('i18next');
 jest.mock('@/i18n', () => ({}));
 
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) =>
-      key === 'common.core.pageResourcesUpdatedRefreshing'
-        ? '页面资源已更新，正在自动刷新...'
-        : key,
-  }),
-}));
+const i18n = createInstance();
+const render = (element: ReactElement) =>
+  renderElement(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>);
+
+beforeEach(async () => {
+  await i18n.init({
+    lng: 'zh-CN',
+    resources: {
+      'zh-CN': { translation: { common: { core: chineseCore } } },
+      'fr-FR': { translation: { common: { errors: frenchErrors } } },
+    },
+  });
+});
+
+it('updates the message for an empty error when the interface language changes', async () => {
+  render(<AppErrorFallback error={new Error(' ')} />);
+  expect(screen.getByText('未知客户端错误')).toBeInTheDocument();
+
+  await act(async () => {
+    await i18n.changeLanguage('fr-FR');
+  });
+
+  expect(screen.getByText('Erreur cliente inconnue')).toBeInTheDocument();
+});
+
+it('preserves the original diagnostic when the error has a message', async () => {
+  await i18n.changeLanguage('fr-FR');
+  render(<AppErrorFallback error={new Error('Original diagnostic')} />);
+
+  expect(screen.getByText('Original diagnostic')).toBeInTheDocument();
+  expect(screen.queryByText('Erreur cliente inconnue')).not.toBeInTheDocument();
+});
 
 const originalLocation = window.location;
 const chunkReloadStorageKey = 'ai-shifu:chunk-load-auto-reload-at';

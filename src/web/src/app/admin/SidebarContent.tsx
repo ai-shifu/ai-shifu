@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import LogoWithText from '@/components/logo/LogoWithText';
 import MainMenuModal from '@/components/navigation/MainMenuModal';
@@ -117,6 +118,7 @@ export const SidebarContent = ({
   billingOverviewLoading = false,
   billingOverview,
 }: SidebarContentProps) => {
+  const { t } = useTranslation();
   const normalizedPath = useMemo(
     () => normalizeRoutePath(activePath),
     [activePath],
@@ -242,7 +244,7 @@ export const SidebarContent = ({
         {loading ? (
           <div
             className='space-y-3 px-2 pt-2 animate-pulse'
-            aria-label='admin-sidebar-loading'
+            aria-label={t('component.navigation.adminSidebarLoading')}
           >
             <div className='h-10 rounded-lg bg-gray-200' />
             <div className='h-10 rounded-lg bg-gray-200' />

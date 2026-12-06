@@ -1,11 +1,13 @@
 {
   "__namespace__": "module.chapterSetting",
   "addLesson": "Ajouter une leçon",
+  "addLessonAriaLabel": "Ajouter une leçon",
   "chapterName": "Nom du chapitre",
   "chapterNamePlaceholder": "Saisissez le nom du chapitre",
   "chapterSettingsTitle": "Paramètres du chapitre",
   "free": "Gratuit",
   "guest": "Sans connexion",
+  "guestIconAlt": "Invité",
   "hidden": "Masqué",
   "isHidden": "Visibilité",
   "learningPermission": "Autorisation d’apprentissage",

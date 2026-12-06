@@ -18,6 +18,7 @@
   "payChannelWechat": "WeChat",
   "payFailed": "Zahlung fehlgeschlagen",
   "paySuccess": "Zahlung erfolgreich",
+  "paySuccessBackgroundAlt": "Hintergrund der Zahlungsbestätigung",
   "paymentCanceled": "Zahlung abgebrochen",
   "paymentStatusSyncPending": "Die Zahlung wurde eingereicht. Wir synchronisieren immer noch den neuesten Status.",
   "processing": "Wird verarbeitet …",

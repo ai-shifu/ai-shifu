@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "Classroom mode only shows slides; press F to toggle fullscreen, and use arrow keys or Space to change slides.",
   "closeCatalog": "Close catalog",
   "contentGenerationUnavailable": "Content generation is temporarily unavailable. Please try again later.",
+  "debugConsole": {
+    "clear": "Clear",
+    "empty": "Waiting for console output…",
+    "entryCount": "{count, plural, one {# log captured on this page} other {# logs captured on this page}}",
+    "title": "Debug Console"
+  },
   "generating": "Generating illustration...",
   "imageInputInvalid": "Use up to 4 JPEG, PNG or WebP images, at most 5 MB each.",
   "imageUploadFailed": "Image upload failed. Please try again.",
@@ -40,6 +46,7 @@
   "listenModeTtsDisabled": "Listen mode is not enabled for this course.",
   "listenPlaybackSpeedAriaLabel": "Playback speed: {speed}",
   "listenPlaybackSpeedLabel": "Playback speed",
+  "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "The site-wide limit for active voice sessions has been reached.",
     "global_credentials": "The site-wide limit for unexpired voice credentials has been reached.",
@@ -49,6 +56,8 @@
     "user_mint_rate": "You are starting voice sessions too frequently.",
     "worker_credentials": "This server process has reached its voice credential limit."
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
   "liveVoiceErrorStages": {
     "heartbeat": "Maintaining voice session",
     "resume": "Resuming voice session",

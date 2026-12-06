@@ -15,6 +15,7 @@
   "learningLink": "Enlace de aprendizaje",
   "listenModeRequiresTts": "Activa primero el modo escucha en los ajustes del curso",
   "minutesAgo": "{count, plural, one {hace # minuto} other {hace # minutos}}",
+  "profileImageAlt": "Perfil",
   "publish": "Publicar",
   "publishAndOpenClassroomMode": "Publicar y abrir el modo aula",
   "publishAndOpenListenMode": "Publicar y abrir el modo escucha",

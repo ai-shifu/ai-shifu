@@ -129,12 +129,12 @@ const formatDebugObject = (
   return lines ? `${title}:\n${lines}` : undefined;
 };
 
-const getErrorMessage = (error: AppError): string => {
+const getErrorMessage = (error: AppError, fallbackMessage: string): string => {
   if (typeof error.message === 'string' && error.message.trim()) {
     return error.message;
   }
 
-  return FALLBACK_MESSAGE;
+  return fallbackMessage;
 };
 
 const stringifyCause = (cause: unknown): string | undefined => {
@@ -165,10 +165,13 @@ const getTrimmedStack = (stack?: string): string | undefined => {
   return stack.split('\n').slice(0, STACK_LINE_LIMIT).join('\n');
 };
 
-const getErrorDetails = (error: AppError): ErrorDetails => ({
+const getErrorDetails = (
+  error: AppError,
+  fallbackMessage: string,
+): ErrorDetails => ({
   cause: stringifyCause(error.cause),
   digest: error.digest,
-  message: getErrorMessage(error),
+  message: getErrorMessage(error, fallbackMessage),
   name: error.name,
   stack: getTrimmedStack(error.stack),
 });
@@ -232,13 +235,20 @@ const reloadPage = () => {
 };
 
 export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(undefined, { useSuspense: false });
+  const fallbackMessage = t('common.errors.unknownClientError', {
+    defaultValue: FALLBACK_MESSAGE,
+    returnEmptyString: false,
+  });
   const [canCopy, setCanCopy] = useState(false);
   const [isRecoveringChunkLoad, setIsRecoveringChunkLoad] = useState(false);
   const [browserDetails, setBrowserDetails] = useState<BrowserDetails>();
   const [copied, setCopied] = useState(false);
   const [pageUrl, setPageUrl] = useState('');
-  const details = useMemo(() => getErrorDetails(error), [error]);
+  const details = useMemo(
+    () => getErrorDetails(error, fallbackMessage),
+    [error, fallbackMessage],
+  );
   const browserInfoText = useMemo(
     () => formatDebugLines(browserDetails),
     [browserDetails],

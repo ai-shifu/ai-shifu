@@ -1,4 +1,5 @@
 {
   "__namespace__": "common.errors",
-  "noPermission": "您当前没有权限访问此内容"
+  "noPermission": "您当前没有权限访问此内容",
+  "unknownClientError": "未知客户端错误"
 }
