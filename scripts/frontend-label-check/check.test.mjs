@@ -532,3 +532,49 @@ test('native prop spreads check the effective rendered HTML', () => {
     [['HTML visible text', 'Save lesson']],
   );
 });
+
+test('notification aliases and omitted wrapper arguments still expose displayed wording', () => {
+  const findings = fixture({
+    'src/hooks/use-toast.tsx': [
+      'export function showErrorToast(description) {}',
+      'export function toast(options) {}',
+    ].join('\n'),
+    'src/Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      "import { showErrorToast, toast } from './hooks/use-toast';",
+      'const notify = showErrorToast;',
+      'const log = console.log;',
+      "const show = (message = 'Saved draft') => toast({ description: message });",
+      'const { t } = useTranslation();',
+      "show(t('saved'));",
+      'show();',
+      'show(undefined);',
+      "notify('Save failed');",
+      "log('Internal message');",
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.filter(f => f.kind === 'literal').map(f => [f.role, f.wording]),
+    [
+      ['toast description', 'Saved draft'],
+      ['toast description', 'Save failed'],
+    ],
+  );
+});
+
+test('state captions include setter writes from callbacks above the declaration', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useState } from 'react';",
+      'function View() {',
+      "  const onClick = () => setItems(['Save lesson']);",
+      '  const [items, setItems] = useState([]);',
+      '  return <div onClick={onClick}>{items.map(item => <button>{item}</button>)}</div>;',
+      '}',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.filter(f => f.kind === 'literal').map(f => f.wording),
+    ['Save lesson'],
+  );
+});

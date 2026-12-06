@@ -990,13 +990,23 @@ export function scan(
             ts.isStringLiteralLike(callee.argumentExpression)
           ? callee.argumentExpression.text
           : undefined;
+    const initializer =
+      direct && ts.isVariableDeclaration(direct)
+        ? direct.initializer
+        : undefined;
+    const localAlias =
+      initializer &&
+      (ts.isIdentifier(initializer) ||
+        ts.isPropertyAccessExpression(initializer) ||
+        ts.isElementAccessExpression(initializer));
     if (
-      !member ||
-      !(
-        member === 'showAlert' ||
-        toastOptionCalls.has(member) ||
-        toastDescriptionCalls.has(member)
-      )
+      !localAlias &&
+      (!member ||
+        !(
+          member === 'showAlert' ||
+          toastOptionCalls.has(member) ||
+          toastDescriptionCalls.has(member)
+        ))
     )
       return;
     for (const target of forwarding.resolve({
