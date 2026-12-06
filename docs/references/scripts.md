@@ -46,10 +46,33 @@ This repository includes a small set of scripts focused on internationalization 
 - scripts/check_backend_hardcoded_cn.py
   - Fails if Chinese (CJK) characters are found hardcoded in backend Python. All user‑facing text must use i18n keys.
 
+- scripts/frontend-label-check/
+  - Enforces picker-backed Web wording in lefthook and in the Frontend Tests
+    workflow. It scans visible and accessible JSX, supported HTML templates,
+    notifications and confirmation messages. Findings include the UI use and
+    the supplying expression, even when only an imported helper changed.
+  - For changes to Web sources, shared catalogs, checker inputs or the gate
+    itself, install the small checker package once from the repository root
+    with `npm ci --prefix scripts/frontend-label-check --ignore-scripts`.
+    Use the Web project's Node version (22.23.4 or later). The checker installs
+    its own pinned TypeScript compiler and runs independently of Web packages.
+  - Run `lefthook run pre-commit --command check-frontend-labels` to compare
+    the staged index against `HEAD`. To use the pull request's trusted target
+    commit with a staged merge result, set `BASE_SHA` to that full commit SHA and run
+    `bash scripts/frontend-label-check/gate.sh --staged "$BASE_SHA"`.
+    CI verifies and scans the pull request's GitHub merge preview against the
+    event's target SHA. Given both those commits locally, reproduce that
+    comparison with `node scripts/frontend-label-check/cli.mjs --base "$BASE_SHA" --head "$MERGE_SHA" --enforce`.
+  - Confirmed bypasses, changes to the frozen baseline and incomplete scans
+    fail the check. Unresolved sources appear as diagnostics. Run checker
+    maintenance tests with `npm --prefix scripts/frontend-label-check test`
+    and `npm --prefix scripts/frontend-label-check run type-check`.
+    See the [rollout plan](../exec-plans/active/frontend-label-checker.md).
+
 - scripts/check_uow_commit_sites.py
   - Ratchet for the backend unit-of-work migration (`src/api/flaskr/dao/uow.py`): counts `db.session.commit()` call sites under `src/api/flaskr/` outside `dao/` and compares them with `docs/generated/uow-commit-baseline.json`.
   - Fails when any file gains call sites, and also when sites disappear without shrinking the baseline; run with `--update` after a migration so the baseline only ratchets down.
-  - Runs in lefthook pre-commit and in the `Static Checks` workflow; the migration plan lives in `docs/exec-plans/completed/uow-commit-site-migration.md`.
+  - Runs in lefthook pre-commit and in the `Frontend Tests` workflow; the migration plan lives in `docs/exec-plans/completed/uow-commit-site-migration.md`.
 
 Notes
 - Legacy allowlists for unused/missing translations have been removed; CI enforces clean state by default.
