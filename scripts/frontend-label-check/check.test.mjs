@@ -453,3 +453,38 @@ test('a namespace member assigned by a CommonJS exporter traces its notification
     [['toast description', 'Save failed', 2, 2]],
   );
 });
+
+test('helpers use reachable returns and the positions supplied by tuple spreads', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      'function caption(prefix, mode) {',
+      "  if (mode === 'localized') return t('save');",
+      "  return 'Save draft';",
+      '}',
+      'function reversed(mode) {',
+      "  if (mode === 'raw') return 'Save changes';",
+      "  return t('save');",
+      '}',
+      'declare const mode: string;',
+      'declare const opaque: [string, string];',
+      'const view = <>',
+      "  <button>{reversed('localized')}</button>",
+      "  <button>{caption(...['first', 'raw'] as const, 'localized')}</button>",
+      "  <button>{caption(...opaque, 'localized')}</button>",
+      '  <button>{reversed(mode)}</button>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings
+      .filter(f => f.kind === 'literal')
+      .map(f => [f.wording, f.usage.line]),
+    [
+      ['Save draft', 15],
+      ['Save draft', 16],
+      ['Save changes', 17],
+    ],
+  );
+});
