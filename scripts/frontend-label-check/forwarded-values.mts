@@ -33,22 +33,22 @@ type Resolution =
   | { kind: 'missing' }
   | { kind: 'unknown'; node: ts.Node; operation?: string };
 
-// Reference expressions can recur through different non-recursive helper
-// invocations. Re-entering the same call expression instead signals a cycle.
+// References can recur through different invocations. A call site with
+// the same resolved target on the active path is a recursive call.
 export function createTraceStack() {
-  const active = new Map<ValueNode, Set<Bindings>>();
+  type Context = Bindings | Callable;
+  const active = new Map<ValueNode, Set<Context>>();
   return {
-    enter(node: ValueNode, bindings: Bindings) {
+    enter(node: ValueNode, context: Context) {
       const current = active.get(node);
-      if (current && (ts.isCallExpression(node) || current.has(bindings)))
-        return false;
-      if (current) current.add(bindings);
-      else active.set(node, new Set([bindings]));
+      if (current?.has(context)) return false;
+      if (current) current.add(context);
+      else active.set(node, new Set([context]));
       return true;
     },
-    leave(node: ValueNode, bindings: Bindings) {
+    leave(node: ValueNode, context: Context) {
       const current = active.get(node);
-      current?.delete(bindings);
+      current?.delete(context);
       if (!current?.size) active.delete(node);
     },
   };
@@ -575,13 +575,23 @@ export function createForwarding(
         yield* read({ node: node.left, bindings }, path, reference);
         yield* read({ node: node.right, bindings }, path, reference);
         return;
-      } else if (
-        path[0] === collectionItem &&
-        ts.isArrayLiteralExpression(node)
-      ) {
-        for (const element of node.elements)
-          yield* read({ node: element, bindings }, path.slice(1), reference);
-        if (!node.elements.length) yield { kind: 'missing' };
+      } else if (ts.isArrayLiteralExpression(node)) {
+        const [index, ...rest] = path;
+        if (index === collectionItem) {
+          for (const element of node.elements)
+            yield* read({ node: element, bindings }, rest, reference);
+          if (!node.elements.length) yield { kind: 'missing' };
+        } else if (/^(0|[1-9]\d*)$/.test(index)) {
+          const offset = Number(index);
+          if (node.elements.slice(0, offset + 1).some(ts.isSpreadElement))
+            yield { kind: 'unknown', node: reference };
+          else {
+            const element = node.elements[offset];
+            if (element && !ts.isOmittedExpression(element))
+              yield* read({ node: element, bindings }, rest, reference);
+            else yield { kind: 'missing' };
+          }
+        } else yield { kind: 'unknown', node: reference };
         return;
       } else if (ts.isObjectLiteralExpression(node)) {
         const [key, ...rest] = path;
@@ -683,13 +693,21 @@ export function createForwarding(
             isCallable(callee.node) &&
             callee.node.body
           ) {
-            for (const result of bindCall(
-              callee.node,
-              node.arguments,
-              bindings,
-              callee.bindings,
-            ))
-              yield* read(result, path, reference);
+            if (!active.enter(node, callee.node)) {
+              yield { kind: 'unknown', node, operation: 'recursive value' };
+              continue;
+            }
+            try {
+              for (const result of bindCall(
+                callee.node,
+                node.arguments,
+                bindings,
+                callee.bindings,
+              ))
+                yield* read(result, path, reference);
+            } finally {
+              active.leave(node, callee.node);
+            }
           } else {
             yield {
               kind: 'unknown',

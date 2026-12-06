@@ -578,3 +578,28 @@ test('state captions include setter writes from callbacks above the declaration'
     ['Save lesson'],
   );
 });
+
+test('forwarding follows distinct functions at the same call site and literal array indices', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      'const invoke = (fn, value) => fn(value);',
+      'const identity = value => value;',
+      'const wrapper = value => invoke(identity, value);',
+      "const labels = [t('open'), 'Save draft'];",
+      'const view = <>',
+      "  <button>{invoke(wrapper, 'Save lesson')}</button>",
+      '  <button>{labels[0]}</button>',
+      '  <button>{labels[1]}</button>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording]),
+    [
+      ['literal', 'Save lesson'],
+      ['literal', 'Save draft'],
+    ],
+  );
+});

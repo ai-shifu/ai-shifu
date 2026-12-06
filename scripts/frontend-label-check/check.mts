@@ -535,13 +535,21 @@ export function scan(
               forwarding.isCallable(result.node) &&
               result.node.body
             ) {
-              for (const value of forwarding.bindCall(
-                result.node,
-                node.arguments,
-                bindings,
-                result.bindings,
-              ))
-                trace(value.node, value.bindings);
+              if (!active.enter(node, result.node)) {
+                record(node, 'recursive value', 'unresolved');
+                continue;
+              }
+              try {
+                for (const value of forwarding.bindCall(
+                  result.node,
+                  node.arguments,
+                  bindings,
+                  result.bindings,
+                ))
+                  trace(value.node, value.bindings);
+              } finally {
+                active.leave(node, result.node);
+              }
             } else if (result.kind !== 'missing') {
               const unknown = result.kind === 'unknown' && result.operation;
               if (unknown) record(result.node, unknown, 'unresolved');
@@ -659,7 +667,8 @@ export function scan(
       property: (name: string, item: BoundValue) => void,
     ): void {
       const { node, bindings } = value;
-      if (!active.enter(node, bindings)) {
+      const scope = ts.isCallExpression(node) ? empty : bindings;
+      if (!active.enter(node, scope)) {
         unknown(node, 'recursive object');
         return;
       }
@@ -736,7 +745,7 @@ export function scan(
           }
         }
       } finally {
-        active.leave(node, bindings);
+        active.leave(node, scope);
       }
     }
     visit(root, property);
