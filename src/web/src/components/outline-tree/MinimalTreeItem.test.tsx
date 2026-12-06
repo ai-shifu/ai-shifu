@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import api from '@/api';
+import { LEARNING_PERMISSION } from '@/api/learning';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
 import MinimalTreeItem from './MinimalTreeItem';
 
@@ -30,6 +31,50 @@ jest.mock('../chapter-setting', () => () => null);
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+it.each([
+  {
+    type: LEARNING_PERMISSION.NORMAL,
+    hidden: true,
+    badges: ['hidden', 'paid'],
+  },
+  { type: LEARNING_PERMISSION.TRIAL, hidden: true, badges: ['hidden', 'free'] },
+  {
+    type: LEARNING_PERMISSION.GUEST,
+    hidden: true,
+    badges: ['hidden', 'guest'],
+  },
+  { type: LEARNING_PERMISSION.NORMAL, hidden: false, badges: ['paid'] },
+])(
+  'renders $badges in order for a $type lesson (hidden: $hidden)',
+  ({ type, hidden, badges }) => {
+    render(
+      <ShifuProvider>
+        <ul>
+          <MinimalTreeItem
+            item={{
+              id: 'lesson-1',
+              bid: 'lesson-1',
+              depth: 1,
+              type,
+              is_hidden: hidden,
+            }}
+            parent={null}
+            depth={1}
+            indentationWidth={16}
+            isLast
+            isOver={false}
+            isOverParent={false}
+          />
+        </ul>
+      </ShifuProvider>,
+    );
+
+    expect(
+      screen.getAllByRole('img').map(icon => icon.getAttribute('alt')),
+    ).toEqual(badges.map(badge => `module.chapterSetting.${badge}`));
+  },
+);
 
 it('retries a failed selected lesson without saving and stops retrying after recovery', async () => {
   const consoleError = jest
