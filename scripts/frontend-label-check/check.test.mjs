@@ -488,3 +488,27 @@ test('helpers use reachable returns and the positions supplied by tuple spreads'
     ],
   );
 });
+
+test('a forwarded fixed hook stays in force on branches that inherit it', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      "function useFixed(lng) { return useTranslation('common', { lng }); }",
+      'const { i18n } = useTranslation();',
+      "const { t } = useFixed('en-US');",
+      'declare const inherit: boolean;',
+      'const view = <>',
+      "  <button>{t('close', inherit ? {} : { lng: i18n.language })}</button>",
+      "  <button>{t('close', { lng: '' })}</button>",
+      "  <button>{t('close', { lng: i18n.language })}</button>",
+      "  <button>{t('close', { lng: inherit ? '' : i18n.language })}</button>",
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings
+      .filter(f => f.kind === 'literal')
+      .map(f => [f.role, f.wording, f.usage.line, f.origin.line]),
+    [7, 8, 10].map(line => ['translation language', 'en-US', line, 4]),
+  );
+});
