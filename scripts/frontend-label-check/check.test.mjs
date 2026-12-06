@@ -512,3 +512,23 @@ test('a forwarded fixed hook stays in force on branches that inherit it', () => 
     [7, 8, 10].map(line => ['translation language', 'en-US', line, 4]),
   );
 });
+
+test('native prop spreads check the effective rendered HTML', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      "const markup = { dangerouslySetInnerHTML: { __html: '<b>Save lesson</b>' } };",
+      "const translated = { dangerouslySetInnerHTML: { __html: t('save') } };",
+      'const view = <>',
+      '  <div {...markup} />',
+      "  <div {...markup} dangerouslySetInnerHTML={{ __html: t('save') }} />",
+      '  <div dangerouslySetInnerHTML={markup.dangerouslySetInnerHTML} {...translated}/>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.filter(f => f.kind === 'literal').map(f => [f.role, f.wording]),
+    [['HTML visible text', 'Save lesson']],
+  );
+});
