@@ -786,3 +786,38 @@ test('a parameter default applies to the argument and not to a missing property'
     ],
   );
 });
+
+test('language checks include writes to options and each conditional language list', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t, i18n } = useTranslation();',
+      'declare const flag: boolean;',
+      'const opts = { lng: i18n.language };',
+      "opts.lng = 'en-US';",
+      'const view = <>',
+      "  <button>{t('close', opts)}</button>",
+      "  <button>{t('close', { lngs: flag ? ['fr-FR'] : [i18n.language] })}</button>",
+      "  <button>{t('close', { lngs: flag ? [i18n.language] : [i18n.language] })}</button>",
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording, f.usage.line]),
+    [
+      ['literal', 'en-US', 7],
+      ['literal', 'fr-FR', 8],
+    ],
+  );
+});
+
+test('JSX spreads check wording supplied under a literal computed key', () => {
+  const findings = fixture({
+    'Page.tsx':
+      "const view = <button aria-label='Open' {...{ ['aria-label']: 'Save draft' }} />;",
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.role, f.wording]),
+    [['literal', 'aria-label', 'Save draft']],
+  );
+});
