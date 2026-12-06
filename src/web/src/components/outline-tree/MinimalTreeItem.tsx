@@ -78,7 +78,12 @@ const MinimalTreeItemComponent = React.forwardRef<
     const lessonType =
       (lesson?.type as LearningPermission | undefined) ??
       LEARNING_PERMISSION.TRIAL;
-    const lessonHidden = !!lesson?.is_hidden;
+    if (lesson?.is_hidden) {
+      badges.push({
+        icon: hiddenIcon.src,
+        label: t('module.chapterSetting.hidden'),
+      });
+    }
     if (lessonType === LEARNING_PERMISSION.GUEST) {
       badges.push({
         icon: guestIcon.src,
@@ -96,12 +101,6 @@ const MinimalTreeItemComponent = React.forwardRef<
         icon: normalIcon.src,
         label: t('module.chapterSetting.paid'),
         className: 'opacity-50',
-      });
-    }
-    if (lessonHidden) {
-      badges.push({
-        icon: hiddenIcon.src,
-        label: t('module.chapterSetting.hidden'),
       });
     }
     if (!badges.length) {
