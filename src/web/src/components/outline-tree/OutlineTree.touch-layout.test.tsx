@@ -61,7 +61,7 @@ const chapter = {
 function Catalog() {
   const [items, setItems] = useState<TreeItems<Outline>>([chapter]);
   return (
-    <div style={{ height: 160, overflow: 'auto', paddingInline: '1rem' }}>
+    <div style={{ width: 360, height: 160, overflowY: 'auto' }}>
       <ol>
         <OutlineTree
           items={items}
@@ -90,7 +90,7 @@ async function renderCatalog() {
   return view;
 }
 
-it('keeps touch controls visible and reveals desktop drag handles in the gutter', async () => {
+it('keeps touch controls visible and shows a handle only on the hovered desktop row', async () => {
   (api.getShifuDetail as jest.Mock).mockResolvedValue({ bid: 'course-1' });
   const view = await renderCatalog();
   const tailwindCss = (
@@ -213,8 +213,11 @@ it('keeps touch controls visible and reveals desktop drag handles in the gutter'
 
     expect(rowBox.height).toBe(32);
     expect(secondRowBox.y - rowBox.y - rowBox.height).toBe(3);
-    expect(handleBox.x).toBeGreaterThanOrEqual(0);
-    expect(handleBox.x).toBeLessThan(rowBox.x);
+    expect(handleBox.x).toBeGreaterThanOrEqual(rowBox.x);
+    expect(handleBox.y).toBeGreaterThanOrEqual(rowBox.y);
+    expect(handleBox.y + handleBox.height).toBeLessThanOrEqual(
+      rowBox.y + rowBox.height,
+    );
     expect(handleBox.x + handleBox.width).toBeLessThanOrEqual(collapseBox.x);
     expect(
       await handle.evaluate(element => getComputedStyle(element).opacity),
@@ -228,6 +231,31 @@ it('keeps touch controls visible and reveals desktop drag handles in the gutter'
       ),
     ).toBeGreaterThan(0);
     expect(await collapseButton.boundingBox()).toEqual(collapseBox);
+
+    const firstLessonTitle = desktop.getByText('First lesson');
+    const secondLessonTitle = desktop.getByText('Second lesson');
+    const sourceHandle = rows
+      .nth(1)
+      .locator('.dnd-sortable-tree_simple_handle');
+    const targetHandle = rows
+      .nth(2)
+      .locator('.dnd-sortable-tree_simple_handle');
+
+    await firstLessonTitle.hover({ position: { x: 2, y: 6 } });
+    await desktop.mouse.down();
+    await secondLessonTitle.hover({ position: { x: 24, y: 6 } });
+    expect(
+      await sourceHandle.evaluate(element => getComputedStyle(element).opacity),
+    ).toBe('0');
+    expect(
+      await targetHandle.evaluate(element =>
+        Number(getComputedStyle(element).opacity),
+      ),
+    ).toBeGreaterThan(0);
+    await desktop.mouse.up();
+    expect(
+      await desktop.evaluate(() => window.getSelection()?.toString()),
+    ).toContain('lesson');
   } finally {
     await browser.close();
   }

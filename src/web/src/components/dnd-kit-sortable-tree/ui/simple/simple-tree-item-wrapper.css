@@ -95,15 +95,18 @@
 
 @media (hover: hover) and (pointer: fine) {
   .dnd-sortable-tree_simple_handle {
-    /* Use the catalog's inline gutter without shifting the row contents. */
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: -1rem;
+    width: 20px;
     opacity: 0;
   }
 
-  .dnd-sortable-tree_simple_tree-item:is(:hover, :focus-within)
-    > .dnd-sortable-tree_simple_handle {
+  /* Share the existing 36px leading space with the handle. */
+  .dnd-sortable-tree_simple_handle
+    + .dnd-sortable-tree_simple_tree-item-collapse_button {
+    width: 16px;
+    margin-inline: 0;
+  }
+
+  .dnd-sortable-tree_simple_tree-item:hover > .dnd-sortable-tree_simple_handle {
     opacity: 0.6;
   }
 }
