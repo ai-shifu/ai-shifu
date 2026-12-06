@@ -588,3 +588,61 @@ def test_direction_requires_an_explicit_positive_authored_limit() -> None:
     plan["aspect_limit"] = None
     with pytest.raises(ValidationError, match="aspect_limit"):
         DirectionFeedback.model_validate(plan)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "sent_question",
+    ["What must happen before a program executes?", "", None],
+)
+async def test_direction_question_is_derived_from_its_guiding_questions(
+    sent_question: str | None,
+) -> None:
+    """A copied original question or a missing one cannot spend the correction's retry."""
+    original_question = "What must happen before a program executes?"
+    calls = 0
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield original_question
+            yield _call(
+                {
+                    "type": "text",
+                    "question": original_question,
+                    "placeholder": "Answer",
+                },
+                "original",
+            )
+        elif calls == 2:
+            args = {"type": "text", "placeholder": "Answer", "direction": _direction()}
+            if sent_question is not None:
+                args["question"] = sent_question
+            yield _call(args, "correction")
+        else:
+            yield "Correct."
+
+    engine = Engine(
+        FunctionModel(stream_function=model),
+        memory_admission=True,
+        legacy_interact_args=False,
+    )
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(id="original", text=WRONG))
+    )
+    assert calls == 2
+    assert _text(events) == DISPLAY
+    (correction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert correction.id == "correction"
+    assert correction.spec.question == QUESTION
+    events = await _collect(
+        engine.run_turn(
+            session, InteractionResponseTurn(id="correction", text="Memory")
+        )
+    )
+    assert session.memory == {original_question: WRONG, QUESTION: "Memory"}

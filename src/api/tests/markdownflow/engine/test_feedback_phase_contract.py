@@ -2170,3 +2170,47 @@ async def test_feedback_transport_failure_saves_only_displayed_history(
     assert calls == interrupted_call + 1
     assert restored.finished
     assert teaching not in _text(events)
+
+
+@pytest.mark.anyio
+async def test_streamed_correction_repair_with_copied_question_is_accepted() -> None:
+    """The course runtime's single repair cannot be spent on the correction's question."""
+    original_question = "What must happen before a program executes?"
+    calls = 0
+    teaching = "The learner has already seen this explanation."
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        control = {"type": "text", "placeholder": "Answer"}
+        if calls == 1:
+            yield _call({**control, "question": original_question}, "original")
+        elif calls == 2:
+            yield teaching
+            direction = _direction()
+            direction["answer_id"] = "wrong-id"
+            yield _call({**control, "feedback": direction}, "first-direction")
+        elif calls == 3:
+            # The repair copies the original question instead of the guiding question.
+            yield _call(
+                {**control, "question": original_question, "feedback": _direction()},
+                "correction",
+            )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        request_limit=5,
+        feedback_contract=True,
+        legacy_interact_args=False,
+    )
+    engine.stream_answer_feedback = True
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == 3
+    (correction,) = Session.loads(session.dumps()).pending
+    assert correction.tool_call_id == "correction"
+    assert correction.spec.question == DISPLAY.split("\n\n")[-1]
+    assert _text(events).endswith(DISPLAY)

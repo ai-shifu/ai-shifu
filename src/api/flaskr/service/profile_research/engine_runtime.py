@@ -362,10 +362,14 @@ def profile_answer_evidence(
                     args = part.args_as_dict()
                 except (AssertionError, TypeError, ValueError):
                     continue
-                legacy = not isinstance(args.get("question"), str)
+                # The resolved spec records the exact question that owns the answer,
+                # including one the engine derived (a correction may omit `question`).
+                resolved = working.interaction_specs.get(part.tool_call_id)
+                legacy = not isinstance(args.get("question"), str) and not (
+                    resolved is not None and resolved.question_owns_memory
+                )
                 if not legacy:
-                    # The resolved spec records the exact question that owns the answer.
-                    spec = working.interaction_specs.get(part.tool_call_id)
+                    spec = resolved
                     if spec is None or not spec.question_owns_memory:
                         continue
                 else:

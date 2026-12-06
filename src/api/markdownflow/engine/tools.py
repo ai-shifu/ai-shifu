@@ -991,8 +991,8 @@ async def interact(
     authored acknowledgement, or []. Only accepted/contradicted answer quotes and
     unanswered questions are displayed; diagnoses/criteria stay internal. The host
     checks provenance, not correctness or semantic focus.
-    Use type `text` and the original authored placeholder. In `question`, copy the guiding
-    questions exactly in their order with a single space between them. Do not add another tool
+    Use type `text` and the original authored placeholder. The host sets `question` to the
+    guiding questions in their order, so you may omit it. Do not add another tool
     call or any free content to that model response. This collects the correction directly, without
     a planning request. For passing answers, later authored help, navigation,
     clarification, stages without an authored count, multiple questions within one
@@ -1055,6 +1055,11 @@ async def interact(
             variable = None
     else:
         question = (question or "").strip()
+        if direction is not None:
+            # A structured correction asks exactly its guiding questions, in order; nothing
+            # else is accepted here. Derive the field rather than reject a model that copied
+            # the original question into it, which used up the single feedback repair.
+            question = " ".join(focus.guiding_question for focus in direction.focuses)
         normalized_options = [
             _as_the_script_writes_it(option, ctx.deps.script_options)
             for option in options or []
