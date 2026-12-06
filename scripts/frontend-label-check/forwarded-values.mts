@@ -25,7 +25,7 @@ type Callable =
   | ts.MethodDeclaration;
 type Resolution =
   | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
-  | { kind: 'picker'; hook: ts.CallExpression }
+  | { kind: 'picker'; hook: ts.CallExpression; bindings: Bindings }
   | { kind: 'alert' }
   | { kind: 'provider' }
   | { kind: 'component-props'; caller: ts.JsxOpeningLikeElement }
@@ -647,7 +647,7 @@ export function createForwarding(
           ['t', '0'].includes(path[0]) &&
           isPickerHook(node.expression)
         ) {
-          yield { kind: 'picker', hook: node };
+          yield { kind: 'picker', hook: node, bindings };
           return;
         }
         if (

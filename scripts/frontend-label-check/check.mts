@@ -453,23 +453,41 @@ export function scan(
             bindings,
           })) {
             if (result.kind === 'picker') {
-              function inspectLanguage(options: ts.Expression): boolean {
-                let found = false;
+              function inspectLanguage(
+                options: ts.Expression,
+                scope: Bindings,
+              ): boolean {
+                let overrides = false;
                 for (const property of ['lng', 'lngs']) {
+                  let supplied = false;
+                  let inherits = false;
                   for (const language of forwarding.resolve(
-                    { node: options, bindings },
+                    { node: options, bindings: scope },
                     false,
                     [property],
                   )) {
-                    if (language.kind === 'missing') continue;
-                    found = true;
-                    if (
+                    if (language.kind === 'boundary') {
+                      supplied = true;
+                    } else if (
                       language.kind === 'value' &&
                       !forwarding.isCallable(language.node)
                     ) {
                       const values = ts.isArrayLiteralExpression(language.node)
                         ? language.node.elements
                         : [language.node];
+                      const effective = (value: ts.Node): boolean =>
+                        ts.isConditionalExpression(value)
+                          ? effective(value.whenTrue) &&
+                            effective(value.whenFalse)
+                          : ts.isStringLiteralLike(value) && value.text !== '';
+                      if (
+                        property === 'lngs' &&
+                        ts.isArrayLiteralExpression(language.node)
+                          ? values.length > 0
+                          : effective(language.node)
+                      )
+                        supplied = true;
+                      else inherits = true;
                       for (const value of values)
                         inspect(
                           value,
@@ -477,19 +495,23 @@ export function scan(
                           language.bindings,
                           use,
                         );
-                    } else if (
-                      language.kind === 'unknown' &&
-                      ts.isObjectLiteralExpression(options)
-                    ) {
-                      record(
-                        language.node,
-                        language.operation ?? language.node.getText(),
-                        'unresolved',
-                      );
+                    } else {
+                      inherits = true;
+                      if (
+                        language.kind === 'unknown' &&
+                        ts.isObjectLiteralExpression(options)
+                      ) {
+                        record(
+                          language.node,
+                          language.operation ?? language.node.getText(),
+                          'unresolved',
+                        );
+                      }
                     }
                   }
+                  if (supplied && !inherits) overrides = true;
                 }
-                return found;
+                return overrides;
               }
               let callSetsLanguage = false;
               for (const options of node.arguments.slice(1, 3)) {
@@ -498,12 +520,13 @@ export function scan(
                   ts.isTemplateExpression(options)
                 )
                   continue;
-                if (inspectLanguage(options)) callSetsLanguage = true;
+                if (inspectLanguage(options, bindings)) callSetsLanguage = true;
               }
-              // A hook option such as { lng: 'en-US' } fixes every lookup
-              // unless that lookup passes its own language.
+              // A fixed hook language still applies on any branch that
+              // supplies no effective per-call override.
               const hookOptions = result.hook.arguments[1];
-              if (!callSetsLanguage && hookOptions) inspectLanguage(hookOptions);
+              if (!callSetsLanguage && hookOptions)
+                inspectLanguage(hookOptions, result.bindings);
               continue;
             }
             if (result.kind === 'provider' && !node.arguments.length) continue;
