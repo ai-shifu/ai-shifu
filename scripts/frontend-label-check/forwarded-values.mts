@@ -131,6 +131,37 @@ export function createForwarding(
     }
   }
 
+  function* expandArguments(
+    args: readonly ts.Expression[],
+  ): Generator<ts.Expression> {
+    for (const arg of args) {
+      if (ts.isSpreadElement(arg)) {
+        const tuple = unwrapExpression(arg.expression);
+        if (ts.isArrayLiteralExpression(tuple)) {
+          yield* expandArguments(tuple.elements);
+          continue;
+        }
+      }
+      yield arg;
+    }
+  }
+
+  function callArguments(args: readonly ts.Expression[]) {
+    if (!args.some(ts.isSpreadElement)) return args;
+    const expanded: ts.Expression[] = [];
+    for (const arg of expandArguments(args)) {
+      expanded.push(arg);
+      if (ts.isSpreadElement(arg)) break;
+    }
+    return expanded;
+  }
+
+  function argumentAt(args: readonly ts.Expression[], index: number) {
+    const last = args.at(-1);
+    // The first opaque spread may supply any position that follows it.
+    return args[index] ?? (last && ts.isSpreadElement(last) ? last : undefined);
+  }
+
   function callerArguments(
     param: ts.ParameterDeclaration,
   ): ts.Expression[] | undefined {
@@ -206,9 +237,15 @@ export function createForwarding(
   ): BoundValue[] {
     if (!target.body) return [];
     const bindings = new Map(closure);
+    const supplied = callArguments(args);
     for (const [index, param] of target.parameters.entries()) {
-      const argument = args[index];
-      bindings.set(param, argument && { node: argument, bindings: caller });
+      const argument = argumentAt(supplied, index);
+      bindings.set(
+        param,
+        argument && !ts.isOmittedExpression(argument)
+          ? { node: argument, bindings: caller }
+          : undefined,
+      );
     }
     const results =
       returns.get(target.body) ?? returnedExpressions(target.body);
@@ -228,11 +265,11 @@ export function createForwarding(
     return results
       .filter(node => {
         const guard = earlyReturnTest(target.body, node);
-        return (
-          !guard ||
-          (evaluateTest(guard, suppliedLiteral) !== true &&
-            membershipTest(guard, suppliedLiteral) !== true)
-        );
+        if (!guard) return true;
+        const selected =
+          evaluateTest(guard.test, suppliedLiteral) ??
+          membershipTest(guard.test, suppliedLiteral);
+        return selected === undefined || selected === guard.when;
       })
       .map(node => ({ node, bindings }));
   }
@@ -350,13 +387,12 @@ export function createForwarding(
             found = true;
             if (guard && result.kind === 'value') {
               const literal = scalarLiteral(result.node);
-              if (
-                literal !== undefined &&
-                evaluateTest(guard, node =>
+              if (literal !== undefined) {
+                const selected = evaluateTest(guard.test, node =>
                   declaration(node) === decl ? literal : scalarLiteral(node),
-                ) === true
-              )
-                continue;
+                );
+                if (selected !== undefined && selected !== guard.when) continue;
+              }
             }
             yield result;
           }
