@@ -69,7 +69,7 @@ const MinimalTreeItemComponent = React.forwardRef<
   const lesson = cataData[props.item.id!] || props.item;
   const chapterName = lesson?.name || '';
   const shouldShowMeta = showChapter || showLessonSettings;
-  const renderLessonBadges = () => {
+  const getLessonStatus = () => {
     const badges: Array<{ icon: string; label: string; className?: string }> =
       [];
     const lessonType =
@@ -101,31 +101,31 @@ const MinimalTreeItemComponent = React.forwardRef<
         label: t('module.chapterSetting.hidden'),
       });
     }
-    if (!badges.length) {
-      return null;
-    }
-    return (
-      <TooltipProvider delayDuration={200}>
-        {badges.map(({ icon, label, className = '' }) => (
-          <Tooltip key={`${label}-${icon}`}>
-            <TooltipTrigger asChild>
-              <span className={cn('outline-tree_badge', className)}>
-                <img
-                  src={icon}
-                  alt={label}
-                />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent
-              side='top'
-              className='bg-[#0A0A0A] text-white border-transparent text-xs'
-            >
-              {label}
-            </TooltipContent>
-          </Tooltip>
-        ))}
-      </TooltipProvider>
-    );
+    return {
+      description: badges.map(({ label }) => label).join(' · '),
+      badges: (
+        <TooltipProvider delayDuration={200}>
+          {badges.map(({ icon, label, className = '' }) => (
+            <Tooltip key={`${label}-${icon}`}>
+              <TooltipTrigger asChild>
+                <span className={cn('outline-tree_badge', className)}>
+                  <img
+                    src={icon}
+                    alt={label}
+                  />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent
+                side='top'
+                className='bg-[#0A0A0A] text-white border-transparent text-xs'
+              >
+                {label}
+              </TooltipContent>
+            </Tooltip>
+          ))}
+        </TooltipProvider>
+      ),
+    };
   };
 
   const [inputValue, setInputValue] = useState('');
@@ -322,11 +322,9 @@ const MinimalTreeItemComponent = React.forwardRef<
           shouldShowMeta
             ? {
                 onSettingsClick: handleChapterSettingsClick,
-                lessonStatus: showLessonSettings ? (
-                  <div className='outline-tree_badges'>
-                    {renderLessonBadges()}
-                  </div>
-                ) : undefined,
+                lessonStatus: showLessonSettings
+                  ? getLessonStatus()
+                  : undefined,
                 onAddClick: showChapter ? handleAddSectionClick : undefined,
                 showAdd: showChapter,
                 forceShowActions: showChapter && forceShowAddLessonAction,
