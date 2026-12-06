@@ -174,24 +174,33 @@ export function createForwarding(
     if (index < 0) return;
     const args: ts.Expression[] = [];
     for (const call of calls) {
-      const arg = call.arguments[index];
-      if (arg && !ts.isSpreadElement(arg)) args.push(arg);
+      const arg = argumentAt(callArguments(call.arguments), index);
+      if (arg && !ts.isOmittedExpression(arg)) {
+        const value = unwrapExpression(arg);
+        if (!ts.isIdentifier(value) || value.text !== 'undefined') {
+          args.push(arg);
+          continue;
+        }
+      }
+      if (param.initializer) args.push(param.initializer);
     }
     return args.length ? args : undefined;
   }
 
   function index(source: ts.SourceFile) {
+    const collectionCalls: ts.CallExpression[] = [];
     function visit(node: ts.Node) {
-      collection.index(node);
-      if (ts.isCallExpression(node) && node.arguments.length) {
+      if (ts.isCallExpression(node)) {
+        collectionCalls.push(node);
         const target = callableTarget(node.expression);
         // Toast helpers already report their own arguments at the call site.
-        if (target && trackCallers(target)) {
+        if (target?.parameters.length && trackCallers(target)) {
           const calls = functionCalls.get(target) ?? [];
           calls.push(node);
           functionCalls.set(target, calls);
         }
       }
+      if (ts.isVariableDeclaration(node)) collection.index(node);
       if (
         ts.isBinaryExpression(node) &&
         node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
@@ -227,6 +236,7 @@ export function createForwarding(
       ts.forEachChild(node, visit);
     }
     visit(source);
+    for (const call of collectionCalls) collection.index(call);
   }
 
   function bindCall(
