@@ -116,16 +116,17 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
     ) => setTimeout(fn, 0, ...args)) as unknown as typeof setImmediate;
   }
   const browser = await chromium.launch();
+  const viewport = { width: 820, height: 1180 };
   try {
     const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
+      viewport,
       hasTouch: true,
     });
     const catalogHtml = `<!doctype html>
       <style>
         ${tailwindCss}
         ${componentCss}
-        body { margin: 0; width: 390px; }
+        body { margin: 0; }
         .catalog { width: 360px; }
       </style>
       <div class="catalog">${view.container.innerHTML}</div>`;
@@ -145,22 +146,40 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
         expect(box!.height).toBeGreaterThan(0);
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.y).toBeGreaterThanOrEqual(0);
-        expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-        expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
       }
     }
-    expect(
-      await page
-        .getByRole('button', { name: 'chapter-settings', exact: true })
-        .count(),
-    ).toBe(3);
-    expect(await page.locator('.outline-tree_badges img:visible').count()).toBe(
-      3,
+    const settings = await page
+      .getByRole('button', { name: 'chapter-settings', exact: true })
+      .all();
+    expect(settings).toHaveLength(3);
+    const [chapterSettingsBox, ...lessonSettingsBoxes] = await Promise.all(
+      settings.map(button => button.boundingBox()),
     );
+    expect(chapterSettingsBox).not.toBeNull();
+    for (const box of lessonSettingsBoxes) {
+      expect(box?.x).toBe(chapterSettingsBox!.x);
+    }
+    const addBox = (await page
+      .getByRole('button', { name: 'chapter-add-section', exact: true })
+      .boundingBox())!;
+    const permissionIcons = await page
+      .getByRole('img', { name: 'module.chapterSetting.free' })
+      .all();
+    expect(permissionIcons).toHaveLength(2);
+    for (const icon of permissionIcons) {
+      expect((await icon.boundingBox())?.x).toBe(addBox.x);
+    }
+    const hiddenBox = (await page
+      .getByRole('img', { name: 'module.chapterSetting.hidden' })
+      .boundingBox())!;
+    expect(hiddenBox.x).toBeLessThan(addBox.x);
 
     const handles = page.locator('.dnd-sortable-tree_simple_handle');
     expect(await handles.count()).toBeGreaterThan(0);
-    for (const handle of await handles.all()) {
+    const touchHandles = await handles.all();
+    for (const handle of touchHandles) {
       const box = await handle.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(24);
@@ -190,9 +209,7 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
       await page.evaluate(() => window.matchMedia('(hover: none)').matches),
     ).toBe(true);
 
-    const desktop = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-    });
+    const desktop = await browser.newPage({ viewport });
     await desktop.setContent(catalogHtml);
     expect(
       await desktop.evaluate(() => window.matchMedia('(hover: hover)').matches),
@@ -218,12 +235,21 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
 
     expect(rowBox.height).toBe(32);
     expect(secondRowBox.y - rowBox.y - rowBox.height).toBe(3);
+    expect(secondRowBox.x).toBeGreaterThan(rowBox.x);
     expect(handleBox.x).toBeGreaterThanOrEqual(rowBox.x);
     expect(handleBox.y).toBeGreaterThanOrEqual(rowBox.y);
     expect(handleBox.y + handleBox.height).toBeLessThanOrEqual(
       rowBox.y + rowBox.height,
     );
     expect(handleBox.x + handleBox.width).toBeLessThanOrEqual(collapseBox.x);
+    const desktopHandles = await desktop
+      .locator('.dnd-sortable-tree_simple_handle')
+      .all();
+    const [desktopBoxes, touchBoxes] = await Promise.all([
+      Promise.all(desktopHandles.map(handle => handle.boundingBox())),
+      Promise.all(touchHandles.map(handle => handle.boundingBox())),
+    ]);
+    expect(desktopBoxes).toEqual(touchBoxes);
     expect(
       await handle.evaluate(element => getComputedStyle(element).opacity),
     ).toBe('0');
@@ -250,6 +276,15 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
     });
     const titleBox = await secondLessonTitle.boundingBox();
 
+    const firstLessonTitleBox = (await firstLessonTitle.boundingBox())!;
+    const chapterTitleBox = (await firstRow
+      .getByText('Chapter', { exact: true })
+      .boundingBox())!;
+    expect(firstLessonTitleBox.x).toBeGreaterThan(chapterTitleBox.x);
+    expect(firstLessonTitleBox.x).toBe(
+      (await page.getByText('First lesson').boundingBox())?.x,
+    );
+    expect(firstLessonTitleBox.x - secondRowBox.x).toBeLessThan(32);
     expect((await selectedBadge.boundingBox())?.x).toBe(lastBadgeBox.x);
     expect(await lessonSettings.isVisible()).toBe(false);
     await secondLessonTitle.hover();

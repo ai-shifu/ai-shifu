@@ -174,23 +174,6 @@ export const SimpleTreeItemWrapper = forwardRef<
                 chapter.forceShowActions ? 'flex' : 'hidden group-hover:flex',
               )}
             >
-              {chapter.onSettingsClick && (
-                <button
-                  type='button'
-                  className={clsx(
-                    'outline-tree_action-button',
-                    !chapter.lessonStatus && 'mr-1',
-                  )}
-                  onMouseDown={e => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                  }}
-                  onClick={chapter.onSettingsClick}
-                  aria-label='chapter-settings'
-                >
-                  <Settings size={16} />
-                </button>
-              )}
               {chapter.showAdd !== false && chapter.onAddClick && !readonly && (
                 <button
                   type='button'
@@ -205,6 +188,20 @@ export const SimpleTreeItemWrapper = forwardRef<
                   aria-label='chapter-add-section'
                 >
                   <Plus size={16} />
+                </button>
+              )}
+              {chapter.onSettingsClick && (
+                <button
+                  type='button'
+                  className='outline-tree_action-button'
+                  onMouseDown={e => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                  }}
+                  onClick={chapter.onSettingsClick}
+                  aria-label='chapter-settings'
+                >
+                  <Settings size={16} />
                 </button>
               )}
             </div>

@@ -1,3 +1,17 @@
+.outline-tree_lesson {
+  margin-inline-start: 16px;
+}
+
+.outline-tree_lesson
+  .dnd-sortable-tree_simple_tree-item-collapse_button.spacer {
+  width: var(--tree-drag-handle-width);
+  margin-inline: 0;
+}
+
+.outline-tree_lesson .dnd-sortable-tree_simple_handle + .spacer {
+  display: none;
+}
+
 .outline-tree_node {
   font-size: var(--text-sm-font-size, 14px);
   font-style: normal;
@@ -6,6 +20,10 @@
   border-radius: var(--border-radius-rounded-md, 8px);
   background: transparent;
   transition: background-color 0.2s ease;
+}
+
+.outline-tree_lesson .outline-tree_node {
+  padding-inline-start: 4px;
 }
 .outline-tree_title {
   display: inline-block; /* 宽度由内容决定 */
@@ -22,7 +40,7 @@
 .outline-tree_badges {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -49,6 +67,10 @@
   font-style: normal;
   font-weight: var(--font-weight-normal, 400);
   line-height: 1.4;
+}
+
+.outline-tree_action-buttons {
+  gap: 8px;
 }
 
 @media (hover: none) {

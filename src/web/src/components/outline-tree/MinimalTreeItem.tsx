@@ -75,7 +75,12 @@ const MinimalTreeItemComponent = React.forwardRef<
     const lessonType =
       (lesson?.type as LearningPermission | undefined) ??
       LEARNING_PERMISSION.TRIAL;
-    const lessonHidden = !!lesson?.is_hidden;
+    if (lesson?.is_hidden) {
+      badges.push({
+        icon: hiddenIcon.src,
+        label: t('module.chapterSetting.hidden'),
+      });
+    }
     if (lessonType === LEARNING_PERMISSION.GUEST) {
       badges.push({
         icon: guestIcon.src,
@@ -93,12 +98,6 @@ const MinimalTreeItemComponent = React.forwardRef<
         icon: normalIcon.src,
         label: t('module.chapterSetting.paid'),
         className: 'opacity-50',
-      });
-    }
-    if (lessonHidden) {
-      badges.push({
-        icon: hiddenIcon.src,
-        label: t('module.chapterSetting.hidden'),
       });
     }
     if (!badges.length) {
@@ -315,7 +314,10 @@ const MinimalTreeItemComponent = React.forwardRef<
         readonly={currentShifu?.readonly || false}
         ref={ref}
         disableCollapseOnItemClick={!isChapterNode}
-        className={cn(shouldHighlight && !isChapterNode && 'select')}
+        className={cn(
+          !isChapterNode && 'outline-tree_lesson',
+          shouldHighlight && 'select',
+        )}
         onItemClick={onSelect}
         onCollapse={props.onCollapse && handleCollapse}
         chapter={
@@ -340,10 +342,7 @@ const MinimalTreeItemComponent = React.forwardRef<
       >
         <div
           id={props.item.id}
-          className={cn(
-            'outline-tree_node flex items-center flex-1 justify-between w-full group rounded-md min-w-0 ',
-            isChapterNode ? 'pl-0' : 'pl-2',
-          )}
+          className='outline-tree_node flex items-center flex-1 justify-between w-full group rounded-md min-w-0'
         >
           <div className='flex flex-row items-center flex-1 min-w-0'>
             {isPlaceholderNode ? (
