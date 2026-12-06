@@ -10,21 +10,18 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 
-const repo = path.resolve(__dirname, '../../../..');
+const webRoot = path.resolve(__dirname, '../..');
 const catalog = 'en-US/common/errors.json';
 
 function compilerPaths() {
   const config = JSON.parse(
-    readFileSync(path.join(repo, 'src/web/tsconfig.json'), 'utf8'),
+    readFileSync(path.join(webRoot, 'tsconfig.json'), 'utf8'),
   );
   return config.compilerOptions.paths;
 }
 
 function jestPatterns() {
-  const source = readFileSync(
-    path.join(repo, 'src/web/jest.config.js'),
-    'utf8',
-  );
+  const source = readFileSync(path.join(webRoot, 'jest.config.js'), 'utf8');
   const mapped = source.match(/\^@i18n\/\(\.\*\)\$':\s*\[([^\]]*)\]/);
   assert.ok(mapped, 'Jest is missing the @i18n module mapper');
   return [...mapped[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
