@@ -9,6 +9,10 @@ type MarkupLabel =
 
 const invisibleContents = new Set(['script', 'style', 'template']);
 
+export function hasVisibleContents(tag: string): boolean {
+  return !invisibleContents.has(tag);
+}
+
 export function decodeJsxEntities(text: string): string {
   return text.replace(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi, entity => {
     // Attribute parsing rejects a partial entity name, such as &copycat;.
@@ -110,7 +114,7 @@ export function markupLabels(
         location.endOffset - valuePrefix[1].length,
       );
     }
-    if (!invisibleContents.has(child.tagName)) child.childNodes.forEach(visit);
+    if (hasVisibleContents(child.tagName)) child.childNodes.forEach(visit);
   }
 
   parseFragment(html, { sourceCodeLocationInfo: true }).childNodes.forEach(
