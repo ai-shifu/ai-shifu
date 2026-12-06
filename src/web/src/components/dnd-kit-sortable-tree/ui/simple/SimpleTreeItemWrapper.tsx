@@ -12,6 +12,7 @@ interface SimpleTreeItemWrapperProps<T = {}> extends TreeItemComponentProps<T> {
   readonly?: boolean;
   chapter?: {
     label?: string;
+    lessonStatus?: React.ReactNode;
     onSettingsClick?: React.MouseEventHandler<HTMLButtonElement>;
     onAddClick?: React.MouseEventHandler<HTMLButtonElement>;
     showAdd?: boolean;
@@ -154,7 +155,13 @@ export const SimpleTreeItemWrapper = forwardRef<
         )}
         {props.children}
         {chapter && (
-          <div className='outline-tree_actions'>
+          <div
+            className={clsx(
+              'outline-tree_actions',
+              chapter.lessonStatus && 'outline-tree_lesson-actions',
+            )}
+          >
+            {chapter.lessonStatus}
             {chapter.label ? (
               <span className='outline-tree_section-count group-hover:hidden'>
                 {chapter.label}
@@ -162,14 +169,18 @@ export const SimpleTreeItemWrapper = forwardRef<
             ) : null}
             <div
               className={clsx(
-                'outline-tree_action-buttons mx-2',
+                'outline-tree_action-buttons',
+                !chapter.lessonStatus && 'mx-2',
                 chapter.forceShowActions ? 'flex' : 'hidden group-hover:flex',
               )}
             >
               {chapter.onSettingsClick && (
                 <button
                   type='button'
-                  className='outline-tree_action-button mr-1'
+                  className={clsx(
+                    'outline-tree_action-button',
+                    !chapter.lessonStatus && 'mr-1',
+                  )}
                   onMouseDown={e => {
                     e.stopPropagation();
                     e.preventDefault();

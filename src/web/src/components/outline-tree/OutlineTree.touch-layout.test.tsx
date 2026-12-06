@@ -52,7 +52,8 @@ const chapter = {
       id: 'lesson-2',
       bid: 'lesson-2',
       depth: 1,
-      name: 'Second lesson',
+      name: 'Second lesson with a long title that reaches the row actions',
+      is_hidden: true,
       children: [],
     },
   ],
@@ -87,6 +88,7 @@ async function renderCatalog() {
   await act(async () => {
     await actions.loadShifu('course-1');
   });
+  act(() => actions.setCurrentNode(chapter.children[0]));
   return view;
 }
 
@@ -152,6 +154,9 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
         .getByRole('button', { name: 'chapter-settings', exact: true })
         .count(),
     ).toBe(3);
+    expect(await page.locator('.outline-tree_badges img:visible').count()).toBe(
+      3,
+    );
 
     const handles = page.locator('.dnd-sortable-tree_simple_handle');
     expect(await handles.count()).toBeGreaterThan(0);
@@ -234,6 +239,34 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
 
     const firstLessonTitle = desktop.getByText('First lesson');
     const secondLessonTitle = desktop.getByText('Second lesson');
+    const selectedLesson = rows.nth(1);
+    const otherLesson = rows.nth(2);
+    const selectedBadge = selectedLesson.locator('.outline-tree_badges img');
+    const badges = otherLesson.locator('.outline-tree_badges');
+    const lastBadgeBox = (await badges.locator('img').last().boundingBox())!;
+    const lessonSettings = otherLesson.getByRole('button', {
+      name: 'chapter-settings',
+      includeHidden: true,
+    });
+    const titleBox = await secondLessonTitle.boundingBox();
+
+    expect((await selectedBadge.boundingBox())?.x).toBe(lastBadgeBox.x);
+    expect(await lessonSettings.isVisible()).toBe(false);
+    await secondLessonTitle.hover();
+    expect(await badges.isVisible()).toBe(false);
+    expect((await lessonSettings.boundingBox())?.x).toBe(lastBadgeBox.x);
+    expect(await secondLessonTitle.boundingBox()).toEqual(titleBox);
+    expect(
+      await selectedLesson.evaluate(
+        element => getComputedStyle(element).backgroundColor,
+      ),
+    ).toBe('rgb(229, 229, 229)');
+    expect(
+      await otherLesson.evaluate(
+        element => getComputedStyle(element.parentElement!).backgroundColor,
+      ),
+    ).toBe('rgb(243, 243, 243)');
+
     const sourceHandle = rows
       .nth(1)
       .locator('.dnd-sortable-tree_simple_handle');
