@@ -1983,8 +1983,8 @@ const ScriptEditor = ({
             )}
             style={{ position: 'relative' }}
           >
-            <div className='flex h-full flex-col py-4 ps-2 pe-4'>
-              <div className='flex items-center justify-between gap-3 ps-2'>
+            <div className='flex h-full flex-col px-2 py-4'>
+              <div className='flex items-center justify-between gap-3 px-2'>
                 {!compact && (
                   <button
                     type='button'
