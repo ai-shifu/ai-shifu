@@ -47,6 +47,13 @@ const resolveSharedI18nPath = (): string | null => {
 };
 
 const sharedI18nPath = resolveSharedI18nPath();
+const webParent = path.dirname(__dirname);
+// Native checkouts keep the catalog beside Web. Docker mounts it inside /app.
+const turbopackRoot =
+  webParent !== path.parse(webParent).root &&
+  looksLikeI18nDir(path.join(webParent, 'i18n'))
+    ? webParent
+    : __dirname;
 const sharedLocalesMetadata = (() => {
   if (!sharedI18nPath) return { default: 'en-US', locales: {}, namespaces: [] };
   const localesJsonPath = path.join(sharedI18nPath, 'locales.json');
@@ -85,6 +92,7 @@ const withMDX = createMDX({
 });
 
 const nextConfig: NextConfig = {
+  turbopack: { root: turbopackRoot },
   async headers() {
     return [
       {
