@@ -9,6 +9,17 @@ type MarkupLabel =
 
 const invisibleContents = new Set(['script', 'style', 'template']);
 
+export function decodeJsxEntities(text: string): string {
+  return text.replace(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi, entity => {
+    // Attribute parsing rejects a partial entity name, such as &copycat;.
+    const html = '<span data-entity="' + entity + '"></span>';
+    const [element] = parseFragment(html).childNodes;
+    return element && defaultTreeAdapter.isElementNode(element)
+      ? element.attrs[0].value
+      : entity;
+  });
+}
+
 // Parse actual HTML syntax and keep template interpolations opaque until their
 // position tells us whether they supply wording, a URL, or other markup data.
 export function markupLabels(

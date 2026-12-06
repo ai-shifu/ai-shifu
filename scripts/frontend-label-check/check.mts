@@ -7,7 +7,7 @@ import {
   type BoundValue,
   type ValueNode,
 } from './forwarded-values.mts';
-import { markupLabels } from './markup.mts';
+import { decodeJsxEntities, markupLabels } from './markup.mts';
 import { createSourceBoundary } from './source-boundaries.mts';
 
 const labelAttributes = new Set([
@@ -352,7 +352,10 @@ export function scan(
             output = previousOutput;
           }
         } else if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) {
-          record(node, node.text, 'literal');
+          const jsxSource =
+            ts.isJsxText(node) || ts.isJsxAttribute(node.parent);
+          const wording = jsxSource ? decodeJsxEntities(node.text) : node.text;
+          record(node, wording, 'literal');
         } else if (
           (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
           role.startsWith('labels.')
