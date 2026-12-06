@@ -46,7 +46,6 @@
   "listenModeTtsDisabled": "El modo Escuchar no está activado para este curso.",
   "listenPlaybackSpeedAriaLabel": "Velocidad de reproducción: {speed}",
   "listenPlaybackSpeedLabel": "Velocidad de reproducción",
-  "listenPlaybackSpeedOptionAriaLabel": "{speed, plural, =1 {Velocidad normal} other {# veces la velocidad normal}}",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Se ha alcanzado el límite de sesiones de voz activas del sitio.",

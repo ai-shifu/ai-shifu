@@ -46,7 +46,6 @@
   "listenModeTtsDisabled": "Listen mode is not enabled for this course.",
   "listenPlaybackSpeedAriaLabel": "Playback speed: {speed}",
   "listenPlaybackSpeedLabel": "Playback speed",
-  "listenPlaybackSpeedOptionAriaLabel": "{speed, plural, =1 {Normal speed} other {# times normal speed}}",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "The site-wide limit for active voice sessions has been reached.",

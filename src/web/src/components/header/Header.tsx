@@ -443,7 +443,7 @@ const Header = ({
             <div className='bg-blue-100 flex items-center justify-center h-10 w-10 shrink-0 rounded-md p-1 mr-2 overflow-hidden max-md:col-start-2 max-md:row-start-1 max-md:size-5 max-md:me-1'>
               <img
                 src={currentShifu?.avatar}
-                alt=''
+                alt={t('component.header.profileImageAlt')}
                 className='rounded'
               />
             </div>

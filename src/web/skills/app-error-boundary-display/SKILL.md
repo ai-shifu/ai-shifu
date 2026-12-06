@@ -14,7 +14,7 @@ description: Use when changing Next.js App Router global or route error fallback
 - `global-error.tsx` 需要自己返回 `<html>` 和 `<body>`，不要依赖根布局里的 Provider、i18n 或运行时配置已经初始化。
 - 错误兜底组件不要静态 import `@/store` barrel，避免错误页加载时触发 unrelated store 的模块副作用。
 - 兜底页样式优先使用 Tailwind class 和现有主题变量，不要引入硬编码色值；高度使用 `dvh`，不要使用 `vh` 或 `env(safe-area-inset-bottom)`。
-- 错误页面文案使用共享的 `common.errors.appError` 词条。打包这些词条以便翻译接口故障时仍能按界面语言显示，并保留可用于排查的错误信息。
+- Minimal static fallback labels follow the narrow exception in `src/components/error/AGENTS.md`; normal business UI still uses shared i18n. Keep useful diagnostics visible in the fallback.
 
 ## 工作流
 

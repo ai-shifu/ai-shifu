@@ -15,6 +15,7 @@
   "learningLink": "رابط التعلم",
   "listenModeRequiresTts": "يرجى تفعيل وضع الاستماع أولًا من إعدادات الدورة",
   "minutesAgo": "منذ {count, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقةً} other {# دقيقة}}",
+  "profileImageAlt": "الملف الشخصي",
   "publish": "نشر",
   "publishAndOpenClassroomMode": "النشر وفتح وضع الفصل",
   "publishAndOpenListenMode": "النشر وفتح وضع الاستماع",

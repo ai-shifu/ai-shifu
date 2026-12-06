@@ -65,6 +65,24 @@ it('updates breadcrumb and pagination landmark names as the interface language c
   ).toBeInTheDocument();
 });
 
+it('keeps the ask icon named when the interface language changes', async () => {
+  const i18n = await createPicker();
+  render(
+    <I18nextProvider i18n={i18n}>
+      <InteractionBlock
+        shifu_bid='course-1'
+        element_bid='element-1'
+      />
+    </I18nextProvider>,
+  );
+
+  expect(screen.getByAltText('Ask')).toBeInTheDocument();
+  await act(async () => {
+    await i18n.changeLanguage('fr-FR');
+  });
+  expect(screen.getByAltText('Demander')).toBeInTheDocument();
+});
+
 it('localizes the regeneration button and still confirms before regenerating', async () => {
   const i18n = await createPicker();
   const onRefresh = jest.fn();

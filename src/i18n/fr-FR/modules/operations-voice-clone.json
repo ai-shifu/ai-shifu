@@ -24,7 +24,7 @@
     "courseId": "ID du cours",
     "createdAt": "Créé le",
     "displayName": "Nom de la voix",
-    "durationSeconds": "{seconds} s",
+    "durationSeconds": "{seconds}s",
     "empty": "Aucun enregistrement sélectionné",
     "failureDetail": "Détails de l’échec",
     "minimax": "Informations MiniMax",

@@ -115,9 +115,9 @@ describe('ReferralInviteLanding', () => {
       screen.getByText('module.referral.inviteLanding.trialHint:{"days":30}'),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByRole('link', {
-        name: 'module.referral.inviteLanding.brandName',
-      })[0],
+      screen
+        .getByAltText('module.referral.inviteLanding.brandName')
+        .closest('a'),
     ).toHaveAttribute('href', 'https://official.example.com');
     expect(
       screen.queryByLabelText('module.referral.inviteLanding.codeLabel'),
@@ -136,9 +136,9 @@ describe('ReferralInviteLanding', () => {
       ),
     );
     expect(
-      screen.getAllByRole('link', {
-        name: 'module.referral.inviteLanding.brandName',
-      })[0],
+      screen
+        .getByAltText('module.referral.inviteLanding.brandName')
+        .closest('a'),
     ).toHaveAttribute('href', 'https://ai-shifu.cn');
   });
 

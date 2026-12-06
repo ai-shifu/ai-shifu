@@ -1,20 +1,5 @@
 {
   "__namespace__": "common.errors",
-  "appError": {
-    "badge": "Application Error",
-    "browserInfo": "Browser Info",
-    "cause": "Cause",
-    "copied": "Copied",
-    "copyDetails": "Copy error details",
-    "description": "You can take a screenshot or copy the details below to share with the support team.",
-    "digest": "Diagnostic ID",
-    "errorName": "Error Name",
-    "message": "Message",
-    "pageResourcesUpdatedRefreshing": "Page resources have been updated. Refreshing automatically...",
-    "retryAfterRefresh": "Refresh and try again",
-    "title": "An application error occurred",
-    "unknownClientError": "Unknown client error",
-    "url": "URL"
-  },
-  "noPermission": "You don't have permission to access this content"
+  "noPermission": "You don't have permission to access this content",
+  "unknownClientError": "Unknown client error"
 }

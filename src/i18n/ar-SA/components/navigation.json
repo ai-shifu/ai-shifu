@@ -1,5 +1,6 @@
 {
   "__namespace__": "component.navigation",
+  "adminSidebarLoading": "جارٍ تحميل قائمة الإدارة",
   "breadcrumb": "مسار التنقل",
   "contactUs": "تواصل معنا",
   "foldSidebar": "طي قائمة التنقل",

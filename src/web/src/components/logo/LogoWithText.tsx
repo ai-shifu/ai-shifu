@@ -54,7 +54,6 @@ export const LogoWithText = ({ direction, size = 64 }) => {
       }}
     >
       <a
-        aria-label={t('common.core.home')}
         href={homeUrl || '/'}
         target={homeUrl && homeUrl !== '/' ? '_blank' : undefined}
         rel={homeUrl && homeUrl !== '/' ? 'noreferrer' : undefined}
@@ -67,7 +66,7 @@ export const LogoWithText = ({ direction, size = 64 }) => {
         >
           <Image
             src={wideLogoSrc}
-            alt=''
+            alt={t('common.core.logo')}
             width={wideWidth}
             height={size}
             style={{
@@ -83,7 +82,7 @@ export const LogoWithText = ({ direction, size = 64 }) => {
           />
           <Image
             src={squareLogoSrc}
-            alt=''
+            alt={t('common.core.logo')}
             width={size}
             height={size}
             style={{
