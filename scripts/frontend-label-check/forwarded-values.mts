@@ -33,6 +33,7 @@ type Resolution =
   | { kind: 'component-props'; caller: ts.JsxOpeningLikeElement }
   | { kind: 'boundary' }
   | { kind: 'missing' }
+  | { kind: 'undefined' }
   | { kind: 'unknown'; node: ts.Node; operation?: string };
 
 // References can recur through different invocations. A call site with
@@ -348,7 +349,10 @@ export function createForwarding(
       path: readonly string[],
     ): Generator<Resolution> {
       for (const result of values) {
-        if (result.kind === 'missing' && fallback)
+        if (
+          (result.kind === 'missing' || result.kind === 'undefined') &&
+          fallback
+        )
           yield* read({ node: fallback, bindings }, path);
         else yield result;
       }
@@ -465,7 +469,8 @@ export function createForwarding(
             [collectionItem, ...path],
             reference,
           )) {
-            if (result.kind === 'missing') continue;
+            if (result.kind === 'missing' || result.kind === 'undefined')
+              continue;
             found = true;
             if (guard && result.kind === 'value') {
               const literal = scalarLiteral(result.node);
@@ -604,11 +609,15 @@ export function createForwarding(
         return;
       }
 
+      if (
+        ts.isVoidExpression(node) ||
+        (ts.isIdentifier(node) && node.text === 'undefined')
+      ) {
+        yield { kind: path.length ? 'missing' : 'undefined' };
+        return;
+      }
+
       if (ts.isIdentifier(node)) {
-        if (node.text === 'undefined') {
-          yield { kind: 'missing' };
-          return;
-        }
         const decl = declaration(node);
         if (decl) {
           yield* readDeclaration(decl, bindings, path, reference);
