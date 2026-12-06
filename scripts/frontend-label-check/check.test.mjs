@@ -720,3 +720,24 @@ test('undefined values override earlier spread properties and still trigger dest
     ],
   );
 });
+
+test('non-visible JSX contents are skipped while accessible attributes and other labels are checked', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      'const view = <>',
+      "  <style>{'.panel { display: grid }'}</style>",
+      "  <script>{'window.loaded = true;'}</script>",
+      '  <template><b>Template text</b></template>',
+      "  <style dangerouslySetInnerHTML={{ __html: '.panel { display: block }' }} />",
+      "  <div aria-label='Theme controls'><button>Save</button></div>",
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.role, f.wording]),
+    [
+      ['literal', 'aria-label', 'Theme controls'],
+      ['literal', 'visible text', 'Save'],
+    ],
+  );
+});

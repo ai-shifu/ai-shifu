@@ -7,7 +7,11 @@ import {
   type BoundValue,
   type ValueNode,
 } from './forwarded-values.mts';
-import { decodeJsxEntities, markupLabels } from './markup.mts';
+import {
+  decodeJsxEntities,
+  hasVisibleContents,
+  markupLabels,
+} from './markup.mts';
 import { createSourceBoundary } from './source-boundaries.mts';
 
 const labelAttributes = new Set([
@@ -794,6 +798,13 @@ export function scan(
   const forwardedCandidates: { node: ValueNode; role: string }[] = [];
 
   function inspectChild(node: ValueNode, parent: ts.Node) {
+    for (let ancestor = parent; ancestor; ancestor = ancestor.parent) {
+      if (
+        ts.isJsxElement(ancestor) &&
+        !hasVisibleContents(ancestor.openingElement.tagName.getText())
+      )
+        return;
+    }
     if (
       ts.isJsxElement(parent) &&
       forwarding.localComponents.has(parent.openingElement)
@@ -902,7 +913,11 @@ export function scan(
       use: ValueNode,
     ): void {
       if (!visible(name)) return;
-      if (name === 'dangerouslySetInnerHTML' && intrinsic) {
+      if (
+        name === 'dangerouslySetInnerHTML' &&
+        intrinsic &&
+        hasVisibleContents(tagName.text)
+      ) {
         inspectObject(
           value,
           (key, item) => {
