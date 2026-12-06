@@ -1,59 +1,150 @@
-.outline-tree_node {
-  font-size: var(--text-sm-font-size, 14px);
-  font-style: normal;
-  font-weight: 400;
-  line-height: 1.4;
-  border-radius: var(--border-radius-rounded-md, 8px);
-  background: transparent;
-  transition: background-color 0.2s ease;
-}
-/*
-.outline-tree_node.select {
-  background: #e5e5e5;
-  font-weight: 500;
+li.outline-tree_row {
+  margin-top: 0;
+  border-radius: 6px;
 }
 
-.outline-tree_node:hover {
-  background: rgba(229, 229, 229, 0.8);
-} */
+li.outline-tree_row:hover {
+  background: var(--accent);
+}
+
+.outline-tree_chapter:not(:first-child) {
+  margin-top: 6px;
+}
+
+.outline-tree_chapter {
+  background: var(--muted);
+}
+
+.outline-tree_row > .dnd-sortable-tree_simple_tree-item {
+  height: 28px;
+  padding-inline-end: 6px;
+  border-radius: inherit;
+  color: var(--foreground);
+}
+
+.outline-tree_chapter > .dnd-sortable-tree_simple_tree-item {
+  height: 32px;
+}
+
+li.outline-tree_current,
+li.outline-tree_current:hover {
+  background: color-mix(in srgb, var(--foreground) 10%, var(--card));
+}
+
+.outline-tree_row .dnd-sortable-tree_simple_handle {
+  width: 18px;
+  flex-shrink: 0;
+  cursor: grab;
+  opacity: 0.48;
+}
+
+@media (hover: hover) {
+  .outline-tree_row:not(:hover):not(:focus-within)
+    .dnd-sortable-tree_simple_handle {
+    opacity: 0;
+  }
+}
+
+.outline-tree_row .dnd-sortable-tree_simple_tree-item-collapse_button {
+  width: 20px;
+  height: 24px;
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.outline-tree_lesson
+  .dnd-sortable-tree_simple_tree-item-collapse_button.spacer {
+  position: relative;
+  width: 26px;
+  height: auto;
+  align-self: stretch;
+  visibility: visible;
+  pointer-events: none;
+}
+
+.outline-tree_lesson
+  .dnd-sortable-tree_simple_tree-item-collapse_button.spacer::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 9px;
+  width: 1px;
+  background: var(--border);
+  content: '';
+}
+
+.outline-tree_node {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
 
 .outline-tree_title {
-  display: inline-block; /* 宽度由内容决定 */
-  max-width: 100%; /* 可以被压缩 */
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.outline-tree_node > .flex {
-  min-width: 0; /* 必须保留 */
+.outline-tree_chapter .outline-tree_title,
+.outline-tree_current .outline-tree_title {
+  font-weight: 600;
 }
 
 .outline-tree_badges {
   display: flex;
-  align-items: center;
-  gap: 4px;
   flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
 }
 
 .outline-tree_badge img {
-  width: 16px;
-  height: 16px;
   display: block;
+  width: 14px;
+  height: 14px;
 }
 
 .outline-tree_actions {
+  flex-shrink: 0;
 }
 
 .outline-tree_section-count {
-  overflow: hidden;
-  color: rgba(10, 10, 10, 0.45);
-  text-align: right;
-  text-overflow: ellipsis;
+  color: var(--muted-foreground);
   font-size: 14px;
-  font-style: normal;
-  font-weight: var(--font-weight-normal, 400);
-  line-height: 1.4;
+}
+
+.outline-tree_action-buttons {
+  align-items: center;
+  gap: 2px;
+  padding-inline-start: 4px;
+}
+
+.outline-tree_action-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.outline-tree_action-button:hover {
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.outline-tree_row > .dnd-sortable-tree_simple_tree-item:focus-visible,
+.outline-tree_action-button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
 }
 
 @media (hover: none) {
@@ -62,13 +153,21 @@
   }
 }
 
-.outline-tree_action-button {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: inherit;
-  cursor: pointer;
+@media (pointer: coarse) {
+  .outline-tree_row > .dnd-sortable-tree_simple_tree-item {
+    height: 44px;
+  }
+
+  .outline-tree_row .dnd-sortable-tree_simple_handle {
+    width: 24px;
+  }
+
+  .outline-tree_row .dnd-sortable-tree_simple_tree-item-collapse_button {
+    height: 44px;
+  }
+
+  .outline-tree_action-button {
+    width: 32px;
+    height: 44px;
+  }
 }

@@ -35,6 +35,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+const longLessonName = '渠道：如何开始一人公司';
 const chapter = {
   id: 'chapter-1',
   bid: 'chapter-1',
@@ -52,7 +53,7 @@ const chapter = {
       id: 'lesson-2',
       bid: 'lesson-2',
       depth: 1,
-      name: 'Second lesson',
+      name: longLessonName,
       children: [],
     },
   ],
@@ -61,7 +62,7 @@ const chapter = {
 function Catalog() {
   const [items, setItems] = useState<TreeItems<Outline>>([chapter]);
   return (
-    <div style={{ width: 360, height: 160, overflowY: 'auto' }}>
+    <div style={{ height: 160, overflowY: 'auto' }}>
       <ol>
         <OutlineTree
           items={items}
@@ -90,7 +91,7 @@ async function renderCatalog() {
   return view;
 }
 
-it('shows Add Lesson and row settings on a touch catalog', async () => {
+it('fits more catalog content on desktop and keeps touch targets roomy', async () => {
   (api.getShifuDetail as jest.Mock).mockResolvedValue({ bid: 'course-1' });
   const view = await renderCatalog();
   const tailwindCss = (
@@ -163,6 +164,11 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
       expect(
         await handle.evaluate(element => getComputedStyle(element).touchAction),
       ).toBe('none');
+      expect(
+        await handle.evaluate(element =>
+          Number(getComputedStyle(element).opacity),
+        ),
+      ).toBeGreaterThan(0);
     }
     expect(
       await page.getByText('First lesson').evaluate(element => {
@@ -179,11 +185,18 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
     expect(
       await page.evaluate(() => window.matchMedia('(hover: none)').matches),
     ).toBe(true);
+    const touchLesson = page.locator('.dnd-sortable-tree_simple_tree-item', {
+      hasText: longLessonName,
+    });
+    expect((await touchLesson.boundingBox())?.height).toBeGreaterThanOrEqual(
+      44,
+    );
 
     const desktop = await browser.newPage({
       viewport: { width: 390, height: 844 },
     });
     await desktop.setContent(catalogHtml);
+    await desktop.addStyleTag({ content: '.catalog { width: 240px; }' });
     expect(
       await desktop.evaluate(() => window.matchMedia('(hover: hover)').matches),
     ).toBe(true);
@@ -196,6 +209,33 @@ it('shows Add Lesson and row settings on a touch catalog', async () => {
         })
         .boundingBox(),
     ).toBeNull();
+    const desktopLesson = desktop.locator(
+      '.dnd-sortable-tree_simple_tree-item',
+      {
+        hasText: longLessonName,
+      },
+    );
+    expect((await desktopLesson.boundingBox())?.height).toBeLessThan(32);
+    expect(
+      await desktopLesson
+        .getByText(longLessonName)
+        .evaluate(title => title.clientWidth >= title.scrollWidth),
+    ).toBe(true);
+
+    const desktopHandle = desktopLesson.locator(
+      '.dnd-sortable-tree_simple_handle',
+    );
+    expect(
+      await desktopHandle.evaluate(
+        element => getComputedStyle(element).opacity,
+      ),
+    ).toBe('0');
+    await desktopLesson.hover();
+    expect(
+      await desktopHandle.evaluate(element =>
+        Number(getComputedStyle(element).opacity),
+      ),
+    ).toBeGreaterThan(0);
   } finally {
     await browser.close();
   }

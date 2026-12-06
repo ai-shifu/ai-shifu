@@ -162,14 +162,14 @@ export const SimpleTreeItemWrapper = forwardRef<
             ) : null}
             <div
               className={clsx(
-                'outline-tree_action-buttons mx-2',
+                'outline-tree_action-buttons',
                 chapter.forceShowActions ? 'flex' : 'hidden group-hover:flex',
               )}
             >
               {chapter.onSettingsClick && (
                 <button
                   type='button'
-                  className='outline-tree_action-button mr-1'
+                  className='outline-tree_action-button'
                   onMouseDown={e => {
                     e.stopPropagation();
                     e.preventDefault();
