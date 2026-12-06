@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -455,6 +456,251 @@ def _authored_binding(
     return {item.variable for item in matches}, bool(matches) and all(
         item.text for item in matches
     )
+
+
+# A Markdown backslash escape of ASCII punctuation: `\[` reads as `[`.
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+# The opening of a fenced code block: up to three spaces of indent, then its fence.
+_FENCE_OPEN = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
+_INDENTED_CODE = re.compile(r"(?: {0,3}\t| {4})[ \t]*\S")
+
+# Below this many characters, an authored question found inside longer text is not taken as the
+# question being asked: a short wording can turn up inside an unrelated sentence.
+_WORDING_FLOOR_CHARS = 6
+
+
+def indented_code_lines(text: str) -> list[tuple[int, int]]:
+    """Return where each line of an indented code block in `text` starts and ends.
+
+    A line indented by four spaces or a tab is code after a blank line, at the start of the
+    text, or after another such line; elsewhere it continues a paragraph. A line with nothing
+    written after its indent yet is left out until its code arrives. A line ends after its
+    line break: where code breaks a line changes what it says.
+    """
+    spans: list[tuple[int, int]] = []
+    start, after_blank, in_code = 0, True, False
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        if not body.strip():
+            after_blank = True
+        elif (after_blank or in_code) and _INDENTED_CODE.match(body):
+            spans.append((start, start + len(line)))
+            after_blank, in_code = False, True
+        else:
+            after_blank, in_code = False, False
+        start += len(line)
+    return spans
+
+
+def as_read(text: str) -> str:
+    r"""Return `text` as a reader compares it: no layout whitespace and no Markdown escapes.
+
+    A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
+    Whitespace is layout, read as nothing, except between two ASCII letters or digits, where
+    it separates words (`"a b"` is not `"ab"`) and reads as one space; spacing around CJK text
+    varies from copy to copy. Code is compared as written: inside a code span, fenced block or
+    indented code block, spacing, line breaks and backslashes change what the code says. A code
+    span or fence still being streamed reads as code to the end, so the reading of a prefix is
+    a prefix of the reading of the whole. A trailing lone backslash, the start of an escape
+    still being streamed, is left out.
+    """
+    out: list[str] = []
+    indented = dict(indented_code_lines(text))
+    index, line_start, word_gap = 0, True, False
+    while index < len(text):
+        if (
+            word_gap
+            and not text[index].isspace()
+            and text[index].isascii()
+            and text[index].isalnum()
+        ):
+            out.append(" ")
+        if not text[index].isspace():
+            word_gap = False
+        if line_start and index in indented:
+            end = indented[index]
+            out.append(text[index:end])
+            index, line_start = end, text[end - 1] == "\n"
+            continue
+        fence = _FENCE_OPEN.match(text, index) if line_start else None
+        if fence is not None:
+            marks = fence.group(1)
+            closing = re.compile(
+                r"\n[ \t]{0,3}"
+                + re.escape(marks[0])
+                + "{"
+                + str(len(marks))
+                + r",}[ \t]*(?=\n|$)"
+            ).search(text, fence.end())
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index, line_start = end, False
+            continue
+        ch = text[index]
+        line_start = ch == "\n"
+        if ch == "`":
+            run = len(text) - index - len(text[index:].lstrip("`"))
+            closing = re.compile(r"(?<!`)" + "`" * run + r"(?!`)").search(
+                text, index + run
+            )
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index = end
+        elif (escape := _MARKDOWN_ESCAPE.match(text, index)) is not None:
+            out.append(escape.group(1))
+            index = escape.end()
+        elif ch == "\\" and index + 1 == len(text):
+            index += 1
+        else:
+            if not ch.isspace():
+                out.append(ch)
+            elif out and out[-1] and out[-1][-1].isascii() and out[-1][-1].isalnum():
+                word_gap = True
+            index += 1
+    return "".join(out)
+
+
+def _intended_wording(
+    question: str, candidates: set[str | None], prose: str
+) -> str | None:
+    """Find the authored question an `interact` call means when it does not copy it exactly.
+
+    `candidates` are the authored questions whose controls match the call. The call means one
+    when its question reads the same apart from spacing and Markdown escapes, or holds exactly
+    one of them (a redo round writes `【回炉 1 / 20】` before the original question). With no
+    question, it means the one its response wrote last, as the stem just before the control.
+    Anything else is left to the model, which is told the exact wordings.
+    """
+    wordings = {w: as_read(w) for w in candidates if w}
+    if question:
+        asked = as_read(question)
+        same = [w for w, read in wordings.items() if read == asked]
+        if len(same) == 1:
+            return same[0]
+        inside = [
+            w
+            for w, read in wordings.items()
+            if len(read) >= _WORDING_FLOOR_CHARS and read in asked
+        ]
+        return inside[0] if len(inside) == 1 else None
+    written = as_read(prose)
+    ends = sorted(
+        (written.rfind(read) + len(read), w)
+        for w, read in wordings.items()
+        if len(read) >= _WORDING_FLOOR_CHARS and read in written
+    )
+    if not ends or (len(ends) > 1 and ends[-1][0] == ends[-2][0]):
+        return None
+    return ends[-1][1]
+
+
+def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> str:
+    """Return the text `response` wrote before its call `call_id`."""
+    if response is None:
+        return ""
+    return "".join(_text_up_to([response], call_id))
+
+
+def _sibling_wordings(
+    response: ModelResponse | None,
+    call_id: str | None,
+    candidates: set[str | None],
+) -> set[str | None] | None:
+    """Return the candidates the other `interact` calls of `response` already ask.
+
+    A sibling's question counts as one of them when it reads the same or holds exactly one, as
+    `_intended_wording` matches it. None when a sibling asks no question either: two calls
+    left to infer from the same text cannot tell which stem is whose.
+    """
+    if response is None:
+        return set()
+    asked: set[str | None] = set()
+    for part in response.parts:
+        if (
+            not isinstance(part, ToolCallPart)
+            or part.tool_name != "interact"
+            or part.tool_call_id == call_id
+        ):
+            continue
+        try:
+            arguments = part.args_as_dict()
+        except ValueError:
+            continue
+        question = arguments.get("question")
+        if not isinstance(question, str) or not question.strip():
+            if arguments.get("generated_control") is True:
+                continue
+            return None
+        question = question.strip()
+        asked.add(
+            question
+            if question in candidates
+            else _intended_wording(question, candidates, "")
+        )
+    asked.discard(None)
+    return asked
+
+
+def _authored_fallback_input(
+    deps: Deps,
+    authored_questions: set[str | None],
+    kind: InteractionType,
+    options: list[Option],
+    placeholder: str | None,
+    *,
+    restore_missing_input: bool,
+) -> tuple[InteractionType, list[Option], str | None] | None:
+    """Return the authored input a last-attempt call left out, when its matches agree on one.
+
+    A choice keeps the free-text input of a mixed control; a text input with no hint takes the
+    authored one. An explicit hint of the call's own is kept.
+    """
+    matches = [q for q in deps.script_questions if q.variable in authored_questions]
+    restored: list[tuple[InteractionType, list[Option], str | None]] = []
+    for item in matches:
+        control = (
+            _script_text_input_candidate(
+                item, kind, options, placeholder, restore_missing_input=True
+            )
+            if restore_missing_input
+            else None
+        )
+        if (
+            (control is None or not control[2])
+            and kind == "text"
+            and not options
+            and not placeholder
+            and item.placeholder
+            and not any(c.strip() for c in item.choices)
+        ):
+            control = ("text", [], item.placeholder)
+        if control is not None and control not in restored:
+            restored.append(control)
+    return restored[0] if len(restored) == 1 else None
+
+
+def _last_attempt(ctx: RunContext[Deps]) -> bool:
+    """Whether rejecting this call ends the turn, the tool's retries being used up."""
+    return ctx.max_retries > 0 and ctx.retry >= ctx.max_retries
+
+
+def _fallback_question(question: str, prose: str, placeholder: str | None) -> str:
+    """Return a question for a control the model could not bind on its last attempt.
+
+    Its own question if it gave one, else the last line it wrote (the stem it just showed),
+    else its input hint: anything the learner can answer beats ending the turn with no control.
+    """
+    lines = [line.strip() for line in prose.splitlines()]
+    for written in (question, *reversed(lines), placeholder or ""):
+        candidate = " ".join(written.split())[:_MEMORY_KEY_LIMIT].strip()
+        if (
+            candidate
+            and normalize_variable_name(candidate) is not None
+            and not candidate.startswith("sys_")
+        ):
+            return candidate
+    return "?"
 
 
 def _script_text_input_candidate(
@@ -1074,6 +1320,64 @@ async def interact(
                 placeholder,
                 allow_different_hint=True,
             )
+        prose = _prose_before_call(response, ctx.tool_call_id)
+        if (
+            direction is None
+            and authored_questions
+            and None not in authored_questions
+            and question not in authored_questions
+            and (
+                (
+                    taken := _sibling_wordings(
+                        response, ctx.tool_call_id, authored_questions
+                    )
+                )
+                is not None
+                # Only a call with no question infers from the text before it.
+                or question
+            )
+            and (
+                intended := _intended_wording(
+                    question, authored_questions - (taken or set()), prose
+                )
+            )
+            is not None
+        ):
+            # A near copy of one authored question binds to it rather than spending a retry:
+            # each rejection is a response the learner may see again, and a fourth ends the
+            # turn with no control at all (44991 lesson 23 redo round, 2026-12-03).
+            question = intended
+            authored_questions, restore_missing_input = _authored_binding(
+                ctx.deps,
+                type,
+                question,
+                normalized_options,
+                placeholder,
+                allow_different_hint=True,
+            )
+        if (
+            direction is None
+            and authored_questions
+            and None not in authored_questions
+            and question not in authored_questions
+            and _last_attempt(ctx)
+        ):
+            # Out of retries: ask the model's question as a control of its own, so the learner
+            # can still answer, instead of ending the turn without one.
+            question = _fallback_question(question, prose, placeholder)
+            # Keep the authored free-text input the call left out, when every matching
+            # authored control restores the same one.
+            if restored := _authored_fallback_input(
+                ctx.deps,
+                authored_questions,
+                type,
+                normalized_options,
+                placeholder,
+                restore_missing_input=restore_missing_input,
+            ):
+                type, options, placeholder = restored  # noqa: A001
+            generated_control = True
+            authored_questions, restore_missing_input = set(), False
         if (
             direction is None
             and authored_questions
@@ -1094,8 +1398,21 @@ async def interact(
             or generated_control
             or direction is not None
         ):
-            message = "Provide the complete question for this answer control."
-            raise ModelRetry(message)
+            if direction is not None or not _last_attempt(ctx):
+                message = "Provide the complete question for this answer control."
+                raise ModelRetry(message)
+            question = _fallback_question(question, prose, placeholder)
+            if restored := _authored_fallback_input(
+                ctx.deps,
+                authored_questions,
+                type,
+                normalized_options,
+                placeholder,
+                restore_missing_input=restore_missing_input,
+            ):
+                type, options, placeholder = restored  # noqa: A001
+            generated_control = True
+            restore_missing_input = False
         owns_memory = bool(question)
         variable = question or None
         if owns_memory:
