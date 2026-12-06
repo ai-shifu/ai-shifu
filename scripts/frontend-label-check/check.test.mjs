@@ -821,3 +821,32 @@ test('JSX spreads check wording supplied under a literal computed key', () => {
     [['literal', 'aria-label', 'Save draft']],
   );
 });
+
+test('later straight-line writes do not affect captions that were already read', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      "const first = { label: t('open') };",
+      'const early = <button>{first.label}</button>;',
+      "first.label = 'Internal text';",
+      'const later = <button>{first.label}</button>;',
+      "const reused = { label: t('close') };",
+      'function readLater() { return <button>{reused.label}</button>; }',
+      "reused.label = 'Delayed caption';",
+      'function render() {',
+      "  const local = { label: t('save') };",
+      '  const captured = <button>{local.label}</button>;',
+      "  local.label = 'Another internal label';",
+      '  return captured;',
+      '}',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording, f.usage.line]),
+    [
+      ['literal', 'Internal text', 6],
+      ['literal', 'Delayed caption', 8],
+    ],
+  );
+});

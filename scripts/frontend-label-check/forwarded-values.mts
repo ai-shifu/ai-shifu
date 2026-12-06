@@ -86,6 +86,45 @@ export function propertyName(node?: ts.Node): string | undefined {
     return node.text;
 }
 
+function containingStatement(node: ts.Node): ts.Statement | undefined {
+  for (let current = node; current.parent; current = current.parent) {
+    if (ts.isFunctionLike(current) || ts.isClassLike(current)) return;
+    if (ts.isSourceFile(current.parent) || ts.isBlock(current.parent))
+      return ts.isStatement(current) ? current : undefined;
+  }
+}
+
+function isLaterWrite(
+  write: ts.BinaryExpression,
+  reference: ts.Node,
+  declaration: Writable,
+): boolean {
+  if (
+    write.pos < reference.end ||
+    write.getSourceFile() !== reference.getSourceFile()
+  )
+    return false;
+  const earlier = containingStatement(reference);
+  const later = containingStatement(write);
+  if (
+    !earlier ||
+    !later ||
+    earlier.parent !== later.parent ||
+    later.pos < earlier.end
+  )
+    return false;
+  const scope = earlier.parent;
+  // Source statements execute once. In a function, limit the proof to
+  // local variables declared in the same function body.
+  return (
+    ts.isSourceFile(scope) ||
+    (ts.isBlock(scope) &&
+      ts.isFunctionLike(scope.parent) &&
+      ts.isVariableDeclaration(declaration) &&
+      containingStatement(declaration)?.parent === scope)
+  );
+}
+
 export function createForwarding(
   checker: ts.TypeChecker,
   declaration: (node: ts.Node) => ts.Declaration | undefined,
@@ -422,7 +461,7 @@ export function createForwarding(
               path[index] === collectionItem ||
               key === path[index],
           );
-          if (!affectsRead) continue;
+          if (!affectsRead || isLaterWrite(write, reference, decl)) continue;
           if (changed.length > path.length || changed.includes(undefined))
             yield {
               kind: 'unknown',
