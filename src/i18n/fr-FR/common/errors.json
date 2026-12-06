@@ -1,4 +1,20 @@
 {
   "__namespace__": "common.errors",
-  "noPermission": "Vous n'avez pas l'autorisation d'accéder à ce contenu"
+  "appError": {
+    "badge": "Erreur de l’application",
+    "browserInfo": "Informations sur le navigateur",
+    "cause": "Cause",
+    "copied": "Copié",
+    "copyDetails": "Copier les détails de l’erreur",
+    "description": "Vous pouvez faire une capture d’écran ou copier les détails ci-dessous pour les transmettre à l’équipe technique.",
+    "digest": "Identifiant de diagnostic",
+    "errorName": "Nom de l’erreur",
+    "message": "Message",
+    "pageResourcesUpdatedRefreshing": "Les ressources de la page ont été mises à jour. Actualisation automatique...",
+    "retryAfterRefresh": "Actualiser et réessayer",
+    "title": "Une erreur est survenue dans l’application",
+    "url": "URL"
+  },
+  "noPermission": "Vous n'avez pas l'autorisation d'accéder à ce contenu",
+  "unknownClientError": "Erreur cliente inconnue"
 }
