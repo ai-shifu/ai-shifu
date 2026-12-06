@@ -10,7 +10,7 @@ export function scalarLiteral(node: ts.Node): Scalar | undefined {
 export function earlyReturnTest(
   body: ts.ConciseBody | undefined,
   value: ts.Node,
-): { test: ts.Expression; when: boolean } | undefined {
+): ts.Expression | undefined {
   // Both values and conditions belong to the same invocation. Restrict the
   // proof to a guard at function entry with no intervening statements.
   if (!body || !ts.isBlock(body) || body.statements.length !== 2) return;
@@ -32,8 +32,7 @@ export function earlyReturnTest(
   )
     return;
   for (let cursor = value; cursor && cursor !== body; cursor = cursor.parent) {
-    if (cursor === tail) return { test: guard.expression, when: false };
-    if (cursor === branch) return { test: guard.expression, when: true };
+    if (cursor === tail) return guard.expression;
     if (ts.isFunctionLike(cursor)) return;
   }
 }

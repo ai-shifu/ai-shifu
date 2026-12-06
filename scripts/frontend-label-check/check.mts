@@ -3,16 +3,11 @@ import { collectionItem, jsxMapCollection } from './collection-values.mts';
 import {
   createForwarding,
   createTraceStack,
-  propertyName,
   type Bindings,
   type BoundValue,
   type ValueNode,
 } from './forwarded-values.mts';
-import {
-  decodeJsxEntities,
-  hasVisibleContents,
-  markupLabels,
-} from './markup.mts';
+import { markupLabels } from './markup.mts';
 import { createSourceBoundary } from './source-boundaries.mts';
 
 const labelAttributes = new Set([
@@ -357,10 +352,7 @@ export function scan(
             output = previousOutput;
           }
         } else if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) {
-          const jsxSource =
-            ts.isJsxText(node) || ts.isJsxAttribute(node.parent);
-          const wording = jsxSource ? decodeJsxEntities(node.text) : node.text;
-          record(node, wording, 'literal');
+          record(node, node.text, 'literal');
         } else if (
           (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
           role.startsWith('labels.')
@@ -461,104 +453,43 @@ export function scan(
             bindings,
           })) {
             if (result.kind === 'picker') {
-              function everyBranch(
-                input: BoundValue,
-                accept: (value: BoundValue) => boolean,
-                acceptPicker = false,
-              ): boolean {
-                const pending = new Set<ValueNode>();
-                function visit(value: BoundValue): boolean {
-                  if (pending.has(value.node)) return false;
-                  pending.add(value.node);
-                  try {
-                    const outcomes = [...forwarding.resolve(value)].map(
-                      result => {
-                        if (result.kind === 'boundary') return acceptPicker;
-                        if (
-                          result.kind !== 'value' ||
-                          forwarding.isCallable(result.node)
-                        )
-                          return false;
-                        const { node, bindings } = result;
-                        if (ts.isConditionalExpression(node))
-                          return [node.whenTrue, node.whenFalse]
-                            .map(branch => visit({ node: branch, bindings }))
-                            .every(Boolean);
-                        return accept({ node, bindings });
-                      },
-                    );
-                    return outcomes.length > 0 && outcomes.every(Boolean);
-                  } finally {
-                    pending.delete(value.node);
+              function inspectLanguage(options: ts.Expression): boolean {
+                let found = false;
+                for (const property of ['lng', 'lngs']) {
+                  for (const language of forwarding.resolve(
+                    { node: options, bindings },
+                    false,
+                    [property],
+                  )) {
+                    if (language.kind === 'missing') continue;
+                    found = true;
+                    if (
+                      language.kind === 'value' &&
+                      !forwarding.isCallable(language.node)
+                    ) {
+                      const values = ts.isArrayLiteralExpression(language.node)
+                        ? language.node.elements
+                        : [language.node];
+                      for (const value of values)
+                        inspect(
+                          value,
+                          'translation language',
+                          language.bindings,
+                          use,
+                        );
+                    } else if (
+                      language.kind === 'unknown' &&
+                      ts.isObjectLiteralExpression(options)
+                    ) {
+                      record(
+                        language.node,
+                        language.operation ?? language.node.getText(),
+                        'unresolved',
+                      );
+                    }
                   }
                 }
-                return visit(input);
-              }
-
-              function inspectLanguage(
-                options: ts.Expression,
-                scope: Bindings,
-              ): boolean {
-                function inspectOptions(option: BoundValue): boolean {
-                  function inspectProperty(property: string): boolean {
-                    const outcomes = [
-                      ...forwarding.resolve(option, false, [property]),
-                    ].map(language => {
-                      if (language.kind === 'boundary') return true;
-                      if (
-                        language.kind === 'value' &&
-                        !forwarding.isCallable(language.node)
-                      )
-                        return everyBranch(
-                          { node: language.node, bindings: language.bindings },
-                          ({ node, bindings }) => {
-                            if (
-                              property === 'lngs' &&
-                              ts.isArrayLiteralExpression(node)
-                            ) {
-                              for (const element of node.elements)
-                                inspect(
-                                  element,
-                                  'translation language',
-                                  bindings,
-                                  use,
-                                );
-                              return node.elements.length > 0;
-                            }
-                            inspect(
-                              node,
-                              'translation language',
-                              bindings,
-                              use,
-                            );
-                            return (
-                              ts.isStringLiteralLike(node) && node.text !== ''
-                            );
-                          },
-                          true,
-                        );
-                      if (
-                        language.kind === 'unknown' &&
-                        ts.isObjectLiteralExpression(option.node)
-                      )
-                        record(
-                          language.node,
-                          language.operation ?? language.node.getText(),
-                          'unresolved',
-                        );
-                      return false;
-                    });
-                    return outcomes.length > 0 && outcomes.every(Boolean);
-                  }
-                  return inspectProperty('lngs') || inspectProperty('lng');
-                }
-                const reference = { node: options, bindings: scope };
-                // Keep writes reached through the reference. When the options
-                // alternate between lng and lngs, also inspect each object.
-                return (
-                  inspectOptions(reference) ||
-                  everyBranch(reference, inspectOptions)
-                );
+                return found;
               }
               let callSetsLanguage = false;
               for (const options of node.arguments.slice(1, 3)) {
@@ -567,13 +498,12 @@ export function scan(
                   ts.isTemplateExpression(options)
                 )
                   continue;
-                if (inspectLanguage(options, bindings)) callSetsLanguage = true;
+                if (inspectLanguage(options)) callSetsLanguage = true;
               }
-              // A fixed hook language still applies on any branch that
-              // supplies no effective per-call override.
+              // A hook option such as { lng: 'en-US' } fixes every lookup
+              // unless that lookup passes its own language.
               const hookOptions = result.hook.arguments[1];
-              if (!callSetsLanguage && hookOptions)
-                inspectLanguage(hookOptions, result.bindings);
+              if (!callSetsLanguage && hookOptions) inspectLanguage(hookOptions);
               continue;
             }
             if (result.kind === 'provider' && !node.arguments.length) continue;
@@ -582,25 +512,14 @@ export function scan(
               forwarding.isCallable(result.node) &&
               result.node.body
             ) {
-              if (!active.enter(node, result.node)) {
-                record(node, 'recursive value', 'unresolved');
-                continue;
-              }
-              try {
-                for (const value of forwarding.bindCall(
-                  result.node,
-                  node.arguments,
-                  bindings,
-                  result.bindings,
-                ))
-                  trace(value.node, value.bindings);
-              } finally {
-                active.leave(node, result.node);
-              }
-            } else if (
-              result.kind !== 'missing' &&
-              result.kind !== 'undefined'
-            ) {
+              for (const value of forwarding.bindCall(
+                result.node,
+                node.arguments,
+                bindings,
+                result.bindings,
+              ))
+                trace(value.node, value.bindings);
+            } else if (result.kind !== 'missing') {
               const unknown = result.kind === 'unknown' && result.operation;
               if (unknown) record(result.node, unknown, 'unresolved');
               else record(node, node.expression.getText() + '()', 'unresolved');
@@ -615,7 +534,6 @@ export function scan(
             ts.SyntaxKind.NullKeyword,
             ts.SyntaxKind.TrueKeyword,
             ts.SyntaxKind.FalseKeyword,
-            ts.SyntaxKind.VoidExpression,
           ].includes(node.kind)
         ) {
           record(node, ts.SyntaxKind[node.kind], 'unresolved');
@@ -674,6 +592,16 @@ export function scan(
     }
   }
 
+  function propertyName(name: ts.PropertyName | undefined) {
+    if (
+      name &&
+      (ts.isIdentifier(name) ||
+        ts.isStringLiteralLike(name) ||
+        ts.isNumericLiteral(name))
+    )
+      return name.text;
+  }
+
   function hasProperty(value: BoundValue, name: string): boolean {
     let found = false;
     for (const result of forwarding.resolve(value, false, [name])) {
@@ -708,8 +636,7 @@ export function scan(
       property: (name: string, item: BoundValue) => void,
     ): void {
       const { node, bindings } = value;
-      const scope = ts.isCallExpression(node) ? empty : bindings;
-      if (!active.enter(node, scope)) {
+      if (!active.enter(node, bindings)) {
         unknown(node, 'recursive object');
         return;
       }
@@ -786,7 +713,7 @@ export function scan(
           }
         }
       } finally {
-        active.leave(node, scope);
+        active.leave(node, bindings);
       }
     }
     visit(root, property);
@@ -795,13 +722,6 @@ export function scan(
   const forwardedCandidates: { node: ValueNode; role: string }[] = [];
 
   function inspectChild(node: ValueNode, parent: ts.Node) {
-    for (let ancestor = parent; ancestor; ancestor = ancestor.parent) {
-      if (
-        ts.isJsxElement(ancestor) &&
-        !hasVisibleContents(ancestor.openingElement.tagName.getText())
-      )
-        return;
-    }
     if (
       ts.isJsxElement(parent) &&
       forwarding.localComponents.has(parent.openingElement)
@@ -910,27 +830,7 @@ export function scan(
       use: ValueNode,
     ): void {
       if (!visible(name)) return;
-      if (
-        name === 'dangerouslySetInnerHTML' &&
-        intrinsic &&
-        hasVisibleContents(tagName.text)
-      ) {
-        inspectObject(
-          value,
-          (key, item) => {
-            if (key === '__html')
-              inspect(
-                item.node,
-                'rendered HTML',
-                item.bindings,
-                ts.isObjectLiteralExpression(value.node) ? item.node : attr,
-                true,
-              );
-          },
-          'rendered HTML',
-          attr,
-        );
-      } else if (library) inspectLibraryProp(name, value, use);
+      if (library) inspectLibraryProp(name, value, use);
       else if (
         labelAttributes.has(name) ||
         (inputValueProps.has(name) && isButtonInput(caller))
@@ -955,7 +855,23 @@ export function scan(
     const value = init && (ts.isJsxExpression(init) ? init.expression : init);
     if (!value) return;
     const name = attr.name.getText();
-    inspectProp(name, { node: value, bindings: empty }, value);
+    if (name === 'dangerouslySetInnerHTML' && intrinsic && visible(name)) {
+      inspectObject(
+        { node: value, bindings: empty },
+        (key, item) => {
+          if (key === '__html')
+            inspect(
+              item.node,
+              'rendered HTML',
+              item.bindings,
+              ts.isObjectLiteralExpression(value) ? item.node : attr,
+              true,
+            );
+        },
+        'rendered HTML',
+        attr,
+      );
+    } else inspectProp(name, { node: value, bindings: empty }, value);
   }
 
   const toastOptionCalls = new Set(['toast', 'toastOnce']);
@@ -1051,23 +967,13 @@ export function scan(
             ts.isStringLiteralLike(callee.argumentExpression)
           ? callee.argumentExpression.text
           : undefined;
-    const initializer =
-      direct && ts.isVariableDeclaration(direct)
-        ? direct.initializer
-        : undefined;
-    const localAlias =
-      initializer &&
-      (ts.isIdentifier(initializer) ||
-        ts.isPropertyAccessExpression(initializer) ||
-        ts.isElementAccessExpression(initializer));
     if (
-      !localAlias &&
-      (!member ||
-        !(
-          member === 'showAlert' ||
-          toastOptionCalls.has(member) ||
-          toastDescriptionCalls.has(member)
-        ))
+      !member ||
+      !(
+        member === 'showAlert' ||
+        toastOptionCalls.has(member) ||
+        toastDescriptionCalls.has(member)
+      )
     )
       return;
     for (const target of forwarding.resolve({

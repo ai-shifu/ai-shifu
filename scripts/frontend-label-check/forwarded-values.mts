@@ -18,44 +18,37 @@ export type Bindings = ReadonlyMap<
   BoundValue | undefined
 >;
 export type BoundValue = { node: ValueNode; bindings: Bindings };
-const arrayIndex = /^(0|[1-9]\d*)$/;
-
 type Callable =
   | ts.FunctionDeclaration
   | ts.ArrowFunction
   | ts.FunctionExpression
   | ts.MethodDeclaration;
-type Writable =
-  | ts.VariableDeclaration
-  | ts.ParameterDeclaration
-  | ts.BindingElement;
 type Resolution =
   | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
-  | { kind: 'picker'; hook: ts.CallExpression; bindings: Bindings }
+  | { kind: 'picker'; hook: ts.CallExpression }
   | { kind: 'alert' }
   | { kind: 'provider' }
   | { kind: 'component-props'; caller: ts.JsxOpeningLikeElement }
   | { kind: 'boundary' }
   | { kind: 'missing' }
-  | { kind: 'undefined' }
   | { kind: 'unknown'; node: ts.Node; operation?: string };
 
-// References can recur through different invocations. A call site with
-// the same resolved target on the active path is a recursive call.
+// Reference expressions can recur through different non-recursive helper
+// invocations. Re-entering the same call expression instead signals a cycle.
 export function createTraceStack() {
-  type Context = Bindings | Callable;
-  const active = new Map<ValueNode, Set<Context>>();
+  const active = new Map<ValueNode, Set<Bindings>>();
   return {
-    enter(node: ValueNode, context: Context) {
+    enter(node: ValueNode, bindings: Bindings) {
       const current = active.get(node);
-      if (current?.has(context)) return false;
-      if (current) current.add(context);
-      else active.set(node, new Set([context]));
+      if (current && (ts.isCallExpression(node) || current.has(bindings)))
+        return false;
+      if (current) current.add(bindings);
+      else active.set(node, new Set([bindings]));
       return true;
     },
-    leave(node: ValueNode, context: Context) {
+    leave(node: ValueNode, bindings: Bindings) {
       const current = active.get(node);
-      current?.delete(context);
+      current?.delete(bindings);
       if (!current?.size) active.delete(node);
     },
   };
@@ -70,59 +63,13 @@ function isCallable(node: ts.Node): node is Callable {
   );
 }
 
-export function propertyName(node?: ts.Node): string | undefined {
-  if (!node) return;
-  if (ts.isComputedPropertyName(node)) {
-    const key = node.expression;
-    if (ts.isStringLiteralLike(key) || ts.isNumericLiteral(key))
-      return key.text;
-    return;
-  }
+function propertyName(node: ts.Node): string | undefined {
   if (
     ts.isIdentifier(node) ||
     ts.isStringLiteralLike(node) ||
     ts.isNumericLiteral(node)
   )
     return node.text;
-}
-
-function containingStatement(node: ts.Node): ts.Statement | undefined {
-  for (let current = node; current.parent; current = current.parent) {
-    if (ts.isFunctionLike(current) || ts.isClassLike(current)) return;
-    if (ts.isSourceFile(current.parent) || ts.isBlock(current.parent))
-      return ts.isStatement(current) ? current : undefined;
-  }
-}
-
-function isLaterWrite(
-  write: ts.BinaryExpression,
-  reference: ts.Node,
-  declaration: Writable,
-): boolean {
-  if (
-    write.pos < reference.end ||
-    write.getSourceFile() !== reference.getSourceFile()
-  )
-    return false;
-  const earlier = containingStatement(reference);
-  const later = containingStatement(write);
-  if (
-    !earlier ||
-    !later ||
-    earlier.parent !== later.parent ||
-    later.pos < earlier.end
-  )
-    return false;
-  const scope = earlier.parent;
-  // Source statements execute once. In a function, limit the proof to
-  // local variables declared in the same function body.
-  return (
-    ts.isSourceFile(scope) ||
-    (ts.isBlock(scope) &&
-      ts.isFunctionLike(scope.parent) &&
-      ts.isVariableDeclaration(declaration) &&
-      containingStatement(declaration)?.parent === scope)
-  );
 }
 
 export function createForwarding(
@@ -145,10 +92,7 @@ export function createForwarding(
     ts.ParameterDeclaration,
     ts.JsxOpeningLikeElement[]
   >();
-  const assignments = new Map<
-    Writable,
-    { path: (string | undefined)[]; write: ts.BinaryExpression }[]
-  >();
+  const assignments = new Map<ts.VariableDeclaration, ts.BinaryExpression[]>();
   const localComponents = new Set<ts.JsxOpeningLikeElement>();
   const forwardedInputs = new Set<ValueNode>();
   const functionCalls = new Map<Callable, ts.CallExpression[]>();
@@ -187,37 +131,6 @@ export function createForwarding(
     }
   }
 
-  function* expandArguments(
-    args: readonly ts.Expression[],
-  ): Generator<ts.Expression> {
-    for (const arg of args) {
-      if (ts.isSpreadElement(arg)) {
-        const tuple = unwrapExpression(arg.expression);
-        if (ts.isArrayLiteralExpression(tuple)) {
-          yield* expandArguments(tuple.elements);
-          continue;
-        }
-      }
-      yield arg;
-    }
-  }
-
-  function callArguments(args: readonly ts.Expression[]) {
-    if (!args.some(ts.isSpreadElement)) return args;
-    const expanded: ts.Expression[] = [];
-    for (const arg of expandArguments(args)) {
-      expanded.push(arg);
-      if (ts.isSpreadElement(arg)) break;
-    }
-    return expanded;
-  }
-
-  function argumentAt(args: readonly ts.Expression[], index: number) {
-    const last = args.at(-1);
-    // The first opaque spread may supply any position that follows it.
-    return args[index] ?? (last && ts.isSpreadElement(last) ? last : undefined);
-  }
-
   function callerArguments(
     param: ts.ParameterDeclaration,
   ): ts.Expression[] | undefined {
@@ -230,66 +143,34 @@ export function createForwarding(
     if (index < 0) return;
     const args: ts.Expression[] = [];
     for (const call of calls) {
-      const arg = argumentAt(callArguments(call.arguments), index);
-      if (arg && !ts.isOmittedExpression(arg)) {
-        const value = unwrapExpression(arg);
-        if (!ts.isIdentifier(value) || value.text !== 'undefined') {
-          args.push(arg);
-          continue;
-        }
-      }
-      if (param.initializer) args.push(param.initializer);
+      const arg = call.arguments[index];
+      if (arg && !ts.isSpreadElement(arg)) args.push(arg);
     }
     return args.length ? args : undefined;
   }
 
   function index(source: ts.SourceFile) {
-    const collectionCalls: ts.CallExpression[] = [];
     function visit(node: ts.Node) {
-      if (ts.isCallExpression(node)) {
-        collectionCalls.push(node);
+      collection.index(node);
+      if (ts.isCallExpression(node) && node.arguments.length) {
         const target = callableTarget(node.expression);
         // Toast helpers already report their own arguments at the call site.
-        if (target?.parameters.length && trackCallers(target)) {
+        if (target && trackCallers(target)) {
           const calls = functionCalls.get(target) ?? [];
           calls.push(node);
           functionCalls.set(target, calls);
         }
       }
-      if (ts.isVariableDeclaration(node)) collection.index(node);
       if (
         ts.isBinaryExpression(node) &&
         node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+        ts.isIdentifier(node.left)
       ) {
-        const path: (string | undefined)[] = [];
-        let receiver = node.left;
-        while (
-          ts.isPropertyAccessExpression(receiver) ||
-          ts.isElementAccessExpression(receiver)
-        ) {
-          const access = receiver;
-          if (ts.isPropertyAccessExpression(access))
-            path.unshift(access.name.text);
-          else {
-            const key = access.argumentExpression;
-            path.unshift(
-              ts.isStringLiteralLike(key) || ts.isNumericLiteral(key)
-                ? key.text
-                : undefined,
-            );
-          }
-          receiver = access.expression;
-        }
-        const target = ts.isIdentifier(receiver) && declaration(receiver);
-        if (
-          target &&
-          (ts.isVariableDeclaration(target) ||
-            ts.isParameter(target) ||
-            ts.isBindingElement(target))
-        ) {
+        const target = declaration(node.left);
+        if (target && ts.isVariableDeclaration(target)) {
           const writes = assignments.get(target) ?? [];
-          writes.push({ path, write: node });
+          writes.push(node);
           assignments.set(target, writes);
         }
       }
@@ -315,7 +196,6 @@ export function createForwarding(
       ts.forEachChild(node, visit);
     }
     visit(source);
-    for (const call of collectionCalls) collection.index(call);
   }
 
   function bindCall(
@@ -326,15 +206,9 @@ export function createForwarding(
   ): BoundValue[] {
     if (!target.body) return [];
     const bindings = new Map(closure);
-    const supplied = callArguments(args);
     for (const [index, param] of target.parameters.entries()) {
-      const argument = argumentAt(supplied, index);
-      bindings.set(
-        param,
-        argument && !ts.isOmittedExpression(argument)
-          ? { node: argument, bindings: caller }
-          : undefined,
-      );
+      const argument = args[index];
+      bindings.set(param, argument && { node: argument, bindings: caller });
     }
     const results =
       returns.get(target.body) ?? returnedExpressions(target.body);
@@ -344,7 +218,7 @@ export function createForwarding(
       scope: Bindings = bindings,
     ): Scalar | undefined {
       const binding = ts.isIdentifier(node) && declaration(node);
-      if (binding && ts.isParameter(binding) && !assignments.has(binding)) {
+      if (binding && ts.isParameter(binding)) {
         const supplied = scope.get(binding);
         if (supplied && !ts.isJsxText(supplied.node))
           return suppliedLiteral(supplied.node, supplied.bindings);
@@ -354,11 +228,11 @@ export function createForwarding(
     return results
       .filter(node => {
         const guard = earlyReturnTest(target.body, node);
-        if (!guard) return true;
-        const selected =
-          evaluateTest(guard.test, suppliedLiteral) ??
-          membershipTest(guard.test, suppliedLiteral);
-        return selected === undefined || selected === guard.when;
+        return (
+          !guard ||
+          (evaluateTest(guard, suppliedLiteral) !== true &&
+            membershipTest(guard, suppliedLiteral) !== true)
+        );
       })
       .map(node => ({ node, bindings }));
   }
@@ -395,92 +269,9 @@ export function createForwarding(
       path: readonly string[],
     ): Generator<Resolution> {
       for (const result of values) {
-        if (
-          (result.kind === 'missing' || result.kind === 'undefined') &&
-          fallback
-        )
+        if (result.kind === 'missing' && fallback)
           yield* read({ node: fallback, bindings }, path);
         else yield result;
-      }
-    }
-
-    const defaultBranches = new Set<ts.ConditionalExpression>();
-
-    function* readDefaultedArgument(
-      value: BoundValue,
-      fallback: ts.Expression,
-      scope: Bindings,
-      path: readonly string[],
-      reference: ts.Node,
-    ): Generator<Resolution> {
-      // Apply the parameter default to a missing argument. A missing
-      // property on an object that was supplied does not use the default.
-      for (const argument of [...read(value, [], reference)]) {
-        if (argument.kind === 'missing' || argument.kind === 'undefined') {
-          yield* read({ node: fallback, bindings: scope }, path, reference);
-        } else if (argument.kind === 'value' && !isCallable(argument.node)) {
-          const { node, bindings } = argument;
-          if (ts.isConditionalExpression(node)) {
-            if (defaultBranches.has(node)) {
-              yield { kind: 'unknown', node, operation: 'recursive value' };
-              continue;
-            }
-            defaultBranches.add(node);
-            try {
-              for (const branch of [node.whenTrue, node.whenFalse])
-                yield* readDefaultedArgument(
-                  { node: branch, bindings },
-                  fallback,
-                  scope,
-                  path,
-                  reference,
-                );
-            } finally {
-              defaultBranches.delete(node);
-            }
-          } else if (path.length)
-            yield* read({ node, bindings }, path, reference);
-          else yield argument;
-        } else yield argument;
-      }
-    }
-
-    function* readWrites(
-      decl: Writable,
-      bindings: Bindings,
-      path: readonly string[],
-      reference: ts.Node,
-    ): Generator<Resolution> {
-      const writes = assignments.get(decl);
-      if (writes) {
-        for (const { path: changed, write } of writes) {
-          const affectsRead = changed.every(
-            (key, index) =>
-              key === undefined ||
-              index >= path.length ||
-              path[index] === collectionItem ||
-              key === path[index],
-          );
-          if (!affectsRead || isLaterWrite(write, reference, decl)) continue;
-          if (changed.length > path.length || changed.includes(undefined))
-            yield {
-              kind: 'unknown',
-              node: write,
-              operation: 'property assignment',
-            };
-          else if (write.operatorToken.kind === ts.SyntaxKind.EqualsToken)
-            yield* read(
-              { node: write.right, bindings },
-              path.slice(changed.length),
-              reference,
-            );
-          else
-            yield {
-              kind: 'unknown',
-              node: write,
-              operation: 'compound assignment',
-            };
-        }
       }
     }
 
@@ -491,7 +282,6 @@ export function createForwarding(
       reference: ts.Node,
     ): Generator<Resolution> {
       if (ts.isBindingElement(decl) && !decl.dotDotDotToken) {
-        yield* readWrites(decl, bindings, path, reference);
         const key = ts.isArrayBindingPattern(decl.parent)
           ? String(decl.parent.elements.indexOf(decl))
           : propertyName(decl.propertyName ?? decl.name);
@@ -506,18 +296,15 @@ export function createForwarding(
           return;
         }
       } else if (ts.isParameter(decl)) {
-        yield* readWrites(decl, bindings, path, reference);
         const bound = bindings.get(decl);
         if (bindings.has(decl)) {
-          if (bound && decl.initializer)
-            yield* readDefaultedArgument(
-              bound,
+          if (bound)
+            yield* withDefault(
+              read(bound, path, reference),
               decl.initializer,
               bindings,
               path,
-              reference,
             );
-          else if (bound) yield* read(bound, path, reference);
           else if (decl.initializer)
             yield* read({ node: decl.initializer, bindings }, path, reference);
           else yield { kind: 'missing' };
@@ -559,17 +346,17 @@ export function createForwarding(
             [collectionItem, ...path],
             reference,
           )) {
-            if (result.kind === 'missing' || result.kind === 'undefined')
-              continue;
+            if (result.kind === 'missing') continue;
             found = true;
             if (guard && result.kind === 'value') {
               const literal = scalarLiteral(result.node);
-              if (literal !== undefined) {
-                const selected = evaluateTest(guard.test, node =>
+              if (
+                literal !== undefined &&
+                evaluateTest(guard, node =>
                   declaration(node) === decl ? literal : scalarLiteral(node),
-                );
-                if (selected !== undefined && selected !== guard.when) continue;
-              }
+                ) === true
+              )
+                continue;
             }
             yield result;
           }
@@ -585,25 +372,22 @@ export function createForwarding(
             path,
             path.length ? reference : decl.initializer,
           );
-        const writes = ts.isVariableDeclaration(decl) && assignments.has(decl);
-        if (ts.isVariableDeclaration(decl))
-          yield* readWrites(decl, bindings, path, reference);
-        const appends = collection.appends.get(decl);
-        if (appends && path[0] === collectionItem)
-          for (const appended of appends)
+        const writes = ts.isVariableDeclaration(decl) && assignments.get(decl);
+        if (writes) {
+          for (const write of writes) {
+            if (write.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+              yield* read({ node: write.right, bindings }, path, reference);
+            else
+              yield {
+                kind: 'unknown',
+                node: write,
+                operation: 'compound assignment',
+              };
+          }
+        }
+        if (path[0] === collectionItem)
+          for (const appended of collection.appends.get(decl) ?? [])
             yield* read({ node: appended, bindings }, path.slice(1), reference);
-        else if (
-          appends &&
-          decl.initializer &&
-          ts.isArrayLiteralExpression(decl.initializer) &&
-          arrayIndex.test(path[0] ?? '') &&
-          Number(path[0]) >= decl.initializer.elements.length
-        )
-          yield {
-            kind: 'unknown',
-            node: reference,
-            operation: 'array index after append',
-          };
         if (decl.initializer || writes) return;
       } else if (isCallable(decl) && !path.length) {
         yield { kind: 'value', node: decl, bindings };
@@ -699,15 +483,11 @@ export function createForwarding(
         return;
       }
 
-      if (
-        ts.isVoidExpression(node) ||
-        (ts.isIdentifier(node) && node.text === 'undefined')
-      ) {
-        yield { kind: path.length ? 'missing' : 'undefined' };
-        return;
-      }
-
       if (ts.isIdentifier(node)) {
+        if (node.text === 'undefined') {
+          yield { kind: 'missing' };
+          return;
+        }
         const decl = declaration(node);
         if (decl) {
           yield* readDeclaration(decl, bindings, path, reference);
@@ -749,23 +529,13 @@ export function createForwarding(
         yield* read({ node: node.left, bindings }, path, reference);
         yield* read({ node: node.right, bindings }, path, reference);
         return;
-      } else if (ts.isArrayLiteralExpression(node)) {
-        const [index, ...rest] = path;
-        if (index === collectionItem) {
-          for (const element of node.elements)
-            yield* read({ node: element, bindings }, rest, reference);
-          if (!node.elements.length) yield { kind: 'missing' };
-        } else if (arrayIndex.test(index)) {
-          const offset = Number(index);
-          if (node.elements.slice(0, offset + 1).some(ts.isSpreadElement))
-            yield { kind: 'unknown', node: reference };
-          else {
-            const element = node.elements[offset];
-            if (element && !ts.isOmittedExpression(element))
-              yield* read({ node: element, bindings }, rest, reference);
-            else yield { kind: 'missing' };
-          }
-        } else yield { kind: 'unknown', node: reference };
+      } else if (
+        path[0] === collectionItem &&
+        ts.isArrayLiteralExpression(node)
+      ) {
+        for (const element of node.elements)
+          yield* read({ node: element, bindings }, path.slice(1), reference);
+        if (!node.elements.length) yield { kind: 'missing' };
         return;
       } else if (ts.isObjectLiteralExpression(node)) {
         const [key, ...rest] = path;
@@ -791,15 +561,7 @@ export function createForwarding(
               else yield { kind: 'unknown', node: member.name };
             } else yield* readDeclaration(member, bindings, rest, reference);
             return;
-          } else if (
-            ts.isComputedPropertyName(member.name) &&
-            propertyName(member.name) === undefined
-          )
-            yield {
-              kind: 'unknown',
-              node: member.name,
-              operation: 'computed property',
-            };
+          }
         }
         yield { kind: 'missing' };
         return;
@@ -849,7 +611,7 @@ export function createForwarding(
           ['t', '0'].includes(path[0]) &&
           isPickerHook(node.expression)
         ) {
-          yield { kind: 'picker', hook: node, bindings };
+          yield { kind: 'picker', hook: node };
           return;
         }
         if (
@@ -875,21 +637,13 @@ export function createForwarding(
             isCallable(callee.node) &&
             callee.node.body
           ) {
-            if (!active.enter(node, callee.node)) {
-              yield { kind: 'unknown', node, operation: 'recursive value' };
-              continue;
-            }
-            try {
-              for (const result of bindCall(
-                callee.node,
-                node.arguments,
-                bindings,
-                callee.bindings,
-              ))
-                yield* read(result, path, reference);
-            } finally {
-              active.leave(node, callee.node);
-            }
+            for (const result of bindCall(
+              callee.node,
+              node.arguments,
+              bindings,
+              callee.bindings,
+            ))
+              yield* read(result, path, reference);
           } else {
             yield {
               kind: 'unknown',

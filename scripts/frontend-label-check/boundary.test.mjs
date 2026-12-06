@@ -11,7 +11,7 @@ const courseEndpoint = 'GET /order/admin/orders/shifus';
 const requeueEndpoint =
   'POST /shifu/admin/operations/credit-notifications/{notification_bid}/requeue';
 
-function project(t, route = 'endpoints[key]') {
+function project(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'label-boundary-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   function write(file, content) {
@@ -40,7 +40,7 @@ function project(t, route = 'endpoints[key]') {
       "import { gen } from '../lib/api';",
       "import endpoints from './endpoint-definitions';",
       'const api = {} as Record<keyof typeof endpoints, ReturnType<typeof gen>>;',
-      `for (const key in endpoints) api[key] = gen(${route});`,
+      'for (const key in endpoints) api[key] = gen(endpoints[key]);',
       'export default api;',
     ].join('\n'),
   );
@@ -172,20 +172,4 @@ test('an arbitrary API message and a lookalike client remain unresolved', t => {
       'src/Unknown.tsx:7:45 toast description unresolved "other.requeueAdminOperationCreditNotification()" from src/Unknown.tsx:6:22',
     ].join('\n'),
   );
-});
-
-test('an API binding must register the route for the same key', t => {
-  const { write, scan } = project(t, "endpoints['getProviderInfo']");
-  write(
-    'src/Requeue.tsx',
-    [
-      "import api from '@/api';",
-      "import { toast } from './hooks/use-toast';",
-      'export async function Requeue() {',
-      '  const result = await api.requeueAdminOperationCreditNotification();',
-      '  toast({ description: result.message });',
-      '}',
-    ].join('\n'),
-  );
-  assert.match(scan(), /toast description unresolved/);
 });
