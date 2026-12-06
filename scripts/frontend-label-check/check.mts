@@ -853,7 +853,23 @@ export function scan(
       use: ValueNode,
     ): void {
       if (!visible(name)) return;
-      if (library) inspectLibraryProp(name, value, use);
+      if (name === 'dangerouslySetInnerHTML' && intrinsic) {
+        inspectObject(
+          value,
+          (key, item) => {
+            if (key === '__html')
+              inspect(
+                item.node,
+                'rendered HTML',
+                item.bindings,
+                ts.isObjectLiteralExpression(value.node) ? item.node : attr,
+                true,
+              );
+          },
+          'rendered HTML',
+          attr,
+        );
+      } else if (library) inspectLibraryProp(name, value, use);
       else if (
         labelAttributes.has(name) ||
         (inputValueProps.has(name) && isButtonInput(caller))
@@ -878,23 +894,7 @@ export function scan(
     const value = init && (ts.isJsxExpression(init) ? init.expression : init);
     if (!value) return;
     const name = attr.name.getText();
-    if (name === 'dangerouslySetInnerHTML' && intrinsic && visible(name)) {
-      inspectObject(
-        { node: value, bindings: empty },
-        (key, item) => {
-          if (key === '__html')
-            inspect(
-              item.node,
-              'rendered HTML',
-              item.bindings,
-              ts.isObjectLiteralExpression(value) ? item.node : attr,
-              true,
-            );
-        },
-        'rendered HTML',
-        attr,
-      );
-    } else inspectProp(name, { node: value, bindings: empty }, value);
+    inspectProp(name, { node: value, bindings: empty }, value);
   }
 
   const toastOptionCalls = new Set(['toast', 'toastOnce']);
