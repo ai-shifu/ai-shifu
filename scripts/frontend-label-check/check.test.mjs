@@ -762,3 +762,27 @@ test('assignments to destructured local bindings remain visible to wording check
     ],
   );
 });
+
+test('a parameter default applies to the argument and not to a missing property', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      "function caption(copy: { label?: string } = { label: 'Default caption' }) { return copy.label; }",
+      'declare const omit: boolean;',
+      'const view = <>',
+      '  <button>{caption({})}</button>',
+      '  <button>{caption({ label: undefined })}</button>',
+      '  <button>{caption()}</button>',
+      "  <button>{caption(omit ? undefined : { label: t('save') })}</button>",
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording, f.usage.line]),
+    [
+      ['literal', 'Default caption', 8],
+      ['literal', 'Default caption', 9],
+    ],
+  );
+});
