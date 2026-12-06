@@ -19,6 +19,12 @@ export function createSourceBoundary(
       ?.valueDeclaration;
   }
 
+  function indexBinding(node: ts.Expression) {
+    while (ts.isAsExpression(node) || ts.isParenthesizedExpression(node))
+      node = node.expression;
+    return ts.isIdentifier(node) ? declaration(node) : undefined;
+  }
+
   const client = source('/api/index.ts');
   const registry = source('/api/endpoint-definitions.ts');
   const clientExport = defaultExport(client);
@@ -34,19 +40,31 @@ export function createSourceBoundary(
         importedModule(stmt.expression) !== registry
       )
         return false;
+      if (!ts.isVariableDeclarationList(stmt.initializer)) return false;
+      const [loopKey] = stmt.initializer.declarations;
+      if (!loopKey || !ts.isIdentifier(loopKey.name)) return false;
       const body = ts.isBlock(stmt.statement)
         ? stmt.statement.statements
         : [stmt.statement];
       return body.some(statement => {
         if (!ts.isExpressionStatement(statement)) return false;
         const entry = statement.expression;
+        if (
+          !ts.isBinaryExpression(entry) ||
+          entry.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+          !ts.isElementAccessExpression(entry.left) ||
+          declaration(entry.left.expression) !== clientValue ||
+          indexBinding(entry.left.argumentExpression) !== loopKey ||
+          !ts.isCallExpression(entry.right) ||
+          declaration(entry.right.expression)?.getSourceFile() !== generator
+        )
+          return false;
+        const [route] = entry.right.arguments;
         return (
-          ts.isBinaryExpression(entry) &&
-          entry.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-          ts.isElementAccessExpression(entry.left) &&
-          declaration(entry.left.expression) === clientValue &&
-          ts.isCallExpression(entry.right) &&
-          declaration(entry.right.expression)?.getSourceFile() === generator
+          !!route &&
+          ts.isElementAccessExpression(route) &&
+          importedModule(route.expression) === registry &&
+          indexBinding(route.argumentExpression) === loopKey
         );
       });
     });
