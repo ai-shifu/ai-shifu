@@ -364,6 +364,47 @@ export function createForwarding(
       }
     }
 
+    const defaultBranches = new Set<ts.ConditionalExpression>();
+
+    function* readDefaultedArgument(
+      value: BoundValue,
+      fallback: ts.Expression,
+      scope: Bindings,
+      path: readonly string[],
+      reference: ts.Node,
+    ): Generator<Resolution> {
+      // Apply the parameter default to a missing argument. A missing
+      // property on an object that was supplied does not use the default.
+      for (const argument of [...read(value, [], reference)]) {
+        if (argument.kind === 'missing' || argument.kind === 'undefined') {
+          yield* read({ node: fallback, bindings: scope }, path, reference);
+        } else if (argument.kind === 'value' && !isCallable(argument.node)) {
+          const { node, bindings } = argument;
+          if (ts.isConditionalExpression(node)) {
+            if (defaultBranches.has(node)) {
+              yield { kind: 'unknown', node, operation: 'recursive value' };
+              continue;
+            }
+            defaultBranches.add(node);
+            try {
+              for (const branch of [node.whenTrue, node.whenFalse])
+                yield* readDefaultedArgument(
+                  { node: branch, bindings },
+                  fallback,
+                  scope,
+                  path,
+                  reference,
+                );
+            } finally {
+              defaultBranches.delete(node);
+            }
+          } else if (path.length)
+            yield* read({ node, bindings }, path, reference);
+          else yield argument;
+        } else yield argument;
+      }
+    }
+
     function* readWrites(
       decl: Writable,
       bindings: Bindings,
@@ -428,13 +469,15 @@ export function createForwarding(
         yield* readWrites(decl, bindings, path, reference);
         const bound = bindings.get(decl);
         if (bindings.has(decl)) {
-          if (bound)
-            yield* withDefault(
-              read(bound, path, reference),
+          if (bound && decl.initializer)
+            yield* readDefaultedArgument(
+              bound,
               decl.initializer,
               bindings,
               path,
+              reference,
             );
+          else if (bound) yield* read(bound, path, reference);
           else if (decl.initializer)
             yield* read({ node: decl.initializer, bindings }, path, reference);
           else yield { kind: 'missing' };
