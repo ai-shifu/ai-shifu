@@ -456,16 +456,10 @@ const ListenPlaybackSpeedPlayerAction = memo(
               const optionLabel = t('module.chat.listenPlaybackSpeedValue', {
                 speed: option,
               });
-              const optionAriaLabel = t(
-                'module.chat.listenPlaybackSpeedOptionAriaLabel',
-                {
-                  speed: option,
-                },
-              );
               return (
                 <button
                   aria-checked={isSelected}
-                  aria-label={optionAriaLabel}
+                  aria-label={optionLabel}
                   className={cn(
                     'listen-playback-speed-option',
                     isSelected && 'listen-playback-speed-option--active',
@@ -473,7 +467,7 @@ const ListenPlaybackSpeedPlayerAction = memo(
                   key={option}
                   onClick={() => handlePlaybackSpeedChange(option)}
                   role='radio'
-                  title={optionAriaLabel}
+                  title={optionLabel}
                   type='button'
                 >
                   <span className='listen-playback-speed-option__label'>
@@ -2274,12 +2268,9 @@ const ListenModeSlideRenderer = ({
 
   const playerCustomActions = useCallback(
     (context: SlidePlayerCustomActionContext) => {
-      const playbackSpeedLabel = t(
-        'module.chat.listenPlaybackSpeedOptionAriaLabel',
-        {
-          speed: playbackSpeed,
-        },
-      );
+      const playbackSpeedLabel = t('module.chat.listenPlaybackSpeedValue', {
+        speed: playbackSpeed,
+      });
       const playbackSpeedAction = (
         <ListenPlaybackSpeedPlayerAction
           ariaLabel={t('module.chat.listenPlaybackSpeedAriaLabel', {
@@ -2480,7 +2471,7 @@ const ListenModeSlideRenderer = ({
     >
       <Image
         src={AskIcon.src}
-        alt=''
+        alt={t('module.chat.ask')}
         width={14}
         height={14}
       />

@@ -46,7 +46,6 @@
   "listenModeTtsDisabled": "لم يتم تفعيل وضع الاستماع للدورة الحالية، ولا يمكن استخدامه",
   "listenPlaybackSpeedAriaLabel": "سرعة التشغيل: {speed}",
   "listenPlaybackSpeedLabel": "سرعة التشغيل",
-  "listenPlaybackSpeedOptionAriaLabel": "{speed} ضعف السرعة العادية",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "تم بلوغ الحد العام للجلسات الصوتية النشطة.",

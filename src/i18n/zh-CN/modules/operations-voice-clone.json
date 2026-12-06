@@ -24,7 +24,7 @@
     "courseId": "课程ID",
     "createdAt": "创建时间",
     "displayName": "音色名称",
-    "durationSeconds": "{seconds} 秒",
+    "durationSeconds": "{seconds}s",
     "empty": "未选择记录",
     "failureDetail": "失败详情",
     "minimax": "MiniMax 信息",

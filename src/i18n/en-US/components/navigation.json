@@ -1,5 +1,6 @@
 {
   "__namespace__": "component.navigation",
+  "adminSidebarLoading": "Loading admin navigation",
   "breadcrumb": "Breadcrumb",
   "contactUs": "Contact Us",
   "foldSidebar": "Collapse navigation",

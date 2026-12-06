@@ -64,7 +64,7 @@ const CompletedSection = memo(() => {
         <Image
           className={styles.paySuccessBg}
           src={paySuccessBg.src}
-          alt=''
+          alt={t('module.pay.paySuccessBackgroundAlt')}
         />
       </div>
       <PayModalFooter className={styles.payModalFooter} />

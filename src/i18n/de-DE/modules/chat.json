@@ -46,7 +46,6 @@
   "listenModeTtsDisabled": "Der Hörmodus ist für diesen Kurs nicht aktiviert.",
   "listenPlaybackSpeedAriaLabel": "Wiedergabegeschwindigkeit: {speed}",
   "listenPlaybackSpeedLabel": "Wiedergabegeschwindigkeit",
-  "listenPlaybackSpeedOptionAriaLabel": "{speed}-fache Normalgeschwindigkeit",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Das Limit für aktive Sprachsitzungen auf dieser Website wurde erreicht.",

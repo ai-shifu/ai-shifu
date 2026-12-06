@@ -24,7 +24,7 @@
     "courseId": "کورس ID",
     "createdAt": "تخلیق کا وقت",
     "displayName": "آواز کا نام",
-    "durationSeconds": "{seconds} سیکنڈ",
+    "durationSeconds": "{seconds}s",
     "empty": "کوئی ریکارڈ منتخب نہیں کیا گیا۔",
     "failureDetail": "ناکامی کی تفصیلات",
     "minimax": "MiniMax معلومات",
