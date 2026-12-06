@@ -586,7 +586,10 @@ export function scan(
               } finally {
                 active.leave(node, result.node);
               }
-            } else if (result.kind !== 'missing') {
+            } else if (
+              result.kind !== 'missing' &&
+              result.kind !== 'undefined'
+            ) {
               const unknown = result.kind === 'unknown' && result.operation;
               if (unknown) record(result.node, unknown, 'unresolved');
               else record(node, node.expression.getText() + '()', 'unresolved');
@@ -601,6 +604,7 @@ export function scan(
             ts.SyntaxKind.NullKeyword,
             ts.SyntaxKind.TrueKeyword,
             ts.SyntaxKind.FalseKeyword,
+            ts.SyntaxKind.VoidExpression,
           ].includes(node.kind)
         ) {
           record(node, ts.SyntaxKind[node.kind], 'unresolved');

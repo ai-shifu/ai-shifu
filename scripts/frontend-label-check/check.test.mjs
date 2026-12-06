@@ -697,3 +697,26 @@ test('helper parameter writes can change the caption supplied by the caller', ()
     ],
   );
 });
+
+test('undefined values override earlier spread properties and still trigger destructuring defaults', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "const overrides = { label: undefined, 'aria-label': void 0 };",
+      "const copy = { label: 'Old caption', ...overrides };",
+      "const kept = { label: 'Still visible', ...undefined };",
+      "function caption({ label = 'Default caption' }) { return label; }",
+      'const view = <>',
+      "  <button aria-label='Old name' {...overrides}>{copy.label}</button>",
+      '  <button>{caption(overrides)}</button>',
+      '  <button>{kept.label}</button>',
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.role, f.wording]),
+    [
+      ['literal', 'visible text', 'Default caption'],
+      ['literal', 'visible text', 'Still visible'],
+    ],
+  );
+});
