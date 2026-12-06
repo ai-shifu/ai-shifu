@@ -3,6 +3,7 @@ import { collectionItem, jsxMapCollection } from './collection-values.mts';
 import {
   createForwarding,
   createTraceStack,
+  propertyName,
   type Bindings,
   type BoundValue,
   type ValueNode,
@@ -498,59 +499,65 @@ export function scan(
                 options: ts.Expression,
                 scope: Bindings,
               ): boolean {
-                return everyBranch(
-                  { node: options, bindings: scope },
-                  option => {
-                    function inspectProperty(property: string): boolean {
-                      const outcomes = [
-                        ...forwarding.resolve(option, false, [property]),
-                      ].map(language => {
-                        if (language.kind === 'boundary') return true;
-                        if (
-                          language.kind === 'value' &&
-                          !forwarding.isCallable(language.node)
-                        ) {
-                          const values = ts.isArrayLiteralExpression(
-                            language.node,
-                          )
-                            ? language.node.elements
-                            : [language.node];
-                          for (const value of values)
-                            inspect(
-                              value,
-                              'translation language',
-                              language.bindings,
-                              use,
-                            );
-                          return everyBranch(
-                            {
-                              node: language.node,
-                              bindings: language.bindings,
-                            },
-                            ({ node }) =>
+                function inspectOptions(option: BoundValue): boolean {
+                  function inspectProperty(property: string): boolean {
+                    const outcomes = [
+                      ...forwarding.resolve(option, false, [property]),
+                    ].map(language => {
+                      if (language.kind === 'boundary') return true;
+                      if (
+                        language.kind === 'value' &&
+                        !forwarding.isCallable(language.node)
+                      )
+                        return everyBranch(
+                          { node: language.node, bindings: language.bindings },
+                          ({ node, bindings }) => {
+                            if (
                               property === 'lngs' &&
                               ts.isArrayLiteralExpression(node)
-                                ? node.elements.length > 0
-                                : ts.isStringLiteralLike(node) &&
-                                  node.text !== '',
-                            true,
-                          );
-                        }
-                        if (
-                          language.kind === 'unknown' &&
-                          ts.isObjectLiteralExpression(option.node)
-                        )
-                          record(
-                            language.node,
-                            language.operation ?? language.node.getText(),
-                            'unresolved',
-                          );
-                        return false;
-                      });
-                      return outcomes.length > 0 && outcomes.every(Boolean);
-                    }
-                    return inspectProperty('lngs') || inspectProperty('lng');
-                  },
+                            ) {
+                              for (const element of node.elements)
+                                inspect(
+                                  element,
+                                  'translation language',
+                                  bindings,
+                                  use,
+                                );
+                              return node.elements.length > 0;
+                            }
+                            inspect(
+                              node,
+                              'translation language',
+                              bindings,
+                              use,
+                            );
+                            return (
+                              ts.isStringLiteralLike(node) && node.text !== ''
+                            );
+                          },
+                          true,
+                        );
+                      if (
+                        language.kind === 'unknown' &&
+                        ts.isObjectLiteralExpression(option.node)
+                      )
+                        record(
+                          language.node,
+                          language.operation ?? language.node.getText(),
+                          'unresolved',
+                        );
+                      return false;
+                    });
+                    return outcomes.length > 0 && outcomes.every(Boolean);
+                  }
+                  return inspectProperty('lngs') || inspectProperty('lng');
+                }
+                const reference = { node: options, bindings: scope };
+                // Keep writes reached through the reference. When the options
+                // alternate between lng and lngs, also inspect each object.
+                return (
+                  inspectOptions(reference) ||
+                  everyBranch(reference, inspectOptions)
                 );
               }
               let callSetsLanguage = false;
@@ -665,16 +672,6 @@ export function scan(
     } else if (libraryLabelProp(name)) {
       inspect(value.node, name, value.bindings, use);
     }
-  }
-
-  function propertyName(name: ts.PropertyName | undefined) {
-    if (
-      name &&
-      (ts.isIdentifier(name) ||
-        ts.isStringLiteralLike(name) ||
-        ts.isNumericLiteral(name))
-    )
-      return name.text;
   }
 
   function hasProperty(value: BoundValue, name: string): boolean {

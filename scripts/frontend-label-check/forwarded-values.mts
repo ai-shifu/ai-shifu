@@ -70,7 +70,8 @@ function isCallable(node: ts.Node): node is Callable {
   );
 }
 
-function propertyName(node: ts.Node): string | undefined {
+export function propertyName(node?: ts.Node): string | undefined {
+  if (!node) return;
   if (ts.isComputedPropertyName(node)) {
     const key = node.expression;
     if (ts.isStringLiteralLike(key) || ts.isNumericLiteral(key))
