@@ -502,6 +502,9 @@ test('a forwarded fixed hook stays in force on branches that inherit it', () => 
       "  <button>{t('close', { lng: '' })}</button>",
       "  <button>{t('close', { lng: i18n.language })}</button>",
       "  <button>{t('close', { lng: inherit ? '' : i18n.language })}</button>",
+      "  <button>{t('close', { lng: inherit ? i18n.language : i18n.language })}</button>",
+      "  <button>{t('close', inherit ? { lng: i18n.language } : { lngs: [i18n.language] })}</button>",
+      "  <button>{t('close', { lngs: [i18n.language], lng: 'en-US' })}</button>",
       '</>;',
     ].join('\n'),
   });
