@@ -25,6 +25,10 @@ type Callable =
   | ts.ArrowFunction
   | ts.FunctionExpression
   | ts.MethodDeclaration;
+type Writable =
+  | ts.VariableDeclaration
+  | ts.ParameterDeclaration
+  | ts.BindingElement;
 type Resolution =
   | { kind: 'value'; node: ValueNode | Callable; bindings: Bindings }
   | { kind: 'picker'; hook: ts.CallExpression; bindings: Bindings }
@@ -102,7 +106,7 @@ export function createForwarding(
     ts.JsxOpeningLikeElement[]
   >();
   const assignments = new Map<
-    ts.VariableDeclaration | ts.ParameterDeclaration,
+    Writable,
     { path: (string | undefined)[]; write: ts.BinaryExpression }[]
   >();
   const localComponents = new Set<ts.JsxOpeningLikeElement>();
@@ -240,7 +244,9 @@ export function createForwarding(
         const target = ts.isIdentifier(receiver) && declaration(receiver);
         if (
           target &&
-          (ts.isVariableDeclaration(target) || ts.isParameter(target))
+          (ts.isVariableDeclaration(target) ||
+            ts.isParameter(target) ||
+            ts.isBindingElement(target))
         ) {
           const writes = assignments.get(target) ?? [];
           writes.push({ path, write: node });
@@ -359,7 +365,7 @@ export function createForwarding(
     }
 
     function* readWrites(
-      decl: ts.VariableDeclaration | ts.ParameterDeclaration,
+      decl: Writable,
       bindings: Bindings,
       path: readonly string[],
       reference: ts.Node,
@@ -404,6 +410,7 @@ export function createForwarding(
       reference: ts.Node,
     ): Generator<Resolution> {
       if (ts.isBindingElement(decl) && !decl.dotDotDotToken) {
+        yield* readWrites(decl, bindings, path, reference);
         const key = ts.isArrayBindingPattern(decl.parent)
           ? String(decl.parent.elements.indexOf(decl))
           : propertyName(decl.propertyName ?? decl.name);
