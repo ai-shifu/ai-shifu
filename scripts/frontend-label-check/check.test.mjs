@@ -741,3 +741,24 @@ test('non-visible JSX contents are skipped while accessible attributes and other
     ],
   );
 });
+
+test('assignments to destructured local bindings remain visible to wording checks', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      "import { useTranslation } from 'react-i18next';",
+      'const { t } = useTranslation();',
+      "let { label } = { label: t('save') };",
+      "let [secondary] = [t('close')];",
+      "label = 'Save draft';",
+      "secondary = 'Close lesson';",
+      'const view = <><button>{label}</button><button>{secondary}</button></>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording]),
+    [
+      ['literal', 'Save draft'],
+      ['literal', 'Close lesson'],
+    ],
+  );
+});
