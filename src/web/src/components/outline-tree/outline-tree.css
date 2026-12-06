@@ -1,5 +1,5 @@
 .outline-tree_lesson {
-  margin-inline-start: 16px;
+  margin-inline-start: 24px;
 }
 
 .outline-tree_lesson
@@ -22,9 +22,6 @@
   transition: background-color 0.2s ease;
 }
 
-.outline-tree_lesson .outline-tree_node {
-  padding-inline-start: 4px;
-}
 .outline-tree_title {
   display: inline-block; /* 宽度由内容决定 */
   max-width: 100%; /* 可以被压缩 */

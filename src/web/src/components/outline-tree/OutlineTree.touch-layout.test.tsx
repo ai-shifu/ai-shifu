@@ -280,11 +280,11 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
     const chapterTitleBox = (await firstRow
       .getByText('Chapter', { exact: true })
       .boundingBox())!;
-    expect(firstLessonTitleBox.x).toBeGreaterThan(chapterTitleBox.x);
+    expect(firstLessonTitleBox.x - chapterTitleBox.x).toBe(8);
     expect(firstLessonTitleBox.x).toBe(
       (await page.getByText('First lesson').boundingBox())?.x,
     );
-    expect(firstLessonTitleBox.x - secondRowBox.x).toBeLessThan(32);
+    expect(firstLessonTitleBox.x - secondRowBox.x).toBe(24);
     expect((await selectedBadge.boundingBox())?.x).toBe(lastBadgeBox.x);
     expect(await lessonSettings.isVisible()).toBe(false);
     await secondLessonTitle.hover();
