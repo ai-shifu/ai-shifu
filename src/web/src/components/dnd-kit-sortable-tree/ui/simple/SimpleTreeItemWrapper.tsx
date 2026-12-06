@@ -4,12 +4,6 @@
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, Plus, Settings } from 'lucide-react';
 import React, { forwardRef } from 'react';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/Tooltip';
 import type { TreeItemComponentProps } from '../../types';
 import './simple-tree-item-wrapper.css';
 
@@ -18,10 +12,7 @@ interface SimpleTreeItemWrapperProps<T = {}> extends TreeItemComponentProps<T> {
   readonly?: boolean;
   chapter?: {
     label?: string;
-    lessonStatus?: {
-      badges: React.ReactNode;
-      description: string;
-    };
+    lessonStatus?: React.ReactNode;
     onSettingsClick?: React.MouseEventHandler<HTMLButtonElement>;
     onAddClick?: React.MouseEventHandler<HTMLButtonElement>;
     showAdd?: boolean;
@@ -101,21 +92,6 @@ export const SimpleTreeItemWrapper = forwardRef<
     event.preventDefault();
     event.currentTarget.click();
   };
-  const lessonStatus = chapter?.lessonStatus;
-  const settingsButton = chapter?.onSettingsClick && (
-    <button
-      type='button'
-      className={clsx('outline-tree_action-button', !lessonStatus && 'mr-1')}
-      onMouseDown={event => {
-        event.stopPropagation();
-        event.preventDefault();
-      }}
-      onClick={chapter.onSettingsClick}
-      aria-label='chapter-settings'
-    >
-      <Settings size={16} />
-    </button>
-  );
 
   return (
     <li
@@ -182,12 +158,10 @@ export const SimpleTreeItemWrapper = forwardRef<
           <div
             className={clsx(
               'outline-tree_actions',
-              lessonStatus && 'outline-tree_lesson-actions',
+              chapter.lessonStatus && 'outline-tree_lesson-actions',
             )}
           >
-            {lessonStatus && (
-              <div className='outline-tree_badges'>{lessonStatus.badges}</div>
-            )}
+            {chapter.lessonStatus}
             {chapter.label ? (
               <span className='outline-tree_section-count group-hover:hidden'>
                 {chapter.label}
@@ -196,19 +170,26 @@ export const SimpleTreeItemWrapper = forwardRef<
             <div
               className={clsx(
                 'outline-tree_action-buttons',
-                !lessonStatus && 'mx-2',
+                !chapter.lessonStatus && 'mx-2',
                 chapter.forceShowActions ? 'flex' : 'hidden group-hover:flex',
               )}
             >
-              {settingsButton && lessonStatus?.description ? (
-                <TooltipProvider delayDuration={200}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>{settingsButton}</TooltipTrigger>
-                    <TooltipContent>{lessonStatus.description}</TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              ) : (
-                settingsButton
+              {chapter.onSettingsClick && (
+                <button
+                  type='button'
+                  className={clsx(
+                    'outline-tree_action-button',
+                    !chapter.lessonStatus && 'mr-1',
+                  )}
+                  onMouseDown={e => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                  }}
+                  onClick={chapter.onSettingsClick}
+                  aria-label='chapter-settings'
+                >
+                  <Settings size={16} />
+                </button>
               )}
               {chapter.showAdd !== false && chapter.onAddClick && !readonly && (
                 <button

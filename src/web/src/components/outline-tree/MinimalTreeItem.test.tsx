@@ -1,6 +1,5 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import api from '@/api';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
 import MinimalTreeItem from './MinimalTreeItem';
@@ -31,37 +30,6 @@ jest.mock('../chapter-setting', () => () => null);
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-
-it('shows the lesson permission and visibility when hovering its settings', async () => {
-  const user = userEvent.setup();
-  render(
-    <ShifuProvider>
-      <ul>
-        <MinimalTreeItem
-          item={{
-            id: 'lesson-1',
-            bid: 'lesson-1',
-            name: 'Lesson',
-            depth: 1,
-            is_hidden: true,
-          }}
-          parent={null}
-          depth={1}
-          indentationWidth={16}
-          isLast
-          isOver={false}
-          isOverParent={false}
-        />
-      </ul>
-    </ShifuProvider>,
-  );
-
-  await user.hover(screen.getByRole('button', { name: 'chapter-settings' }));
-
-  const tooltip = await screen.findByRole('tooltip');
-  expect(tooltip).toHaveTextContent('module.chapterSetting.free');
-  expect(tooltip).toHaveTextContent('module.chapterSetting.hidden');
-});
 
 it('retries a failed selected lesson without saving and stops retrying after recovery', async () => {
   const consoleError = jest
