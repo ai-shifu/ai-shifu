@@ -655,3 +655,25 @@ test('literal computed property names are found and unknown keys stay diagnostic
     ],
   );
 });
+
+test('JSX text is classified by its rendered entities without changing JavaScript strings', () => {
+  const findings = fixture({
+    'Page.tsx': [
+      'const view = <>',
+      '  <span>&times;&nbsp;</span>',
+      '  <button aria-label="&times;" />',
+      '  <span>&copycat;</span>',
+      '  <button>&#83;ave</button>',
+      "  <span>{'&times;'}</span>",
+      '</>;',
+    ].join('\n'),
+  });
+  assert.deepEqual(
+    findings.map(f => [f.kind, f.wording]),
+    [
+      ['literal', '&copycat;'],
+      ['literal', 'Save'],
+      ['literal', '&times;'],
+    ],
+  );
+});
