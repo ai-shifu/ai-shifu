@@ -4,13 +4,13 @@ import {
   TreeItemComponentProps,
 } from '../dnd-kit-sortable-tree';
 import React, { useEffect, useState } from 'react';
-import clsx from 'clsx';
 import { LessonCreationSettings, Outline } from '@/types/shifu';
 import { LearningPermission } from '@/api/learning';
 import guestIcon from '../chapter-setting/icons/svg-guest.svg';
 import trialIcon from '../chapter-setting/icons/svg-trial.svg';
 import normalIcon from '../chapter-setting/icons/svg-normal.svg';
 import hiddenIcon from '../chapter-setting/icons/svg-hidden.svg';
+import { cn } from '@/lib/utils';
 import { useShifu } from '@/store/use-shifu';
 import { Loader2 } from 'lucide-react';
 import {
@@ -83,19 +83,19 @@ const MinimalTreeItemComponent = React.forwardRef<
       badges.push({
         icon: guestIcon.src,
         label: t('module.chapterSetting.guest'),
-        className: 'opacity-70',
+        className: 'opacity-50',
       });
     } else if (lessonType === LEARNING_PERMISSION.TRIAL) {
       badges.push({
         icon: trialIcon.src,
         label: t('module.chapterSetting.free'),
-        className: 'opacity-70',
+        className: 'opacity-50',
       });
     } else if (lessonType === LEARNING_PERMISSION.NORMAL) {
       badges.push({
         icon: normalIcon.src,
         label: t('module.chapterSetting.paid'),
-        className: 'opacity-70',
+        className: 'opacity-50',
       });
     }
     if (lessonHidden) {
@@ -112,7 +112,7 @@ const MinimalTreeItemComponent = React.forwardRef<
         {badges.map(({ icon, label, className = '' }) => (
           <Tooltip key={`${label}-${icon}`}>
             <TooltipTrigger asChild>
-              <span className={clsx('outline-tree_badge', className)}>
+              <span className={cn('outline-tree_badge ml-1', className)}>
                 <img
                   src={icon}
                   alt={label}
@@ -318,11 +318,7 @@ const MinimalTreeItemComponent = React.forwardRef<
         readonly={currentShifu?.readonly || false}
         ref={ref}
         disableCollapseOnItemClick={!isChapterNode}
-        className={clsx(
-          'outline-tree_row',
-          isChapterNode ? 'outline-tree_chapter' : 'outline-tree_lesson',
-          shouldHighlight && 'outline-tree_current',
-        )}
+        className={cn(shouldHighlight && !isChapterNode && 'select')}
         onItemClick={onSelect}
         onCollapse={props.onCollapse && handleCollapse}
         chapter={
@@ -342,52 +338,58 @@ const MinimalTreeItemComponent = React.forwardRef<
       >
         <div
           id={props.item.id}
-          className='outline-tree_node'
-        >
-          {isPlaceholderNode ? (
-            <div className='flex items-center w-full'>
-              {isSaving ? (
-                <>
-                  <span className='outline-none px-2 py-1 mr-1 h-[26px] rounded bg-white text-sm border border-gray-300 w-full text-left flex items-center'>
-                    {inputValue || placeholderText}
-                  </span>
-                  <Loader2 className='animate-spin ml-2 h-4 w-4 text-primary' />
-                </>
-              ) : (
-                <Input
-                  ref={inputRef}
-                  className='outline-none px-2 py-1 mr-1 h-[26px] rounded bg-white text-sm border border-gray-300 w-full'
-                  placeholder={placeholderText}
-                  autoFocus
-                  value={inputValue}
-                  onChange={e => setInputValue(e.target.value)}
-                  onKeyDown={async e => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      await handleCreate();
-                    }
-                  }}
-                  onBlur={async () => {
-                    await handleCreate();
-                  }}
-                />
-              )}
-            </div>
-          ) : (
-            <>
-              <span
-                className='outline-tree_title'
-                title={chapterName}
-              >
-                {chapterName}
-              </span>
-
-              {!isChapterNode && (
-                <div className='outline-tree_badges'>
-                  {renderLessonBadges()}
-                </div>
-              )}
-            </>
+          className={cn(
+            'outline-tree_node flex items-center flex-1 justify-between w-full group rounded-md min-w-0 ',
+            isChapterNode ? 'pl-0' : 'pl-2',
+            shouldHighlight ? 'bg-gray-200' : '',
           )}
+        >
+          <div className='flex flex-row items-center flex-1 min-w-0'>
+            {isPlaceholderNode ? (
+              <div className='flex items-center w-full'>
+                {isSaving ? (
+                  <>
+                    <span className='outline-none px-2 py-1 mr-1 h-[26px] rounded bg-white text-sm border border-gray-300 w-full text-left flex items-center'>
+                      {inputValue || placeholderText}
+                    </span>
+                    <Loader2 className='animate-spin ml-2 h-4 w-4 text-primary' />
+                  </>
+                ) : (
+                  <Input
+                    ref={inputRef}
+                    className='outline-none px-2 py-1 mr-1 h-[26px] rounded bg-white text-sm border border-gray-300 w-full'
+                    placeholder={placeholderText}
+                    autoFocus
+                    value={inputValue}
+                    onChange={e => setInputValue(e.target.value)}
+                    onKeyDown={async e => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        await handleCreate();
+                      }
+                    }}
+                    onBlur={async () => {
+                      await handleCreate();
+                    }}
+                  />
+                )}
+              </div>
+            ) : (
+              <>
+                <span
+                  className='outline-tree_title truncate'
+                  title={chapterName}
+                >
+                  {chapterName}
+                </span>
+
+                {!isChapterNode && (
+                  <div className='outline-tree_badges flex items-center flex-shrink-0'>
+                    {renderLessonBadges()}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </SimpleTreeItemWrapper>
       {/* edit lesson settings dialog */}

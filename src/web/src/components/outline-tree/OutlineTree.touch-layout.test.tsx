@@ -35,7 +35,6 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-const longLessonName = '渠道：如何开始一人公司';
 const chapter = {
   id: 'chapter-1',
   bid: 'chapter-1',
@@ -53,7 +52,7 @@ const chapter = {
       id: 'lesson-2',
       bid: 'lesson-2',
       depth: 1,
-      name: longLessonName,
+      name: 'Second lesson',
       children: [],
     },
   ],
@@ -62,7 +61,7 @@ const chapter = {
 function Catalog() {
   const [items, setItems] = useState<TreeItems<Outline>>([chapter]);
   return (
-    <div style={{ height: 160, overflowY: 'auto' }}>
+    <div style={{ height: 160, overflow: 'auto', paddingInline: '1rem' }}>
       <ol>
         <OutlineTree
           items={items}
@@ -91,7 +90,7 @@ async function renderCatalog() {
   return view;
 }
 
-it('fits more catalog content on desktop and keeps touch targets roomy', async () => {
+it('keeps touch controls visible and reveals desktop drag handles in the gutter', async () => {
   (api.getShifuDetail as jest.Mock).mockResolvedValue({ bid: 'course-1' });
   const view = await renderCatalog();
   const tailwindCss = (
@@ -159,7 +158,7 @@ it('fits more catalog content on desktop and keeps touch targets roomy', async (
     for (const handle of await handles.all()) {
       const box = await handle.boundingBox();
       expect(box).not.toBeNull();
-      expect(box!.width).toBeGreaterThan(0);
+      expect(box!.width).toBeGreaterThanOrEqual(24);
       expect(box!.height).toBeGreaterThan(0);
       expect(
         await handle.evaluate(element => getComputedStyle(element).touchAction),
@@ -185,18 +184,11 @@ it('fits more catalog content on desktop and keeps touch targets roomy', async (
     expect(
       await page.evaluate(() => window.matchMedia('(hover: none)').matches),
     ).toBe(true);
-    const touchLesson = page.locator('.dnd-sortable-tree_simple_tree-item', {
-      hasText: longLessonName,
-    });
-    expect((await touchLesson.boundingBox())?.height).toBeGreaterThanOrEqual(
-      44,
-    );
 
     const desktop = await browser.newPage({
       viewport: { width: 390, height: 844 },
     });
     await desktop.setContent(catalogHtml);
-    await desktop.addStyleTag({ content: '.catalog { width: 240px; }' });
     expect(
       await desktop.evaluate(() => window.matchMedia('(hover: hover)').matches),
     ).toBe(true);
@@ -209,33 +201,32 @@ it('fits more catalog content on desktop and keeps touch targets roomy', async (
         })
         .boundingBox(),
     ).toBeNull();
-    const desktopLesson = desktop.locator(
-      '.dnd-sortable-tree_simple_tree-item',
-      {
-        hasText: longLessonName,
-      },
-    );
-    expect((await desktopLesson.boundingBox())?.height).toBeLessThan(32);
-    expect(
-      await desktopLesson
-        .getByText(longLessonName)
-        .evaluate(title => title.clientWidth >= title.scrollWidth),
-    ).toBe(true);
 
-    const desktopHandle = desktopLesson.locator(
-      '.dnd-sortable-tree_simple_handle',
-    );
+    const firstRow = desktop
+      .locator('.dnd-sortable-tree_simple_tree-item')
+      .first();
+    const collapseButton = firstRow.getByRole('button').first();
+    const handle = firstRow.locator('.dnd-sortable-tree_simple_handle');
+    const rowBox = (await firstRow.boundingBox())!;
+    const collapseBox = (await collapseButton.boundingBox())!;
+    const handleBox = (await handle.boundingBox())!;
+
+    expect(rowBox.height).toBeLessThan(32);
+    expect(handleBox.x).toBeGreaterThanOrEqual(0);
+    expect(handleBox.x).toBeLessThan(rowBox.x);
+    expect(handleBox.x + handleBox.width).toBeLessThanOrEqual(collapseBox.x);
     expect(
-      await desktopHandle.evaluate(
-        element => getComputedStyle(element).opacity,
-      ),
+      await handle.evaluate(element => getComputedStyle(element).opacity),
     ).toBe('0');
-    await desktopLesson.hover();
+
+    await firstRow.hover();
+    await handle.hover();
     expect(
-      await desktopHandle.evaluate(element =>
+      await handle.evaluate(element =>
         Number(getComputedStyle(element).opacity),
       ),
     ).toBeGreaterThan(0);
+    expect(await collapseButton.boundingBox()).toEqual(collapseBox);
   } finally {
     await browser.close();
   }

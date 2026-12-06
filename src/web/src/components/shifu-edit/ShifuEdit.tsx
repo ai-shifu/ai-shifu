@@ -1983,47 +1983,36 @@ const ScriptEditor = ({
             )}
             style={{ position: 'relative' }}
           >
-            <div className='flex h-full flex-col'>
-              <div
-                className={cn(
-                  'flex shrink-0 items-center gap-2 p-2',
-                  catalogExpanded ? 'border-b bg-muted/30' : 'justify-center',
-                )}
-              >
+            <div className='p-4 flex flex-col h-full'>
+              <div className='flex items-center justify-between gap-3'>
                 {!compact && (
-                  <Button
+                  <button
                     type='button'
-                    variant='ghost'
-                    size='icon'
                     onClick={toggle}
                     aria-expanded={!foldOutlineTree}
                     aria-label={outlineToggleLabel}
-                    className='size-8 shrink-0 text-muted-foreground focus-visible:ring-2 focus-visible:ring-foreground pointer-coarse:size-11'
+                    className='flex shrink-0 items-center gap-2 rounded border bg-white p-1 text-sm hover:bg-gray-100 max-xl:min-h-11 max-xl:min-w-11 max-md:border-0'
                   >
-                    <ListCollapse aria-hidden='true' />
-                  </Button>
+                    <ListCollapse className='h-5 w-5' />
+                  </button>
                 )}
                 {catalogExpanded && (
                   <Button
-                    type='button'
-                    variant='ghost'
-                    className={cn(
-                      'flex-1 bg-muted text-foreground hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-foreground pointer-coarse:h-11',
-                      compact ? 'h-11' : 'h-8',
-                    )}
+                    variant='outline'
+                    className={compact ? 'h-11 flex-1' : 'h-8 flex-1'}
                     size='sm'
                     disabled={currentShifu?.readonly}
                     onClick={handleAddChapterClick}
                   >
-                    <Plus aria-hidden='true' />
+                    <Plus />
                     {t('module.shifu.newChapter')}
                   </Button>
                 )}
               </div>
 
               {catalogExpanded && (
-                <div className='min-h-0 flex-1 overflow-x-hidden overflow-y-auto'>
-                  <ol className='p-2'>
+                <div className='-mx-4 mt-3 flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pb-3'>
+                  <ol className='text-sm'>
                     <OutlineTree
                       items={chapters}
                       onChange={newChapters => {
