@@ -2170,3 +2170,51 @@ async def test_feedback_transport_failure_saves_only_displayed_history(
     assert calls == interrupted_call + 1
     assert restored.finished
     assert teaching not in _text(events)
+
+
+@pytest.mark.anyio
+async def test_streamed_correction_with_misplaced_display_question_needs_no_repair() -> (
+    None
+):
+    """A presentation-only label on a correction cannot spend the single repair."""
+    original_question = "What must happen before a program executes?"
+    calls = 0
+    teaching = "The learner has already seen this explanation."
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        control = {"type": "text", "placeholder": "Answer"}
+        if calls == 1:
+            yield _call({**control, "question": original_question}, "original")
+        else:
+            yield teaching
+            guiding = _direction()["focuses"][0]["guiding_question"]
+            yield _call(
+                {
+                    **control,
+                    "question": guiding,
+                    "display_question": "Translated guiding question",
+                    "feedback": _direction(),
+                },
+                "correction",
+            )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        request_limit=4,
+        feedback_contract=True,
+        legacy_interact_args=False,
+        output_language="en-US",
+    )
+    engine.stream_answer_feedback = True
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == 2
+    (correction,) = Session.loads(session.dumps()).pending
+    assert correction.tool_call_id == "correction"
+    assert correction.spec.display_question is None
+    assert _text(events).endswith(DISPLAY)
