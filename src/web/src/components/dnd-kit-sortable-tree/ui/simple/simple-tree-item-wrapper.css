@@ -94,14 +94,6 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .dnd-sortable-tree_simple_wrapper {
-    margin-top: 2px;
-  }
-
-  .dnd-sortable-tree_simple_tree-item {
-    height: 30px;
-  }
-
   .dnd-sortable-tree_simple_handle {
     /* Use the catalog's inline gutter without shifting the row contents. */
     position: absolute;

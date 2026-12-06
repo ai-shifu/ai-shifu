@@ -2011,7 +2011,7 @@ const ScriptEditor = ({
               </div>
 
               {catalogExpanded && (
-                <div className='-mx-4 mt-3 flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pb-3'>
+                <div className='-mx-4 mt-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pb-10'>
                   <ol className='text-sm'>
                     <OutlineTree
                       items={chapters}

@@ -202,16 +202,17 @@ it('keeps touch controls visible and reveals desktop drag handles in the gutter'
         .boundingBox(),
     ).toBeNull();
 
-    const firstRow = desktop
-      .locator('.dnd-sortable-tree_simple_tree-item')
-      .first();
+    const rows = desktop.locator('.dnd-sortable-tree_simple_tree-item');
+    const firstRow = rows.first();
     const collapseButton = firstRow.getByRole('button').first();
     const handle = firstRow.locator('.dnd-sortable-tree_simple_handle');
     const rowBox = (await firstRow.boundingBox())!;
+    const secondRowBox = (await rows.nth(1).boundingBox())!;
     const collapseBox = (await collapseButton.boundingBox())!;
     const handleBox = (await handle.boundingBox())!;
 
-    expect(rowBox.height).toBeLessThan(32);
+    expect(rowBox.height).toBe(32);
+    expect(secondRowBox.y - rowBox.y - rowBox.height).toBe(3);
     expect(handleBox.x).toBeGreaterThanOrEqual(0);
     expect(handleBox.x).toBeLessThan(rowBox.x);
     expect(handleBox.x + handleBox.width).toBeLessThanOrEqual(collapseBox.x);
