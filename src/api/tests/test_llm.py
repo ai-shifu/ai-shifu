@@ -2368,7 +2368,7 @@ def test_litellm_native_adapter_contracts() -> None:
     for contract in ("dashscope_glm_54", "dashscope_glm_54_with_overrides"):
         body = contracts[contract]["body"]
         assert "enable_thinking" not in body
-        assert "reasoning_effort" not in body
+        assert body["reasoning_effort"] == "low"
         assert "thinking" not in body
     assert contracts["dashscope_glm_54_with_overrides"]["body"]["top_k"] == 20
     assert "enable_thinking" not in contracts["dashscope_glm_53"]["body"]
