@@ -38,7 +38,7 @@ from .interaction_markup import INTERACTION_MARKUP_RETRY, contains_interaction_m
 from .session import answer_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from pydantic_ai.tools import ToolDefinition
 
@@ -96,6 +96,8 @@ class Deps:
     # Authored text-input questions, used only to repair an extra placeholder button.
     script_text_inputs: tuple[_Question, ...] = ()
     script_questions: tuple[_Question, ...] = ()
+    # Resolved specs of earlier questions by tool call ID; history keeps the raw arguments.
+    interaction_specs: Mapping[str, InteractionSpec] = field(default_factory=dict)
     translated_controls: bool = False
     literal_interaction_markup: frozenset[str] = frozenset()
     interaction_markup_pending: bool = False
@@ -724,6 +726,30 @@ def asks_the_answered_question_again(
             for p in msg.parts
             if isinstance(p, ToolCallPart) and p.tool_name == "interact"
         ]
+        for call in calls:
+            prior = ctx.deps.interaction_specs.get(call.tool_call_id)
+            if (
+                prior is not None
+                and prior.generated_control
+                and not prior.question_owns_memory
+                and _question(
+                    prior.type,
+                    prior.question,
+                    None,
+                    prior.options,
+                    prior.placeholder,
+                    {},
+                )
+                == question
+                and (response := current_tool_response(ctx)) is not None
+            ):
+                # The rejected retries are still in raw history, so compare the prose of
+                # the two calls themselves when one of them was recovered on its last try.
+                lead_in = _visible("".join(_text_up_to([response], ctx.tool_call_id)))
+                if len(lead_in) >= _LOOP_FLOOR_CHARS and lead_in == _visible(
+                    "".join(_text_up_to([msg], call.tool_call_id))
+                ):
+                    return True
         if not calls:
             continue
         matching = [call for call in calls if _asked(call, written) == question]

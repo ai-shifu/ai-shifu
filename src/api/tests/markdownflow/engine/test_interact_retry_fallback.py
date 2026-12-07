@@ -12,8 +12,9 @@ from markdownflow.engine import (
     ErrorEvent,
     InteractionRequest,
     InteractionResponseTurn,
+    Session,
 )
-from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 if TYPE_CHECKING:
@@ -288,3 +289,49 @@ async def test_fallback_preserves_the_decoded_stored_choice() -> None:
     ]
     assert not any(isinstance(event, ErrorEvent) for event in result)
     assert session.finished
+
+
+@pytest.mark.parametrize(
+    "repeat_omits_question", [True, False], ids=["omitted", "explicit"]
+)
+async def test_recovered_question_is_not_asked_again_after_an_answer(
+    repeat_omits_question: bool,
+) -> None:
+    answered = False
+    calls = 0
+    stem = "What is the new numerical value of register AX after adding one to it?"
+
+    async def script(messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal calls
+        calls += 1
+        if any(
+            isinstance(part, RetryPromptPart) and "just answered" in part.content
+            for part in messages[-1].parts
+        ):
+            yield {0: DeltaToolCall(name="finish", tool_call_id="end", json_args="{}")}
+            return
+        yield stem + "\n"
+        arguments = {"type": "text", "placeholder": "Enter the new value"}
+        if answered and not repeat_omits_question:
+            arguments["question"] = stem
+        yield _call(f"q{calls}", **arguments)
+
+    engine = Engine(FunctionModel(stream_function=script))
+    session = await engine.new_session("Ask the learner about register AX.")
+    [asked] = _asked([event async for event in engine.run_turn(session)])
+    assert asked.spec.question == stem
+    assert not asked.spec.question_owns_memory
+    session = Session.loads(session.dumps())
+    answered = True
+    following = [
+        event
+        async for event in engine.run_turn(session, InteractionResponseTurn(text="11"))
+    ]
+
+    assert not _asked(following)
+    if repeat_omits_question:
+        assert any(
+            isinstance(event, ErrorEvent) and event.retryable for event in following
+        )
+    else:
+        assert session.finished

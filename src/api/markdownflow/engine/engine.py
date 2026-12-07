@@ -892,7 +892,7 @@ class Engine:
         )
         for pending in session.pending:
             pending.spec = normalize_script_text_input(pending.spec, script_questions)
-            if pending.spec.question_owns_memory:
+            if pending.spec.question_owns_memory or pending.spec.generated_control:
                 session.interaction_specs[pending.tool_call_id] = pending.spec
         deps = Deps(
             authored_text=session.script.all_text(),
@@ -912,6 +912,7 @@ class Engine:
             script_options=script_options(script_text) if uses_syntax else {},
             script_text_inputs=text_inputs,
             script_questions=script_questions,
+            interaction_specs=session.interaction_specs,
             translated_controls=bool(self.output_language),
             literal_interaction_markup=authored_interaction_markup(script_text),
             # The lesson's own script only: a brief or a reference document may show `?[继续]`
@@ -1676,7 +1677,10 @@ class Engine:
                                     session.pending.append(
                                         PendingInteraction(call.tool_call_id, spec)
                                     )
-                                    if spec.question_owns_memory:
+                                    if (
+                                        spec.question_owns_memory
+                                        or spec.generated_control
+                                    ):
                                         session.interaction_specs[call.tool_call_id] = (
                                             spec
                                         )
