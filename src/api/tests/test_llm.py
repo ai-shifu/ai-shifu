@@ -2044,6 +2044,28 @@ def test_litellm_native_adapter_contracts() -> None:
                 "https://dashscope.aliyuncs.com/compatible-mode/v1",
                 prepared("dashscope", "dashscope", "qwen3.8-max-0902"),
             ),
+            "dashscope_qwen4_max": adapter_contract(
+                "dashscope",
+                "qwen4-max",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                prepared("dashscope", "dashscope", "qwen4-max"),
+            ),
+            "dashscope_glm_54": adapter_contract(
+                "dashscope",
+                "glm-5.4",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                prepared("dashscope", "dashscope", "glm-5.4"),
+            ),
+            "dashscope_glm_54_with_overrides": adapter_contract(
+                "dashscope",
+                "GLM-5.4",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                prepared("dashscope", "dashscope", "GLM-5.4", {
+                    "reasoning_effort": "none",
+                    "enable_thinking": False,
+                    "extra_body": {"enable_thinking": False, "top_k": 20},
+                }),
+            ),
             "dashscope_glm_53": adapter_contract(
                 "dashscope",
                 "ZHIPU/GLM-5.3-Flash",
@@ -2342,6 +2364,13 @@ def test_litellm_native_adapter_contracts() -> None:
 
     assert contracts["deepseek"]["body"]["thinking"] == {"type": "disabled"}
     assert contracts["dashscope"]["body"]["enable_thinking"] is False
+    assert contracts["dashscope_qwen4_max"]["body"]["enable_thinking"] is False
+    for contract in ("dashscope_glm_54", "dashscope_glm_54_with_overrides"):
+        body = contracts[contract]["body"]
+        assert "enable_thinking" not in body
+        assert "reasoning_effort" not in body
+        assert "thinking" not in body
+    assert contracts["dashscope_glm_54_with_overrides"]["body"]["top_k"] == 20
     assert "enable_thinking" not in contracts["dashscope_glm_53"]["body"]
     assert contracts["dashscope_glm_53"]["body"]["reasoning_effort"] == "low"
     for model_id in (

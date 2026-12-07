@@ -701,6 +701,9 @@ _LITELLM_COMPATIBILITY_PATCHES: dict[tuple[str, str | None], dict[str, object]] 
     ("dashscope", "glm-5.3-flash"): {"reasoning_effort": "low"},
     ("dashscope", "zhipu/glm-5.3"): {"reasoning_effort": "low"},
     ("dashscope", "zhipu/glm-5.3-flash"): {"reasoning_effort": "low"},
+    ("dashscope", "glm-5.4"): {
+        "additional_drop_params": list(_THINKING_CONFLICT_PATHS),
+    },
     ("gemini", "gemini-3.7-flash"): {"reasoning_effort": "low"},
     ("gemini", "gemini-3.8-flash"): {"reasoning_effort": "low"},
     ("gemini", "gemini-2.5-pro"): {"reasoning_effort": "minimal"},
@@ -903,11 +906,18 @@ def _prepare_litellm_request_kwargs(
     """Resolve minimum thinking controls once for both invocation paths."""
     provider_key = provider_key.casefold()
     custom_llm_provider = _litellm_provider_name(provider_key, provider_params)
-    stages = [
-        _litellm_minimum_thinking_params(model_id, custom_llm_provider),
-        _LITELLM_COMPATIBILITY_PATCHES.get((provider_key, None), {}),
-        _LITELLM_COMPATIBILITY_PATCHES.get((provider_key, model_id.casefold()), {}),
-    ]
+    model_key = (provider_key, model_id.casefold())
+    model_patch = _LITELLM_COMPATIBILITY_PATCHES.get(model_key, {})
+    if model_key == ("dashscope", "glm-5.4"):
+        # Model Studio accepts omission or true, but rejects false. For the
+        # course minimum, omit thinking controls, including adapter defaults.
+        stages = [model_patch]
+    else:
+        stages = [
+            _litellm_minimum_thinking_params(model_id, custom_llm_provider),
+            _LITELLM_COMPATIBILITY_PATCHES.get((provider_key, None), {}),
+            model_patch,
+        ]
     primary = None
     policy_params: dict[str, object] = {}
     for stage in stages:
