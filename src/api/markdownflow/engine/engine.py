@@ -121,11 +121,9 @@ from .stream_html_context import pending_html_prefix
 from .tools import (
     NO_PAUSE,
     Deps,
-    as_read,
     authored_interaction_questions,
     feedback_response_problem,
     finish,
-    indented_code_lines,
     interact,
     normalize_script_text_input,
     prepare_feedback_tool,
@@ -400,6 +398,105 @@ def _leading_prose(text: str) -> tuple[int, bytearray]:
     return prose_end, protected
 
 
+# A Markdown backslash escape of ASCII punctuation: `\[` reads as `[`.
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+# The opening of a fenced code block: up to three spaces of indent, then its fence.
+_FENCE_OPEN = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
+_INDENTED_CODE = re.compile(r"(?: {0,3}\t| {4})[ \t]*\S")
+
+
+def _indented_code_lines(text: str) -> list[tuple[int, int]]:
+    """Return where each line of an indented code block in `text` starts and ends.
+
+    A line indented by four spaces or a tab is code after a blank line, at the start of the
+    text, or after another such line; elsewhere it continues a paragraph. A line with nothing
+    written after its indent yet is left out until its code arrives. A line ends after its
+    line break: where code breaks a line changes what it says.
+    """
+    spans: list[tuple[int, int]] = []
+    start, after_blank, in_code = 0, True, False
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        if not body.strip():
+            after_blank = True
+        elif (after_blank or in_code) and _INDENTED_CODE.match(body):
+            spans.append((start, start + len(line)))
+            after_blank, in_code = False, True
+        else:
+            after_blank, in_code = False, False
+        start += len(line)
+    return spans
+
+
+def _read_retry_prose(text: str) -> str:
+    r"""Return `text` as a reader compares it: no layout whitespace and no Markdown escapes.
+
+    A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
+    Whitespace is layout, read as nothing, except between two ASCII letters or digits, where
+    it separates words (`"a b"` is not `"ab"`) and reads as one space; spacing around CJK text
+    varies from copy to copy. Code is compared as written: inside a code span, fenced block or
+    indented code block, spacing, line breaks and backslashes change what the code says. A code
+    span or fence still being streamed reads as code to the end, so the reading of a prefix is
+    a prefix of the reading of the whole. A trailing lone backslash, the start of an escape
+    still being streamed, is left out.
+    """
+    out: list[str] = []
+    indented = dict(_indented_code_lines(text))
+    index, line_start, word_gap = 0, True, False
+    while index < len(text):
+        if (
+            word_gap
+            and not text[index].isspace()
+            and text[index].isascii()
+            and text[index].isalnum()
+        ):
+            out.append(" ")
+        if not text[index].isspace():
+            word_gap = False
+        if line_start and index in indented:
+            end = indented[index]
+            out.append(text[index:end])
+            index, line_start = end, text[end - 1] == "\n"
+            continue
+        fence = _FENCE_OPEN.match(text, index) if line_start else None
+        if fence is not None:
+            marks = fence.group(1)
+            closing = re.compile(
+                r"\n[ \t]{0,3}"
+                + re.escape(marks[0])
+                + "{"
+                + str(len(marks))
+                + r",}[ \t]*(?=\n|$)"
+            ).search(text, fence.end())
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index, line_start = end, False
+            continue
+        ch = text[index]
+        line_start = ch == "\n"
+        if ch == "`":
+            run = len(text) - index - len(text[index:].lstrip("`"))
+            closing = re.compile(r"(?<!`)" + "`" * run + r"(?!`)").search(
+                text, index + run
+            )
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index = end
+        elif (escape := _MARKDOWN_ESCAPE.match(text, index)) is not None:
+            out.append(escape.group(1))
+            index = escape.end()
+        elif ch == "\\" and index + 1 == len(text):
+            index += 1
+        else:
+            if not ch.isspace():
+                out.append(ch)
+            elif out and out[-1] and out[-1][-1].isascii() and out[-1][-1].isalnum():
+                word_gap = True
+            index += 1
+    return "".join(out)
+
+
 def _retry_cuts(text: str) -> list[int]:
     """Return where a repeated start of `text` may be cut: after a whole line or sentence.
 
@@ -409,7 +506,7 @@ def _retry_cuts(text: str) -> list[int]:
     `3.14` or `obj.attr`. Nor is a sentence inside emphasis cut from its opening delimiter.
     """
     prose_end, protected = _leading_prose(text)
-    for start, _end in indented_code_lines(text)[:1]:
+    for start, _end in _indented_code_lines(text)[:1]:
         prose_end = min(prose_end, start)
     cuts: list[int] = []
     open_runs = {"*": False, "_": False, "~": False}
@@ -451,7 +548,7 @@ def _retry_cuts(text: str) -> list[int]:
 def _whole_reads(said: Sequence[str]) -> set[str]:
     """Return each rejected response, as read, up to the end of each of its lines or sentences."""
     return {
-        as_read(rejected[:at])
+        _read_retry_prose(rejected[:at])
         for rejected in said
         for at in (*_retry_cuts(rejected), len(rejected))
     }
@@ -466,11 +563,11 @@ def _after_retried_repeat(text: str, said: Sequence[str]) -> str:
     twice. Only lines or sentences that end where one of `said` does are left out, so the new
     part never starts mid-sentence or inside code, and a sentence cut short is shown.
     """
-    reads = [as_read(rejected) for rejected in said]
+    reads = [_read_retry_prose(rejected) for rejected in said]
     whole = _whole_reads(said)
     cut = 0
     for at in _retry_cuts(text):
-        read = as_read(text[:at])
+        read = _read_retry_prose(text[:at])
         if not read:
             # Whitespace before anything repeated is the response's own layout.
             continue
@@ -487,7 +584,7 @@ def _repeats_whole(text: str, said: Sequence[str]) -> bool:
     A retry that stops short of that, such as an instruction cut down to fewer choices, is
     a correction and is shown.
     """
-    return as_read(text) in _whole_reads(said)
+    return _read_retry_prose(text) in _whole_reads(said)
 
 
 def _previous_turn_text(
@@ -1498,7 +1595,7 @@ class Engine:
                 return _display(text)
             retry_held.append(text)
             held_raw = "".join(retry_held)
-            read = as_read(held_raw)
+            read = _read_retry_prose(held_raw)
             if any(rejected.startswith(read) for rejected in retry_reads):
                 return []
             retry_holding = False
@@ -1649,7 +1746,7 @@ class Engine:
                             if rejected.strip():
                                 retry_said.append(rejected)
                                 # Compared as read: a retry may drop or add Markdown escapes.
-                                retry_reads.append(as_read(rejected))
+                                retry_reads.append(_read_retry_prose(rejected))
                         else:
                             retry_said.clear()
                             retry_reads.clear()

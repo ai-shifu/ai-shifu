@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -456,105 +455,6 @@ def _authored_binding(
     return {item.variable for item in matches}, bool(matches) and all(
         item.text for item in matches
     )
-
-
-# A Markdown backslash escape of ASCII punctuation: `\[` reads as `[`.
-_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
-
-# The opening of a fenced code block: up to three spaces of indent, then its fence.
-_FENCE_OPEN = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
-_INDENTED_CODE = re.compile(r"(?: {0,3}\t| {4})[ \t]*\S")
-
-
-def indented_code_lines(text: str) -> list[tuple[int, int]]:
-    """Return where each line of an indented code block in `text` starts and ends.
-
-    A line indented by four spaces or a tab is code after a blank line, at the start of the
-    text, or after another such line; elsewhere it continues a paragraph. A line with nothing
-    written after its indent yet is left out until its code arrives. A line ends after its
-    line break: where code breaks a line changes what it says.
-    """
-    spans: list[tuple[int, int]] = []
-    start, after_blank, in_code = 0, True, False
-    for line in text.splitlines(keepends=True):
-        body = line.rstrip("\r\n")
-        if not body.strip():
-            after_blank = True
-        elif (after_blank or in_code) and _INDENTED_CODE.match(body):
-            spans.append((start, start + len(line)))
-            after_blank, in_code = False, True
-        else:
-            after_blank, in_code = False, False
-        start += len(line)
-    return spans
-
-
-def as_read(text: str) -> str:
-    r"""Return `text` as a reader compares it: no layout whitespace and no Markdown escapes.
-
-    A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
-    Whitespace is layout, read as nothing, except between two ASCII letters or digits, where
-    it separates words (`"a b"` is not `"ab"`) and reads as one space; spacing around CJK text
-    varies from copy to copy. Code is compared as written: inside a code span, fenced block or
-    indented code block, spacing, line breaks and backslashes change what the code says. A code
-    span or fence still being streamed reads as code to the end, so the reading of a prefix is
-    a prefix of the reading of the whole. A trailing lone backslash, the start of an escape
-    still being streamed, is left out.
-    """
-    out: list[str] = []
-    indented = dict(indented_code_lines(text))
-    index, line_start, word_gap = 0, True, False
-    while index < len(text):
-        if (
-            word_gap
-            and not text[index].isspace()
-            and text[index].isascii()
-            and text[index].isalnum()
-        ):
-            out.append(" ")
-        if not text[index].isspace():
-            word_gap = False
-        if line_start and index in indented:
-            end = indented[index]
-            out.append(text[index:end])
-            index, line_start = end, text[end - 1] == "\n"
-            continue
-        fence = _FENCE_OPEN.match(text, index) if line_start else None
-        if fence is not None:
-            marks = fence.group(1)
-            closing = re.compile(
-                r"\n[ \t]{0,3}"
-                + re.escape(marks[0])
-                + "{"
-                + str(len(marks))
-                + r",}[ \t]*(?=\n|$)"
-            ).search(text, fence.end())
-            end = closing.end() if closing else len(text)
-            out.append(text[index:end])
-            index, line_start = end, False
-            continue
-        ch = text[index]
-        line_start = ch == "\n"
-        if ch == "`":
-            run = len(text) - index - len(text[index:].lstrip("`"))
-            closing = re.compile(r"(?<!`)" + "`" * run + r"(?!`)").search(
-                text, index + run
-            )
-            end = closing.end() if closing else len(text)
-            out.append(text[index:end])
-            index = end
-        elif (escape := _MARKDOWN_ESCAPE.match(text, index)) is not None:
-            out.append(escape.group(1))
-            index = escape.end()
-        elif ch == "\\" and index + 1 == len(text):
-            index += 1
-        else:
-            if not ch.isspace():
-                out.append(ch)
-            elif out and out[-1] and out[-1][-1].isascii() and out[-1][-1].isalnum():
-                word_gap = True
-            index += 1
-    return "".join(out)
 
 
 def _script_text_input_candidate(
