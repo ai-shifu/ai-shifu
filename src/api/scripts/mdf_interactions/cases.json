@@ -2045,7 +2045,7 @@
           ],
           "memory": {},
           "pending": 1,
-          "retries": 1
+          "retries": 0
         }
       },
       {
@@ -2087,32 +2087,6 @@
           }
         ],
         "text": "从手边的工具入手，说明会更具体。\n\n你准备选哪件日常工具做步骤说明？"
-      },
-      {
-        "calls": [
-          {
-            "name": "interact",
-            "args": {
-              "type": "single_or_text",
-              "question": "你准备选哪件日常工具做步骤说明？",
-              "options": [
-                {
-                  "display": "订书机"
-                },
-                {
-                  "display": "卷尺"
-                },
-                {
-                  "display": "圆规"
-                },
-                {
-                  "display": "剪刀"
-                }
-              ],
-              "placeholder": "填入一种工具"
-            }
-          }
-        ]
       },
       {
         "calls": [
