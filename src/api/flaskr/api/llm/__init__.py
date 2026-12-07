@@ -701,6 +701,7 @@ _LITELLM_COMPATIBILITY_PATCHES: dict[tuple[str, str | None], dict[str, object]] 
     ("dashscope", "glm-5.3-flash"): {"reasoning_effort": "low"},
     ("dashscope", "zhipu/glm-5.3"): {"reasoning_effort": "low"},
     ("dashscope", "zhipu/glm-5.3-flash"): {"reasoning_effort": "low"},
+    ("dashscope", "glm-5.4"): {"reasoning_effort": "low"},
     ("gemini", "gemini-3.7-flash"): {"reasoning_effort": "low"},
     ("gemini", "gemini-3.8-flash"): {"reasoning_effort": "low"},
     ("gemini", "gemini-2.5-pro"): {"reasoning_effort": "minimal"},
