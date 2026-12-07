@@ -29,8 +29,7 @@ created/learning course counts and loads course arrays from user detail on
 demand. The course list calculates prompt flags for the selected page.
 
 The backend paths are `admin_operations/courses_listing.py` and
-`admin_operations/users.py` under the shifu service. The corresponding Cook
-Web operations course and user page tests cover deferred overview loading.
+`admin_operations/users.py` under the shifu service. The corresponding Web frontend operations course and user page tests cover deferred overview loading.
 
 ## Non-goals
 

@@ -1,8 +1,9 @@
 'use client';
 
-import '@/i18n';
+import { initialLanguage, normalizeLanguage } from '@/i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getAppErrorCatalog } from './app-error-catalog';
 
 type AppError = Error & {
   digest?: string;
@@ -26,25 +27,9 @@ type AppErrorFallbackProps = {
   reset?: () => void;
 };
 
-const ERROR_TITLE = '应用程序发生错误';
-const ERROR_DESCRIPTION =
-  '页面运行时捕获到以下错误信息，可直接截图或复制给开发同学排查。';
-const ERROR_BADGE = 'Application Error';
-const FALLBACK_MESSAGE = '未知客户端错误';
-const REFRESH_TEXT = '刷新后重试';
-const COPY_TEXT = '复制错误信息';
-const COPIED_TEXT = '已复制';
 const CHUNK_LOAD_RELOAD_KEY = 'ai-shifu:chunk-load-auto-reload-at';
 const CHUNK_LOAD_RELOAD_TTL_MS = 30_000;
 const STACK_LINE_LIMIT = 30;
-const ERROR_FIELD_LABELS = {
-  cause: 'Cause',
-  digest: 'Digest',
-  browser: 'Browser Info',
-  message: 'Message',
-  name: 'Error Name',
-  url: 'URL',
-} as const;
 
 const getBrowserName = (userAgent: string): string => {
   if (/Edg\//i.test(userAgent)) {
@@ -129,12 +114,12 @@ const formatDebugObject = (
   return lines ? `${title}:\n${lines}` : undefined;
 };
 
-const getErrorMessage = (error: AppError): string => {
+const getErrorMessage = (error: AppError, fallbackMessage: string): string => {
   if (typeof error.message === 'string' && error.message.trim()) {
     return error.message;
   }
 
-  return FALLBACK_MESSAGE;
+  return fallbackMessage;
 };
 
 const stringifyCause = (cause: unknown): string | undefined => {
@@ -165,10 +150,13 @@ const getTrimmedStack = (stack?: string): string | undefined => {
   return stack.split('\n').slice(0, STACK_LINE_LIMIT).join('\n');
 };
 
-const getErrorDetails = (error: AppError): ErrorDetails => ({
+const getErrorDetails = (
+  error: AppError,
+  fallbackMessage: string,
+): ErrorDetails => ({
   cause: stringifyCause(error.cause),
   digest: error.digest,
-  message: getErrorMessage(error),
+  message: getErrorMessage(error, fallbackMessage),
   name: error.name,
   stack: getTrimmedStack(error.stack),
 });
@@ -207,12 +195,13 @@ const shouldReloadForChunkLoadError = (now: number): boolean => {
 };
 
 const getClipboardText = (
+  title: string,
   details: ErrorDetails,
   pageUrl?: string,
   browserDetails?: BrowserDetails,
 ): string =>
   [
-    `Title: ${ERROR_TITLE}`,
+    `Title: ${title}`,
     details.name ? `Name: ${details.name}` : undefined,
     `Message: ${details.message}`,
     details.digest ? `Digest: ${details.digest}` : undefined,
@@ -232,13 +221,31 @@ const reloadPage = () => {
 };
 
 export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation(undefined, { useSuspense: false });
+  const language = normalizeLanguage(i18n?.language || initialLanguage);
+  const { appError: fallback, unknownClientError } =
+    getAppErrorCatalog(language);
+  const translate = (key: string | string[], defaultValue: string) => {
+    if (!i18n?.isInitialized) {
+      return defaultValue;
+    }
+
+    return t(key, { defaultValue, fallbackLng: false }) || defaultValue;
+  };
+  const title = translate('common.errors.appError.title', fallback.title);
+  const fallbackMessage = translate(
+    'common.errors.unknownClientError',
+    unknownClientError,
+  );
   const [canCopy, setCanCopy] = useState(false);
   const [isRecoveringChunkLoad, setIsRecoveringChunkLoad] = useState(false);
   const [browserDetails, setBrowserDetails] = useState<BrowserDetails>();
   const [copied, setCopied] = useState(false);
   const [pageUrl, setPageUrl] = useState('');
-  const details = useMemo(() => getErrorDetails(error), [error]);
+  const details = useMemo(
+    () => getErrorDetails(error, fallbackMessage),
+    [error, fallbackMessage],
+  );
   const browserInfoText = useMemo(
     () => formatDebugLines(browserDetails),
     [browserDetails],
@@ -274,7 +281,7 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
     }
 
     await navigator.clipboard.writeText(
-      getClipboardText(details, pageUrl, browserDetails),
+      getClipboardText(title, details, pageUrl, browserDetails),
     );
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
@@ -285,7 +292,13 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
       <main className='flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6'>
         <section className='w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-lg sm:p-8'>
           <p className='text-sm leading-6 text-muted-foreground'>
-            {t('common.core.pageResourcesUpdatedRefreshing')}
+            {translate(
+              [
+                'common.errors.appError.pageResourcesUpdatedRefreshing',
+                'common.core.pageResourcesUpdatedRefreshing',
+              ],
+              fallback.pageResourcesUpdatedRefreshing,
+            )}
           </p>
         </section>
       </main>
@@ -296,12 +309,17 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
     <main className='flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6'>
       <section className='w-full max-w-3xl rounded-2xl border border-border bg-card p-6 shadow-lg sm:p-8'>
         <div className='space-y-2'>
-          <p className='text-sm font-medium text-destructive'>{ERROR_BADGE}</p>
+          <p className='text-sm font-medium text-destructive'>
+            {translate('common.errors.appError.badge', fallback.badge)}
+          </p>
           <h1 className='text-2xl font-semibold tracking-tight text-card-foreground'>
-            {ERROR_TITLE}
+            {title}
           </h1>
           <p className='text-sm leading-6 text-muted-foreground'>
-            {ERROR_DESCRIPTION}
+            {translate(
+              'common.errors.appError.description',
+              fallback.description,
+            )}
           </p>
         </div>
 
@@ -309,7 +327,10 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
           {details.name ? (
             <div className='grid gap-1 sm:grid-cols-[120px_1fr]'>
               <dt className='text-sm font-medium text-muted-foreground'>
-                {ERROR_FIELD_LABELS.name}
+                {translate(
+                  'common.errors.appError.errorName',
+                  fallback.errorName,
+                )}
               </dt>
               <dd className='break-words text-sm text-foreground'>
                 {details.name}
@@ -318,7 +339,7 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
           ) : null}
           <div className='grid gap-1 sm:grid-cols-[120px_1fr]'>
             <dt className='text-sm font-medium text-muted-foreground'>
-              {ERROR_FIELD_LABELS.message}
+              {translate('common.errors.appError.message', fallback.message)}
             </dt>
             <dd className='break-words text-sm text-foreground'>
               {details.message}
@@ -327,7 +348,7 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
           {details.digest ? (
             <div className='grid gap-1 sm:grid-cols-[120px_1fr]'>
               <dt className='text-sm font-medium text-muted-foreground'>
-                {ERROR_FIELD_LABELS.digest}
+                {translate('common.errors.appError.digest', fallback.digest)}
               </dt>
               <dd className='break-words font-mono text-xs text-foreground'>
                 {details.digest}
@@ -337,7 +358,7 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
           {details.cause ? (
             <div className='grid gap-1 sm:grid-cols-[120px_1fr]'>
               <dt className='text-sm font-medium text-muted-foreground'>
-                {ERROR_FIELD_LABELS.cause}
+                {translate('common.errors.appError.cause', fallback.cause)}
               </dt>
               <dd className='break-words text-sm text-foreground'>
                 {details.cause}
@@ -347,7 +368,7 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
           {pageUrl ? (
             <div className='grid gap-1 sm:grid-cols-[120px_1fr]'>
               <dt className='text-sm font-medium text-muted-foreground'>
-                {ERROR_FIELD_LABELS.url}
+                {translate('common.errors.appError.url', fallback.url)}
               </dt>
               <dd className='break-words font-mono text-xs text-foreground'>
                 {pageUrl}
@@ -357,7 +378,10 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
           {browserInfoText ? (
             <div className='grid gap-1 sm:grid-cols-[120px_1fr]'>
               <dt className='text-sm font-medium text-muted-foreground'>
-                {ERROR_FIELD_LABELS.browser}
+                {translate(
+                  'common.errors.appError.browserInfo',
+                  fallback.browserInfo,
+                )}
               </dt>
               <dd className='whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground'>
                 {browserInfoText}
@@ -378,7 +402,10 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
             type='button'
             onClick={reloadPage}
           >
-            {REFRESH_TEXT}
+            {translate(
+              'common.errors.appError.retryAfterRefresh',
+              fallback.retryAfterRefresh,
+            )}
           </button>
           {canCopy ? (
             <button
@@ -388,7 +415,12 @@ export default function AppErrorFallback({ error }: AppErrorFallbackProps) {
                 void handleCopy();
               }}
             >
-              {copied ? COPIED_TEXT : COPY_TEXT}
+              {copied
+                ? translate('common.errors.appError.copied', fallback.copied)
+                : translate(
+                    'common.errors.appError.copyDetails',
+                    fallback.copyDetails,
+                  )}
             </button>
           ) : null}
         </div>

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import ValidationError
 from pydantic_ai import CallDeferred, ModelRetry, RunContext
@@ -31,13 +31,14 @@ from .direction import (
     FeedbackReview,
     feedback_arguments,
     has_direction,
+    quoted_in,
 )
 from .interaction import InteractionSpec, InteractionType, Option
 from .interaction_markup import INTERACTION_MARKUP_RETRY, contains_interaction_markup
 from .session import answer_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from pydantic_ai.tools import ToolDefinition
 
@@ -81,7 +82,7 @@ class Deps:
     feedback_repair_memory_targets: dict[int, tuple[str, str]] = field(
         default_factory=dict
     )
-    feedback_repair_attempted: bool = False
+    feedback_repairs: int = 0
     feedback_remember_writes: dict[str, tuple[tuple[str, str], ...]] = field(
         default_factory=dict
     )
@@ -95,6 +96,8 @@ class Deps:
     # Authored text-input questions, used only to repair an extra placeholder button.
     script_text_inputs: tuple[_Question, ...] = ()
     script_questions: tuple[_Question, ...] = ()
+    # Resolved specs of earlier questions by tool call ID; history keeps the raw arguments.
+    interaction_specs: Mapping[str, InteractionSpec] = field(default_factory=dict)
     translated_controls: bool = False
     literal_interaction_markup: frozenset[str] = frozenset()
     interaction_markup_pending: bool = False
@@ -431,17 +434,7 @@ def _authored_binding(
             )
         ]
     if options and (not matches or question):
-        repaired = [
-            item
-            for item in deps.script_text_inputs
-            if (
-                candidate := _script_text_input_candidate(
-                    item, kind, options, placeholder, restore_missing_input=True
-                )
-            )
-            is not None
-            and (candidate[0] != kind or len(candidate[1]) < len(options))
-        ]
+        repaired = _restorable_text_inputs(deps, kind, options, placeholder)
         if not matches or any(
             question in (item.variable, item.preceding_line) for item in repaired
         ):
@@ -454,6 +447,195 @@ def _authored_binding(
     return {item.variable for item in matches}, bool(matches) and all(
         item.text for item in matches
     )
+
+
+def _restorable_text_inputs(
+    deps: Deps,
+    kind: InteractionType,
+    options: list[Option],
+    placeholder: str | None,
+    *,
+    competitors: bool = False,
+) -> list[_Question]:
+    """Return authored mixed controls this call matches once its text input is restored.
+
+    `competitors` finds every mixed control that could own these choices: one with an
+    empty authored hint, and one whose hint the call sent translated or reworded. Such a
+    control cannot repair a hint but still competes for a binding.
+    """
+    controls = (
+        tuple(item for item in deps.script_questions if item.text)
+        if competitors
+        else deps.script_text_inputs
+    )
+    hint = None if competitors else placeholder
+    return [
+        item
+        for item in controls
+        if (
+            candidate := _script_text_input_candidate(
+                item, kind, options, hint, restore_missing_input=True
+            )
+        )
+        is not None
+        and (candidate[0] != kind or len(candidate[1]) < len(options))
+    ]
+
+
+# Short fragments can occur independently in a longer question or explanation.
+_WORDING_FLOOR_CHARS = 6
+
+
+def _binding_wording(text: str) -> str:
+    """Normalize the question with the script grammar and collapse layout whitespace."""
+    unescaped = _unescape(text).replace(r"\[", "[").replace(r"\]", "]")
+    return " ".join(unescaped.split())
+
+
+def _wording_in_prose(candidates: set[str | None], prose: str) -> str | None:
+    """Find the last authored stem before a call that omitted its question."""
+    wordings = {w: _binding_wording(w) for w in candidates if w}
+    written = _binding_wording(prose)
+    ends = sorted(
+        (written.rfind(read) + len(read), w)
+        for w, read in wordings.items()
+        if len(read) >= _WORDING_FLOOR_CHARS and read in written
+    )
+    if not ends or (len(ends) > 1 and ends[-1][0] == ends[-2][0]):
+        return None
+    return ends[-1][1]
+
+
+def _competing_authored_wordings(
+    deps: Deps, kind: InteractionType, options: list[Option], placeholder: str | None
+) -> set[str | None]:
+    return (
+        {
+            item.variable
+            for item in _restorable_text_inputs(
+                deps, kind, options, placeholder, competitors=True
+            )
+        }
+        if options
+        else set()
+    )
+
+
+def _explicit_authored_wording(
+    deps: Deps,
+    kind: InteractionType,
+    question: str,
+    options: list[Option],
+    placeholder: str | None,
+    candidates: set[str | None],
+    competing: set[str | None],
+) -> str | None:
+    # Read the wording across the script before relying on control hints. A
+    # copied stem, including one with a redo prefix, can name another binding.
+    question_wording = _binding_wording(question)
+    wordings = {
+        item.variable: _binding_wording(item.variable)
+        for item in deps.script_questions
+        if item.variable
+    }
+    named = {key for key, wording in wordings.items() if wording == question_wording}
+    if not named:
+        named = {
+            key
+            for key, wording in wordings.items()
+            if len(wording) >= _WORDING_FLOOR_CHARS and wording in question_wording
+        }
+    if not named and len(candidates) == 1:
+        strict, _ = _authored_binding(deps, kind, question, options, placeholder)
+        if strict == candidates:
+            named = {key for key in strict if key}
+    if len(named) != 1 or not named <= candidates:
+        return None
+    intended = next(iter(named))
+    return intended if competing <= {intended} else None
+
+
+def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> str:
+    """Return the text `response` wrote before its call `call_id`."""
+    if response is None:
+        return ""
+    return "".join(_text_up_to([response], call_id))
+
+
+def _sibling_wordings(
+    deps: Deps,
+    response: ModelResponse | None,
+    call_id: str | None,
+) -> set[str | None] | None:
+    """Return the candidates the other `interact` calls of `response` already ask.
+
+    Resolve ordinary siblings by the same rules as their calls. Generated
+    siblings claim no authored binding. Return None if a binding is unclear.
+    """
+    if response is None:
+        return set()
+    asked: set[str | None] = set()
+    for part in response.parts:
+        if (
+            not isinstance(part, ToolCallPart)
+            or part.tool_name != "interact"
+            or part.tool_call_id == call_id
+        ):
+            continue
+        try:
+            arguments = part.args_as_dict()
+        except ValueError:
+            continue
+        if arguments.get("generated_control") is True:
+            continue
+        question = arguments.get("question")
+        if not isinstance(question, str) or not question.strip():
+            return None
+        question = question.strip()
+        raw_kind = arguments.get("type")
+        if raw_kind not in (
+            "single",
+            "multi",
+            "text",
+            "single_or_text",
+            "multi_or_text",
+        ):
+            return None
+        kind = cast("InteractionType", raw_kind)
+        placeholder = arguments.get("placeholder")
+        if placeholder is not None and not isinstance(placeholder, str):
+            return None
+        try:
+            options = [
+                _as_the_script_writes_it(
+                    Option.model_validate(option), deps.script_options
+                )
+                for option in arguments.get("options") or ()
+            ]
+        except (TypeError, ValidationError):
+            return None
+        candidates, _ = _authored_binding(
+            deps, kind, question, options, placeholder, allow_different_hint=True
+        )
+        if not candidates or None in candidates:
+            continue
+        wording = (
+            question
+            if question in candidates
+            else _explicit_authored_wording(
+                deps,
+                kind,
+                question,
+                options,
+                placeholder,
+                candidates,
+                _competing_authored_wordings(deps, kind, options, placeholder),
+            )
+        )
+        if wording is None:
+            return None
+        asked.add(wording)
+    return asked
 
 
 def _script_text_input_candidate(
@@ -677,6 +859,43 @@ def _asked(call: ToolCallPart, written: dict[str, str]) -> tuple[object, ...] | 
     )
 
 
+def _asked_forms(
+    call: ToolCallPart,
+    written: dict[str, str],
+    specs: Mapping[str, InteractionSpec],
+) -> tuple[tuple[object, ...], ...]:
+    """Return an earlier call's question as sent and under the binding the host resolved."""
+    asked = _asked(call, written)
+    if asked is None:
+        return ()
+    spec = specs.get(call.tool_call_id or "")
+    if spec is None or not spec.question_owns_memory:
+        return (asked,)
+    # The saved spec holds the control as shown: its binding and any restored hint. The
+    # variable stays as sent, which the question-only comparison leaves empty.
+    resolved = _question(
+        spec.type,
+        spec.question,
+        asked[2],
+        spec.options,
+        spec.placeholder,
+        {} if spec.generated_control else written,
+    )
+    return tuple(dict.fromkeys((asked, resolved)))
+
+
+# Not a flat refusal: a script can ask again after a wrong answer, with the same correction
+# each time. Put that way, it is said to this answer and so reads differently.
+_REPEATED_QUESTION_RETRY = (
+    "The learner has just answered this question, and you have written the same text "
+    "as before and asked it again, word for word -- to the learner that is the lesson "
+    "stuck in a loop. If their answer completes this step, do not ask again: go on with "
+    "the next step of the script, or call `finish` if nothing in it remains. If the "
+    "script has you ask again, first say what about this particular answer falls short, "
+    "then ask."
+)
+
+
 def asks_the_answered_question_again(
     ctx: RunContext[Deps],
     kind: str,
@@ -725,7 +944,11 @@ def asks_the_answered_question_again(
         ]
         if not calls:
             continue
-        matching = [call for call in calls if _asked(call, written) == question]
+        matching = [
+            call
+            for call in calls
+            if question in _asked_forms(call, written, ctx.deps.interaction_specs)
+        ]
         return any(
             _turn_text_before(messages, index, call.tool_call_id) == now
             for call in matching
@@ -1022,6 +1245,18 @@ async def interact(
         message = "Use question for the full learner-facing question. The former prompt and variable fields are no longer accepted."
         raise ModelRetry(message)
     legacy_call = prompt is not None
+    sent_question: str | None = None
+    if direction is not None and not legacy_call:
+        # A checking direction asks the corrected text input again under its guiding questions.
+        # Its question, placeholder and (absent) translation are fixed by the direction and that
+        # input, so derive them. Rejecting a copied original question, placeholder or same-language
+        # display_question spent the turn's repairs: with the learner's language on, DeepSeek Flash
+        # failed most local replays of two CN production lessons that way (2026-11-29).
+        question = " ".join(focus.guiding_question for focus in direction.focuses)
+        display_question = None
+        corrected = ctx.deps.direction_inputs.get(direction.answer_id)
+        if corrected is not None:
+            placeholder = corrected.placeholder
     source_question = None
     owns_memory = False
     restore_missing_input = False
@@ -1062,14 +1297,67 @@ async def interact(
                 placeholder,
                 allow_different_hint=True,
             )
+        competing: set[str | None] = set()
         if (
             direction is None
             and authored_questions
             and None not in authored_questions
             and question not in authored_questions
         ):
+            # Account for a mixed input that could own a choice-only call before adopting it.
+            competing = _competing_authored_wordings(
+                ctx.deps, type, normalized_options, placeholder
+            )
+            if question:
+                intended = _explicit_authored_wording(
+                    ctx.deps,
+                    type,
+                    question,
+                    normalized_options,
+                    placeholder,
+                    authored_questions,
+                    competing,
+                )
+            else:
+                taken = _sibling_wordings(ctx.deps, response, ctx.tool_call_id)
+                intended = (
+                    _wording_in_prose(
+                        authored_questions - taken,
+                        _prose_before_call(response, ctx.tool_call_id),
+                    )
+                    if taken is not None
+                    else None
+                )
+            if intended is not None and competing <= {intended}:
+                # Preserve the model's wording for the rendered translation and repeat guard.
+                if (
+                    question
+                    and ctx.deps.translated_controls
+                    and display_question is None
+                    and len(question.splitlines()) == 1
+                ):
+                    display_question = question
+                sent_question = question
+                question = intended
+                authored_questions, restore_missing_input = _authored_binding(
+                    ctx.deps,
+                    type,
+                    question,
+                    normalized_options,
+                    placeholder,
+                    allow_different_hint=True,
+                )
+        if (
+            direction is None
+            and authored_questions
+            and None not in authored_questions
+            and question not in authored_questions
+        ):
+            # Name the competing mixed controls too, so the choice is not steered to a twin.
             authored_wordings = sorted(
-                wording for wording in authored_questions if wording is not None
+                wording
+                for wording in authored_questions | competing
+                if wording is not None
             )
             message = (
                 "Set question to the exact text of the intended authored question from these matching controls: "
@@ -1122,26 +1410,21 @@ async def interact(
             previous := ctx.deps.direction_inputs.get(direction.answer_id)
         ):
             source_question = previous.source_question or previous.variable
-    if asks_the_answered_question_again(
-        ctx,
-        type,
-        question,
-        variable if legacy_call else None,
-        options,
-        placeholder,
-        generated_control=generated_control and not legacy_call,
-    ):
-        # Not a flat refusal: a script can ask again after a wrong answer, with the same
-        # correction each time. Put that way, it is said to this answer and so reads differently.
-        msg = (
-            "The learner has just answered this question, and you have written the same text "
-            "as before and asked it again, word for word -- to the learner that is the lesson "
-            "stuck in a loop. If their answer completes this step, do not ask again: go on with "
-            "the next step of the script, or call `finish` if nothing in it remains. If the "
-            "script has you ask again, first say what about this particular answer falls short, "
-            "then ask."
+    if any(
+        asks_the_answered_question_again(
+            ctx,
+            type,
+            wording,
+            variable if legacy_call else None,
+            options,
+            placeholder,
+            generated_control=generated_control and not legacy_call,
         )
-        raise ModelRetry(msg)
+        # Earlier calls are compared as the model wrote them, so an adopted binding is
+        # also checked under the wording the model actually sent.
+        for wording in dict.fromkeys((question, sent_question or question))
+    ):
+        raise ModelRetry(_REPEATED_QUESTION_RETRY)
     if ctx.deps.script_options and (legacy_call or not generated_control):
         options = [
             _as_the_script_writes_it(o, ctx.deps.script_options) for o in options or []
@@ -1176,6 +1459,27 @@ async def interact(
             ctx.deps.script_questions,
             restore_missing_input=restore_missing_input,
         )
+        restored = (spec.type, spec.options, spec.placeholder) != (
+            type,
+            options or [],
+            placeholder,
+        )
+        # The control as shown, with any authored hint restored, is compared too: a repeat
+        # that omits a hint the earlier question showed is still the same question.
+        if (
+            restored
+            and not legacy_call
+            and asks_the_answered_question_again(
+                ctx,
+                spec.type,
+                spec.question,
+                None,
+                spec.options,
+                spec.placeholder,
+                generated_control=spec.generated_control,
+            )
+        ):
+            raise ModelRetry(_REPEATED_QUESTION_RETRY)
     if (
         spec.type == "single"
         and len(spec.options) == 1
@@ -1207,6 +1511,10 @@ async def interact(
             # Carry on in the same turn when the lesson has no authored pause. Leave a repaired
             # interaction deferred so only the learner can answer a control first written as text.
             return NO_PAUSE
+    if direction is not None and (
+        answer := ctx.deps.direction_answers.get(direction.answer_id)
+    ):
+        direction = direction.with_source_quotes(answer)
     direction_text = direction.render() if direction is not None else ""
     if direction is not None:
         problem = direction.problem(ctx.deps.authored_text, ctx.deps.direction_answers)
@@ -1220,7 +1528,7 @@ async def interact(
         previous = ctx.deps.direction_inputs.get(direction.answer_id)
         if not problem and (
             section is None
-            or any(f.criterion_quote not in section for f in direction.focuses)
+            or not all(quoted_in(f.criterion_quote, section) for f in direction.focuses)
         ):
             problem = "direction criteria require the exact current authored section"
         if not problem and (

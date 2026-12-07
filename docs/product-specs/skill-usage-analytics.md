@@ -12,7 +12,7 @@ canonical: true
 
 Measure adoption, successful API activity, operation mix, failures, and return
 usage of `ai-shifu-course-creator`, segmented by the invoking Agent. Use Umami
-and the existing authenticated account identity shared with Cook Web. These
+and the existing authenticated account identity shared with Web frontend. These
 are observed product metrics, never billing, permissions, or audit records.
 This does not measure Skill discovery, installation, prompt reading, local
 builds, complete CLI commands, or model usage.

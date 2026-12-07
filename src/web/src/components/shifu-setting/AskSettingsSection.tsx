@@ -261,6 +261,7 @@ export default function AskSettingsSection({
                   if (!trimmed) {
                     if (isRequired) {
                       toast({
+                        'data-failure-category': 'input',
                         title: t(
                           'module.shifuSetting.askProviderConfigRequired',
                           { field: fieldLabel },
@@ -285,6 +286,7 @@ export default function AskSettingsSection({
                     }));
                   } catch {
                     toast({
+                      'data-failure-category': 'input',
                       title: t(
                         'module.shifuSetting.askProviderConfigInvalidJson',
                         { field: fieldLabel },

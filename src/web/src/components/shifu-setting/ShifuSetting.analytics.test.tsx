@@ -1,4 +1,5 @@
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import {
   act,
   fireEvent,
@@ -88,9 +89,13 @@ jest.mock('@/store', () => ({
 jest.mock('@/store/use-user-store', () => ({
   useUserStore: { getState: () => ({ getToken: () => '' }) },
 }));
-jest.mock('@/hooks/use-tracking', () => ({
-  useTracking: () => ({ trackEvent: mockTrackEvent }),
-}));
+jest.mock('@/lib/tracking', () => {
+  const actual = jest.requireActual('@/lib/tracking');
+  return {
+    ...actual,
+    tracking: (...args: unknown[]) => mockTrackEvent(...args),
+  };
+});
 
 jest.mock('@/hooks/use-billing-data', () => ({
   useBillingOverview: () => ({ data: mockBillingOverview }),
@@ -154,21 +159,25 @@ jest.mock('@/components/ui/Sheet', () => ({
     children: React.ReactNode;
     open: boolean;
     onOpenChange: (open: boolean) => void;
-  }) => (
-    <div>
-      {children}
-      {open ? (
-        <button
-          type='button'
-          aria-label='close-settings'
-          onClick={() => onOpenChange(false)}
-        />
-      ) : null}
-    </div>
-  ),
-  SheetTrigger: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  }) => {
+    const { Sheet } = jest.requireActual('@/components/ui/Sheet');
+    return (
+      <Sheet
+        open={open}
+        onOpenChange={onOpenChange}
+      >
+        {children}
+        {open ? (
+          <button
+            type='button'
+            aria-label='close-settings'
+            onClick={() => onOpenChange(false)}
+          />
+        ) : null}
+      </Sheet>
+    );
+  },
+  SheetTrigger: jest.requireActual('@/components/ui/Sheet').SheetTrigger,
   SheetContent: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -236,6 +245,38 @@ describe('ShifuSettingDialog analytics producer', () => {
       use_learner_language: true,
     });
   });
+
+  it.each(['pointer', 'keyboard'])(
+    'opens settings by %s with tracking unavailable',
+    async input => {
+      const user = userEvent.setup();
+      mockTrackEvent.mockImplementation(() => {
+        throw new Error('Analytics unavailable');
+      });
+      render(
+        <ShifuSettingDialog
+          shifuId='course-1'
+          onSave={jest.fn()}
+        />,
+      );
+      const trigger = screen.getByRole('button', {
+        name: 'module.shifuSetting.title',
+      });
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      if (input === 'pointer') {
+        await user.click(trigger);
+      } else {
+        trigger.focus();
+        await user.keyboard('{Enter}');
+      }
+      expect(await screen.findByLabelText('close-settings')).toBeVisible();
+      expect(mockTrackEvent.mock.calls).toEqual(
+        input === 'pointer'
+          ? []
+          : [['creator_editor_control_activate', { control: 'settings_open' }]],
+      );
+    },
+  );
 
   it.each([
     ['name', '', 'shifuNameEmpty', 'Valid course name'],
@@ -1466,6 +1507,7 @@ describe('ShifuSetting Live-to-text availability', () => {
         }),
       );
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'unavailable',
         title: 'module.shifuSetting.modelOptions.unavailable',
         variant: 'destructive',
       });

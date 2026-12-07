@@ -176,6 +176,7 @@ export default function ProfileOnboardingConversation({
     setAssistantVisible(false);
     try {
       toast({
+        variant: 'destructive',
         title: t('module.profileOnboarding.guided.restartingAfterEditError'),
       });
     } catch {}

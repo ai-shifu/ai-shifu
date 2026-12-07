@@ -1493,13 +1493,21 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         return make_common_response(get_shifu_draft_meta(app, shifu_bid, outline_bid))
 
     @app.route(
+        path_prefix + "/shifus/<shifu_bid>/outlines/<outline_bid>/mdflow/recover",
+        endpoint="recover_mdflow_api",
+        defaults={"strict_revision": True},
+        methods=["POST"],
+    )
+    @app.route(
         path_prefix + "/shifus/<shifu_bid>/outlines/<outline_bid>/mdflow",
         methods=["POST"],
     )
     @ShifuTokenValidation(ShifuPermission.EDIT)
     @with_shifu_context()
-    def save_mdflow_api(shifu_bid: str, outline_bid: str) -> Response:
-        """Save mdflow.
+    def save_mdflow_api(
+        shifu_bid: str, outline_bid: str, strict_revision: bool = False
+    ) -> Response:
+        """Save mdflow. The recovery route requires an exact base revision.
 
         ---
         tags:
@@ -1549,13 +1557,17 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
             raise_param_error("json body")
         content = json_data.get("data") or ""
         base_revision = json_data.get("base_revision")
-        if base_revision is not None:
+        if strict_revision:
+            if type(base_revision) is not int or base_revision < 0:
+                raise_param_error("base_revision")
+        elif base_revision is not None:
             try:
                 base_revision = int(base_revision)
             except (TypeError, ValueError):
                 raise_param_error("base_revision")
+        save_options = {"strict_revision": True} if strict_revision else {}
         result = save_shifu_mdflow(
-            app, user_id, shifu_bid, outline_bid, content, base_revision
+            app, user_id, shifu_bid, outline_bid, content, base_revision, **save_options
         )
         if result.get("conflict"):
             body = json.dumps(

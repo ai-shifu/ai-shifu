@@ -15,10 +15,12 @@ def register_service_routes(app: Flask) -> None:
     from flaskr.service.learn.routes import register_learn_routes
     from flaskr.service.llm.route import register_llm_routes
     from flaskr.service.profile.routes import register_learner_profile_routes
+    from flaskr.service.shifu.mcp.routes import register_mcp
     from flaskr.service.shifu.route import register_shifu_routes
 
     with app.app_context():
         register_billing_routes(app)
+        register_mcp(app)
         register_dashboard_routes(app)
         register_learn_routes(app)
         register_llm_routes(app)

@@ -372,6 +372,7 @@ export function BillingCreditDetailsPanel({
         outcome: 'failed',
       });
       toast({
+        'data-failure-category': 'unknown',
         title: t('common.core.unknownError'),
         variant: 'destructive',
       });

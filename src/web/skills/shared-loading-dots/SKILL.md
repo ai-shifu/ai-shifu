@@ -1,6 +1,6 @@
 ---
 name: shared-loading-dots
-description: Use when adding shared Cook Web loading animations. Follow shared component placement, nonbreaking exports, and configurable dot animation conventions.
+description: Use when adding shared Web frontend loading animations. Follow shared component placement, nonbreaking exports, and configurable dot animation conventions.
 ---
 
 # 共享圆点 Loading

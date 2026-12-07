@@ -1,11 +1,31 @@
 {
   "__namespace__": "module.shifu",
+  "catalog": "目录",
   "creationArea": {
     "descriptionPrefix": "用",
     "descriptionSuffix": "格式撰写，指导 AI 如何授课",
     "modeCode": "专业",
     "modeText": "友好",
     "title": "授课提示词"
+  },
+  "draftRecovery": {
+    "actionFailed": "操作未完成，未保存的修改仍在编辑器中。",
+    "conflict": "「{lesson}」已有更新的已保存版本。请先复制你的修改，再加载已保存的草稿，手动合并修改。",
+    "copied": "已复制未保存的修改",
+    "copy": "复制修改",
+    "courseDescription": "以下课节有未保存的修改。继续将使用已保存的课程草稿，这些修改仍会保留在当前编辑器中。",
+    "discard": "放弃未保存的修改",
+    "discardDescription": "放弃「{lesson}」中未保存的修改，并使用已保存的草稿？",
+    "failed": "「{lesson}」保存失败。未保存的修改仍在编辑器中。",
+    "historyBlocked": "请先恢复或放弃未保存的修改，再打开课节历史。",
+    "previewSaved": "预览已保存的草稿",
+    "publishSaved": "发布已保存的草稿",
+    "retry": "重试保存",
+    "returnToEditing": "返回编辑",
+    "unnamedLesson": "未命名课节",
+    "unsavedTitle": "课节有未保存的修改",
+    "useSaved": "使用已保存的草稿",
+    "validation": "「{lesson}」使用了保留变量名。请修改变量名，再重试保存。"
   },
   "history": {
     "backToDocument": "返回文档",
@@ -30,7 +50,7 @@
     "copyTooltip": "粘贴到授课提示词中想展示的位置，授课时会原样呈现",
     "description": "感受学习者的体验，看提示词生成个性化课程的效果",
     "disabled": "请选择具体小节后再调试",
-    "empty": "在左侧输入授课提示词，然后点击“调试”体验学习模拟",
+    "empty": "输入授课提示词，然后点击“调试”体验学习模拟",
     "loading": "正在生成学习模拟...",
     "open": "展开学习模拟",
     "personalInfoPlaceholder": "填写{label}",

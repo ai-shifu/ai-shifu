@@ -160,7 +160,7 @@ Actual storage/UI acceptance remains open; production ingestion is not claimed.
 ## Context and Orientation
 
 `src/api/flaskr/service/common/server_analytics.py` owns bounded delivery.
-Authentication supplies `request.user`; Cook Web uses its `user_id` in
+Authentication supplies `request.user`; Web frontend uses its `user_id` in
 `src/web/src/lib/tracking.ts`. The Skill's deterministic transports live in
 `skills/ai-shifu-course-creator/scripts/shifu-cli.py` in `ai-shifu/skills`.
 Earlier plans describe the legacy external-stage contract and remain historical

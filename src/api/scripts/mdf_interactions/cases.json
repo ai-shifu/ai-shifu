@@ -1740,7 +1740,7 @@
           "prose_contains": [
             "Any object touching water floats."
           ],
-          "retries": 1,
+          "retries": 0,
           "prose_once": [
             "How does the density of the beam compare with that of water?"
           ]
@@ -1804,33 +1804,6 @@
         ]
       },
       {
-        "text": "",
-        "calls": [
-          {
-            "name": "interact",
-            "args": {
-              "type": "text",
-              "question": "How does the density of the beam compare with that of water?",
-              "placeholder": "Explain why the beam floats",
-              "feedback": {
-                "answer_id": "replay-1-0",
-                "rule_quote": "First give one checking direction, one aspect per round.",
-                "aspect_limit": 1,
-                "accepted_quotes": [],
-                "focuses": [
-                  {
-                    "criterion_quote": "Compare the average density of the beam with the density of water.",
-                    "submission_quote": "Any object touching water floats.",
-                    "observed_issue": "The answer treats water contact as a sufficient explanation.",
-                    "guiding_question": "How does the density of the beam compare with that of water?"
-                  }
-                ]
-              }
-            }
-          }
-        ]
-      },
-      {
         "text": "The beam floats because its average density is lower than the water's.",
         "calls": [
           {
@@ -1838,7 +1811,7 @@
             "args": {
               "summary": "Explained why the beam floats",
               "feedback": {
-                "answer_id": "replay-3-0",
+                "answer_id": "replay-2-0",
                 "phase": "accepted",
                 "submission_quote": "The wooden beam has a lower average density than water, so it stays afloat.",
                 "reason": "The response meets the authored criteria."
@@ -2072,7 +2045,7 @@
           ],
           "memory": {},
           "pending": 1,
-          "retries": 1
+          "retries": 0
         }
       },
       {
@@ -2114,32 +2087,6 @@
           }
         ],
         "text": "从手边的工具入手，说明会更具体。\n\n你准备选哪件日常工具做步骤说明？"
-      },
-      {
-        "calls": [
-          {
-            "name": "interact",
-            "args": {
-              "type": "single_or_text",
-              "question": "你准备选哪件日常工具做步骤说明？",
-              "options": [
-                {
-                  "display": "订书机"
-                },
-                {
-                  "display": "卷尺"
-                },
-                {
-                  "display": "圆规"
-                },
-                {
-                  "display": "剪刀"
-                }
-              ],
-              "placeholder": "填入一种工具"
-            }
-          }
-        ]
       },
       {
         "calls": [
@@ -3276,6 +3223,92 @@
       },
       {
         "text": "The marked end points toward magnetic north.",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "synthetic-fill-stem-retry",
+    "source": "synthetic",
+    "tags": [
+      "text",
+      "drill",
+      "retry-repeat"
+    ],
+    "teaching_prompt": "<!-- 单元刷题：填空题 -->\n\n- 原样写出下面这道填空题的题干，再用文本输入收集答案，输入提示写“填写空格处的内容”。\n\n【第 1 / 20 题】光合作用主要发生在植物细胞的______中。\n\n- 收到答案后，用一句话说明正确答案是叶绿体，然后结束本节。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "placeholder": "填写空格处的内容"
+          },
+          "prose_contains": [
+            "光合作用主要发生在植物细胞的"
+          ],
+          "memory": {},
+          "pending": 1
+        },
+        "replay_expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+            "variable": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+            "placeholder": "填写空格处的内容"
+          },
+          "prose_once": [
+            "光合作用主要发生在植物细胞的"
+          ],
+          "memory": {},
+          "pending": 1,
+          "retries": 1
+        }
+      },
+      {
+        "action": "answer",
+        "text": "叶绿体",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "placeholder": "填写空格处的内容"
+            }
+          }
+        ]
+      },
+      {
+        "text": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "【第 1 / 20 题】光合作用主要发生在植物细胞的______中。",
+              "placeholder": "填写空格处的内容"
+            }
+          }
+        ]
+      },
+      {
+        "text": "答对了，光合作用主要在叶绿体中进行。",
         "calls": [
           {
             "name": "finish",

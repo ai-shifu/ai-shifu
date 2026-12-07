@@ -704,6 +704,14 @@ def test_mdflow_save_returns_only_the_new_revision_on_success(
     ("operation", "body"),
     [
         ("", {"base_revision": "bad"}),
+        ("/recover", {}),
+        ("/recover", {"base_revision": -1}),
+        ("/recover", {"base_revision": "bad"}),
+        ("/recover", {"base_revision": "7"}),
+        ("/recover", {"base_revision": 7.5}),
+        ("/recover", {"base_revision": 7.0}),
+        ("/recover", {"base_revision": True}),
+        ("/recover", {"base_revision": False}),
         ("/history/restore", {"version_id": "bad"}),
         ("/history/restore", {"version_id": 0}),
         ("/history/restore", {"version_id": 1, "base_revision": "bad"}),
@@ -718,6 +726,21 @@ def test_mdflow_revision_parameters_must_be_integers(
     assert (
         response.get_json(force=True)["code"] == ERROR_CODE["server.common.paramsError"]
     )
+
+
+def test_mdflow_recovery_accepts_revision_zero(
+    test_client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handler = Mock(return_value={"new_revision": 8})
+    monkeypatch.setattr(shifu_routes, "save_shifu_mdflow", handler)
+    response = test_client.post(
+        f"{OUTLINE}/mdflow/recover",
+        headers=HEADERS,
+        json={"data": "first edit", "base_revision": 0},
+    )
+    assert response.get_json(force=True)["data"] == {"new_revision": 8}
+    assert handler.call_args.args[-1] == 0
+    assert handler.call_args.kwargs["strict_revision"] is True
 
 
 @pytest.mark.parametrize("limit", ["bad", "0", "201"])

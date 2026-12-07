@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
 
 type PrintLayoutMetrics = {
@@ -97,6 +99,148 @@ const expectPrintableWidthLayout = (metrics: PrintLayoutMetrics) => {
   expect(metrics.probeRightGap).toBeCloseTo(0, 0);
   expect(metrics.probeBottomGap).toBeCloseTo(0, 0);
 };
+
+type PreparedLessonVisibility = {
+  visibility: string;
+  display: string;
+  text: string | null;
+  left: number;
+  width: number;
+};
+
+const readLessonPrintCss = () => {
+  const source = readFileSync(path.resolve('src/app/globals.css'), 'utf8');
+  const start = source.indexOf('@media print {');
+  if (start < 0) {
+    throw new Error('Lesson print stylesheet is missing');
+  }
+
+  let depth = 0;
+  for (let index = start; index < source.length; index += 1) {
+    const character = source[index];
+    if (character === '{') {
+      depth += 1;
+    } else if (character === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(start, index + 1);
+      }
+    }
+  }
+
+  throw new Error('Lesson print stylesheet is incomplete');
+};
+
+const readPreparedLesson = (page: Page) =>
+  page.evaluate<PreparedLessonVisibility>(() => {
+    const lesson = document.querySelector<HTMLElement>(
+      '[data-testid="prepared-lesson"]',
+    );
+    if (!lesson) {
+      throw new Error('Prepared lesson is missing');
+    }
+
+    const style = getComputedStyle(lesson);
+    const rect = lesson.getBoundingClientRect();
+    return {
+      visibility: style.visibility,
+      display: style.display,
+      text: lesson.textContent,
+      left: rect.left,
+      width: rect.width,
+    };
+  });
+
+const mountCompactClassroomPrint = async (page: Page, catalogOpen: boolean) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.setContent(`<!doctype html>
+    <html>
+      <body>
+        <div id="root">
+          <header>
+            <button type="button" data-testid="pdf-export">PDF</button>
+          </header>
+          <aside data-testid="catalog">Catalog</aside>
+          <div data-lesson-print-shell="true"${catalogOpen ? ' class="invisible"' : ''}>
+            <div data-lesson-print-scroll="true" class="lesson-pdf-offscreen">
+              <div data-lesson-print-content-page="true">
+                <p data-testid="prepared-lesson">Prepared lesson content</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </body>
+    </html>`);
+  // `invisible` is Tailwind's utilities-layer rule. The lesson print rules are
+  // unlayered and apply only while the browser is printing.
+  await page.addStyleTag({
+    content: `
+      @layer utilities {
+        .invisible { visibility: hidden; }
+      }
+      .lesson-pdf-offscreen {
+        position: absolute;
+        top: 0;
+        left: -10000px;
+        pointer-events: none;
+      }
+      ${readLessonPrintCss()}
+    `,
+  });
+};
+
+test('includes the prepared lesson when the compact classroom catalog is open', async ({
+  page,
+}) => {
+  await mountCompactClassroomPrint(page, true);
+  await page.emulateMedia({ media: 'screen' });
+
+  const hiddenOnScreen = await readPreparedLesson(page);
+  expect(hiddenOnScreen.visibility).toBe('hidden');
+  await expect(page.getByTestId('pdf-export')).toBeVisible();
+
+  await page.evaluate(() => {
+    document.documentElement.classList.add('lesson-pdf-print');
+  });
+  const hiddenUntilPrintMedia = await readPreparedLesson(page);
+  expect(hiddenUntilPrintMedia.visibility).toBe('hidden');
+
+  await page.emulateMedia({ media: 'print' });
+  const printed = await readPreparedLesson(page);
+  expect(printed.text).toBe('Prepared lesson content');
+  expect(printed.visibility).toBe('visible');
+  expect(printed.display).not.toBe('none');
+  expect(printed.left).toBeGreaterThanOrEqual(0);
+  expect(printed.width).toBeGreaterThan(0);
+
+  const catalogDisplay = await page.evaluate(() => {
+    const catalog = document.querySelector<HTMLElement>(
+      '[data-testid="catalog"]',
+    );
+    if (!catalog) {
+      throw new Error('Catalog is missing');
+    }
+    return getComputedStyle(catalog).display;
+  });
+  expect(catalogDisplay).toBe('none');
+});
+
+test('includes the prepared lesson when the compact classroom catalog is closed', async ({
+  page,
+}) => {
+  await mountCompactClassroomPrint(page, false);
+  await page.evaluate(() => {
+    document.documentElement.classList.add('lesson-pdf-print');
+  });
+  await page.emulateMedia({ media: 'print' });
+
+  const printed = await readPreparedLesson(page);
+  expect(printed.text).toBe('Prepared lesson content');
+  expect(printed.visibility).toBe('visible');
+  expect(printed.display).not.toBe('none');
+  expect(printed.left).toBeGreaterThanOrEqual(0);
+  expect(printed.width).toBeGreaterThan(0);
+});
 
 test('lesson PDF uses the printable width in every orientation', async ({
   page,

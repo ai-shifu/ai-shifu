@@ -1,4 +1,4 @@
-# Cook Web Domain: app
+# Web Frontend Domain: app
 
 This module owns Next.js App Router entry points, route-group layouts, route
 handlers, and page-level composition for learner, admin, and legal surfaces.

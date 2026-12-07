@@ -1,0 +1,71 @@
+@layer components {
+  .panel,
+  .overlay {
+    --modal-enter-duration: 240ms;
+    --modal-exit-duration: 160ms;
+    --modal-enter-easing: cubic-bezier(0.16, 1, 0.3, 1);
+    --modal-exit-easing: cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  .panel {
+    --modal-hidden-scale: 0.96;
+    transform-origin: center;
+  }
+
+  .panel[data-state='open'] {
+    animation: panel-enter var(--modal-enter-duration) var(--modal-enter-easing);
+  }
+
+  .panel[data-state='closed'] {
+    animation: panel-exit var(--modal-exit-duration) var(--modal-exit-easing)
+      forwards;
+  }
+
+  .overlay[data-state='open'] {
+    animation: overlay-enter var(--modal-enter-duration)
+      var(--modal-enter-easing);
+  }
+
+  .overlay[data-state='closed'] {
+    animation: overlay-exit var(--modal-exit-duration) var(--modal-exit-easing)
+      forwards;
+  }
+
+  @keyframes panel-enter {
+    from {
+      opacity: 0;
+      scale: var(--modal-hidden-scale);
+    }
+  }
+
+  @keyframes panel-exit {
+    to {
+      opacity: 0;
+      scale: var(--modal-hidden-scale);
+    }
+  }
+
+  @keyframes overlay-enter {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes overlay-exit {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .panel {
+      --modal-hidden-scale: 1;
+    }
+
+    .panel,
+    .overlay {
+      --modal-enter-duration: 110ms;
+      --modal-exit-duration: 90ms;
+    }
+  }
+}

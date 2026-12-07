@@ -2514,6 +2514,7 @@ describe('useLessonConversation stream cleanup', () => {
 
     expect(timeoutErrorItem?.content).toBe('module.chat.streamTimeoutRetry');
     expect(toast).toHaveBeenCalledWith({
+      'data-failure-category': 'unavailable',
       title: 'module.chat.streamTimeoutRetry',
       variant: 'destructive',
     });
@@ -2554,7 +2555,6 @@ describe('useLessonConversation stream cleanup', () => {
         dedupeKey: 'ai-service-unavailable',
         title: 'module.chat.contentGenerationUnavailable',
         variant: 'destructive',
-        duration: 8000,
       }),
     );
   });

@@ -33,6 +33,7 @@ yarn-error.log*
 next-env.d.ts
 
 # Generated files
+**/toast-durations.generated.json
 public/sw.js
 public/workbox-*.js
 

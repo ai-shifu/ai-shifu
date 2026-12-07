@@ -92,7 +92,7 @@ async def test_response_buffering_discards_rejected_text_without_changing_defaul
 
 
 @pytest.mark.parametrize("buffered", [False, True], ids=["streamed", "buffered"])
-async def test_retry_guidance_preserves_question_and_teaching_once(
+async def test_prose_wording_of_a_unique_binding_keeps_question_and_teaching_once(
     buffered: bool,
 ) -> None:
     teaching = "Choose a time for the workshop."
@@ -104,26 +104,11 @@ async def test_retry_guidance_preserves_question_and_teaching_once(
     ]
     attempts = 0
 
-    async def script(messages: list[ModelMessage], info: AgentInfo) -> StreamChunks:
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
         nonlocal attempts
         attempts += 1
-        if attempts == 1:
-            yield prose
-            yield _call("interact", type="single", question=question, options=options)
-            return
-
-        assert attempts == 2
-        assert any(
-            isinstance(part, RetryPromptPart)
-            and part.tool_name == "interact"
-            and "availability" in str(part.content)
-            for part in messages[-1].parts
-        )
-        assert (prose in _history_text(messages)) is not buffered
-        # Follow the host's instruction to resend only prose the learner did not see.
-        if "This host buffers your prose" in (info.instructions or ""):
-            yield prose
-        yield _call("interact", type="single", question="availability", options=options)
+        yield prose
+        yield _call("interact", type="single", question=question, options=options)
 
     engine = Engine(
         FunctionModel(stream_function=script),
@@ -135,7 +120,8 @@ async def test_retry_guidance_preserves_question_and_teaching_once(
     )
     events = [event async for event in engine.run_turn(session)]
 
-    assert attempts == 2
+    # The only matching binding is adopted instead of spending a retry on its wording.
+    assert attempts == 1
     (interaction,) = [
         event for event in events if isinstance(event, InteractionRequest)
     ]
@@ -266,3 +252,63 @@ async def test_malformed_tool_retry_discards_its_text_before_accepting_a_correct
     assert attempts == 2
     assert _text(events) == "Accepted corrected response.\n"
     assert "Rejected malformed question" not in _history_text(session.messages)
+
+
+@pytest.mark.parametrize("buffered", [False, True], ids=["streamed", "buffered"])
+async def test_ambiguous_binding_retry_preserves_question_and_teaching_once(
+    buffered: bool,
+) -> None:
+    teaching = "Choose a time for the workshop."
+    question = "Which session can you attend?"
+    prose = f"{teaching}\n\n{question}"
+    options = [
+        {"display": "Morning", "value": "am"},
+        {"display": "Evening", "value": "pm"},
+    ]
+    attempts = 0
+
+    async def script(messages: list[ModelMessage], info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            yield prose
+            # Neither binding nor its prose line: two authored controls still compete.
+            yield _call(
+                "interact",
+                type="single",
+                question="When can you join?",
+                options=options,
+            )
+            return
+
+        assert attempts == 2
+        assert any(
+            isinstance(part, RetryPromptPart)
+            and part.tool_name == "interact"
+            and "backup_availability" in str(part.content)
+            for part in messages[-1].parts
+        )
+        assert (prose in _history_text(messages)) is not buffered
+        # Follow the host's instruction to resend only prose the learner did not see.
+        if "This host buffers your prose" in (info.instructions or ""):
+            yield prose
+        yield _call("interact", type="single", question="availability", options=options)
+
+    engine = Engine(
+        FunctionModel(stream_function=script),
+        buffer_model_responses=buffered,
+        pauses_from_notation=True,
+    )
+    session = await engine.new_session(
+        f"{prose}\n?[%{{{{availability}}}} Morning//am | Evening//pm]\n"
+        "?[%{{backup_availability}} Morning//am | Evening//pm]"
+    )
+    events = [event async for event in engine.run_turn(session)]
+
+    assert attempts == 2
+    (interaction,) = [
+        event for event in events if isinstance(event, InteractionRequest)
+    ]
+    assert _text(events[: events.index(interaction)]) == _text(events) == prose
+    assert interaction.spec.question == "availability"
+    assert [option.model_dump() for option in interaction.spec.options] == options

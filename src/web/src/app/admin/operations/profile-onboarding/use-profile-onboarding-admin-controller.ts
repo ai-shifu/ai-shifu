@@ -459,7 +459,6 @@ export const useProfileOnboardingAdminController = (isReady: boolean) => {
         toast({
           title: t('module.profileOnboarding.admin.saveCacheRefreshPending'),
           className: 'border-amber-300 bg-amber-50 text-amber-950',
-          duration: 8000,
         });
       } else {
         toast({ title: t('module.profileOnboarding.admin.saveSuccess') });

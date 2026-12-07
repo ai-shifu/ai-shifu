@@ -24,7 +24,7 @@ The full observability stack and asynchronous workers are not deleted. They rema
 
 - The current development Compose command keeps API startup coupled to the OTEL collector and starts all observability services and Celery workers by default. Re-profiling that file would change existing local developer behavior and create profile-dependent dependency rules, so the fast gate uses a new, explicit Compose definition.
 - The current browser smoke tests duplicate the phone/OTP login flow for every scenario, while Playwright is configured with `fullyParallel: false`.
-- The current runner cache setup separates API and Cook Web BuildKit cache scopes, but the default gate still has no durable, machine-readable breakdown of service readiness or scenario timing.
+- The current runner cache setup separates API and Web frontend BuildKit cache scopes, but the default gate still has no durable, machine-readable breakdown of service readiness or scenario timing.
 - Docker is unavailable in the implementation sandbox, so Compose execution and GitHub Actions wall-clock validation must be completed by the remote workflow; Prettier is used locally to parse the changed YAML files.
 - The first remote Runtime Harness attempt reached the minimal stack health phase but encountered a transient `ConnectionResetError`; the readiness helper initially treated that startup race as fatal instead of retryable. The helper now records the error and keeps polling, with focused regression coverage.
 - The second remote Runtime Harness attempt passed minimal-stack health checks. It then failed while resolving the Playwright version because nested double quotes reached Bash unescaped. The expression is now kept inside single quotes and is validated locally against the committed lockfile.
@@ -59,7 +59,7 @@ First, create the ExecPlan and the timeline utility with isolated automated chec
 
 1. Create `scripts/harness/runtime_timeline.py` with `mark`, `wait`, and `summary` subcommands. Make output path configurable, keep JSON output atomic, and avoid shell-specific parsing.
 2. Add focused tests for timestamped event recording, successful endpoint readiness, and endpoint timeout reports using a local HTTP server.
-3. Add `docker/docker-compose.runtime-harness.yml` with the API, Cook Web, Nginx, MySQL, and Redis configuration necessary for existing smoke paths. Do not attach source mounts, reload flags, Celery, or observability services.
+3. Add `docker/docker-compose.runtime-harness.yml` with the API, Web frontend, Nginx, MySQL, and Redis configuration necessary for existing smoke paths. Do not attach source mounts, reload flags, Celery, or observability services.
 4. Update `runtime-harness.yml` to use the minimal Compose file, create `artifacts/runtime-harness`, record each phase, wait for API and web endpoints using the helper, record Compose status/logs, and upload the timeline with existing test artifacts.
 5. Extract the phone login routine to `e2e/harness-auth.ts`, add `e2e/auth.setup.ts`, and configure setup + smoke projects with generated storage state. Retain an explicit assertion that setup reaches the authenticated admin route.
 6. Run focused tests and structural checks. Update Progress and Outcomes with exact commands and any Docker limitation. Regenerate knowledge docs if the harness/index check requires it.
@@ -79,4 +79,4 @@ The timeline script creates or appends to a configured JSON file; repeated `mark
 
 ## Interfaces and Dependencies
 
-The implementation depends on Python standard-library modules, Docker Compose, GitHub Actions, Playwright, the existing deterministic phone verification configuration, the current API and Cook Web image tags, and `docker/nginx.dev.conf`. It does not change public HTTP APIs, database schemas, credentials, provider routing, or production Compose files.
+The implementation depends on Python standard-library modules, Docker Compose, GitHub Actions, Playwright, the existing deterministic phone verification configuration, the current API and Web frontend image tags, and `docker/nginx.dev.conf`. It does not change public HTTP APIs, database schemas, credentials, provider routing, or production Compose files.

@@ -27,7 +27,7 @@ User-facing workflow and page behavior specifications live here.
 - [Embedded Gemini Live Follow-Up Analytics](../product-specs/gemini-live-follow-up-analytics.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-09-16` | Canonical: `true`
 - [Language Selection Analytics](../product-specs/language-selection-analytics.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-30` | Canonical: `true`
 - [Learner Listen Playback and Timeline](../product-specs/learner-listen-playback.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-08` | Canonical: `true`
 - [Learner Memory Admission](../product-specs/learner-memory-admission.md)
@@ -72,5 +72,5 @@ User-facing workflow and page behavior specifications live here.
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-08-16` | Canonical: `true`
 - [Operator Course Creator Transfer](../product-specs/transfer-course-creator.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-09` | Canonical: `true`
-- [Cook Web Umami Contract Remediation](../product-specs/web-umami-contract-remediation.md)
+- [Web Frontend Umami Contract Remediation](../product-specs/web-umami-contract-remediation.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-03` | Canonical: `true`

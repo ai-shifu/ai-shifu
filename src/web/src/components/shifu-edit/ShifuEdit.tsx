@@ -2,9 +2,11 @@
 import React, {
   useState,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useCallback,
   useRef,
+  useSyncExternalStore,
 } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -17,6 +19,10 @@ import {
   ChevronLeft,
   Columns2,
   ListCollapse,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Loader2,
   Plus,
   Sparkles,
@@ -51,6 +57,7 @@ import { OnboardingOverlay } from '@/components/onboarding/OnboardingOverlay';
 import { buildCourseEditorOnboardingSteps } from '@/components/onboarding/editor-onboarding-steps';
 import OutlineTree from '@/components/outline-tree';
 import DraftConflictDialog from './DraftConflictDialog';
+import { LessonSaveRecovery } from './LessonSaveRecovery';
 import Loading from '../loading';
 import Header from '../header';
 import MarkdownFlowLink from '@/components/ui/MarkdownFlowLink';
@@ -68,6 +75,7 @@ import {
   useOnboarding,
 } from '@/hooks/use-onboarding';
 import { ONBOARDING_TARGET_IDS } from '@/lib/onboarding-targets';
+import { EditorSidePanel, type EditorPanel } from './EditorSidePanel';
 import './shifu-edit.scss';
 
 const MarkdownFlowEditor = dynamic(
@@ -82,9 +90,23 @@ const MarkdownFlowEditor = dynamic(
   },
 );
 
+// Include large landscape iPads with a connected pointer.
+const COMPACT_EDITOR_QUERY =
+  '(width < 1280px), (max-width: 1440px) and (any-pointer: coarse)';
+const compactSnapshot = () =>
+  window.matchMedia?.(COMPACT_EDITOR_QUERY).matches ?? false;
+const subscribeCompact = (notify: () => void) => {
+  const query = window.matchMedia?.(COMPACT_EDITOR_QUERY);
+  query?.addEventListener('change', notify);
+  return () => query?.removeEventListener('change', notify);
+};
+const desktopSnapshot = () => false;
+
 const OUTLINE_DEFAULT_WIDTH = 256;
 const OUTLINE_COLLAPSED_WIDTH = 60;
 const OUTLINE_STORAGE_KEY = 'shifu-outline-panel-width';
+const DEBUG_TOGGLE_BUTTON_CLASS =
+  'h-8 w-8 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 const SUPPORTED_EDITOR_TRIGGER_SOURCES = new Set([
   'editor_entry',
   'manual_create',
@@ -97,6 +119,17 @@ const PROFILE_RECOVERY_INITIAL_DELAY_MS = 1000;
 const PROFILE_RECOVERY_MAX_DELAY_MS = 10000;
 // Analytics classification only; variable-name validation belongs to the shared grammar.
 const LEGACY_VARIABLE_IDENTIFIER_FOR_ANALYTICS = /^[\p{L}\p{N}_]+$/u;
+type LessonPreviewActivation = 'start' | 'keyboard_reopen';
+
+const lessonPreviewHasTextVariableKeys = (sourceMdflow: string) =>
+  extractVariableNames(sourceMdflow).some(
+    name => !LEGACY_VARIABLE_IDENTIFIER_FOR_ANALYTICS.test(name),
+  );
+
+// A pointer click reports a click count of at least 1. Enter and Space report 0.
+const isKeyboardButtonActivation = (
+  event: React.MouseEvent<HTMLButtonElement>,
+) => event.detail === 0;
 
 export const resolveEditorOnboardingTriggerSource = (
   source: string | null | undefined,
@@ -125,6 +158,19 @@ const ScriptEditor = ({
   const { t, i18n } = useTranslation();
   const { t: tOnboarding } = useTranslation('module.onboarding');
   const { trackEvent } = useTracking();
+  const trackLessonPreviewClick = (
+    activation: LessonPreviewActivation,
+    shifuBid: string,
+    outlineBid: string,
+    sourceMdflow: string,
+  ) => {
+    trackEvent('creator_lesson_preview_click', {
+      shifu_bid: shifuBid,
+      outline_bid: outlineBid,
+      has_text_variable_keys: lessonPreviewHasTextVariableKeys(sourceMdflow),
+      activation,
+    });
+  };
   const searchParams = useSearchParams();
   const profile = useUserStore(state => state.userInfo);
   const isInitialized = useUserStore(state => state.isInitialized);
@@ -132,9 +178,37 @@ const ScriptEditor = ({
   const refreshUserInfo = useUserStore(state => state.refreshUserInfo);
   const [foldOutlineTree, setFoldOutlineTree] = useState(false);
   const [outlineWidth, setOutlineWidth] = useState(OUTLINE_DEFAULT_WIDTH);
-  const previousOutlineWidthRef = useRef(OUTLINE_DEFAULT_WIDTH);
   const [editMode, setEditMode] = useState<EditMode>('quickEdit' as EditMode);
-  const [isDebugPanelOpen, setIsDebugPanelOpen] = useState(false);
+  const compact = useSyncExternalStore(
+    subscribeCompact,
+    compactSnapshot,
+    desktopSnapshot,
+  );
+  const [compactPanel, setCompactPanel] = useState<EditorPanel | null>(null);
+  const [desktopDebugOpen, setDesktopDebugOpen] = useState(false);
+  const isDebugPanelOpen = compact
+    ? compactPanel === 'simulation'
+    : desktopDebugOpen;
+  const compactCatalogOpen = compactPanel === 'catalog';
+  const CatalogIcon = compactCatalogOpen ? PanelLeftClose : PanelLeftOpen;
+  const SimulationIcon = isDebugPanelOpen ? PanelRightClose : PanelRightOpen;
+  const catalogExpanded = compact || !foldOutlineTree;
+  const backgroundInert = compact && compactPanel !== null;
+  const panelOpener = useRef<HTMLButtonElement | null>(null);
+  const debugToggleButtonRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!compact) {
+      panelOpener.current = null;
+      setCompactPanel(null);
+    } else if (!compactPanel && panelOpener.current) {
+      const opener = panelOpener.current.disabled
+        ? debugToggleButtonRef.current
+        : panelOpener.current;
+      opener?.focus({ preventScroll: true });
+      panelOpener.current = null;
+    }
+  }, [compact, compactPanel]);
+  const restoreDebugToggleFocusRef = useRef(false);
   const [isDebugPreparing, setIsDebugPreparing] = useState(false);
   const [addChapterDialogOpen, setAddChapterDialogOpen] = useState(false);
   const [isDraftConflictDialogOpen, setIsDraftConflictDialogOpen] =
@@ -181,7 +255,14 @@ const ScriptEditor = ({
     latestDraftMeta,
     hasDraftConflict,
     autosavePaused,
+    failedLessonSaves = [],
   } = useShifu();
+  const activeFailedSave = failedLessonSaves.find(
+    failure => failure.outlineId === currentNode?.bid,
+  );
+  const activeSaveFailure = Boolean(activeFailedSave);
+  const isRetainedDraftLocked =
+    activeSaveFailure && activeFailedSave?.reason !== 'validation';
   const currentUserId = profile?.user_bid || profile?.user_id || '';
   const isCourseOwner = profile
     ? Boolean(
@@ -272,7 +353,6 @@ const ScriptEditor = ({
     const parsedWidth = storedWidth ? Number.parseInt(storedWidth, 10) : NaN;
     if (!Number.isNaN(parsedWidth) && parsedWidth >= OUTLINE_DEFAULT_WIDTH) {
       setOutlineWidth(parsedWidth);
-      previousOutlineWidthRef.current = parsedWidth;
     }
   }, []);
 
@@ -625,7 +705,10 @@ const ScriptEditor = ({
 
   const markDraftConflict = useCallback(
     (meta?: DraftMeta | null, mode: DraftConflictMode = 'other-user') => {
+      const outlineBid = currentLessonBidRef.current;
       if (
+        !outlineBid ||
+        actionsRef.current.hasRetainedLessonSave(outlineBid) ||
         conflictStateRef.current.hasDraftConflict ||
         conflictStateRef.current.autosavePaused
       ) {
@@ -663,7 +746,9 @@ const ScriptEditor = ({
       }
       const mode = options?.mode ?? resolveDraftConflictMode(meta);
       remoteDraftSyncingTargetsRef.current.add(syncTargetKey);
-      actionsRef.current.cancelAutoSaveBlocks();
+      if (options?.forceApply) {
+        actionsRef.current.cancelAutoSaveBlocks();
+      }
       try {
         const didApplyRemote = await actionsRef.current.loadMdflow(
           outlineBid,
@@ -693,7 +778,8 @@ const ScriptEditor = ({
         if (
           !isEditorMountedRef.current ||
           currentShifuBidRef.current !== shifuBid ||
-          currentLessonBidRef.current !== outlineBid
+          currentLessonBidRef.current !== outlineBid ||
+          actionsRef.current.hasRetainedLessonSave(outlineBid)
         ) {
           return;
         }
@@ -804,7 +890,12 @@ const ScriptEditor = ({
   useEffect(() => {
     const shifuBid = currentShifu?.bid;
     const outlineBid = currentNode?.bid;
-    if (!shifuBid || !outlineBid || !isLessonNode) {
+    if (
+      !shifuBid ||
+      !outlineBid ||
+      !isLessonNode ||
+      actionsRef.current.hasRetainedLessonSave(outlineBid)
+    ) {
       return;
     }
 
@@ -815,7 +906,8 @@ const ScriptEditor = ({
       if (
         !isActive ||
         currentShifuBidRef.current !== shifuBid ||
-        currentLessonBidRef.current !== outlineBid
+        currentLessonBidRef.current !== outlineBid ||
+        actionsRef.current.hasRetainedLessonSave(outlineBid)
       ) {
         return;
       }
@@ -843,7 +935,12 @@ const ScriptEditor = ({
   const detectDraftConflict = useCallback(async () => {
     const shifuId = currentShifuBidRef.current;
     const outlineBid = currentLessonBidRef.current;
-    if (!shifuId || !outlineBid || shouldSkipConflictCheck) {
+    if (
+      !shifuId ||
+      !outlineBid ||
+      shouldSkipConflictCheck ||
+      activeSaveFailure
+    ) {
       return;
     }
     if (
@@ -862,7 +959,8 @@ const ScriptEditor = ({
     const meta = await actionsRef.current.loadDraftMeta(shifuId, outlineBid);
     if (
       currentShifuBidRef.current !== shifuId ||
-      currentLessonBidRef.current !== outlineBid
+      currentLessonBidRef.current !== outlineBid ||
+      actionsRef.current.hasRetainedLessonSave(outlineBid)
     ) {
       return;
     }
@@ -887,6 +985,7 @@ const ScriptEditor = ({
     }
     markDraftConflict(meta, mode);
   }, [
+    activeSaveFailure,
     markDraftConflict,
     resolveDraftConflictMode,
     shouldSkipConflictCheck,
@@ -936,10 +1035,12 @@ const ScriptEditor = ({
   }, [courseSyncShifuBid, detectDraftConflict, shouldSkipConflictCheck]);
 
   useEffect(() => {
-    if (hasDraftConflict) {
+    if (activeSaveFailure) {
+      setIsDraftConflictDialogOpen(false);
+    } else if (hasDraftConflict) {
       setIsDraftConflictDialogOpen(true);
     }
-  }, [hasDraftConflict]);
+  }, [activeSaveFailure, hasDraftConflict]);
 
   useEffect(() => {
     isEditorMountedRef.current = true;
@@ -960,9 +1061,56 @@ const ScriptEditor = ({
     });
   }, [draftConflictMode, latestDraftMeta, syncDraftFromRemote]);
 
-  const handleToggleDebugPanel = () => {
-    setIsDebugPanelOpen(prev => !prev);
+  const activateCompactPanel = (
+    panel: EditorPanel,
+    opener: HTMLButtonElement,
+    entry: 'panel_control' | 'debug',
+  ) => {
+    panelOpener.current = opener;
+    if (entry === 'panel_control' && compactPanel === panel) {
+      setCompactPanel(null);
+      if (currentShifu?.bid)
+        void trackEvent('creator_editor_panel_fold', { panel });
+      return;
+    }
+    setCompactPanel(panel);
+    if (currentShifu?.bid)
+      void trackEvent('creator_editor_panel_open', { panel, entry });
   };
+
+  const handleToggleDebugPanel = (
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    const { currentTarget } = event;
+    restoreDebugToggleFocusRef.current =
+      !compact && currentTarget === currentTarget.ownerDocument.activeElement;
+    if (
+      !isDebugPanelOpen &&
+      isKeyboardButtonActivation(event) &&
+      canDebug &&
+      currentShifu?.bid &&
+      currentNode?.bid
+    ) {
+      trackLessonPreviewClick(
+        'keyboard_reopen',
+        currentShifu.bid,
+        currentNode.bid,
+        mdflow,
+      );
+    }
+    if (compact) {
+      activateCompactPanel('simulation', currentTarget, 'panel_control');
+    } else {
+      setDesktopDebugOpen(prev => !prev);
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (restoreDebugToggleFocusRef.current) {
+      restoreDebugToggleFocusRef.current = false;
+      debugToggleButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [isDebugPanelOpen]);
 
   const handleHideUnusedVariables = useCallback(async () => {
     if (!currentShifu?.bid) return;
@@ -1017,12 +1165,15 @@ const ScriptEditor = ({
     if (!isDebugPanelOpen) {
       return;
     }
-    setIsDebugPanelOpen(false);
+    if (compact) setCompactPanel(null);
+    else setDesktopDebugOpen(false);
     stopDebugRun();
     resetDebugSession();
-  }, [isDebugPanelOpen, stopDebugRun, resetDebugSession]);
+  }, [compact, isDebugPanelOpen, stopDebugRun, resetDebugSession]);
 
-  const handleStartDebug = async () => {
+  const handleStartDebug = async (
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
     if (!canDebug || !currentShifu?.bid || !currentNode?.bid) {
       return;
     }
@@ -1035,14 +1186,10 @@ const ScriptEditor = ({
       // since Debug was initiated.
       return targetOutline !== currentNodeBidRef.current;
     };
-    trackEvent('creator_lesson_preview_click', {
-      shifu_bid: targetShifu,
-      outline_bid: targetOutline,
-      has_text_variable_keys: extractVariableNames(targetMdflow).some(
-        name => !LEGACY_VARIABLE_IDENTIFIER_FOR_ANALYTICS.test(name),
-      ),
-    });
-    setIsDebugPanelOpen(true);
+    trackLessonPreviewClick('start', targetShifu, targetOutline, targetMdflow);
+    if (compact)
+      activateCompactPanel('simulation', event.currentTarget, 'debug');
+    else setDesktopDebugOpen(true);
     setIsDebugPreparing(true);
     resetDebugSession();
 
@@ -1268,6 +1415,7 @@ const ScriptEditor = ({
       }
       if (result.lesson_deleted) {
         toast({
+          'data-failure-category': 'unavailable',
           title: t('module.shifu.history.restoreLessonDeleted'),
           variant: 'destructive',
         });
@@ -1423,7 +1571,9 @@ const ScriptEditor = ({
       : !hasHiddenVariables;
 
   const onChangeMdflow = (value: string) => {
-    commitMdflowChange(value);
+    if (!isRetainedDraftLocked) {
+      commitMdflowChange(value);
+    }
   };
 
   const uploadProps: UploadProps = useMemo(() => {
@@ -1445,6 +1595,9 @@ const ScriptEditor = ({
     currentShifu?.bid,
   );
 
+  const outlineToggleLabel = foldOutlineTree
+    ? t('module.chat.openCatalog')
+    : t('module.chat.closeCatalog');
   const debugToggleLabel = isDebugPanelOpen
     ? t('module.shifu.previewArea.close')
     : t('module.shifu.previewArea.open');
@@ -1498,31 +1651,21 @@ const ScriptEditor = ({
   const handleOutlineResizeStop = useCallback(
     (_event: unknown, _direction: unknown, ref: HTMLElement) => {
       const width = updateOutlineWidthFromElement(ref);
-      previousOutlineWidthRef.current = width;
       persistOutlineWidth(width);
     },
     [persistOutlineWidth, updateOutlineWidthFromElement],
   );
 
-  // Toggle outline tree collapse/expand
-  const toggle = () => {
-    setFoldOutlineTree(prev => {
-      const next = !prev;
-      if (next) {
-        previousOutlineWidthRef.current =
-          outlineWidth > OUTLINE_COLLAPSED_WIDTH
-            ? outlineWidth
-            : OUTLINE_DEFAULT_WIDTH;
-        setOutlineWidth(OUTLINE_COLLAPSED_WIDTH);
-      } else {
-        const restoredWidth =
-          previousOutlineWidthRef.current > OUTLINE_COLLAPSED_WIDTH
-            ? previousOutlineWidthRef.current
-            : OUTLINE_DEFAULT_WIDTH;
-        setOutlineWidth(restoredWidth);
-      }
-      return next;
-    });
+  const trackOutlineToggle = (expanding: boolean, keyboardClick: boolean) => {
+    if (keyboardClick && currentShifu?.bid) {
+      void trackEvent('creator_editor_control_activate', {
+        control: expanding ? 'outline_expand' : 'outline_collapse',
+      });
+    }
+  };
+  const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
+    trackOutlineToggle(foldOutlineTree, isKeyboardButtonActivation(event));
+    setFoldOutlineTree(prev => !prev);
   };
 
   if (isHistoryPage) {
@@ -1698,7 +1841,7 @@ const ScriptEditor = ({
   }
 
   return (
-    <div className='flex flex-col h-screen bg-gray-50'>
+    <div className='flex flex-col h-dvh bg-gray-50'>
       {courseEditorOnboardingStep ? (
         <OnboardingOverlay
           open={
@@ -1721,87 +1864,168 @@ const ScriptEditor = ({
           }}
         />
       ) : null}
-      <Header
-        backHomeTargetId={ONBOARDING_TARGET_IDS.editorBackHome}
-        settingsTriggerTargetId={ONBOARDING_TARGET_IDS.editorSettingsEntry}
-        settingsOpenSignal={
-          courseEditorOnboardingStep?.panel === 'shifu_settings'
-            ? courseEditorOnboardingStep.id
-            : undefined
-        }
-        settingsShouldStayOpen={
-          courseEditorOnboardingStep?.panel === 'shifu_settings'
-        }
-        publishTargetId={ONBOARDING_TARGET_IDS.editorPublish}
-        lessonHistoryUrl={currentLessonHistoryUrl}
-        lessonHistoryUpdatedAt={currentLessonHistoryUpdatedAt}
-        onLessonHistoryClick={handleHistoryEntryClick}
-      />
-      <div className='flex flex-1 overflow-hidden'>
-        <Rnd
-          id='outline-panel'
-          disableDragging
-          enableResizing={{
-            bottom: false,
-            bottomLeft: false,
-            bottomRight: false,
-            left: false,
-            right: !foldOutlineTree,
-            top: false,
-            topLeft: false,
-            topRight: false,
+      <header className='editor-course-header shrink-0'>
+        <Header
+          backHomeTargetId={ONBOARDING_TARGET_IDS.editorBackHome}
+          settingsTriggerTargetId={ONBOARDING_TARGET_IDS.editorSettingsEntry}
+          settingsOpenSignal={
+            courseEditorOnboardingStep?.panel === 'shifu_settings'
+              ? courseEditorOnboardingStep.id
+              : undefined
+          }
+          settingsShouldStayOpen={
+            courseEditorOnboardingStep?.panel === 'shifu_settings'
+          }
+          publishTargetId={ONBOARDING_TARGET_IDS.editorPublish}
+          lessonHistoryUrl={
+            failedLessonSaves.length ? null : currentLessonHistoryUrl
+          }
+          lessonHistoryUpdatedAt={currentLessonHistoryUpdatedAt}
+          onLessonHistoryClick={handleHistoryEntryClick}
+        />
+      </header>
+      {!currentShifu?.readonly && (
+        <LessonSaveRecovery
+          failures={failedLessonSaves}
+          actions={actions}
+          historyBlocked={Boolean(currentLessonHistoryUrl)}
+        />
+      )}
+      {compact && (
+        <nav className='flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b bg-white px-3 py-1'>
+          <Button
+            type='button'
+            variant='ghost'
+            className='h-11 px-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+            aria-haspopup='dialog'
+            aria-controls='editor-side-catalog'
+            aria-expanded={compactCatalogOpen}
+            onClick={event => {
+              trackOutlineToggle(
+                !compactCatalogOpen,
+                isKeyboardButtonActivation(event),
+              );
+              activateCompactPanel(
+                'catalog',
+                event.currentTarget,
+                'panel_control',
+              );
+            }}
+          >
+            <CatalogIcon aria-hidden='true' />
+            {t('module.shifu.catalog')}
+          </Button>
+          <Button
+            type='button'
+            variant='ghost'
+            className='h-11 px-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+            aria-haspopup='dialog'
+            data-testid='learning-simulation-toggle'
+            ref={debugToggleButtonRef}
+            aria-controls='editor-side-simulation'
+            aria-expanded={isDebugPanelOpen}
+            disabled={creditInsufficientAudience === null}
+            onClick={handleToggleDebugPanel}
+          >
+            {t('module.shifu.previewArea.title')}
+            <SimulationIcon aria-hidden='true' />
+          </Button>
+        </nav>
+      )}
+      <div className='relative flex min-h-0 flex-1 overflow-hidden'>
+        <EditorSidePanel
+          panel='catalog'
+          compact={compact}
+          open={compactCatalogOpen}
+          title={t('module.shifu.catalog')}
+          closeLabel={t('module.chat.closeCatalog')}
+          onClose={keyboardClick => {
+            trackOutlineToggle(false, keyboardClick);
+            setCompactPanel(null);
           }}
-          size={{
-            width: `${outlineWidth}px`,
-            height: '100%',
-          }}
-          minWidth={`${
-            foldOutlineTree ? OUTLINE_COLLAPSED_WIDTH : OUTLINE_DEFAULT_WIDTH
-          }px`}
-          onResize={handleOutlineResize}
-          onResizeStop={handleOutlineResizeStop}
-          className={cn(
-            'bg-white h-full transition-[width] duration-200 border-r flex-shrink-0 overflow-hidden',
-          )}
-          style={{ position: 'relative' }}
         >
-          <div className='p-4 flex flex-col h-full'>
-            <div className='flex items-center justify-between gap-3'>
-              <div
-                onClick={toggle}
-                className='rounded border bg-white p-1 cursor-pointer text-sm hover:bg-gray-200'
-              >
-                <ListCollapse className='h-5 w-5' />
+          <Rnd
+            id='outline-panel'
+            disableDragging
+            enableResizing={{
+              bottom: false,
+              bottomLeft: false,
+              bottomRight: false,
+              left: false,
+              right: !compact && !foldOutlineTree,
+              top: false,
+              topLeft: false,
+              topRight: false,
+            }}
+            size={{
+              width: compact
+                ? '100%'
+                : foldOutlineTree
+                  ? OUTLINE_COLLAPSED_WIDTH
+                  : outlineWidth,
+              height: '100%',
+            }}
+            minWidth={
+              compact
+                ? 0
+                : foldOutlineTree
+                  ? OUTLINE_COLLAPSED_WIDTH
+                  : OUTLINE_DEFAULT_WIDTH
+            }
+            maxWidth={compact ? '100%' : '40%'}
+            onResize={handleOutlineResize}
+            onResizeStop={handleOutlineResizeStop}
+            className={cn(
+              'bg-white overflow-hidden !transform-none',
+              compact
+                ? 'min-h-0 flex-1'
+                : 'shrink-0 border-r transition-[width] duration-200',
+            )}
+            style={{ position: 'relative' }}
+          >
+            <div className='flex h-full flex-col px-2 py-4'>
+              <div className='flex items-center justify-between gap-3 px-2'>
+                {!compact && (
+                  <button
+                    type='button'
+                    onClick={toggle}
+                    aria-expanded={!foldOutlineTree}
+                    aria-label={outlineToggleLabel}
+                    className='flex shrink-0 items-center gap-2 rounded border bg-white p-1 text-sm hover:bg-gray-100 max-xl:min-h-11 max-xl:min-w-11 max-md:border-0'
+                  >
+                    <ListCollapse className='h-5 w-5' />
+                  </button>
+                )}
+                {catalogExpanded && (
+                  <Button
+                    variant='outline'
+                    className={compact ? 'h-11 flex-1' : 'h-8 flex-1'}
+                    size='sm'
+                    disabled={currentShifu?.readonly}
+                    onClick={handleAddChapterClick}
+                  >
+                    <Plus />
+                    {t('module.shifu.newChapter')}
+                  </Button>
+                )}
               </div>
-              {!foldOutlineTree && (
-                <Button
-                  variant='outline'
-                  className='h-8 bottom-0 left-4 flex-1'
-                  size='sm'
-                  disabled={currentShifu?.readonly}
-                  onClick={handleAddChapterClick}
-                >
-                  <Plus />
-                  {t('module.shifu.newChapter')}
-                </Button>
+
+              {catalogExpanded && (
+                <div className='mt-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-10'>
+                  <ol className='text-sm'>
+                    <OutlineTree
+                      items={chapters}
+                      onChange={newChapters => {
+                        actions.setChapters([...newChapters]);
+                      }}
+                      onChapterSelect={handleChapterSelect}
+                    />
+                  </ol>
+                </div>
               )}
             </div>
-
-            {!foldOutlineTree && (
-              <div className='mt-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-10'>
-                <ol className='text-sm'>
-                  <OutlineTree
-                    items={chapters}
-                    onChange={newChapters => {
-                      actions.setChapters([...newChapters]);
-                    }}
-                    onChapterSelect={handleChapterSelect}
-                  />
-                </ol>
-              </div>
-            )}
-          </div>
-        </Rnd>
+          </Rnd>
+        </EditorSidePanel>
 
         <ChapterSettingsDialog
           outlineBid=''
@@ -1812,27 +2036,65 @@ const ScriptEditor = ({
           onFooterAction={handleAddChapterConfirm}
         />
 
-        <div className='flex flex-1 h-full overflow-hidden text-sm'>
+        <div className='relative flex min-h-0 min-w-0 flex-1 overflow-hidden text-sm'>
+          {/* Reserve the editor's share so embedded slides keep their layout while the pane is closed. */}
+          {!compact && !isDebugPanelOpen && (
+            <div
+              aria-hidden='true'
+              className='flex-1'
+            />
+          )}
           <div
             className={cn(
-              'flex-1 overflow-auto',
-              !isDebugPanelOpen && 'relative',
+              'min-w-0 flex-1 overflow-auto',
+              !compact && !isDebugPanelOpen && 'absolute inset-0',
             )}
+            inert={backgroundInert || undefined}
+            data-testid='teaching-prompt-workspace'
           >
             <div
               className={cn(
-                'pt-5 px-6 pb-10 flex flex-col h-full w-full mx-auto',
-                isDebugPanelOpen ? 'pr-0' : 'max-w-[900px] relative',
+                'pt-5 px-6 pb-10 max-md:p-4 flex flex-col h-full w-full mx-auto',
+                !compact && isDebugPanelOpen
+                  ? 'pr-0'
+                  : 'max-w-[900px] relative',
               )}
             >
               {currentNode?.depth && currentNode.depth > 0 ? (
                 <>
-                  <div className='flex items-center gap-3 pb-2'>
-                    <div className='flex flex-1 min-w-0 items-baseline gap-2'>
-                      <h2 className='text-base font-semibold text-foreground whitespace-nowrap shrink-0'>
+                  <div
+                    className={cn(
+                      'items-center pb-2',
+                      compact
+                        ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1'
+                        : 'flex gap-3',
+                    )}
+                  >
+                    <div
+                      className={
+                        compact
+                          ? 'contents'
+                          : 'flex flex-1 min-w-0 items-baseline gap-2'
+                      }
+                    >
+                      <h2
+                        className={cn(
+                          'text-base font-semibold text-foreground',
+                          compact
+                            ? 'break-words'
+                            : 'whitespace-nowrap shrink-0',
+                        )}
+                      >
                         {t('module.shifu.creationArea.title')}
                       </h2>
-                      <p className='flex-1 min-w-0 text-xs leading-5 text-[rgba(0,0,0,0.45)] truncate'>
+                      <p
+                        className={cn(
+                          'min-w-0 text-xs leading-5 text-muted-foreground',
+                          compact
+                            ? 'row-start-2 col-span-full'
+                            : 'flex-1 truncate',
+                        )}
+                      >
                         <MarkdownFlowLink
                           prefix={t(
                             'module.shifu.creationArea.descriptionPrefix',
@@ -1846,7 +2108,14 @@ const ScriptEditor = ({
                         />
                       </p>
                     </div>
-                    <div className='ml-auto mr-2 flex flex-nowrap items-center gap-2 relative shrink-0'>
+                    <div
+                      className={cn(
+                        'flex items-center gap-2',
+                        compact
+                          ? 'col-start-2 row-start-1 [&_button]:min-h-11'
+                          : 'ml-auto mr-2 flex-wrap',
+                      )}
+                    >
                       <Tabs
                         value={editMode}
                         onValueChange={value => setEditMode(value as EditMode)}
@@ -1867,6 +2136,7 @@ const ScriptEditor = ({
                         </TabsList>
                       </Tabs>
                       <Button
+                        data-testid='learning-simulation-start'
                         type='button'
                         size='sm'
                         className='h-8 px-3 text-xs font-semibold text-[14px] shrink-0'
@@ -1881,21 +2151,26 @@ const ScriptEditor = ({
                         )}
                         {t('module.shifu.previewArea.action')}
                       </Button>
+                      {!compact && !isDebugPanelOpen && (
+                        <Button
+                          ref={debugToggleButtonRef}
+                          data-testid='learning-simulation-toggle'
+                          type='button'
+                          variant='outline'
+                          size='icon'
+                          className={cn(
+                            DEBUG_TOGGLE_BUTTON_CLASS,
+                            'xl:absolute xl:top-[60px] xl:right-[-13px] z-10 max-xl:ms-auto max-xl:size-11',
+                          )}
+                          onClick={handleToggleDebugPanel}
+                          aria-label={debugToggleLabel}
+                          title={debugToggleLabel}
+                        >
+                          <Columns2 className='h-4 w-4' />
+                        </Button>
+                      )}
                     </div>
                   </div>
-                  {!isDebugPanelOpen && (
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='icon'
-                      className='h-8 w-8 absolute top-[60px] right-[-13px] z-10'
-                      onClick={handleToggleDebugPanel}
-                      aria-label={debugToggleLabel}
-                      title={debugToggleLabel}
-                    >
-                      <Columns2 className='h-4 w-4' />
-                    </Button>
-                  )}
                   {isLoading ? (
                     <div className='h-40 flex items-center justify-center'>
                       <Loading />
@@ -1907,7 +2182,11 @@ const ScriptEditor = ({
                         i18n.resolvedLanguage ?? i18n.language,
                       )}
                       lang=''
-                      disabled={currentShifu?.readonly || !isMdflowLoaded}
+                      disabled={
+                        currentShifu?.readonly ||
+                        !isMdflowLoaded ||
+                        isRetainedDraftLocked
+                      }
                       content={editorContent}
                       onChange={onChangeMdflow}
                       editMode={editMode}
@@ -1915,69 +2194,100 @@ const ScriptEditor = ({
                     />
                   )}
                 </>
+              ) : compact ? (
+                <h2 className='text-base font-semibold'>
+                  {t('module.shifu.creationArea.title')}
+                </h2>
               ) : null}
             </div>
           </div>
 
-          {isDebugPanelOpen ? (
-            <div className='shrink-0 px-1 pt-[60px]'>
-              <Button
-                type='button'
-                variant='outline'
-                size='icon'
-                className='h-8 w-8'
-                onClick={handleToggleDebugPanel}
-                aria-label={debugToggleLabel}
-                title={debugToggleLabel}
+          {!compact && (
+            <div className='w-10 shrink-0 px-1 pt-[60px]'>
+              {isDebugPanelOpen && (
+                <Button
+                  ref={debugToggleButtonRef}
+                  data-testid='learning-simulation-toggle'
+                  type='button'
+                  variant='outline'
+                  size='icon'
+                  className={DEBUG_TOGGLE_BUTTON_CLASS}
+                  onClick={handleToggleDebugPanel}
+                  aria-label={debugToggleLabel}
+                  title={debugToggleLabel}
+                >
+                  <Columns2 className='h-4 w-4' />
+                </Button>
+              )}
+            </div>
+          )}
+          <EditorSidePanel
+            panel='simulation'
+            compact={compact}
+            open={isDebugPanelOpen}
+            title={t('module.shifu.previewArea.title')}
+            closeLabel={t('module.shifu.previewArea.close')}
+            onClose={() => setCompactPanel(null)}
+          >
+            {creditInsufficientAudience !== null &&
+            (compact || isDebugPanelOpen || debugItems.length > 0) ? (
+              <div
+                aria-hidden={(!compact && !isDebugPanelOpen) || undefined}
+                className={cn(
+                  'min-h-0 min-w-0 flex-1 overflow-auto',
+                  compact ? 'p-4' : 'pt-5 pe-6 pb-10',
+                  !compact &&
+                    !isDebugPanelOpen &&
+                    'invisible pointer-events-none',
+                )}
               >
-                <Columns2 className='h-4 w-4' />
-              </Button>
-            </div>
-          ) : null}
-          {isDebugPanelOpen && creditInsufficientAudience !== null ? (
-            <div className='flex-1 overflow-auto pt-5 px-6 pb-10 pl-0'>
-              <div className='h-full'>
-                <DebugPanel
-                  isLoading={debugLoading}
-                  errorMessage={debugErrorMessage || undefined}
-                  items={debugItems}
-                  creditInsufficientAudience={creditInsufficientAudience}
-                  variableValues={mergedDebugVariableValues}
-                  hiddenVariableKeys={hiddenVariables}
-                  shifuBid={currentShifu?.bid || ''}
-                  onRetryAnswerEdit={
-                    canRetryAnswerEdit ? retryDebugAnswerEdit : undefined
-                  }
-                  onSubmitInteraction={submitDebugInteraction}
-                  onVariableChange={handleDebugVariableChange}
-                  variableOrder={variableOrder}
-                  systemVariableKeys={visibleSystemVariableKeys}
-                  onRequestElementAudio={
-                    currentShifu?.tts_enabled
-                      ? requestDebugElementAudio
-                      : undefined
-                  }
-                  regenerationConfirmation={regenerationConfirmation}
-                  courseVariableKeys={variables}
-                  unusedVariableKeys={unusedVisibleVariables}
-                  onHideVariable={handleHideSingleVariable}
-                  onApplyVariableVisibilityAction={
-                    variableVisibilityAction === 'hide'
-                      ? handleHideUnusedVariables
-                      : handleRestoreHiddenVariables
-                  }
-                  variableVisibilityAction={variableVisibilityAction}
-                  isVariableVisibilityActionDisabled={
-                    isVariableVisibilityActionDisabled
-                  }
-                />
+                <div className='h-full'>
+                  <DebugPanel
+                    showHeading={!compact}
+                    isLoading={debugLoading}
+                    errorMessage={debugErrorMessage || undefined}
+                    items={debugItems}
+                    playbackActive={isDebugPanelOpen}
+                    creditInsufficientAudience={creditInsufficientAudience}
+                    variableValues={mergedDebugVariableValues}
+                    hiddenVariableKeys={hiddenVariables}
+                    shifuBid={currentShifu?.bid || ''}
+                    onRetryAnswerEdit={
+                      canRetryAnswerEdit ? retryDebugAnswerEdit : undefined
+                    }
+                    onSubmitInteraction={submitDebugInteraction}
+                    onVariableChange={handleDebugVariableChange}
+                    variableOrder={variableOrder}
+                    systemVariableKeys={visibleSystemVariableKeys}
+                    onRequestElementAudio={
+                      isDebugPanelOpen && currentShifu?.tts_enabled
+                        ? requestDebugElementAudio
+                        : undefined
+                    }
+                    regenerationConfirmation={
+                      isDebugPanelOpen ? regenerationConfirmation : undefined
+                    }
+                    courseVariableKeys={variables}
+                    unusedVariableKeys={unusedVisibleVariables}
+                    onHideVariable={handleHideSingleVariable}
+                    onApplyVariableVisibilityAction={
+                      variableVisibilityAction === 'hide'
+                        ? handleHideUnusedVariables
+                        : handleRestoreHiddenVariables
+                    }
+                    variableVisibilityAction={variableVisibilityAction}
+                    isVariableVisibilityActionDisabled={
+                      isVariableVisibilityActionDisabled
+                    }
+                  />
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </EditorSidePanel>
         </div>
 
         <DraftConflictDialog
-          open={isDraftConflictDialogOpen}
+          open={isDraftConflictDialogOpen && !activeSaveFailure}
           mode={draftConflictMode}
           phone={latestDraftMeta?.updated_user?.phone}
           onRefresh={handleDraftConflictRefresh}

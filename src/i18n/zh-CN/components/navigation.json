@@ -1,4 +1,6 @@
 {
   "__namespace__": "component.navigation",
-  "contactUs": "联系我们"
+  "contactUs": "联系我们",
+  "foldSidebar": "收起导航",
+  "openSidebar": "展开导航"
 }

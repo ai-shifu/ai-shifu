@@ -120,6 +120,7 @@ def iter_outline_item_versions_desc(
     batch_size: int = 200,
     max_rows: int | None = None,
     max_id: int | None = None,
+    for_update: bool = False,
 ) -> Iterator[DraftOutlineItem]:
     """Yield draft outline versions newest-first in buffered keyset batches.
 
@@ -144,6 +145,8 @@ def iter_outline_item_versions_desc(
             query = query.filter(DraftOutlineItem.id < last_id)
         if max_id is not None:
             query = query.filter(DraftOutlineItem.id <= max_id)
+        if for_update:
+            query = query.with_for_update().populate_existing()
         limit = batch_size
         if max_rows is not None:
             limit = min(batch_size, max_rows - yielded)
@@ -160,16 +163,15 @@ def iter_outline_item_versions_desc(
 
 
 def _get_latest_outline_content_log(
-    shifu_bid: str, outline_bid: str
+    shifu_bid: str, outline_bid: str, *, for_update: bool = False
 ) -> DraftOutlineItem | None:
-    latest_version = (
-        DraftOutlineItem.query.filter(
-            DraftOutlineItem.shifu_bid == shifu_bid,
-            DraftOutlineItem.outline_item_bid == outline_bid,
-        )
-        .order_by(DraftOutlineItem.id.desc())
-        .first()
-    )
+    query = DraftOutlineItem.query.filter(
+        DraftOutlineItem.shifu_bid == shifu_bid,
+        DraftOutlineItem.outline_item_bid == outline_bid,
+    ).order_by(DraftOutlineItem.id.desc())
+    if for_update:
+        query = query.with_for_update().populate_existing()
+    latest_version = query.first()
     if not latest_version:
         return None
 
@@ -178,7 +180,7 @@ def _get_latest_outline_content_log(
     if latest_version.deleted == 1:
         return latest_version
 
-    latest_log = _get_latest_draft_log(shifu_bid)
+    latest_log = _get_latest_draft_log(shifu_bid, for_update=for_update)
     if latest_log is not None:
         node = next(
             (
@@ -189,18 +191,23 @@ def _get_latest_outline_content_log(
             None,
         )
         if node is not None and node.content_revision:
-            anchor = DraftOutlineItem.query.filter_by(
+            anchors = DraftOutlineItem.query.filter_by(
                 id=node.content_revision,
                 shifu_bid=shifu_bid,
                 outline_item_bid=outline_bid,
                 deleted=0,
-            ).first()
+            )
+            if for_update:
+                anchors = anchors.with_for_update().populate_existing()
+            anchor = anchors.first()
             if anchor is not None:
                 return anchor
-    return _outline_content_anchor(latest_version)
+    return _outline_content_anchor(latest_version, for_update=for_update)
 
 
-def _outline_content_anchor(latest_version: DraftOutlineItem) -> DraftOutlineItem:
+def _outline_content_anchor(
+    latest_version: DraftOutlineItem, *, for_update: bool = False
+) -> DraftOutlineItem:
     """Recover a missing revision only from rows at or before the exact draft."""
     latest_content = normalize_outline_content(latest_version.content)
     latest_content_revision = latest_version
@@ -209,6 +216,7 @@ def _outline_content_anchor(latest_version: DraftOutlineItem) -> DraftOutlineIte
         latest_version.outline_item_bid,
         max_rows=OUTLINE_CONTENT_LOOKBACK_LIMIT,
         max_id=int(latest_version.id),
+        for_update=for_update,
     )
     for version in recent_active_versions:
         if version.id == latest_version.id:
@@ -425,13 +433,17 @@ def get_shifu_draft_meta(
     app: Flask,
     shifu_bid: str,
     outline_bid: str | None = None,
+    *,
+    for_update: bool = False,
 ) -> dict:
-    """Return shifu draft meta."""
+    """Return draft metadata, optionally using current reads under a write lock."""
     with app_context_scope(app):
         if outline_bid:
-            latest = _get_latest_outline_content_log(shifu_bid, outline_bid)
+            latest = _get_latest_outline_content_log(
+                shifu_bid, outline_bid, for_update=for_update
+            )
         else:
-            latest = _get_latest_draft_log(shifu_bid)
+            latest = _get_latest_draft_log(shifu_bid, for_update=for_update)
         return _build_draft_meta(latest)
 
 

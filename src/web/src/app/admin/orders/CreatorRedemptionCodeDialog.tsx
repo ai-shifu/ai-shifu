@@ -123,7 +123,7 @@ const CreatorRedemptionCodeDialog = ({
       tPromotion,
     });
     if (errorKey || !payload || !submitSuccessKey) {
-      showDefaultToast(errorKey);
+      showErrorToast(errorKey, { 'data-failure-category': 'input' });
       return;
     }
 
@@ -144,6 +144,7 @@ const CreatorRedemptionCodeDialog = ({
       showErrorToast(
         (error as Error).message ||
           t('module.order.redemptionCodes.createFailed'),
+        { 'data-failure-category': 'billing' },
       );
     } finally {
       setSubmitting(false);

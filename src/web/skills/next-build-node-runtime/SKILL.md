@@ -1,6 +1,6 @@
 ---
 name: next-build-node-runtime
-description: Use when Cook Web npm run build fails with SyntaxError Unexpected token '?' or next/dist/compiled errors. Check for mismatched Node runtime versions first.
+description: Use when Web frontend npm run build fails with SyntaxError Unexpected token '?' or next/dist/compiled errors. Check for mismatched Node runtime versions first.
 ---
 
 # Next Build Node 运行时排障

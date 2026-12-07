@@ -23,10 +23,11 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/lib/i18n-locales', () => ({
+  isRtlLocale: (locale: string) => locale === 'ur-PK',
   localeEntries: [
     ['en-US', { label: 'English' }],
     ['de-DE', { label: 'Deutsch' }],
-    ['es-ES', { label: 'Español (España)' }],
+    ['es-ES', { label: 'Español' }],
     ['fr-FR', { label: 'Français' }],
     ['ur-PK', { label: 'اردو', rtl: true }],
   ],
@@ -58,7 +59,12 @@ jest.mock('@/components/ui/Select', () => ({
       </select>
     );
   },
-  SelectContent: ({ children }: { children: React.ReactNode }) => children,
+  SelectContent: React.forwardRef(function MockSelectContent(
+    { children }: { children: React.ReactNode },
+    ref: React.ForwardedRef<HTMLOptGroupElement>,
+  ) {
+    return <optgroup ref={ref}>{children}</optgroup>;
+  }),
   SelectItem: ({
     children,
     value,
@@ -66,7 +72,9 @@ jest.mock('@/components/ui/Select', () => ({
     children: React.ReactNode;
     value: string;
   }) => <option value={value}>{children}</option>,
-  SelectTrigger: () => null,
+  SelectTrigger: React.forwardRef(function MockSelectTrigger() {
+    return null;
+  }),
   SelectValue: () => null,
 }));
 
