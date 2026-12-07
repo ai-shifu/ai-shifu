@@ -218,3 +218,66 @@ async def test_inferred_binding_still_rejects_a_repeated_answered_question() -> 
     assert [asked.spec.variable for asked in _asked(first)] == [ESCAPED]
     assert [asked.spec.variable for asked in _asked(following)] == [SECOND]
     assert attempts == 3
+
+
+async def test_generated_sibling_does_not_claim_an_authored_binding() -> None:
+    follow_up = f"Explain your answer to this question: {SECOND}"
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        async for chunk in _both(
+            {"type": "text", "placeholder": "写出结果"},
+            {"type": "text", "question": follow_up, "generated_control": True},
+        ):
+            yield chunk
+
+    events = await _run(script, TWO_QUESTIONS)
+
+    assert [asked.spec.variable for asked in _asked(events)] == [SECOND, follow_up]
+
+
+async def test_questionless_call_excludes_a_sibling_using_its_unique_input_hint() -> (
+    None
+):
+    lesson = (
+        "Ask both questions.\n\n"
+        f"?[ {{{{{FIRST}}}}} ...First input]\n\n"
+        f"?[ {{{{{SECOND}}}}} ...Second input]\n"
+    )
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        async for chunk in _both(
+            {"type": "text"},
+            {
+                "type": "text",
+                "question": "Write the second answer",
+                "placeholder": "Second input",
+            },
+        ):
+            yield chunk
+
+    events = await _run(script, lesson)
+
+    assert [asked.spec.variable for asked in _asked(events)] == [FIRST, SECOND]
+
+
+async def test_a_grammar_equivalent_binding_cannot_be_adopted_under_another_hint() -> (
+    None
+):
+    attempts = 0
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            yield _call(
+                "first", type="text", question=PLAIN, placeholder="写出计算过程和结果"
+            )
+        else:
+            yield _call(
+                "next", type="text", question=ESCAPED, placeholder="填写空格处的内容"
+            )
+
+    events = await _run(script)
+
+    assert attempts == 2
+    assert [asked.spec.variable for asked in _asked(events)] == [ESCAPED]

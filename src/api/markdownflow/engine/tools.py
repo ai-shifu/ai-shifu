@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import ValidationError
 from pydantic_ai import CallDeferred, ModelRetry, RunContext
@@ -526,6 +526,46 @@ def _intended_wording(
     return ends[-1][1]
 
 
+def _competing_authored_wordings(
+    deps: Deps, kind: InteractionType, options: list[Option], placeholder: str | None
+) -> set[str | None]:
+    return (
+        {
+            item.variable
+            for item in _restorable_text_inputs(
+                deps, kind, options, placeholder, competitors=True
+            )
+        }
+        if options
+        else set()
+    )
+
+
+def _explicit_authored_wording(
+    deps: Deps,
+    kind: InteractionType,
+    question: str,
+    options: list[Option],
+    placeholder: str | None,
+    candidates: set[str | None],
+    competing: set[str | None],
+) -> str | None:
+    question_wording = _binding_wording(question)
+    if any(
+        item.variable
+        and item.variable not in candidates
+        and _binding_wording(item.variable) == question_wording
+        for item in deps.script_questions
+    ):
+        return None
+    intended = _intended_wording(question, candidates, "")
+    if intended is None and len(candidates) == 1:
+        strict, _ = _authored_binding(deps, kind, question, options, placeholder)
+        if strict == candidates:
+            intended = next(iter(candidates))
+    return intended if intended is not None and competing <= {intended} else None
+
+
 def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> str:
     """Return the text `response` wrote before its call `call_id`."""
     if response is None:
@@ -534,15 +574,15 @@ def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> s
 
 
 def _sibling_wordings(
+    deps: Deps,
     response: ModelResponse | None,
     call_id: str | None,
-    candidates: set[str | None],
 ) -> set[str | None] | None:
     """Return the candidates the other `interact` calls of `response` already ask.
 
     A sibling's question counts as one of them when it reads the same or holds exactly one, as
-    `_intended_wording` matches it. None when a sibling asks no question either: two calls
-    left to infer from the same text cannot tell which stem is whose.
+    `_intended_wording` matches it. Generated siblings claim no authored binding. Return
+    None if an ordinary sibling's binding is unclear, including a questionless call.
     """
     if response is None:
         return set()
@@ -558,18 +598,55 @@ def _sibling_wordings(
             arguments = part.args_as_dict()
         except ValueError:
             continue
+        if arguments.get("generated_control") is True:
+            continue
         question = arguments.get("question")
         if not isinstance(question, str) or not question.strip():
-            if arguments.get("generated_control") is True:
-                continue
             return None
         question = question.strip()
-        asked.add(
+        raw_kind = arguments.get("type")
+        if raw_kind not in (
+            "single",
+            "multi",
+            "text",
+            "single_or_text",
+            "multi_or_text",
+        ):
+            return None
+        kind = cast("InteractionType", raw_kind)
+        placeholder = arguments.get("placeholder")
+        if placeholder is not None and not isinstance(placeholder, str):
+            return None
+        try:
+            options = [
+                _as_the_script_writes_it(
+                    Option.model_validate(option), deps.script_options
+                )
+                for option in arguments.get("options") or ()
+            ]
+        except (TypeError, ValidationError):
+            return None
+        candidates, _ = _authored_binding(
+            deps, kind, question, options, placeholder, allow_different_hint=True
+        )
+        if not candidates or None in candidates:
+            continue
+        wording = (
             question
             if question in candidates
-            else _intended_wording(question, candidates, "")
+            else _explicit_authored_wording(
+                deps,
+                kind,
+                question,
+                options,
+                placeholder,
+                candidates,
+                _competing_authored_wordings(deps, kind, options, placeholder),
+            )
         )
-    asked.discard(None)
+        if wording is None:
+            return None
+        asked.add(wording)
     return asked
 
 
@@ -1239,48 +1316,22 @@ async def interact(
             and None not in authored_questions
             and question not in authored_questions
         ):
-            authored_wordings = sorted(
-                wording for wording in authored_questions if wording is not None
-            )
-            strict_questions, _ = _authored_binding(
-                ctx.deps, type, question, normalized_options, placeholder
-            )
-            # A reworded mixed control that lost its text input matches its choices only;
-            # count it as a competitor, whatever the wording or hint, before choosing a binding.
-            competing = (
-                {
-                    item.variable
-                    for item in _restorable_text_inputs(
-                        ctx.deps,
-                        type,
-                        normalized_options,
-                        placeholder,
-                        competitors=True,
-                    )
-                }
-                if normalized_options
-                else set()
+            # Account for a mixed input that could own a choice-only call before adopting it.
+            competing = _competing_authored_wordings(
+                ctx.deps, type, normalized_options, placeholder
             )
             if question:
-                names_another_binding = any(
-                    question == item.variable for item in ctx.deps.script_questions
+                intended = _explicit_authored_wording(
+                    ctx.deps,
+                    type,
+                    question,
+                    normalized_options,
+                    placeholder,
+                    authored_questions,
+                    competing,
                 )
-                intended = (
-                    _intended_wording(question, authored_questions, "")
-                    if not names_another_binding
-                    else None
-                )
-                if intended is None and (
-                    len(authored_wordings) == 1
-                    and strict_questions == authored_questions
-                    and competing <= authored_questions
-                    and not names_another_binding
-                ):
-                    intended = authored_wordings[0]
             else:
-                taken = _sibling_wordings(
-                    response, ctx.tool_call_id, authored_questions
-                )
+                taken = _sibling_wordings(ctx.deps, response, ctx.tool_call_id)
                 intended = (
                     _intended_wording(
                         "",
