@@ -482,6 +482,97 @@ def _restorable_text_inputs(
     ]
 
 
+# Short fragments can occur independently in a longer question or explanation.
+_WORDING_FLOOR_CHARS = 6
+
+
+def _binding_wording(text: str) -> str:
+    """Normalize the question with the script grammar and collapse layout whitespace."""
+    unescaped = _unescape(text).replace(r"\[", "[").replace(r"\]", "]")
+    return " ".join(unescaped.split())
+
+
+def _intended_wording(
+    question: str, candidates: set[str | None], prose: str
+) -> str | None:
+    """Find the authored question an `interact` call means when it does not copy it exactly.
+
+    `candidates` are the authored questions whose controls match the call. The call means one
+    when its question reads the same apart from spacing and Markdown escapes, or holds exactly
+    one of them (a redo round writes `【回炉 1 / 20】` before the original question). With no
+    question, it means the one its response wrote last, as the stem just before the control.
+    Anything else is left to the model, which is told the exact wordings.
+    """
+    wordings = {w: _binding_wording(w) for w in candidates if w}
+    if question:
+        asked = _binding_wording(question)
+        same = [w for w, read in wordings.items() if read == asked]
+        if len(same) == 1:
+            return same[0]
+        inside = [
+            w
+            for w, read in wordings.items()
+            if len(read) >= _WORDING_FLOOR_CHARS and read in asked
+        ]
+        return inside[0] if len(inside) == 1 else None
+    written = _binding_wording(prose)
+    ends = sorted(
+        (written.rfind(read) + len(read), w)
+        for w, read in wordings.items()
+        if len(read) >= _WORDING_FLOOR_CHARS and read in written
+    )
+    if not ends or (len(ends) > 1 and ends[-1][0] == ends[-2][0]):
+        return None
+    return ends[-1][1]
+
+
+def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> str:
+    """Return the text `response` wrote before its call `call_id`."""
+    if response is None:
+        return ""
+    return "".join(_text_up_to([response], call_id))
+
+
+def _sibling_wordings(
+    response: ModelResponse | None,
+    call_id: str | None,
+    candidates: set[str | None],
+) -> set[str | None] | None:
+    """Return the candidates the other `interact` calls of `response` already ask.
+
+    A sibling's question counts as one of them when it reads the same or holds exactly one, as
+    `_intended_wording` matches it. None when a sibling asks no question either: two calls
+    left to infer from the same text cannot tell which stem is whose.
+    """
+    if response is None:
+        return set()
+    asked: set[str | None] = set()
+    for part in response.parts:
+        if (
+            not isinstance(part, ToolCallPart)
+            or part.tool_name != "interact"
+            or part.tool_call_id == call_id
+        ):
+            continue
+        try:
+            arguments = part.args_as_dict()
+        except ValueError:
+            continue
+        question = arguments.get("question")
+        if not isinstance(question, str) or not question.strip():
+            if arguments.get("generated_control") is True:
+                continue
+            return None
+        question = question.strip()
+        asked.add(
+            question
+            if question in candidates
+            else _intended_wording(question, candidates, "")
+        )
+    asked.discard(None)
+    return asked
+
+
 def _script_text_input_candidate(
     question: _Question,
     kind: InteractionType,
@@ -1170,26 +1261,54 @@ async def interact(
                 if normalized_options
                 else set()
             )
-            if (
-                question
-                and len(authored_wordings) == 1
-                and strict_questions == authored_questions
-                and competing <= authored_questions
-                # A question naming another authored binding is a wrong choice, not wording.
-                and question
-                not in {item.variable for item in ctx.deps.script_questions}
-            ):
-                # Only one authored binding has these controls, so the intended answer key
-                # is not in doubt. Use it rather than spend the single feedback repair
-                # on a rewording (often the translation shown to the learner).
+            if question:
+                names_another_binding = any(
+                    question == item.variable for item in ctx.deps.script_questions
+                )
+                intended = (
+                    _intended_wording(question, authored_questions, "")
+                    if not names_another_binding
+                    else None
+                )
+                if intended is None and (
+                    len(authored_wordings) == 1
+                    and strict_questions == authored_questions
+                    and competing <= authored_questions
+                    and not names_another_binding
+                ):
+                    intended = authored_wordings[0]
+            else:
+                taken = _sibling_wordings(
+                    response, ctx.tool_call_id, authored_questions
+                )
+                intended = (
+                    _intended_wording(
+                        "",
+                        authored_questions - taken,
+                        _prose_before_call(response, ctx.tool_call_id),
+                    )
+                    if taken is not None
+                    else None
+                )
+            if intended is not None and competing <= {intended}:
+                # Preserve the model's wording for the rendered translation and repeat guard.
                 if (
-                    ctx.deps.translated_controls
+                    question
+                    and ctx.deps.translated_controls
                     and display_question is None
                     and len(question.splitlines()) == 1
                 ):
                     display_question = question
                 sent_question = question
-                question = authored_wordings[0]
+                question = intended
+                authored_questions, restore_missing_input = _authored_binding(
+                    ctx.deps,
+                    type,
+                    question,
+                    normalized_options,
+                    placeholder,
+                    allow_different_hint=True,
+                )
         if (
             direction is None
             and authored_questions
