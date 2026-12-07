@@ -244,3 +244,47 @@ async def test_fallback_does_not_guess_for_multiple_missing_questions() -> None:
     assert calls == 4
     assert not _asked(events)
     assert any(isinstance(e, ErrorEvent) and e.retryable for e in events)
+
+
+async def test_fallback_preserves_the_decoded_stored_choice() -> None:
+    lesson = (
+        "Ask the lesson questions.\n\n"
+        r"?[{{Which value should be used first?}} Either//a\|b | Other//c]"
+        "\n\n"
+        r"?[{{Which value should be used later?}} Either//a\|b | Other//c]"
+    )
+    attempts = 0
+
+    async def script(messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal attempts
+        attempts += 1
+        returned = [
+            part for part in messages[-1].parts if isinstance(part, ToolReturnPart)
+        ]
+        if returned:
+            assert returned[0].content == "Learner chose: a|b"
+            yield {0: DeltaToolCall(name="finish", tool_call_id="end", json_args="{}")}
+            return
+        yield _call(
+            f"q{attempts}",
+            type="single",
+            question="Choose one of these",
+            options=[
+                {"display": "Either", "value": r"a\|b"},
+                {"display": "Other", "value": "c"},
+            ],
+        )
+
+    engine = Engine(FunctionModel(stream_function=script))
+    session = await engine.new_session(lesson)
+    [asked] = _asked([event async for event in engine.run_turn(session)])
+    assert attempts == 4
+    assert asked.spec.options[0].stored == "a|b"
+    result = [
+        event
+        async for event in engine.run_turn(
+            session, InteractionResponseTurn(values=["a|b"])
+        )
+    ]
+    assert not any(isinstance(event, ErrorEvent) for event in result)
+    assert session.finished

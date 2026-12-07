@@ -1112,6 +1112,8 @@ async def interact(
         )
         if recovered_question is not None:
             question = recovered_question
+            if authored_questions:
+                options = normalized_options
             if restored := _authored_fallback_input(
                 ctx.deps,
                 authored_questions,
