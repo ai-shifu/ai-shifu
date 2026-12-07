@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
@@ -436,6 +437,10 @@ def _retry_cuts(text: str) -> list[int]:
             ch in _BREAKS
             and not protected[i]
             and not (ch in ".!?" and i + 1 < len(text) and not text[i + 1].isspace())
+            # Keep closing punctuation with the passage it closes.
+            and not (
+                i + 1 < prose_end and unicodedata.category(text[i + 1]) in ("Pe", "Pf")
+            )
             and not any(open_runs.values())
         ):
             cuts.append(i + 1)

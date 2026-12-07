@@ -224,6 +224,11 @@ def _attempts(*prose: str) -> Callable[[list[ModelMessage], AgentInfo], StreamCh
             "See [the guide](https://example.com/b.html) first.",
         ),
         ("Use 3.14 radians.\n", "Use 3.15 radians.\n", "Use 3.15 radians."),
+        (
+            "题目是“哪种寻址方式？”请填写寄存器。\n",
+            "题目是“哪种寻址方式？”请填写寻址模式。\n",
+            "题目是“哪种寻址方式？”请填写寻址模式。",
+        ),
         # Nor is a sentence inside emphasis, which would leave its delimiter unmatched.
         (
             "**Important. Use the old value.**\n",
@@ -274,6 +279,17 @@ async def test_a_retry_that_corrects_part_of_the_prose_shows_the_whole_correctio
     text = _text(events)
     assert text.startswith(rejected)
     assert shown in text[len(rejected) :]
+
+
+async def test_a_retry_that_restores_the_markdown_escapes_shows_the_stem_once() -> None:
+    question = r"所以 SAR 10H\[DI\], 2 是错误的。"
+    plain = question.replace(r"\[", "[").replace(r"\]", "]")
+    events = await _run(_attempts(plain + "\n", question + "\n"))
+
+    assert _text(events) == plain + "\n"
+    assert (
+        len([event for event in events if isinstance(event, InteractionRequest)]) == 1
+    )
 
 
 async def test_a_stem_repeated_after_two_rejections_is_shown_once() -> None:

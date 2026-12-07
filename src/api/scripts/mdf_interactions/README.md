@@ -1,7 +1,7 @@
 # Interaction evaluation coverage
 
-The bundled catalog has 33 cases, including 17 derived from distinct Langfuse
-sessions and 16 synthetic cases. The 12-case smoke suite covers choice, text,
+The bundled catalog has 29 cases, including 17 derived from distinct Langfuse
+sessions and 12 synthetic cases. The 12-case smoke suite covers choice, text,
 and combined submissions, including one-option navigation. The navigation
 fixtures check the authored option, require an explicit click, and verify that
 fixed choices preserve learner memory. Both observation paths accept any
@@ -42,9 +42,6 @@ The full catalog includes 11 replay-only cases.
 | Two emitted controls are answered in order across reloads | `queued-choice-reload` |
 | Escaped delimiters survive rendering and submission | `escaped-choice-and-input` |
 | A retried fill-in response shows its stem once | `synthetic-fill-stem-retry` |
-| An authored question asked without its Markdown escapes binds without a retry | `synthetic-escaped-question-binding` |
-| A redo question with a round marker, or written only in prose, binds to the authored question | `synthetic-redo-prefixed-question`, `synthetic-redo-question-from-stem`, `lf-missing-stem-03` |
-| Retries used up on an unbound question still leave a text input | `synthetic-binding-retry-exhaustion` |
 
 The fallback and exhaustion cases report a reproduced failure. A successful
 recovery is reported separately. Replay-only cases target scripted malformed
