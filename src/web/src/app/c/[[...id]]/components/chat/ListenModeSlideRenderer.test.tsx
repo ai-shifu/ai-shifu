@@ -1516,6 +1516,30 @@ describe('ListenModeSlideRenderer', () => {
     expect(askOverlay).not.toHaveClass('slide-ask-overlay--standalone');
   });
 
+  it('gives the mobile ask button a single accessible name', () => {
+    render(
+      <ListenModeSlideRenderer
+        items={[
+          {
+            type: 'content',
+            content: 'Hello',
+            element_bid: 'content-1',
+            is_speakable: true,
+          },
+        ]}
+        mobileStyle={true}
+        chatRef={createChatRef()}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', {
+        name: 'module.chat.ask',
+        exact: true,
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('keeps the mobile slide layout reserved when controls hide', () => {
     const onPlayerVisibilityChange = jest.fn();
     const { container } = render(

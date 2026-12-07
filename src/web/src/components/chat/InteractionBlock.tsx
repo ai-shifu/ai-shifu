@@ -116,7 +116,7 @@ export default function InteractionBlock({
           >
             <Image
               src={AskIcon.src}
-              alt={t('module.chat.ask')}
+              alt=''
               width={14}
               height={14}
             />

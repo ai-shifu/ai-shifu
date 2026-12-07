@@ -65,7 +65,7 @@ it('updates breadcrumb and pagination landmark names as the interface language c
   ).toBeInTheDocument();
 });
 
-it('keeps the ask icon named when the interface language changes', async () => {
+it('names the ask button once after the interface language changes', async () => {
   const i18n = await createPicker();
   render(
     <I18nextProvider i18n={i18n}>
@@ -76,11 +76,20 @@ it('keeps the ask icon named when the interface language changes', async () => {
     </I18nextProvider>,
   );
 
-  expect(screen.getByAltText('Ask')).toBeInTheDocument();
+  const askButton = screen.getByRole('button', { name: 'Ask', exact: true });
+  expect(askButton.querySelector('img')).toHaveAttribute('alt', '');
   await act(async () => {
     await i18n.changeLanguage('fr-FR');
   });
-  expect(screen.getByAltText('Demander')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Demander', exact: true }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Ask Ask' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Demander Demander' }),
+  ).not.toBeInTheDocument();
 });
 
 it('localizes the regeneration button and still confirms before regenerating', async () => {
