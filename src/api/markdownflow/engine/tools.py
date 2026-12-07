@@ -743,11 +743,14 @@ def asks_the_answered_question_again(
                 == question
                 and (response := current_tool_response(ctx)) is not None
             ):
-                # The rejected retries are still in raw history, so compare the prose of
-                # the two calls themselves when one of them was recovered on its last try.
+                # Raw history can repeat an identical lead-in before each rejected call.
+                # Distinct prose anywhere in the turn still counts, including feedback.
                 lead_in = _visible("".join(_text_up_to([response], ctx.tool_call_id)))
-                if len(lead_in) >= _LOOP_FLOOR_CHARS and lead_in == _visible(
-                    "".join(_text_up_to([msg], call.tool_call_id))
+                before = _turn_text_before(messages, index, call.tool_call_id)
+                if before == now or (
+                    len(lead_in) >= _LOOP_FLOOR_CHARS
+                    and not before.replace(lead_in, "")
+                    and not now.replace(lead_in, "")
                 ):
                     return True
         if not calls:

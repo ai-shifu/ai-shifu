@@ -292,10 +292,12 @@ async def test_fallback_preserves_the_decoded_stored_choice() -> None:
 
 
 @pytest.mark.parametrize(
-    "repeat_omits_question", [True, False], ids=["omitted", "explicit"]
+    ("repeat_omits_question", "add_feedback"),
+    [(True, False), (False, False), (True, True)],
+    ids=["omitted", "explicit", "new-feedback"],
 )
 async def test_recovered_question_is_not_asked_again_after_an_answer(
-    repeat_omits_question: bool,
+    repeat_omits_question: bool, add_feedback: bool
 ) -> None:
     answered = False
     calls = 0
@@ -310,6 +312,8 @@ async def test_recovered_question_is_not_asked_again_after_an_answer(
         ):
             yield {0: DeltaToolCall(name="finish", tool_call_id="end", json_args="{}")}
             return
+        if answered and add_feedback and calls == 5:
+            yield "Your answer read the previous register value. Include the increment.\n"
         yield stem + "\n"
         arguments = {"type": "text", "placeholder": "Enter the new value"}
         if answered and not repeat_omits_question:
@@ -328,6 +332,10 @@ async def test_recovered_question_is_not_asked_again_after_an_answer(
         async for event in engine.run_turn(session, InteractionResponseTurn(text="11"))
     ]
 
+    if add_feedback:
+        [correction] = _asked(following)
+        assert correction.spec.question == stem
+        return
     assert not _asked(following)
     if repeat_omits_question:
         assert any(
