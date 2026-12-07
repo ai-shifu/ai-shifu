@@ -2218,3 +2218,53 @@ async def test_streamed_correction_with_misplaced_display_question_needs_no_repa
     assert correction.tool_call_id == "correction"
     assert correction.spec.display_question is None
     assert _text(events).endswith(DISPLAY)
+
+
+@pytest.mark.anyio
+async def test_streamed_review_with_misplaced_display_question_needs_no_repair() -> (
+    None
+):
+    """Ordinary feedback keeps its label check; a misplaced label is dropped, not retried."""
+    calls = 0
+    teaching = "Authored ordinary feedback."
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        control = {"type": "text", "placeholder": "Answer"}
+        if calls == 1:
+            yield _call(
+                {**control, "question": "What must happen before a program executes?"},
+                "original",
+            )
+        else:
+            yield teaching
+            yield _call(
+                {
+                    **control,
+                    # Not an authored binding, so a translated label has no place here.
+                    "question": "What will you try next?",
+                    "display_question": "Translated label",
+                    "feedback": _review(),
+                },
+                "next",
+            )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        request_limit=4,
+        feedback_contract=True,
+        legacy_interact_args=False,
+        output_language="en-US",
+    )
+    engine.stream_answer_feedback = True
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == 2
+    (pending,) = Session.loads(session.dumps()).pending
+    assert pending.tool_call_id == "next"
+    assert pending.spec.display_question is None
+    assert _text(events) == teaching
