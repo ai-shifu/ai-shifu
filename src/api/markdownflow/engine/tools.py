@@ -492,29 +492,9 @@ def _binding_wording(text: str) -> str:
     return " ".join(unescaped.split())
 
 
-def _intended_wording(
-    question: str, candidates: set[str | None], prose: str
-) -> str | None:
-    """Find the authored question an `interact` call means when it does not copy it exactly.
-
-    `candidates` are the authored questions whose controls match the call. The call means one
-    when its question reads the same apart from spacing and Markdown escapes, or holds exactly
-    one of them (a redo round writes `【回炉 1 / 20】` before the original question). With no
-    question, it means the one its response wrote last, as the stem just before the control.
-    Anything else is left to the model, which is told the exact wordings.
-    """
+def _wording_in_prose(candidates: set[str | None], prose: str) -> str | None:
+    """Find the last authored stem before a call that omitted its question."""
     wordings = {w: _binding_wording(w) for w in candidates if w}
-    if question:
-        asked = _binding_wording(question)
-        same = [w for w, read in wordings.items() if read == asked]
-        if len(same) == 1:
-            return same[0]
-        inside = [
-            w
-            for w, read in wordings.items()
-            if len(read) >= _WORDING_FLOOR_CHARS and read in asked
-        ]
-        return inside[0] if len(inside) == 1 else None
     written = _binding_wording(prose)
     ends = sorted(
         (written.rfind(read) + len(read), w)
@@ -550,20 +530,29 @@ def _explicit_authored_wording(
     candidates: set[str | None],
     competing: set[str | None],
 ) -> str | None:
+    # Read the wording across the script before relying on control hints. A
+    # copied stem, including one with a redo prefix, can name another binding.
     question_wording = _binding_wording(question)
-    if any(
-        item.variable
-        and item.variable not in candidates
-        and _binding_wording(item.variable) == question_wording
+    wordings = {
+        item.variable: _binding_wording(item.variable)
         for item in deps.script_questions
-    ):
-        return None
-    intended = _intended_wording(question, candidates, "")
-    if intended is None and len(candidates) == 1:
+        if item.variable
+    }
+    named = {key for key, wording in wordings.items() if wording == question_wording}
+    if not named:
+        named = {
+            key
+            for key, wording in wordings.items()
+            if len(wording) >= _WORDING_FLOOR_CHARS and wording in question_wording
+        }
+    if not named and len(candidates) == 1:
         strict, _ = _authored_binding(deps, kind, question, options, placeholder)
         if strict == candidates:
-            intended = next(iter(candidates))
-    return intended if intended is not None and competing <= {intended} else None
+            named = {key for key in strict if key}
+    if len(named) != 1 or not named <= candidates:
+        return None
+    intended = next(iter(named))
+    return intended if competing <= {intended} else None
 
 
 def _prose_before_call(response: ModelResponse | None, call_id: str | None) -> str:
@@ -580,9 +569,8 @@ def _sibling_wordings(
 ) -> set[str | None] | None:
     """Return the candidates the other `interact` calls of `response` already ask.
 
-    A sibling's question counts as one of them when it reads the same or holds exactly one, as
-    `_intended_wording` matches it. Generated siblings claim no authored binding. Return
-    None if an ordinary sibling's binding is unclear, including a questionless call.
+    Resolve ordinary siblings by the same rules as their calls. Generated
+    siblings claim no authored binding. Return None if a binding is unclear.
     """
     if response is None:
         return set()
@@ -1333,8 +1321,7 @@ async def interact(
             else:
                 taken = _sibling_wordings(ctx.deps, response, ctx.tool_call_id)
                 intended = (
-                    _intended_wording(
-                        "",
+                    _wording_in_prose(
                         authored_questions - taken,
                         _prose_before_call(response, ctx.tool_call_id),
                     )

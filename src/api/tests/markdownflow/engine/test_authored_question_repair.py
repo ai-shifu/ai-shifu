@@ -260,24 +260,45 @@ async def test_questionless_call_excludes_a_sibling_using_its_unique_input_hint(
     assert [asked.spec.variable for asked in _asked(events)] == [FIRST, SECOND]
 
 
-async def test_a_grammar_equivalent_binding_cannot_be_adopted_under_another_hint() -> (
-    None
-):
+@pytest.mark.parametrize(
+    "sent_question",
+    [PLAIN, f"Redo 1: {PLAIN}", f"Redo 1: {PLAIN} {SECOND}"],
+    ids=["equivalent", "redo-prefix", "two-authored-questions"],
+)
+async def test_authored_wording_conflicting_with_the_hint_requires_a_retry(
+    sent_question: str,
+) -> None:
     attempts = 0
 
-    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+    async def script(messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             yield _call(
-                "first", type="text", question=PLAIN, placeholder="写出计算过程和结果"
+                "first",
+                type="text",
+                question=sent_question,
+                placeholder="写出计算过程和结果",
+            )
+        elif attempts == 2:
+            assert _retried(messages)
+            yield _call(
+                "corrected",
+                type="text",
+                question=ESCAPED,
+                placeholder="填写空格处的内容",
             )
         else:
-            yield _call(
-                "next", type="text", question=ESCAPED, placeholder="填写空格处的内容"
-            )
+            yield "Received."
 
-    events = await _run(script)
+    engine = Engine(FunctionModel(stream_function=script))
+    session = await engine.new_session(SCRIPT)
+    events = [event async for event in engine.run_turn(session)]
 
     assert attempts == 2
-    assert [asked.spec.variable for asked in _asked(events)] == [ESCAPED]
+    [asked] = _asked(events)
+    assert asked.spec.variable == ESCAPED
+
+    async for _event in engine.run_turn(session, InteractionResponseTurn(text="CL")):
+        pass
+    assert session.memory == {ESCAPED: "CL"}
