@@ -30,6 +30,7 @@ ESCAPED = r"第 16 / 22 题：必须先把移位次数送入 ______ 寄存器，
 SCRIPT = (
     "Ask these questions one at a time.\n\n"
     f"?[ {{{{{ESCAPED}}}}} ...填写空格处的内容]\n\n"
+    "?[{{执行 INC AX 后结果是多少？}} ...填写空格处的内容]\n"
 )
 
 
@@ -94,7 +95,8 @@ async def test_running_out_of_retries_keeps_the_authored_text_input() -> None:
     """A mixed authored control keeps its free-text input in the fallback control."""
     lesson = (
         "Ask which language the learner will use.\n\n"
-        "?[{{ 你准备用哪种语言写这个练习？ }} Python | Go | ...填写其他语言]\n"
+        "?[{{ 你准备用哪种语言写这个练习？ }} Python | Go | ...填写其他语言]\n\n"
+        "?[{{ 你准备用哪种语言写下个练习？ }} Python | Go | ...填写其他语言]\n"
     )
     attempts = 0
 
@@ -148,7 +150,10 @@ async def test_running_out_of_retries_keeps_an_unnamed_authored_text_input() -> 
 
 
 async def test_running_out_of_retries_keeps_the_authored_input_hint() -> None:
-    lesson = "Ask this.\n\n?[ {{Which result did you get?}} ...Show the calculation]\n"
+    lesson = (
+        "Ask this.\n\n?[ {{Which result did you get?}} ...Show the calculation]\n\n"
+        "?[{{What was the final value?}} ...Show the calculation]\n"
+    )
     attempts = 0
 
     async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
@@ -193,7 +198,10 @@ async def test_fallback_displays_the_translation_and_returns_an_unbound_answer()
         )
 
     engine = Engine(FunctionModel(stream_function=script), output_language="English")
-    session = await engine.new_session(f"Ask.\n\n?[ {{{{{authored}}}}} ...写出结果]\n")
+    session = await engine.new_session(
+        f"Ask.\n\n?[ {{{{{authored}}}}} ...写出结果]\n\n"
+        "?[{{写出递减之后的 BX 值。}} ...写出结果]\n"
+    )
     first = [event async for event in engine.run_turn(session)]
     [asked] = _asked(first)
     assert calls == 4
