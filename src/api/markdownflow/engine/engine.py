@@ -1099,7 +1099,7 @@ class Engine:
         )
         for pending in session.pending:
             pending.spec = normalize_script_text_input(pending.spec, script_questions)
-            if pending.spec.question_owns_memory:
+            if pending.spec.question_owns_memory or pending.spec.generated_control:
                 session.interaction_specs[pending.tool_call_id] = pending.spec
         deps = Deps(
             authored_text=session.script.all_text(),
@@ -1969,7 +1969,10 @@ class Engine:
                                     session.pending.append(
                                         PendingInteraction(call.tool_call_id, spec)
                                     )
-                                    if spec.question_owns_memory:
+                                    if (
+                                        spec.question_owns_memory
+                                        or spec.generated_control
+                                    ):
                                         session.interaction_specs[call.tool_call_id] = (
                                             spec
                                         )

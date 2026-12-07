@@ -942,6 +942,34 @@ def asks_the_answered_question_again(
             for p in msg.parts
             if isinstance(p, ToolCallPart) and p.tool_name == "interact"
         ]
+        for call in calls:
+            prior = ctx.deps.interaction_specs.get(call.tool_call_id)
+            if (
+                prior is not None
+                and prior.generated_control
+                and not prior.question_owns_memory
+                and _question(
+                    prior.type,
+                    prior.question,
+                    None,
+                    prior.options,
+                    prior.placeholder,
+                    {},
+                )
+                == question
+                and (response := current_tool_response(ctx)) is not None
+            ):
+                # Raw history can repeat an identical lead-in before each rejected call.
+                # Distinct prose anywhere in the turn still counts, including feedback.
+                lead_in = _visible("".join(_text_up_to([response], ctx.tool_call_id)))
+                before = _turn_text_before(messages, index, call.tool_call_id)
+                if before == now or (
+                    len(lead_in) >= _LOOP_FLOOR_CHARS
+                    and lead_in in before
+                    and not before.replace(lead_in, "")
+                    and not now.replace(lead_in, "")
+                ):
+                    return True
         if not calls:
             continue
         matching = [
@@ -1259,6 +1287,7 @@ async def interact(
             placeholder = corrected.placeholder
     source_question = None
     owns_memory = False
+    binding_error: str | None = None
     restore_missing_input = False
     authored_questions: set[str | None] = set()
     if legacy_call:
@@ -1363,18 +1392,50 @@ async def interact(
                 "Set question to the exact text of the intended authored question from these matching controls: "
                 + json.dumps(authored_wordings, ensure_ascii=False)
             )
-            raise ModelRetry(message)
-        if not question and (
-            type in ("text", "single_or_text", "multi_or_text")
-            or restore_missing_input
-            or generated_control
-            or direction is not None
+            binding_error = message
+        if (
+            binding_error is None
+            and not question
+            and (
+                type in ("text", "single_or_text", "multi_or_text")
+                or restore_missing_input
+                or generated_control
+                or direction is not None
+            )
         ):
-            message = "Provide the complete question for this answer control."
-            raise ModelRetry(message)
-        owns_memory = bool(question)
-        variable = question or None
-        if owns_memory:
+            binding_error = "Provide the complete question for this answer control."
+        recovered_question = (
+            _retry_fallback_question(
+                ctx, response, question, display_question, placeholder
+            )
+            if direction is None
+            and response is not None
+            and binding_error is not None
+            and 0 < ctx.max_retries <= ctx.retry
+            else None
+        )
+        if recovered_question is not None:
+            question = recovered_question
+            if authored_questions:
+                options = normalized_options
+            if restored := _authored_fallback_input(
+                ctx.deps,
+                authored_questions,
+                type,
+                normalized_options,
+                placeholder,
+                restore_missing_input=restore_missing_input,
+            ):
+                type, options, placeholder = restored  # noqa: A001
+            display_question = None
+            generated_control = True
+            authored_questions, restore_missing_input = set(), False
+        elif binding_error is not None:
+            raise ModelRetry(binding_error)
+        # The answer still goes back to the model. An unresolved binding must not store it.
+        owns_memory = bool(question) and recovered_question is None
+        variable = question if owns_memory else None
+        if question:
             if (
                 normalize_variable_name(question) is None
                 or len(question) > _MEMORY_KEY_LIMIT
@@ -1591,6 +1652,84 @@ async def interact(
     if direction is not None:
         ctx.deps.direction_rendered[ctx.tool_call_id] = direction_text
     raise CallDeferred(metadata=spec.model_dump(mode="json"))
+
+
+def _authored_fallback_input(
+    deps: Deps,
+    authored_questions: set[str | None],
+    kind: InteractionType,
+    options: list[Option],
+    placeholder: str | None,
+    *,
+    restore_missing_input: bool,
+) -> tuple[InteractionType, list[Option], str | None] | None:
+    """Return the authored input a last-attempt call left out, when its matches agree on one.
+
+    A choice keeps the free-text input of a mixed control; a text input with no hint takes the
+    authored one. An explicit hint of the call's own is kept.
+    """
+    matches = [q for q in deps.script_questions if q.variable in authored_questions]
+    restored: list[tuple[InteractionType, list[Option], str | None]] = []
+    for item in matches:
+        control = (
+            _script_text_input_candidate(
+                item, kind, options, placeholder, restore_missing_input=True
+            )
+            if restore_missing_input
+            else None
+        )
+        if (
+            (control is None or not control[2])
+            and kind == "text"
+            and not options
+            and not placeholder
+            and item.placeholder
+            and not any(c.strip() for c in item.choices)
+        ):
+            control = ("text", [], item.placeholder)
+        if control is not None and control not in restored:
+            restored.append(control)
+    return restored[0] if len(restored) == 1 else None
+
+
+def _retry_fallback_question(
+    ctx: RunContext[Deps],
+    response: ModelResponse,
+    question: str,
+    display_question: str | None,
+    placeholder: str | None,
+) -> str | None:
+    """Recover a learner-facing question from one unambiguous tool call."""
+    if (
+        sum(
+            isinstance(part, ToolCallPart) and part.tool_name == "interact"
+            for part in response.parts
+        )
+        != 1
+    ):
+        return None
+    translated = (
+        (display_question or "").strip() if ctx.deps.translated_controls else ""
+    )
+    if len(translated.splitlines()) != 1:
+        translated = ""
+    prose = "".join(_text_up_to([response], ctx.tool_call_id))
+    last_line = next(
+        (line.strip() for line in reversed(prose.splitlines()) if line.strip()), ""
+    )
+    for wording in (translated, question, last_line, placeholder or ""):
+        candidate = " ".join(wording.split())
+        if (
+            normalize_variable_name(candidate) is not None
+            and len(candidate) <= _MEMORY_KEY_LIMIT
+            and not candidate.startswith(("sys_", *ctx.deps.memory_readonly_prefixes))
+            and candidate not in ctx.deps.memory_reserved_keys
+            and not contains_interaction_markup(
+                candidate, ctx.deps.literal_interaction_markup
+            )
+        ):
+            return candidate
+    return None
 
 
 # Bound model-authored notes, not author-named interaction answers or loaded history.
