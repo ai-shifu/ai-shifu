@@ -457,6 +457,84 @@ def _authored_binding(
     )
 
 
+def _authored_fallback_input(
+    deps: Deps,
+    authored_questions: set[str | None],
+    kind: InteractionType,
+    options: list[Option],
+    placeholder: str | None,
+    *,
+    restore_missing_input: bool,
+) -> tuple[InteractionType, list[Option], str | None] | None:
+    """Return the authored input a last-attempt call left out, when its matches agree on one.
+
+    A choice keeps the free-text input of a mixed control; a text input with no hint takes the
+    authored one. An explicit hint of the call's own is kept.
+    """
+    matches = [q for q in deps.script_questions if q.variable in authored_questions]
+    restored: list[tuple[InteractionType, list[Option], str | None]] = []
+    for item in matches:
+        control = (
+            _script_text_input_candidate(
+                item, kind, options, placeholder, restore_missing_input=True
+            )
+            if restore_missing_input
+            else None
+        )
+        if (
+            (control is None or not control[2])
+            and kind == "text"
+            and not options
+            and not placeholder
+            and item.placeholder
+            and not any(c.strip() for c in item.choices)
+        ):
+            control = ("text", [], item.placeholder)
+        if control is not None and control not in restored:
+            restored.append(control)
+    return restored[0] if len(restored) == 1 else None
+
+
+def _retry_fallback_question(
+    ctx: RunContext[Deps],
+    response: ModelResponse,
+    question: str,
+    display_question: str | None,
+    placeholder: str | None,
+) -> str | None:
+    """Recover a learner-facing question from one unambiguous tool call."""
+    if (
+        sum(
+            isinstance(part, ToolCallPart) and part.tool_name == "interact"
+            for part in response.parts
+        )
+        != 1
+    ):
+        return None
+    translated = (
+        (display_question or "").strip() if ctx.deps.translated_controls else ""
+    )
+    if len(translated.splitlines()) != 1:
+        translated = ""
+    prose = "".join(_text_up_to([response], ctx.tool_call_id))
+    last_line = next(
+        (line.strip() for line in reversed(prose.splitlines()) if line.strip()), ""
+    )
+    for wording in (translated, question, last_line, placeholder or ""):
+        candidate = " ".join(wording.split())
+        if (
+            normalize_variable_name(candidate) is not None
+            and len(candidate) <= _MEMORY_KEY_LIMIT
+            and not candidate.startswith(("sys_", *ctx.deps.memory_readonly_prefixes))
+            and candidate not in ctx.deps.memory_reserved_keys
+            and not contains_interaction_markup(
+                candidate, ctx.deps.literal_interaction_markup
+            )
+        ):
+            return candidate
+    return None
+
+
 def _script_text_input_candidate(
     question: _Question,
     kind: InteractionType,
@@ -1074,12 +1152,43 @@ async def interact(
                 placeholder,
                 allow_different_hint=True,
             )
-        if (
+        needs_binding = (
             direction is None
-            and authored_questions
+            and bool(authored_questions)
             and None not in authored_questions
             and question not in authored_questions
-        ):
+        )
+        needs_question = not question and (
+            type in ("text", "single_or_text", "multi_or_text")
+            or restore_missing_input
+            or generated_control
+            or direction is not None
+        )
+        recovered_question = (
+            _retry_fallback_question(
+                ctx, response, question, display_question, placeholder
+            )
+            if direction is None
+            and response is not None
+            and (needs_binding or needs_question)
+            and 0 < ctx.max_retries <= ctx.retry
+            else None
+        )
+        if recovered_question is not None:
+            question = recovered_question
+            if restored := _authored_fallback_input(
+                ctx.deps,
+                authored_questions,
+                type,
+                normalized_options,
+                placeholder,
+                restore_missing_input=restore_missing_input,
+            ):
+                type, options, placeholder = restored  # noqa: A001
+            display_question = None
+            generated_control = True
+            authored_questions, restore_missing_input = set(), False
+        elif needs_binding:
             authored_wordings = sorted(
                 wording for wording in authored_questions if wording is not None
             )
@@ -1088,17 +1197,13 @@ async def interact(
                 + json.dumps(authored_wordings, ensure_ascii=False)
             )
             raise ModelRetry(message)
-        if not question and (
-            type in ("text", "single_or_text", "multi_or_text")
-            or restore_missing_input
-            or generated_control
-            or direction is not None
-        ):
+        elif needs_question:
             message = "Provide the complete question for this answer control."
             raise ModelRetry(message)
-        owns_memory = bool(question)
-        variable = question or None
-        if owns_memory:
+        # The answer still goes back to the model. An unresolved binding must not store it.
+        owns_memory = bool(question) and recovered_question is None
+        variable = question if owns_memory else None
+        if question:
             if (
                 normalize_variable_name(question) is None
                 or len(question) > _MEMORY_KEY_LIMIT
