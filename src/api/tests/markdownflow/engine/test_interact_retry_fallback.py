@@ -343,3 +343,41 @@ async def test_recovered_question_is_not_asked_again_after_an_answer(
         )
     else:
         assert session.finished
+
+
+@pytest.mark.parametrize("omit_question", [True, False], ids=["omitted", "explicit"])
+async def test_fallback_allows_correction_after_an_initial_question_without_prose(
+    omit_question: bool,
+) -> None:
+    answered = False
+    calls = 0
+    stem = "Enter the new numerical value of register AX after adding one to it."
+
+    async def script(_messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
+        nonlocal calls
+        calls += 1
+        arguments = {"type": "text", "placeholder": stem}
+        if answered:
+            yield "Your answer used the previous register value. Include the increment.\n"
+            yield stem + "\n"
+            if not omit_question:
+                arguments["question"] = stem
+        yield _call(f"q{calls}", **arguments)
+
+    engine = Engine(FunctionModel(stream_function=script))
+    session = await engine.new_session("Ask the learner about register AX.")
+    [asked] = _asked([event async for event in engine.run_turn(session)])
+    assert asked.spec.question == stem
+    assert asked.spec.generated_control
+    assert calls == 4
+    session = Session.loads(session.dumps())
+    answered = True
+
+    following = [
+        event
+        async for event in engine.run_turn(session, InteractionResponseTurn(text="10"))
+    ]
+
+    assert not any(isinstance(event, ErrorEvent) for event in following)
+    [correction] = _asked(following)
+    assert correction.spec.question == stem

@@ -749,6 +749,7 @@ def asks_the_answered_question_again(
                 before = _turn_text_before(messages, index, call.tool_call_id)
                 if before == now or (
                     len(lead_in) >= _LOOP_FLOOR_CHARS
+                    and lead_in in before
                     and not before.replace(lead_in, "")
                     and not now.replace(lead_in, "")
                 ):
