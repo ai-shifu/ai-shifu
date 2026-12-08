@@ -1717,8 +1717,6 @@ const ScriptEditor = ({
                     <MarkdownFlowLink
                       prefix={t('module.shifu.creationArea.descriptionPrefix')}
                       suffix={t('module.shifu.creationArea.descriptionSuffix')}
-                      linkText='MarkdownFlow'
-                      title={`${t('module.shifu.creationArea.descriptionPrefix')} MarkdownFlow ${t('module.shifu.creationArea.descriptionSuffix')}`}
                       targetUrl='https://markdownflow.ai/docs'
                     />
                   </p>
@@ -2102,8 +2100,6 @@ const ScriptEditor = ({
                           suffix={t(
                             'module.shifu.creationArea.descriptionSuffix',
                           )}
-                          linkText='MarkdownFlow'
-                          title={`${t('module.shifu.creationArea.descriptionPrefix')} MarkdownFlow ${t('module.shifu.creationArea.descriptionSuffix')}`}
                           targetUrl='https://markdownflow.ai/docs'
                         />
                       </p>

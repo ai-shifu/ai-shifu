@@ -15,6 +15,7 @@
   "learningLink": "Lernlink",
   "listenModeRequiresTts": "Aktivieren Sie den Hörmodus in den Kurseinstellungen, um diese Option zu verwenden",
   "minutesAgo": "{count, plural, one {vor # Minute} other {vor # Minuten}}",
+  "profileImageAlt": "Profil",
   "publish": "Veröffentlichen",
   "publishAndOpenClassroomMode": "Veröffentlichen und Unterrichtsmodus öffnen",
   "publishAndOpenListenMode": "Veröffentlichen und Hörmodus öffnen",

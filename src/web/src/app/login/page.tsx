@@ -420,7 +420,7 @@ export default function AuthPage() {
             <Image
               className='dark:invert'
               src={resolvedLogo}
-              alt='AI-Shifu'
+              alt={t('common.core.brandName')}
               width={180}
               height={40}
               priority
@@ -456,7 +456,7 @@ export default function AuthPage() {
               <Image
                 className='dark:invert'
                 src={resolvedLogo}
-                alt='AI-Shifu'
+                alt={t('common.core.brandName')}
                 width={180}
                 height={40}
                 priority

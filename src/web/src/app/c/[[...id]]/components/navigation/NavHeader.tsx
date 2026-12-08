@@ -9,7 +9,7 @@ import LogoWithText from '@/components/logo/LogoWithText';
 import { useTracking, EVENT_NAMES } from '@/hooks/use-tracking';
 
 import imgExpand from '@/assets/learner/light/icon16-expand.png';
-import { PanelLeft } from 'lucide-react';
+import { PanelLeft, X } from 'lucide-react';
 
 export const NavHeader = ({
   className = '',
@@ -67,12 +67,17 @@ export const NavHeader = ({
         </div>
       )}
       {showCloseBtn && (
-        <div
+        <button
+          type='button'
           className={styles.actionBtn}
           onClick={onClose}
+          aria-label={t('component.header.close')}
         >
-          X
-        </div>
+          <X
+            aria-hidden='true'
+            size={16}
+          />
+        </button>
       )}
     </div>
   );

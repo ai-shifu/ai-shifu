@@ -1,6 +1,9 @@
 {
   "__namespace__": "component.navigation",
+  "adminSidebarLoading": "กำลังโหลดเมนูผู้ดูแลระบบ",
+  "breadcrumb": "เส้นทางการนำทาง",
   "contactUs": "ติดต่อเรา",
   "foldSidebar": "ยุบเมนูนำทาง",
-  "openSidebar": "ขยายเมนูนำทาง"
+  "openSidebar": "ขยายเมนูนำทาง",
+  "pagination": "การนำทางระหว่างหน้า"
 }

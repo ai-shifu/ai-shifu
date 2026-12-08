@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "Saisir les crédits bonus",
     "campaignPrice": "Prix promotionnel",
     "campaignPricePlaceholder": "Saisir le prix promotionnel",
+    "currencyFallback": "CNY",
     "dialogTitle": "Créer une campagne de forfaits",
     "editDialogTitle": "Modifier la campagne de forfaits",
     "hitOrderCount": "Commandes concernées",

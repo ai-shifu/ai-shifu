@@ -58,7 +58,10 @@ jest.mock('next/image', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     i18n: { language: 'en-US' },
-    t: (key: string) => {
+    t: (key: string, options?: { version?: string }) => {
+      if (key === 'component.menus.navigationMenus.versionNumber') {
+        return `v${options?.version}`;
+      }
       if (key === 'component.menus.navigationMenus.version') {
         return mockVersionLabel;
       }
