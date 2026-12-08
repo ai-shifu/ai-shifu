@@ -111,6 +111,9 @@ pre-commit:
     check-uow-commit-sites:
       glob: "{docs/generated/uow-commit-baseline.json,scripts/check_uow_commit_sites.py,src/api/flaskr/**/*.py}"
       run: python3 scripts/check_uow_commit_sites.py
+    check-utc-iso-serialization:
+      glob: "{scripts/check_utc_iso_serialization.py,src/api/flaskr/**/*.py}"
+      run: python3 scripts/check_utc_iso_serialization.py
 
 commit-msg:
   commands:

@@ -1222,15 +1222,9 @@ def _serialize_template_option(
 
 
 def _format_operator_datetime(app: Flask, value: datetime | None) -> str:
-    # Operator-facing strings (response dicts and persisted metadata) are always
-    # UTC ISO 8601 with a 'Z' suffix; naive values are treated as UTC to match
-    # the repo-wide stored-time contract. ``app`` is kept for signature stability.
+    """Serialize an operator timestamp, using an empty string when it is missing."""
     _ = app
-    if not value:
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    return to_utc_iso(value) or ""
 
 
 def _load_notification_template(

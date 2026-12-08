@@ -55,6 +55,11 @@ This repository includes a small set of scripts focused on internationalization 
   - Fails when any file gains call sites, and also when sites disappear without shrinking the baseline; run with `--update` after a migration so the baseline only ratchets down.
   - Runs in lefthook pre-commit and in the `Static Checks` workflow; the migration plan lives in `docs/exec-plans/completed/uow-commit-site-migration.md`.
 
+- scripts/check_utc_iso_serialization.py
+  - Fails when backend production code builds a UTC `Z` timestamp by calling `isoformat()` and appending `Z` or replacing `+00:00`.
+  - The only allowed implementation is `to_utc_iso()` in `src/api/flaskr/util/datetime.py`. `fmt()` calls that helper.
+  - Runs in lefthook pre-commit and in the lint workflow.
+
 Notes
 - Legacy allowlists for unused/missing translations have been removed; CI enforces clean state by default.
 - See `docs/references/i18n.md` for the complete i18n workflow and conventions.

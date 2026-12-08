@@ -1,15 +1,14 @@
-"""Admin/API datetimes serialize to UTC ISO 8601 (``Z``) at the single fmt sink.
+"""Admin/API datetimes serialize to UTC ISO 8601 (``Z``) through ``to_utc_iso``.
 
-After the timezone physical-collapse refactor, DTO datetime fields hold raw
-``datetime`` objects and ``fmt`` (``flaskr.route.common``) is the only
-conversion point: naive values are treated as UTC, aware values are converted
-to UTC. There is no longer any request-driven (``?timezone=``) localization on
-the backend; display-time timezone conversion is a pure frontend concern.
+``fmt`` (``flaskr.route.common``) calls that helper. Naive values are UTC.
+Aware values convert to UTC. Display-time timezone conversion stays in the
+browser.
 """
 
 from datetime import date, datetime, timedelta, timezone
 
 from flaskr.route.common import fmt
+from flaskr.service.shifu.admin_operations.shared import format_operator_datetime
 
 
 def test_fmt_treats_naive_datetime_as_utc() -> None:
@@ -23,3 +22,16 @@ def test_fmt_converts_aware_datetime_to_utc() -> None:
 
 def test_fmt_serializes_date_without_time() -> None:
     assert fmt(date(2026, 6, 25)) == "2026-06-25"
+
+
+def test_format_operator_datetime_uses_utc_for_a_naive_value() -> None:
+    assert format_operator_datetime(datetime(2026, 6, 25, 1, 0, 0)) == (
+        "2026-06-25T01:00:00Z"
+    )
+    assert format_operator_datetime(None) == ""
+
+
+def test_format_operator_datetime_converts_an_offset_string_to_utc() -> None:
+    assert format_operator_datetime("2026-06-25T09:00:00+08:00") == (
+        "2026-06-25T01:00:00Z"
+    )

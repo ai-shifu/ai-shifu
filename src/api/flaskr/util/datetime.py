@@ -53,11 +53,9 @@ def parse_naive_utc(value: str, fmt: str) -> datetime:
 def to_utc_iso(value: datetime | None) -> str | None:
     """Serialize a datetime to a UTC ISO 8601 string with a ``Z`` suffix.
 
-    Mirrors the API fmt sink (``flaskr/route/common.py``): stored values are
-    UTC, so naive datetimes are treated as UTC and aware datetimes converted to
-    UTC. Use this for payloads that are pre-serialized to strings before the
-    response sink (bypassing it), so the frontend can convert to the viewer's
-    timezone via ``formatAdminUtcDateTime``. Returns ``None`` for ``None``.
+    Stored values are UTC, so naive datetimes are treated as UTC and aware
+    datetimes are converted to UTC. ``fmt()`` in ``flaskr/common/http.py``
+    calls this helper. Returns ``None`` for ``None``.
     """
     if value is None:
         return None

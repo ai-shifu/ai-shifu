@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -12,7 +12,7 @@ from flaskr.service.billing.models import (
     CreditLedgerEntry,
     CreditWalletBucket,
 )
-from flaskr.util.datetime import NAIVE_DATETIME_MAX, to_naive_utc
+from flaskr.util.datetime import NAIVE_DATETIME_MAX, to_naive_utc, to_utc_iso
 
 from .consts import (
     REFERRAL_REWARD_STATUS_CANCELED,
@@ -28,16 +28,6 @@ REWARD_QUEUE_EXCLUDED_STATUSES = {
 
 def _normalize_text(value: object) -> str:
     return str(value or "").strip()
-
-
-def _serialize_dt(value: datetime | None) -> str | None:
-    # Match the API fmt sink: stored values are UTC; treat naive as UTC and emit
-    # ISO 8601 with a 'Z' suffix so the frontend can convert to the viewer's tz.
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _serialize_decimal(value: Decimal | None) -> str | None:
@@ -212,9 +202,9 @@ def _serialize_reward_queue_item(
         "reward_credit_amount": _serialize_decimal(reward.reward_credit_amount),
         "reward_product_code": reward.reward_product_code,
         "ledger_credit_state": _ledger_credit_state(ledger, bucket),
-        "effective_at": _serialize_dt(effective_at),
-        "expires_at": _serialize_dt(expires_at),
-        "created_at": _serialize_dt(reward.created_at),
+        "effective_at": to_utc_iso(effective_at),
+        "expires_at": to_utc_iso(expires_at),
+        "created_at": to_utc_iso(reward.created_at),
     }
     if include_invitee_user_bid:
         item["invitee_user_bid"] = reward.invitee_user_bid

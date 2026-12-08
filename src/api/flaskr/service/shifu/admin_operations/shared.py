@@ -8,8 +8,7 @@ from typing import TYPE_CHECKING
 from flask import current_app
 from flaskr.service.user.models import AuthCredential
 from flaskr.service.user.models import UserInfo as UserEntity
-from flaskr.util.datetime import to_naive_utc
-from flaskr.util.timezone import serialize_with_app_timezone
+from flaskr.util.datetime import to_naive_utc, to_utc_iso
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,12 +47,7 @@ def format_operator_datetime(value: object) -> str:
     normalized_value = coerce_operator_datetime(value)
     if not normalized_value:
         return ""
-    serialized_value = serialize_with_app_timezone(
-        current_app._get_current_object(),
-        normalized_value,
-        tz_name="UTC",
-    )
-    return str(serialized_value or "").replace("+00:00", "Z")
+    return to_utc_iso(normalized_value) or ""
 
 
 def load_operator_user_map(user_bids: Sequence[str]) -> dict[str, dict[str, str]]:
