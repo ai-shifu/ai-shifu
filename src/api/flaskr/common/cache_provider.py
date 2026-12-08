@@ -206,26 +206,34 @@ class InMemoryCacheProvider:
             return value.encode("utf-8")
         return str(value).encode("utf-8")
 
-    def _purge_if_expired(self, key: str) -> None:
-        entry = self._store.get(key)
-        if entry is None:
-            return
-        if entry.expires_at is None:
-            return
-        if entry.expires_at <= self._now():
-            self._store.pop(key, None)
+    def _purge_expired(self) -> None:
+        """Remove every stored entry whose expiration time has already passed.
+
+        Callers already hold ``self._mu``. The scan runs on that locked read
+        or write. Do not start a sweeper thread from construction: Gunicorn
+        preloads the app, so the thread would run in the master and can break
+        Docker API deploys.
+        """
+        now = self._now()
+        expired_keys = [
+            stored_key
+            for stored_key, entry in self._store.items()
+            if entry.expires_at is not None and entry.expires_at <= now
+        ]
+        for stored_key in expired_keys:
+            self._store.pop(stored_key, None)
 
     def get(self, key: str) -> object:
         """Return the stored value for a key."""
         with self._mu:
-            self._purge_if_expired(key)
+            self._purge_expired()
             entry = self._store.get(key)
             return entry.value if entry is not None else None
 
     def getex(self, key: str, ex: int | None = None, px: int | None = None) -> object:
         """Return a cached value and update its expiration."""
         with self._mu:
-            self._purge_if_expired(key)
+            self._purge_expired()
             entry = self._store.get(key)
             if entry is None:
                 return None
@@ -249,7 +257,7 @@ class InMemoryCacheProvider:
         """Store a value under a cache key."""
         _ = kwargs
         with self._mu:
-            self._purge_if_expired(key)
+            self._purge_expired()
             if nx and key in self._store:
                 return False
             if xx and key not in self._store:
@@ -274,8 +282,8 @@ class InMemoryCacheProvider:
         """Delete values for the supplied keys."""
         deleted = 0
         with self._mu:
+            self._purge_expired()
             for key in keys:
-                self._purge_if_expired(key)
                 if key in self._store:
                     deleted += 1
                     self._store.pop(key, None)
@@ -284,7 +292,7 @@ class InMemoryCacheProvider:
     def incr(self, key: str, amount: int = 1) -> int:
         """Increment the integer stored under a cache key."""
         with self._mu:
-            self._purge_if_expired(key)
+            self._purge_expired()
             entry = self._store.get(key)
             current_value = int(entry.value) if entry is not None else 0
             expires_at = entry.expires_at if entry is not None else None
@@ -297,7 +305,7 @@ class InMemoryCacheProvider:
     def ttl(self, key: str) -> int:
         """Return the remaining lifetime of a cache key."""
         with self._mu:
-            self._purge_if_expired(key)
+            self._purge_expired()
             entry = self._store.get(key)
             if entry is None:
                 return -2

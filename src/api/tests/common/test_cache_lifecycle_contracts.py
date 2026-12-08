@@ -72,6 +72,29 @@ def test_conditional_writes_observe_expiration_and_do_not_overwrite_existing_val
     assert provider.get("key") == b"fresh"
 
 
+def test_accessing_another_key_drops_expired_entries_that_were_not_touched(
+    memory: SimpleNamespace,
+) -> None:
+    provider = memory.provider
+    provider.set("hourly-old", 1, ex=1)
+    provider.set("hourly-due", 2, ex=2)
+    provider.set("hourly-live", 4, ex=10)
+    provider.set("session", "active", ex=30)
+    provider.set("persistent", "stay")
+    memory.clock.now += 2
+    assert "hourly-old" in provider._store
+    assert "hourly-due" in provider._store
+    assert provider.get("hourly-live") == b"4"
+    assert "hourly-old" not in provider._store
+    assert "hourly-due" not in provider._store
+    assert "hourly-live" in provider._store
+    assert provider.ttl("hourly-live") == 8
+    assert provider.get("session") == b"active"
+    assert provider.ttl("session") == 28
+    assert provider.get("persistent") == b"stay"
+    assert provider.ttl("persistent") == -1
+
+
 def test_increment_preserves_expiry_and_restarts_after_expiration(
     memory: SimpleNamespace,
 ) -> None:
