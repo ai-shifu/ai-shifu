@@ -246,6 +246,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Write explicit named answers back to same-owner course variables](./completed/shared-answer-writeback.md)
 - [Restore answer edits in the shared classroom](./completed/shared-course-answer-rewind.md)
 - [Share learning across course versions](./completed/shared-course-version-learning.md)
+- [Shared image upload budget without Redis](./completed/shared-image-upload-budget.md)
 - [Shared Interaction Rewind](./completed/shared-interaction-rewind.md)
 - [Share lesson request completion](./completed/shared-lesson-request-lifecycle.md)
 - [Simplify typed MarkdownFlow marker cleanup](./completed/simplify-typed-marker-cleanup.md)

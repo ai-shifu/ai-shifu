@@ -8,7 +8,6 @@ import pytest
 from flask import Request
 from flask.testing import FlaskClient
 from flaskr.api.llm import learner_images
-from flaskr.common.cache_provider import InMemoryCacheProvider
 from flaskr.service.common import image_upload_limit
 from flaskr.service.common.models import AppError
 from flaskr.service.learn import image_upload
@@ -256,7 +255,6 @@ def test_upload_route_caps_attempts_per_learner_before_storage(
     )
     monkeypatch.setattr("flaskr.route.user.validate_user", lambda *_: user)
     monkeypatch.setattr(image_upload_limit, "get_redis_client", lambda: None)
-    monkeypatch.setattr(image_upload_limit, "cache", InMemoryCacheProvider())
     monkeypatch.setattr(image_upload_limit, "UPLOADS_PER_HOUR", 2)
     clock = SimpleNamespace(time=lambda: 3600)
     monkeypatch.setattr(image_upload_limit, "time", clock)
