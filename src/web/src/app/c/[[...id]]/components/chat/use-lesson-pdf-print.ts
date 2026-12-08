@@ -5,6 +5,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { useIsomorphicLayoutEffect } from 'react-use';
 
 const LESSON_PDF_PRINT_CLASS = 'lesson-pdf-print';
 const PRINT_ASSET_WAIT_TIMEOUT_MS = 5000;
@@ -1118,7 +1119,7 @@ export const useLessonPdfPrint = ({
   const printIdentity = `${lessonId}\u0000${courseName}\u0000${lessonTitle}`;
   const previousPrintIdentityRef = useRef(printIdentity);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;

@@ -43,14 +43,23 @@ const getGuestTempId = (): string => {
 };
 
 // Helper function to register as guest user
-const registerAsGuest = async (): Promise<string> => {
+const registerAsGuest = async (): Promise<boolean> => {
   // Always fetch a fresh guest token to avoid expiration issues
   debugInfo('[auth-chain] register guest start', {
     hasExistingToken: Boolean(tokenTool.get().token),
   });
   tokenTool.remove();
   const tempId = getGuestTempId();
-  const res = await registerTmp({ temp_id: tempId });
+  // A login or another tab's registration may have filled the empty slot.
+  const isSuperseded = () => Boolean(tokenTool.get().token);
+  let res: Awaited<ReturnType<typeof registerTmp>>;
+  try {
+    res = await registerTmp({ temp_id: tempId });
+  } catch (error) {
+    if (isSuperseded()) return false;
+    throw error;
+  }
+  if (isSuperseded()) return false;
   identifyUmamiUser(res?.userInfo);
   const token = res.token;
   tokenTool.set({ token, faked: true });
@@ -58,7 +67,7 @@ const registerAsGuest = async (): Promise<string> => {
     tempId,
     hasToken: Boolean(token),
   });
-  return token;
+  return true;
 };
 
 export const useUserStore = create<
@@ -165,13 +174,12 @@ export const useUserStore = create<
           );
         }
         clearGoogleOAuthSession();
-        await registerAsGuest();
-        set(() => ({
-          userInfo: null,
-        }));
+        set({ userInfo: null, isLoggedIn: false });
+        const registered = await registerAsGuest();
 
         get()._updateUserStatus();
-        debugInfo('[auth-chain] logout state switched to guest session', {
+        debugInfo('[auth-chain] logout session updated', {
+          registered,
           reload,
         });
 
@@ -218,7 +226,7 @@ export const useUserStore = create<
 
       const initPromise = (async () => {
         const tokenData = tokenTool.get();
-        const initialToken = tokenData.token;
+        const initialToken = tokenData.token || '';
         let tokenChangedDuringFetch = false;
         let appliedGuestFallbackWithoutToken = false;
         debugInfo('[auth-chain] initUser start', {
@@ -229,10 +237,7 @@ export const useUserStore = create<
         try {
           // If no token, register as guest
           if (!initialToken) {
-            await registerAsGuest();
-            set(() => ({
-              userInfo: null,
-            }));
+            if (await registerAsGuest()) set({ userInfo: null });
             return;
           }
 
@@ -244,11 +249,9 @@ export const useUserStore = create<
 
           const latestTokenData = tokenTool.get();
           tokenChangedDuringFetch =
-            !!latestTokenData.token && latestTokenData.token !== initialToken;
+            (latestTokenData.token || '') !== initialToken;
 
-          // Another login just updated the token while this request was in flight
-          // (common for OAuth flows). Respect the newer token and skip overwriting
-          // state with stale guest data.
+          // A cleared credential also supersedes an in-flight profile request.
           if (tokenChangedDuringFetch) {
             debugInfo(
               '[auth-chain] initUser aborted because token changed during user info fetch',
@@ -262,10 +265,7 @@ export const useUserStore = create<
             normalizedUserInfo?.email ||
             normalizedUserInfo?.has_password === true
           );
-          tokenTool.set({
-            token: latestTokenData.token || initialToken,
-            faked: !isAuthenticated,
-          });
+          tokenTool.setGuestFlag(!isAuthenticated);
 
           set(() => ({
             userInfo: normalizedUserInfo,
@@ -278,7 +278,7 @@ export const useUserStore = create<
           const error = err as any;
           const latestTokenData = tokenTool.get();
           tokenChangedDuringFetch =
-            !!latestTokenData.token && latestTokenData.token !== initialToken;
+            (latestTokenData.token || '') !== initialToken;
 
           debugWarn('[auth-chain] initUser failed', {
             errorMessage: error?.message || String(err),
@@ -323,13 +323,11 @@ export const useUserStore = create<
               errorCode: error?.code ?? '',
               errorStatus: error?.status ?? '',
             });
-            if (!latestTokenData.faked) {
-              await registerAsGuest();
-            } else {
+            if (latestTokenData.faked) {
               debugInfo(
                 '[auth-chain] initUser kept current guest token because latest token is already marked as guest',
               );
-            }
+            } else if (!(await registerAsGuest())) return;
             set(() => ({
               userInfo: null,
             }));

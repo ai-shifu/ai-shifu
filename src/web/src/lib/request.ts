@@ -281,9 +281,9 @@ export const handleBusinessCode = async (
   error.harnessRunId = meta.harnessRunId;
 
   const isAuthError = AUTH_ERROR_CODES.has(response.code);
-  const currentToken = useUserStore.getState().getToken?.();
+  const currentToken = useUserStore.getState().getToken?.() || '';
   const tokenChangedDuringRequest =
-    isAuthError && currentToken && requestToken !== currentToken;
+    isAuthError && (requestToken || '') !== currentToken;
 
   if (response.code !== 0) {
     if (isAuthError) {
@@ -336,8 +336,7 @@ export const handleBusinessCode = async (
       error.toastHandled = creditToastHandled || !meta.skipErrorToast;
     }
 
-    // If the token has changed since this request was sent, treat the auth error
-    // as stale and avoid logging the user out with a newer session active.
+    // A stale error must not start guest recovery for a cleared or replaced session.
     if (tokenChangedDuringRequest) {
       debugInfo('[auth-chain] auth recovery aborted because token changed', {
         requestToken: maskTokenForDebug(requestToken),

@@ -30,6 +30,9 @@ jest.mock('@/api/user', () => ({
 jest.mock('@/lib/shifu/token-storage', () => ({
   tokenTool: {
     get: () => ({ ...mockTokenState }),
+    setGuestFlag: (faked: boolean) => {
+      mockTokenState.faked = faked;
+    },
     set: (value: typeof mockTokenState) => {
       mockTokenState = value;
     },

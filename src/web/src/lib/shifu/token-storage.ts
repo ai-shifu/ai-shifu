@@ -35,17 +35,54 @@ const createBoolStore = key => {
 export const tokenStore = createStore(TOKEN_KEY);
 const tokenFakedStore = createBoolStore(TOKEN_FAKED_KEY);
 
+export const isSessionTokenStorageEvent = (event: StorageEvent) =>
+  (event.key === TOKEN_KEY || event.key === null) &&
+  event.storageArea === window.localStorage;
+
+const readSession = () => ({
+  token: tokenStore.get(),
+  faked: tokenFakedStore.get(),
+});
+
+type LocalSessionTokenListener = (
+  previousSession: ReturnType<typeof readSession>,
+  token: string,
+) => void;
+const localSessionTokenListeners = new Set<LocalSessionTokenListener>();
+
+export const subscribeToLocalSessionTokenChanges = (
+  listener: LocalSessionTokenListener,
+) => {
+  localSessionTokenListeners.add(listener);
+  return () => {
+    localSessionTokenListeners.delete(listener);
+  };
+};
+
+const notifyLocalSessionTokenChange = (
+  previousSession: ReturnType<typeof readSession>,
+) => {
+  const token = tokenStore.get() || '';
+  if ((previousSession.token || '') !== token) {
+    localSessionTokenListeners.forEach(listener =>
+      listener(previousSession, token),
+    );
+  }
+};
+
 export const tokenTool = {
-  get: () => ({
-    token: tokenStore.get(),
-    faked: tokenFakedStore.get(),
-  }),
+  setGuestFlag: (faked: boolean) => tokenFakedStore.set(faked),
+  get: readSession,
   set: ({ token, faked }) => {
+    const previousSession = readSession();
     tokenStore.set(token);
     tokenFakedStore.set(faked);
+    notifyLocalSessionTokenChange(previousSession);
   },
   remove: () => {
+    const previousSession = readSession();
     tokenStore.remove();
     tokenFakedStore.remove();
+    notifyLocalSessionTokenChange(previousSession);
   },
 };

@@ -9,6 +9,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEnvStore } from '@/store/env-store';
 import { environment } from '@/config/environment';
 import { redirectToHomeUrlIfRootPath } from '@/lib/utils';
+import ClassroomSessionBoundary from './ClassroomSessionBoundary';
 
 import './layout.css';
 import '@/lib/polyfills';
@@ -65,5 +66,5 @@ export default function ChatLayout({
     return null;
   }
 
-  return <>{children}</>;
+  return <ClassroomSessionBoundary>{children}</ClassroomSessionBoundary>;
 }

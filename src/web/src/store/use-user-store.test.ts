@@ -18,6 +18,9 @@ jest.mock('@/api/user', () => ({
 jest.mock('@/lib/shifu/token-storage', () => ({
   tokenTool: {
     get: jest.fn(() => ({ ...mockTokenState })),
+    setGuestFlag: (faked: boolean) => {
+      mockTokenState.faked = faked;
+    },
     set: jest.fn(({ token, faked }: { token: string; faked: boolean }) => {
       mockTokenState = { token, faked };
     }),
@@ -97,6 +100,49 @@ describe('useUserStore.initUser', () => {
     expect(mockIdentifyUmamiUser).not.toHaveBeenCalled();
     expect(mockChangeLanguage).not.toHaveBeenCalled();
   });
+
+  test.each(['response', 'error'])(
+    'ignores a late profile %s after another tab clears the stored credential',
+    async outcome => {
+      mockTokenState = { token: 'former-session', faked: false };
+      mockGetUserInfo.mockImplementationOnce(async () => {
+        await Promise.resolve();
+        if (outcome === 'error') throw { code: 1005 };
+        return { user_id: 'former-user', email: 'former@example.com' };
+      });
+      const pending = useUserStore.getState().initUser();
+      mockTokenState = { token: '', faked: false };
+      await pending;
+
+      expect(mockTokenState.token).toBe('');
+      expect(useUserStore.getState()).toMatchObject({
+        isInitialized: true,
+        isLoggedIn: false,
+        userInfo: null,
+      });
+      expect(mockRegisterTmp).not.toHaveBeenCalled();
+      expect(mockIdentifyUmamiUser).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(['response', 'error'])(
+    'preserves a newer login when first guest registration ends with a late %s',
+    async outcome => {
+      mockRegisterTmp.mockImplementationOnce(async () => {
+        await Promise.resolve();
+        if (outcome === 'error') throw new Error('Guest request failed');
+        return { token: 'late-guest', userInfo: { user_id: 'old-guest' } };
+      });
+      const pending = useUserStore.getState().initUser();
+      await useUserStore
+        .getState()
+        .login({ user_id: 'new-user' }, 'new-session');
+      await pending;
+      expect(mockTokenState).toEqual({ token: 'new-session', faked: false });
+      expect(useUserStore.getState().userInfo?.user_id).toBe('new-user');
+      expect(mockIdentifyUmamiUser).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test.each([false, true])(
     'restores a username-only account with a stored guest flag of %s',

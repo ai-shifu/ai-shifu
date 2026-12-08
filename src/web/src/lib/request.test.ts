@@ -24,11 +24,12 @@ jest.mock('@/hooks/use-toast', () => ({
   toastOnce: jest.fn(),
 }));
 
+const mockLogout = jest.fn();
 jest.mock('@/store', () => ({
   useUserStore: {
     getState: jest.fn(() => ({
       getToken: jest.fn(() => ''),
-      logout: jest.fn(),
+      logout: mockLogout,
     })),
   },
 }));
@@ -158,6 +159,15 @@ describe('request SSE business fallback', () => {
         variant: 'destructive',
       }),
     );
+  });
+
+  test('ignores auth recovery for a credential cleared after sending the request', async () => {
+    const startingUrl = window.location.href;
+    await expect(
+      handleBusinessCode({ code: 1005 }, 'former-session'),
+    ).rejects.toMatchObject({ code: 1005 });
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(startingUrl);
   });
 
   test('routes credit errors through the explicit learner audience', async () => {

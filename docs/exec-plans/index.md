@@ -78,6 +78,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Recall authorized learner memory on demand](./completed/bounded-memory-recall.md)
 - [Canonical Background And Onboarding Contract](./completed/canonical-background-onboarding-contract.md)
 - [Speed Up Backend Pull Request Feedback](./completed/ci-backend-speed-stack.md)
+- [Clear stale classroom sessions](./completed/classroom-session-isolation.md)
 - [Consolidate shared admin primitives](./completed/consolidate-admin-primitives.md)
 - [Operator Course Copy](./completed/course-copy-operator.md)
 - [Explicit same-owner course memory reads](./completed/course-memory-references.md)
