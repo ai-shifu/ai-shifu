@@ -26,7 +26,12 @@ STORAGE_PROVIDER_AUTO = "auto"
 STORAGE_PROVIDER_OSS = "oss"
 STORAGE_PROVIDER_LOCAL = "local"
 
-_ALLOWED_PROFILES = {OSS_PROFILE_DEFAULT, OSS_PROFILE_COURSES}
+STORAGE_PROFILE_AUTHORING = "authoring"
+_ALLOWED_PROFILES = {
+    OSS_PROFILE_DEFAULT,
+    OSS_PROFILE_COURSES,
+    STORAGE_PROFILE_AUTHORING,
+}
 
 
 class StorageLocationMismatchError(ValueError):
@@ -210,7 +215,13 @@ def upload_to_storage(
 ) -> StorageUploadResult:
     """Upload an object, optionally requiring its prior location to match before writing."""
     resolved_profile = _normalize_profile(profile)
-    resolved_provider = _resolve_provider(resolved_profile)
+    # Authoring has its own local directory and uses the courses configuration on OSS.
+    oss_profile = (
+        OSS_PROFILE_COURSES
+        if resolved_profile == STORAGE_PROFILE_AUTHORING
+        else resolved_profile
+    )
+    resolved_provider = _resolve_provider(oss_profile)
 
     if resolved_provider == STORAGE_PROVIDER_OSS:
         return _upload_to_oss(
@@ -218,7 +229,7 @@ def upload_to_storage(
             file_content=file_content,
             object_key=object_key,
             content_type=content_type,
-            profile=resolved_profile,
+            profile=oss_profile,
             warm_up=warm_up,
             expected=expected,
         )

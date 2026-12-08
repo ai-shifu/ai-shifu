@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import nullcontext
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -12,6 +13,7 @@ import pytest
 import requests
 from flaskr.dao import db
 from flaskr.i18n import _
+from flaskr.service.common import storage as storage_service
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.resource.models import Resource
 from flaskr.service.shifu import funcs
@@ -58,6 +60,37 @@ def _outbound_response(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> 
     client.request.return_value = nullcontext(response)
     monkeypatch.setattr(funcs, "SafeOutboundClient", Mock(return_value=client))
     return client.request
+
+
+def test_local_course_images_can_be_added_alongside_a_legacy_file(
+    app: object, resource_owner: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(storage_service, "_resolve_provider", lambda _profile: "local")
+    monkeypatch.setattr(storage_service, "get_local_storage_root", lambda: tmp_path)
+    legacy = tmp_path / "courses" / "course-resources"
+    legacy.parent.mkdir()
+    legacy.write_bytes(b"old image")
+    _outbound_response(monkeypatch, content=b"remote image")
+    file = FileStorage(stream=BytesIO(b"uploaded image"), filename="upload.png")
+
+    uploaded = funcs.upload_file(app, resource_owner, "", file)
+    imported = funcs.upload_url(app, resource_owner, "https://images.example/image.png")
+
+    client = app.test_client()
+    assert client.get("/api/storage/courses/course-resources").data == b"old image"
+    assert uploaded != imported
+    for url, content in [(uploaded, b"uploaded image"), (imported, b"remote image")]:
+        with app.app_context():
+            row = Resource.query.filter_by(url=url, created_by=resource_owner).one()
+            key = row.oss_name
+            resource_id = row.resource_id
+        assert url == storage_service.build_local_storage_url("authoring", key)
+        assert (tmp_path / "authoring" / key).read_bytes() == content
+        assert client.get(url).data == content
+        replacement = FileStorage(stream=BytesIO(b"replacement"), filename="new.png")
+        assert funcs.upload_file(app, resource_owner, resource_id, replacement) == url
+        assert client.get(url).data == b"replacement"
+    assert legacy.read_bytes() == b"old image"
 
 
 def test_upload_creates_resource_then_updates_metadata_without_changing_creator(

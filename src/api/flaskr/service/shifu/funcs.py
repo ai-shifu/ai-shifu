@@ -28,10 +28,12 @@ from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import AppError, raise_error
 from flaskr.service.common.oss_utils import OSS_PROFILE_COURSES, get_image_content_type
 from flaskr.service.common.storage import (
+    STORAGE_PROFILE_AUTHORING,
     STORAGE_PROVIDER_LOCAL,
     STORAGE_PROVIDER_OSS,
     StorageLocationMismatchError,
     StorageUploadResult,
+    build_local_storage_url,
     upload_to_storage,
 )
 from flaskr.service.config import get_config
@@ -181,6 +183,7 @@ def upload_file(app: object, user_id: str, resource_id: str, file: object) -> st
     """Create a course image or replace a verified, account-owned resource."""
     with app_context_scope(app):
         resource = _owned_course_resource(user_id, resource_id) if resource_id else None
+        profile = STORAGE_PROFILE_AUTHORING
         if resource is None:
             file_id = uuid.uuid4().hex
             object_key = _COURSE_RESOURCE_PREFIX + file_id
@@ -188,6 +191,10 @@ def upload_file(app: object, user_id: str, resource_id: str, file: object) -> st
         else:
             file_id = resource.resource_id
             object_key = resource.oss_name
+            if not resource.oss_bucket and resource.url == build_local_storage_url(
+                OSS_PROFILE_COURSES, object_key
+            ):
+                profile = OSS_PROFILE_COURSES
             expected = StorageUploadResult(
                 provider=STORAGE_PROVIDER_OSS
                 if resource.oss_bucket
@@ -203,7 +210,7 @@ def upload_file(app: object, user_id: str, resource_id: str, file: object) -> st
                 file_content=file,
                 object_key=object_key,
                 content_type=content_type,
-                profile=OSS_PROFILE_COURSES,
+                profile=profile,
                 expected=expected,
             )
         except StorageLocationMismatchError:
@@ -290,7 +297,7 @@ def upload_url(app: object, user_id: str, url: str) -> str:
                 file_content=file_content,
                 object_key=_COURSE_RESOURCE_PREFIX + file_id,
                 content_type=content_type,
-                profile=OSS_PROFILE_COURSES,
+                profile=STORAGE_PROFILE_AUTHORING,
             )
 
             with unit_of_work():

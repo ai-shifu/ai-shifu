@@ -25,6 +25,7 @@ from flaskr.service.common.oss_utils import (
     warm_up_cdn,
 )
 from flaskr.service.common.storage import (
+    STORAGE_PROFILE_AUTHORING,
     STORAGE_PROVIDER_OSS,
     get_local_storage_path,
     upload_to_storage,
@@ -63,6 +64,8 @@ def _try_delete_local_file_by_url(app: Flask, url: str) -> None:
         return
 
     profile, object_key = rest.split("/", 1)
+    if profile.strip().lower() == STORAGE_PROFILE_AUTHORING:
+        return
     try:
         file_path = get_local_storage_path(profile, object_key)
         if file_path.is_file():

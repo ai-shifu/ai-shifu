@@ -1,10 +1,14 @@
 """Verify storage uploads, local fallback, and object serving."""
 
+from unittest.mock import Mock
+
 import flaskr.common.config as common_config
 from flask import Flask
 from flaskr.route.storage import register_storage_handler
+from flaskr.service.common import storage
 from flaskr.service.common.oss_utils import OSS_PROFILE_COURSES, OSS_PROFILE_DEFAULT
 from flaskr.service.common.storage import (
+    STORAGE_PROFILE_AUTHORING,
     STORAGE_PROVIDER_LOCAL,
     upload_to_storage,
 )
@@ -43,6 +47,31 @@ def test_upload_to_storage_auto_falls_back_to_local(
     assert result.provider == STORAGE_PROVIDER_LOCAL
     assert result.url == "/api/storage/default/example"
     assert (tmp_path / "default" / "example").read_bytes() == b"hello"
+
+
+def test_authoring_uses_course_cloud_storage_when_configured(
+    monkeypatch: object, tmp_path: object
+) -> None:
+    app = _make_storage_app(monkeypatch, tmp_path, "auto")
+    monkeypatch.setattr(
+        storage,
+        "is_oss_profile_configured",
+        lambda profile: profile == OSS_PROFILE_COURSES,
+    )
+    cloud_upload = Mock()
+    monkeypatch.setattr(storage, "_upload_to_oss", cloud_upload)
+
+    result = upload_to_storage(
+        app,
+        file_content=b"course image",
+        object_key="course-resources/image",
+        content_type="image/png",
+        profile=STORAGE_PROFILE_AUTHORING,
+    )
+
+    assert result is cloud_upload.return_value
+    assert cloud_upload.call_args.kwargs["profile"] == OSS_PROFILE_COURSES
+    assert cloud_upload.call_args.kwargs["object_key"] == "course-resources/image"
 
 
 def test_storage_route_serves_nested_object_key(

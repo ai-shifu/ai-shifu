@@ -208,9 +208,15 @@ def test_wechat_configuration_errors_are_not_silently_replaced_by_platform_app(
 
 
 @pytest.mark.parametrize(
-    "url", ["", "https://example.com/avatar.png", "https://example.com/storage/default"]
+    "url",
+    [
+        "",
+        "https://example.com/avatar.png",
+        "https://example.com/storage/default",
+        "/api/storage/authoring/course-resources/course-cover",
+    ],
 )
-def test_non_storage_avatar_urls_never_trigger_local_deletion(
+def test_unrelated_avatar_urls_never_trigger_local_deletion(
     app: object, monkeypatch: pytest.MonkeyPatch, url: str
 ) -> None:
     resolver = Mock()
