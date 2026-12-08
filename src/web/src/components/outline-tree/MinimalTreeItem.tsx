@@ -70,15 +70,17 @@ const MinimalTreeItemComponent = React.forwardRef<
   const chapterName = lesson?.name || '';
   const shouldShowMeta = showChapter || showLessonSettings;
   const renderLessonBadges = () => {
-    if (isChapterNode) {
-      return null;
-    }
     const badges: Array<{ icon: string; label: string; className?: string }> =
       [];
     const lessonType =
       (lesson?.type as LearningPermission | undefined) ??
       LEARNING_PERMISSION.TRIAL;
-    const lessonHidden = !!lesson?.is_hidden;
+    if (lesson?.is_hidden) {
+      badges.push({
+        icon: hiddenIcon.src,
+        label: t('module.chapterSetting.hidden'),
+      });
+    }
     if (lessonType === LEARNING_PERMISSION.GUEST) {
       badges.push({
         icon: guestIcon.src,
@@ -98,12 +100,6 @@ const MinimalTreeItemComponent = React.forwardRef<
         className: 'opacity-50',
       });
     }
-    if (lessonHidden) {
-      badges.push({
-        icon: hiddenIcon.src,
-        label: t('module.chapterSetting.hidden'),
-      });
-    }
     if (!badges.length) {
       return null;
     }
@@ -112,7 +108,7 @@ const MinimalTreeItemComponent = React.forwardRef<
         {badges.map(({ icon, label, className = '' }) => (
           <Tooltip key={`${label}-${icon}`}>
             <TooltipTrigger asChild>
-              <span className={cn('outline-tree_badge ml-1', className)}>
+              <span className={cn('outline-tree_badge', className)}>
                 <img
                   src={icon}
                   alt={label}
@@ -252,8 +248,23 @@ const MinimalTreeItemComponent = React.forwardRef<
       return;
     }
 
+    if (event?.detail === 0 && currentShifu?.bid) {
+      void trackEvent('creator_editor_control_activate', {
+        control: 'lesson_select',
+      });
+    }
+
     await actions.setCurrentNode(props.item);
     await actions.loadMdflow(props.item.bid || '', currentShifu?.bid || '');
+  };
+
+  const handleCollapse = (event?: React.MouseEvent<HTMLElement>) => {
+    props.onCollapse?.();
+    if (showChapter && event?.detail === 0 && currentShifu?.bid) {
+      void trackEvent('creator_editor_control_activate', {
+        control: props.collapsed ? 'chapter_expand' : 'chapter_collapse',
+      });
+    }
   };
 
   const handleConfirmDelete = async () => {
@@ -303,12 +314,21 @@ const MinimalTreeItemComponent = React.forwardRef<
         readonly={currentShifu?.readonly || false}
         ref={ref}
         disableCollapseOnItemClick={!isChapterNode}
-        className={cn(shouldHighlight && !isChapterNode && 'select')}
+        className={cn(
+          !isChapterNode && 'outline-tree_lesson',
+          shouldHighlight && 'select',
+        )}
         onItemClick={onSelect}
+        onCollapse={props.onCollapse && handleCollapse}
         chapter={
           shouldShowMeta
             ? {
                 onSettingsClick: handleChapterSettingsClick,
+                lessonStatus: showLessonSettings ? (
+                  <div className='outline-tree_badges'>
+                    {renderLessonBadges()}
+                  </div>
+                ) : undefined,
                 onAddClick: showChapter ? handleAddSectionClick : undefined,
                 showAdd: showChapter,
                 forceShowActions: showChapter && forceShowAddLessonAction,
@@ -322,11 +342,7 @@ const MinimalTreeItemComponent = React.forwardRef<
       >
         <div
           id={props.item.id}
-          className={cn(
-            'outline-tree_node flex items-center flex-1 justify-between w-full group rounded-md min-w-0 ',
-            isChapterNode ? 'pl-0' : 'pl-2',
-            shouldHighlight ? 'bg-gray-200' : '',
-          )}
+          className='outline-tree_node flex items-center flex-1 justify-between w-full group rounded-md min-w-0'
         >
           <div className='flex flex-row items-center flex-1 min-w-0'>
             {isPlaceholderNode ? (
@@ -358,20 +374,12 @@ const MinimalTreeItemComponent = React.forwardRef<
                 )}
               </div>
             ) : (
-              <>
-                <span
-                  className='outline-tree_title truncate'
-                  title={chapterName}
-                >
-                  {chapterName}
-                </span>
-
-                {!isChapterNode && (
-                  <div className='outline-tree_badges flex items-center flex-shrink-0'>
-                    {renderLessonBadges()}
-                  </div>
-                )}
-              </>
+              <span
+                className='outline-tree_title truncate'
+                title={chapterName}
+              >
+                {chapterName}
+              </span>
             )}
           </div>
         </div>

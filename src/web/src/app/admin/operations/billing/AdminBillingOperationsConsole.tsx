@@ -89,6 +89,7 @@ export function AdminBillingOperationsConsole() {
             description={t('module.billing.admin.subtitle')}
             tabs={
               <TabsList
+                scrollable
                 data-testid='admin-billing-tabs'
                 className={ADMIN_BILLING_TABS_LIST_CLASSNAME}
               >

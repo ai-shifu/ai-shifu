@@ -35,11 +35,17 @@ jobs:
         run: |
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "dev-smoke=true" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
 
           git diff --name-only "$BASE_SHA...$HEAD_SHA" > /tmp/frontend-changed-files.txt
-          if grep -Eq '^(\.github/workflows/frontend-tests\.yml$|src/web/|src/i18n/)' /tmp/frontend-changed-files.txt; then
+          if grep -Eq '^(\.github/workflows/frontend-tests\.yml|src/web/(next\.config\.ts|tsconfig\.json|Dockerfile_DEV)|docker/docker-compose\.dev\.yml)$' /tmp/frontend-changed-files.txt; then
+            echo "dev-smoke=true" >> "$GITHUB_OUTPUT"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif grep -Eq '^(src/web/|src/i18n/)' /tmp/frontend-changed-files.txt; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -62,6 +68,45 @@ jobs:
         if: steps.frontend-changes.outputs.run == 'true'
         working-directory: src/web
         run: npm run test:ci
+
+      - name: Smoke-test native Web development
+        if: steps.frontend-changes.outputs.dev-smoke == 'true'
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          cd src/web
+          setsid npm run dev -- --hostname 127.0.0.1 --port 3500 > "$RUNNER_TEMP/web-dev.log" 2>&1 &
+          dev_pid=$!
+          trap 'kill -- "-$dev_pid" 2>/dev/null || true' EXIT
+          cd ../..
+          python3 scripts/harness/runtime_timeline.py wait --output "$RUNNER_TEMP/web-dev.json" \
+            --name native-web-login --url http://127.0.0.1:3500/login --timeout-seconds 120 \
+            || { cat "$RUNNER_TEMP/web-dev.log"; exit 1; }
+
+      - name: Smoke-test Docker Web development
+        if: steps.frontend-changes.outputs.dev-smoke == 'true'
+        run: |
+          docker build -f src/web/Dockerfile_DEV -t ai-shifu-web-dev:smoke src/web
+
+          smoke_docker_web() {
+            local mode="$1" container address
+            shift
+            container=$(docker run --detach --publish 127.0.0.1::5000 \
+              --volume "$PWD/src/i18n:/app/src/i18n:ro" \
+              --env PORT=5000 --env NEXT_TELEMETRY_DISABLED=1 ai-shifu-web-dev:smoke "$@")
+            address=$(docker port "$container" 5000/tcp)
+            if ! python3 scripts/harness/runtime_timeline.py wait --output "$RUNNER_TEMP/web-dev.json" \
+              --name "docker-$mode-web-login" --url "http://$address/login" --timeout-seconds 120; then
+              docker logs "$container"
+              docker rm -f "$container"
+              return 1
+            fi
+            docker rm -f "$container"
+          }
+
+          smoke_docker_web turbopack
+          # docker-compose.dev.yml overrides the image command with Webpack dev.
+          smoke_docker_web compose ./node_modules/.bin/next dev -H 0.0.0.0 -p 5000
 
       - name: Skip frontend tests
         if: steps.frontend-changes.outputs.run != 'true'

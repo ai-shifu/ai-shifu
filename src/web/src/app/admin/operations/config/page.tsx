@@ -698,7 +698,10 @@ export default function AdminOperationsConfigPage() {
             </span>
           }
           tabs={
-            <TabsList className={ADMIN_BILLING_TABS_LIST_CLASSNAME}>
+            <TabsList
+              scrollable
+              className={ADMIN_BILLING_TABS_LIST_CLASSNAME}
+            >
               {RATE_TABS.map(tab => (
                 <TabsTrigger
                   key={tab}

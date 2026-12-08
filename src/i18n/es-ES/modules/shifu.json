@@ -1,11 +1,31 @@
 {
   "__namespace__": "module.shifu",
+  "catalog": "Índice",
   "creationArea": {
     "descriptionPrefix": "Escribe en formato",
     "descriptionSuffix": "para guiar a la IA durante la enseñanza",
     "modeCode": "Avanzado",
     "modeText": "Sencillo",
     "title": "Instrucciones de enseñanza"
+  },
+  "draftRecovery": {
+    "actionFailed": "No se pudo completar la acción. Tus cambios siguen disponibles.",
+    "conflict": "Hay una versión guardada más reciente de «{lesson}». Copia tus cambios y carga el borrador guardado para combinarlos.",
+    "copied": "Cambios sin guardar copiados",
+    "copy": "Copiar cambios",
+    "courseDescription": "Las siguientes lecciones tienen cambios sin guardar. Si continúas, se usará el borrador guardado y tus cambios se conservarán en este editor.",
+    "discard": "Descartar cambios sin guardar",
+    "discardDescription": "¿Descartar los cambios sin guardar de «{lesson}» y usar el borrador guardado?",
+    "failed": "No se pudo guardar «{lesson}». Tus cambios siguen disponibles.",
+    "historyBlocked": "Recupera o descarta los cambios sin guardar antes de abrir el historial de la lección.",
+    "previewSaved": "Previsualizar el borrador guardado",
+    "publishSaved": "Publicar el borrador guardado",
+    "retry": "Reintentar el guardado",
+    "returnToEditing": "Volver a editar",
+    "unnamedLesson": "Lección sin título",
+    "unsavedTitle": "Cambios de lecciones sin guardar",
+    "useSaved": "Usar el borrador guardado",
+    "validation": "«{lesson}» usa un nombre de variable reservado. Cambia el nombre de la variable y vuelve a intentar guardar."
   },
   "history": {
     "backToDocument": "Volver al documento",
@@ -30,7 +50,7 @@
     "copyTooltip": "Pega el fragmento en el punto de las instrucciones de enseñanza donde quieras que aparezca. Se mostrará tal cual durante la lección",
     "description": "Experimenta lo que verá el alumno y descubre cómo las instrucciones personalizan el curso",
     "disabled": "Selecciona una lección antes de iniciar la prueba.",
-    "empty": "Escribe las instrucciones de enseñanza a la izquierda y haz clic en «Probar» para experimentar la simulación de aprendizaje",
+    "empty": "Escribe las instrucciones de enseñanza y haz clic en «Probar» para experimentar la simulación de aprendizaje",
     "loading": "Generando la simulación de aprendizaje...",
     "open": "Mostrar simulación de aprendizaje",
     "personalInfoPlaceholder": "Introduce: {label}",

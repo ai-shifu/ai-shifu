@@ -1,4 +1,4 @@
-# Cook Web Domain: store
+# Web Frontend Domain: store
 
 This module owns shared frontend stores, store providers, and app-level state
 containers used by auth, i18n loading, and shifu flows.

@@ -1903,14 +1903,23 @@ export default function ShifuSettingDialog({
         onOpenChange={handleOpenChange}
       >
         <SheetTrigger asChild>
-          <div
-            className='flex items-center justify-center rounded-lg cursor-pointer'
+          <button
+            type='button'
+            aria-label={t('module.shifuSetting.title')}
+            className='flex items-center justify-center rounded-lg cursor-pointer max-lg:size-11'
+            onClick={event => {
+              if (event.detail === 0 && shifuId && !open) {
+                void trackEvent('creator_editor_control_activate', {
+                  control: 'settings_open',
+                });
+              }
+            }}
             {...buildOnboardingTargetProps(
               triggerTargetId || ONBOARDING_TARGET_IDS.editorSettingsEntry,
             )}
           >
             <Settings size={16} />
-          </div>
+          </button>
         </SheetTrigger>
         <SheetContent
           side='end'

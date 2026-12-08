@@ -168,14 +168,20 @@ def save_shifu_mdflow(
     base_revision: int | None = None,
     *,
     _restored_version: DraftOutlineItem | None = None,
+    strict_revision: bool = False,
+    _prechecked_content: str | None = None,
 ) -> DraftSaveResponse:
     """Save shifu mdflow."""
     content = content or ""
     with app_context_scope(app):
         lock_latest = isinstance(base_revision, int) and base_revision >= 0
 
-        def _current_conflict() -> DraftConflictResult | None:
-            latest_meta = get_shifu_draft_meta(app, shifu_bid, outline_bid)
+        def _current_conflict(*, locked: bool = False) -> DraftConflictResult | None:
+            latest_meta = (
+                get_shifu_draft_meta(app, shifu_bid, outline_bid, for_update=True)
+                if strict_revision and locked
+                else get_shifu_draft_meta(app, shifu_bid, outline_bid)
+            )
             if int(latest_meta.get("deleted", 0) or 0) == 1:
                 return {"conflict": True, "meta": latest_meta}
             if lock_latest:
@@ -183,7 +189,10 @@ def save_shifu_mdflow(
                 updated_user_bid = (latest_meta.get("updated_user") or {}).get(
                     "user_bid"
                 ) or ""
-                if latest_revision > base_revision and (
+                if strict_revision:
+                    if latest_revision != base_revision:
+                        return {"conflict": True, "meta": latest_meta}
+                elif latest_revision > base_revision and (
                     not updated_user_bid or updated_user_bid != user_id
                 ):
                     return {"conflict": True, "meta": latest_meta}
@@ -212,7 +221,10 @@ def save_shifu_mdflow(
         # Risk control writes and commits its own audit row, so it must run before
         # the outline write lock is acquired. The locked transaction below always
         # re-reads the latest outline version after this possible commit.
-        if normalize_outline_content(
+        if _prechecked_content is not None:
+            if _prechecked_content != content:
+                raise_error("server.common.operationFailed")
+        elif normalize_outline_content(
             preflight_outline.content
         ) != normalize_outline_content(content):
             check_text_with_risk_control(
@@ -236,7 +248,7 @@ def save_shifu_mdflow(
 
         def _save_locked() -> DraftSaveResponse:
             lock_shifu_for_outline_write(shifu_bid)
-            conflict = _current_conflict()
+            conflict = _current_conflict(locked=True)
             if conflict:
                 return conflict
 

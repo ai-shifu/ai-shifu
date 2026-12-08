@@ -1,4 +1,20 @@
 {
   "__namespace__": "common.errors",
-  "noPermission": "Sie haben keine Berechtigung, auf diesen Inhalt zuzugreifen"
+  "appError": {
+    "badge": "Anwendungsfehler",
+    "browserInfo": "Browserinformationen",
+    "cause": "Ursache",
+    "copied": "Kopiert",
+    "copyDetails": "Fehlerdetails kopieren",
+    "description": "Erstellen Sie einen Screenshot oder kopieren Sie die folgenden Details für den Support.",
+    "digest": "Diagnose-ID",
+    "errorName": "Fehlername",
+    "message": "Meldung",
+    "pageResourcesUpdatedRefreshing": "Die Seite wurde aktualisiert und wird neu geladen …",
+    "retryAfterRefresh": "Aktualisieren und erneut versuchen",
+    "title": "Ein Anwendungsfehler ist aufgetreten",
+    "url": "URL"
+  },
+  "noPermission": "Sie haben keine Berechtigung, auf diesen Inhalt zuzugreifen",
+  "unknownClientError": "Unbekannter Clientfehler"
 }

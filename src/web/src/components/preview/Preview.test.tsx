@@ -11,7 +11,11 @@ import { useBillingOverview } from '@/hooks/use-billing-data';
 import PreviewSettingsModal from './Preview';
 import { showCreditInsufficientToast } from '@/lib/credit-insufficient-toast';
 
-import { ShifuProvider, useShifu } from '@/store/use-shifu';
+import {
+  ShifuProvider,
+  UnresolvedLessonSavesError,
+  useShifu,
+} from '@/store/use-shifu';
 
 let mockUseRealShifu = false;
 const mockSaveMdflow = jest.fn();
@@ -166,6 +170,96 @@ describe('PreviewSettingsModal', () => {
       expect(await loading).toBe(true);
     });
     expect(api.saveMdflow).not.toHaveBeenCalled();
+  });
+
+  it('asks again before previewing a saved draft that omits a failed edit', async () => {
+    mockUseBillingOverview.mockReturnValue({ data: { debug_allowed: true } });
+    const failure = {
+      shifuId: 'shifu-1',
+      outlineId: 'lesson-1',
+      lessonName: 'Lesson with a private title',
+      reason: 'failed' as const,
+    };
+    mockSaveMdflow.mockImplementation(async (_payload, accepted) => {
+      if (!accepted?.includes(failure)) {
+        throw new UnresolvedLessonSavesError([failure]);
+      }
+    });
+    const recoveryEvent = 'creator_lesson_draft_recovery_action';
+    mockTrackEvent.mockImplementation(event => {
+      if (event === recoveryEvent) {
+        throw new Error('Tracking unavailable');
+      }
+    });
+    render(<PreviewSettingsModal />);
+    const start = screen.getByRole('button', {
+      name: 'module.preview.previewAll',
+    });
+
+    fireEvent.click(start);
+    expect(await screen.findByText(failure.lessonName)).toBeVisible();
+    expect(api.previewShifu).not.toHaveBeenCalled();
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toEqual([]);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.shifu.draftRecovery.returnToEditing',
+      }),
+    );
+    await waitFor(() => expect(start).toBeEnabled());
+    expect(api.previewShifu).not.toHaveBeenCalled();
+
+    fireEvent.click(start);
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'module.shifu.draftRecovery.previewSaved',
+      }),
+    );
+    await waitFor(() => expect(api.previewShifu).toHaveBeenCalledTimes(1));
+    expect(mockSaveMdflow.mock.calls).toEqual([[], [], [undefined, [failure]]]);
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toStrictEqual([
+      [recoveryEvent, { surface: 'preview', action: 'return_to_editing' }],
+      [recoveryEvent, { surface: 'preview', action: 'use_saved_draft' }],
+    ]);
+  });
+
+  it('tracks cancellation once when the editor unmounts with confirmation open', async () => {
+    mockUseBillingOverview.mockReturnValue({ data: { debug_allowed: true } });
+    mockSaveMdflow.mockRejectedValueOnce(
+      new UnresolvedLessonSavesError([
+        {
+          shifuId: 'shifu-1',
+          outlineId: 'lesson-1',
+          lessonName: 'Retained lesson',
+          reason: 'failed',
+        },
+      ]),
+    );
+    const recoveryEvent = 'creator_lesson_draft_recovery_action';
+    mockTrackEvent.mockImplementation(event => {
+      if (event === recoveryEvent) {
+        return Promise.reject(new Error('Tracking unavailable'));
+      }
+    });
+    const { unmount } = render(<PreviewSettingsModal />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.preview.previewAll' }),
+    );
+    expect(await screen.findByRole('alertdialog')).toBeVisible();
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toEqual([]);
+
+    await act(async () => unmount());
+    expect(
+      mockTrackEvent.mock.calls.filter(([event]) => event === recoveryEvent),
+    ).toStrictEqual([
+      [recoveryEvent, { surface: 'preview', action: 'return_to_editing' }],
+    ]);
+    expect(api.previewShifu).not.toHaveBeenCalled();
   });
 
   it('shows a permanent purchase toast when billing softlimit blocks debug', async () => {

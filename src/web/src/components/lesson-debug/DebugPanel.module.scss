@@ -2,6 +2,9 @@
   height: calc(100vh - 123px);
   display: flex;
   flex-direction: column;
+  :global(.editor-slide-over) & {
+    height: 100%;
+  }
   .debugArea {
     margin-top: 11px;
     flex: 1;

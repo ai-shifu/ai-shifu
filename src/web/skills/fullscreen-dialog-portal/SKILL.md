@@ -1,6 +1,6 @@
 ---
 name: fullscreen-dialog-portal
-description: Use when Cook Web payment dialogs, settings dialogs, or other overlays appear during browser fullscreen. Check whether their portal container is outside the fullscreen element.
+description: Use when Web frontend payment dialogs, settings dialogs, or other overlays appear during browser fullscreen. Check whether their portal container is outside the fullscreen element.
 ---
 
 # 浏览器全屏 Dialog Portal

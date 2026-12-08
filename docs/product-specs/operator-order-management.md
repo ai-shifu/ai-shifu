@@ -21,9 +21,9 @@ The independent-payment attribution and platform/teacher collection split
 below are proposed reporting extensions. The current learning-order query does
 not filter by order surface, settlement owner, or payment integration.
 
-The current paths are `src/api/flaskr/service/order/admin.py` and the Cook Web
+The current paths are `src/api/flaskr/service/order/admin.py` and the Web frontend
 `admin/operations/orders/page.tsx`. Coverage lives in `test_admin_orders.py`,
-`test_open_api_operator_permissions.py`, and the Cook Web orders page suite.
+`test_open_api_operator_permissions.py`, and the Web frontend orders page suite.
 
 ## Scope
 

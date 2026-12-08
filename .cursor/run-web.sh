@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cook Web (Next.js) dev server. In dev, Next.js proxies /api/* to the backend
+# Web frontend (Next.js) dev server. In dev, Next.js proxies /api/* to the backend
 # (NEXT_PUBLIC_API_BASE_URL, default http://127.0.0.1:5800), so this is the
 # single browser entry point. Port is fixed at 3000 to stay consistent with the
 # forwarded port in .cursor/environment.json.

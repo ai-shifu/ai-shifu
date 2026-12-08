@@ -1,4 +1,4 @@
-# Cook Web Domain: types
+# Web Frontend Domain: types
 
 This module owns shared TypeScript declarations, ambient module definitions,
 and cross-domain frontend interfaces.

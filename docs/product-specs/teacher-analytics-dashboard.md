@@ -196,7 +196,7 @@ Follow existing convention:
 - `@register_schema_to_swagger`
 - DTOs are `pydantic.BaseModel` with explicit `__json__`.
 
-## Frontend Design (Cook Web)
+## Frontend Design
 
 ### Route
 
