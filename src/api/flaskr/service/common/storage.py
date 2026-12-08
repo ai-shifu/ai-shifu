@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 from flaskr.service.common.oss_utils import (
     OSS_PROFILE_COURSES,
     OSS_PROFILE_DEFAULT,
+    build_oss_url,
+    get_oss_config,
     is_oss_profile_configured,
     upload_to_oss,
 )
@@ -25,6 +27,10 @@ STORAGE_PROVIDER_OSS = "oss"
 STORAGE_PROVIDER_LOCAL = "local"
 
 _ALLOWED_PROFILES = {OSS_PROFILE_DEFAULT, OSS_PROFILE_COURSES}
+
+
+class StorageLocationMismatchError(ValueError):
+    """The current storage destination differs from a recorded object's location."""
 
 
 @dataclass(frozen=True)
@@ -161,9 +167,19 @@ def _upload_to_oss(
     content_type: str,
     profile: str,
     warm_up: bool,
+    expected: StorageUploadResult | None,
 ) -> StorageUploadResult:
     resolved_profile = _normalize_profile(profile)
     resolved_key = _normalize_object_key(object_key)
+
+    config = get_oss_config(resolved_profile)
+    if expected is not None and expected != StorageUploadResult(
+        STORAGE_PROVIDER_OSS,
+        build_oss_url(config, resolved_key),
+        config.bucket,
+        resolved_key,
+    ):
+        raise StorageLocationMismatchError
 
     url, bucket_name = upload_to_oss(
         app,
@@ -172,6 +188,7 @@ def _upload_to_oss(
         content_type=content_type,
         profile=resolved_profile,
         warm_up=warm_up,
+        config=config,
     )
     return StorageUploadResult(
         provider=STORAGE_PROVIDER_OSS,
@@ -189,8 +206,9 @@ def upload_to_storage(
     content_type: str,
     profile: str = OSS_PROFILE_DEFAULT,
     warm_up: bool = True,
+    expected: StorageUploadResult | None = None,
 ) -> StorageUploadResult:
-    """Upload to storage."""
+    """Upload an object, optionally requiring its prior location to match before writing."""
     resolved_profile = _normalize_profile(profile)
     resolved_provider = _resolve_provider(resolved_profile)
 
@@ -202,7 +220,16 @@ def upload_to_storage(
             content_type=content_type,
             profile=resolved_profile,
             warm_up=warm_up,
+            expected=expected,
         )
+
+    if expected is not None and expected != StorageUploadResult(
+        STORAGE_PROVIDER_LOCAL,
+        build_local_storage_url(resolved_profile, object_key),
+        "",
+        object_key,
+    ):
+        raise StorageLocationMismatchError
 
     return _upload_to_local(
         file_content=file_content,

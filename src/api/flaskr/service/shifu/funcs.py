@@ -10,6 +10,7 @@ import json
 import re
 import uuid
 from io import BytesIO
+from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
 import requests
@@ -23,10 +24,16 @@ from flaskr.common.safe_outbound import (
     UnsafeOutboundUrlError,
 )
 from flaskr.dao import db
-from flaskr.dao.uow import unit_of_work
+from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import AppError, raise_error
 from flaskr.service.common.oss_utils import OSS_PROFILE_COURSES, get_image_content_type
-from flaskr.service.common.storage import upload_to_storage
+from flaskr.service.common.storage import (
+    STORAGE_PROVIDER_LOCAL,
+    STORAGE_PROVIDER_OSS,
+    StorageLocationMismatchError,
+    StorageUploadResult,
+    upload_to_storage,
+)
 from flaskr.service.config import get_config
 from flaskr.service.resource.models import Resource
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
@@ -34,6 +41,7 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 from .models import AiCourseAuth, FavoriteScenario
 from .utils import get_shifu_creator_bid
 
+_COURSE_RESOURCE_PREFIX = "course-resources/"
 _REMOTE_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 _REMOTE_IMAGE_POLICY = OutboundUrlPolicy(
     max_redirects=3,
@@ -116,66 +124,106 @@ def mark_or_unmark_favorite_shifu(
     return unmark_favorite_shifu(app, user_id, shifu_id)
 
 
-def upload_file(app: object, user_id: str, resource_id: str, file: object) -> str:
-    """Upload a file to OSS.
-
-    Args:
-        app: Flask application instance
-        user_id: User ID
-        resource_id: Resource ID
-        file: The file to upload
-
-    Returns:
-        str: The URL of the uploaded file
-
-    """
-    with app.app_context():
-        is_update = False
-        if resource_id == "":
-            file_id = str(uuid.uuid4()).replace("-", "")
-            resource = None
-        else:
-            file_id = resource_id
-            resource = Resource.query.filter_by(resource_id=file_id).first()
-            if resource is not None:
-                is_update = True
-            else:
-                app.logger.warning(
-                    "upload_file received missing resource_id=%s; creating a new resource",
-                    file_id,
-                )
-
-        content_type = get_image_content_type(file.filename)
-        result = upload_to_storage(
-            app,
-            file_content=file,
-            object_key=file_id,
-            content_type=content_type,
-            profile=OSS_PROFILE_COURSES,
+def _has_other_resource_at_location(resource: Resource) -> bool:
+    other_keys = db.session.query(Resource.oss_name).filter(
+        Resource.id != resource.id, Resource.oss_bucket == resource.oss_bucket
+    )
+    if resource.oss_bucket:
+        return (
+            other_keys.filter(Resource.oss_name == resource.oss_name).first()
+            is not None
         )
+    # Old local uploads could store different spellings of the same filesystem
+    # path. Account for dot segments, repeated separators and case-insensitive volumes.
+    candidates = other_keys.filter(
+        Resource.oss_name.icontains(resource.resource_id, autoescape=True)
+    )
+    target = resource.oss_name.casefold()
+    return any(
+        str(PurePosixPath(key)).casefold() == target
+        for (key,) in candidates.yield_per(100)
+    )
+
+
+def _owned_course_resource(user_id: str, resource_id: str) -> Resource:
+    # Old uploads accepted arbitrary client keys. Only a single live resource
+    # with a flat identifier and a canonical course-storage key can be replaced.
+    if not user_id or not re.fullmatch(
+        r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,35}", resource_id
+    ):
+        raise_error("server.shifu.noPermission")
+    rows = Resource.query.filter_by(resource_id=resource_id).limit(2).all()
+    if len(rows) != 1:
+        raise_error("server.shifu.noPermission")
+    resource = rows[0]
+    if (
+        resource.created_by != user_id
+        or resource.is_deleted
+        or resource.resource_id != resource_id
+        or resource.oss_name not in (resource_id, _COURSE_RESOURCE_PREFIX + resource_id)
+    ):
+        raise_error("server.shifu.noPermission")
+
+    # Legacy flat keys for course assets and avatars shared a namespace when
+    # both profiles used the same OSS bucket. The row cannot prove ownership.
+    if (
+        resource.oss_name == resource_id
+        and resource.oss_bucket
+        and resource.oss_bucket == get_config("ALIBABA_CLOUD_OSS_BUCKET")
+    ):
+        raise_error("server.shifu.noPermission")
+    if _has_other_resource_at_location(resource):
+        raise_error("server.shifu.noPermission")
+    return resource
+
+
+def upload_file(app: object, user_id: str, resource_id: str, file: object) -> str:
+    """Create a course image or replace a verified, account-owned resource."""
+    with app_context_scope(app):
+        resource = _owned_course_resource(user_id, resource_id) if resource_id else None
+        if resource is None:
+            file_id = uuid.uuid4().hex
+            object_key = _COURSE_RESOURCE_PREFIX + file_id
+            expected = None
+        else:
+            file_id = resource.resource_id
+            object_key = resource.oss_name
+            expected = StorageUploadResult(
+                provider=STORAGE_PROVIDER_OSS
+                if resource.oss_bucket
+                else STORAGE_PROVIDER_LOCAL,
+                bucket=resource.oss_bucket,
+                url=resource.url,
+                object_key=object_key,
+            )
+        content_type = get_image_content_type(file.filename)
+        try:
+            result = upload_to_storage(
+                app,
+                file_content=file,
+                object_key=object_key,
+                content_type=content_type,
+                profile=OSS_PROFILE_COURSES,
+                expected=expected,
+            )
+        except StorageLocationMismatchError:
+            raise_error("server.shifu.noPermission")
 
         with unit_of_work():
-            if is_update:
-                resource.name = file.filename
-                resource.oss_bucket = result.bucket
-                resource.oss_name = result.object_key
-                resource.url = result.url
-                resource.updated_by = user_id
-            else:
+            if resource is None:
                 resource = Resource(
                     resource_id=file_id,
-                    name=file.filename,
                     type=0,
-                    oss_bucket=result.bucket,
-                    oss_name=result.object_key,
-                    url=result.url,
                     status=0,
                     is_deleted=0,
                     created_by=user_id,
-                    updated_by=user_id,
                 )
                 db.session.add(resource)
-
+            resource.name = file.filename
+            resource.oss_bucket = result.bucket
+            resource.oss_name = result.object_key
+            resource.url = result.url
+            resource.updated_by = user_id
         return result.url
 
 
@@ -240,7 +288,7 @@ def upload_url(app: object, user_id: str, url: str) -> str:
             result = upload_to_storage(
                 app,
                 file_content=file_content,
-                object_key=file_id,
+                object_key=_COURSE_RESOURCE_PREFIX + file_id,
                 content_type=content_type,
                 profile=OSS_PROFILE_COURSES,
             )
