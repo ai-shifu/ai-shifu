@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { useGoogleAuth } from '@/hooks/use-google-auth';
+import { parseLoginReturnPath } from '@/lib/url-utils';
 import { resolveGoogleCallbackOrigin } from '@/lib/google-oauth-callback-origin';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +14,7 @@ export default function GoogleCallbackPage() {
   const searchParams = useSearchParams();
   const code = searchParams.get('code');
   const state = searchParams.get('state');
-  const redirect = searchParams.get('redirect');
+  const redirect = parseLoginReturnPath(searchParams.get('redirect'));
   const { finalizeGoogleLogin } = useGoogleAuth();
   const { t } = useTranslation();
 
@@ -50,13 +51,11 @@ export default function GoogleCallbackPage() {
           }
         }
 
-        const fallbackRedirect =
-          redirect && redirect.startsWith('/') ? redirect : undefined;
         console.info('[Google OAuth] exchanging token');
         const result = await finalizeGoogleLogin({
           code,
           state,
-          fallbackRedirect,
+          fallbackRedirect: redirect ?? undefined,
         });
         console.info('[Google OAuth] result', result);
         const targetUrl = `${window.location.origin}${result.redirect}`;

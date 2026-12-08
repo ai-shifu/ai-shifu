@@ -33,6 +33,7 @@ import {
   saveReferralContext,
 } from '@/lib/referral-context';
 import type { ReferralLoginMetadata } from '@/types/referral';
+import { parseLoginReturnPath } from '@/lib/url-utils';
 
 type LoginMethod = 'phone' | 'email' | 'google' | 'password';
 
@@ -156,25 +157,12 @@ export default function AuthPage() {
     });
   }, [isInitialized, isLoggedIn, logout]);
 
-  const resolveRedirectPath = useCallback(() => {
-    const fallback = '/admin';
-    const redirect = searchParams.get('redirect');
-    if (!redirect || redirect.charAt(0) !== '/') {
-      return fallback;
-    }
-    // Default to course tab rather than orders when no explicit redirect
-    if (redirect === '/admin/orders') {
-      return fallback;
-    }
-    return redirect;
-  }, [searchParams]);
-
-  const loginContext = useMemo(() => {
-    const redirectPath = resolveRedirectPath();
-    return redirectPath.startsWith('/admin') ? 'admin' : 'default';
-  }, [resolveRedirectPath]);
+  const returnPath = parseLoginReturnPath(searchParams.get('redirect'));
+  // Default to the course tab when the orders URL has no query or fragment.
+  const redirectPath =
+    returnPath === '/admin/orders' ? '/admin' : (returnPath ?? '/admin');
+  const loginContext = redirectPath.startsWith('/admin') ? 'admin' : 'default';
   const courseIdFromRedirect = useMemo(() => {
-    const redirectPath = resolveRedirectPath();
     const match = redirectPath.match(/^\/c\/([^/?#]+)/);
     if (!match?.[1]) {
       return '';
@@ -184,11 +172,11 @@ export default function AuthPage() {
     } catch {
       return match[1];
     }
-  }, [resolveRedirectPath]);
+  }, [redirectPath]);
 
   const handleAuthSuccess = useCallback(() => {
-    router.replace(resolveRedirectPath());
-  }, [resolveRedirectPath, router]);
+    router.replace(redirectPath);
+  }, [redirectPath, router]);
 
   const handleFeedback = () => {
     setAuthMode('feedback');
@@ -318,13 +306,13 @@ export default function AuthPage() {
     try {
       setIsGoogleLoading(true);
       await startGoogleLogin({
-        redirectPath: resolveRedirectPath(),
+        redirectPath,
         language: language ?? undefined,
       });
     } catch {
       setIsGoogleLoading(false);
     }
-  }, [language, resolveRedirectPath, startGoogleLogin]);
+  }, [language, redirectPath, startGoogleLogin]);
 
   const handleGoogleSignIn = useCallback(async () => {
     if (!isGoogleEnabled) {

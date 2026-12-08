@@ -17,6 +17,7 @@ import {
   setGoogleOAuthState,
 } from '@/lib/google-oauth-session';
 import { useTracking } from '@/hooks/use-tracking';
+import { parseLoginReturnPath } from '@/lib/url-utils';
 import {
   buildLoginAttemptAnalytics,
   buildLoginResultAnalytics,
@@ -112,7 +113,7 @@ export function useGoogleAuth(options: UseGoogleAuthOptions = {}) {
           throw new Error('Google OAuth requires a browser environment.');
         }
 
-        const redirectTarget = redirectPath || '/admin';
+        const redirectTarget = parseLoginReturnPath(redirectPath) ?? '/admin';
         const loginContext =
           redirectTarget && redirectTarget.startsWith('/admin')
             ? 'admin'
@@ -212,7 +213,9 @@ export function useGoogleAuth(options: UseGoogleAuthOptions = {}) {
         );
 
         const redirectTarget =
-          fallbackRedirect || getGoogleOAuthRedirect() || '/admin';
+          parseLoginReturnPath(fallbackRedirect) ??
+          parseLoginReturnPath(getGoogleOAuthRedirect()) ??
+          '/admin';
 
         options.onSuccess?.(payload.userInfo, redirectTarget);
         toast({ title: t('module.auth.success') });
@@ -257,7 +260,7 @@ export function useGoogleAuth(options: UseGoogleAuthOptions = {}) {
   );
 
   const getPendingRedirect = useCallback(() => {
-    return getGoogleOAuthRedirect();
+    return parseLoginReturnPath(getGoogleOAuthRedirect());
   }, []);
 
   return {
