@@ -195,6 +195,41 @@ test('keeps parenthesized literals and templates direct', () => {
   });
 });
 
+test('reports visible text inside TypeScript wrappers', () => {
+  write(
+    'src/Button.tsx',
+    [
+      'export default <>',
+      '<button>{"Save" satisfies string}</button>',
+      '<button>{("Continue")!}</button>',
+      '</>',
+    ].join('\n'),
+  );
+  assert.deepEqual(scan(), {
+    status: 1,
+    lines: [
+      'src/Button.tsx:2:11 JSX text "Save"',
+      'src/Button.tsx:3:12 JSX text "Continue"',
+    ],
+  });
+});
+
+test('reports an aria-label inside a TypeScript assertion', () => {
+  write(
+    'src/Button.tsx',
+    [
+      'export default <>',
+      '<button aria-label={"Close" as const} />',
+      '<button aria-label={t("close") as string} />',
+      '</>',
+    ].join('\n'),
+  );
+  assert.deepEqual(scan(), {
+    status: 1,
+    lines: ['src/Button.tsx:2:22 aria-label "Close"'],
+  });
+});
+
 test('reports the rendered wording across JSX line breaks', () => {
   write('src/Save.jsx', '<b aria-label="Save\n  changes">\n  Sign\n  in\n</b>');
   assert.deepEqual(scan(), {

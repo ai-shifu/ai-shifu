@@ -77,7 +77,11 @@ function scanFile(path: string) {
         : node.text;
       report(kind, text, node.getStart(source) + 1);
     } else if (
-      (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) &&
+      (ts.isJsxExpression(node) ||
+        ts.isParenthesizedExpression(node) ||
+        ts.isAsExpression(node) ||
+        ts.isSatisfiesExpression(node) ||
+        ts.isNonNullExpression(node)) &&
       node.expression
     ) {
       inspectValue(node.expression, kind);
