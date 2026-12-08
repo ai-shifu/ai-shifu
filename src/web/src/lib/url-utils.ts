@@ -137,7 +137,29 @@ export const buildLoginRedirectPath = (url: string) => {
   const urlObj = new URL(url);
   urlObj.searchParams.delete('code');
   urlObj.searchParams.delete('state');
-  return urlObj.pathname + urlObj.search;
+  return toRelativeUrl(urlObj);
+};
+
+export const parseLoginReturnPath = (candidate: string | null | undefined) => {
+  if (!candidate?.startsWith('/')) {
+    return null;
+  }
+  const [pathname] = candidate.split(/[?#]/, 1);
+  // Browsers can treat backslashes as separators and strip these whitespace characters.
+  if (pathname.startsWith('//') || /[\\\t\n\r]/.test(pathname)) {
+    return null;
+  }
+
+  try {
+    const url = createUrl(candidate);
+    // A normalized pathname must still be local when the router parses it again.
+    if (url.origin !== FALLBACK_URL_ORIGIN || url.pathname.startsWith('//')) {
+      return null;
+    }
+    return toRelativeUrl(url);
+  } catch {
+    return null;
+  }
 };
 
 /**
