@@ -13,6 +13,10 @@ from typing import Annotated, Literal
 from flask import Flask, current_app, g
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.check_risk.api import check_text_with_risk_control
+from flaskr.service.common.image_upload_limit import (
+    IMAGE_UPLOAD_MAX_BYTES,
+    reserve_image_upload,
+)
 from flaskr.service.creator_analytics.api import run_credit_detail, run_dsl
 from flaskr.service.shifu import shifu_draft_funcs as drafts
 from flaskr.service.shifu import shifu_mdflow_funcs as lessons
@@ -34,6 +38,7 @@ from .oauth import site
 LESSON_REVISION_UNAVAILABLE = "lesson_revision_unavailable"
 REVISION_CONFLICT = "revision_conflict"
 TTS_CONFIGURATION_UNAVAILABLE = "tts_configuration_unavailable"
+IMAGE_TOO_LARGE = "image_too_large"
 
 
 class ToolError(Exception):
@@ -390,8 +395,14 @@ def upload_image(
     """Upload a host-provided image to the connected account and return its verified URL."""
     from PIL import Image, UnidentifiedImageError
 
+    reserve_image_upload(app(), user(), purpose="course")
+    max_base64_length = 4 * ((IMAGE_UPLOAD_MAX_BYTES + 2) // 3)
+    if len(image_base64) > max_base64_length:
+        raise ToolError(IMAGE_TOO_LARGE)
     try:
         raw = base64.b64decode(image_base64, validate=True)
+        if len(raw) > IMAGE_UPLOAD_MAX_BYTES:
+            raise ToolError(IMAGE_TOO_LARGE)
         with Image.open(BytesIO(raw)) as im:
             extension = {"JPEG": "jpg", "PNG": "png", "GIF": "gif"}.get(im.format)
             if not extension:
@@ -399,8 +410,7 @@ def upload_image(
                 raise ToolError(msg)
             media_type = Image.MIME[im.format]
             if im.width * im.height > 40_000_000:
-                msg = "image_too_large"
-                raise ToolError(msg)
+                raise ToolError(IMAGE_TOO_LARGE)
             im.verify()
     except (ValueError, KeyError, OSError, UnidentifiedImageError) as exc:
         msg = "invalid_image"
@@ -434,6 +444,7 @@ def upload_image_url(url: Annotated[str, Field(max_length=2048)]) -> str:
     """Rehost a remote image through the same restricted downloader as the course editor."""
     from flaskr.service.shifu.funcs import upload_url
 
+    reserve_image_upload(app(), user(), purpose="course")
     return upload_url(app(), user(), url)
 
 

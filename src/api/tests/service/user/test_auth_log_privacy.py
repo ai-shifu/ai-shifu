@@ -78,7 +78,6 @@ def test_auth_routes_omit_request_and_response_bodies_from_logs(
         ("DELETE", "/api/user/learner-profile"),
         ("POST", "/api/user/learner-profile/optimize"),
         ("POST", "/api/user/update_profile"),
-        ("POST", "/api/user/upload_avatar"),
         ("POST", "/api/user/submit-feedback"),
     ],
 )

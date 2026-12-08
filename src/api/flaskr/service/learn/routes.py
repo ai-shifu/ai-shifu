@@ -220,12 +220,10 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
     @sensitive_body(max_bytes=MAX_IMAGE_BYTES + 64 * 1024)
     def upload_image() -> Response:
         """Upload a verified image using the existing learner authentication gate."""
-        from flaskr.service.learn.image_upload import (
-            reserve_learner_image_upload,
-            upload_learner_image,
-        )
+        from flaskr.service.common.image_upload_limit import reserve_image_upload
+        from flaskr.service.learn.image_upload import upload_learner_image
 
-        reserve_learner_image_upload(app, request.user.user_id)
+        reserve_image_upload(app, request.user.user_id, purpose="learner")
         return make_common_response(
             upload_learner_image(app, request.files.get("file"))
         )

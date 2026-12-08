@@ -59,6 +59,7 @@ from flaskr.api.llm.model_selection import (
     selection_model,
 )
 from flaskr.common.config import get_config
+from flaskr.common.http import sensitive_body
 from flaskr.common.public_urls import resolve_public_origin
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.i18n import _, get_current_language, set_language
@@ -71,6 +72,12 @@ from flaskr.service.billing.admission import admit_creator_usage
 from flaskr.service.billing.api import (
     admit_creator_preview_usage,
     assert_creator_debug_allowed,
+)
+from flaskr.service.common.image_upload_limit import (
+    IMAGE_MULTIPART_OVERHEAD,
+    IMAGE_UPLOAD_MAX_BYTES,
+    reserve_image_upload,
+    validate_multipart_image_size,
 )
 from flaskr.service.common.models import ERROR_CODE, raise_error, raise_param_error
 from flaskr.service.common.server_analytics import track_external_client_event
@@ -1892,6 +1899,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         return make_common_response(get_outline_tree(app, user_id, shifu_bid))
 
     @app.route(path_prefix + "/upfile", methods=["POST"])
+    @sensitive_body(max_bytes=IMAGE_UPLOAD_MAX_BYTES + IMAGE_MULTIPART_OVERHEAD)
     def upfile_api() -> Response:
         """Upfile to oss.
 
@@ -1921,6 +1929,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                                     type: string
                                     description: shifu file url
         """
+        reserve_image_upload(app, request.user.user_id, purpose="course")
         file = request.files.get("file", None)
         resource_id = request.values.get("resource_id", None)
         if resource_id is None:
@@ -1928,9 +1937,11 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         user_id = request.user.user_id
         if not file:
             raise_param_error("file")
+        validate_multipart_image_size(file)
         return make_common_response(upload_file(app, user_id, resource_id, file))
 
     @app.route(path_prefix + "/url-upfile", methods=["POST"])
+    @sensitive_body(max_bytes=64 * 1024)
     def upload_url_api() -> Response:
         """Upload url to oss.
 
@@ -1969,6 +1980,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         url = payload.get("url") if isinstance(payload, dict) else None
         if not isinstance(url, str) or not url.strip():
             raise_param_error("url is required")
+        reserve_image_upload(app, user_id, purpose="course")
         return make_common_response(upload_url(app, user_id, url))
 
     @app.route(path_prefix + "/get-video-info", methods=["POST"])

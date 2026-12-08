@@ -20,6 +20,12 @@ from flaskr.common.shifu_context import with_shifu_context
 from flaskr.dao.uow import unit_of_work
 from flaskr.i18n import _translations, set_language
 from flaskr.service.common.dtos import OAuthStartDTO, UserToken
+from flaskr.service.common.image_upload_limit import (
+    IMAGE_MULTIPART_OVERHEAD,
+    IMAGE_UPLOAD_MAX_BYTES,
+    reserve_image_upload,
+    validate_multipart_image_size,
+)
 from flaskr.service.common.models import (
     ERROR_CODE,
     AppError,
@@ -1050,7 +1056,7 @@ def register_user_handler(app: Flask, path_prefix: str) -> Flask:
         return make_common_response(ret.__json__())
 
     @app.route(path_prefix + "/upload_avatar", methods=["POST"])
-    @sensitive_body()
+    @sensitive_body(max_bytes=IMAGE_UPLOAD_MAX_BYTES + IMAGE_MULTIPART_OVERHEAD)
     def upload_avatar() -> Response:
         """Upload avatar.
 
@@ -1080,9 +1086,11 @@ def register_user_handler(app: Flask, path_prefix: str) -> Flask:
                                     type: string
                                     description: avatar address
         """
+        reserve_image_upload(app, request.user.user_id, purpose="avatar")
         avatar = request.files.get("avatar", None)
         if not avatar:
             raise_param_error("avatar")
+        validate_multipart_image_size(avatar)
         return make_common_response(
             upload_user_avatar(app, request.user.user_id, avatar)
         )
