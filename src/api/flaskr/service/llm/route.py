@@ -47,7 +47,7 @@ def register_llm_routes(app: Flask, path_prefix: str = "/api/llm") -> Flask:
         ---
         tags:
             - llm
-            - cook
+            - web
         responses:
             200:
                 description: follow-up model list

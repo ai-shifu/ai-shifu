@@ -134,12 +134,12 @@ docker compose -f docker-compose.dev.yml up --build -d
 
 Docker 启动后：
 
-1. 用浏览器打开 `http://localhost:8080`，访问 Cook Web（学习端与内容管理界面）
+1. 用浏览器打开 `http://localhost:8080`，访问 Web 前端（学习端与课程管理端）
 2. 全新安装时，选择密码登录，用户名 `admin`，密码见首次启动时 `docker logs ai-shifu-api` 输出（开发模式为 `docker compose -f docker-compose.dev.yml logs ai-shifu-api-dev`）。已有管理员的安装不会创建 `admin` 账号，也不会输出新密码，请继续使用原有账号登录
 3. 登录后在账号菜单中修改生成的密码；`admin` 已是管理员与老师
 
 ## 国际化（i18n）
 
-- 共享翻译位于 `src/i18n/<locale>/**/*.json`，后端与 Cook Web 共用。
+- 共享翻译位于 `src/i18n/<locale>/**/*.json`，后端与 Web 前端共用。
 - [统一 i18n 指南](docs/references/i18n.md)包含产品语言交付清单、规范、脚本与 CI 校验。
 - 前端支持的语言以 `src/i18n/locales.json` 为准。

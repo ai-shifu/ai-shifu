@@ -1,3 +1,17 @@
+.outline-tree_lesson {
+  margin-inline-start: 24px;
+}
+
+.outline-tree_lesson
+  .dnd-sortable-tree_simple_tree-item-collapse_button.spacer {
+  width: var(--tree-drag-handle-width);
+  margin-inline: 0;
+}
+
+.outline-tree_lesson .dnd-sortable-tree_simple_handle + .spacer {
+  display: none;
+}
+
 .outline-tree_node {
   font-size: var(--text-sm-font-size, 14px);
   font-style: normal;
@@ -7,15 +21,6 @@
   background: transparent;
   transition: background-color 0.2s ease;
 }
-/*
-.outline-tree_node.select {
-  background: #e5e5e5;
-  font-weight: 500;
-}
-
-.outline-tree_node:hover {
-  background: rgba(229, 229, 229, 0.8);
-} */
 
 .outline-tree_title {
   display: inline-block; /* 宽度由内容决定 */
@@ -32,7 +37,7 @@
 .outline-tree_badges {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -42,7 +47,12 @@
   display: block;
 }
 
-.outline-tree_actions {
+.outline-tree_lesson-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 4px 8px;
 }
 
 .outline-tree_section-count {
@@ -54,6 +64,41 @@
   font-style: normal;
   font-weight: var(--font-weight-normal, 400);
   line-height: 1.4;
+}
+
+.outline-tree_action-buttons {
+  gap: 8px;
+}
+
+@media (hover: none) {
+  .outline-tree_action-buttons {
+    display: flex !important;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .outline-tree_lesson-actions {
+    display: grid;
+    justify-items: end;
+  }
+
+  .outline-tree_lesson-actions
+    > :is(.outline-tree_badges, .outline-tree_action-buttons) {
+    grid-area: 1 / 1;
+  }
+
+  .outline-tree_lesson-actions > .outline-tree_action-buttons {
+    display: flex;
+    visibility: hidden;
+  }
+
+  .group:hover > .outline-tree_lesson-actions > .outline-tree_badges {
+    visibility: hidden;
+  }
+
+  .group:hover > .outline-tree_lesson-actions > .outline-tree_action-buttons {
+    visibility: visible;
+  }
 }
 
 .outline-tree_action-button {

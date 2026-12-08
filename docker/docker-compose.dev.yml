@@ -95,8 +95,8 @@ services:
       - ../src/i18n/:/app/i18n/
       - ./storage:/app/storage
 
-  ai-shifu-cook-web-dev:
-    image: ai-shifu-cook-web-dev:latest
+  ai-shifu-web-dev:
+    image: ai-shifu-web-dev:latest
     build:
       context: ../src/web
       dockerfile: Dockerfile_DEV
@@ -123,11 +123,14 @@ services:
       - ai-shifu-proxy-dev
 
   ai-shifu-nginx-dev-dev:
+    labels:
+      # Recreate the gateway when its statically resolved Web upstream changes.
+      ai-shifu.web-upstream: ai-shifu-web-dev
     image: nginx:latest
     ports:
       - "127.0.0.1:${AI_SHIFU_WEB_PORT:-8080}:8080"
     depends_on:
-      - ai-shifu-cook-web-dev
+      - ai-shifu-web-dev
       - ai-shifu-api-dev
     restart: always
     volumes:

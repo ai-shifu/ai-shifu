@@ -1,4 +1,5 @@
 .dnd-sortable-tree_simple_wrapper {
+  --tree-drag-handle-width: 24px;
   list-style: none;
   box-sizing: border-box;
   transition: none !important;
@@ -6,12 +7,8 @@
   border-radius: 8px;
 }
 
-.dnd-sortable-tree_simple_handle {
-  display: none !important;
-}
-
 .dnd-sortable-tree_simple_wrapper:hover {
-  background: #e5e5e5;
+  background: #f3f3f3;
 }
 
 .dnd-sortable-tree_simple_tree-item {
@@ -34,17 +31,8 @@
   background: #e5e5e5;
 }
 
-.dnd-sortable-tree_simple_wrapper.select
-  > .dnd-sortable-tree_simple_tree-item:hover {
-  background: #e5e5e5;
-}
-
 .dnd-sortable-tree_simple_wrapper.select .outline-tree_title {
   font-weight: 500;
-}
-
-.dnd-sortable-tree_simple_wrapper.select .outline-tree_badges {
-  margin-right: 8px;
 }
 
 .dnd-sortable-tree_simple_clone {
@@ -87,11 +75,34 @@
   transform: rotate(-90deg);
 }
 .dnd-sortable-tree_simple_handle {
-  width: 20px;
+  width: var(--tree-drag-handle-width);
+  flex-shrink: 0;
   align-self: stretch;
-  cursor: pointer;
+  cursor: grab;
+  opacity: 0.5;
+  touch-action: none;
   background: url("data:image/svg+xml;utf8,<svg  xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' width='12'><path d='M7 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 2zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 14zm6-8a2 2 0 1 0-.001-4.001A2 2 0 0 0 13 6zm0 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 14z'></path></svg>")
-    no-repeat center;
+    no-repeat right 4px center;
+}
+
+.dnd-sortable-tree_simple_handle:dir(rtl) {
+  background-position: left 4px center;
+}
+
+.dnd-sortable-tree_simple_handle
+  + .dnd-sortable-tree_simple_tree-item-collapse_button {
+  width: 16px;
+  margin-inline: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dnd-sortable-tree_simple_handle {
+    opacity: 0;
+  }
+
+  .dnd-sortable-tree_simple_tree-item:hover > .dnd-sortable-tree_simple_handle {
+    opacity: 0.6;
+  }
 }
 
 .dnd-sortable-tree_simple_tree-item-collapse_button {
@@ -101,7 +112,7 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  margin: 0 8px;
+  margin-inline: 10px;
   width: 20px;
   height: 20px;
 }

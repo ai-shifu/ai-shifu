@@ -1,4 +1,4 @@
-# Cook Web Domain: components
+# Web Frontend Domain: components
 
 This module owns shared React UI and business components used across learner,
 admin, auth, settings, preview, and chat-oriented experiences.

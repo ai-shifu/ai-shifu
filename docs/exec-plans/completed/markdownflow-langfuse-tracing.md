@@ -78,7 +78,7 @@ frontend tests, runtime harness, static checks, lint, CodeQL, GitGuardian, and
 automated review. The archival commit only updates documentation and generated
 indexes; it does not change the verified runtime.
 
-Dev build 5492 deployed image `20261026-54d5df8` to API and Cook Web; both
+Dev build 5492 deployed image `20261026-54d5df8` to API and Web frontend; both
 containers were running with zero restarts on readback. The debugging request
 [aa37898765db4e1c8c94e59be04db4f2](https://langfuse.ai-shifu.cn/project/clx156l3a00034h4evri3dbb4/traces/aa37898765db4e1c8c94e59be04db4f2)
 has the resolved course/lesson name, start action input, visible lesson and

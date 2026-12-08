@@ -34,7 +34,7 @@ This repository includes a small set of scripts focused on internationalization 
   - CI ensures this file stays in sync.
 
 - scripts/generate_i18n_keys.js
-  - Generates a TypeScript union of translation keys for Cook Web at `src/web/src/types/i18n-keys.d.ts`.
+  - Generates a TypeScript union of translation keys for Web frontend at `src/web/src/types/i18n-keys.d.ts`.
   - Helps with editor autocomplete and prevents typos.
 
 - scripts/list_python_i18n_modules.py

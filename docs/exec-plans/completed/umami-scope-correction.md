@@ -2,7 +2,7 @@
 
 ## Purpose / Big Picture
 
-PR #2716 must change only Cook Web Umami transport, event contracts,
+PR #2716 must change only Web frontend Umami transport, event contracts,
 producers, and their regression coverage. Review follow-ups had also changed
 payment, billing, course-creation, and learning-mode business behavior to make
 analytics outcomes easier to classify. This correction restores the `main`
@@ -76,8 +76,7 @@ course-visit metric, or compatibility dual-write in the PR.
 
 The canonical contract is
 `docs/references/frontend-product-analytics.md`. Shared transport lives in
-`src/web/src/lib/tracking.ts`; feature producers live in Cook
-Web components and hooks. The highest-risk overreach was in learner payment,
+`src/web/src/lib/tracking.ts`; feature producers live in the Web frontend components and hooks. The highest-risk overreach was in learner payment,
 creator billing, course creation, and learning-mode selection.
 
 ## Plan of Work

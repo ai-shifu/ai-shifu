@@ -136,6 +136,13 @@ export interface MdflowHistoryRestoreResult {
   lesson_deleted?: boolean;
 }
 
+export interface FailedLessonSave {
+  shifuId: string;
+  outlineId: string;
+  lessonName: string;
+  reason: 'failed' | 'conflict' | 'validation';
+}
+
 export interface ShifuState {
   currentShifu: Shifu | null;
   chapters: Outline[];
@@ -159,6 +166,7 @@ export interface ShifuState {
   latestDraftMeta: DraftMeta | null;
   hasDraftConflict: boolean;
   autosavePaused: boolean;
+  failedLessonSaves: FailedLessonSave[];
 }
 
 export interface ApiResponse<T> {
@@ -243,7 +251,16 @@ export interface ShifuActions {
     outlineId: string,
     shifuId: string,
   ) => Promise<boolean> | undefined;
-  saveMdflow: (payload?: SaveMdflowPayload) => Promise<void>;
+  saveMdflow: (
+    payload?: SaveMdflowPayload,
+    acceptedFailures?: readonly FailedLessonSave[],
+  ) => Promise<void>;
+  recoverLessonSave: (
+    failure: FailedLessonSave,
+    action: 'retry' | 'discard',
+  ) => Promise<void>;
+  getRetainedLessonContent: (failure: FailedLessonSave) => string | undefined;
+  hasRetainedLessonSave: (outlineId: string) => boolean;
   loadDraftMeta: (
     shifuId: string,
     outlineId?: string,

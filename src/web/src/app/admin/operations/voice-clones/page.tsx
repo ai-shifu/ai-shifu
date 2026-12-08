@@ -146,7 +146,7 @@ export default function AdminOperationVoiceClonesPage() {
   const [registerDialogOpen, setRegisterDialogOpen] = React.useState(false);
   const requestIdRef = React.useRef(0);
   const filterControlClassName = 'min-w-0 flex-1 xl:max-w-[245px]';
-  const filterLabelClassName = 'w-28 text-right';
+  const filterLabelClassName = 'w-16 text-right sm:w-28';
 
   const setDraftFilter = React.useCallback(
     (key: keyof AdminOperationVoiceCloneFilters, value: string) => {

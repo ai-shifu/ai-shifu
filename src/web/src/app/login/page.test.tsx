@@ -260,6 +260,27 @@ describe('AuthPage', () => {
     mockEnvState.runtimeConfigLoaded = true;
   });
 
+  it.each([
+    ['zh-CN', 'module.auth.submitFeedback'],
+    ['en-US', 'module.auth.problem'],
+  ])('opens feedback from the localized entry in %s', async (locale, label) => {
+    i18n.language = i18n.resolvedLanguage = locale;
+    render(<AuthPage />);
+
+    const feedbackEntry = await screen.findByRole('button', { name: label });
+    expect(feedbackEntry).toHaveClass('underline', 'focus-visible:outline');
+    if (locale === 'zh-CN') {
+      expect(screen.getByText('module.auth.problem')).toBeVisible();
+    } else {
+      expect(
+        screen.queryByRole('button', { name: 'module.auth.submitFeedback' }),
+      ).not.toBeInTheDocument();
+    }
+
+    fireEvent.click(feedbackEntry);
+    expect(screen.getByTestId('feedback-form')).toBeVisible();
+  });
+
   it('retains a stored Urdu interface language when no account preference exists', async () => {
     i18n.language = 'ur-PK';
     i18n.resolvedLanguage = 'ur-PK';

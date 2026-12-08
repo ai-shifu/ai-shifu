@@ -28,6 +28,7 @@ export const EVENT_NAMES = {
   // terminal outcomes are tracked. One signal alone could not tell an ignored
   // prompt apart from a rejected one.
   DEVICE_AUTH_PROMPT_SHOWN: 'device_auth_prompt_shown',
+  MCP_CONSENT: 'mcp_consent',
   DEVICE_AUTH_APPROVED: 'device_auth_approved',
   DEVICE_AUTH_DENIED: 'device_auth_denied',
   // Session management: ending a session is the meaningful outcome here.

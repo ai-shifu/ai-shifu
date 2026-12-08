@@ -13,9 +13,9 @@ Add `es-ES` as a selectable product language. A learner or teacher who chooses S
 - [x] 2026-09-24: Wired `es-ES` through frontend, backend, and legal URL configuration; prepared the native MarkdownFlow locale in [markdown-flow-ui PR #245](https://github.com/ai-shifu/markdown-flow-ui/pull/245).
 - [x] 2026-09-24: Previously validated translation parity and usage, focused backend/frontend tests, architecture boundaries, repository harness, MarkdownFlow browser smoke, and the frontend production build against `markdown-flow-ui@0.2.28-dev.1`.
 - [x] 2026-09-24: Opened [AI-Shifu PR #2942](https://github.com/ai-shifu/ai-shifu/pull/2942) for review with the development-package merge blocker called out.
-- [x] 2026-09-24: Pinned stable `markdown-flow-ui@0.2.27` in Cook Web and the Arena, routed embedded controls to English, and verified both installed packages, frontend tests and build, and Arena browser smoke.
+- [x] 2026-09-24: Pinned stable `markdown-flow-ui@0.2.27` in the Web frontend and the Arena, routed embedded controls to English, and verified both installed packages, frontend tests and build, and Arena browser smoke.
 - [x] 2026-09-24: Added a separate known output-language field for built-in guide courses, stopped inferring document language from the interface, and added a language-selection analytics contract.
-- [x] 2026-09-24: Rebased onto `main`, which pins published `markdown-flow-ui@0.2.29`; updated Cook Web and the Arena to pass `es-ES` through to its native Spanish controls. The published npm archive was checked for the six product-supported locales, and [markdown-flow-ui PR #245](https://github.com/ai-shifu/markdown-flow-ui/pull/245) has merged.
+- [x] 2026-09-24: Rebased onto `main`, which pins published `markdown-flow-ui@0.2.29`; updated Web frontend and the Arena to pass `es-ES` through to its native Spanish controls. The published npm archive was checked for the six product-supported locales, and [markdown-flow-ui PR #245](https://github.com/ai-shifu/markdown-flow-ui/pull/245) has merged.
 - [x] 2026-09-24: Revalidated native Spanish controls with focused tests and Chrome browser smoke against the rebased `0.2.29` integration.
 - [x] 2026-09-24: Confirmed the rebased frontend production build against published `0.2.29`.
 - [x] 2026-09-26: Re-read #2942 merge state and successful executed CI checks on the merged revision.
@@ -54,7 +54,7 @@ All 58 locale files and the application wiring are implemented. AI-Shifu PR #294
 1. Create all `src/i18n/es-ES/**/*.json` files, retaining the existing structure and translating every user-visible value.
 2. Register the locale and update explicit locale unions, allowlists, legal URL configuration, and any other runtime surface that consumes the list.
 3. Add focused tests for language selection, API acceptance, and embedded MarkdownFlow locale handling.
-4. Pin published `markdown-flow-ui@0.2.29` in Cook Web and the Arena, pass Spanish to its native control locale, and keep authored content language separate; verify the installed package behavior in this product.
+4. Pin published `markdown-flow-ui@0.2.29` in the Web frontend and the Arena, pass Spanish to its native control locale, and keep authored content language separate; verify the installed package behavior in this product.
 5. Run translation parity/usage checks, focused tests (including Spanish MarkdownFlow controls and the independent content `lang`), type checks, lint, build, Arena browser smoke, and required commit gates. Review the changed copy for untranslated Chinese, unintended English fallbacks, and ICU errors.
 
 ## Concrete Steps
@@ -74,4 +74,4 @@ Translation file generation and metadata generation are deterministic. Re-runnin
 - `src/i18n/locales.json` and `src/i18n/es-ES/**`
 - Flask i18n, user-language validation, billing DTOs and localized URL maps
 - Next.js locale selection, legal URL types, MarkdownFlow locale bridge
-- `markdown-flow-ui@0.2.29` published package pin in Cook Web and the Arena, with native `es-ES` embedded controls
+- `markdown-flow-ui@0.2.29` published package pin in the Web frontend and the Arena, with native `es-ES` embedded controls

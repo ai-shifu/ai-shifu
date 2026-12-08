@@ -107,7 +107,7 @@ does not apply it, record that limitation in the PR.
 ## Interfaces and Dependencies
 
 - Shared locale files and metadata under `src/i18n/`
-- Cook Web selector, locale normalization, billing, legal documents, and
+- Web frontend selector, locale normalization, billing, legal documents, and
   MarkdownFlow host adapter
 - Backend locale loading, user/email language validation, billing DTOs, legal
   URL configuration, and persisted onboarding prompt backfill

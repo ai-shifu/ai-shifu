@@ -54,6 +54,7 @@ import {
 } from '@/lib/lesson-history-time';
 import { CourseShareMenu } from '@/components/course-share';
 import { normalizeCourseShareUrl } from '@/lib/course-share';
+import { useCourseDraftConfirmation } from '@/components/shifu-edit/use-course-draft-confirmation';
 
 const publishModeIcons: Record<LearningMode, LucideIcon> = {
   read: BookOpen,
@@ -112,6 +113,7 @@ const Header = ({
   const { t } = useTranslation();
   const alert = useAlert();
   const [publishing, setPublishing] = useState(false);
+  const draftConfirmation = useCourseDraftConfirmation('publish');
   const [relativeTimeNow, setRelativeTimeNow] = useState(() => Date.now());
   const { toast } = useToast();
   const { trackEvent } = useTracking();
@@ -356,11 +358,31 @@ const Header = ({
       shifu_bid: currentShifu.bid,
       learning_mode: mode || 'default',
     });
-    const pendingWindow = mode ? window.open('about:blank', '_blank') : null;
+    const openSelectedModeWindow = () =>
+      mode ? window.open('about:blank', '_blank') : null;
+    let pendingWindow = openSelectedModeWindow();
+    const closePendingWindow = () => {
+      pendingWindow?.close();
+      pendingWindow = null;
+    };
     setPublishing(true);
     let failureStage: 'save' | 'publish' = 'save';
     try {
-      await actions.saveMdflow();
+      const ready = await draftConfirmation.prepare(actions.saveMdflow, {
+        onConfirmation: closePendingWindow,
+        onConfirm: () => {
+          pendingWindow = openSelectedModeWindow();
+        },
+      });
+      if (!ready) {
+        closePendingWindow();
+        trackEvent('creator_publish_result', {
+          shifu_bid: currentShifu.bid,
+          learning_mode: mode || 'default',
+          outcome: 'cancelled',
+        });
+        return;
+      }
       failureStage = 'publish';
       const result = await api.publishShifu({
         shifu_bid: currentShifu?.bid || '',
@@ -381,7 +403,7 @@ const Header = ({
 
       showPublishSuccessAlert(result);
     } catch (error) {
-      pendingWindow?.close();
+      closePendingWindow();
       trackEvent('creator_publish_result', {
         shifu_bid: currentShifu.bid,
         learning_mode: mode || 'default',
@@ -402,10 +424,13 @@ const Header = ({
     }
   };
   return (
-    <div className='flex items-center w-full h-16 px-4 py-[11px] bg-white border-b border-gray-200'>
+    <div className='flex items-center w-full h-16 overflow-x-auto px-4 py-[11px] bg-white border-b border-gray-200'>
+      {draftConfirmation.confirmation}
       <div className='flex items-center space-x-4'>
         <Link
           href={'/admin'}
+          aria-label={t('common.core.courseManagement')}
+          className='inline-flex shrink-0 items-center justify-center max-lg:min-h-11 max-md:col-start-1 max-md:row-start-1 max-md:me-0.5 max-md:[&_svg]:size-5'
           {...(backHomeTargetId
             ? buildOnboardingTargetProps(backHomeTargetId)
             : {})}
@@ -413,9 +438,9 @@ const Header = ({
           <ChevronLeft size={24} />
         </Link>
 
-        <div className='flex items-center'>
+        <div className='flex min-w-0 items-center max-md:contents'>
           {currentShifu?.avatar ? (
-            <div className='bg-blue-100 flex items-center justify-center h-10 w-10 rounded-md p-1 mr-2 overflow-hidden'>
+            <div className='bg-blue-100 flex items-center justify-center h-10 w-10 shrink-0 rounded-md p-1 mr-2 overflow-hidden max-md:col-start-2 max-md:row-start-1 max-md:size-5 max-md:me-1'>
               <img
                 src={currentShifu?.avatar}
                 alt='Profile'
@@ -424,9 +449,12 @@ const Header = ({
             </div>
           ) : null}
 
-          <div className='flex flex-col'>
-            <div className='flex items-center'>
-              <span className='text-black text-base not-italic font-semibold leading-7'>
+          <div className='flex min-w-0 flex-col max-md:contents'>
+            <div className='flex items-center max-md:col-start-3 max-md:row-start-1 max-md:min-w-0'>
+              <span
+                className='min-w-0 [overflow-wrap:anywhere] text-black text-base not-italic font-semibold leading-7 max-md:truncate'
+                title={currentShifu?.name}
+              >
                 {currentShifu?.name}
               </span>
               {currentShifu?.readonly && (
@@ -437,7 +465,7 @@ const Header = ({
               {currentShifu?.archived && (
                 <span className={s.archived}>{t('common.core.archived')}</span>
               )}
-              <div className='ml-2'>
+              <div className='ml-2 shrink-0 max-md:ms-0 max-md:[&_button]:w-7'>
                 <ShifuSetting
                   shifuId={currentShifu?.bid || ''}
                   onSave={onShifuSave}
@@ -448,7 +476,7 @@ const Header = ({
               </div>
             </div>
 
-            <div className='flex items-center'>
+            <div className='flex items-center max-md:col-start-3 max-md:col-end-5 max-md:row-start-2 max-md:empty:hidden'>
               {isSaving && <Loading className='h-4 w-4 mr-1' />}
               {error && (
                 <span className='flex flex-row items-center text-red-500'>
@@ -483,9 +511,12 @@ const Header = ({
           </div>
         </div>
       </div>
-      <div className='flex-1'></div>
-
-      <div className='flex flex-row items-center'>
+      <div
+        className={cn(
+          s.actions,
+          'ms-auto flex max-w-full flex-wrap items-center justify-end whitespace-nowrap max-lg:[&_button]:min-h-11 max-md:col-start-4 max-md:row-start-1',
+        )}
+      >
         <Preivew targetId={previewTargetId} />
         {currentShifu?.bid ? (
           <CourseShareMenu
@@ -499,7 +530,7 @@ const Header = ({
             showLabel
             variant='ghost'
             size='sm'
-            className='ml-2 h-8 px-2 text-xs font-normal'
+            className='ml-2 h-8 px-2 text-xs font-normal max-md:ms-0'
           />
         ) : null}
         <div className='flex items-center justify-center h-9 rounded-lg cursor-pointer shifu-setting-icon-container ml-2'>

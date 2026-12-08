@@ -22,7 +22,7 @@ details behind those rules.
 | Check code quality | `lefthook run pre-commit --all-files` | Root directory |
 | Start all services (Docker) | `docker compose -f docker-compose.latest.yml up -d` | `cd docker` |
 | Start Docker dev stack (build local latest) | `./dev_in_docker.sh` | `cd docker` |
-| Build frontend dev image | `docker build ../src/web -t ai-shifu-cook-web-dev -f ../src/web/Dockerfile_DEV` | `cd docker` |
+| Build frontend dev image | `docker build ../src/web -t ai-shifu-web-dev -f ../src/web/Dockerfile_DEV` | `cd docker` |
 
 Before the standalone frontend dev image command, prepare the source revision
 from `docker/`:
@@ -783,7 +783,7 @@ for recovery and human-gate limitations.
 
 ### Toast reading time
 
-Cook Web looks up the display time for a notification using the active locale
+The Web frontend looks up the display time for a notification using the active locale
 and the visible text of its title, description and action. Whitespace counts as
 one space between words. Length is measured in grapheme clusters on browsers
 with `Intl.Segmenter`, with a Unicode code-point fallback. An explicit duration

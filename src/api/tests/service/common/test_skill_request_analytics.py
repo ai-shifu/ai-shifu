@@ -229,6 +229,25 @@ def test_actual_business_conflict_is_failure_even_with_http_200(
     assert "private" not in str(events)
 
 
+def test_web_lesson_recovery_does_not_emit_cli_content_save_analytics(
+    test_client: object,
+    monkeypatch: pytest.MonkeyPatch,
+    events: list[dict[str, object]],
+) -> None:
+    def recover(*_args: object, strict_revision: bool) -> dict[str, int]:
+        assert strict_revision is True
+        return {"new_revision": 2}
+
+    monkeypatch.setattr(shifu, "save_shifu_mdflow", recover)
+    response = test_client.post(
+        f"{COURSE}/outlines/private-outline/mdflow/recover",
+        json={"data": "private content", "base_revision": 1},
+        headers=HEADERS,
+    )
+    assert response.get_json()["data"] == {"new_revision": 2}
+    assert events == []
+
+
 @pytest.mark.parametrize(
     ("method", "path", "handler", "operation", "body"),
     [

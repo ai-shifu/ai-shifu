@@ -795,6 +795,7 @@ export default function AdminOperationCreditNotificationsPage() {
           description={t('module.operationsCreditNotifications.subtitle')}
           tabs={
             <TabsList
+              scrollable
               className={CREDIT_NOTIFICATION_TABS_LIST_CLASSNAME}
               data-testid='admin-credit-notification-tabs'
             >

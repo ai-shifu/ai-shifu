@@ -9,12 +9,28 @@ const Tabs = TabsPrimitive.Root;
 
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List> & {
+    scrollable?: boolean;
+  }
+>(({ className, scrollable, onFocus, ...props }, ref) => (
   <TabsPrimitive.List
     ref={ref}
+    onFocus={event => {
+      onFocus?.(event);
+      const target = event.target;
+      const list = event.currentTarget;
+      if (
+        scrollable &&
+        list.scrollWidth > list.clientWidth &&
+        target.matches('[role=tab]')
+      ) {
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }}
     className={cn(
       'inline-flex h-10 items-center justify-center rounded-md bg-muted p-1 text-muted-foreground',
+      scrollable &&
+        'w-fit max-w-full justify-start overflow-x-auto [&>[role=tab]]:shrink-0 [&>[role=tab]:focus-visible]:ring-inset [&>[role=tab]:focus-visible]:ring-offset-0',
       className,
     )}
     {...props}

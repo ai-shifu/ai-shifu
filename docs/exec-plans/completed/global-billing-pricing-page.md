@@ -129,7 +129,7 @@ tracking, error handling, and preserved domestic rendering.
   are present.
 - The original click-only instrumentation was later removed. Current checkout
   analytics use the versioned attempt/result/status family documented in the
-  Cook Web Umami remediation specification.
+  Web frontend Umami remediation specification.
 - Incomplete or non-USD catalogs display an unavailable state and no payment
   CTA.
 - Focused Jest tests, linting, architecture checks, responsive visual
