@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 from flaskr.dao import db
+from flaskr.service.common.storage import StorageUploadResult
 from flaskr.service.user import repository, user
 from flaskr.service.user.models import AuthCredential, UserConversion, UserToken
 from flaskr.service.user.models import UserInfo as UserEntity
@@ -207,33 +208,39 @@ def test_wechat_configuration_errors_are_not_silently_replaced_by_platform_app(
     resolver.assert_called_once_with("teacher")
 
 
-@pytest.mark.parametrize(
-    "url", ["", "https://example.com/avatar.png", "https://example.com/storage/default"]
-)
-def test_non_storage_avatar_urls_never_trigger_local_deletion(
-    app: object, monkeypatch: pytest.MonkeyPatch, url: str
-) -> None:
-    resolver = Mock()
-    monkeypatch.setattr(user, "get_local_storage_path", resolver)
-    user._try_delete_local_file_by_url(app, url)
-    resolver.assert_not_called()
+@pytest.mark.parametrize("base", ["/api/storage/default", "https://cdn.example.com"])
+def test_previous_avatar_cleanup_requires_same_owner_and_storage(base: str) -> None:
+    namespace = "avatars/owner-a"
+    leaf = "1" * 32
+    key = f"{namespace}/{'2' * 32}"
+    uploaded = StorageUploadResult("local", f"{base}/{key}", "", key)
+    assert user._previous_avatar_key(f"{base}/{namespace}/{leaf}", uploaded) == (
+        f"{namespace}/{leaf}"
+    )
+    for reference in (
+        "",
+        uploaded.url,
+        f"{base}/{leaf}",  # Legacy uploads have no account namespace.
+        f"{base}/avatars/owner-b/{leaf}",
+        f"/api/storage/courses/{namespace}/{leaf}",
+        f"https://other.example.com/{namespace}/{leaf}",
+        f"{base}/{namespace}/external-image.png",
+    ):
+        assert user._previous_avatar_key(reference, uploaded) is None
 
 
-def test_local_avatar_cleanup_removes_only_the_resolved_file(
+def test_local_avatar_cleanup_removes_only_the_issued_default_object(
     app: object, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    uploaded = StorageUploadResult("local", "", "", "avatars/owner/issued")
     avatar = tmp_path / "avatar.png"
     avatar.write_bytes(b"image")
     resolver = Mock(return_value=avatar)
     monkeypatch.setattr(user, "get_local_storage_path", resolver)
-    user._try_delete_local_file_by_url(
-        app, "https://example.com/storage/default/nested/avatar.png?version=1"
-    )
+    user._delete_avatar_object(app, uploaded, uploaded.object_key)
     assert not avatar.exists()
-    resolver.assert_called_once_with("default", "nested/avatar.png")
-    user._try_delete_local_file_by_url(
-        app, "https://example.com/storage/default/nested/avatar.png"
-    )
+    resolver.assert_called_once_with("default", "avatars/owner/issued")
+    user._delete_avatar_object(app, uploaded, uploaded.object_key)
 
 
 def test_avatar_cleanup_errors_do_not_mask_the_original_upload_failure(
@@ -242,31 +249,33 @@ def test_avatar_cleanup_errors_do_not_mask_the_original_upload_failure(
     monkeypatch.setattr(
         user,
         "get_local_storage_path",
-        Mock(side_effect=ValueError("invalid storage key")),
+        Mock(side_effect=ValueError("storage unavailable")),
     )
-    user._try_delete_local_file_by_url(
-        app, "https://example.com/storage/default/avatar.png"
-    )
+    local = StorageUploadResult("local", "", "", "issued-key")
+    user._delete_avatar_object(app, local, local.object_key)
     monkeypatch.setattr(
         user, "get_oss_config", Mock(side_effect=RuntimeError("storage unavailable"))
     )
-    user._delete_uploaded_avatar(
-        app, SimpleNamespace(url="", provider="oss", object_key="orphan")
-    )
+    remote = StorageUploadResult("oss", "", "avatars", "issued-key")
+    user._delete_avatar_object(app, remote, remote.object_key)
 
 
+@pytest.mark.parametrize("configured_bucket", ["avatars", "other"])
 @pytest.mark.parametrize("exists", [False, True])
 def test_orphaned_oss_avatar_is_removed_when_the_object_exists(
-    app: object, monkeypatch: pytest.MonkeyPatch, exists: bool
+    app: object, monkeypatch: pytest.MonkeyPatch, exists: bool, configured_bucket: str
 ) -> None:
     bucket = Mock()
     bucket.object_exists.return_value = exists
-    monkeypatch.setattr(user, "get_oss_config", Mock(return_value=object()))
-    monkeypatch.setattr(user, "create_oss_bucket", Mock(return_value=bucket))
-    user._delete_uploaded_avatar(
-        app, SimpleNamespace(url="", provider="oss", object_key="orphan")
+    monkeypatch.setattr(
+        user,
+        "get_oss_config",
+        Mock(return_value=SimpleNamespace(bucket=configured_bucket)),
     )
-    if exists:
+    monkeypatch.setattr(user, "create_oss_bucket", Mock(return_value=bucket))
+    uploaded = StorageUploadResult("oss", "", "avatars", "orphan")
+    user._delete_avatar_object(app, uploaded, uploaded.object_key)
+    if exists and configured_bucket == uploaded.bucket:
         bucket.delete_object.assert_called_once_with("orphan")
     else:
         bucket.delete_object.assert_not_called()

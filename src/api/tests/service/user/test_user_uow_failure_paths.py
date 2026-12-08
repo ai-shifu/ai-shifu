@@ -9,6 +9,8 @@ populated after the guest account commits.
 from __future__ import annotations
 
 import uuid
+from io import BytesIO
+from typing import TYPE_CHECKING
 
 import pytest
 from flaskr import dao
@@ -27,6 +29,10 @@ from flaskr.service.user.repository import (
     get_password_hash,
     upsert_credential,
 )
+from werkzeug.datastructures import FileStorage
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _committed_rows(app: object, table: object, *conditions: object) -> list[object]:
@@ -233,8 +239,9 @@ def test_password_set_change_reset_round_trip(app: object, monkeypatch: object) 
 
 
 def test_transaction_owning_flows_reject_nested_callers(app: object) -> None:
-    """Challenge issuance and onboarding completion own their transactions."""
+    """These service operations must own their transactions."""
     from flaskr.dao.uow import unit_of_work
+    from flaskr.service.user.user import upload_user_avatar
 
     def nested_challenge() -> None:
         with unit_of_work():
@@ -257,69 +264,112 @@ def test_transaction_owning_flows_reject_nested_callers(app: object) -> None:
             nested_challenge()
         with pytest.raises(RuntimeError, match="must not be called inside"):
             nested_onboarding()
+        with (
+            unit_of_work(),
+            pytest.raises(RuntimeError, match="must not be called inside"),
+        ):
+            upload_user_avatar(app, "uow-user", None)
 
 
 def test_avatar_previous_object_is_deleted_only_after_commit(
     app: object, monkeypatch: object
 ) -> None:
-    from types import SimpleNamespace
-
+    from flaskr.service.common.storage import StorageUploadResult
     from flaskr.service.user import user as user_module
 
-    user_bid = uuid.uuid4().hex[:32]
+    user_bid = uuid.uuid4().hex
     email = f"{uuid.uuid4().hex[:8]}@example.com"
-    deleted: list[str] = []
+    uploaded = []
+    deleted = []
+
+    def store(
+        _app: object, *, object_key: str, **_kwargs: object
+    ) -> StorageUploadResult:
+        uploaded.append(object_key)
+        return StorageUploadResult(
+            "local", f"/api/storage/default/{object_key}", "", object_key
+        )
+
+    monkeypatch.setattr(user_module, "upload_to_storage", store)
     monkeypatch.setattr(
         user_module,
-        "_try_delete_local_file_by_url",
-        lambda _app, url: deleted.append(url),
+        "_delete_avatar_object",
+        lambda _app, result, key: deleted.append((result.provider, key)),
     )
-    monkeypatch.setattr(user_module, "is_oss_profile_configured", lambda _p: False)
-    monkeypatch.setattr(
-        user_module,
-        "upload_to_storage",
-        lambda *_a, **_k: SimpleNamespace(
-            url="/static/avatar/new.png", provider="local"
-        ),
-    )
-    avatar = SimpleNamespace(filename="new.png")
+
+    def avatar() -> FileStorage:
+        return FileStorage(BytesIO(b"test avatar"), filename="new.png")
 
     with app.app_context():
         _seed_user(app, user_bid, email)
         entity = user_module.get_user_entity_by_bid(user_bid, include_deleted=True)
-        entity.avatar = "/static/avatar/old.png"
+        entity.avatar = "/api/storage/default/legacy.png"
         dao.db.session.commit()
 
-        def failing_update(*_a: object, **_k: object) -> None:
-            message = "update boom"
-            raise RuntimeError(message)
+        first = user_module.upload_user_avatar(app, user_bid, avatar())
+        assert deleted == []  # The old display URL cannot prove ownership.
+        with monkeypatch.context() as fault:
 
-        monkeypatch.setattr(user_module, "update_user_entity_fields", failing_update)
-        with pytest.raises(RuntimeError, match="update boom"):
-            user_module.upload_user_avatar(app, user_bid, avatar)
-        # The rollback keeps the old avatar reachable, and the object uploaded
-        # by the failed attempt is removed instead of being orphaned.
-        assert deleted == ["/static/avatar/new.png"]
-        deleted.clear()
+            def failing_update(*_args: object, **_kwargs: object) -> None:
+                message = "update boom"
+                raise RuntimeError(message)
 
-        monkeypatch.undo()
+            fault.setattr(user_module, "update_user_entity_fields", failing_update)
+            with pytest.raises(RuntimeError, match="update boom"):
+                user_module.upload_user_avatar(app, user_bid, avatar())
+
+        assert deleted == [("local", uploaded[1])]
+        assert (
+            user_module.get_user_entity_by_bid(user_bid, include_deleted=True).avatar
+            == first
+        )
+        user_module.upload_user_avatar(app, user_bid, avatar())
+        assert deleted == [("local", uploaded[1]), ("local", uploaded[0])]
+        assert uploaded[0] != uploaded[2]
+
+        # A second account can display the same public URL. Replacing its
+        # avatar must leave the original account's stored object alone.
+        second_bid = uuid.uuid4().hex
+        _seed_user(app, second_bid, f"{second_bid}@example.com")
+        second = user_module.get_user_entity_by_bid(second_bid)
+        second.avatar = entity.avatar
+        dao.db.session.commit()
+        user_module.upload_user_avatar(app, second_bid, avatar())
+        assert deleted == [("local", uploaded[1]), ("local", uploaded[0])]
+        assert uploaded[2].rpartition("/")[0] != uploaded[3].rpartition("/")[0]
+
+
+def test_avatar_replacement_rechecks_the_profile_after_storage_upload(
+    app: object, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from flaskr.service.common import storage
+    from flaskr.service.user import user as user_module
+
+    user_bid = uuid.uuid4().hex
+    monkeypatch.setattr(storage, "get_local_storage_root", lambda: tmp_path)
+    monkeypatch.setattr(storage, "_resolve_provider", lambda _profile: "local")
+
+    def avatar(content: bytes) -> FileStorage:
+        return FileStorage(BytesIO(content), filename="avatar.png")
+
+    def store_with_overlapping_upload(
+        *args: object, **kwargs: object
+    ) -> storage.StorageUploadResult:
+        # Finish a second replacement before the first upload saves its URL.
+        monkeypatch.setattr(user_module, "upload_to_storage", storage.upload_to_storage)
+        user_module.upload_user_avatar(app, user_bid, avatar(b"intermediate"))
+        return storage.upload_to_storage(*args, **kwargs)
+
+    with app.app_context():
+        _seed_user(app, user_bid, f"{user_bid}@example.com")
+        dao.db.session.commit()
+        user_module.upload_user_avatar(app, user_bid, avatar(b"first"))
         monkeypatch.setattr(
-            user_module,
-            "_try_delete_local_file_by_url",
-            lambda _app, url: deleted.append(url),
+            user_module, "upload_to_storage", store_with_overlapping_upload
         )
-        monkeypatch.setattr(user_module, "is_oss_profile_configured", lambda _p: False)
-        monkeypatch.setattr(
-            user_module,
-            "upload_to_storage",
-            lambda *_a, **_k: SimpleNamespace(
-                url="/static/avatar/new.png", provider="local"
-            ),
-        )
-        assert user_module.upload_user_avatar(app, user_bid, avatar) == (
-            "/static/avatar/new.png"
-        )
-        assert deleted == ["/static/avatar/old.png"]
+        final_url = user_module.upload_user_avatar(app, user_bid, avatar(b"final"))
+        assert user_module.get_user_entity_by_bid(user_bid).avatar == final_url
+    assert [p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()] == [b"final"]
 
 
 def test_avatar_upload_removes_the_orphan_when_the_transaction_rolls_back(
@@ -342,9 +392,9 @@ def test_avatar_upload_removes_the_orphan_when_the_transaction_rolls_back(
         def delete_object(self, key: str) -> None:
             deleted_objects.append(key)
 
-    monkeypatch.setattr(user_module, "_try_delete_local_file_by_url", lambda *_a: None)
-    monkeypatch.setattr(user_module, "is_oss_profile_configured", lambda _p: True)
-    monkeypatch.setattr(user_module, "get_oss_config", lambda _p: object())
+    monkeypatch.setattr(
+        user_module, "get_oss_config", lambda _p: SimpleNamespace(bucket="avatars")
+    )
     monkeypatch.setattr(user_module, "create_oss_bucket", lambda _c: _Bucket())
     monkeypatch.setattr(
         user_module,
@@ -368,7 +418,7 @@ def test_avatar_upload_removes_the_orphan_when_the_transaction_rolls_back(
         dao.db.session.commit()
         with pytest.raises(RuntimeError, match="update boom"):
             user_module.upload_user_avatar(
-                app, user_bid, SimpleNamespace(filename="new.png")
+                app, user_bid, FileStorage(BytesIO(b"test avatar"), filename="new.png")
             )
 
     assert deleted_objects == ["new-object-key"]
