@@ -2609,7 +2609,7 @@ def test_only_the_text_before_each_question_is_compared() -> None:
     ]
     ctx = SimpleNamespace(
         messages=messages,
-        deps=SimpleNamespace(history_len=3, script_options={}),
+        deps=SimpleNamespace(history_len=3, script_options={}, interaction_specs={}),
         tool_call_id="q3",
     )
 

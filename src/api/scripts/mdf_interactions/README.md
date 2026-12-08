@@ -1,14 +1,14 @@
 # Interaction evaluation coverage
 
-The bundled catalog has 28 cases, including 17 derived from distinct Langfuse
-sessions and 11 synthetic cases. The 12-case smoke suite covers choice, text,
+The bundled catalog has 29 cases, including 17 derived from distinct Langfuse
+sessions and 12 synthetic cases. The 12-case smoke suite covers choice, text,
 and combined submissions, including one-option navigation. The navigation
 fixtures check the authored option, require an explicit click, and verify that
 fixed choices preserve learner memory. Both observation paths accept any
 navigation question, including an empty title. They check the button's
 submitted value, the scenario-specific question after the click, and unchanged
 memory across the click. Preparation prose can omit a reminder to click.
-The full catalog includes 10 replay-only cases.
+The full catalog includes 11 replay-only cases.
 
 ## Teaching paths
 
@@ -32,7 +32,8 @@ The full catalog includes 10 replay-only cases.
 
 | Failure or boundary | Case |
 | --- | --- |
-| Retired argument, missing question stem, or invalid display question | `lf-retired-prompt-02`, `lf-missing-stem-03`, `lf-wrong-binding-05` |
+| Retired argument or invalid display question | `lf-retired-prompt-02`, `lf-wrong-binding-05` |
+| A missing question field is recovered from the visible authored stem without a retry | `lf-missing-stem-03` |
 | Unauthored pause before a question or at a section divider | `lf-extra-pause-06`, `continue-without-authored-pause` |
 | Wrong answer ID, control-only retry after withheld prose, or missing feedback branch | `lf-feedback-wrong-answer-id`, `lf-feedback-control-only-retry`, `lf-feedback-missing-branch` |
 | Wrong input hint on a checking-direction response is restored without a retry | `lf-feedback-checking-placeholder` |
@@ -41,6 +42,7 @@ The full catalog includes 10 replay-only cases.
 | Blank submission after reload leaves the question pending | `synthetic-blank-answer-reload` |
 | Two emitted controls are answered in order across reloads | `queued-choice-reload` |
 | Escaped delimiters survive rendering and submission | `escaped-choice-and-input` |
+| A retried fill-in response shows its stem once | `synthetic-fill-stem-retry` |
 
 The fallback and exhaustion cases report a reproduced failure. A successful
 recovery is reported separately. Replay-only cases target scripted malformed
