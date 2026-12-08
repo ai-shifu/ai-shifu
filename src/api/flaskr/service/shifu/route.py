@@ -1893,7 +1893,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
 
     @app.route(path_prefix + "/upfile", methods=["POST"])
     def upfile_api() -> Response:
-        """Upfile to oss.
+        """Upload a new course image or replace an image owned by the current user.
 
         ---
         tags:
@@ -1903,7 +1903,12 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
               name: file
               type: file
               required: true
-              description: documents
+              description: Course image to store
+            - in: formData
+              name: resource_id
+              type: string
+              required: false
+              description: Omit to create an image. To replace one, supply its existing resource ID.
         responses:
             200:
                 description: upload success

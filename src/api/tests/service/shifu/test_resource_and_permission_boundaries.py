@@ -76,18 +76,22 @@ def test_upload_creates_resource_then_updates_metadata_without_changing_creator(
         assert len(resource_id) == 32
         assert row.name == "first.png"
         assert row.oss_bucket == "course-bucket"
-    updater = uuid.uuid4().hex
+    foreign_file = FileStorage(stream=BytesIO(b"other"), filename="other.png")
+    with pytest.raises(AppError) as error:
+        funcs.upload_file(app, uuid.uuid4().hex, resource_id, foreign_file)
+    assert error.value.code == ERROR_CODE["server.shifu.noPermission"]
+    assert storage.call_count == 1
     second_file = FileStorage(stream=BytesIO(b"updated"), filename="replacement.jpg")
-    funcs.upload_file(app, updater, resource_id, second_file)
+    funcs.upload_file(app, resource_owner, resource_id, second_file)
     with app.app_context():
         row = Resource.query.filter_by(resource_id=resource_id).one()
         assert row.name == "replacement.jpg"
         assert row.created_by == resource_owner
-        assert row.updated_by == updater
-        assert row.oss_name == resource_id
+        assert row.updated_by == resource_owner
+        assert row.oss_name == f"course-resources/{resource_id}"
         assert Resource.query.filter_by(resource_id=resource_id).count() == 1
     assert storage.call_count == 2
-    assert storage.call_args.kwargs["object_key"] == resource_id
+    assert storage.call_args.kwargs["object_key"] == f"course-resources/{resource_id}"
 
 
 @pytest.mark.parametrize(
@@ -124,6 +128,7 @@ def test_remote_image_upload_persists_normalized_file_metadata(
         row = Resource.query.filter_by(created_by=resource_owner).one()
         assert row.name == filename
         assert row.created_by == row.updated_by == resource_owner
+        assert row.oss_name == f"course-resources/{row.resource_id}"
 
 
 @pytest.mark.parametrize("url", ["", "  "])
@@ -362,14 +367,14 @@ def test_favorite_lifecycle_reuses_one_row_and_is_scoped_to_course(
         assert row.status == 1
 
 
-def test_upload_with_unknown_resource_id_persists_requested_identity(
+def test_supplied_unknown_identifier_never_creates_or_writes_an_object(
     app: object, resource_owner: str, storage: Mock
 ) -> None:
     resource_id = uuid.uuid4().hex
     file = FileStorage(stream=BytesIO(b"image"), filename="new.png")
-    funcs.upload_file(app, resource_owner, resource_id, file)
+    with pytest.raises(AppError) as error:
+        funcs.upload_file(app, resource_owner, resource_id, file)
+    assert error.value.code == ERROR_CODE["server.shifu.noPermission"]
+    storage.assert_not_called()
     with app.app_context():
-        row = Resource.query.filter_by(resource_id=resource_id).one()
-        assert row.created_by == resource_owner
-        assert row.name == "new.png"
-    assert storage.call_args.kwargs["object_key"] == resource_id
+        assert Resource.query.filter_by(resource_id=resource_id).count() == 0
