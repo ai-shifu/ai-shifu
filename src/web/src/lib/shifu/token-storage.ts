@@ -47,6 +47,7 @@ const readSession = () => ({
 type LocalSessionTokenListener = (
   previousSession: ReturnType<typeof readSession>,
   token: string,
+  navigationPending: boolean,
 ) => void;
 const localSessionTokenListeners = new Set<LocalSessionTokenListener>();
 
@@ -61,11 +62,12 @@ export const subscribeToLocalSessionTokenChanges = (
 
 const notifyLocalSessionTokenChange = (
   previousSession: ReturnType<typeof readSession>,
+  navigationPending = false,
 ) => {
   const token = tokenStore.get() || '';
   if ((previousSession.token || '') !== token) {
     localSessionTokenListeners.forEach(listener =>
-      listener(previousSession, token),
+      listener(previousSession, token, navigationPending),
     );
   }
 };
@@ -79,10 +81,10 @@ export const tokenTool = {
     tokenFakedStore.set(faked);
     notifyLocalSessionTokenChange(previousSession);
   },
-  remove: () => {
+  remove: ({ navigationPending = false } = {}) => {
     const previousSession = readSession();
     tokenStore.remove();
     tokenFakedStore.remove();
-    notifyLocalSessionTokenChange(previousSession);
+    notifyLocalSessionTokenChange(previousSession, navigationPending);
   },
 };

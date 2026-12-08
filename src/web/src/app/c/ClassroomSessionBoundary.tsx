@@ -10,6 +10,8 @@ import {
 } from '@/lib/shifu/token-storage';
 import { useLessonRunContentStore } from '@/store/use-lesson-run-content-store';
 
+type CloseAction = 'reload' | 'await-navigation';
+
 export default function ClassroomSessionBoundary({
   children,
 }: {
@@ -17,19 +19,22 @@ export default function ClassroomSessionBoundary({
 }) {
   // The classroom can contain content before the user store initializes.
   const classroomToken = useRef(tokenTool.get().token || '');
-  const [closed, setClosed] = useState(false);
+  const [closeAction, setCloseAction] = useState<CloseAction | null>(null);
   const reloading = useRef(false);
 
   useIsomorphicLayoutEffect(() => {
-    if (closed) return;
+    if (closeAction) return;
+    const closeClassroom = (action: CloseAction) => {
+      setCloseAction(current => current ?? action);
+    };
     const sessionChanged = () =>
       (tokenTool.get().token || '') !== classroomToken.current;
     if (sessionChanged()) {
-      setClosed(true);
+      closeClassroom('reload');
       return;
     }
     const checkSession = () => {
-      if (sessionChanged()) flushSync(() => setClosed(true));
+      if (sessionChanged()) flushSync(() => closeClassroom('reload'));
     };
     const onStorage = (event: StorageEvent) => {
       if (isSessionTokenStorageEvent(event)) checkSession();
@@ -40,7 +45,7 @@ export default function ClassroomSessionBoundary({
     // A local guest can bootstrap, recover or sign in without leaving the
     // classroom. An account departure invalidates its private lesson state.
     const unsubscribe = subscribeToLocalSessionTokenChanges(
-      (previousSession, token) => {
+      (previousSession, token, navigationPending) => {
         const previousToken = previousSession.token || '';
         if (
           previousToken === classroomToken.current &&
@@ -48,7 +53,12 @@ export default function ClassroomSessionBoundary({
         ) {
           classroomToken.current = token;
         } else {
-          setClosed(true);
+          // Same-tab recovery owns the sign-in redirect for this session.
+          closeClassroom(
+            navigationPending && previousToken === classroomToken.current
+              ? 'await-navigation'
+              : 'reload',
+          );
         }
       },
     );
@@ -65,17 +75,19 @@ export default function ClassroomSessionBoundary({
       window.removeEventListener('beforeprint', checkSession);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [closed]);
+  }, [closeAction]);
 
   useEffect(() => () => useLessonRunContentStore.getState().clearAll(), []);
 
   useEffect(() => {
-    if (!closed || reloading.current) return;
-    reloading.current = true;
+    if (!closeAction || reloading.current) return;
     // The previous classroom's history, stream, and print effects have unmounted.
     useLessonRunContentStore.getState().clearAll();
-    window.location.reload();
-  }, [closed]);
+    if (closeAction === 'reload') {
+      reloading.current = true;
+      window.location.reload();
+    }
+  }, [closeAction]);
 
-  return closed ? null : children;
+  return closeAction ? null : children;
 }

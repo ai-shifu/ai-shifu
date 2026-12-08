@@ -1,4 +1,7 @@
 import { waitFor } from '@testing-library/react';
+import { registerTmp } from '@/api/user';
+import { tokenTool } from '@/lib/shifu/token-storage';
+import { useUserStore } from '@/store/use-user-store';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import i18n from 'i18next';
 import {
@@ -24,15 +27,9 @@ jest.mock('@/hooks/use-toast', () => ({
   toastOnce: jest.fn(),
 }));
 
-const mockLogout = jest.fn();
-jest.mock('@/store', () => ({
-  useUserStore: {
-    getState: jest.fn(() => ({
-      getToken: jest.fn(() => ''),
-      logout: mockLogout,
-    })),
-  },
-}));
+jest.mock('@/api/user', () => ({ registerTmp: jest.fn() }));
+jest.mock('@/i18n', () => ({ changeLanguage: jest.fn() }));
+jest.mock('@/store', () => jest.requireActual('@/store/use-user-store'));
 
 class MockXhr extends EventTarget {
   responseText = '';
@@ -42,8 +39,16 @@ describe('request SSE business fallback', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     clearPendingRequestLanguage();
+    window.location.href = 'http://localhost:3000/';
     window.location.pathname = '/';
     window.location.search = '';
+    tokenTool.remove();
+    useUserStore.setState({
+      userInfo: null,
+      isGuest: false,
+      isInitialized: false,
+      isLoggedIn: false,
+    });
     window.sessionStorage.clear();
     delete window.__HARNESS_RUN_ID__;
   });
@@ -166,7 +171,47 @@ describe('request SSE business fallback', () => {
     await expect(
       handleBusinessCode({ code: 1005 }, 'former-session'),
     ).rejects.toMatchObject({ code: 1005 });
-    expect(mockLogout).not.toHaveBeenCalled();
+    expect(registerTmp).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(startingUrl);
+  });
+
+  test.each([1001, 1004, 1005])(
+    'clears the cached admin session on auth error %i when the credential is gone',
+    async code => {
+      window.location.pathname = '/admin';
+      await useUserStore
+        .getState()
+        .login({ user_id: 'teacher' }, 'former-session');
+      localStorage.removeItem('token');
+
+      await expect(
+        handleBusinessCode({ code }, 'former-session'),
+      ).rejects.toMatchObject({ code });
+
+      expect(useUserStore.getState()).toMatchObject({
+        userInfo: null,
+        isGuest: false,
+        isInitialized: true,
+        isLoggedIn: false,
+      });
+      expect(registerTmp).not.toHaveBeenCalled();
+    },
+  );
+
+  test('preserves a replacement session when a late auth error arrives', async () => {
+    await useUserStore.getState().login({ user_id: 'teacher' }, 'new-session');
+    const startingUrl = window.location.href;
+
+    await expect(
+      handleBusinessCode({ code: 1005 }, 'former-session'),
+    ).rejects.toMatchObject({ code: 1005 });
+
+    expect(useUserStore.getState()).toMatchObject({
+      userInfo: { user_id: 'teacher' },
+      isLoggedIn: true,
+    });
+    expect(useUserStore.getState().getToken()).toBe('new-session');
+    expect(registerTmp).not.toHaveBeenCalled();
     expect(window.location.href).toBe(startingUrl);
   });
 

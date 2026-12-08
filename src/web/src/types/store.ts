@@ -163,7 +163,10 @@ export interface UserStoreState {
   getToken: () => string;
   initUser: () => Promise<void>;
   login: (userInfo: any, token: string) => Promise<void>;
-  logout: (reload?: boolean) => Promise<void>;
+  logout: (
+    reload?: boolean,
+    options?: { navigationPending?: boolean },
+  ) => Promise<void>;
   updateUserInfo: (info: Partial<UserInfo>) => void;
   refreshUserInfo: (options?: { skipErrorToast?: boolean }) => Promise<void>;
   ensureGuestToken: () => Promise<void>;

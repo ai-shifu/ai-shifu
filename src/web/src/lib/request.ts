@@ -188,6 +188,9 @@ const handleApiError = (error: ErrorWithCode, showToast = true) => {
   }
 };
 
+const canRedirectToLogin = () =>
+  typeof window !== 'undefined' && !location.pathname.includes('/login');
+
 const handleAuthRecovery = async () => {
   if (
     isHandlingAuthError ||
@@ -219,7 +222,7 @@ const handleAuthRecovery = async () => {
           ? `${window.location.pathname}${window.location.search}`
           : '',
     });
-    await logout(false);
+    await logout(false, { navigationPending: canRedirectToLogin() });
     debugInfo('[auth-chain] recovery finished with guest session');
   } catch (authError) {
     debugError('[auth-chain] recovery failed', authError);
@@ -281,7 +284,8 @@ export const handleBusinessCode = async (
   error.harnessRunId = meta.harnessRunId;
 
   const isAuthError = AUTH_ERROR_CODES.has(response.code);
-  const currentToken = useUserStore.getState().getToken?.() || '';
+  const { getToken, isLoggedIn } = useUserStore.getState();
+  const currentToken = getToken?.() || '';
   const tokenChangedDuringRequest =
     isAuthError && (requestToken || '') !== currentToken;
 
@@ -338,6 +342,14 @@ export const handleBusinessCode = async (
 
     // A stale error must not start guest recovery for a cleared or replaced session.
     if (tokenChangedDuringRequest) {
+      if (!currentToken && isLoggedIn) {
+        // Protected layouts use the cached sign-in state to decide when to redirect.
+        useUserStore.setState({
+          userInfo: null,
+          isLoggedIn: false,
+          isGuest: false,
+        });
+      }
       debugInfo('[auth-chain] auth recovery aborted because token changed', {
         requestToken: maskTokenForDebug(requestToken),
         currentToken: maskTokenForDebug(currentToken),
@@ -358,8 +370,7 @@ export const handleBusinessCode = async (
     // Fix: Check the global __IS_LOGGING_OUT__ flag and skip automatic redirects while logout is in progress
     // Related file: src/store/useUserStore.ts
     if (
-      typeof window !== 'undefined' &&
-      !location.pathname.includes('/login') &&
+      canRedirectToLogin() &&
       isAuthError &&
       !(window as any).__IS_LOGGING_OUT__ // Added: skip redirects while logout is in progress
     ) {

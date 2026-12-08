@@ -299,7 +299,7 @@ describe('Live lifecycle reports through the shared request transport', () => {
     await expect(
       live.endLiveFollowUpSession('live/session', 'hidden'),
     ).rejects.toMatchObject({ code: 1001 });
-    expect(mockLogout).toHaveBeenCalledWith(false);
+    expect(mockLogout).toHaveBeenCalledWith(false, { navigationPending: true });
   });
 
   it('rejects a cold relative keepalive without starting asynchronous preparation', async () => {

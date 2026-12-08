@@ -43,12 +43,14 @@ const getGuestTempId = (): string => {
 };
 
 // Helper function to register as guest user
-const registerAsGuest = async (): Promise<boolean> => {
+const registerAsGuest = async ({
+  navigationPending = false,
+} = {}): Promise<boolean> => {
   // Always fetch a fresh guest token to avoid expiration issues
   debugInfo('[auth-chain] register guest start', {
     hasExistingToken: Boolean(tokenTool.get().token),
   });
-  tokenTool.remove();
+  tokenTool.remove({ navigationPending });
   const tempId = getGuestTempId();
   // A login or another tab's registration may have filled the empty slot.
   const isSuperseded = () => Boolean(tokenTool.get().token);
@@ -142,7 +144,7 @@ export const useUserStore = create<
     },
 
     // Public API: Logout user
-    logout: async (reload = true) => {
+    logout: async (reload = true, { navigationPending = false } = {}) => {
       clearProfileAssistantDrafts();
       let didTriggerReload = false;
       const tokenDataBeforeLogout = tokenTool.get();
@@ -175,7 +177,7 @@ export const useUserStore = create<
         }
         clearGoogleOAuthSession();
         set({ userInfo: null, isLoggedIn: false });
-        const registered = await registerAsGuest();
+        const registered = await registerAsGuest({ navigationPending });
 
         get()._updateUserStatus();
         debugInfo('[auth-chain] logout session updated', {

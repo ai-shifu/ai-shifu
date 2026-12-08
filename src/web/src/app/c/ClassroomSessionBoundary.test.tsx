@@ -6,10 +6,17 @@ import {
   render,
   screen,
 } from '@testing-library/react';
+import { registerTmp } from '@/api/user';
+import { handleBusinessCode } from '@/lib/request';
 import { tokenTool } from '@/lib/shifu/token-storage';
 import { useLessonRunContentStore } from '@/store/use-lesson-run-content-store';
+import { useUserStore } from '@/store/use-user-store';
 import ClassroomSessionBoundary from './ClassroomSessionBoundary';
 import { useLessonPdfPrint } from './[[...id]]/components/chat/use-lesson-pdf-print';
+
+jest.mock('@/api/user', () => ({ registerTmp: jest.fn() }));
+jest.mock('@/i18n', () => ({ changeLanguage: jest.fn() }));
+jest.mock('@/store', () => jest.requireActual('@/store/use-user-store'));
 
 const transcript = 'Previous learner answer';
 const printLabel = 'Print';
@@ -142,6 +149,55 @@ describe('classroom session changes', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('hides the transcript while session expiry is waiting to send the learner to sign-in', async () => {
+    const originalLocation = { ...window.location };
+    window.location.pathname = '/c/course/lesson';
+    window.location.search = '?mode=read';
+    window.location.href = '/c/course/lesson?mode=read';
+    useUserStore.setState({ isInitialized: true, isLoggedIn: true });
+    let finishGuestRegistration!: (
+      value: Awaited<ReturnType<typeof registerTmp>>,
+    ) => void;
+    jest.mocked(registerTmp).mockReturnValueOnce(
+      new Promise(resolve => {
+        finishGuestRegistration = resolve;
+      }),
+    );
+    render(classroom);
+
+    try {
+      let recovery!: Promise<unknown>;
+      act(() => {
+        recovery = handleBusinessCode({ code: 1001 }, 'first-session').catch(
+          error => error,
+        );
+      });
+
+      try {
+        expect(registerTmp).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText(transcript)).toBeNull();
+        expect(useLessonRunContentStore.getState().entries).toEqual({});
+        expect(reload).not.toHaveBeenCalled();
+        expect(window.location.href).toBe('/c/course/lesson?mode=read');
+      } finally {
+        await act(async () => {
+          finishGuestRegistration({
+            token: 'guest-session',
+            userInfo: undefined,
+          });
+          await recovery;
+        });
+      }
+
+      expect(window.location.href).toBe(
+        '/login?redirect=%2Fc%2Fcourse%2Flesson%3Fmode%3Dread',
+      );
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(window.location, originalLocation);
+    }
+  });
 
   it('keeps the lesson cache across child lesson changes', () => {
     const { rerender } = render(classroom);
