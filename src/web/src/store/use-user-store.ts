@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getUserInfo, registerTmp } from '@/api/user';
+import { clearPendingClassroomSignIn } from '@/lib/shifu/classroom-sign-in';
 import { tokenTool } from '@/lib/shifu/token-storage';
 import { genUuid } from '@/lib/common';
 import { subscribeWithSelector } from 'zustand/middleware';
@@ -107,6 +108,7 @@ export const useUserStore = create<
       // authenticated account via stale temp_id mapping.
       rotateGuestTempId();
       tokenTool.set({ token, faked: false });
+      clearPendingClassroomSignIn();
 
       const normalizedUserInfo = {
         ...userInfo,

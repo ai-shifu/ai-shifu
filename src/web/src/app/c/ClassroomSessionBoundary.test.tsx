@@ -9,6 +9,7 @@ import {
 import { registerTmp } from '@/api/user';
 import { handleBusinessCode } from '@/lib/request';
 import { tokenTool } from '@/lib/shifu/token-storage';
+import { tracking } from '@/lib/tracking';
 import { useLessonRunContentStore } from '@/store/use-lesson-run-content-store';
 import { useUserStore } from '@/store/use-user-store';
 import ClassroomSessionBoundary from './ClassroomSessionBoundary';
@@ -17,6 +18,10 @@ import { useLessonPdfPrint } from './[[...id]]/components/chat/use-lesson-pdf-pr
 jest.mock('@/api/user', () => ({ registerTmp: jest.fn() }));
 jest.mock('@/i18n', () => ({ changeLanguage: jest.fn() }));
 jest.mock('@/store', () => jest.requireActual('@/store/use-user-store'));
+jest.mock('@/lib/tracking', () => ({
+  ...jest.requireActual('@/lib/tracking'),
+  tracking: jest.fn(async () => {}),
+}));
 
 const transcript = 'Previous learner answer';
 const printLabel = 'Print';
@@ -31,10 +36,14 @@ const dispatchStorage = (key: string | null, storageArea = localStorage) =>
 
 describe('classroom session changes', () => {
   const reload = jest.mocked(window.location.reload);
+  const replace = jest.mocked(window.location.replace);
   beforeEach(() => {
     tokenTool.set({ token: 'first-session', faked: false });
     useLessonRunContentStore.getState().replaceItems('lesson', []);
     reload.mockReset();
+    replace.mockReset();
+    jest.mocked(tracking).mockClear();
+    sessionStorage.clear();
   });
   afterEach(() => {
     cleanup();
@@ -154,7 +163,8 @@ describe('classroom session changes', () => {
     const originalLocation = { ...window.location };
     window.location.pathname = '/c/course/lesson';
     window.location.search = '?mode=read';
-    window.location.href = '/c/course/lesson?mode=read';
+    window.location.href =
+      originalLocation.origin + '/c/course/lesson?mode=read';
     useUserStore.setState({ isInitialized: true, isLoggedIn: true });
     let finishGuestRegistration!: (
       value: Awaited<ReturnType<typeof registerTmp>>,
@@ -179,7 +189,9 @@ describe('classroom session changes', () => {
         expect(screen.queryByText(transcript)).toBeNull();
         expect(useLessonRunContentStore.getState().entries).toEqual({});
         expect(reload).not.toHaveBeenCalled();
-        expect(window.location.href).toBe('/c/course/lesson?mode=read');
+        expect(window.location.href).toBe(
+          originalLocation.origin + '/c/course/lesson?mode=read',
+        );
       } finally {
         await act(async () => {
           finishGuestRegistration({
@@ -198,6 +210,93 @@ describe('classroom session changes', () => {
       Object.assign(window.location, originalLocation);
     }
   });
+
+  it.each([
+    { trigger: 'history_restore', preview: false },
+    { trigger: 'classroom_entry', preview: false },
+    { trigger: 'classroom_entry', preview: true },
+  ] as const)(
+    'returns to the same lesson after sign-in from $trigger (preview: $preview)',
+    async ({ trigger, preview }) => {
+      const originalLocation = { ...window.location };
+      const lessonPath =
+        '/c/course/lesson?lessonid=section-2' +
+        (preview ? '&preview=true' : '');
+      const lessonUrl = new URL(lessonPath, originalLocation.origin);
+      const signInUrl = '/login?redirect=' + encodeURIComponent(lessonPath);
+      const restoreFromHistory = () =>
+        fireEvent(
+          window,
+          new PageTransitionEvent('pageshow', { persisted: true }),
+        );
+      window.location.pathname = lessonUrl.pathname;
+      window.location.search = lessonUrl.search;
+      window.location.href = lessonUrl.href;
+      useUserStore.setState({ isInitialized: true, isLoggedIn: true });
+      jest
+        .mocked(registerTmp)
+        .mockResolvedValueOnce({ token: 'guest-session' });
+      const initial = render(classroom);
+
+      try {
+        await act(async () => {
+          await expect(
+            handleBusinessCode({ code: 1001 }, 'first-session'),
+          ).rejects.toMatchObject({ code: 1001 });
+        });
+        expect(window.location.href).toBe(signInUrl);
+        expect(tracking).not.toHaveBeenCalled();
+        window.location.href = lessonUrl.href;
+        if (preview) {
+          window.location.search +=
+            '&code=sample-oauth-code&state=sample-oauth-state';
+          window.location.href =
+            lessonUrl.origin + lessonUrl.pathname + window.location.search;
+        }
+
+        if (trigger === 'history_restore') {
+          jest.mocked(tracking).mockImplementationOnce(() => {
+            throw new Error('analytics unavailable');
+          });
+          fireEvent(
+            window,
+            new PageTransitionEvent('pageshow', { persisted: false }),
+          );
+          expect(replace).not.toHaveBeenCalled();
+          restoreFromHistory();
+          restoreFromHistory();
+        } else {
+          if (!preview) {
+            jest
+              .mocked(tracking)
+              .mockRejectedValueOnce(new Error('analytics unavailable'));
+          }
+          initial.unmount();
+          render(classroom);
+        }
+
+        expect(screen.queryByText(transcript)).toBeNull();
+        expect(replace.mock.calls).toEqual([[signInUrl]]);
+        expect(jest.mocked(tracking).mock.calls).toEqual(
+          preview ? [] : [['learner_classroom_sign_in_resumed', { trigger }]],
+        );
+        expect(reload).not.toHaveBeenCalled();
+
+        cleanup();
+        window.location.search = lessonUrl.search;
+        window.location.href = lessonUrl.href;
+        await useUserStore
+          .getState()
+          .login({ user_id: 'returning-learner' }, 'new-session');
+        render(classroom);
+        expect(screen.getByText(transcript)).toBeInTheDocument();
+        expect(replace).toHaveBeenCalledTimes(1);
+        expect(tracking).toHaveBeenCalledTimes(preview ? 0 : 1);
+      } finally {
+        Object.assign(window.location, originalLocation);
+      }
+    },
+  );
 
   it('keeps the lesson cache across child lesson changes', () => {
     const { rerender } = render(classroom);

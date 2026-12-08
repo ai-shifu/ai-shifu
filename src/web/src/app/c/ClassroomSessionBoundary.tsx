@@ -4,11 +4,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useIsomorphicLayoutEffect } from 'react-use';
 import {
+  getPendingClassroomSignIn,
+  rememberClassroomSignIn,
+} from '@/lib/shifu/classroom-sign-in';
+import {
   isSessionTokenStorageEvent,
   subscribeToLocalSessionTokenChanges,
   tokenTool,
 } from '@/lib/shifu/token-storage';
+import { tracking } from '@/lib/tracking';
 import { useLessonRunContentStore } from '@/store/use-lesson-run-content-store';
+import { parseBooleanQueryParam } from './[[...id]]/components/learning-mode-url';
 
 type CloseAction = 'reload' | 'await-navigation';
 
@@ -21,9 +27,55 @@ export default function ClassroomSessionBoundary({
   const classroomToken = useRef(tokenTool.get().token || '');
   const [closeAction, setCloseAction] = useState<CloseAction | null>(null);
   const reloading = useRef(false);
+  const resumingSignIn = useRef(false);
 
   useIsomorphicLayoutEffect(() => {
-    if (closeAction) return;
+    if (closeAction === 'reload') return;
+    const resumeSignIn = (
+      returnPath: string,
+      trigger: 'classroom_entry' | 'history_restore',
+    ) => {
+      if (resumingSignIn.current) return;
+      resumingSignIn.current = true;
+      const preview = new URLSearchParams(window.location.search).get(
+        'preview',
+      );
+      if (!parseBooleanQueryParam(preview ?? undefined)) {
+        try {
+          void tracking('learner_classroom_sign_in_resumed', { trigger }).catch(
+            () => {},
+          );
+        } catch {
+          // Continue to sign-in if tracking is unavailable.
+        }
+      }
+      window.location.replace(
+        `/login?redirect=${encodeURIComponent(returnPath)}`,
+      );
+    };
+
+    if (closeAction === 'await-navigation') {
+      const restoreFromHistory = (event: PageTransitionEvent) => {
+        if (!event.persisted) return;
+        const returnPath = getPendingClassroomSignIn();
+        if (returnPath) {
+          resumeSignIn(returnPath, 'history_restore');
+        } else {
+          // A previously closed document cannot render under a new session.
+          setCloseAction('reload');
+        }
+      };
+      window.addEventListener('pageshow', restoreFromHistory);
+      return () => window.removeEventListener('pageshow', restoreFromHistory);
+    }
+
+    const returnPath = getPendingClassroomSignIn();
+    if (returnPath) {
+      setCloseAction('await-navigation');
+      resumeSignIn(returnPath, 'classroom_entry');
+      return;
+    }
+
     const closeClassroom = (action: CloseAction) => {
       setCloseAction(current => current ?? action);
     };
@@ -53,12 +105,12 @@ export default function ClassroomSessionBoundary({
         ) {
           classroomToken.current = token;
         } else {
-          // Same-tab recovery owns the sign-in redirect for this session.
-          closeClassroom(
-            navigationPending && previousToken === classroomToken.current
-              ? 'await-navigation'
-              : 'reload',
-          );
+          // Same-tab recovery owns the first redirect. Remember it for a
+          // subsequent refresh or history restore of this classroom.
+          const recoveryWillNavigate =
+            navigationPending && previousToken === classroomToken.current;
+          if (recoveryWillNavigate) rememberClassroomSignIn();
+          closeClassroom(recoveryWillNavigate ? 'await-navigation' : 'reload');
         }
       },
     );

@@ -20,13 +20,29 @@ The classroom can render before the user store initializes. A page restored from
 
 Bind the classroom to the stored credential at mount. Track credential writes made by the mounted tab so guest bootstrap, guest recovery and guest sign-in retain their existing flow. A registered credential replacement or removal also invalidates the classroom. Check the credential on cross-tab storage signals, foregrounding, page restoration and native printing. Unmount the classroom and clear its lesson cache before reloading. When same-tab auth recovery will navigate to sign-in, close the classroom and clear its cache while the request handler finishes that navigation. On stale auth errors for a cleared credential, clear the cached sign-in state so protected layouts can redirect. Preserve a replacement credential. Keep the boundary above lesson routing so the same session can reuse the cache across lessons. Release the cache when leaving the classroom.
 
-The automatic reset restores the existing session boundary. It is an authorization safeguard and produces no new product event. Existing identity tracking applies to the current session once its operation succeeds.
+The classroom remembers the expired session's lesson in the current browser tab, with OAuth parameters removed from the return path. Returning to that lesson before completing sign-in starts the same sign-in flow again. Successful sign-in clears the pending return in that tab.
+
+### Classroom sign-in recovery analytics
+
+This event follows the [frontend product analytics contract](../../references/frontend-product-analytics.md).
+
+- Business question and consumer — Product owners can compare whether learners more often re-enter an expired classroom by browser Back or by a fresh load when deciding whether to improve the sign-in recovery flow.
+- Metric — Count observed continuation redirects per week, grouped by trigger. The count unit is one document that resumes sign-in. No denominator, user join, or sign-in completion rate is implied. Delivery is best-effort during full-page navigation.
+- Event — `learner_classroom_sign_in_resumed` on the classroom surface. Emit immediately before the recovery redirect after matching a pending registered-session expiry to the current classroom URL.
+- Population — Include registered learner expirations only. Exclude initial sign-in redirects, ordinary guest sessions, teacher preview, unrelated routes, and already-completed recovery. Apply the shared analytics exclusion policy and keep verification traffic outside production Umami.
+- Deduplication — Allow one continuation redirect per mounted classroom document. A fresh classroom document can count separately while its tab still has pending recovery.
+- Compatibility — Additive event with no existing consumer migration or backfill.
+- Verification — Exercise both browser entry paths and check the exact enum-only payload, navigation after tracking failure, duplicate restoration signals, and eligibility after sign-in.
+
+| Field | Type | Allowed values | Cardinality | Privacy class | Purpose |
+| --- | --- | --- | --- | --- | --- |
+| `trigger` | string | `classroom_entry`, `history_restore` | 2 | Non-personal | Distinguish fresh-load and cached Back navigation |
 
 ## Outcomes & Retrospective
 
 Four new request and user-store regressions failed against the original code. The classroom fixtures exercise session signals, guest continuity, account departure, page restoration, native printing and route-level cache lifetime. The print regression holds an in-progress preparation until the session changes, then checks that its view and title are restored before reload.
 
-Review regression tests confirmed that pending guest registration triggered a premature classroom reload and that all three supported auth error codes left the cleared admin session signed in. The fixes let sign-in navigation finish, retire the old profile after credential removal, and preserve a replacement session.
+Review regression tests confirmed that pending guest registration triggered a premature classroom reload and that all three supported auth error codes left the cleared admin session signed in. The fixes let sign-in navigation finish, retire the old profile after credential removal, and preserve a replacement session. Follow-up regressions covered Back, a fresh classroom document, and completion of sign-in. An isolated Chrome run with sample authentication verified that Back from a cached page and refresh during pending guest registration both reopen sign-in and return to the same lesson after successful form submission.
 
 ## Context and Orientation
 
