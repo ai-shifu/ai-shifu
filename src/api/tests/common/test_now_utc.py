@@ -68,13 +68,13 @@ def test_to_naive_utc_keeps_the_wall_clock_when_the_offset_is_missing() -> None:
     time.tzset()
     try:
         shifted = value.astimezone(UTC).replace(tzinfo=None)
+        converted = to_naive_utc(value)
     finally:
         if previous is None:
             os.environ.pop("TZ", None)
         else:
             os.environ["TZ"] = previous
         time.tzset()
-    converted = to_naive_utc(value)
     assert shifted == datetime(2026, 1, 1, 16, 30)
     assert converted == datetime(2026, 1, 2, 0, 30)
     assert converted.tzinfo is None
