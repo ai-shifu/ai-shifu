@@ -74,6 +74,10 @@ pre-commit:
       glob: "{ruff.toml,scripts/check_ruff_policies.py,src/api/flaskr/**/*.py,src/api/migrations/env.py,src/api/scripts/inventory/match_routes.py}"
       run: python3 scripts/check_ruff_policies.py
 
+    check-naive-utc:
+      glob: "{scripts/check_naive_utc.py,scripts/test_check_naive_utc.py,src/api/flaskr/**/*.py}"
+      run: python3 scripts/check_naive_utc.py
+
     # --- Frontend (web local tooling) ---------------------------------------
     prettier-web:
       glob: "src/web/**/*.{js,jsx,ts,tsx,mjs,cjs,css,scss,md,mdx,json}"

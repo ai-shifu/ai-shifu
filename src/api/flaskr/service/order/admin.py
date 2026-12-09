@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -75,7 +75,7 @@ from flaskr.service.user.repository import (
     upsert_credential,
 )
 from flaskr.service.user.utils import ensure_demo_course_permissions
-from flaskr.util.datetime import parse_naive_utc
+from flaskr.util.datetime import parse_naive_utc, to_naive_utc
 from sqlalchemy import case
 
 if TYPE_CHECKING:
@@ -234,10 +234,7 @@ def _parse_datetime(value: str, is_end: bool = False) -> datetime | None:
         parsed = datetime.fromisoformat(normalized)
     except ValueError:
         return None
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-    return parsed
-    return None
+    return to_naive_utc(parsed)
 
 
 def _normalize_order_status_filter(value: object) -> int | None:

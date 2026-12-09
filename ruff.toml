@@ -73,8 +73,9 @@ select = [
     # --- Datetime / UTC contract -----------------------------------------
     # Almost complete. The repo's UTC contract (AGENTS.md) stores naive-UTC
     # datetimes, so the sanctioned naive constructors are centralized in
-    # `flaskr/util/datetime.py` -- `now_utc()` for "now", `parse_naive_utc()`
-    # for inbound strings, `NAIVE_DATETIME_MIN/MAX` for sort sentinels -- and
+# `flaskr/util/datetime.py` -- `now_utc()` for "now", `parse_naive_utc()`
+# for inbound strings, `to_naive_utc()` for aware values,
+# `NAIVE_DATETIME_MIN/MAX` for sort sentinels -- and
     # everything else is enforced: the calls whose result depends on the
     # process time zone (now()/today()/utcnow()/fromtimestamp() without tz)
     # plus DTZ007/DTZ901, which now only pass through that one module. DTZ001

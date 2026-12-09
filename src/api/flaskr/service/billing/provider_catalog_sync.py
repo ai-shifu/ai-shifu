@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
-from flaskr.util.datetime import now_utc
+from flaskr.util.datetime import now_utc, to_naive_utc
 from flaskr.util.uuid import generate_id
 from sqlalchemy.exc import IntegrityError
 
@@ -614,7 +614,7 @@ def _coerce_epoch_datetime(value: object) -> datetime | None:
         epoch = int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
-    return datetime.fromtimestamp(epoch, UTC).replace(tzinfo=None)
+    return to_naive_utc(datetime.fromtimestamp(epoch, UTC))
 
 
 def _reconcile_event_id(object_id: str) -> str:

@@ -13,7 +13,7 @@ from flaskr.service.config.funcs import get_config as get_dynamic_config
 from flaskr.service.shifu.dtos import resolve_demo_course_for_language
 from flaskr.service.user.models import UserInfo as UserEntity
 from flaskr.service.user.models import UserOnboardingState
-from flaskr.util.datetime import now_utc, parse_naive_utc
+from flaskr.util.datetime import now_utc, parse_naive_utc, to_naive_utc
 from sqlalchemy.exc import IntegrityError
 
 if TYPE_CHECKING:
@@ -71,9 +71,7 @@ def _parse_rollout_threshold(value: object) -> datetime | None:
     ):
         try:
             parsed = datetime.fromisoformat(candidate)
-            return (
-                parsed.astimezone(UTC).replace(tzinfo=None) if parsed.tzinfo else parsed
-            )
+            return to_naive_utc(parsed)
         except ValueError:
             continue
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
@@ -115,7 +113,7 @@ def _resolve_user_segment(user: UserEntity | None) -> str:
     if eligible_at is None:
         return USER_SEGMENT_INELIGIBLE
     if getattr(eligible_at, "tzinfo", None) is not None:
-        eligible_at = eligible_at.astimezone(UTC).replace(tzinfo=None)
+        eligible_at = to_naive_utc(eligible_at)
 
     existing_rollout_threshold = _parse_rollout_threshold(
         get_dynamic_config(EXISTING_CREATOR_ROLLOUT_CONFIG_KEY, "")

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from flaskr.dao import db
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.util.datetime import now_utc, parse_naive_utc
+from flaskr.util.datetime import now_utc, parse_naive_utc, to_naive_utc
 from sqlalchemy import case
 
 from .consts import (
@@ -285,7 +285,7 @@ def self_managed_local_day_end_to_utc_naive(value: datetime) -> datetime:
     if value.tzinfo is None:
         value = value.replace(tzinfo=_SELF_MANAGED_CYCLE_TIMEZONE)
     local_day_end = end_of_day(value).astimezone(_SELF_MANAGED_CYCLE_TIMEZONE)
-    return local_day_end.astimezone(UTC).replace(tzinfo=None)
+    return to_naive_utc(local_day_end)
 
 
 def end_of_day(value: datetime) -> datetime:

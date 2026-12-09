@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from flaskr.util.datetime import now_utc, parse_naive_utc, to_utc_iso
+from flaskr.util.datetime import now_utc, parse_naive_utc, to_naive_utc, to_utc_iso
 
 
 def test_now_utc_returns_naive_utc() -> None:
@@ -29,6 +29,23 @@ def test_model_timestamp_default_writes_utc(app: object) -> None:
         assert created.tzinfo is None
         reference = datetime.now(UTC).replace(tzinfo=None)
         assert abs((reference - created).total_seconds()) < 60
+
+
+def test_to_naive_utc_converts_an_offset_before_removing_it() -> None:
+    naive = datetime(2026, 1, 2, 0, 30)
+    assert to_naive_utc(naive) == naive
+    assert to_naive_utc(naive).tzinfo is None
+
+    aware_utc = datetime(2026, 1, 2, 0, 30, tzinfo=UTC)
+    stripped = to_naive_utc(aware_utc)
+    assert stripped == datetime(2026, 1, 2, 0, 30)
+    assert stripped.tzinfo is None
+
+    plus_eight = datetime(2026, 1, 2, 0, 30, tzinfo=timezone(timedelta(hours=8)))
+    converted = to_naive_utc(plus_eight)
+    assert converted == datetime(2026, 1, 1, 16, 30)
+    assert converted.tzinfo is None
+    assert converted != plus_eight.replace(tzinfo=None)
 
 
 def test_parse_naive_utc_returns_naive_value() -> None:

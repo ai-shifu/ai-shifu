@@ -36,7 +36,7 @@ from flaskr.service.user.consts import (
 )
 from flaskr.service.user.models import AuthCredential
 from flaskr.service.user.models import UserInfo as UserEntity
-from flaskr.util.datetime import now_utc, to_utc_iso
+from flaskr.util.datetime import now_utc, to_naive_utc, to_utc_iso
 from flaskr.util.timezone import format_with_app_timezone
 from flaskr.util.uuid import generate_id
 from sqlalchemy import func, or_
@@ -1647,10 +1647,8 @@ def _has_current_template_approval(
     last_synced_at = template.last_synced_at
     if last_synced_at is None:
         return False
-    if now.tzinfo is not None:
-        now = now.astimezone(UTC).replace(tzinfo=None)
-    if last_synced_at.tzinfo is not None:
-        last_synced_at = last_synced_at.astimezone(UTC).replace(tzinfo=None)
+    now = to_naive_utc(now)
+    last_synced_at = to_naive_utc(last_synced_at)
     approval_age = now - last_synced_at
     return timedelta(0) <= approval_age <= NOTIFICATION_TEMPLATE_APPROVAL_MAX_AGE
 
