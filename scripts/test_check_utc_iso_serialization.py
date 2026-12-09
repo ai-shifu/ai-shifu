@@ -221,6 +221,62 @@ def test_wrapped_timestamp_suffix_fails() -> None:
         shutil.rmtree(root)
 
 
+CONCAT_EXACT_Z = """
+def render(value):
+    return value.isoformat() + "Z"
+"""
+
+CONCAT_Z_NEWLINE = """
+def render(value):
+    return value.isoformat() + "Z\\n"
+"""
+
+CONCAT_ZONE = """
+def render(value):
+    return value.isoformat() + "Zone"
+"""
+
+FSTRING_EXACT_Z = """
+def render(value):
+    return f"{value.isoformat()}Z"
+"""
+
+FSTRING_Z_NEWLINE = """
+def render(value):
+    return f"{value.isoformat()}Z\\n"
+"""
+
+FSTRING_ZONE = """
+def render(value):
+    return f"{value.isoformat()}Zone"
+"""
+
+
+def test_suffix_boundary_matches_for_concatenation_and_fstrings() -> None:
+    """A trailing newline after Z fails for both joins, and Zone stays allowed."""
+    root = Path(tempfile.mkdtemp(prefix="utc-iso-boundary-"))
+    try:
+        service = root / "service"
+        service.mkdir()
+        (service / "concat_z.py").write_text(CONCAT_EXACT_Z, encoding="utf-8")
+        (service / "concat_z_newline.py").write_text(CONCAT_Z_NEWLINE, encoding="utf-8")
+        (service / "concat_zone.py").write_text(CONCAT_ZONE, encoding="utf-8")
+        (service / "fstring_z.py").write_text(FSTRING_EXACT_Z, encoding="utf-8")
+        (service / "fstring_z_newline.py").write_text(
+            FSTRING_Z_NEWLINE, encoding="utf-8"
+        )
+        (service / "fstring_zone.py").write_text(FSTRING_ZONE, encoding="utf-8")
+
+        assert scan(root) == [
+            "service/concat_z.py:3",
+            "service/concat_z_newline.py:3",
+            "service/fstring_z.py:3",
+            "service/fstring_z_newline.py:3",
+        ]
+    finally:
+        shutil.rmtree(root)
+
+
 def test_current_backend_has_no_hand_rolled_suffix() -> None:
     """The production tree no longer contains a copied UTC suffix."""
     assert scan(BACKEND_ROOT) == []

@@ -28,10 +28,6 @@ def _is_time_call(node: ast.AST) -> bool:
     )
 
 
-def _is_z(node: ast.AST) -> bool:
-    return isinstance(node, ast.Constant) and node.value == "Z"
-
-
 def _yields_time_call(node: ast.AST) -> bool:
     """Return whether this expression can produce a formatted timestamp.
 
@@ -68,8 +64,8 @@ def _piece_is_z_suffix(part: ast.AST) -> bool:
 
 def _joins_z_suffix(node: ast.AST) -> bool:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return (_is_z(node.right) and _yields_time_call(node.left)) or (
-            _is_z(node.left) and _yields_time_call(node.right)
+        return (_piece_is_z_suffix(node.right) and _yields_time_call(node.left)) or (
+            _piece_is_z_suffix(node.left) and _yields_time_call(node.right)
         )
     if isinstance(node, ast.JoinedStr):
         for index, part in enumerate(node.values):
