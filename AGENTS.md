@@ -220,8 +220,10 @@ Contributors have one place to check the required commit title and body format.
 - `python scripts/check_uow_commit_sites.py` enforces the backend
   unit-of-work ratchet: no new `db.session.commit()` outside `flaskr/dao/`,
   and `--update` shrinks the baseline after a migration removes sites.
-- `python scripts/check_utc_iso_serialization.py` rejects a hand-built UTC
-  `Z` suffix under `src/api/flaskr/`. Use `to_utc_iso()` in
+- `python scripts/check_utc_iso_serialization.py` rejects an `isoformat()`
+  or `strftime()` call joined to a `Z` suffix, including across lines and
+  in an f-string, and a replacement of `+00:00` with `Z`, under
+  `src/api/flaskr/`. Use `to_utc_iso()` in
   `src/api/flaskr/util/datetime.py`.
 - `python scripts/check_ruff_policies.py` checks that `ruff.toml` still flags
   production code for ANN201, D103 and RUF001 and exempts only tests, fixtures

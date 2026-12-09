@@ -42,6 +42,43 @@ def parse(text):
     return text.replace("Z", "+00:00")
 """
 
+ISO_WITH_ARGUMENT = """
+def render(value):
+    return value.isoformat(timespec="seconds") + "Z"
+"""
+
+SPLIT_SUFFIX = """
+def render(value):
+    return (
+        value.isoformat()
+        + "Z"
+    )
+"""
+
+STRFTIME_SUFFIX = """
+def render(value):
+    return value.strftime("%Y-%m-%dT%H:%M:%S") + "Z"
+"""
+
+FSTRING_WITH_ARGUMENT = """
+def render(value):
+    return f"{value.isoformat(timespec='seconds')}Z"
+"""
+
+AFTER_HELPER = """
+def to_utc_iso(value):
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+LEAK = dummy.isoformat() + "Z"
+"""
+
+DOCUMENTED_PATTERN = """
+def explain():
+    \"\"\"return value.isoformat() + 'Z'\"\"\"
+    # value.strftime("%H:%M:%S") + "Z"
+    return f"{value.isoformat()}Zone"
+"""
+
 
 def test_historical_copies_fail_and_the_helper_call_passes() -> None:
     """Reconstructed reward-queue and onboarding serializers fail the check."""
@@ -66,6 +103,32 @@ def test_historical_copies_fail_and_the_helper_call_passes() -> None:
             "service/onboarding.py:5",
             "service/reward_queue.py:5",
             "util/datetime.py:7",
+        ]
+    finally:
+        shutil.rmtree(root)
+
+
+def test_split_argument_and_later_copies_fail() -> None:
+    """Forms the line regex missed still fail, and the helper body stays allowed."""
+    root = Path(tempfile.mkdtemp(prefix="utc-iso-gaps-"))
+    try:
+        service = root / "service"
+        service.mkdir()
+        (service / "args.py").write_text(ISO_WITH_ARGUMENT, encoding="utf-8")
+        (service / "split.py").write_text(SPLIT_SUFFIX, encoding="utf-8")
+        (service / "clock.py").write_text(STRFTIME_SUFFIX, encoding="utf-8")
+        (service / "fstring.py").write_text(FSTRING_WITH_ARGUMENT, encoding="utf-8")
+        (service / "docs.py").write_text(DOCUMENTED_PATTERN, encoding="utf-8")
+        canonical = root / "util"
+        canonical.mkdir()
+        (canonical / "datetime.py").write_text(AFTER_HELPER, encoding="utf-8")
+
+        assert scan(root) == [
+            "service/args.py:3",
+            "service/clock.py:3",
+            "service/fstring.py:3",
+            "service/split.py:4",
+            "util/datetime.py:5",
         ]
     finally:
         shutil.rmtree(root)

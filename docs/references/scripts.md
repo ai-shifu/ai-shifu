@@ -56,8 +56,8 @@ This repository includes a small set of scripts focused on internationalization 
   - Runs in lefthook pre-commit and in the `Static Checks` workflow; the migration plan lives in `docs/exec-plans/completed/uow-commit-site-migration.md`.
 
 - scripts/check_utc_iso_serialization.py
-  - Fails when backend production code builds a UTC `Z` timestamp by calling `isoformat()` and appending `Z` or replacing `+00:00`.
-  - The only allowed implementation is `to_utc_iso()` in `src/api/flaskr/util/datetime.py`. `fmt()` calls that helper.
+  - Fails when backend production code joins `isoformat()` or `strftime()` to a `Z` suffix, including across lines and inside an f-string, or replaces `+00:00` with `Z`.
+  - The only allowed implementation is the body of `to_utc_iso()` in `src/api/flaskr/util/datetime.py`. Code after that function is checked. `fmt()` calls the helper.
   - Runs in lefthook pre-commit and in the lint workflow.
 
 Notes
