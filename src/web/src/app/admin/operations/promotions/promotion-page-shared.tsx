@@ -463,7 +463,10 @@ export const parsePositiveCampaignNumberInput = (value: string) => {
     : null;
 };
 
-export const resolveCampaignPriceCurrencySymbol = (currency: string) => {
+export const resolveCampaignPriceCurrencySymbol = (
+  currency: string,
+  currencyFallback: string,
+) => {
   if (currency.toUpperCase() === 'USD') {
     return '$';
   }
@@ -475,9 +478,9 @@ export const resolveCampaignPriceCurrencySymbol = (currency: string) => {
     const currencyPart = formatter
       .formatToParts(0)
       .find(part => part.type === 'currency');
-    return currencyPart?.value || currency || 'CNY';
+    return currencyPart?.value || currency || currencyFallback;
   } catch {
-    return currency || 'CNY';
+    return currency || currencyFallback;
   }
 };
 

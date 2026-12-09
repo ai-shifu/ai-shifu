@@ -24,6 +24,7 @@
     "courseId": "معرّف الدورة",
     "createdAt": "وقت الإنشاء",
     "displayName": "اسم الصوت",
+    "durationSeconds": "{seconds}s",
     "empty": "لم يتم اختيار سجل",
     "failureDetail": "تفاصيل الفشل",
     "minimax": "معلومات MiniMax",

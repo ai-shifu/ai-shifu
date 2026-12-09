@@ -1,6 +1,9 @@
 {
   "__namespace__": "component.navigation",
+  "adminSidebarLoading": "منتظم کا مینو لوڈ ہو رہا ہے",
+  "breadcrumb": "نیویگیشن کا راستہ",
   "contactUs": "ہم سے رابطہ کریں۔",
   "foldSidebar": "نیویگیشن سمیٹیں",
-  "openSidebar": "نیویگیشن کھولیں"
+  "openSidebar": "نیویگیشن کھولیں",
+  "pagination": "صفحات کی نیویگیشن"
 }

@@ -316,6 +316,33 @@ describe('ShifuSettingDialog analytics producer', () => {
     },
   );
 
+  it('saves AIGC when the catalog and course details are unavailable', async () => {
+    mockGetShifuDetail.mockRejectedValue(
+      new Error('course details unavailable'),
+    );
+    renderOpenSettings();
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'course details unavailable' }),
+      ),
+    );
+
+    const name = screen.getByPlaceholderText(
+      'module.shifuSetting.shifuNamePlaceholder',
+    );
+    const form = name.closest('form')!;
+    fireEvent.change(name, { target: { value: 'Valid course name' } });
+    fireEvent.change(form.querySelector('[name="price"]')!, {
+      target: { value: '1.23' },
+    });
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
+    expect(mockSaveShifuDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ keywords: ['AIGC'] }),
+    );
+  });
+
   it.each(['close', 'submit'])(
     'hides temperature controls and omits them when saving through %s',
     async submission => {

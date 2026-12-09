@@ -115,6 +115,7 @@
     "ownerRequired": "เฉพาะเจ้าของหลักสูตรเท่านั้นที่ทำรายการนี้ได้",
     "publicationRequired": "ทำรายการนี้ได้หลังจากเผยแพร่หลักสูตรแล้ว"
   },
+  "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "เมื่อเปิดใช้ ผู้เรียนจะเริ่มหลักสูตรนี้ในโหมดฟังเป็นค่าเริ่มต้น",
   "defaultListenModeTitle": "เปิดในโหมดฟังเป็นค่าเริ่มต้น",
   "draftConflictDescription": "{phone} แก้ไขหลักสูตรนี้แล้ว โปรดโหลดเนื้อหาล่าสุดเพื่อแก้ไขต่ออย่างปลอดภัย",
