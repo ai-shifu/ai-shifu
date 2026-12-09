@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "Im Unterrichtsmodus werden nur Folien angezeigt. Drücken Sie F für den Vollbildmodus und wechseln Sie mit den Pfeiltasten oder der Leertaste zwischen den Folien.",
   "closeCatalog": "Katalog schließen",
   "contentGenerationUnavailable": "Die Generierung von Inhalten ist vorübergehend nicht verfügbar. Bitte versuchen Sie es später noch einmal.",
+  "debugConsole": {
+    "clear": "Leeren",
+    "empty": "Warten auf Konsolenausgabe…",
+    "entryCount": "{count, plural, one {# Protokolleintrag auf dieser Seite erfasst} other {# Protokolleinträge auf dieser Seite erfasst}}",
+    "title": "Debug-Konsole"
+  },
   "generating": "Illustration wird erstellt …",
   "imageInputInvalid": "Bis zu 4 JPEG-, PNG- oder WebP-Bilder mit jeweils höchstens 5 MB.",
   "imageUploadFailed": "Bild-Upload fehlgeschlagen. Bitte erneut versuchen.",
@@ -40,6 +46,7 @@
   "listenModeTtsDisabled": "Der Hörmodus ist für diesen Kurs nicht aktiviert.",
   "listenPlaybackSpeedAriaLabel": "Wiedergabegeschwindigkeit: {speed}",
   "listenPlaybackSpeedLabel": "Wiedergabegeschwindigkeit",
+  "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Das Limit für aktive Sprachsitzungen auf dieser Website wurde erreicht.",
     "global_credentials": "Die Höchstzahl noch gültiger Sprachzugangsdaten für die gesamte Website wurde erreicht.",
@@ -49,6 +56,8 @@
     "user_mint_rate": "Sie starten Sprachsitzungen zu häufig.",
     "worker_credentials": "Die Höchstzahl der Sprachzugangsdaten für diesen Dienstprozess wurde erreicht."
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
   "liveVoiceErrorStages": {
     "heartbeat": "Aufrechterhaltung der Sprachsitzung",
     "resume": "Wiederaufnahme der Sprachsitzung",

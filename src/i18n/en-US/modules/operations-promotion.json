@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "Enter bonus credits",
     "campaignPrice": "Campaign price",
     "campaignPricePlaceholder": "Enter campaign price",
+    "currencyFallback": "CNY",
     "dialogTitle": "Create Package Campaign",
     "editDialogTitle": "Edit Package Campaign",
     "hitOrderCount": "Hit Orders",

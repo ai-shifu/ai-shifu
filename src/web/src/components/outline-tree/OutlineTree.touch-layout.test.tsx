@@ -32,7 +32,14 @@ jest.mock('@/api/learning', () => ({
 
 jest.mock('../chapter-setting', () => () => null);
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) =>
+      ({
+        'module.chapterSetting.addLessonAriaLabel': 'Add Lesson',
+        'module.chapterSetting.chapterSettingsTitle': 'Chapter Settings',
+        'module.chapterSetting.lessonSettingsTitle': 'Lesson Settings',
+      })[key] ?? key,
+  }),
 }));
 
 const chapter = {
@@ -131,7 +138,7 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
       </style>
       <div class="catalog">${view.container.innerHTML}</div>`;
     await page.setContent(catalogHtml);
-    const names = ['chapter-add-section', 'chapter-settings'];
+    const names = ['Add Lesson', 'Chapter Settings', 'Lesson Settings'];
     for (const name of names) {
       const buttons = page.getByRole('button', {
         name,
@@ -150,19 +157,21 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
         expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
       }
     }
-    const settings = await page
-      .getByRole('button', { name: 'chapter-settings', exact: true })
+    const chapterSettings = await page
+      .getByRole('button', { name: 'Chapter Settings', exact: true })
       .all();
-    expect(settings).toHaveLength(3);
-    const [chapterSettingsBox, ...lessonSettingsBoxes] = await Promise.all(
-      settings.map(button => button.boundingBox()),
-    );
+    const lessonSettingsButtons = await page
+      .getByRole('button', { name: 'Lesson Settings', exact: true })
+      .all();
+    expect(chapterSettings).toHaveLength(1);
+    expect(lessonSettingsButtons).toHaveLength(2);
+    const chapterSettingsBox = await chapterSettings[0].boundingBox();
     expect(chapterSettingsBox).not.toBeNull();
-    for (const box of lessonSettingsBoxes) {
-      expect(box?.x).toBe(chapterSettingsBox!.x);
+    for (const button of lessonSettingsButtons) {
+      expect((await button.boundingBox())?.x).toBe(chapterSettingsBox!.x);
     }
     const addBox = (await page
-      .getByRole('button', { name: 'chapter-add-section', exact: true })
+      .getByRole('button', { name: 'Add Lesson', exact: true })
       .boundingBox())!;
     const permissionIcons = await page
       .getByRole('img', { name: 'module.chapterSetting.free' })
@@ -217,7 +226,7 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
     expect(
       await desktop
         .getByRole('button', {
-          name: 'chapter-add-section',
+          name: 'Add Lesson',
           exact: true,
           includeHidden: true,
         })
@@ -271,7 +280,7 @@ it('keeps touch controls visible and shows a handle only on the hovered desktop 
     const badges = otherLesson.locator('.outline-tree_badges');
     const lastBadgeBox = (await badges.locator('img').last().boundingBox())!;
     const lessonSettings = otherLesson.getByRole('button', {
-      name: 'chapter-settings',
+      name: 'Lesson Settings',
       includeHidden: true,
     });
     const titleBox = await secondLessonTitle.boundingBox();

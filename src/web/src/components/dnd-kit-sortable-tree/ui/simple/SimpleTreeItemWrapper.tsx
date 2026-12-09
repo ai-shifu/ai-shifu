@@ -13,6 +13,8 @@ interface SimpleTreeItemWrapperProps<T = {}> extends TreeItemComponentProps<T> {
   chapter?: {
     label?: string;
     lessonStatus?: React.ReactNode;
+    settingsAriaLabel: string;
+    addAriaLabel: string;
     onSettingsClick?: React.MouseEventHandler<HTMLButtonElement>;
     onAddClick?: React.MouseEventHandler<HTMLButtonElement>;
     showAdd?: boolean;
@@ -185,7 +187,7 @@ export const SimpleTreeItemWrapper = forwardRef<
                     e.preventDefault();
                   }}
                   onClick={chapter.onAddClick}
-                  aria-label='chapter-add-section'
+                  aria-label={chapter.addAriaLabel}
                 >
                   <Plus size={16} />
                 </button>
@@ -199,7 +201,7 @@ export const SimpleTreeItemWrapper = forwardRef<
                     e.preventDefault();
                   }}
                   onClick={chapter.onSettingsClick}
-                  aria-label='chapter-settings'
+                  aria-label={chapter.settingsAriaLabel}
                 >
                   <Settings size={16} />
                 </button>

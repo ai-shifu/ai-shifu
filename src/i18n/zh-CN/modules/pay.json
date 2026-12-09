@@ -18,6 +18,7 @@
   "payChannelWechat": "微信",
   "payFailed": "支付失败",
   "paySuccess": "支付成功",
+  "paySuccessBackgroundAlt": "支付成功背景",
   "paymentCanceled": "已取消支付",
   "paymentStatusSyncPending": "支付结果同步中，请稍后查看",
   "processing": "处理中…",

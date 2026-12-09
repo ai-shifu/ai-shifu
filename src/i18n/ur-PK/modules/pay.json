@@ -18,6 +18,7 @@
   "payChannelWechat": "WeChat",
   "payFailed": "ادائیگی ناکام",
   "paySuccess": "ادائیگی کامیاب",
+  "paySuccessBackgroundAlt": "ادائیگی کی تصدیق کا پس منظر",
   "paymentCanceled": "ادائیگی منسوخ کر دی گئی۔",
   "paymentStatusSyncPending": "ادائیگی کے نتائج مطابقت پذیر ہو رہے ہیں، براہ کرم بعد میں چیک کریں۔",
   "processing": "کارروائی جاری ہے…",

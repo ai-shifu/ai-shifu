@@ -15,6 +15,7 @@
   "learningLink": "Learning link",
   "listenModeRequiresTts": "Enable Listen mode in course settings to use this option",
   "minutesAgo": "{count, plural, one {# minute ago} other {# minutes ago}}",
+  "profileImageAlt": "Profile",
   "publish": "Publish",
   "publishAndOpenClassroomMode": "Publish and open Classroom mode",
   "publishAndOpenListenMode": "Publish and open Listen mode",

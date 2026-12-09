@@ -28,6 +28,14 @@ export const normalizeModelOptionMetadata = (
   };
 };
 
+export function formatModelCreditMultiplier(
+  multiplier: number | null | undefined,
+  label: string | null | undefined,
+  suffix: string,
+): string {
+  return label || (multiplier ? `${multiplier}${suffix}` : '');
+}
+
 export const normalizeModelOptions = (list: any): ModelOption[] => {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
