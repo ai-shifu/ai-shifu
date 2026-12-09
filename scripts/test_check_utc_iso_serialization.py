@@ -175,6 +175,52 @@ def test_conditional_timestamp_suffix_fails() -> None:
         shutil.rmtree(root)
 
 
+WRAPPED_FSTRING = """
+def render(value):
+    return f"{value.isoformat()}" + "Z"
+"""
+
+SLICED_TIMESTAMP = """
+def render(value):
+    return value.isoformat()[:19] + "Z"
+"""
+
+CONDITION_CONCAT = """
+def render(label, value, other):
+    return (label if value.isoformat() else other) + "Z"
+"""
+
+INDEX_ONLY = """
+def render(items, value):
+    return items[value.isoformat()] + "Z"
+"""
+
+FORMAT_SPEC_ONLY = """
+def render(label, value):
+    return f"{label:{value.isoformat()}}" + "Z"
+"""
+
+
+def test_wrapped_timestamp_suffix_fails() -> None:
+    """A Z appended outside an f-string or a slice still fails the check."""
+    root = Path(tempfile.mkdtemp(prefix="utc-iso-wrapped-"))
+    try:
+        service = root / "service"
+        service.mkdir()
+        (service / "wrapped.py").write_text(WRAPPED_FSTRING, encoding="utf-8")
+        (service / "sliced.py").write_text(SLICED_TIMESTAMP, encoding="utf-8")
+        (service / "condition.py").write_text(CONDITION_CONCAT, encoding="utf-8")
+        (service / "index.py").write_text(INDEX_ONLY, encoding="utf-8")
+        (service / "spec.py").write_text(FORMAT_SPEC_ONLY, encoding="utf-8")
+
+        assert scan(root) == [
+            "service/sliced.py:3",
+            "service/wrapped.py:3",
+        ]
+    finally:
+        shutil.rmtree(root)
+
+
 def test_current_backend_has_no_hand_rolled_suffix() -> None:
     """The production tree no longer contains a copied UTC suffix."""
     assert scan(BACKEND_ROOT) == []

@@ -35,8 +35,9 @@ def _is_z(node: ast.AST) -> bool:
 def _yields_time_call(node: ast.AST) -> bool:
     """Return whether this expression can produce a formatted timestamp.
 
-    A conditional counts only through its result branches. A formatting call
-    that appears only in the condition does not produce the suffixed value.
+    A conditional counts only through its result branches. An f-string counts
+    through its interpolations, and a slice counts through the sliced value.
+    A formatting call in a condition, a format spec, or a slice bound does not.
     """
     if _is_time_call(node):
         return True
@@ -44,6 +45,13 @@ def _yields_time_call(node: ast.AST) -> bool:
         return _yields_time_call(node.body) or _yields_time_call(node.orelse)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         return _yields_time_call(node.left) or _yields_time_call(node.right)
+    if isinstance(node, ast.JoinedStr):
+        return any(
+            isinstance(part, ast.FormattedValue) and _yields_time_call(part.value)
+            for part in node.values
+        )
+    if isinstance(node, ast.Subscript):
+        return _yields_time_call(node.value)
     return False
 
 
