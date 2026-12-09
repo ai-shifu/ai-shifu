@@ -60,13 +60,31 @@ def convert(parsed, value):
 """
 
 HELPER_BODY = """
-def now_utc():
-    return to_naive_utc(datetime.now(UTC))
-
 def to_naive_utc(value):
-    if value.tzinfo is None:
+    if value.utcoffset() is None:
+        if value.tzinfo is None:
+            return value
+        return value.replace(tzinfo=None)
+    return value.astimezone(UTC).replace(tzinfo=None)
+"""
+
+NESTED_STRIP = """
+def to_naive_utc(value):
+    def hidden(item):
+        return item.replace(tzinfo=None)
+
+    class Box:
+        def strip(self, item):
+            return item.replace(tzinfo=None)
+
+    if value.utcoffset() is None:
         return value
     return value.astimezone(UTC).replace(tzinfo=None)
+"""
+
+POSITIONAL_STRIP = """
+def convert(value):
+    return value.replace(2026, 1, 2, 0, 30, 0, 0, None)
 """
 
 HELPER_PLUS_COPY = (
@@ -144,13 +162,33 @@ class NaiveUtcCheckTest(unittest.TestCase):
                     "src/api/flaskr/service/example.py",
                 )
             )
-            == 1
+            == 2
         )
         copied_elsewhere = check_naive_utc.find_violations(
             HELPER_PLUS_COPY,
             "src/api/flaskr/service/example.py",
         )
-        assert len(copied_elsewhere) == 2
+        assert len(copied_elsewhere) == 3
+
+    def test_nested_helper_scopes_are_still_violations(self) -> None:
+        violations = check_naive_utc.find_violations(NESTED_STRIP, HELPER_PATH)
+        assert len(violations) == 2
+
+    def test_positional_tzinfo_none_fails(self) -> None:
+        violations = check_naive_utc.find_violations(
+            POSITIONAL_STRIP,
+            "src/api/flaskr/service/example.py",
+        )
+        assert len(violations) == 1
+        assert "to_naive_utc()" in violations[0].message
+        earlier_argument = "def convert(value):\n    return value.replace(None)\n"
+        assert (
+            check_naive_utc.find_violations(
+                earlier_argument,
+                "src/api/flaskr/service/example.py",
+            )
+            == []
+        )
 
     def test_unparseable_file_is_a_violation(self) -> None:
         violations = check_naive_utc.find_violations(
@@ -168,8 +206,20 @@ class NaiveUtcCheckTest(unittest.TestCase):
         verification = (
             REPO_ROOT / "src/api/flaskr/service/user/verification_codes.py"
         ).read_text(encoding="utf-8")
-        assert "replace(tzinfo=None)" not in reward_queue
-        assert "replace(tzinfo=None)" not in verification
+        assert (
+            check_naive_utc.find_violations(
+                reward_queue,
+                "src/api/flaskr/service/referral/reward_queue.py",
+            )
+            == []
+        )
+        assert (
+            check_naive_utc.find_violations(
+                verification,
+                "src/api/flaskr/service/user/verification_codes.py",
+            )
+            == []
+        )
 
 
 if __name__ == "__main__":

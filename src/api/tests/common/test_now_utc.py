@@ -1,6 +1,8 @@
 """Verify UTC clock, parsing, and model timestamp contracts."""
 
-from datetime import UTC, datetime, timedelta, timezone
+import os
+import time
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
 import pytest
 from flaskr.util.datetime import now_utc, parse_naive_utc, to_naive_utc, to_utc_iso
@@ -46,6 +48,36 @@ def test_to_naive_utc_converts_an_offset_before_removing_it() -> None:
     assert converted == datetime(2026, 1, 1, 16, 30)
     assert converted.tzinfo is None
     assert converted != plus_eight.replace(tzinfo=None)
+
+
+class _MissingOffset(tzinfo):
+    def utcoffset(self, _dt: datetime | None) -> None:
+        return None
+
+    def dst(self, _dt: datetime | None) -> None:
+        return None
+
+    def tzname(self, _dt: datetime | None) -> None:
+        return None
+
+
+def test_to_naive_utc_keeps_the_wall_clock_when_the_offset_is_missing() -> None:
+    value = datetime(2026, 1, 2, 0, 30, tzinfo=_MissingOffset())
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Shanghai"
+    time.tzset()
+    try:
+        shifted = value.astimezone(UTC).replace(tzinfo=None)
+    finally:
+        if previous is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
+    converted = to_naive_utc(value)
+    assert shifted == datetime(2026, 1, 1, 16, 30)
+    assert converted == datetime(2026, 1, 2, 0, 30)
+    assert converted.tzinfo is None
 
 
 def test_parse_naive_utc_returns_naive_value() -> None:

@@ -24,13 +24,17 @@ def now_utc() -> datetime:
 def to_naive_utc(value: datetime) -> datetime:
     """Return a naive UTC datetime for storage and comparison.
 
-    Naive values are already stored as UTC and are returned unchanged. Aware
-    values are converted to UTC before the timezone is removed.
+    Naive values are already stored as UTC and are returned unchanged. A
+    ``tzinfo`` whose ``utcoffset()`` returns ``None`` is naive too: converting
+    it with ``astimezone()`` would use the host timezone. Aware values are
+    converted to UTC before the timezone is removed.
     ``replace(tzinfo=None)`` on an aware datetime keeps the wall clock and
     drops the offset; this helper is the only place that removal is allowed.
     """
-    if value.tzinfo is None:
-        return value
+    if value.utcoffset() is None:
+        if value.tzinfo is None:
+            return value
+        return value.replace(tzinfo=None)
     return value.astimezone(UTC).replace(tzinfo=None)
 
 
