@@ -32,8 +32,19 @@ def _is_z(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and node.value == "Z"
 
 
-def _contains_time_call(node: ast.AST) -> bool:
-    return any(_is_time_call(child) for child in ast.walk(node))
+def _yields_time_call(node: ast.AST) -> bool:
+    """Return whether this expression can produce a formatted timestamp.
+
+    A conditional counts only through its result branches. A formatting call
+    that appears only in the condition does not produce the suffixed value.
+    """
+    if _is_time_call(node):
+        return True
+    if isinstance(node, ast.IfExp):
+        return _yields_time_call(node.body) or _yields_time_call(node.orelse)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _yields_time_call(node.left) or _yields_time_call(node.right)
+    return False
 
 
 def _piece_is_z_suffix(part: ast.AST) -> bool:
@@ -49,8 +60,8 @@ def _piece_is_z_suffix(part: ast.AST) -> bool:
 
 def _joins_z_suffix(node: ast.AST) -> bool:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return (_is_z(node.right) and _contains_time_call(node.left)) or (
-            _is_z(node.left) and _contains_time_call(node.right)
+        return (_is_z(node.right) and _yields_time_call(node.left)) or (
+            _is_z(node.left) and _yields_time_call(node.right)
         )
     if isinstance(node, ast.JoinedStr):
         for index, part in enumerate(node.values):
@@ -59,7 +70,7 @@ def _joins_z_suffix(node: ast.AST) -> bool:
             if _joins_z_suffix(part.value):
                 return True
             if (
-                _is_time_call(part.value)
+                _yields_time_call(part.value)
                 and index + 1 < len(node.values)
                 and _piece_is_z_suffix(node.values[index + 1])
             ):

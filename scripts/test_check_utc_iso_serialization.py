@@ -134,6 +134,47 @@ def test_split_argument_and_later_copies_fail() -> None:
         shutil.rmtree(root)
 
 
+CONDITIONAL_SUFFIX = """
+def render(end, start):
+    return f"{end.isoformat() if end else start.isoformat()}Z"
+"""
+
+NESTED_CONDITIONAL_SUFFIX = """
+def render(a, b, c):
+    return f"{a.isoformat() if a else b.isoformat() if b else c}Z"
+"""
+
+ADDED_CONDITIONAL_SUFFIX = """
+def render(end, start):
+    return (end.isoformat() if end else start.isoformat()) + "Z"
+"""
+
+CONDITION_ONLY = """
+def render(label, value, other):
+    return f"{label if value.isoformat() else other}Z"
+"""
+
+
+def test_conditional_timestamp_suffix_fails() -> None:
+    """A Z suffix on a conditional timestamp fails, including nested results."""
+    root = Path(tempfile.mkdtemp(prefix="utc-iso-conditional-"))
+    try:
+        service = root / "service"
+        service.mkdir()
+        (service / "conditional.py").write_text(CONDITIONAL_SUFFIX, encoding="utf-8")
+        (service / "nested.py").write_text(NESTED_CONDITIONAL_SUFFIX, encoding="utf-8")
+        (service / "added.py").write_text(ADDED_CONDITIONAL_SUFFIX, encoding="utf-8")
+        (service / "condition_only.py").write_text(CONDITION_ONLY, encoding="utf-8")
+
+        assert scan(root) == [
+            "service/added.py:3",
+            "service/conditional.py:3",
+            "service/nested.py:3",
+        ]
+    finally:
+        shutil.rmtree(root)
+
+
 def test_current_backend_has_no_hand_rolled_suffix() -> None:
     """The production tree no longer contains a copied UTC suffix."""
     assert scan(BACKEND_ROOT) == []
