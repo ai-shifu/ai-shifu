@@ -15,6 +15,7 @@ import { applyAdminBillingOpsState } from '@/components/billing/AdminBillingShar
 import type { AdminBillingSubscriptionItem } from '@/types/billing';
 
 const mockToast = jest.fn();
+const mockTrackEvent = jest.fn();
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockEnvState = {
@@ -47,6 +48,11 @@ jest.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
+jest.mock('@/hooks/use-tracking', () => ({
+  __esModule: true,
+  useTracking: () => ({ trackEvent: mockTrackEvent }),
+}));
+
 jest.mock('@/store', () => ({
   __esModule: true,
   useEnvStore: (selector: (state: typeof mockEnvState) => unknown) =>
@@ -72,6 +78,7 @@ jest.mock('@/api', () => ({
     deleteAdminBillingCustomizationDraft: jest.fn(),
     saveAdminBillingCustomizationIntegration: jest.fn(),
     verifyAdminBillingCustomizationIntegration: jest.fn(),
+    disableAdminBillingCustomizationIntegration: jest.fn(),
     getAdminBillingSubscriptions: jest.fn(),
     getAdminBillingOpsState: jest.fn(),
     updateAdminBillingConfigStatus: jest.fn(),
@@ -114,6 +121,8 @@ const mockSaveAdminBillingCustomizationIntegration =
   api.saveAdminBillingCustomizationIntegration as jest.Mock;
 const mockVerifyAdminBillingCustomizationIntegration =
   api.verifyAdminBillingCustomizationIntegration as jest.Mock;
+const mockDisableAdminBillingCustomizationIntegration =
+  api.disableAdminBillingCustomizationIntegration as jest.Mock;
 const mockGetAdminBillingSubscriptions =
   api.getAdminBillingSubscriptions as jest.Mock;
 const mockGetAdminBillingOpsState = api.getAdminBillingOpsState as jest.Mock;
@@ -143,6 +152,8 @@ const createDeferred = <T,>() => {
 describe('AdminBillingOperationsConsole', () => {
   beforeEach(() => {
     mockToast.mockReset();
+    mockTrackEvent.mockReset();
+    mockTrackEvent.mockResolvedValue(undefined);
     mockReplace.mockReset();
     mockPush.mockReset();
     window.localStorage.clear();
@@ -161,6 +172,7 @@ describe('AdminBillingOperationsConsole', () => {
     mockDeleteAdminBillingCustomizationDraft.mockReset();
     mockSaveAdminBillingCustomizationIntegration.mockReset();
     mockVerifyAdminBillingCustomizationIntegration.mockReset();
+    mockDisableAdminBillingCustomizationIntegration.mockReset();
     mockGetAdminBillingSubscriptions.mockReset();
     mockGetAdminBillingOpsState.mockReset();
     mockUpdateAdminBillingConfigStatus.mockReset();
@@ -228,6 +240,9 @@ describe('AdminBillingOperationsConsole', () => {
     mockVerifyAdminBillingCustomizationIntegration.mockResolvedValue({
       integration_bid: 'integration-saved-1',
       status: 'verified',
+    });
+    mockDisableAdminBillingCustomizationIntegration.mockResolvedValue({
+      status: 'disabled',
     });
     mockGetAdminBillingCustomizationDraft.mockResolvedValue({
       creator_mobile: '',
@@ -1264,6 +1279,51 @@ describe('AdminBillingOperationsConsole', () => {
       provider: 'alipay',
       integration_bid: 'integration-ali-1',
     });
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_attempt',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'wechatpay',
+        action: 'activate',
+        is_create_flow: false,
+      },
+    );
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_result',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'wechatpay',
+        action: 'activate',
+        is_create_flow: false,
+        outcome: 'success',
+        error_category: 'none',
+      },
+    );
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_attempt',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'alipay',
+        action: 'activate',
+        is_create_flow: false,
+      },
+    );
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_result',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'alipay',
+        action: 'activate',
+        is_create_flow: false,
+        outcome: 'success',
+        error_category: 'none',
+      },
+    );
+    const serializedTracking = JSON.stringify(mockTrackEvent.mock.calls);
+    expect(serializedTracking).not.toContain('wx-private-pem');
+    expect(serializedTracking).not.toContain('ali-priv');
+    expect(serializedTracking).not.toContain('1900000001');
+    expect(serializedTracking).not.toContain('creator-2');
   });
 
   test('keeps the dialog open and surfaces verification errors when payment credentials fail validation', async () => {
@@ -1340,5 +1400,198 @@ describe('AdminBillingOperationsConsole', () => {
       }),
     ).toBeInTheDocument();
     expect(mockDeleteAdminBillingCustomizationDraft).not.toHaveBeenCalled();
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_result',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'alipay',
+        action: 'activate',
+        is_create_flow: false,
+        outcome: 'failed',
+        error_category: 'invalid_config',
+      },
+    );
+    expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
+      'Private key is not a valid PEM key',
+    );
+  });
+
+  test('disables deselected active providers, clears saved verification secrets, and isolates tracking failures', async () => {
+    mockTrackEvent.mockImplementation(() => {
+      throw new Error('analytics unavailable');
+    });
+    mockGetAdminBillingEntitlements.mockResolvedValue({
+      items: [
+        {
+          creator_bid: 'creator-2',
+          creator_mobile: '13800138002',
+          creator_email: '',
+          creator_nickname: 'Teacher Two',
+          creator_identify: '13800138002',
+          source_kind: 'snapshot',
+          source_type: 'manual',
+          source_bid: '',
+          product_bid: '',
+          product_name_key: '',
+          effective_from: null,
+          effective_to: null,
+          feature_payload: {},
+          branding_enabled: false,
+          custom_domain_enabled: false,
+          custom_wechat_enabled: false,
+          custom_payment_enabled: true,
+          priority_class: 'standard',
+          analytics_tier: 'basic',
+          support_tier: 'self_serve',
+        },
+      ],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      page_count: 1,
+    });
+    mockGetAdminBillingCustomization.mockResolvedValue({
+      enabled: true,
+      creator_bid: 'creator-2',
+      capabilities: {
+        branding: false,
+        custom_domain: false,
+        custom_wechat: false,
+        custom_payment: true,
+      },
+      branding: {
+        logo_wide_url: '',
+        logo_square_url: '',
+        favicon_url: '',
+        home_url: '',
+      },
+      domains: {
+        creator_bid: 'creator-2',
+        custom_domain_enabled: false,
+        items: [],
+      },
+      integrations: [
+        {
+          integration_bid: 'int-wx-active',
+          provider: 'wechatpay',
+          status: 'verified',
+          public_config: {
+            app_id: 'wx-app-test',
+            mch_id: 'mch-test',
+            merchant_serial_no: 'SERIAL_TEST',
+            public_key_id: 'PUB_KEY_ID_0001',
+          },
+          secret_configured: true,
+          secret_configured_fields: [
+            'api_v3_key',
+            'platform_cert',
+            'private_key',
+            'public_key',
+          ],
+          callback_url: '',
+        },
+        {
+          integration_bid: 'int-ali-active',
+          provider: 'alipay',
+          status: 'verified',
+          public_config: {
+            app_id: 'alipay-app-test',
+          },
+          secret_configured: true,
+          secret_configured_fields: ['alipay_public_key', 'app_private_key'],
+          callback_url: '',
+        },
+      ],
+    });
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('checkbox', {
+          name: 'module.billing.customization.providers.alipay',
+        }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    );
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.alipay',
+      }),
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.customization.actions.clear platform_cert',
+      }),
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        mockDisableAdminBillingCustomizationIntegration,
+      ).toHaveBeenCalledWith({
+        creator_bid: 'creator-2',
+        provider: 'alipay',
+      }),
+    );
+    expect(
+      mockDisableAdminBillingCustomizationIntegration,
+    ).toHaveBeenCalledTimes(1);
+    expect(mockSaveAdminBillingCustomizationIntegration).toHaveBeenCalledWith({
+      creator_bid: 'creator-2',
+      provider: 'wechatpay',
+      public_config: {
+        app_id: 'wx-app-test',
+        mch_id: 'mch-test',
+        merchant_serial_no: 'SERIAL_TEST',
+        public_key_id: 'PUB_KEY_ID_0001',
+      },
+      secret_config: {},
+      clear_secret_fields: ['platform_cert'],
+    });
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_attempt',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'alipay',
+        action: 'disable',
+        is_create_flow: false,
+      },
+    );
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_result',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'alipay',
+        action: 'disable',
+        is_create_flow: false,
+        outcome: 'success',
+        error_category: 'none',
+      },
+    );
   });
 });

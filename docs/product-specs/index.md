@@ -6,6 +6,8 @@ User-facing workflow and page behavior specifications live here.
 
 - [Account Session Analytics](../product-specs/account-session-analytics.md)
   - Status: `implemented` | Owner: `frontend-backend` | Last reviewed: `2026-09-28` | Canonical: `true`
+- [Admin Payment Integration Analytics](../product-specs/admin-payment-integration-analytics.md)
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-09` | Canonical: `true`
 - [Atomic Sibling Reorder](../product-specs/atomic-sibling-reorder.md)
   - Status: `implemented` | Owner: `api` | Last reviewed: `2026-09-28` | Canonical: `true`
 - [积分通知中心需求文档](../product-specs/billing-credit-notifications.md)

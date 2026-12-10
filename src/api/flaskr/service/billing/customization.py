@@ -458,14 +458,26 @@ def save_creator_integration(
         public_config = _normalize_config(
             provider, payload.get("public_config"), secret=False
         )
-        secret_config = _normalize_config(
+        incoming_secret_config = _normalize_config(
             provider, payload.get("secret_config"), secret=True
         )
+        cleared_secret_fields = _normalize_cleared_secret_fields(
+            provider, payload.get("clear_secret_fields")
+        )
+        secret_config = dict(incoming_secret_config)
         previous_record = _load_latest_record_or_active(app, creator_bid, provider)
         if previous_record:
             previous_secret_config = dict(previous_record.get("secret_config") or {})
+            for field in cleared_secret_fields:
+                previous_secret_config.pop(field, None)
+            if (
+                provider == "wechatpay"
+                and not public_config.get("public_key_id")
+                and "public_key" not in incoming_secret_config
+            ):
+                previous_secret_config.pop("public_key", None)
             if previous_secret_config:
-                secret_config = {**previous_secret_config, **secret_config}
+                secret_config = {**previous_secret_config, **incoming_secret_config}
         integration_bid = generate_id(app)
         record = {
             "integration_bid": integration_bid,
@@ -963,7 +975,10 @@ def _probe_provider_credentials(
         if len(api_v3_key.encode("utf-8")) != 32:
             error_message = "WeChat Pay API v3 key must be 32 bytes"
             raise ValueError(error_message)
-        _parse_pem_private_key(secret_config.get("private_key"))
+        merchant_private_key = _parse_pem_private_key(secret_config.get("private_key"))
+        if not isinstance(merchant_private_key, rsa.RSAPrivateKey):
+            error_message = "WeChat Pay private key must be an RSA private key"
+            raise ValueError(error_message)
         platform_cert = str(secret_config.get("platform_cert") or "").strip()
         public_key_id = str(public_config.get("public_key_id") or "").strip()
         public_key = str(secret_config.get("public_key") or "").strip()
@@ -987,9 +1002,17 @@ def _probe_provider_credentials(
             )
             raise ValueError(error_message)
         if platform_cert:
-            _parse_x509_certificate(platform_cert)
+            cert = _parse_x509_certificate(platform_cert)
+            if not isinstance(cert.public_key(), rsa.RSAPublicKey):
+                error_message = (
+                    "WeChat Pay platform certificate must use an RSA public key"
+                )
+                raise ValueError(error_message)
         if public_key:
-            _parse_pem_public_key(public_key)
+            verification_key = _parse_pem_public_key(public_key)
+            if not isinstance(verification_key, rsa.RSAPublicKey):
+                error_message = "WeChat Pay public key must be an RSA public key"
+                raise ValueError(error_message)
         return
     if provider == "wechat_oauth":
         return
@@ -1222,6 +1245,25 @@ def _normalize_config(provider: str, value: object, secret: bool) -> dict[str, o
         for key, item in value.items()
         if item is not None and item != ""
     }
+
+
+def _normalize_cleared_secret_fields(provider: str, value: object) -> set[str]:
+    if value is None:
+        return set()
+    if not isinstance(value, list):
+        raise_param_error("clear_secret_fields")
+    allowed = _OPTIONAL_SECRET_FIELDS.get(provider, set())
+    cleared: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            raise_param_error("clear_secret_fields")
+        key = item.strip()
+        if not key:
+            continue
+        if key not in allowed:
+            raise_param_error("clear_secret_fields")
+        cleared.add(key)
+    return cleared
 
 
 def _validate_required_config(

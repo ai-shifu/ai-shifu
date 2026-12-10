@@ -550,3 +550,273 @@ def test_wechatpay_overrides_include_scoped_webhook_and_clear_platform_fallbacks
     assert str(overrides["WECHATPAY_PUBLIC_KEY"]).startswith(
         "-----BEGIN PUBLIC KEY-----"
     )
+
+
+def test_wechatpay_rejects_non_rsa_keys_and_certificates(
+    credential_material: tuple[str, str, str],
+) -> None:
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    rsa_private, _rsa_public, rsa_cert = credential_material
+    ec_key = ec.generate_private_key(ec.SECP256R1())
+    ec_private = ec_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    ec_public = (
+        ec_key.public_key()
+        .public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ec.example.test")])
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    ec_cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(ec_key.public_key())
+        .serial_number(2)
+        .not_valid_before(start)
+        .not_valid_after(start + timedelta(days=365))
+        .sign(ec_key, hashes.SHA256())
+        .public_bytes(serialization.Encoding.PEM)
+        .decode()
+    )
+
+    with pytest.raises(ValueError, match="RSA private key"):
+        customization._probe_provider_credentials(
+            Flask(__name__),
+            "wechatpay",
+            {},
+            {
+                "api_v3_key": "a" * 32,
+                "private_key": ec_private,
+                "platform_cert": rsa_cert,
+            },
+        )
+
+    with pytest.raises(ValueError, match="RSA public key"):
+        customization._probe_provider_credentials(
+            Flask(__name__),
+            "wechatpay",
+            {"public_key_id": "PUB_KEY_ID_0001"},
+            {
+                "api_v3_key": "a" * 32,
+                "private_key": rsa_private,
+                "public_key": ec_public,
+            },
+        )
+
+    with pytest.raises(ValueError, match="RSA public key"):
+        customization._probe_provider_credentials(
+            Flask(__name__),
+            "wechatpay",
+            {},
+            {
+                "api_v3_key": "a" * 32,
+                "private_key": rsa_private,
+                "platform_cert": ec_cert,
+            },
+        )
+
+
+def test_wechatpay_mode_switching_and_clearing_optional_verification_secrets(
+    credential_material: tuple[str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    private, public, certificate = credential_material
+    versions: dict[str, dict[str, object]] = {}
+    active_configs: dict[tuple[str, str], str] = {}
+    order: list[str] = []
+
+    class _Query:
+        def __init__(self) -> None:
+            self._bid = ""
+
+        def filter(self, *args: object) -> _Query:
+            for expr in args:
+                if isinstance(expr, tuple) and expr[0] == "config_bid":
+                    self._bid = str(expr[1])
+            return self
+
+        def order_by(self, *_args: object) -> _Query:
+            return self
+
+        def first(self) -> object:
+            if self._bid:
+                item = versions.get(self._bid)
+                return SimpleNamespace(**item) if item else None
+            if not order:
+                return None
+            return SimpleNamespace(**versions[order[-1]])
+
+    class _Field:
+        __hash__ = None
+
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def __eq__(self, other: object) -> tuple[str, object]:
+            return (self.name, other)
+
+        def desc(self) -> str:
+            return self.name
+
+    class _FakeModel:
+        user_bid = _Field("user_bid")
+        key = _Field("key")
+        config_bid = _Field("config_bid")
+        deleted = _Field("deleted")
+        created_at = _Field("created_at")
+        id = _Field("id")
+        query = _Query()
+
+    def _create_version(_app: object, **kwargs: object) -> None:
+        bid = str(kwargs["config_bid"])
+        versions[bid] = {
+            "config_bid": bid,
+            "user_bid": str(kwargs["user_bid"]),
+            "value": str(kwargs["value"]),
+        }
+        order.append(bid)
+
+    def _update_version(_app: object, **kwargs: object) -> None:
+        versions[str(kwargs["config_bid"])]["value"] = str(kwargs["value"])
+
+    fake_funcs = SimpleNamespace(
+        SaasUserConfigCreateDTO=SimpleNamespace,
+        create_versioned_saas_user_config=_create_version,
+        update_saas_user_config_version=_update_version,
+        get_saas_user_config_value_by_bid=lambda _app, bid: (
+            versions[bid]["value"] if bid in versions else None
+        ),
+        create_or_update_saas_user_config=lambda _app, dto: active_configs.__setitem__(
+            (dto.user_bid, dto.key), dto.value
+        ),
+        get_sass_config=lambda user_bid, key, default="": active_configs.get(
+            (user_bid, key), default
+        ),
+        soft_delete_saas_user_config=lambda _app, user_bid, key: active_configs.pop(
+            (user_bid, key), None
+        ),
+    )
+
+    app = Flask(__name__)
+    app.config["CREATOR_INTEGRATION_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
+    monkeypatch.setattr(customization, "_saas_funcs", lambda **_kwargs: fake_funcs)
+    monkeypatch.setattr(customization, "_saas_model", lambda: _FakeModel)
+    monkeypatch.setattr(customization, "is_creator_customization_enabled", lambda: True)
+    monkeypatch.setattr(
+        customization,
+        "resolve_creator_entitlement_state",
+        lambda _bid: SimpleNamespace(custom_payment_enabled=True),
+    )
+    monkeypatch.setattr(
+        customization,
+        "get_config",
+        lambda key_name, default="": (
+            "https://app.example.test" if key_name == "HOST_URL" else default
+        ),
+    )
+
+    # 1. Activate public-key-only mode.
+    saved_pub = customization.save_creator_integration(
+        app,
+        "creator-wx-1",
+        "wechatpay",
+        {
+            "public_config": {
+                "app_id": "wx-app-test",
+                "mch_id": "mch-test",
+                "merchant_serial_no": "SERIAL_TEST",
+                "public_key_id": "PUB_KEY_ID_0001",
+            },
+            "secret_config": {
+                "api_v3_key": "a" * 32,
+                "private_key": private,
+                "public_key": public,
+            },
+        },
+    )
+    verified_pub = customization.verify_creator_integration(
+        app, "creator-wx-1", "wechatpay", str(saved_pub["integration_bid"])
+    )
+    assert verified_pub["status"] == "verified"
+    assert ("creator-wx-1", "WECHATPAY_PUBLIC_KEY") in active_configs
+    assert ("creator-wx-1", "WECHATPAY_PLATFORM_CERT") not in active_configs
+
+    # 2. Switch back to platform-certificate-only mode by clearing public_key_id.
+    saved_cert = customization.save_creator_integration(
+        app,
+        "creator-wx-1",
+        "wechatpay",
+        {
+            "public_config": {
+                "app_id": "wx-app-test",
+                "mch_id": "mch-test",
+                "merchant_serial_no": "SERIAL_TEST",
+                "public_key_id": "",
+            },
+            "secret_config": {
+                "platform_cert": certificate,
+            },
+        },
+    )
+    verified_cert = customization.verify_creator_integration(
+        app, "creator-wx-1", "wechatpay", str(saved_cert["integration_bid"])
+    )
+    assert verified_cert["status"] == "verified"
+    assert ("creator-wx-1", "WECHATPAY_PLATFORM_CERT") in active_configs
+    assert ("creator-wx-1", "WECHATPAY_PUBLIC_KEY") not in active_configs
+    assert ("creator-wx-1", "WECHATPAY_PUBLIC_KEY_ID") not in active_configs
+
+    # 3. Intentional dual-mode retains certificate alongside newly added public key.
+    saved_dual = customization.save_creator_integration(
+        app,
+        "creator-wx-1",
+        "wechatpay",
+        {
+            "public_config": {
+                "app_id": "wx-app-test",
+                "mch_id": "mch-test",
+                "merchant_serial_no": "SERIAL_TEST",
+                "public_key_id": "PUB_KEY_ID_0001",
+            },
+            "secret_config": {
+                "public_key": public,
+            },
+        },
+    )
+    verified_dual = customization.verify_creator_integration(
+        app, "creator-wx-1", "wechatpay", str(saved_dual["integration_bid"])
+    )
+    assert verified_dual["status"] == "verified"
+    assert ("creator-wx-1", "WECHATPAY_PLATFORM_CERT") in active_configs
+    assert ("creator-wx-1", "WECHATPAY_PUBLIC_KEY") in active_configs
+
+    # 4. Explicitly clear platform_cert to return to public-key-only mode.
+    saved_pub_only = customization.save_creator_integration(
+        app,
+        "creator-wx-1",
+        "wechatpay",
+        {
+            "public_config": {
+                "app_id": "wx-app-test",
+                "mch_id": "mch-test",
+                "merchant_serial_no": "SERIAL_TEST",
+                "public_key_id": "PUB_KEY_ID_0001",
+            },
+            "secret_config": {},
+            "clear_secret_fields": ["platform_cert"],
+        },
+    )
+    verified_pub_only = customization.verify_creator_integration(
+        app, "creator-wx-1", "wechatpay", str(saved_pub_only["integration_bid"])
+    )
+    assert verified_pub_only["status"] == "verified"
+    assert ("creator-wx-1", "WECHATPAY_PLATFORM_CERT") not in active_configs
+    assert ("creator-wx-1", "WECHATPAY_PUBLIC_KEY") in active_configs
