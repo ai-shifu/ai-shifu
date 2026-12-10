@@ -700,7 +700,9 @@ export function AdminBillingEntitlementDialog({
       } catch {
         if (draftLoadTokenRef.current === loadToken) {
           lastDraftTargetRef.current = '';
-          draftHydratedRef.current = true;
+          if (!creatorBid) {
+            draftHydratedRef.current = true;
+          }
         }
       } finally {
         if (draftLoadTokenRef.current === loadToken) {

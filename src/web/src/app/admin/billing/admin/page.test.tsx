@@ -2311,6 +2311,14 @@ describe('AdminBillingOperationsConsole', () => {
       name: 'module.billing.admin.entitlements.grant.submit',
     });
     await waitFor(() => expect(submitButton).not.toBeDisabled());
+    fireEvent.change(
+      screen.getByLabelText(
+        'module.billing.admin.entitlements.grant.fields.note',
+      ),
+      { target: { value: 'updated note after failed hydration' } },
+    );
+    await new Promise(resolve => window.setTimeout(resolve, 600));
+    expect(mockSaveAdminBillingCustomizationDraft).not.toHaveBeenCalled();
     await user.click(submitButton);
 
     await waitFor(() =>
