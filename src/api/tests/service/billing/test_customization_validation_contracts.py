@@ -820,3 +820,34 @@ def test_wechatpay_mode_switching_and_clearing_optional_verification_secrets(
     assert verified_pub_only["status"] == "verified"
     assert ("creator-wx-1", "WECHATPAY_PLATFORM_CERT") not in active_configs
     assert ("creator-wx-1", "WECHATPAY_PUBLIC_KEY") in active_configs
+
+    # 5. A newer failed version keeps has_active_integration True until disabled.
+    saved_bad = customization.save_creator_integration(
+        app,
+        "creator-wx-1",
+        "wechatpay",
+        {
+            "public_config": {
+                "app_id": "wx-app-test",
+                "mch_id": "mch-test",
+                "merchant_serial_no": "SERIAL_TEST",
+                "public_key_id": "INVALID_KEY_ID",
+            },
+            "secret_config": {},
+        },
+    )
+    failed_verify = customization.verify_creator_integration(
+        app, "creator-wx-1", "wechatpay", str(saved_bad["integration_bid"])
+    )
+    assert failed_verify["status"] == "failed"
+    latest_management = customization._serialize_latest_management_integration(
+        app, "creator-wx-1", "wechatpay"
+    )
+    assert latest_management["status"] == "failed"
+    assert latest_management["has_active_integration"] is True
+
+    customization.disable_creator_integration(app, "creator-wx-1", "wechatpay")
+    after_disable = customization._serialize_latest_management_integration(
+        app, "creator-wx-1", "wechatpay"
+    )
+    assert after_disable["has_active_integration"] is False

@@ -761,12 +761,13 @@ def _serialize_active_integration(creator_bid: str, provider: str) -> dict[str, 
         return {
             "provider": provider,
             "status": "unconfigured",
+            "has_active_integration": False,
             "public_config": {},
             "secret_configured": False,
             "secret_configured_fields": [],
             "callback_url": "",
         }
-    return _serialize_integration(record)
+    return _serialize_integration(record, has_active_integration=True)
 
 
 def _serialize_latest_management_integration(
@@ -784,20 +785,31 @@ def _serialize_latest_management_integration(
         expected_creator_bid=creator_bid,
         expected_provider=provider,
     )
-    return _serialize_integration(record)
+    active_bid = _active_version_bid(creator_bid, provider)
+    return _serialize_integration(record, has_active_integration=bool(active_bid))
 
 
-def _serialize_integration(record: dict[str, object]) -> dict[str, object]:
+def _serialize_integration(
+    record: dict[str, object],
+    *,
+    has_active_integration: bool | None = None,
+) -> dict[str, object]:
     callback_url = ""
     if record.get("provider") in PAYMENT_PROVIDERS:
         callback_url = _build_scoped_webhook_url(
             str(record.get("provider") or ""),
             str(record.get("callback_token") or ""),
         )
+    status = record.get("status", "draft")
     return {
         "integration_bid": record.get("integration_bid", ""),
         "provider": record.get("provider", ""),
-        "status": record.get("status", "draft"),
+        "status": status,
+        "has_active_integration": (
+            status == "verified"
+            if has_active_integration is None
+            else has_active_integration
+        ),
         "public_config": dict(record.get("public_config") or {}),
         "secret_configured": bool(record.get("secret_config")),
         "secret_configured_fields": sorted(

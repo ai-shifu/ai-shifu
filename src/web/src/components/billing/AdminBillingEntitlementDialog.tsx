@@ -264,7 +264,11 @@ function resolveActiveVisiblePaymentProviders(
 ): BillingCustomizationProvider[] {
   const activeProviders = new Set(
     data.integrations
-      .filter(integration => integration.status === 'verified')
+      .filter(
+        integration =>
+          integration.has_active_integration ??
+          integration.status === 'verified',
+      )
       .map(integration => integration.provider),
   );
   return VISIBLE_DRAFT_PAYMENT_PROVIDERS.filter(provider =>
@@ -858,6 +862,9 @@ export function AdminBillingEntitlementDialog({
               creator_bid: nextCreatorBid,
               provider,
             });
+            setInitialActivePaymentProviders(current =>
+              current.filter(item => item !== provider),
+            );
             if (isTrackedAdminPaymentProvider(provider)) {
               trackAdminPaymentIntegrationResult(trackEvent, {
                 provider,
@@ -949,6 +956,9 @@ export function AdminBillingEntitlementDialog({
             });
             return;
           }
+          setInitialActivePaymentProviders(current =>
+            current.includes(provider) ? current : [...current, provider],
+          );
           if (isTrackedAdminPaymentProvider(provider)) {
             trackAdminPaymentIntegrationResult(trackEvent, {
               provider,

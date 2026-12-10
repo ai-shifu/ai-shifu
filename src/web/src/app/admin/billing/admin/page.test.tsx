@@ -1594,4 +1594,184 @@ describe('AdminBillingOperationsConsole', () => {
       },
     );
   });
+
+  test('disables an active provider whose latest version failed and does not re-disable on retry', async () => {
+    mockGetAdminBillingEntitlements.mockResolvedValue({
+      items: [
+        {
+          creator_bid: 'creator-2',
+          creator_mobile: '13800138002',
+          creator_email: '',
+          creator_nickname: 'Teacher Two',
+          creator_identify: '13800138002',
+          source_kind: 'snapshot',
+          source_type: 'manual',
+          source_bid: '',
+          product_bid: '',
+          product_name_key: '',
+          effective_from: null,
+          effective_to: null,
+          feature_payload: {},
+          branding_enabled: false,
+          custom_domain_enabled: false,
+          custom_wechat_enabled: false,
+          custom_payment_enabled: true,
+          priority_class: 'standard',
+          analytics_tier: 'basic',
+          support_tier: 'self_serve',
+        },
+      ],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      page_count: 1,
+    });
+    mockGetAdminBillingCustomization.mockResolvedValue({
+      enabled: true,
+      creator_bid: 'creator-2',
+      capabilities: {
+        branding: false,
+        custom_domain: false,
+        custom_wechat: false,
+        custom_payment: true,
+      },
+      branding: {
+        logo_wide_url: '',
+        logo_square_url: '',
+        favicon_url: '',
+        home_url: '',
+      },
+      domains: {
+        creator_bid: 'creator-2',
+        custom_domain_enabled: false,
+        items: [],
+      },
+      integrations: [
+        {
+          integration_bid: 'int-ali-failed-newer',
+          provider: 'alipay',
+          status: 'failed',
+          has_active_integration: true,
+          public_config: {
+            app_id: 'alipay-app-test',
+          },
+          secret_configured: true,
+          secret_configured_fields: ['alipay_public_key', 'app_private_key'],
+          callback_url: '',
+        },
+      ],
+    });
+    mockSaveAdminBillingCustomizationIntegration
+      .mockResolvedValueOnce({
+        integration_bid: 'int-wx-try-1',
+        provider: 'wechatpay',
+        status: 'draft',
+      })
+      .mockResolvedValueOnce({
+        integration_bid: 'int-wx-try-2',
+        provider: 'wechatpay',
+        status: 'draft',
+      });
+    mockVerifyAdminBillingCustomizationIntegration
+      .mockResolvedValueOnce({
+        integration_bid: 'int-wx-try-1',
+        provider: 'wechatpay',
+        status: 'failed',
+        last_error_message: 'WeChat Pay API v3 key must be 32 bytes',
+      })
+      .mockResolvedValueOnce({
+        integration_bid: 'int-wx-try-2',
+        provider: 'wechatpay',
+        status: 'verified',
+      });
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('checkbox', {
+          name: 'module.billing.customization.providers.alipay',
+        }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    );
+
+    // Uncheck active-but-latest-failed Alipay and enter invalid WeChat Pay first.
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.alipay',
+      }),
+    );
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.wechatpay',
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('app_id'), {
+      target: { value: 'wx-app-test' },
+    });
+    fireEvent.change(screen.getByLabelText('api_v3_key'), {
+      target: { value: 'short' },
+    });
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'input',
+        title: 'WeChat Pay API v3 key must be 32 bytes',
+        variant: 'destructive',
+      }),
+    );
+    expect(
+      mockDisableAdminBillingCustomizationIntegration,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      mockDisableAdminBillingCustomizationIntegration,
+    ).toHaveBeenCalledWith({
+      creator_bid: 'creator-2',
+      provider: 'alipay',
+    });
+
+    // Fix WeChat Pay and retry without closing the dialog: Alipay must not be disabled again.
+    fireEvent.change(screen.getByLabelText('api_v3_key'), {
+      target: { value: 'a'.repeat(32) },
+    });
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        mockVerifyAdminBillingCustomizationIntegration,
+      ).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      mockDisableAdminBillingCustomizationIntegration,
+    ).toHaveBeenCalledTimes(1);
+  });
 });
