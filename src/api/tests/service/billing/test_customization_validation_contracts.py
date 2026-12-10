@@ -425,13 +425,14 @@ def test_wechatpay_rejects_incomplete_or_invalid_verification_credentials(
             {**base_secret, "public_key": public},
         )
 
-    with pytest.raises(ValueError, match="PUB_KEY_ID_"):
-        customization._probe_provider_credentials(
-            Flask(__name__),
-            "wechatpay",
-            {**base_public, "public_key_id": "INVALID_PREFIX"},
-            {**base_secret, "public_key": public},
-        )
+    for invalid_key_id in ("INVALID_PREFIX", "pub_key_id_0001"):
+        with pytest.raises(ValueError, match="PUB_KEY_ID_"):
+            customization._probe_provider_credentials(
+                Flask(__name__),
+                "wechatpay",
+                {**base_public, "public_key_id": invalid_key_id},
+                {**base_secret, "public_key": public},
+            )
 
 
 def test_alipay_accepts_pkcs1_and_pkcs8_and_normalizes_for_sdk(

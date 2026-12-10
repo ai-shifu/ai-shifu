@@ -1005,7 +1005,7 @@ def _probe_provider_credentials(
                 "WeChat Pay public_key_id and public_key must be configured together"
             )
             raise ValueError(error_message)
-        if public_key_id and not public_key_id.upper().startswith(
+        if public_key_id and not public_key_id.startswith(
             _WECHATPAY_PUBLIC_KEY_ID_PREFIX
         ):
             error_message = (
