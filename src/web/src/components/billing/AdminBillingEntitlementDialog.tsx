@@ -20,6 +20,7 @@ import type {
   AdminBillingEntitlementGrantPayload,
   AdminBillingEntitlementItem,
   BillingCustomization,
+  BillingCustomizationIntegration,
   BillingDomainBinding,
   BillingCustomizationProvider,
 } from '@/types/billing';
@@ -91,16 +92,23 @@ const DRAFT_PROVIDER_FIELDS: Record<
     secret: ['app_private_key', 'alipay_public_key'],
   },
   wechatpay: {
-    public: ['app_id', 'mch_id', 'merchant_serial_no'],
-    secret: ['api_v3_key', 'private_key', 'platform_cert'],
+    public: ['app_id', 'mch_id', 'merchant_serial_no', 'public_key_id'],
+    secret: ['api_v3_key', 'private_key', 'platform_cert', 'public_key'],
   },
 };
 
 const VISIBLE_DRAFT_PAYMENT_PROVIDERS: BillingCustomizationProvider[] = [
   'wechatpay',
+  'alipay',
 ];
 
-const MULTILINE_SECRET_FIELDS = new Set(['private_key', 'platform_cert']);
+const MULTILINE_SECRET_FIELDS = new Set([
+  'private_key',
+  'platform_cert',
+  'public_key',
+  'app_private_key',
+  'alipay_public_key',
+]);
 
 const INLINE_SEPARATOR = '·';
 
@@ -792,12 +800,34 @@ export function AdminBillingEntitlementDialog({
             continue;
           }
 
-          await api.saveAdminBillingCustomizationIntegration({
+          const saved = (await api.saveAdminBillingCustomizationIntegration({
             creator_bid: nextCreatorBid,
             provider,
             public_config: integrationDraft.public_config,
             secret_config: integrationDraft.secret_config,
-          });
+          })) as BillingCustomizationIntegration | undefined;
+
+          const verified =
+            (await api.verifyAdminBillingCustomizationIntegration({
+              creator_bid: nextCreatorBid,
+              provider,
+              integration_bid: saved?.integration_bid || undefined,
+            })) as BillingCustomizationIntegration | undefined;
+
+          if (verified?.status === 'failed') {
+            await mutate(isAdminBillingEntitlementsCacheKey);
+            await mutate(isAdminBillingCustomizationCacheKey);
+            toast({
+              'data-failure-category': 'input',
+              title:
+                verified.last_error_message ||
+                t(
+                  'module.billing.admin.entitlements.customization.integrationStatus.failed',
+                ),
+              variant: 'destructive',
+            });
+            return;
+          }
         }
       }
 

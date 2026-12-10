@@ -370,3 +370,183 @@ def test_draft_rejects_unmanaged_logo_sources(
             payload={"branding": {"logo_wide_url": value}},
         )
     draft_storage.create_or_update_saas_user_config.assert_not_called()
+
+
+@pytest.mark.parametrize("bare_base64", [False, True])
+def test_wechatpay_public_key_mode_passes_without_platform_cert(
+    bare_base64: bool, credential_material: tuple[str, str, str]
+) -> None:
+    private, public, _certificate = credential_material
+    if bare_base64:
+        private = "".join(private.splitlines()[1:-1])
+        public = "".join(public.splitlines()[1:-1])
+    public_config = {
+        "app_id": "wx-app-test",
+        "mch_id": "mch-test",
+        "merchant_serial_no": "SERIAL_TEST",
+        "public_key_id": "PUB_KEY_ID_0001",
+    }
+    secret_config = {
+        "api_v3_key": "a" * 32,
+        "private_key": private,
+        "public_key": public,
+    }
+    customization._validate_required_config("wechatpay", public_config, secret_config)
+    customization._probe_provider_credentials(
+        Flask(__name__), "wechatpay", public_config, secret_config
+    )
+
+
+def test_wechatpay_rejects_incomplete_or_invalid_verification_credentials(
+    credential_material: tuple[str, str, str],
+) -> None:
+    private, public, _certificate = credential_material
+    base_public = {
+        "app_id": "wx-app-test",
+        "mch_id": "mch-test",
+        "merchant_serial_no": "SERIAL_TEST",
+    }
+    base_secret = {"api_v3_key": "a" * 32, "private_key": private}
+
+    with pytest.raises(ValueError, match="platform_cert"):
+        customization._validate_required_config("wechatpay", base_public, base_secret)
+
+    with pytest.raises(ValueError, match="public_key"):
+        customization._validate_required_config(
+            "wechatpay",
+            {**base_public, "public_key_id": "PUB_KEY_ID_1"},
+            base_secret,
+        )
+
+    with pytest.raises(ValueError, match="public_key_id"):
+        customization._validate_required_config(
+            "wechatpay",
+            base_public,
+            {**base_secret, "public_key": public},
+        )
+
+    with pytest.raises(ValueError, match="PUB_KEY_ID_"):
+        customization._probe_provider_credentials(
+            Flask(__name__),
+            "wechatpay",
+            {**base_public, "public_key_id": "INVALID_PREFIX"},
+            {**base_secret, "public_key": public},
+        )
+
+
+def test_alipay_accepts_pkcs1_and_pkcs8_and_normalizes_for_sdk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from alipay.aop.api.util.SignatureUtils import sign_with_rsa2, verify_with_rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pkcs1_pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    ).decode()
+    pkcs1_raw = "".join(pkcs1_pem.splitlines()[1:-1])
+    pkcs8_pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    pub_pem = (
+        key.public_key()
+        .public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
+    pub_raw = "".join(pub_pem.splitlines()[1:-1])
+
+    for raw_private in (
+        pkcs1_pem,
+        pkcs1_raw,
+        pkcs8_pem,
+        pkcs8_pem.replace("\n", "\\n"),
+    ):
+        customization._probe_provider_credentials(
+            Flask(__name__),
+            "alipay",
+            {"app_id": "alipay-app-test"},
+            {"app_private_key": raw_private, "alipay_public_key": pub_raw},
+        )
+
+    monkeypatch.setattr(
+        customization,
+        "get_config",
+        lambda key_name, default="": (
+            "https://app.example.test" if key_name == "HOST_URL" else default
+        ),
+    )
+    context = customization.ProviderCredentialContext(
+        integration_bid="int-ali-1",
+        creator_bid="creator-1",
+        provider="alipay",
+        public_config={"app_id": "alipay-app-test"},
+        secret_config={"app_private_key": pkcs8_pem, "alipay_public_key": pub_pem},
+        callback_token="int-ali-1.token",
+    )
+    overrides = customization.build_provider_config_overrides(context)
+    assert (
+        overrides["ALIPAY_WEBHOOK_URL"]
+        == "https://app.example.test/api/order/webhooks/alipay/int-ali-1.token"
+    )
+    assert overrides["ALIPAY_APP_PRIVATE_KEY_PATH"] == ""
+    assert overrides["ALIPAY_PUBLIC_KEY_PATH"] == ""
+    sample_message = "order=test"
+    normalized_private = str(overrides["ALIPAY_APP_PRIVATE_KEY"])
+    normalized_public = str(overrides["ALIPAY_PUBLIC_KEY"])
+    signature = sign_with_rsa2(normalized_private, sample_message, "utf-8")
+    assert verify_with_rsa(normalized_public, sample_message.encode("utf-8"), signature)
+
+
+def test_wechatpay_overrides_include_scoped_webhook_and_clear_platform_fallbacks(
+    credential_material: tuple[str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    private, public, _certificate = credential_material
+    bare_private = "".join(private.splitlines()[1:-1])
+    bare_public = "".join(public.splitlines()[1:-1])
+    monkeypatch.setattr(
+        customization,
+        "get_config",
+        lambda key_name, default="": (
+            "https://app.example.test" if key_name == "HOST_URL" else default
+        ),
+    )
+    context = customization.ProviderCredentialContext(
+        integration_bid="int-wx-1",
+        creator_bid="creator-1",
+        provider="wechatpay",
+        public_config={
+            "app_id": "wx-app-test",
+            "mch_id": "mch-test",
+            "merchant_serial_no": "SERIAL_TEST",
+            "public_key_id": "PUB_KEY_ID_0001",
+        },
+        secret_config={
+            "api_v3_key": "a" * 32,
+            "private_key": bare_private,
+            "public_key": bare_public,
+        },
+        callback_token="int-wx-1.token",
+    )
+    overrides = customization.build_provider_config_overrides(context)
+    assert (
+        overrides["WECHATPAY_WEBHOOK_URL"]
+        == "https://app.example.test/api/order/webhooks/wechatpay/int-wx-1.token"
+    )
+    assert overrides["WECHATPAY_PLATFORM_CERT"] == ""
+    assert overrides["WECHATPAY_PLATFORM_CERT_PATH"] == ""
+    assert overrides["WECHATPAY_PRIVATE_KEY_PATH"] == ""
+    assert overrides["WECHATPAY_PUBLIC_KEY_PATH"] == ""
+    assert overrides["WECHATPAY_PUBLIC_KEY_ID"] == "PUB_KEY_ID_0001"
+    assert str(overrides["WECHATPAY_PRIVATE_KEY"]).startswith(
+        "-----BEGIN PRIVATE KEY-----"
+    )
+    assert str(overrides["WECHATPAY_PUBLIC_KEY"]).startswith(
+        "-----BEGIN PUBLIC KEY-----"
+    )

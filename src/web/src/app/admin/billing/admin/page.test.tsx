@@ -1,5 +1,11 @@
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig } from 'swr';
 import api from '@/api';
@@ -60,9 +66,12 @@ jest.mock('@/api', () => ({
     getAdminBillingFocusTeachers: jest.fn(),
     getAdminBillingEntitlements: jest.fn(),
     grantAdminBillingEntitlement: jest.fn(),
+    getAdminBillingCustomization: jest.fn(),
     getAdminBillingCustomizationDraft: jest.fn(),
     saveAdminBillingCustomizationDraft: jest.fn(),
     deleteAdminBillingCustomizationDraft: jest.fn(),
+    saveAdminBillingCustomizationIntegration: jest.fn(),
+    verifyAdminBillingCustomizationIntegration: jest.fn(),
     getAdminBillingSubscriptions: jest.fn(),
     getAdminBillingOpsState: jest.fn(),
     updateAdminBillingConfigStatus: jest.fn(),
@@ -93,12 +102,18 @@ const mockGetAdminBillingEntitlements =
   api.getAdminBillingEntitlements as jest.Mock;
 const mockGrantAdminBillingEntitlement =
   api.grantAdminBillingEntitlement as jest.Mock;
+const mockGetAdminBillingCustomization =
+  api.getAdminBillingCustomization as jest.Mock;
 const mockGetAdminBillingCustomizationDraft =
   api.getAdminBillingCustomizationDraft as jest.Mock;
 const mockSaveAdminBillingCustomizationDraft =
   api.saveAdminBillingCustomizationDraft as jest.Mock;
 const mockDeleteAdminBillingCustomizationDraft =
   api.deleteAdminBillingCustomizationDraft as jest.Mock;
+const mockSaveAdminBillingCustomizationIntegration =
+  api.saveAdminBillingCustomizationIntegration as jest.Mock;
+const mockVerifyAdminBillingCustomizationIntegration =
+  api.verifyAdminBillingCustomizationIntegration as jest.Mock;
 const mockGetAdminBillingSubscriptions =
   api.getAdminBillingSubscriptions as jest.Mock;
 const mockGetAdminBillingOpsState = api.getAdminBillingOpsState as jest.Mock;
@@ -140,9 +155,12 @@ describe('AdminBillingOperationsConsole', () => {
     mockGetAdminBillingFocusTeachers.mockReset();
     mockGetAdminBillingEntitlements.mockReset();
     mockGrantAdminBillingEntitlement.mockReset();
+    mockGetAdminBillingCustomization.mockReset();
     mockGetAdminBillingCustomizationDraft.mockReset();
     mockSaveAdminBillingCustomizationDraft.mockReset();
     mockDeleteAdminBillingCustomizationDraft.mockReset();
+    mockSaveAdminBillingCustomizationIntegration.mockReset();
+    mockVerifyAdminBillingCustomizationIntegration.mockReset();
     mockGetAdminBillingSubscriptions.mockReset();
     mockGetAdminBillingOpsState.mockReset();
     mockUpdateAdminBillingConfigStatus.mockReset();
@@ -181,6 +199,36 @@ describe('AdminBillingOperationsConsole', () => {
     mockValidateAdminBillingProviderPrice.mockResolvedValue({ valid: true });
     mockActivateAdminBillingProviderPrice.mockResolvedValue({ valid: true });
     mockRetireAdminBillingProviderPrice.mockResolvedValue({});
+    mockGetAdminBillingCustomization.mockResolvedValue({
+      enabled: true,
+      creator_bid: '',
+      capabilities: {
+        branding: false,
+        custom_domain: false,
+        custom_wechat: false,
+        custom_payment: false,
+      },
+      branding: {
+        logo_wide_url: '',
+        logo_square_url: '',
+        favicon_url: '',
+        home_url: '',
+      },
+      domains: {
+        creator_bid: '',
+        custom_domain_enabled: false,
+        items: [],
+      },
+      integrations: [],
+    });
+    mockSaveAdminBillingCustomizationIntegration.mockResolvedValue({
+      integration_bid: 'integration-saved-1',
+      status: 'draft',
+    });
+    mockVerifyAdminBillingCustomizationIntegration.mockResolvedValue({
+      integration_bid: 'integration-saved-1',
+      status: 'verified',
+    });
     mockGetAdminBillingCustomizationDraft.mockResolvedValue({
       creator_mobile: '',
       branding_enabled: false,
@@ -1065,5 +1113,232 @@ describe('AdminBillingOperationsConsole', () => {
         'module.billing.admin.entitlements.grant.errors.creatorEmailInvalid',
       variant: 'destructive',
     });
+  });
+
+  test('saves and verifies both WeChat Pay public key and Alipay payment integrations', async () => {
+    mockSaveAdminBillingCustomizationIntegration
+      .mockResolvedValueOnce({
+        integration_bid: 'integration-wx-1',
+        provider: 'wechatpay',
+        status: 'draft',
+      })
+      .mockResolvedValueOnce({
+        integration_bid: 'integration-ali-1',
+        provider: 'alipay',
+        status: 'draft',
+      });
+    mockVerifyAdminBillingCustomizationIntegration
+      .mockResolvedValueOnce({
+        integration_bid: 'integration-wx-1',
+        provider: 'wechatpay',
+        status: 'verified',
+      })
+      .mockResolvedValueOnce({
+        integration_bid: 'integration-ali-1',
+        provider: 'alipay',
+        status: 'verified',
+      });
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    await user.click(
+      screen.getByRole('switch', {
+        name: 'module.billing.admin.entitlements.grant.fields.custom_payment_enabled',
+      }),
+    );
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.wechatpay',
+      }),
+    );
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.alipay',
+      }),
+    );
+
+    const appIdInputs = screen.getAllByLabelText('app_id');
+    fireEvent.change(appIdInputs[0], { target: { value: 'wx-creator-app' } });
+    fireEvent.change(screen.getByLabelText('mch_id'), {
+      target: { value: '1900000001' },
+    });
+    fireEvent.change(screen.getByLabelText('merchant_serial_no'), {
+      target: { value: 'SERIAL01' },
+    });
+    fireEvent.change(screen.getByLabelText('public_key_id'), {
+      target: { value: 'PUB_KEY_ID_0001' },
+    });
+    fireEvent.change(screen.getByLabelText('api_v3_key'), {
+      target: { value: 'a'.repeat(32) },
+    });
+    fireEvent.change(screen.getByLabelText('private_key'), {
+      target: { value: 'wx-private-pem' },
+    });
+    fireEvent.change(screen.getByLabelText('public_key'), {
+      target: { value: 'wx-public-pem' },
+    });
+
+    fireEvent.change(appIdInputs[1], {
+      target: { value: '2021000000000001' },
+    });
+    fireEvent.change(screen.getByLabelText('app_private_key'), {
+      target: { value: 'ali-priv' },
+    });
+    fireEvent.change(screen.getByLabelText('alipay_public_key'), {
+      target: { value: 'ali-pub' },
+    });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        mockVerifyAdminBillingCustomizationIntegration,
+      ).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      mockSaveAdminBillingCustomizationIntegration,
+    ).toHaveBeenNthCalledWith(1, {
+      creator_bid: 'creator-2',
+      provider: 'wechatpay',
+      public_config: {
+        app_id: 'wx-creator-app',
+        mch_id: '1900000001',
+        merchant_serial_no: 'SERIAL01',
+        public_key_id: 'PUB_KEY_ID_0001',
+      },
+      secret_config: {
+        api_v3_key: 'a'.repeat(32),
+        private_key: 'wx-private-pem',
+        public_key: 'wx-public-pem',
+      },
+    });
+    expect(
+      mockVerifyAdminBillingCustomizationIntegration,
+    ).toHaveBeenNthCalledWith(1, {
+      creator_bid: 'creator-2',
+      provider: 'wechatpay',
+      integration_bid: 'integration-wx-1',
+    });
+    expect(
+      mockSaveAdminBillingCustomizationIntegration,
+    ).toHaveBeenNthCalledWith(2, {
+      creator_bid: 'creator-2',
+      provider: 'alipay',
+      public_config: {
+        app_id: '2021000000000001',
+      },
+      secret_config: {
+        app_private_key: 'ali-priv',
+        alipay_public_key: 'ali-pub',
+      },
+    });
+    expect(
+      mockVerifyAdminBillingCustomizationIntegration,
+    ).toHaveBeenNthCalledWith(2, {
+      creator_bid: 'creator-2',
+      provider: 'alipay',
+      integration_bid: 'integration-ali-1',
+    });
+  });
+
+  test('keeps the dialog open and surfaces verification errors when payment credentials fail validation', async () => {
+    mockSaveAdminBillingCustomizationIntegration.mockResolvedValueOnce({
+      integration_bid: 'integration-ali-bad',
+      provider: 'alipay',
+      status: 'draft',
+    });
+    mockVerifyAdminBillingCustomizationIntegration.mockResolvedValueOnce({
+      integration_bid: 'integration-ali-bad',
+      provider: 'alipay',
+      status: 'failed',
+      last_error_message: 'Private key is not a valid PEM key',
+    });
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    await user.click(
+      screen.getByRole('switch', {
+        name: 'module.billing.admin.entitlements.grant.fields.custom_payment_enabled',
+      }),
+    );
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.alipay',
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('app_id'), {
+      target: { value: '2021000000000001' },
+    });
+    fireEvent.change(screen.getByLabelText('app_private_key'), {
+      target: { value: 'bad-key' },
+    });
+    fireEvent.change(screen.getByLabelText('alipay_public_key'), {
+      target: { value: 'bad-pub' },
+    });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'input',
+        title: 'Private key is not a valid PEM key',
+        variant: 'destructive',
+      }),
+    );
+    expect(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    ).toBeInTheDocument();
+    expect(mockDeleteAdminBillingCustomizationDraft).not.toHaveBeenCalled();
   });
 });
