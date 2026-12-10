@@ -2240,50 +2240,9 @@ describe('AdminBillingOperationsConsole', () => {
       total: 1,
       page_count: 1,
     });
-    mockGetAdminBillingCustomization
-      .mockRejectedValueOnce(new Error('temporary hydration error'))
-      .mockResolvedValue({
-        enabled: true,
-        creator_bid: 'creator-2',
-        capabilities: {
-          branding: false,
-          custom_domain: false,
-          custom_wechat: false,
-          custom_payment: true,
-        },
-        branding: {
-          logo_wide_url: '',
-          logo_square_url: '',
-          favicon_url: '',
-          home_url: '',
-        },
-        domains: {
-          creator_bid: 'creator-2',
-          custom_domain_enabled: false,
-          items: [],
-        },
-        integrations: [
-          {
-            integration_bid: 'int-wx-active',
-            provider: 'wechatpay',
-            status: 'verified',
-            has_active_integration: true,
-            public_config: {
-              app_id: 'wx-app-test',
-              mch_id: 'mch-test',
-              merchant_serial_no: 'SERIAL_TEST',
-              public_key_id: 'PUB_KEY_ID_0001',
-            },
-            secret_configured: true,
-            secret_configured_fields: [
-              'api_v3_key',
-              'private_key',
-              'public_key',
-            ],
-            callback_url: '',
-          },
-        ],
-      });
+    mockGetAdminBillingCustomization.mockRejectedValue(
+      new Error('temporary hydration error'),
+    );
     const user = userEvent.setup();
 
     render(
@@ -2310,6 +2269,12 @@ describe('AdminBillingOperationsConsole', () => {
     const submitButton = screen.getByRole('button', {
       name: 'module.billing.admin.entitlements.grant.submit',
     });
+    await waitFor(() =>
+      expect(mockGetAdminBillingCustomization).toHaveBeenCalledWith(
+        { creator_bid: 'creator-2' },
+        { skipErrorToast: true },
+      ),
+    );
     await waitFor(() => expect(submitButton).not.toBeDisabled());
     fireEvent.change(
       screen.getByLabelText(
