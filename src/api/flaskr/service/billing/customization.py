@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from cryptography import x509
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from flask import Flask, current_app, has_app_context
 from flaskr.service.common.contact_identifiers import (
     CONTACT_TYPE_EMAIL,
@@ -94,12 +95,14 @@ _PROVIDER_CONFIG_KEYS = {
             "app_id": "WECHATPAY_APP_ID",
             "mch_id": "WECHATPAY_MCH_ID",
             "merchant_serial_no": "WECHATPAY_MERCHANT_SERIAL_NO",
+            "public_key_id": "WECHATPAY_PUBLIC_KEY_ID",
             "base_url": "WECHATPAY_BASE_URL",
         },
         "secret": {
             "api_v3_key": "WECHATPAY_API_V3_KEY",
             "private_key": "WECHATPAY_PRIVATE_KEY",
             "platform_cert": "WECHATPAY_PLATFORM_CERT",
+            "public_key": "WECHATPAY_PUBLIC_KEY",
         },
     },
 }
@@ -110,14 +113,32 @@ _PROVIDER_FIELDS = {
     "alipay": ({"app_id"}, {"app_private_key", "alipay_public_key"}),
     "wechatpay": (
         {"app_id", "mch_id", "merchant_serial_no"},
-        {"api_v3_key", "private_key", "platform_cert"},
+        {"api_v3_key", "private_key"},
     ),
 }
 _OPTIONAL_PUBLIC_FIELDS = {
     "stripe": {"api_version", "currency", "alipay_enabled", "wechatpay_enabled"},
     "alipay": {"gateway_url"},
-    "wechatpay": {"base_url"},
+    "wechatpay": {"base_url", "public_key_id"},
 }
+_OPTIONAL_SECRET_FIELDS = {
+    "wechatpay": {"platform_cert", "public_key"},
+}
+_PROVIDER_DEFAULT_OVERRIDES: dict[str, dict[str, str]] = {
+    "alipay": {
+        "ALIPAY_APP_PRIVATE_KEY_PATH": "",
+        "ALIPAY_PUBLIC_KEY_PATH": "",
+    },
+    "wechatpay": {
+        "WECHATPAY_PRIVATE_KEY_PATH": "",
+        "WECHATPAY_PLATFORM_CERT": "",
+        "WECHATPAY_PLATFORM_CERT_PATH": "",
+        "WECHATPAY_PUBLIC_KEY_ID": "",
+        "WECHATPAY_PUBLIC_KEY": "",
+        "WECHATPAY_PUBLIC_KEY_PATH": "",
+    },
+}
+_WECHATPAY_PUBLIC_KEY_ID_PREFIX = "PUB_KEY_ID_"
 _LOGO_CONTENT_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -437,14 +458,26 @@ def save_creator_integration(
         public_config = _normalize_config(
             provider, payload.get("public_config"), secret=False
         )
-        secret_config = _normalize_config(
+        incoming_secret_config = _normalize_config(
             provider, payload.get("secret_config"), secret=True
         )
+        cleared_secret_fields = _normalize_cleared_secret_fields(
+            provider, payload.get("clear_secret_fields")
+        )
+        secret_config = dict(incoming_secret_config)
         previous_record = _load_latest_record_or_active(app, creator_bid, provider)
         if previous_record:
             previous_secret_config = dict(previous_record.get("secret_config") or {})
+            for field in cleared_secret_fields:
+                previous_secret_config.pop(field, None)
+            if (
+                provider == "wechatpay"
+                and not public_config.get("public_key_id")
+                and "public_key" not in incoming_secret_config
+            ):
+                previous_secret_config.pop("public_key", None)
             if previous_secret_config:
-                secret_config = {**previous_secret_config, **secret_config}
+                secret_config = {**previous_secret_config, **incoming_secret_config}
         integration_bid = generate_id(app)
         record = {
             "integration_bid": integration_bid,
@@ -467,7 +500,10 @@ def save_creator_integration(
             updated_by=creator_bid,
             config_bid=integration_bid,
         )
-        return _serialize_integration(record)
+        return _serialize_integration(
+            record,
+            has_active_integration=bool(_active_version_bid(creator_bid, provider)),
+        )
 
 
 def verify_creator_integration(
@@ -495,7 +531,10 @@ def verify_creator_integration(
                 last_error_message=str(exc)[:255],
             )
             _save_integration_record(app, record)
-            return _serialize_integration(record)
+            return _serialize_integration(
+                record,
+                has_active_integration=bool(_active_version_bid(creator_bid, provider)),
+            )
 
         record.update(
             status="verified",
@@ -516,7 +555,7 @@ def verify_creator_integration(
             ),
         )
         _activate_provider_config(app, creator_bid, provider, record)
-        return _serialize_integration(record)
+        return _serialize_integration(record, has_active_integration=True)
 
 
 def disable_creator_integration(
@@ -542,7 +581,7 @@ def disable_creator_integration(
             creator_bid,
             INTEGRATION_ACTIVE_KEY.format(provider=provider),
         )
-        return _serialize_integration(record)
+        return _serialize_integration(record, has_active_integration=False)
 
 
 def resolve_creator_branding(creator_bid: str) -> dict[str, str]:
@@ -690,15 +729,36 @@ def build_provider_config_overrides(
 ) -> dict[str, object]:
     """Build provider config overrides."""
     mapping = _PROVIDER_CONFIG_KEYS[context.provider]
-    values: dict[str, Any] = {}
+    values: dict[str, Any] = dict(_PROVIDER_DEFAULT_OVERRIDES.get(context.provider, {}))
     for section, source in (
         ("public", context.public_config),
         ("secret", context.secret_config),
     ):
         for source_key, config_key in mapping[section].items():
             if source_key in source:
-                values[config_key] = source[source_key]
+                values[config_key] = _coerce_provider_config_value(
+                    context.provider, source_key, source[source_key]
+                )
+    if context.provider in {"alipay", "wechatpay"}:
+        callback_url = _build_scoped_webhook_url(
+            context.provider, context.callback_token
+        )
+        if callback_url:
+            callback_key = (
+                "ALIPAY_WEBHOOK_URL"
+                if context.provider == "alipay"
+                else "WECHATPAY_WEBHOOK_URL"
+            )
+            values[callback_key] = callback_url
     return values
+
+
+def _build_scoped_webhook_url(provider: str, callback_token: str) -> str:
+    origin = str(get_config("HOST_URL", "") or "").rstrip("/")
+    token = str(callback_token or "").strip()
+    if not origin or not token:
+        return ""
+    return f"{origin}/api/order/webhooks/{provider}/{token}"
 
 
 def _serialize_active_integration(creator_bid: str, provider: str) -> dict[str, object]:
@@ -707,12 +767,13 @@ def _serialize_active_integration(creator_bid: str, provider: str) -> dict[str, 
         return {
             "provider": provider,
             "status": "unconfigured",
+            "has_active_integration": False,
             "public_config": {},
             "secret_configured": False,
             "secret_configured_fields": [],
             "callback_url": "",
         }
-    return _serialize_integration(record)
+    return _serialize_integration(record, has_active_integration=True)
 
 
 def _serialize_latest_management_integration(
@@ -730,22 +791,31 @@ def _serialize_latest_management_integration(
         expected_creator_bid=creator_bid,
         expected_provider=provider,
     )
-    return _serialize_integration(record)
+    active_bid = _active_version_bid(creator_bid, provider)
+    return _serialize_integration(record, has_active_integration=bool(active_bid))
 
 
-def _serialize_integration(record: dict[str, object]) -> dict[str, object]:
+def _serialize_integration(
+    record: dict[str, object],
+    *,
+    has_active_integration: bool | None = None,
+) -> dict[str, object]:
     callback_url = ""
     if record.get("provider") in PAYMENT_PROVIDERS:
-        origin = str(get_config("HOST_URL", "") or "").rstrip("/")
-        if origin:
-            callback_url = (
-                f"{origin}/api/order/webhooks/{record['provider']}/"
-                f"{record.get('callback_token', '')}"
-            )
+        callback_url = _build_scoped_webhook_url(
+            str(record.get("provider") or ""),
+            str(record.get("callback_token") or ""),
+        )
+    status = record.get("status", "draft")
     return {
         "integration_bid": record.get("integration_bid", ""),
         "provider": record.get("provider", ""),
-        "status": record.get("status", "draft"),
+        "status": status,
+        "has_active_integration": (
+            status == "verified"
+            if has_active_integration is None
+            else has_active_integration
+        ),
         "public_config": dict(record.get("public_config") or {}),
         "secret_configured": bool(record.get("secret_config")),
         "secret_configured_fields": sorted(
@@ -859,8 +929,11 @@ def _activate_provider_config(
         source = dict(record.get(f"{section}_config") or {})
         for source_key, config_key in _PROVIDER_CONFIG_KEYS[provider][section].items():
             if source_key not in source:
+                funcs.soft_delete_saas_user_config(app, creator_bid, config_key)
                 continue
-            value = source[source_key]
+            value = _coerce_provider_config_value(
+                provider, source_key, source[source_key]
+            )
             if isinstance(value, bool):
                 value = "true" if value else "false"
             funcs.create_or_update_saas_user_config(
@@ -874,16 +947,14 @@ def _activate_provider_config(
                 ),
             )
     if provider in {"alipay", "wechatpay"}:
-        origin = str(get_config("HOST_URL", "") or "").rstrip("/")
-        if origin:
+        callback_url = _build_scoped_webhook_url(
+            provider, str(record.get("callback_token") or "")
+        )
+        if callback_url:
             callback_key = (
                 "ALIPAY_WEBHOOK_URL"
                 if provider == "alipay"
                 else "WECHATPAY_WEBHOOK_URL"
-            )
-            callback_url = (
-                f"{origin}/api/order/webhooks/{provider}/"
-                f"{record.get('callback_token', '')}"
             )
             funcs.create_or_update_saas_user_config(
                 app,
@@ -908,16 +979,58 @@ def _probe_provider_credentials(
         _probe_stripe_credentials(app, public_config, secret_config)
         return
     if provider == "alipay":
-        _parse_pem_private_key(secret_config.get("app_private_key"))
-        _parse_pem_public_key(secret_config.get("alipay_public_key"))
+        private_key = _parse_pem_private_key(secret_config.get("app_private_key"))
+        if not isinstance(private_key, rsa.RSAPrivateKey):
+            error_message = "Alipay private key must be an RSA private key"
+            raise ValueError(error_message)
+        public_key = _parse_pem_public_key(secret_config.get("alipay_public_key"))
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            error_message = "Alipay public key must be an RSA public key"
+            raise ValueError(error_message)
         return
     if provider == "wechatpay":
         api_v3_key = str(secret_config.get("api_v3_key") or "").strip()
         if len(api_v3_key.encode("utf-8")) != 32:
             error_message = "WeChat Pay API v3 key must be 32 bytes"
             raise ValueError(error_message)
-        _parse_pem_private_key(secret_config.get("private_key"))
-        _parse_x509_certificate(secret_config.get("platform_cert"))
+        merchant_private_key = _parse_pem_private_key(secret_config.get("private_key"))
+        if not isinstance(merchant_private_key, rsa.RSAPrivateKey):
+            error_message = "WeChat Pay private key must be an RSA private key"
+            raise ValueError(error_message)
+        platform_cert = str(secret_config.get("platform_cert") or "").strip()
+        public_key_id = str(public_config.get("public_key_id") or "").strip()
+        public_key = str(secret_config.get("public_key") or "").strip()
+        if not platform_cert and not (public_key_id and public_key):
+            error_message = (
+                "WeChat Pay requires either platform_cert or both "
+                "public_key_id and public_key"
+            )
+            raise ValueError(error_message)
+        if bool(public_key_id) != bool(public_key):
+            error_message = (
+                "WeChat Pay public_key_id and public_key must be configured together"
+            )
+            raise ValueError(error_message)
+        if public_key_id and not public_key_id.startswith(
+            _WECHATPAY_PUBLIC_KEY_ID_PREFIX
+        ):
+            error_message = (
+                f"WeChat Pay public_key_id must start with "
+                f"{_WECHATPAY_PUBLIC_KEY_ID_PREFIX}"
+            )
+            raise ValueError(error_message)
+        if platform_cert:
+            cert = _parse_x509_certificate(platform_cert)
+            if not isinstance(cert.public_key(), rsa.RSAPublicKey):
+                error_message = (
+                    "WeChat Pay platform certificate must use an RSA public key"
+                )
+                raise ValueError(error_message)
+        if public_key:
+            verification_key = _parse_pem_public_key(public_key)
+            if not isinstance(verification_key, rsa.RSAPublicKey):
+                error_message = "WeChat Pay public key must be an RSA public key"
+                raise ValueError(error_message)
         return
     if provider == "wechat_oauth":
         return
@@ -957,35 +1070,55 @@ def _probe_stripe_credentials(
         raise ValueError(message) from exc
 
 
-def _parse_pem_private_key(value: object) -> None:
-    pem = _normalize_pem(value, "PRIVATE KEY")
-    try:
-        serialization.load_pem_private_key(pem, password=None)
-    except (TypeError, ValueError) as exc:
-        message = "Private key is not a valid PEM key"
-        raise ValueError(message) from exc
+def _parse_pem_private_key(value: object) -> object:
+    text = _normalize_escaped_newlines(value)
+    if "-----BEGIN" in text:
+        try:
+            return serialization.load_pem_private_key(
+                text.encode("utf-8"), password=None
+            )
+        except (TypeError, ValueError) as exc:
+            message = "Private key is not a valid PEM key"
+            raise ValueError(message) from exc
+
+    last_error: Exception | None = None
+    for label in ("PRIVATE KEY", "RSA PRIVATE KEY"):
+        pem = _normalize_pem(text, label)
+        try:
+            return serialization.load_pem_private_key(pem, password=None)
+        except (TypeError, ValueError) as exc:
+            last_error = exc
+    message = "Private key is not a valid PEM key"
+    raise ValueError(message) from last_error
 
 
-def _parse_pem_public_key(value: object) -> None:
+def _parse_pem_public_key(value: object) -> object:
     pem = _normalize_pem(value, "PUBLIC KEY")
     try:
-        serialization.load_pem_public_key(pem)
+        return serialization.load_pem_public_key(pem)
     except (TypeError, ValueError) as exc:
         message = "Public key is not a valid PEM key"
         raise ValueError(message) from exc
 
 
-def _parse_x509_certificate(value: object) -> None:
+def _parse_x509_certificate(value: object) -> x509.Certificate:
     pem = _normalize_pem(value, "CERTIFICATE")
     try:
-        x509.load_pem_x509_certificate(pem)
+        return x509.load_pem_x509_certificate(pem)
     except ValueError as exc:
         message = "Certificate is not a valid PEM certificate"
         raise ValueError(message) from exc
 
 
-def _normalize_pem(value: object, label: str) -> bytes:
+def _normalize_escaped_newlines(value: object) -> str:
     text = str(value or "").strip()
+    if "\\n" in text and "\n" not in text:
+        return text.replace("\\n", "\n")
+    return text
+
+
+def _normalize_pem(value: object, label: str) -> bytes:
+    text = _normalize_escaped_newlines(value)
     if not text:
         message = f"{label.title()} is required"
         raise ValueError(message)
@@ -999,6 +1132,71 @@ def _normalize_pem(value: object, label: str) -> bytes:
         raise ValueError(message) from exc
     lines = "\n".join(compact[i : i + 64] for i in range(0, len(compact), 64))
     return f"-----BEGIN {label}-----\n{lines}\n-----END {label}-----\n".encode("ascii")
+
+
+def _strip_pem_headers(pem_text: str) -> str:
+    return "".join(
+        line.strip()
+        for line in pem_text.splitlines()
+        if line.strip() and not line.strip().startswith("-----")
+    )
+
+
+def _coerce_provider_config_value(
+    provider: str, source_key: str, value: object
+) -> object:
+    if provider == "alipay" and source_key == "app_private_key":
+        try:
+            key = _parse_pem_private_key(value)
+        except ValueError:
+            return value
+        if not isinstance(key, rsa.RSAPrivateKey):
+            return value
+        pkcs1_pem = key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        ).decode("ascii")
+        return _strip_pem_headers(pkcs1_pem)
+
+    if provider == "alipay" and source_key == "alipay_public_key":
+        try:
+            key = _parse_pem_public_key(value)
+        except ValueError:
+            return value
+        if not isinstance(key, rsa.RSAPublicKey):
+            return value
+        spki_pem = key.public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("ascii")
+        return _strip_pem_headers(spki_pem)
+
+    if provider == "wechatpay" and source_key in {
+        "private_key",
+        "platform_cert",
+        "public_key",
+    }:
+        try:
+            if source_key == "private_key":
+                key = _parse_pem_private_key(value)
+                return key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption(),
+                ).decode("ascii")
+            if source_key == "platform_cert":
+                cert = _parse_x509_certificate(value)
+                return cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+            key = _parse_pem_public_key(value)
+            return key.public_bytes(
+                serialization.Encoding.PEM,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            ).decode("ascii")
+        except ValueError:
+            return value
+
+    return value
 
 
 def _config_owner_bid(integration_bid: str) -> str:
@@ -1054,7 +1252,7 @@ def _normalize_config(provider: str, value: object, secret: bool) -> dict[str, o
         raise_param_error("secret_config" if secret else "public_config")
     public_fields, secret_fields = _PROVIDER_FIELDS[provider]
     allowed = (
-        secret_fields
+        secret_fields | _OPTIONAL_SECRET_FIELDS.get(provider, set())
         if secret
         else public_fields | _OPTIONAL_PUBLIC_FIELDS.get(provider, set())
     )
@@ -1067,6 +1265,25 @@ def _normalize_config(provider: str, value: object, secret: bool) -> dict[str, o
     }
 
 
+def _normalize_cleared_secret_fields(provider: str, value: object) -> set[str]:
+    if value is None:
+        return set()
+    if not isinstance(value, list):
+        raise_param_error("clear_secret_fields")
+    allowed = _OPTIONAL_SECRET_FIELDS.get(provider, set())
+    cleared: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            raise_param_error("clear_secret_fields")
+        key = item.strip()
+        if not key:
+            continue
+        if key not in allowed:
+            raise_param_error("clear_secret_fields")
+        cleared.add(key)
+    return cleared
+
+
 def _validate_required_config(
     provider: str, public_config: dict[str, object], secret_config: dict[str, object]
 ) -> None:
@@ -1075,6 +1292,16 @@ def _validate_required_config(
         {key for key in public_fields if not public_config.get(key)}
         | {key for key in secret_fields if not secret_config.get(key)}
     )
+    if provider == "wechatpay":
+        has_platform_cert = bool(secret_config.get("platform_cert"))
+        has_public_key_id = bool(public_config.get("public_key_id"))
+        has_public_key = bool(secret_config.get("public_key"))
+        if has_public_key_id and not has_public_key:
+            missing = sorted({*missing, "public_key"})
+        elif has_public_key and not has_public_key_id:
+            missing = sorted({*missing, "public_key_id"})
+        elif not has_platform_cert and not (has_public_key_id and has_public_key):
+            missing = sorted({*missing, "platform_cert"})
     if missing:
         raise ValueError("Missing required configuration: " + ", ".join(missing))
 
@@ -1496,7 +1723,12 @@ def _normalize_admin_creator_customization_draft(
         for provider in INTEGRATION_PROVIDERS:
             provider_payload = integrations_payload.get(provider)
             if isinstance(provider_payload, dict):
-                normalized_integrations[provider] = {
+                cleared_secret_fields = sorted(
+                    _normalize_cleared_secret_fields(
+                        provider, provider_payload.get("cleared_secret_fields")
+                    )
+                )
+                normalized_entry: dict[str, object] = {
                     "public_config": _normalize_config(
                         provider, provider_payload.get("public_config"), secret=False
                     ),
@@ -1504,6 +1736,9 @@ def _normalize_admin_creator_customization_draft(
                         provider, provider_payload.get("secret_config"), secret=True
                     ),
                 }
+                if cleared_secret_fields:
+                    normalized_entry["cleared_secret_fields"] = cleared_secret_fields
+                normalized_integrations[provider] = normalized_entry
             else:
                 normalized_integrations[provider] = {
                     "public_config": {},

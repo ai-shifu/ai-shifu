@@ -470,6 +470,7 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
                         "channel": request.channel,
                         "app_id": get_config("ALIPAY_APP_ID"),
                         "private_key": get_config("ALIPAY_APP_PRIVATE_KEY"),
+                        "webhook_url": get_config("ALIPAY_WEBHOOK_URL"),
                     }
                 )
                 return PaymentCreationResult(
@@ -487,6 +488,7 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
                     "app_id": get_config("WECHATPAY_APP_ID"),
                     "mch_id": get_config("WECHATPAY_MCH_ID"),
                     "private_key": get_config("WECHATPAY_PRIVATE_KEY"),
+                    "webhook_url": get_config("WECHATPAY_WEBHOOK_URL"),
                 }
             )
             return PaymentCreationResult(
@@ -513,7 +515,19 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
     )
     monkeypatch.setenv("HOST_URL", "https://learn.example.com")
     monkeypatch.setenv("PATH_PREFIX", "/api")
-    _reset_config_cache("HOST_URL", "PATH_PREFIX")
+    monkeypatch.setenv(
+        "ALIPAY_WEBHOOK_URL", "https://learn.example.com/api/callback/alipay-notify"
+    )
+    monkeypatch.setenv(
+        "WECHATPAY_WEBHOOK_URL",
+        "https://learn.example.com/api/callback/wechatpay-notify",
+    )
+    _reset_config_cache(
+        "HOST_URL",
+        "PATH_PREFIX",
+        "ALIPAY_WEBHOOK_URL",
+        "WECHATPAY_WEBHOOK_URL",
+    )
     monkeypatch.setattr(
         order_funs,
         "get_payment_provider",
@@ -639,6 +653,7 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
             "channel": "alipay_qr",
             "app_id": "ali-app-id",
             "private_key": "ali-private-key",
+            "webhook_url": alipay["callback_url"],
         },
         {
             "provider": "wechatpay",
@@ -646,6 +661,7 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
             "app_id": "wx-app-id",
             "mch_id": "wx-mch-id",
             "private_key": "wx-private-key",
+            "webhook_url": wechatpay["callback_url"],
         },
     ]
 
@@ -666,7 +682,19 @@ def test_legacy_stripe_checkout_urls_are_derived_from_host_url(
 
     monkeypatch.setenv("HOST_URL", "https://learn.example.com")
     monkeypatch.setenv("PATH_PREFIX", "/api")
-    _reset_config_cache("HOST_URL", "PATH_PREFIX")
+    monkeypatch.setenv(
+        "ALIPAY_WEBHOOK_URL", "https://learn.example.com/api/callback/alipay-notify"
+    )
+    monkeypatch.setenv(
+        "WECHATPAY_WEBHOOK_URL",
+        "https://learn.example.com/api/callback/wechatpay-notify",
+    )
+    _reset_config_cache(
+        "HOST_URL",
+        "PATH_PREFIX",
+        "ALIPAY_WEBHOOK_URL",
+        "WECHATPAY_WEBHOOK_URL",
+    )
 
     stripe_requests: list[dict] = []
 

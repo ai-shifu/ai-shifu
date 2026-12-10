@@ -2,6 +2,7 @@
 
 from flask import Flask, Response, jsonify, make_response, request
 
+from flaskr.common.http import sensitive_body
 from flaskr.service.billing.customization import (
     build_provider_config_overrides,
     resolve_provider_credential_context,
@@ -20,6 +21,7 @@ def register_callback_handler(app: Flask, path_prefix: str) -> Flask:
     """Register the callback routes on the Flask application."""
 
     @app.route("/api/order/webhooks/<provider_name>/<callback_token>", methods=["POST"])
+    @sensitive_body()
     @bypass_token_validation
     def scoped_payment_webhook(
         provider_name: str, callback_token: str
@@ -44,11 +46,17 @@ def register_callback_handler(app: Flask, path_prefix: str) -> Flask:
 
             provider = get_payment_provider(provider_name)
             try:
-                notification = provider.verify_webhook(
-                    headers=dict(request.headers),
-                    raw_body=raw_body,
-                    app=app,
-                )
+                if provider_name == "alipay" and not raw_body and request.form:
+                    notification = provider.handle_notification(
+                        payload=request.form.to_dict(flat=True),
+                        app=app,
+                    )
+                else:
+                    notification = provider.verify_webhook(
+                        headers=dict(request.headers),
+                        raw_body=raw_body,
+                        app=app,
+                    )
                 _require_matching_integration(
                     provider_name,
                     notification.order_bid,

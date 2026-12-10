@@ -99,6 +99,7 @@ export type BillingCustomizationIntegration = {
   integration_bid?: string;
   provider: BillingCustomizationProvider;
   status: 'unconfigured' | 'draft' | 'verified' | 'failed' | 'disabled';
+  has_active_integration?: boolean;
   public_config: Record<string, string | boolean | string[]>;
   secret_configured: boolean;
   secret_configured_fields?: string[];
@@ -665,6 +666,7 @@ export type AdminBillingCustomizationDraft = {
       public_config: Record<string, string>;
       secret_config: Record<string, string>;
       secret_configured_fields?: string[];
+      cleared_secret_fields?: string[];
     }
   >;
 };

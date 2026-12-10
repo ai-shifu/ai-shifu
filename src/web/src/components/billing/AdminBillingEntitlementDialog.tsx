@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import api from '@/api';
 import { useEnvStore } from '@/store';
 import { toast } from '@/hooks/use-toast';
+import { useTracking } from '@/hooks/use-tracking';
 import {
   isValidContactIdentifier,
   normalizeContactIdentifier,
@@ -20,6 +21,7 @@ import type {
   AdminBillingEntitlementGrantPayload,
   AdminBillingEntitlementItem,
   BillingCustomization,
+  BillingCustomizationIntegration,
   BillingDomainBinding,
   BillingCustomizationProvider,
 } from '@/types/billing';
@@ -41,6 +43,11 @@ import {
   type AdminBillingConfigStatusRecord,
   resolveAdminBillingCreatorPrimary,
 } from './AdminBillingShared';
+import {
+  isTrackedAdminPaymentProvider,
+  trackAdminPaymentIntegrationAttempt,
+  trackAdminPaymentIntegrationResult,
+} from './admin-payment-integration-tracking';
 
 type AdminBillingEntitlementDialogProps = {
   open: boolean;
@@ -62,6 +69,7 @@ type DraftIntegrationConfig = {
   public_config: Record<string, string>;
   secret_config: Record<string, string>;
   secret_configured_fields?: string[];
+  cleared_secret_fields?: string[];
 };
 
 type DraftDomainStatus = BillingCustomization['domains']['items'][number];
@@ -91,16 +99,29 @@ const DRAFT_PROVIDER_FIELDS: Record<
     secret: ['app_private_key', 'alipay_public_key'],
   },
   wechatpay: {
-    public: ['app_id', 'mch_id', 'merchant_serial_no'],
-    secret: ['api_v3_key', 'private_key', 'platform_cert'],
+    public: ['app_id', 'mch_id', 'merchant_serial_no', 'public_key_id'],
+    secret: ['api_v3_key', 'private_key', 'platform_cert', 'public_key'],
   },
 };
 
 const VISIBLE_DRAFT_PAYMENT_PROVIDERS: BillingCustomizationProvider[] = [
   'wechatpay',
+  'alipay',
 ];
 
-const MULTILINE_SECRET_FIELDS = new Set(['private_key', 'platform_cert']);
+const MULTILINE_SECRET_FIELDS = new Set([
+  'private_key',
+  'platform_cert',
+  'public_key',
+  'app_private_key',
+  'alipay_public_key',
+]);
+
+const CLEARABLE_SECRET_FIELDS: Partial<
+  Record<BillingCustomizationProvider, Set<string>>
+> = {
+  wechatpay: new Set(['platform_cert', 'public_key']),
+};
 
 const INLINE_SEPARATOR = '·';
 
@@ -147,6 +168,7 @@ function createEmptyDraftIntegrationConfig(): DraftIntegrationConfig {
     public_config: {},
     secret_config: {},
     secret_configured_fields: [],
+    cleared_secret_fields: [],
   };
 }
 
@@ -168,7 +190,8 @@ function hasDraftIntegrationValue(config: DraftIntegrationConfig): boolean {
       ...Object.values(config.public_config),
       ...Object.values(config.secret_config),
     ].some(value => String(value || '').trim() !== '') ||
-    Boolean(config.secret_configured_fields?.length)
+    Boolean(config.secret_configured_fields?.length) ||
+    Boolean(config.cleared_secret_fields?.length)
   );
 }
 
@@ -182,6 +205,9 @@ function cloneDraftIntegrations(
       secret_configured_fields: [
         ...(source.wechat_oauth.secret_configured_fields || []),
       ],
+      cleared_secret_fields: [
+        ...(source.wechat_oauth.cleared_secret_fields || []),
+      ],
     },
     stripe: {
       public_config: { ...source.stripe.public_config },
@@ -189,6 +215,7 @@ function cloneDraftIntegrations(
       secret_configured_fields: [
         ...(source.stripe.secret_configured_fields || []),
       ],
+      cleared_secret_fields: [...(source.stripe.cleared_secret_fields || [])],
     },
     alipay: {
       public_config: { ...source.alipay.public_config },
@@ -196,12 +223,16 @@ function cloneDraftIntegrations(
       secret_configured_fields: [
         ...(source.alipay.secret_configured_fields || []),
       ],
+      cleared_secret_fields: [...(source.alipay.cleared_secret_fields || [])],
     },
     wechatpay: {
       public_config: { ...source.wechatpay.public_config },
       secret_config: { ...source.wechatpay.secret_config },
       secret_configured_fields: [
         ...(source.wechatpay.secret_configured_fields || []),
+      ],
+      cleared_secret_fields: [
+        ...(source.wechatpay.cleared_secret_fields || []),
       ],
     },
   };
@@ -223,9 +254,54 @@ function draftIntegrationsFromCustomization(
       secret_configured_fields: [
         ...(integration.secret_configured_fields || []),
       ],
+      cleared_secret_fields: [],
     };
   }
   return next;
+}
+
+function resolveActiveVisiblePaymentProviders(
+  data: BillingCustomization,
+): BillingCustomizationProvider[] {
+  const activeProviders = new Set(
+    data.integrations
+      .filter(
+        integration =>
+          integration.has_active_integration ??
+          integration.status === 'verified',
+      )
+      .map(integration => integration.provider),
+  );
+  return VISIBLE_DRAFT_PAYMENT_PROVIDERS.filter(provider =>
+    activeProviders.has(provider),
+  );
+}
+
+function resolveSelectedCustomizationPaymentProviders(
+  data: BillingCustomization,
+): BillingCustomizationProvider[] {
+  return resolveActiveVisiblePaymentProviders(data);
+}
+
+function mergeDraftWithCustomizationSecrets(
+  draftIntegrations: Record<
+    BillingCustomizationProvider,
+    DraftIntegrationConfig
+  >,
+  customization: BillingCustomization,
+): Record<BillingCustomizationProvider, DraftIntegrationConfig> {
+  const merged = cloneDraftIntegrations(draftIntegrations);
+  for (const integration of customization.integrations) {
+    const entry = merged[integration.provider];
+    const cleared = new Set(entry.cleared_secret_fields || []);
+    const savedSecrets = (integration.secret_configured_fields || []).filter(
+      field => !cleared.has(field),
+    );
+    entry.secret_configured_fields = Array.from(
+      new Set([...(entry.secret_configured_fields || []), ...savedSecrets]),
+    );
+  }
+  return merged;
 }
 
 function resolveDraftDomainStatus(
@@ -277,6 +353,7 @@ export function AdminBillingEntitlementDialog({
 }: AdminBillingEntitlementDialogProps) {
   const { t } = useTranslation();
   const { mutate } = useSWRConfig();
+  const { trackEvent } = useTracking();
   const isCreateFlow = !initialItem;
   const [resolvedItem, setResolvedItem] =
     React.useState<AdminBillingEntitlementItem | null>(initialItem || null);
@@ -327,9 +404,14 @@ export function AdminBillingEntitlementDialog({
   >(createEmptyDraftIntegrations());
   const [selectedDraftPaymentProviders, setSelectedDraftPaymentProviders] =
     React.useState<BillingCustomizationProvider[]>([]);
+  const [initialActivePaymentProviders, setInitialActivePaymentProviders] =
+    React.useState<BillingCustomizationProvider[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
+  const [hydratingExistingCustomization, setHydratingExistingCustomization] =
+    React.useState(false);
   const [verifyingDomain, setVerifyingDomain] = React.useState(false);
   const draftHydratedRef = React.useRef(false);
+  const customizationLoadedRef = React.useRef(false);
   const lastDraftTargetRef = React.useRef('');
   const draftLoadTokenRef = React.useRef(0);
   const isApplyingDraftRef = React.useRef(false);
@@ -366,8 +448,11 @@ export function AdminBillingEntitlementDialog({
     setDraftDomainStatus(null);
     setDraftIntegrations(createEmptyDraftIntegrations());
     setSelectedDraftPaymentProviders([]);
+    setInitialActivePaymentProviders([]);
+    setHydratingExistingCustomization(Boolean(initialItem?.creator_bid));
     setVerifyingDomain(false);
     draftHydratedRef.current = false;
+    customizationLoadedRef.current = false;
     lastDraftTargetRef.current = '';
     draftLoadTokenRef.current += 1;
   }, [initialConfigRecord, initialItem, open]);
@@ -397,6 +482,19 @@ export function AdminBillingEntitlementDialog({
     }
 
     const timer = window.setTimeout(() => {
+      const persistedIntegrations = createEmptyDraftIntegrations();
+      for (const provider of selectedDraftPaymentProviders) {
+        persistedIntegrations[provider] = {
+          public_config: { ...draftIntegrations[provider].public_config },
+          secret_config: { ...draftIntegrations[provider].secret_config },
+          secret_configured_fields: [
+            ...(draftIntegrations[provider].secret_configured_fields || []),
+          ],
+          cleared_secret_fields: [
+            ...(draftIntegrations[provider].cleared_secret_fields || []),
+          ],
+        };
+      }
       void api.saveAdminBillingCustomizationDraft({
         creator_bid: creatorBid || undefined,
         creator_mobile: normalizedCreatorIdentifier || undefined,
@@ -415,7 +513,7 @@ export function AdminBillingEntitlementDialog({
         domain: {
           host: draftDomain,
         },
-        integrations: cloneDraftIntegrations(draftIntegrations),
+        integrations: persistedIntegrations,
       });
     }, 500);
 
@@ -438,6 +536,7 @@ export function AdminBillingEntitlementDialog({
     note,
     open,
     resolvedItem?.creator_bid,
+    selectedDraftPaymentProviders,
     submitting,
     values,
   ]);
@@ -465,6 +564,10 @@ export function AdminBillingEntitlementDialog({
 
     lastDraftTargetRef.current = targetKey;
     draftHydratedRef.current = false;
+    customizationLoadedRef.current = false;
+    if (creatorBid) {
+      setHydratingExistingCustomization(true);
+    }
     const loadToken = draftLoadTokenRef.current + 1;
     draftLoadTokenRef.current = loadToken;
     void (async () => {
@@ -499,7 +602,8 @@ export function AdminBillingEntitlementDialog({
                 ...Object.values(integration?.public_config || {}),
                 ...Object.values(integration?.secret_config || {}),
               ].some(value => String(value || '').trim() !== '') ||
-              Boolean(integration?.secret_configured_fields?.length),
+              Boolean(integration?.secret_configured_fields?.length) ||
+              Boolean(integration?.cleared_secret_fields?.length),
           );
         if (!hasSavedDraftContent) {
           if (creatorBid) {
@@ -532,8 +636,12 @@ export function AdminBillingEntitlementDialog({
             setDraftDomainStatus(nextDraftDomainStatus);
             setDraftIntegrations(nextDraftIntegrations);
             setSelectedDraftPaymentProviders(
-              resolveSelectedDraftPaymentProviders(nextDraftIntegrations),
+              resolveSelectedCustomizationPaymentProviders(customization),
             );
+            setInitialActivePaymentProviders(
+              resolveActiveVisiblePaymentProviders(customization),
+            );
+            customizationLoadedRef.current = true;
           }
           draftHydratedRef.current = true;
           return;
@@ -555,6 +663,7 @@ export function AdminBillingEntitlementDialog({
         setDraftFaviconPreview(draft.branding.favicon_url || '');
         setDraftHomeUrl(draft.branding.home_url || '');
         setDraftDomain(draft.domain.host || '');
+        let loadedCustomization: BillingCustomization | null = null;
         if (creatorBid) {
           const customization = (await api.getAdminBillingCustomization(
             { creator_bid: creatorBid },
@@ -566,23 +675,39 @@ export function AdminBillingEntitlementDialog({
           ) {
             return;
           }
+          loadedCustomization = customization;
           setPersistedHomeUrl(customization.branding.home_url || '');
           setDraftDomainStatus(resolveDraftDomainStatus(customization));
+          setInitialActivePaymentProviders(
+            resolveActiveVisiblePaymentProviders(customization),
+          );
+          customizationLoadedRef.current = true;
         }
-        const nextDraftIntegrations = cloneDraftIntegrations(
+        const rawDraftIntegrations = cloneDraftIntegrations(
           draft.integrations || createEmptyDraftIntegrations(),
         );
+        const nextDraftIntegrations = loadedCustomization
+          ? mergeDraftWithCustomizationSecrets(
+              rawDraftIntegrations,
+              loadedCustomization,
+            )
+          : rawDraftIntegrations;
         setDraftIntegrations(nextDraftIntegrations);
         setSelectedDraftPaymentProviders(
-          resolveSelectedDraftPaymentProviders(nextDraftIntegrations),
+          resolveSelectedDraftPaymentProviders(rawDraftIntegrations),
         );
         draftHydratedRef.current = true;
       } catch {
         if (draftLoadTokenRef.current === loadToken) {
           lastDraftTargetRef.current = '';
-          draftHydratedRef.current = true;
+          if (!creatorBid) {
+            draftHydratedRef.current = true;
+          }
         }
       } finally {
+        if (draftLoadTokenRef.current === loadToken) {
+          setHydratingExistingCustomization(false);
+        }
         window.setTimeout(() => {
           if (draftLoadTokenRef.current === loadToken) {
             isApplyingDraftRef.current = false;
@@ -780,11 +905,75 @@ export function AdminBillingEntitlementDialog({
           });
         }
 
+        let activeProvidersSnapshot = initialActivePaymentProviders;
+        const hasLoadedPaymentSelection = customizationLoadedRef.current;
+        if (
+          resolvedItem?.creator_bid &&
+          !hasLoadedPaymentSelection &&
+          !values.custom_payment_enabled
+        ) {
+          const latestCustomization = (await api.getAdminBillingCustomization(
+            { creator_bid: resolvedItem.creator_bid },
+            { skipErrorToast: true },
+          )) as BillingCustomization;
+          activeProvidersSnapshot =
+            resolveActiveVisiblePaymentProviders(latestCustomization);
+          setInitialActivePaymentProviders(activeProvidersSnapshot);
+          customizationLoadedRef.current = true;
+        }
         const providersToApply = values.custom_payment_enabled
           ? selectedDraftPaymentProviders.filter(provider =>
               hasDraftIntegrationValue(draftIntegrations[provider]),
             )
           : [];
+        const providersToDisable = activeProvidersSnapshot.filter(provider => {
+          if (!values.custom_payment_enabled) {
+            return true;
+          }
+          if (!hasLoadedPaymentSelection) {
+            return false;
+          }
+          return !selectedDraftPaymentProviders.includes(provider);
+        });
+
+        for (const provider of providersToDisable) {
+          if (isTrackedAdminPaymentProvider(provider)) {
+            trackAdminPaymentIntegrationAttempt(trackEvent, {
+              provider,
+              action: 'disable',
+              isCreateFlow,
+            });
+          }
+          try {
+            await api.disableAdminBillingCustomizationIntegration({
+              creator_bid: nextCreatorBid,
+              provider,
+            });
+            setInitialActivePaymentProviders(current =>
+              current.filter(item => item !== provider),
+            );
+            if (isTrackedAdminPaymentProvider(provider)) {
+              trackAdminPaymentIntegrationResult(trackEvent, {
+                provider,
+                action: 'disable',
+                isCreateFlow,
+                outcome: 'success',
+                errorCategory: 'none',
+              });
+            }
+          } catch (error) {
+            if (isTrackedAdminPaymentProvider(provider)) {
+              trackAdminPaymentIntegrationResult(trackEvent, {
+                provider,
+                action: 'disable',
+                isCreateFlow,
+                outcome: 'failed',
+                errorCategory: 'request_error',
+              });
+            }
+            throw error;
+          }
+        }
 
         for (const provider of providersToApply) {
           const integrationDraft = draftIntegrations[provider];
@@ -792,12 +981,80 @@ export function AdminBillingEntitlementDialog({
             continue;
           }
 
-          await api.saveAdminBillingCustomizationIntegration({
-            creator_bid: nextCreatorBid,
-            provider,
-            public_config: integrationDraft.public_config,
-            secret_config: integrationDraft.secret_config,
-          });
+          if (isTrackedAdminPaymentProvider(provider)) {
+            trackAdminPaymentIntegrationAttempt(trackEvent, {
+              provider,
+              action: 'activate',
+              isCreateFlow,
+            });
+          }
+          let verified: BillingCustomizationIntegration | undefined;
+          try {
+            const saved = (await api.saveAdminBillingCustomizationIntegration({
+              creator_bid: nextCreatorBid,
+              provider,
+              public_config: integrationDraft.public_config,
+              secret_config: integrationDraft.secret_config,
+              ...(integrationDraft.cleared_secret_fields?.length
+                ? {
+                    clear_secret_fields: integrationDraft.cleared_secret_fields,
+                  }
+                : {}),
+            })) as BillingCustomizationIntegration | undefined;
+
+            verified = (await api.verifyAdminBillingCustomizationIntegration({
+              creator_bid: nextCreatorBid,
+              provider,
+              integration_bid: saved?.integration_bid || undefined,
+            })) as BillingCustomizationIntegration | undefined;
+          } catch (error) {
+            if (isTrackedAdminPaymentProvider(provider)) {
+              trackAdminPaymentIntegrationResult(trackEvent, {
+                provider,
+                action: 'activate',
+                isCreateFlow,
+                outcome: 'failed',
+                errorCategory: 'request_error',
+              });
+            }
+            throw error;
+          }
+
+          if (verified?.status === 'failed') {
+            if (isTrackedAdminPaymentProvider(provider)) {
+              trackAdminPaymentIntegrationResult(trackEvent, {
+                provider,
+                action: 'activate',
+                isCreateFlow,
+                outcome: 'failed',
+                errorCategory: 'invalid_config',
+              });
+            }
+            await mutate(isAdminBillingEntitlementsCacheKey);
+            await mutate(isAdminBillingCustomizationCacheKey);
+            toast({
+              'data-failure-category': 'input',
+              title:
+                verified.last_error_message ||
+                t(
+                  'module.billing.admin.entitlements.customization.integrationStatus.failed',
+                ),
+              variant: 'destructive',
+            });
+            return;
+          }
+          setInitialActivePaymentProviders(current =>
+            current.includes(provider) ? current : [...current, provider],
+          );
+          if (isTrackedAdminPaymentProvider(provider)) {
+            trackAdminPaymentIntegrationResult(trackEvent, {
+              provider,
+              action: 'activate',
+              isCreateFlow,
+              outcome: 'success',
+              errorCategory: 'none',
+            });
+          }
         }
       }
 
@@ -936,16 +1193,41 @@ export function AdminBillingEntitlementDialog({
             }
           }}
           onDraftIntegrationChange={(provider, section, key, value) => {
-            setDraftIntegrations(current => ({
-              ...current,
-              [provider]: {
-                ...current[provider],
-                [section]: {
-                  ...current[provider][section],
-                  [key]: value,
+            setDraftIntegrations(current => {
+              const previous = current[provider];
+              return {
+                ...current,
+                [provider]: {
+                  ...previous,
+                  [section]: {
+                    ...previous[section],
+                    [key]: value,
+                  },
                 },
-              },
-            }));
+              };
+            });
+          }}
+          onClearSavedSecretField={(provider, key) => {
+            setDraftIntegrations(current => {
+              const previous = current[provider];
+              const nextSecretConfig = { ...previous.secret_config };
+              delete nextSecretConfig[key];
+              const nextConfigured = (
+                previous.secret_configured_fields || []
+              ).filter(item => item !== key);
+              const nextCleared = Array.from(
+                new Set([...(previous.cleared_secret_fields || []), key]),
+              );
+              return {
+                ...current,
+                [provider]: {
+                  ...previous,
+                  secret_config: nextSecretConfig,
+                  secret_configured_fields: nextConfigured,
+                  cleared_secret_fields: nextCleared,
+                },
+              };
+            });
           }}
           onDraftSquareLogoFileChange={file => {
             void handleDraftLogoSelection('square', file).catch(error => {
@@ -1210,7 +1492,7 @@ export function AdminBillingEntitlementDialog({
           </Button>
           <Button
             type='button'
-            disabled={submitting}
+            disabled={submitting || hydratingExistingCustomization}
             onClick={handleSubmit}
           >
             {submitting
@@ -1242,6 +1524,7 @@ function CreateDraftSection({
   onDraftDomainStatusChange,
   onVerifyDraftDomain,
   onDraftIntegrationChange,
+  onClearSavedSecretField,
   onDraftSquareLogoFileChange,
   onDraftSquareLogoChange,
   onDraftWideLogoFileChange,
@@ -1281,6 +1564,10 @@ function CreateDraftSection({
     section: 'public_config' | 'secret_config',
     key: string,
     value: string,
+  ) => void;
+  onClearSavedSecretField: (
+    provider: BillingCustomizationProvider,
+    key: string,
   ) => void;
   onDraftSquareLogoFileChange: (file: File | null) => void;
   onDraftSquareLogoChange: (value: string) => void;
@@ -1414,6 +1701,7 @@ function CreateDraftSection({
           provider={provider}
           config={draftIntegrations[provider]}
           onChange={onDraftIntegrationChange}
+          onClearSavedSecret={onClearSavedSecretField}
         />
       ))}
     </div>
@@ -1615,6 +1903,7 @@ function CreateDraftIntegrationFields({
   provider,
   config,
   onChange,
+  onClearSavedSecret,
 }: {
   provider: BillingCustomizationProvider;
   config: DraftIntegrationConfig;
@@ -1623,6 +1912,10 @@ function CreateDraftIntegrationFields({
     section: 'public_config' | 'secret_config',
     key: string,
     value: string,
+  ) => void;
+  onClearSavedSecret: (
+    provider: BillingCustomizationProvider,
+    key: string,
   ) => void;
 }) {
   const { t } = useTranslation();
@@ -1650,19 +1943,45 @@ function CreateDraftIntegrationFields({
             const value = isSecret
               ? config.secret_config[field] || ''
               : config.public_config[field] || '';
-            const secretPlaceholder =
-              isSecret && config.secret_configured_fields?.includes(field)
-                ? t('module.billing.customization.actions.secretSaved')
-                : undefined;
+            const isSavedSecret = Boolean(
+              isSecret && config.secret_configured_fields?.includes(field),
+            );
+            const canClearSavedSecret = Boolean(
+              isSavedSecret && CLEARABLE_SECRET_FIELDS[provider]?.has(field),
+            );
+            const secretPlaceholder = isSavedSecret
+              ? t('module.billing.customization.actions.secretSaved')
+              : undefined;
+            const fieldId = `admin-billing-integration-${provider}-${section}-${field}`;
 
             return (
-              <label
+              <div
                 key={`${provider}-${section}-${field}`}
                 className='grid gap-2 text-sm'
               >
-                <span className='font-medium text-slate-900'>{field}</span>
+                <div className='flex items-center justify-between gap-2'>
+                  <label
+                    htmlFor={fieldId}
+                    className='font-medium text-slate-900'
+                  >
+                    {field}
+                  </label>
+                  {canClearSavedSecret ? (
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      className='h-6 px-2 text-xs'
+                      aria-label={`${t('module.billing.customization.actions.clear')} ${field}`}
+                      onClick={() => onClearSavedSecret(provider, field)}
+                    >
+                      {t('module.billing.customization.actions.clear')}
+                    </Button>
+                  ) : null}
+                </div>
                 {isSecret && MULTILINE_SECRET_FIELDS.has(field) ? (
                   <Textarea
+                    id={fieldId}
                     rows={3}
                     data-bidi='ltr'
                     className='min-h-[88px] font-mono text-xs'
@@ -1674,6 +1993,7 @@ function CreateDraftIntegrationFields({
                   />
                 ) : (
                   <Input
+                    id={fieldId}
                     type={isSecret ? 'password' : 'text'}
                     data-bidi='ltr'
                     value={value}
@@ -1683,7 +2003,7 @@ function CreateDraftIntegrationFields({
                     }
                   />
                 )}
-              </label>
+              </div>
             );
           })}
         </div>
