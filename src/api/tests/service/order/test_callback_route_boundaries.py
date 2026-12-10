@@ -317,3 +317,6 @@ def test_scoped_alipay_form_callback_preserves_payload_with_request_logging(
         "alipay", "attempt-form-1", "owner-1", "int-ali-1"
     )
     legacy_mock.assert_called_once()
+    log_text = (Path(str(tmp_path)) / "test.log").read_text(encoding="utf-8")
+    assert "<sensitive body omitted>" in log_text
+    assert form_fields["sign"] not in log_text

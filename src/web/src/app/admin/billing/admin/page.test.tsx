@@ -2005,4 +2005,207 @@ describe('AdminBillingOperationsConsole', () => {
       ),
     );
   });
+
+  test('tracks request_error outcomes for rejected activate and disable calls and preserves clear intent after erasing a replacement', async () => {
+    mockGetAdminBillingEntitlements.mockResolvedValue({
+      items: [
+        {
+          creator_bid: 'creator-2',
+          creator_mobile: '13800138002',
+          creator_email: '',
+          creator_nickname: 'Teacher Two',
+          creator_identify: '13800138002',
+          source_kind: 'snapshot',
+          source_type: 'manual',
+          source_bid: '',
+          product_bid: '',
+          product_name_key: '',
+          effective_from: null,
+          effective_to: null,
+          feature_payload: {},
+          branding_enabled: false,
+          custom_domain_enabled: false,
+          custom_wechat_enabled: false,
+          custom_payment_enabled: true,
+          priority_class: 'standard',
+          analytics_tier: 'basic',
+          support_tier: 'self_serve',
+        },
+      ],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      page_count: 1,
+    });
+    mockGetAdminBillingCustomization.mockResolvedValue({
+      enabled: true,
+      creator_bid: 'creator-2',
+      capabilities: {
+        branding: false,
+        custom_domain: false,
+        custom_wechat: false,
+        custom_payment: true,
+      },
+      branding: {
+        logo_wide_url: '',
+        logo_square_url: '',
+        favicon_url: '',
+        home_url: '',
+      },
+      domains: {
+        creator_bid: 'creator-2',
+        custom_domain_enabled: false,
+        items: [],
+      },
+      integrations: [
+        {
+          integration_bid: 'int-wx-active',
+          provider: 'wechatpay',
+          status: 'verified',
+          has_active_integration: true,
+          public_config: {
+            app_id: 'wx-app-test',
+            mch_id: 'mch-test',
+            merchant_serial_no: 'SERIAL_TEST',
+            public_key_id: 'PUB_KEY_ID_0001',
+          },
+          secret_configured: true,
+          secret_configured_fields: [
+            'api_v3_key',
+            'platform_cert',
+            'private_key',
+            'public_key',
+          ],
+          callback_url: '',
+        },
+        {
+          integration_bid: 'int-ali-failed-inactive',
+          provider: 'alipay',
+          status: 'failed',
+          has_active_integration: false,
+          public_config: {
+            app_id: 'alipay-app-test',
+          },
+          secret_configured: true,
+          secret_configured_fields: ['alipay_public_key', 'app_private_key'],
+          callback_url: '',
+        },
+      ],
+    });
+    mockDisableAdminBillingCustomizationIntegration.mockRejectedValueOnce(
+      new Error('network error'),
+    );
+    mockSaveAdminBillingCustomizationIntegration.mockRejectedValueOnce(
+      new Error('timeout'),
+    );
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('checkbox', {
+          name: 'module.billing.customization.providers.wechatpay',
+        }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    );
+    // Inactive failed Alipay must remain unchecked on reopen.
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.alipay',
+      }),
+    ).toHaveAttribute('aria-checked', 'false');
+
+    // Clear platform_cert, type a replacement, then erase it: clear intent must remain.
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.customization.actions.clear platform_cert',
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('platform_cert'), {
+      target: { value: 'temp-cert' },
+    });
+    fireEvent.change(screen.getByLabelText('platform_cert'), {
+      target: { value: '' },
+    });
+
+    // Reject activate and verify request_error analytics + re-enabled submit.
+    const submitButton = screen.getByRole('button', {
+      name: 'module.billing.admin.entitlements.grant.submit',
+    });
+    await user.click(submitButton);
+
+    await waitFor(() =>
+      expect(mockTrackEvent).toHaveBeenCalledWith(
+        'operator_payment_integration_action_result',
+        {
+          surface: 'admin_billing_entitlements',
+          provider: 'wechatpay',
+          action: 'activate',
+          is_create_flow: false,
+          outcome: 'failed',
+          error_category: 'request_error',
+        },
+      ),
+    );
+    expect(mockSaveAdminBillingCustomizationIntegration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'wechatpay',
+        clear_secret_fields: ['platform_cert'],
+      }),
+    );
+    await waitFor(() => expect(submitButton).not.toBeDisabled());
+
+    // Now uncheck WeChat Pay so disable rejects and emits disable request_error.
+    mockTrackEvent.mockClear();
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.wechatpay',
+      }),
+    );
+    await user.click(submitButton);
+
+    await waitFor(() =>
+      expect(mockTrackEvent).toHaveBeenCalledWith(
+        'operator_payment_integration_action_attempt',
+        {
+          surface: 'admin_billing_entitlements',
+          provider: 'wechatpay',
+          action: 'disable',
+          is_create_flow: false,
+        },
+      ),
+    );
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'operator_payment_integration_action_result',
+      {
+        surface: 'admin_billing_entitlements',
+        provider: 'wechatpay',
+        action: 'disable',
+        is_create_flow: false,
+        outcome: 'failed',
+        error_category: 'request_error',
+      },
+    );
+    await waitFor(() => expect(submitButton).not.toBeDisabled());
+  });
 });

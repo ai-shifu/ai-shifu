@@ -500,7 +500,10 @@ def save_creator_integration(
             updated_by=creator_bid,
             config_bid=integration_bid,
         )
-        return _serialize_integration(record)
+        return _serialize_integration(
+            record,
+            has_active_integration=bool(_active_version_bid(creator_bid, provider)),
+        )
 
 
 def verify_creator_integration(
@@ -528,7 +531,10 @@ def verify_creator_integration(
                 last_error_message=str(exc)[:255],
             )
             _save_integration_record(app, record)
-            return _serialize_integration(record)
+            return _serialize_integration(
+                record,
+                has_active_integration=bool(_active_version_bid(creator_bid, provider)),
+            )
 
         record.update(
             status="verified",
@@ -549,7 +555,7 @@ def verify_creator_integration(
             ),
         )
         _activate_provider_config(app, creator_bid, provider, record)
-        return _serialize_integration(record)
+        return _serialize_integration(record, has_active_integration=True)
 
 
 def disable_creator_integration(
@@ -575,7 +581,7 @@ def disable_creator_integration(
             creator_bid,
             INTEGRATION_ACTIVE_KEY.format(provider=provider),
         )
-        return _serialize_integration(record)
+        return _serialize_integration(record, has_active_integration=False)
 
 
 def resolve_creator_branding(creator_bid: str) -> dict[str, str]:

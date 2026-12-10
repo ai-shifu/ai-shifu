@@ -280,19 +280,7 @@ function resolveActiveVisiblePaymentProviders(
 function resolveSelectedCustomizationPaymentProviders(
   data: BillingCustomization,
 ): BillingCustomizationProvider[] {
-  const selectedProviders = new Set(
-    data.integrations
-      .filter(
-        integration =>
-          Boolean(integration.has_active_integration) ||
-          (integration.status !== 'unconfigured' &&
-            integration.status !== 'disabled'),
-      )
-      .map(integration => integration.provider),
-  );
-  return VISIBLE_DRAFT_PAYMENT_PROVIDERS.filter(provider =>
-    selectedProviders.has(provider),
-  );
+  return resolveActiveVisiblePaymentProviders(data);
 }
 
 function mergeDraftWithCustomizationSecrets(
@@ -419,8 +407,11 @@ export function AdminBillingEntitlementDialog({
   const [initialActivePaymentProviders, setInitialActivePaymentProviders] =
     React.useState<BillingCustomizationProvider[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
+  const [hydratingExistingCustomization, setHydratingExistingCustomization] =
+    React.useState(false);
   const [verifyingDomain, setVerifyingDomain] = React.useState(false);
   const draftHydratedRef = React.useRef(false);
+  const customizationLoadedRef = React.useRef(false);
   const lastDraftTargetRef = React.useRef('');
   const draftLoadTokenRef = React.useRef(0);
   const isApplyingDraftRef = React.useRef(false);
@@ -458,8 +449,10 @@ export function AdminBillingEntitlementDialog({
     setDraftIntegrations(createEmptyDraftIntegrations());
     setSelectedDraftPaymentProviders([]);
     setInitialActivePaymentProviders([]);
+    setHydratingExistingCustomization(Boolean(initialItem?.creator_bid));
     setVerifyingDomain(false);
     draftHydratedRef.current = false;
+    customizationLoadedRef.current = false;
     lastDraftTargetRef.current = '';
     draftLoadTokenRef.current += 1;
   }, [initialConfigRecord, initialItem, open]);
@@ -571,6 +564,10 @@ export function AdminBillingEntitlementDialog({
 
     lastDraftTargetRef.current = targetKey;
     draftHydratedRef.current = false;
+    customizationLoadedRef.current = false;
+    if (creatorBid) {
+      setHydratingExistingCustomization(true);
+    }
     const loadToken = draftLoadTokenRef.current + 1;
     draftLoadTokenRef.current = loadToken;
     void (async () => {
@@ -644,6 +641,7 @@ export function AdminBillingEntitlementDialog({
             setInitialActivePaymentProviders(
               resolveActiveVisiblePaymentProviders(customization),
             );
+            customizationLoadedRef.current = true;
           }
           draftHydratedRef.current = true;
           return;
@@ -683,6 +681,7 @@ export function AdminBillingEntitlementDialog({
           setInitialActivePaymentProviders(
             resolveActiveVisiblePaymentProviders(customization),
           );
+          customizationLoadedRef.current = true;
         }
         const rawDraftIntegrations = cloneDraftIntegrations(
           draft.integrations || createEmptyDraftIntegrations(),
@@ -704,6 +703,9 @@ export function AdminBillingEntitlementDialog({
           draftHydratedRef.current = true;
         }
       } finally {
+        if (draftLoadTokenRef.current === loadToken) {
+          setHydratingExistingCustomization(false);
+        }
         window.setTimeout(() => {
           if (draftLoadTokenRef.current === loadToken) {
             isApplyingDraftRef.current = false;
@@ -901,12 +903,23 @@ export function AdminBillingEntitlementDialog({
           });
         }
 
+        let activeProvidersSnapshot = initialActivePaymentProviders;
+        if (resolvedItem?.creator_bid && !customizationLoadedRef.current) {
+          const latestCustomization = (await api.getAdminBillingCustomization(
+            { creator_bid: resolvedItem.creator_bid },
+            { skipErrorToast: true },
+          )) as BillingCustomization;
+          activeProvidersSnapshot =
+            resolveActiveVisiblePaymentProviders(latestCustomization);
+          setInitialActivePaymentProviders(activeProvidersSnapshot);
+          customizationLoadedRef.current = true;
+        }
         const providersToApply = values.custom_payment_enabled
           ? selectedDraftPaymentProviders.filter(provider =>
               hasDraftIntegrationValue(draftIntegrations[provider]),
             )
           : [];
-        const providersToDisable = initialActivePaymentProviders.filter(
+        const providersToDisable = activeProvidersSnapshot.filter(
           provider =>
             !values.custom_payment_enabled ||
             !selectedDraftPaymentProviders.includes(provider),
@@ -1171,12 +1184,6 @@ export function AdminBillingEntitlementDialog({
           onDraftIntegrationChange={(provider, section, key, value) => {
             setDraftIntegrations(current => {
               const previous = current[provider];
-              const nextCleared =
-                section === 'secret_config' && value.trim()
-                  ? (previous.cleared_secret_fields || []).filter(
-                      item => item !== key,
-                    )
-                  : previous.cleared_secret_fields || [];
               return {
                 ...current,
                 [provider]: {
@@ -1185,7 +1192,6 @@ export function AdminBillingEntitlementDialog({
                     ...previous[section],
                     [key]: value,
                   },
-                  cleared_secret_fields: nextCleared,
                 },
               };
             });
@@ -1475,7 +1481,7 @@ export function AdminBillingEntitlementDialog({
           </Button>
           <Button
             type='button'
-            disabled={submitting}
+            disabled={submitting || hydratingExistingCustomization}
             onClick={handleSubmit}
           >
             {submitting

@@ -635,14 +635,15 @@ def test_wechatpay_mode_switching_and_clearing_optional_verification_secrets(
     order: list[str] = []
 
     class _Query:
-        def __init__(self) -> None:
-            self._bid = ""
+        def __init__(self, bid: str = "") -> None:
+            self._bid = bid
 
         def filter(self, *args: object) -> _Query:
+            bid = self._bid
             for expr in args:
                 if isinstance(expr, tuple) and expr[0] == "config_bid":
-                    self._bid = str(expr[1])
-            return self
+                    bid = str(expr[1])
+            return _Query(bid=bid)
 
         def order_by(self, *_args: object) -> _Query:
             return self
@@ -841,16 +842,24 @@ def test_wechatpay_mode_switching_and_clearing_optional_verification_secrets(
         app, "creator-wx-1", "wechatpay", str(saved_bad["integration_bid"])
     )
     assert failed_verify["status"] == "failed"
+    assert saved_bad["has_active_integration"] is True
+    assert failed_verify["has_active_integration"] is True
     latest_management = customization._serialize_latest_management_integration(
         app, "creator-wx-1", "wechatpay"
     )
+    assert latest_management["integration_bid"] == saved_bad["integration_bid"]
     assert latest_management["status"] == "failed"
     assert latest_management["has_active_integration"] is True
 
-    customization.disable_creator_integration(app, "creator-wx-1", "wechatpay")
+    disabled = customization.disable_creator_integration(
+        app, "creator-wx-1", "wechatpay"
+    )
+    assert disabled["has_active_integration"] is False
     after_disable = customization._serialize_latest_management_integration(
         app, "creator-wx-1", "wechatpay"
     )
+    assert after_disable["integration_bid"] == saved_bad["integration_bid"]
+    assert after_disable["status"] == "failed"
     assert after_disable["has_active_integration"] is False
 
 
