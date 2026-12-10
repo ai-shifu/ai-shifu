@@ -12,6 +12,7 @@
 | `ARCHITECTURE.md` | AI-Shifu Architecture Map | `reference` | `reference` | `repo` | `-` | `true` |
 | `CONTRIBUTING.md` | Contributing to AI-Shifu | `reference` | `reference` | `repo` | `-` | `false` |
 | `GEMINI.md` | GEMINI.md | `alias` | `alias` | `repo` | `-` | `false` |
+| `GLOSSARY.md` | Frontend localization | `reference` | `reference` | `repo` | `-` | `false` |
 | `INSTALL_MANUAL.md` | INSTALL FROM SOURCE CODE STEP BY STEP | `reference` | `reference` | `repo` | `-` | `false` |
 | `PLANS.md` | AI-Shifu ExecPlans | `reference` | `reference` | `repo` | `-` | `true` |
 | `README.md` | Core Capabilities | `reference` | `reference` | `repo` | `-` | `false` |
@@ -22,6 +23,8 @@
 | `docs/README.md` | Repository Knowledge Store | `reference` | `reference` | `repo` | `-` | `false` |
 | `docs/RELIABILITY.md` | Reliability | `reference` | `reference` | `repo` | `-` | `true` |
 | `docs/SECURITY.md` | Security | `reference` | `reference` | `repo` | `-` | `true` |
+| `docs/adr/0001-preserve-the-original-label-baseline.md` | Preserve the original label baseline | `reference` | `reference` | `repo` | `-` | `false` |
+| `docs/adr/0002-trace-frontend-wording-with-typescript.md` | Trace frontend wording with a syntax-aware parser | `reference` | `reference` | `repo` | `-` | `false` |
 | `docs/design-docs/agent-first-harness-phase-2.md` | Agent-First Harness Phase 2 | `design-doc` | `implemented` | `repo` | `2026-09-20` | `true` |
 | `docs/design-docs/agent-first-harness.md` | Agent-First Harness Migration | `design-doc` | `implemented` | `repo` | `2026-11-09` | `true` |
 | `docs/design-docs/ai-tool-compat.md` | AI Tool Compatibility Layer Design | `design-doc` | `implemented` | `repo` | `2026-09-20` | `true` |
@@ -57,6 +60,7 @@
 | `docs/exec-plans/active/docker-build-failure-analysis.md` | Main Docker build failures: evidence and repair strategy | `exec-plan-active` | `active` | `repo` | `-` | `true` |
 | `docs/exec-plans/active/docker-build-stability.md` | Docker build stability with native platform runners | `exec-plan-active` | `active` | `repo` | `-` | `true` |
 | `docs/exec-plans/active/emudhra-build-trust.md` | Repair independent Docker trust stores | `exec-plan-active` | `active` | `cross-surface` | `2026-10-21` | `true` |
+| `docs/exec-plans/active/frontend-label-checker.md` | Roll out the TypeScript frontend wording checker | `exec-plan-active` | `active` | `repo` | `-` | `true` |
 | `docs/exec-plans/active/gemini-live-configurable-capacity.md` | Configurable Gemini Live admission capacity | `exec-plan-active` | `active` | `repo` | `-` | `true` |
 | `docs/exec-plans/active/gemini-live-voice-follow-up.md` | Gemini Live follow-up acceptance | `exec-plan-active` | `active` | `repo` | `-` | `true` |
 | `docs/exec-plans/active/german-de-de-localization.md` | German (Germany) Product Localization | `exec-plan-active` | `active` | `repo` | `-` | `true` |

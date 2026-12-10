@@ -64,6 +64,19 @@ jobs:
         working-directory: src/web
         run: npm ci
 
+      - name: Enforce frontend wording through the language picker
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          CONTRIBUTOR_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            bash scripts/frontend-label-check/gate.sh --pull-request "$BASE_SHA" "$HEAD_SHA" "$CONTRIBUTOR_SHA"
+          else
+            bash scripts/frontend-label-check/gate.sh --push "$BASE_SHA" "$HEAD_SHA"
+          fi
+
       - name: Run frontend tests
         if: steps.frontend-changes.outputs.run == 'true'
         working-directory: src/web
