@@ -1774,4 +1774,235 @@ describe('AdminBillingOperationsConsole', () => {
       mockDisableAdminBillingCustomizationIntegration,
     ).toHaveBeenCalledTimes(1);
   });
+
+  test('keeps disabled providers unchecked on reopen and preserves cleared_secret_fields across draft reload', async () => {
+    mockGetAdminBillingEntitlements.mockResolvedValue({
+      items: [
+        {
+          creator_bid: 'creator-2',
+          creator_mobile: '13800138002',
+          creator_email: '',
+          creator_nickname: 'Teacher Two',
+          creator_identify: '13800138002',
+          source_kind: 'snapshot',
+          source_type: 'manual',
+          source_bid: '',
+          product_bid: '',
+          product_name_key: '',
+          effective_from: null,
+          effective_to: null,
+          feature_payload: {},
+          branding_enabled: false,
+          custom_domain_enabled: false,
+          custom_wechat_enabled: false,
+          custom_payment_enabled: true,
+          priority_class: 'standard',
+          analytics_tier: 'basic',
+          support_tier: 'self_serve',
+        },
+      ],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      page_count: 1,
+    });
+    mockGetAdminBillingCustomization.mockResolvedValue({
+      enabled: true,
+      creator_bid: 'creator-2',
+      capabilities: {
+        branding: false,
+        custom_domain: false,
+        custom_wechat: false,
+        custom_payment: true,
+      },
+      branding: {
+        logo_wide_url: '',
+        logo_square_url: '',
+        favicon_url: '',
+        home_url: '',
+      },
+      domains: {
+        creator_bid: 'creator-2',
+        custom_domain_enabled: false,
+        items: [],
+      },
+      integrations: [
+        {
+          integration_bid: 'int-wx-active',
+          provider: 'wechatpay',
+          status: 'verified',
+          has_active_integration: true,
+          public_config: {
+            app_id: 'wx-app-test',
+            mch_id: 'mch-test',
+            merchant_serial_no: 'SERIAL_TEST',
+            public_key_id: 'PUB_KEY_ID_0001',
+          },
+          secret_configured: true,
+          secret_configured_fields: [
+            'api_v3_key',
+            'platform_cert',
+            'private_key',
+            'public_key',
+          ],
+          callback_url: '',
+        },
+        {
+          integration_bid: 'int-ali-disabled',
+          provider: 'alipay',
+          status: 'disabled',
+          has_active_integration: false,
+          public_config: {
+            app_id: 'alipay-app-test',
+          },
+          secret_configured: true,
+          secret_configured_fields: ['alipay_public_key', 'app_private_key'],
+          callback_url: '',
+        },
+      ],
+    });
+    const user = userEvent.setup();
+
+    const { unmount } = render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('checkbox', {
+          name: 'module.billing.customization.providers.wechatpay',
+        }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    );
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.alipay',
+      }),
+    ).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        mockSaveAdminBillingCustomizationIntegration,
+      ).toHaveBeenCalledTimes(1),
+    );
+    expect(mockSaveAdminBillingCustomizationIntegration).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'wechatpay' }),
+    );
+    unmount();
+
+    // Reopen with an autosaved draft carrying cleared_secret_fields for WeChat Pay.
+    mockSaveAdminBillingCustomizationIntegration.mockClear();
+    mockVerifyAdminBillingCustomizationIntegration.mockClear();
+    mockGetAdminBillingCustomizationDraft.mockResolvedValue({
+      creator_mobile: '',
+      branding_enabled: false,
+      custom_domain_enabled: false,
+      custom_wechat_enabled: false,
+      custom_payment_enabled: true,
+      config_status: 'in_progress',
+      note: '',
+      branding: {
+        logo_wide_url: '',
+        logo_square_url: '',
+        favicon_url: '',
+        home_url: '',
+      },
+      domain: { host: '' },
+      integrations: {
+        wechat_oauth: { public_config: {}, secret_config: {} },
+        stripe: { public_config: {}, secret_config: {} },
+        alipay: { public_config: {}, secret_config: {} },
+        wechatpay: {
+          public_config: {
+            app_id: 'wx-app-test',
+            mch_id: 'mch-test',
+            merchant_serial_no: 'SERIAL_TEST',
+            public_key_id: 'PUB_KEY_ID_0001',
+          },
+          secret_config: {},
+          cleared_secret_fields: ['platform_cert'],
+        },
+      },
+    });
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('checkbox', {
+          name: 'module.billing.customization.providers.wechatpay',
+        }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    );
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'module.billing.customization.providers.alipay',
+      }),
+    ).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mockSaveAdminBillingCustomizationIntegration).toHaveBeenCalledWith(
+        {
+          creator_bid: 'creator-2',
+          provider: 'wechatpay',
+          public_config: {
+            app_id: 'wx-app-test',
+            mch_id: 'mch-test',
+            merchant_serial_no: 'SERIAL_TEST',
+            public_key_id: 'PUB_KEY_ID_0001',
+          },
+          secret_config: {},
+          clear_secret_fields: ['platform_cert'],
+        },
+      ),
+    );
+  });
 });

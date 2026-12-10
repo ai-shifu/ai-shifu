@@ -666,6 +666,7 @@ export type AdminBillingCustomizationDraft = {
       public_config: Record<string, string>;
       secret_config: Record<string, string>;
       secret_configured_fields?: string[];
+      cleared_secret_fields?: string[];
     }
   >;
 };

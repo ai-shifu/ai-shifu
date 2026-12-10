@@ -852,3 +852,53 @@ def test_wechatpay_mode_switching_and_clearing_optional_verification_secrets(
         app, "creator-wx-1", "wechatpay"
     )
     assert after_disable["has_active_integration"] is False
+
+
+def test_admin_draft_preserves_and_validates_cleared_secret_fields(
+    draft_storage: SimpleNamespace,
+) -> None:
+    app = Flask(__name__)
+    payload = {
+        "custom_payment_enabled": True,
+        "integrations": {
+            "wechatpay": {
+                "public_config": {
+                    "app_id": "wx-app-test",
+                    "mch_id": "mch-test",
+                    "merchant_serial_no": "SERIAL_TEST",
+                    "public_key_id": "PUB_KEY_ID_0001",
+                },
+                "secret_config": {},
+                "cleared_secret_fields": ["platform_cert"],
+            }
+        },
+    }
+    saved = customization.save_admin_creator_customization_draft(
+        app, creator_bid="creator-test", payload=payload
+    )
+    assert saved["integrations"]["wechatpay"]["cleared_secret_fields"] == [
+        "platform_cert"
+    ]
+    dto = draft_storage.create_or_update_saas_user_config.call_args.args[1]
+    draft_storage.get_sass_config.return_value = dto.value
+    reloaded = customization.build_admin_creator_customization_draft(
+        app, creator_bid="creator-test"
+    )
+    assert reloaded["integrations"]["wechatpay"]["cleared_secret_fields"] == [
+        "platform_cert"
+    ]
+
+    with pytest.raises(AppError):
+        customization.save_admin_creator_customization_draft(
+            app,
+            creator_bid="creator-test",
+            payload={
+                "integrations": {
+                    "wechatpay": {
+                        "public_config": {},
+                        "secret_config": {},
+                        "cleared_secret_fields": ["private_key"],
+                    }
+                }
+            },
+        )

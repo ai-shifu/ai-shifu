@@ -1717,7 +1717,12 @@ def _normalize_admin_creator_customization_draft(
         for provider in INTEGRATION_PROVIDERS:
             provider_payload = integrations_payload.get(provider)
             if isinstance(provider_payload, dict):
-                normalized_integrations[provider] = {
+                cleared_secret_fields = sorted(
+                    _normalize_cleared_secret_fields(
+                        provider, provider_payload.get("cleared_secret_fields")
+                    )
+                )
+                normalized_entry: dict[str, object] = {
                     "public_config": _normalize_config(
                         provider, provider_payload.get("public_config"), secret=False
                     ),
@@ -1725,6 +1730,9 @@ def _normalize_admin_creator_customization_draft(
                         provider, provider_payload.get("secret_config"), secret=True
                     ),
                 }
+                if cleared_secret_fields:
+                    normalized_entry["cleared_secret_fields"] = cleared_secret_fields
+                normalized_integrations[provider] = normalized_entry
             else:
                 normalized_integrations[provider] = {
                     "public_config": {},

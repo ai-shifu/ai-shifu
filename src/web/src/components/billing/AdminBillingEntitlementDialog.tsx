@@ -190,7 +190,8 @@ function hasDraftIntegrationValue(config: DraftIntegrationConfig): boolean {
       ...Object.values(config.public_config),
       ...Object.values(config.secret_config),
     ].some(value => String(value || '').trim() !== '') ||
-    Boolean(config.secret_configured_fields?.length)
+    Boolean(config.secret_configured_fields?.length) ||
+    Boolean(config.cleared_secret_fields?.length)
   );
 }
 
@@ -274,6 +275,45 @@ function resolveActiveVisiblePaymentProviders(
   return VISIBLE_DRAFT_PAYMENT_PROVIDERS.filter(provider =>
     activeProviders.has(provider),
   );
+}
+
+function resolveSelectedCustomizationPaymentProviders(
+  data: BillingCustomization,
+): BillingCustomizationProvider[] {
+  const selectedProviders = new Set(
+    data.integrations
+      .filter(
+        integration =>
+          Boolean(integration.has_active_integration) ||
+          (integration.status !== 'unconfigured' &&
+            integration.status !== 'disabled'),
+      )
+      .map(integration => integration.provider),
+  );
+  return VISIBLE_DRAFT_PAYMENT_PROVIDERS.filter(provider =>
+    selectedProviders.has(provider),
+  );
+}
+
+function mergeDraftWithCustomizationSecrets(
+  draftIntegrations: Record<
+    BillingCustomizationProvider,
+    DraftIntegrationConfig
+  >,
+  customization: BillingCustomization,
+): Record<BillingCustomizationProvider, DraftIntegrationConfig> {
+  const merged = cloneDraftIntegrations(draftIntegrations);
+  for (const integration of customization.integrations) {
+    const entry = merged[integration.provider];
+    const cleared = new Set(entry.cleared_secret_fields || []);
+    const savedSecrets = (integration.secret_configured_fields || []).filter(
+      field => !cleared.has(field),
+    );
+    entry.secret_configured_fields = Array.from(
+      new Set([...(entry.secret_configured_fields || []), ...savedSecrets]),
+    );
+  }
+  return merged;
 }
 
 function resolveDraftDomainStatus(
@@ -449,6 +489,19 @@ export function AdminBillingEntitlementDialog({
     }
 
     const timer = window.setTimeout(() => {
+      const persistedIntegrations = createEmptyDraftIntegrations();
+      for (const provider of selectedDraftPaymentProviders) {
+        persistedIntegrations[provider] = {
+          public_config: { ...draftIntegrations[provider].public_config },
+          secret_config: { ...draftIntegrations[provider].secret_config },
+          secret_configured_fields: [
+            ...(draftIntegrations[provider].secret_configured_fields || []),
+          ],
+          cleared_secret_fields: [
+            ...(draftIntegrations[provider].cleared_secret_fields || []),
+          ],
+        };
+      }
       void api.saveAdminBillingCustomizationDraft({
         creator_bid: creatorBid || undefined,
         creator_mobile: normalizedCreatorIdentifier || undefined,
@@ -467,7 +520,7 @@ export function AdminBillingEntitlementDialog({
         domain: {
           host: draftDomain,
         },
-        integrations: cloneDraftIntegrations(draftIntegrations),
+        integrations: persistedIntegrations,
       });
     }, 500);
 
@@ -490,6 +543,7 @@ export function AdminBillingEntitlementDialog({
     note,
     open,
     resolvedItem?.creator_bid,
+    selectedDraftPaymentProviders,
     submitting,
     values,
   ]);
@@ -551,7 +605,8 @@ export function AdminBillingEntitlementDialog({
                 ...Object.values(integration?.public_config || {}),
                 ...Object.values(integration?.secret_config || {}),
               ].some(value => String(value || '').trim() !== '') ||
-              Boolean(integration?.secret_configured_fields?.length),
+              Boolean(integration?.secret_configured_fields?.length) ||
+              Boolean(integration?.cleared_secret_fields?.length),
           );
         if (!hasSavedDraftContent) {
           if (creatorBid) {
@@ -584,7 +639,7 @@ export function AdminBillingEntitlementDialog({
             setDraftDomainStatus(nextDraftDomainStatus);
             setDraftIntegrations(nextDraftIntegrations);
             setSelectedDraftPaymentProviders(
-              resolveSelectedDraftPaymentProviders(nextDraftIntegrations),
+              resolveSelectedCustomizationPaymentProviders(customization),
             );
             setInitialActivePaymentProviders(
               resolveActiveVisiblePaymentProviders(customization),
@@ -610,6 +665,7 @@ export function AdminBillingEntitlementDialog({
         setDraftFaviconPreview(draft.branding.favicon_url || '');
         setDraftHomeUrl(draft.branding.home_url || '');
         setDraftDomain(draft.domain.host || '');
+        let loadedCustomization: BillingCustomization | null = null;
         if (creatorBid) {
           const customization = (await api.getAdminBillingCustomization(
             { creator_bid: creatorBid },
@@ -621,18 +677,25 @@ export function AdminBillingEntitlementDialog({
           ) {
             return;
           }
+          loadedCustomization = customization;
           setPersistedHomeUrl(customization.branding.home_url || '');
           setDraftDomainStatus(resolveDraftDomainStatus(customization));
           setInitialActivePaymentProviders(
             resolveActiveVisiblePaymentProviders(customization),
           );
         }
-        const nextDraftIntegrations = cloneDraftIntegrations(
+        const rawDraftIntegrations = cloneDraftIntegrations(
           draft.integrations || createEmptyDraftIntegrations(),
         );
+        const nextDraftIntegrations = loadedCustomization
+          ? mergeDraftWithCustomizationSecrets(
+              rawDraftIntegrations,
+              loadedCustomization,
+            )
+          : rawDraftIntegrations;
         setDraftIntegrations(nextDraftIntegrations);
         setSelectedDraftPaymentProviders(
-          resolveSelectedDraftPaymentProviders(nextDraftIntegrations),
+          resolveSelectedDraftPaymentProviders(rawDraftIntegrations),
         );
         draftHydratedRef.current = true;
       } catch {
