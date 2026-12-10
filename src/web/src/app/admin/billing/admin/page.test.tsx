@@ -2208,4 +2208,116 @@ describe('AdminBillingOperationsConsole', () => {
     );
     await waitFor(() => expect(submitButton).not.toBeDisabled());
   });
+
+  test('does not disable active providers when initial customization hydration fails and custom payments stay enabled', async () => {
+    mockGetAdminBillingEntitlements.mockResolvedValue({
+      items: [
+        {
+          creator_bid: 'creator-2',
+          creator_mobile: '13800138002',
+          creator_email: '',
+          creator_nickname: 'Teacher Two',
+          creator_identify: '13800138002',
+          source_kind: 'snapshot',
+          source_type: 'manual',
+          source_bid: '',
+          product_bid: '',
+          product_name_key: '',
+          effective_from: null,
+          effective_to: null,
+          feature_payload: {},
+          branding_enabled: false,
+          custom_domain_enabled: false,
+          custom_wechat_enabled: false,
+          custom_payment_enabled: true,
+          priority_class: 'standard',
+          analytics_tier: 'basic',
+          support_tier: 'self_serve',
+        },
+      ],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      page_count: 1,
+    });
+    mockGetAdminBillingCustomization
+      .mockRejectedValueOnce(new Error('temporary hydration error'))
+      .mockResolvedValue({
+        enabled: true,
+        creator_bid: 'creator-2',
+        capabilities: {
+          branding: false,
+          custom_domain: false,
+          custom_wechat: false,
+          custom_payment: true,
+        },
+        branding: {
+          logo_wide_url: '',
+          logo_square_url: '',
+          favicon_url: '',
+          home_url: '',
+        },
+        domains: {
+          creator_bid: 'creator-2',
+          custom_domain_enabled: false,
+          items: [],
+        },
+        integrations: [
+          {
+            integration_bid: 'int-wx-active',
+            provider: 'wechatpay',
+            status: 'verified',
+            has_active_integration: true,
+            public_config: {
+              app_id: 'wx-app-test',
+              mch_id: 'mch-test',
+              merchant_serial_no: 'SERIAL_TEST',
+              public_key_id: 'PUB_KEY_ID_0001',
+            },
+            secret_configured: true,
+            secret_configured_fields: [
+              'api_v3_key',
+              'private_key',
+              'public_key',
+            ],
+            callback_url: '',
+          },
+        ],
+      });
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.actions.viewDetail',
+      }),
+    );
+
+    const submitButton = screen.getByRole('button', {
+      name: 'module.billing.admin.entitlements.grant.submit',
+    });
+    await waitFor(() => expect(submitButton).not.toBeDisabled());
+    await user.click(submitButton);
+
+    await waitFor(() =>
+      expect(mockGrantAdminBillingEntitlement).toHaveBeenCalledTimes(1),
+    );
+    expect(
+      mockDisableAdminBillingCustomizationIntegration,
+    ).not.toHaveBeenCalled();
+  });
 });

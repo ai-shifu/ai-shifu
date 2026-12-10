@@ -904,7 +904,12 @@ export function AdminBillingEntitlementDialog({
         }
 
         let activeProvidersSnapshot = initialActivePaymentProviders;
-        if (resolvedItem?.creator_bid && !customizationLoadedRef.current) {
+        const hasLoadedPaymentSelection = customizationLoadedRef.current;
+        if (
+          resolvedItem?.creator_bid &&
+          !hasLoadedPaymentSelection &&
+          !values.custom_payment_enabled
+        ) {
           const latestCustomization = (await api.getAdminBillingCustomization(
             { creator_bid: resolvedItem.creator_bid },
             { skipErrorToast: true },
@@ -919,11 +924,15 @@ export function AdminBillingEntitlementDialog({
               hasDraftIntegrationValue(draftIntegrations[provider]),
             )
           : [];
-        const providersToDisable = activeProvidersSnapshot.filter(
-          provider =>
-            !values.custom_payment_enabled ||
-            !selectedDraftPaymentProviders.includes(provider),
-        );
+        const providersToDisable = activeProvidersSnapshot.filter(provider => {
+          if (!values.custom_payment_enabled) {
+            return true;
+          }
+          if (!hasLoadedPaymentSelection) {
+            return false;
+          }
+          return !selectedDraftPaymentProviders.includes(provider);
+        });
 
         for (const provider of providersToDisable) {
           if (isTrackedAdminPaymentProvider(provider)) {
