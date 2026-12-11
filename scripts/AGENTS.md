@@ -58,6 +58,9 @@ under `scripts/`, including translation utilities and AI-doc tooling.
   knowledge metadata, and generated-file model after doc-tooling changes.
 - `python scripts/check_architecture_boundaries.py` validates the committed
   frontend/backend boundary baseline and fixture coverage.
+- `python scripts/check_weak_test_shapes.py` checks frontend tests for known
+  weak assertions. Keep each rule and its fixtures aligned so Static Checks
+  and lefthook enforce the same behavior.
 
 - `python scripts/build_repo_knowledge_index.py` regenerates the knowledge
   indexes, generated document inventory, and ignored harness health snapshot.

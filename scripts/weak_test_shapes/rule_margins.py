@@ -1,0 +1,103 @@
+"""Reject one-sided layout margin assertions."""
+
+from __future__ import annotations
+
+import re
+
+from ._support import TestCase, Violation, line_number
+
+FIXTURE_RULES = {
+    "bad/login-margin.spec.ts": "one-sided-margin",
+    "good/login-margin.spec.ts": "",
+    "bad/viewport-margin.spec.ts": "one-sided-margin",
+}
+
+
+MARGIN_NAME_RE = re.compile(r"^[A-Za-z_][\w.]*[Mm]argin\w*$")
+
+
+EDGE_MEMBER_RE = re.compile(r"^(?P<box>[A-Za-z_]\w*!?)\.(?P<axis>[xy])$")
+
+
+FAR_EDGE_RE = re.compile(
+    r"^(?P<edge>(?P<box>[A-Za-z_]\w*!?)\.[xy])\+(?P=box)\.(?P<size>width|height)$"
+)
+
+
+EDGE_DIMENSIONS = {"x": "width", "y": "height"}
+
+
+HORIZONTAL_MARGIN_RE = re.compile(
+    r"^[A-Za-z_][\w.]*-[A-Za-z_][\w!]*\.x-[A-Za-z_][\w!]*\.width$"
+)
+
+
+VERTICAL_MARGIN_RE = re.compile(
+    r"^[A-Za-z_][\w.]*-[A-Za-z_][\w!]*\.y-[A-Za-z_][\w!]*\.height$"
+)
+
+
+EXPECT_BOUND_RE = re.compile(
+    r"expect\(\s*(?P<expr>[^()\n]+)\s*\)\s*\.\s*"
+    r"(?P<matcher>toBe(?:Less|Greater)Than(?:OrEqual)?)\s*\("
+)
+
+
+def is_margin_expr(expr: str) -> bool:
+    """Return whether expr is a margin or a box edge used as a margin."""
+    compact = re.sub(r"\s+", "", expr)
+    return any(
+        pattern.fullmatch(compact)
+        for pattern in (
+            MARGIN_NAME_RE,
+            EDGE_MEMBER_RE,
+            HORIZONTAL_MARGIN_RE,
+            VERTICAL_MARGIN_RE,
+        )
+    )
+
+
+def margin_violations(path: str, case: TestCase) -> list[Violation]:
+    """Return one-sided margin assertions in one test."""
+    bounds: dict[str, set[str]] = {}
+    lines: dict[str, int] = {}
+    far_edges: set[str] = set()
+    for match in EXPECT_BOUND_RE.finditer(case.body):
+        expr = match.group("expr").split(",", 1)[0].strip()
+        key = re.sub(r"\s+", "", expr)
+        matcher = match.group("matcher")
+        kind = "lower" if "Greater" in matcher else "upper"
+        far_edge = FAR_EDGE_RE.fullmatch(key)
+        if far_edge and kind == "upper":
+            edge = far_edge.group("edge")
+            if EDGE_DIMENSIONS[edge[-1]] == far_edge.group("size"):
+                far_edges.add(edge)
+        if not is_margin_expr(expr):
+            continue
+        edge = EDGE_MEMBER_RE.fullmatch(key)
+        if edge and not matcher.endswith("OrEqual"):
+            target = case.body[match.end() :].split(")", 1)[0].strip()
+            peer_edge = EDGE_MEMBER_RE.fullmatch(target)
+            if peer_edge and peer_edge.group("axis") == edge.group("axis"):
+                continue
+        bounds.setdefault(key, set()).add(kind)
+        lines.setdefault(
+            key, case.body_line + line_number(case.body, match.start()) - 1
+        )
+    violations: list[Violation] = []
+    for key, kinds in bounds.items():
+        if kinds == {"lower", "upper"} or (kinds == {"lower"} and key in far_edges):
+            continue
+        missing = "lower" if "lower" not in kinds else "upper"
+        message = (
+            "This margin check has only one bound, so overflow still passes. "
+            f"Add the {missing} bound, or call expectMarginWithin(margin, min, max) "
+            "or expectBoxInsideParent from src/web/src/test-support/layout-assertions.ts."
+        )
+        violations.append(Violation(path, lines[key], "one-sided-margin", message))
+    return violations
+
+
+def scan(path: str, _text: str, cases: list[TestCase]) -> list[Violation]:
+    """Check the test callbacks in this file."""
+    return [violation for case in cases for violation in margin_violations(path, case)]
