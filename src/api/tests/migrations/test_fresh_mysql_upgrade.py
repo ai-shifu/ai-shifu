@@ -11,6 +11,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.dialects.mysql import TEXT
 from sqlalchemy.engine import make_url
 
 API_ROOT = Path(__file__).resolve().parents[2]
@@ -81,53 +82,18 @@ def _migration_subprocess_script() -> str:
     return textwrap.dedent(
         """
         import os
-        import sys
-        import types
 
         os.environ["SKIP_LOAD_DOTENV"] = "1"
         os.environ["SKIP_APP_AUTOCREATE"] = "1"
         os.environ["SECRET_KEY"] = "mysql-migration-smoke"
         os.environ["LLM_MODEL_1_NAME"] = "Test model"
-        os.environ["LLM_MODEL_1_ID"] = "gpt-test"
+        os.environ["LLM_MODEL_1_ID"] = "openai/gpt-4o-mini"
+        os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
         os.environ["OPENAI_API_KEY"] = "test-key"
         os.environ["SAAS_DB_URI"] = os.environ["SQLALCHEMY_DATABASE_URI"]
         os.environ["ADMIN_DB_URI"] = os.environ["SQLALCHEMY_DATABASE_URI"]
         os.environ["REDIS_HOST"] = ""
         os.environ["REDIS_PORT"] = ""
-
-        litellm = types.ModuleType("litellm")
-        litellm.completion = lambda *args, **kwargs: None
-        litellm.get_max_tokens = lambda _model: 4096
-        sys.modules["litellm"] = litellm
-
-        langfuse = types.ModuleType("langfuse")
-
-        class _Langfuse:
-            def __init__(self, *args, **kwargs):
-                pass
-
-        langfuse.Langfuse = _Langfuse
-        sys.modules["langfuse"] = langfuse
-
-        client_mod = types.ModuleType("langfuse.client")
-
-        class StatefulSpanClient:
-            pass
-
-        class StatefulTraceClient:
-            pass
-
-        client_mod.StatefulSpanClient = StatefulSpanClient
-        client_mod.StatefulTraceClient = StatefulTraceClient
-        sys.modules["langfuse.client"] = client_mod
-
-        model_mod = types.ModuleType("langfuse.model")
-
-        class ModelUsage:
-            pass
-
-        model_mod.ModelUsage = ModelUsage
-        sys.modules["langfuse.model"] = model_mod
 
         from app import create_app
         from flask_migrate import upgrade
@@ -172,6 +138,10 @@ def test_fresh_mysql_upgrade_reaches_head() -> None:
         user_columns = {
             column["name"]: column for column in inspector.get_columns("user_users")
         }
+        variable_value_indexes = {
+            index["name"]: tuple(index["column_names"])
+            for index in inspector.get_indexes("var_variable_values")
+        }
         provider_price_indexes = {
             index["name"]: tuple(index["column_names"])
             for index in inspector.get_indexes("bill_product_provider_prices")
@@ -192,7 +162,11 @@ def test_fresh_mysql_upgrade_reaches_head() -> None:
             "learn_lesson_feedbacks",
             "bill_product_provider_prices",
         }.issubset(tables)
-        assert str(user_columns["avatar"]["type"]).upper() == "TEXT"
+        assert variable_value_indexes["ix_var_variable_values_user_bid_shifu_bid"] == (
+            "user_bid",
+            "shifu_bid",
+        )
+        assert type(user_columns["avatar"]["type"]) is TEXT
         assert provider_price_indexes[
             "ix_bill_product_provider_prices_product_status"
         ] == ("product_bid", "status")
