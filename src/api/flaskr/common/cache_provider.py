@@ -185,12 +185,16 @@ class _InMemoryLock:
         self, blocking: bool = True, blocking_timeout: int | None = None
     ) -> bool:
         slot = self._provider._checkout_lock_slot(self._key)
-        if not blocking:
-            acquired = slot.lock.acquire(blocking=False)
-        elif blocking_timeout is None:
-            acquired = slot.lock.acquire()
-        else:
-            acquired = slot.lock.acquire(timeout=blocking_timeout)
+        try:
+            if not blocking:
+                acquired = slot.lock.acquire(blocking=False)
+            elif blocking_timeout is None:
+                acquired = slot.lock.acquire()
+            else:
+                acquired = slot.lock.acquire(timeout=blocking_timeout)
+        except BaseException:
+            self._provider._return_lock_slot(self._key, slot)
+            raise
         if not acquired:
             # A failed attempt leaves an existing hold untouched, like Redis.
             self._provider._return_lock_slot(self._key, slot)

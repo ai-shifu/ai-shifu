@@ -267,6 +267,22 @@ def test_failed_reacquire_keeps_the_existing_hold(memory: SimpleNamespace) -> No
     assert provider.lock("same").acquire(blocking=False)
 
 
+def test_rejected_acquire_does_not_leave_the_lock_key_behind(
+    memory: SimpleNamespace,
+) -> None:
+    provider = memory.provider
+    lock = provider.lock("same")
+    with pytest.raises(ValueError, match="timeout"):
+        lock.acquire(blocking_timeout=-2)
+    assert provider._locks == {}
+    assert lock.acquire(blocking=False)
+    with pytest.raises(ValueError, match="timeout"):
+        lock.acquire(blocking_timeout=-2)
+    assert lock.extend(10)
+    lock.release()
+    assert provider._locks == {}
+
+
 def test_waiter_keeps_named_lock_shared_while_holder_releases(
     memory: SimpleNamespace,
 ) -> None:
