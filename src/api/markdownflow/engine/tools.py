@@ -1498,8 +1498,10 @@ async def interact(
     if display_question is not None:
         display_question = display_question.strip()
         if not localized_binding or len(display_question.splitlines()) != 1:
-            message = "Use display_question only for the complete, single-line translation of a leading authored question binding."
-            raise ModelRetry(message)
+            # The field only changes the label shown on the control; the answer key stays
+            # `question`. Rejecting a misplaced one spent the single feedback repair and
+            # interrupted the lesson, while dropping it at worst shows the authored wording.
+            display_question = None
     spec = InteractionSpec(
         type=type,
         question=question,

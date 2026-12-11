@@ -2169,8 +2169,7 @@
             "哪种标记能辨认已经校准的量杯？"
           ],
           "memory": {},
-          "pending": 1,
-          "retries": 1
+          "pending": 1
         }
       },
       {
@@ -2212,28 +2211,6 @@
           }
         ],
         "text": "用文字标出状态，颜色只作辅助。\n\n哪种标记能辨认已经校准的量杯？"
-      },
-      {
-        "calls": [
-          {
-            "name": "interact",
-            "args": {
-              "type": "single",
-              "question": "哪种标记能辨认已经校准的量杯？",
-              "options": [
-                {
-                  "display": "已校准"
-                },
-                {
-                  "display": "待测量"
-                },
-                {
-                  "display": "需要清洗"
-                }
-              ]
-            }
-          }
-        ]
       },
       {
         "calls": [
