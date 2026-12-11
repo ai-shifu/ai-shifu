@@ -158,27 +158,57 @@ class _InMemoryEntry:
     expires_at: float | None
 
 
+@dataclass
+class _InMemoryLockSlot:
+    lock: threading.Lock
+    users: int = 0
+
+
 class _InMemoryLock:
-    def __init__(self, lock: threading.Lock) -> None:
-        self._lock = lock
-        self._held = False
+    """Process-local named lock that keeps its slot only while it is in use.
+
+    The provider shares one slot per key among every holder and waiter, and
+    drops it once nobody holds or waits on it, so one-off lock keys do not
+    stay in memory for the life of the process.
+    """
+
+    def __init__(self, provider: InMemoryCacheProvider, key: str) -> None:
+        self._provider = provider
+        self._key = key
+        self._slot: _InMemoryLockSlot | None = None
+
+    @property
+    def _held(self) -> bool:
+        return self._slot is not None
 
     def acquire(
         self, blocking: bool = True, blocking_timeout: int | None = None
     ) -> bool:
-        if not blocking:
-            acquired = self._lock.acquire(blocking=False)
-        elif blocking_timeout is None:
-            acquired = self._lock.acquire()
-        else:
-            acquired = self._lock.acquire(timeout=blocking_timeout)
-        self._held = bool(acquired)
-        return acquired
+        slot = self._provider._checkout_lock_slot(self._key)
+        try:
+            if not blocking:
+                acquired = slot.lock.acquire(blocking=False)
+            elif blocking_timeout is None:
+                acquired = slot.lock.acquire()
+            else:
+                acquired = slot.lock.acquire(timeout=blocking_timeout)
+        except BaseException:
+            self._provider._return_lock_slot(self._key, slot)
+            raise
+        if not acquired:
+            # A failed attempt leaves an existing hold untouched, like Redis.
+            self._provider._return_lock_slot(self._key, slot)
+            return False
+        self._slot = slot
+        return True
 
     def release(self) -> None:
-        if self._held:
-            self._lock.release()
-            self._held = False
+        slot = self._slot
+        if slot is None:
+            return
+        self._slot = None
+        slot.lock.release()
+        self._provider._return_lock_slot(self._key, slot)
 
     def extend(self, additional_time: int, replace_ttl: bool = False) -> bool:
         _ = (additional_time, replace_ttl)
@@ -278,7 +308,7 @@ class InMemoryCacheProvider:
         """Initialize an empty process-local cache."""
         self._store: dict[str, _InMemoryEntry] = {}
         self._expiries = _ExpiryIndex()
-        self._locks: dict[str, threading.Lock] = {}
+        self._locks: dict[str, _InMemoryLockSlot] = {}
         self._mu = threading.RLock()
 
     def _now(self) -> float:
@@ -422,12 +452,24 @@ class InMemoryCacheProvider:
     ) -> CacheLock:
         """Create a process-local fallback lock for the supplied key."""
         _ = (timeout, blocking_timeout, thread_local)
+        return _InMemoryLock(self, key)
+
+    def _checkout_lock_slot(self, key: str) -> _InMemoryLockSlot:
+        """Return the shared slot for ``key`` and count the caller as a user."""
         with self._mu:
-            lock = self._locks.get(key)
-            if lock is None:
-                lock = threading.Lock()
-                self._locks[key] = lock
-        return _InMemoryLock(lock)
+            slot = self._locks.get(key)
+            if slot is None:
+                slot = _InMemoryLockSlot(lock=threading.Lock())
+                self._locks[key] = slot
+            slot.users += 1
+            return slot
+
+    def _return_lock_slot(self, key: str, slot: _InMemoryLockSlot) -> None:
+        """Stop counting one user and drop the slot once nobody holds or waits."""
+        with self._mu:
+            slot.users -= 1
+            if slot.users <= 0 and self._locks.get(key) is slot:
+                self._locks.pop(key, None)
 
 
 class FallbackCacheProvider:
