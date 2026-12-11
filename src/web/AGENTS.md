@@ -96,6 +96,9 @@ hard frontend constraints close to `src/web/`.
 ## Tests
 
 - Run focused Jest tests for the touched domain first.
+- Run `python scripts/check_weak_test_shapes.py` from the repository root
+  to check frontend tests for known weak assertions. Use its diagnostics
+  to find the evidence each assertion needs.
 - For each new or changed Umami event, assert the exact event name and allowlisted
   payload, sensitive-field absence, trigger timing, eligibility and deduplication,
   all relevant terminal outcomes, and continued business behavior when tracking
