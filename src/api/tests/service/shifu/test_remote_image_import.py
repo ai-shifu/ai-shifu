@@ -9,10 +9,7 @@ from typing import TYPE_CHECKING, Self
 
 import pytest
 from flask import Flask
-from flaskr.common.safe_outbound import (
-    OutboundResponseTooLargeError,
-    SafeOutboundClient,
-)
+from flaskr.common.safe_outbound import OutboundUrlPolicy, SafeOutboundClient
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.shifu import funcs
 from urllib3.response import HTTPResponse
@@ -59,12 +56,6 @@ class _Client:
     ) -> _Response:
         self.calls.append((method, url, dict(headers)))
         return self.response
-
-
-class _FailingClient:
-    def request(self, *_args: object, **_kwargs: object) -> object:
-        message = "outbound response exceeds the configured byte limit"
-        raise OutboundResponseTooLargeError(message)
 
 
 @pytest.fixture
@@ -247,28 +238,43 @@ def test_remote_image_import_preserves_unsupported_type_error(
     assert capture_resource_write == []
 
 
-def test_remote_image_import_rejects_oversized_response_before_storage(
+@pytest.mark.parametrize("extra_bytes", [0, 1])
+def test_remote_image_import_enforces_configured_limit_before_storage(
     monkeypatch: pytest.MonkeyPatch,
     service_app: Flask,
     capture_resource_write: list[object],
+    extra_bytes: int,
 ) -> None:
-    monkeypatch.setattr(
-        funcs,
-        "SafeOutboundClient",
-        lambda **_kwargs: _FailingClient(),
-    )
-    storage_calls = _mock_storage(monkeypatch)
+    limit = 128
+    service_app.config["COURSE_UPLOAD_MAX_BYTES"] = limit
+    file_bytes = b"x" * (limit + extra_bytes)
 
-    with pytest.raises(AppError) as error:
-        funcs.upload_url(
-            service_app,
-            "teacher-1",
-            "https://images.example/large.png",
+    def client_factory(*, policy: OutboundUrlPolicy) -> SafeOutboundClient:
+        return SafeOutboundClient(
+            policy=policy,
+            resolver=lambda *_args: ("93.184.216.34",),
+            transport=lambda *_args, **_kwargs: HTTPResponse(
+                body=BytesIO(file_bytes),
+                status=200,
+                headers={"Content-Type": "image/png"},
+                preload_content=False,
+            ),
         )
 
-    _assert_error_code(error.value, "server.file.fileDownloadFailed")
-    assert storage_calls == []
-    assert capture_resource_write == []
+    monkeypatch.setattr(funcs, "SafeOutboundClient", client_factory)
+    storage_calls = _mock_storage(monkeypatch)
+
+    url = "https://images.example/large.png"
+    if extra_bytes:
+        with pytest.raises(AppError) as error:
+            funcs.upload_url(service_app, "teacher-1", url)
+        _assert_error_code(error.value, "server.file.fileDownloadFailed")
+        assert storage_calls == []
+        assert capture_resource_write == []
+    else:
+        assert funcs.upload_url(service_app, "teacher-1", url)
+        assert storage_calls[0]["file_content"].read() == file_bytes
+        assert len(capture_resource_write) == 1
 
 
 @pytest.mark.parametrize("status", [301, 404, 500])

@@ -8,14 +8,17 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from flask import request
+from flask import Flask, Request, request
+from flaskr.common.http import init_sensitive_body_policy
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
+from flaskr.route.common import register_common_handler
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.shifu import route as shifu_routes
 from flaskr.service.shifu import shifu_draft_funcs
 from flaskr.service.shifu.models import AiCourseAuth, DraftShifu
 from werkzeug.http import parse_options_header
+from werkzeug.test import EnvironBuilder
 
 from tests.common.fixtures.fake_llm import fake_chat_llm
 
@@ -780,6 +783,83 @@ def test_file_upload_forwards_uploaded_bytes_and_defaults_resource_identifier(
     assert response.get_json(force=True)["data"] == {"resource_id": "uploaded"}
     assert handler.call_args.args[:3] == (app, "teacher", "")
     assert handler.call_args.args[3].filename == "notes.txt"
+
+
+@pytest.mark.parametrize("extra_bytes", [0, 1])
+def test_course_file_upload_enforces_default_file_limit(
+    test_client: object, monkeypatch: pytest.MonkeyPatch, extra_bytes: int
+) -> None:
+    file_bytes = b"x" * (10 * 1024 * 1024 + extra_bytes)
+
+    def upload(_app: object, _user: str, _resource: str, file: object) -> str:
+        assert not hasattr(request, "_cached_data")
+        assert file.stream.read() == file_bytes
+        return "uploaded"
+
+    handler = Mock(side_effect=upload)
+    monkeypatch.setattr(shifu_routes, "upload_file", handler)
+
+    response = test_client.post(
+        f"{PREFIX}/upfile",
+        headers={**HEADERS, "Accept-Language": "fr-FR"},
+        data={"file": (BytesIO(file_bytes), "course.png"), "resource_id": "existing"},
+    )
+
+    assert response.get_json()["code"] == (413 if extra_bytes else 0)
+    assert handler.call_count == (0 if extra_bytes else 1)
+    if extra_bytes:
+        assert (
+            response.get_json()["message"]
+            == "Le fichier dépasse la taille maximale autorisée."
+        )
+
+
+def test_course_upload_limits_each_request_independently(
+    monkeypatch: pytest.MonkeyPatch, authoring_user: SimpleNamespace
+) -> None:
+    limit = 128
+    app = Flask(__name__)
+    app.config["COURSE_UPLOAD_MAX_BYTES"] = limit
+    init_sensitive_body_policy(app)
+    register_common_handler(app)
+    shifu_routes.register_shifu_routes(app)
+
+    @app.before_request
+    def set_test_user() -> None:
+        request.user = authoring_user
+
+    handler = Mock(return_value="uploaded")
+    monkeypatch.setattr(shifu_routes, "upload_file", handler)
+    client = app.test_client()
+    for size in (limit, limit + 1, limit):
+        response = client.post(
+            f"{PREFIX}/upfile", data={"file": (BytesIO(b"x" * size), "course.png")}
+        )
+        assert response.get_json()["code"] == (413 if size > limit else 0)
+
+    assert handler.call_count == 2
+
+
+def test_course_upload_rejects_an_oversized_body_without_reading_it(
+    test_client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handler = Mock()
+    monkeypatch.setattr(shifu_routes, "upload_file", handler)
+    body = BytesIO(b"unread")
+    environment = EnvironBuilder(
+        path=f"{PREFIX}/upfile",
+        method="POST",
+        content_type="multipart/form-data; boundary=test",
+        headers=HEADERS,
+    ).get_environ()
+    environment["wsgi.input"] = body
+    environment["CONTENT_LENGTH"] = str(10 * 1024 * 1024 + 64 * 1024 + 1)
+
+    response = test_client.open(Request(environment))
+
+    assert response.get_json()["code"] == 413
+    assert body.tell() == 0
+    handler.assert_not_called()
 
 
 def test_file_upload_requires_a_file(test_client: object) -> None:
