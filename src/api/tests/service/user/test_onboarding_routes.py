@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from flaskr.dao import db
 from flaskr.service.user.models import UserInfo as UserEntity
 from flaskr.service.user.models import UserOnboardingState
-from flaskr.service.user.onboarding import _serialize_datetime
 from flaskr.service.user.utils import generate_token as generate_uncommitted_token
 from flaskr.util.datetime import now_utc
 from sqlalchemy.exc import IntegrityError
@@ -44,19 +43,6 @@ def _create_user(
     )
     db.session.add(user)
     return user
-
-
-def test_serialize_datetime_emits_explicit_utc_suffix() -> None:
-    assert _serialize_datetime(None) is None
-    assert _serialize_datetime(datetime(2026, 6, 17, 12, 5, 0)) == (
-        "2026-06-17T12:05:00Z"
-    )
-    assert (
-        _serialize_datetime(
-            datetime(2026, 6, 17, 20, 5, 0, tzinfo=timezone(timedelta(hours=8)))
-        )
-        == "2026-06-17T12:05:00Z"
-    )
 
 
 def test_onboarding_status_returns_eligible_creator_scene_state(

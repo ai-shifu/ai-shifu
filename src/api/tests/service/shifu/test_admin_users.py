@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -106,7 +106,7 @@ from flaskr.service.user.models import (
     UserInfo as UserEntity,
 )
 from flaskr.service.user.repository import create_user_entity, upsert_credential
-from flaskr.util.datetime import now_utc
+from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.billing_products import build_bill_products
 from tests.common.fixtures.model_factories import (
@@ -176,11 +176,11 @@ def _isolate_tables(app: object) -> object:
         _clear_tables()
 
 
-def _z(value: object) -> object:
-    """Serialize a datetime the way flaskr.route.common.fmt does (UTC ISO 'Z')."""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+def _z(value: datetime) -> str:
+    """Match ``to_utc_iso`` for an operator timestamp."""
+    serialized = to_utc_iso(value)
+    assert serialized is not None
+    return serialized
 
 
 def _build_active_window(
