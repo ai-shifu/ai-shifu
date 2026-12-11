@@ -12,7 +12,6 @@
 | `ARCHITECTURE.md` | AI-Shifu Architecture Map | `reference` | `reference` | `repo` | `-` | `true` |
 | `CONTRIBUTING.md` | Contributing to AI-Shifu | `reference` | `reference` | `repo` | `-` | `false` |
 | `GEMINI.md` | GEMINI.md | `alias` | `alias` | `repo` | `-` | `false` |
-| `GLOSSARY.md` | AI Shifu | `reference` | `reference` | `repo` | `-` | `false` |
 | `INSTALL_MANUAL.md` | INSTALL FROM SOURCE CODE STEP BY STEP | `reference` | `reference` | `repo` | `-` | `false` |
 | `PLANS.md` | AI-Shifu ExecPlans | `reference` | `reference` | `repo` | `-` | `true` |
 | `README.md` | Core Capabilities | `reference` | `reference` | `repo` | `-` | `false` |

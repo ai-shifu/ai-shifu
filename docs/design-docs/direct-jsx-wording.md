@@ -12,7 +12,7 @@ AI Shifu owns a standalone TypeScript checker. Developers and frontend CI invoke
 
 Developers run the command on demand locally. Frontend CI is the sole automatic gate for v1. Each run reports every match with its file, line, column, wording location (JSX text or `aria-label`), and the fixed text that triggered it. For a template match, point to the fixed wording so the developer can choose the appropriate translation key.
 
-The first version checks [direct JSX wording](../../GLOSSARY.md) because following helpers, assignments, and spread props made the previous checker difficult to maintain. A direct child or explicit `aria-label` qualifies when its literal value contains a Unicode letter. This includes screen-reader text and a literal `X` used as a close control.
+The first version checks direct JSX wording because following helpers, assignments, and spread props made the previous checker difficult to maintain. A direct child or explicit `aria-label` qualifies when its literal value contains a Unicode letter. This includes screen-reader text and a literal `X` used as a close control.
 
 For a template written directly in either position, apply the same letter check to its fixed text. For example, `` `Save ${count}` `` contains the fixed word `Save`, while `` `${ariaLabel} (${count})` `` contributes only a space and parentheses. V1 leaves the expressions inside `${…}` untraced.
 
