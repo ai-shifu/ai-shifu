@@ -64,6 +64,13 @@ jobs:
         working-directory: src/web
         run: npm ci
 
+      - name: Check direct JSX wording
+        if: steps.frontend-changes.outputs.run == 'true'
+        working-directory: src/web
+        run: |
+          node --test scripts/check-jsx-wording.test.ts
+          npm run check:jsx-wording
+
       - name: Run frontend tests
         if: steps.frontend-changes.outputs.run == 'true'
         working-directory: src/web

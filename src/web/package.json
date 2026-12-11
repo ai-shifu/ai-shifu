@@ -22,7 +22,8 @@
     "test:e2e:headed": "npx @playwright/test test --headed",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "i18n:keys": "node ../../scripts/generate_i18n_keys.js"
+    "i18n:keys": "node ../../scripts/generate_i18n_keys.js",
+    "check:jsx-wording": "node scripts/check-jsx-wording.mts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -97,6 +98,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/reveal.js": "^5.2.2",
+    "character-entities-html4": "2.1.0",
     "esbuild": "0.28.2",
     "eslint": "^9",
     "eslint-config-next": "^15.5.19",
