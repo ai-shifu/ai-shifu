@@ -156,6 +156,9 @@ perfect AI behavior.
   `CURRENT_TIMESTAMP` defaults and naked `datetime.now()` / `datetime.utcnow()`
   for stored times. They depend on the DB session or process time zone and
   reintroduce the UTC-vs-local drift; use `now_utc()` instead.
+- Do not strip a timezone with `replace(tzinfo=None)`. That keeps the wall
+  clock and drops the offset. Convert with `to_naive_utc()` in
+  `src/api/flaskr/util/datetime.py`.
 - Do not bypass the read-side UTC contract: avoid emitting API datetimes with a
   naive `datetime.isoformat()` / `strftime(...)` (no `Z`), do not localize
   display times server-side from a request/browser `?timezone=` param, and do
@@ -222,6 +225,9 @@ Contributors have one place to check the required commit title and body format.
   and migration history, and that reviewed return annotations stay concrete.
 - `python scripts/check_dev_tools.py` verifies lefthook and its underlying
   tools are installed, so the pre-commit hooks are not silently skipped.
+- `python scripts/check_naive_utc.py` rejects `replace(tzinfo=None)` under
+  `src/api/flaskr/` outside `to_naive_utc()`. That call keeps the wall clock
+  and drops the offset.
 - `lefthook run pre-commit --all-files` is the repository-wide verification
   gate before a commit-sized change lands.
 

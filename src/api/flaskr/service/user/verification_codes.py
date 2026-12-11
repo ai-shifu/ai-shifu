@@ -21,7 +21,7 @@ from flaskr.dao import db, get_redis_client
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.common.phone_numbers import normalize_phone_identifier
 from flaskr.service.user.models import UserVerifyCode
-from flaskr.util.datetime import now_utc
+from flaskr.util.datetime import now_utc, to_naive_utc
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -209,10 +209,7 @@ def _mark_verification_code_consumed(
 def _is_within_seconds(value: dt.datetime, *, seconds: int) -> bool:
     if value is None:
         return False
-    # Defensive: keep the original value if tzinfo manipulation fails.
-    with contextlib.suppress(Exception):
-        if value.tzinfo is not None:
-            value = value.replace(tzinfo=None)
+    value = to_naive_utc(value)
     now = now_utc()
     return (now - value).total_seconds() <= seconds
 

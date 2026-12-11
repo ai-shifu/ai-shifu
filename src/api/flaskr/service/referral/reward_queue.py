@@ -12,7 +12,7 @@ from flaskr.service.billing.models import (
     CreditLedgerEntry,
     CreditWalletBucket,
 )
-from flaskr.util.datetime import NAIVE_DATETIME_MAX
+from flaskr.util.datetime import NAIVE_DATETIME_MAX, to_naive_utc
 
 from .consts import (
     REFERRAL_REWARD_STATUS_CANCELED,
@@ -50,7 +50,7 @@ def _normalize_dict(value: object) -> dict[str, object]:
 
 def _parse_metadata_datetime(value: object) -> datetime | None:
     if isinstance(value, datetime):
-        return value
+        return to_naive_utc(value)
     normalized = _normalize_text(value)
     if not normalized:
         return None
@@ -58,7 +58,7 @@ def _parse_metadata_datetime(value: object) -> datetime | None:
         parsed = datetime.fromisoformat(normalized)
     except ValueError:
         return None
-    return parsed.replace(tzinfo=None) if parsed.tzinfo is not None else parsed
+    return to_naive_utc(parsed)
 
 
 def _billing_artifact_bid(reward: ReferralInviteReward, key: str) -> str:

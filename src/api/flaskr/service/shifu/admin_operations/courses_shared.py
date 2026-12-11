@@ -6,7 +6,7 @@ Split mechanically out of the former giant module (backend overhaul B5).
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from flask import current_app
@@ -37,7 +37,7 @@ from flaskr.service.user.models import (
 from flaskr.service.user.models import (
     UserInfo as UserEntity,
 )
-from flaskr.util.datetime import NAIVE_DATETIME_MIN
+from flaskr.util.datetime import NAIVE_DATETIME_MIN, to_naive_utc
 from sqlalchemy import case, or_
 
 COURSE_STATUS_PUBLISHED = "published"
@@ -297,9 +297,7 @@ def _coerce_operator_datetime(value: object) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        if value.tzinfo is not None:
-            return value.astimezone(UTC).replace(tzinfo=None)
-        return value
+        return to_naive_utc(value)
     if isinstance(value, str):
         normalized = value.strip()
         if not normalized:
@@ -314,9 +312,7 @@ def _coerce_operator_datetime(value: object) -> datetime | None:
                 value,
             )
             return None
-        if parsed.tzinfo is not None:
-            return parsed.astimezone(UTC).replace(tzinfo=None)
-        return parsed
+        return to_naive_utc(parsed)
     current_app.logger.warning(
         "Unexpected operator datetime value type '%s'",
         type(value).__name__,
