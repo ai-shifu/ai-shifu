@@ -1,5 +1,6 @@
 import React from 'react';
 import { deserialize, serialize } from 'node:v8';
+import type { UploadProps } from 'markdown-flow-ui/editor';
 import api from '@/api';
 import { toast } from '@/hooks/use-toast';
 import { ShifuProvider } from '@/store/use-shifu';
@@ -530,6 +531,55 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(mockUseDebugSession).toHaveBeenLastCalledWith(
       expect.objectContaining({ creditInsufficientAudience: 'teacher' }),
     );
+  });
+
+  test('shows the localized lesson image size error and allows the next upload', async () => {
+    setLessonNode();
+    const message = 'Le fichier dépasse la taille maximale autorisée.';
+    const uploadedUrl = '/api/storage/courses/lesson-image';
+    const file = new File(['image'], 'lesson.png', { type: 'image/png' });
+    const onError = jest.fn();
+    const onSuccess = jest.fn();
+    const originalFetch = globalThis.fetch;
+    const uploadResponse = jest
+      .fn()
+      .mockResolvedValueOnce({ code: 413, message })
+      .mockResolvedValueOnce({ code: 0, data: uploadedUrl });
+    const fetchMock = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json:
+        url === '/api/config'
+          ? async () => ({ apiBaseUrl: 'https://example.com' })
+          : uploadResponse,
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    try {
+      render(<ScriptEditor id='shifu-1' />);
+      await screen.findByTestId('markdown-editor');
+      const { uploadProps } = mockMarkdownFlowEditor.mock.lastCall?.[0] as {
+        uploadProps: UploadProps;
+      };
+
+      await uploadProps.customRequest?.({ file, onError, onSuccess });
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message }),
+      );
+      expect(onSuccess).not.toHaveBeenCalled();
+
+      await uploadProps.customRequest?.({ file, onError, onSuccess });
+      expect(onSuccess).toHaveBeenCalledWith(uploadedUrl);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(toast).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/shifu\/upfile$/),
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test('shows explicit input and style keys through ordinary preview variables', async () => {
