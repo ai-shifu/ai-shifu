@@ -115,6 +115,10 @@ pre-commit:
       glob: "{scripts/check_utc_iso_serialization.py,src/api/flaskr/**/*.py}"
       run: python3 scripts/check_utc_iso_serialization.py
 
+    check-weak-test-shapes:
+      glob: "{scripts/check_weak_test_shapes.py,scripts/weak_test_shapes/*.py,scripts/testdata/weak_test_shapes/**,src/web/**/*.{test,spec}.{ts,tsx},src/web/src/test-support/**,src/web/jest.setup.js}"
+      run: python3 scripts/check_weak_test_shapes.py
+
 commit-msg:
   commands:
     commitizen:
