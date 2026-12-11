@@ -1,6 +1,7 @@
 """Exercise cache expiration, conditional writes, fallback and lock ownership."""
 
 import gc
+import threading
 import time
 import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
@@ -236,6 +237,66 @@ def test_named_locks_prevent_competing_acquisition_and_release_only_owned_lock(
     assert not first.extend(10)
     assert second.acquire(blocking=True, blocking_timeout=0)
     second.release()
+
+
+def test_released_lock_keys_do_not_stay_in_memory(memory: SimpleNamespace) -> None:
+    provider = memory.provider
+    for index in range(1_000):
+        lock = provider.lock(f"one-off-{index}")
+        assert lock.acquire(blocking=False)
+        lock.release()
+    unused = provider.lock("never-acquired")
+    contended = provider.lock("contended")
+    assert contended.acquire()
+    assert not provider.lock("contended").acquire(blocking=False)
+    assert not provider.lock("contended").acquire(blocking_timeout=0)
+    contended.release()
+    unused.release()
+    assert provider._locks == {}
+
+
+def test_failed_reacquire_keeps_the_existing_hold(memory: SimpleNamespace) -> None:
+    provider = memory.provider
+    lock = provider.lock("same")
+    assert lock.acquire()
+    assert not lock.acquire(blocking=False)
+    assert lock.extend(10)
+    assert not provider.lock("same").acquire(blocking=False)
+    lock.release()
+    assert provider._locks == {}
+    assert provider.lock("same").acquire(blocking=False)
+
+
+def test_waiter_keeps_named_lock_shared_while_holder_releases(
+    memory: SimpleNamespace,
+) -> None:
+    provider = memory.provider
+    holder = provider.lock("job")
+    assert holder.acquire()
+    waiter_acquired = threading.Event()
+    waiter_may_release = threading.Event()
+
+    def wait_for_lock() -> None:
+        waiter = provider.lock("job")
+        assert waiter.acquire(blocking_timeout=5)
+        waiter_acquired.set()
+        assert waiter_may_release.wait(timeout=5)
+        waiter.release()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(wait_for_lock)
+        deadline = time.monotonic() + 5
+        while provider._locks["job"].users < 2:
+            assert time.monotonic() < deadline, "waiter never started waiting"
+            time.sleep(0.001)
+        holder.release()
+        assert waiter_acquired.wait(timeout=5)
+        # The waiter still holds the same named lock, so a newcomer must not
+        # get a fresh lock object for the key.
+        assert not provider.lock("job").acquire(blocking=False)
+        waiter_may_release.set()
+        future.result(timeout=5)
+    assert provider._locks == {}
 
 
 @pytest.mark.parametrize(
