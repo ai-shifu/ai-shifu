@@ -16,6 +16,8 @@ FIXTURE_RULES = {
     "bad/combined-fit-disjunction.spec.ts": "horizontal-only-fit",
     "bad/combined-fit-unrelated-helper.spec.ts": "horizontal-only-fit",
     "good/combined-fit.spec.ts": "",
+    "bad/at-least-two-lines.spec.ts": "horizontal-only-fit",
+    "good/at-least-one-line.spec.ts": "",
     "good/phone-note-fit.spec.ts": "",
 }
 
@@ -24,7 +26,10 @@ FITS_VERTICAL_RE = re.compile(r"\bfitsVertically\b")
 TOP_EDGE_RE = re.compile(r"\b(?:rect|bounds)\.top\b")
 BOTTOM_EDGE_RE = re.compile(r"\b(?:rect|bounds)\.bottom\b")
 
-MULTILINE_RE = re.compile(r"\.lines\b[\s\S]{0,80}?toBeGreaterThan\s*\(\s*1\s*\)")
+LINE_COUNT_ASSERT_RE = re.compile(
+    r"\.lines\s*(?:,\s*)?\)\s*\.\s*toBeGreaterThan(?P<inclusive>OrEqual)?"
+    r"\s*\(\s*(?P<count>\d+)\s*\)"
+)
 
 INLINE_HORIZONTAL_FIT_RE = re.compile(
     r"rect\.left\b[\s\S]{0,160}?rect\.right\b|rect\.right\b[\s\S]{0,160}?rect\.left\b"
@@ -180,12 +185,20 @@ def defines_vertical_fit(text: str) -> bool:
     )
 
 
+def requires_wrapped_text(body: str) -> bool:
+    """Return whether a line-count assertion requires at least two lines."""
+    return any(
+        int(match["count"]) >= (2 if match["inclusive"] else 1)
+        for match in LINE_COUNT_ASSERT_RE.finditer(body)
+    )
+
+
 def horizontal_only_fit_violations(
     path: str, case: TestCase, has_vertical_fit: bool, combined_helpers: set[str]
 ) -> list[Violation]:
     """Report width-only assertions for wrapped text."""
     body = mask_non_code(case.body)
-    if has_vertical_fit and not MULTILINE_RE.search(body):
+    if has_vertical_fit and not requires_wrapped_text(body):
         return []
     assertions = fit_assertions(body)
     vertical = {
