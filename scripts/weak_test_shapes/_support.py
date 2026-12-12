@@ -81,9 +81,9 @@ def mask_non_code(text: str) -> str:
 
 
 def match_group(text: str, open_index: int) -> int:
-    """Return the index after the matching brace or parenthesis."""
+    """Return the index after the matching brace, bracket, or parenthesis."""
     opening = text[open_index]
-    closing = {"{": "}", "(": ")"}[opening]
+    closing = {"{": "}", "[": "]", "(": ")"}[opening]
     depth = 0
     cursor = open_index
     while cursor < len(text):
