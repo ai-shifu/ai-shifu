@@ -11,7 +11,7 @@ import React, {
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { UploadProps, EditMode } from 'markdown-flow-ui/editor';
+import type { EditMode, UploadProps } from 'markdown-flow-ui/editor';
 import { extractVariableNames } from 'remark-flow';
 import { Rnd } from 'react-rnd';
 import { useTranslation } from 'react-i18next';
@@ -27,16 +27,16 @@ import {
   Plus,
   Sparkles,
 } from 'lucide-react';
-import { useEnvStore } from '@/store';
 import api from '@/api';
 import { useTracking } from '@/hooks/use-tracking';
-import { EnvStoreState } from '@/types/store';
+import { useCourseUploadLimit } from '@/hooks/use-course-upload-limit';
 import type { DebugVariableValues } from '@/types/debug-session';
 import {
   buildUrlWithLessonId,
   replaceCurrentUrlWithLessonId,
 } from '@/lib/url-utils';
 import { toast } from '@/hooks/use-toast';
+import request, { getRequestFallbackMessage } from '@/lib/request';
 import { normalizeLanguage } from '@/i18n';
 import { formatAdminUtcDateTime } from '@/lib/admin-date-time';
 import { cn } from '@/lib/utils';
@@ -158,6 +158,33 @@ const ScriptEditor = ({
   const { t, i18n } = useTranslation();
   const { t: tOnboarding } = useTranslation('module.onboarding');
   const { trackEvent } = useTracking();
+  const { checkFileSize } = useCourseUploadLimit('lesson');
+  const lessonImageUploadProps = useMemo<UploadProps>(
+    () => ({
+      async customRequest({ file, onSuccess, onError }) {
+        const sizeError = checkFileSize(file);
+        if (sizeError) {
+          onError?.(new Error(sizeError));
+          return;
+        }
+        const body = new FormData();
+        body.append('file', file);
+        try {
+          const url = await request.post('/api/shifu/upfile', body, {
+            skipErrorToast: true,
+          });
+          onSuccess?.(url);
+        } catch (error) {
+          onError?.(
+            error instanceof Error
+              ? error
+              : new Error(getRequestFallbackMessage()),
+          );
+        }
+      },
+    }),
+    [checkFileSize],
+  );
   const trackLessonPreviewClick = (
     activation: LessonPreviewActivation,
     shifuBid: string,
@@ -363,7 +390,6 @@ const ScriptEditor = ({
   }, [t, currentShifu?.name]);
 
   const token = useUserStore(state => state.getToken());
-  const baseURL = useEnvStore((state: EnvStoreState) => state.baseURL);
 
   useEffect(() => {
     if (!isInitialized || isGuest || profile || !token) {
@@ -1576,17 +1602,6 @@ const ScriptEditor = ({
     }
   };
 
-  const uploadProps: UploadProps = useMemo(() => {
-    const endpoint = baseURL || window.location.origin;
-    return {
-      action: `${endpoint}/api/shifu/upfile`,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Token: token,
-      },
-    };
-  }, [token, baseURL]);
-
   const canDebug = Boolean(
     creditInsufficientAudience !== null &&
     isMdflowLoaded &&
@@ -2193,7 +2208,7 @@ const ScriptEditor = ({
                       content={editorContent}
                       onChange={onChangeMdflow}
                       editMode={editMode}
-                      uploadProps={uploadProps}
+                      uploadProps={lessonImageUploadProps}
                     />
                   )}
                 </>

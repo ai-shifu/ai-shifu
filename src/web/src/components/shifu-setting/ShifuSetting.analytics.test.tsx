@@ -1,4 +1,5 @@
 import React from 'react';
+import i18n from 'i18next';
 import userEvent from '@testing-library/user-event';
 import {
   act,
@@ -20,6 +21,7 @@ const mockUserState = { userInfo: { user_id: 'owner-1' } };
 const mockGetShifuDetail = jest.fn();
 const mockSaveShifuDetail = jest.fn();
 const mockTrackEvent = jest.fn();
+const mockUploadFile = jest.fn();
 const mockToast = jest.fn();
 const mockGetFollowUpModelCatalog = jest.fn();
 const mockGetCourseModelOptions = jest.fn();
@@ -33,6 +35,7 @@ const mockCurrentShifu = {
 };
 
 const mockEnvState = {
+  courseUploadMaxBytes: null as number | null,
   currencySymbol: '¥',
   minimumPaidCoursePrice: 0.5,
   billingEnabled: 'false',
@@ -44,6 +47,9 @@ jest.mock('sse.js', () => ({
     stream: jest.fn(),
     close: jest.fn(),
   })),
+}));
+jest.mock('@/lib/file-upload', () => ({
+  uploadFile: (...args: unknown[]) => mockUploadFile(...args),
 }));
 jest.mock('@/lib/request', () => ({
   ...jest.requireActual('@/lib/request'),
@@ -120,8 +126,9 @@ jest.mock('@/lib/live-voice-follow-up', () => ({
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
-    i18n: { resolvedLanguage: 'en-US', language: 'en-US' },
+    t: (key: string, options?: { maxSize?: string }) =>
+      options?.maxSize ? `${key} ${options.maxSize}` : key,
+    i18n: jest.requireMock('i18next'),
   }),
 }));
 
@@ -213,6 +220,8 @@ const renderOpenSettings = (onSave = jest.fn()) => {
 describe('ShifuSettingDialog analytics producer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    i18n.resolvedLanguage = 'en-US';
+    i18n.language = 'en-US';
     mockAskSettingsSection.mockReset();
     mockTtsConfig.mockResolvedValue({ providers: [], model_options: [] });
     mockListMinimaxTtsVoices.mockResolvedValue({ voices: [] });
@@ -222,6 +231,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     mockTrackEvent.mockImplementation(() => undefined);
     mockGetFollowUpModelCatalog.mockResolvedValue([]);
     mockEnvState.billingEnabled = 'false';
+    mockEnvState.courseUploadMaxBytes = 3 * 1024 * 1024;
     mockUserState.userInfo.user_id = 'owner-1';
     mockAskPreview.mockResolvedValue({ answer: 'Preview answer' });
     mockBillingOverview.debug_allowed = undefined;
@@ -244,6 +254,95 @@ describe('ShifuSettingDialog analytics producer', () => {
       default_listen_mode_enabled: true,
       use_learner_language: true,
     });
+  });
+
+  it('checks the configured cover limit before upload and permits a retry without analytics', async () => {
+    mockTrackEvent.mockImplementation(() => {
+      throw new Error('Analytics unavailable');
+    });
+    mockUploadFile.mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 0, data: '/api/storage/courses/cover' }),
+    });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    expect(
+      screen.getByText('module.shifuSetting.imageFormatHint 3 MiB'),
+    ).toBeVisible();
+    const input = document.getElementById('imageUpload') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [] } });
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    const cover = (bytes: number) =>
+      new File([new Uint8Array(bytes)], 'private.png', { type: 'image/png' });
+    const atLimit = cover(3 * 1024 * 1024);
+    fireEvent.change(input, { target: { files: [cover(atLimit.size + 1)] } });
+    const error = 'module.shifuSetting.fileSizeLimit 3 MiB';
+    expect(screen.getByText(error)).toBeVisible();
+    expect(mockUploadFile).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { files: [atLimit] } });
+    await waitFor(() => expect(screen.queryByText(error)).toBeNull());
+    expect(mockUploadFile).toHaveBeenCalledTimes(1);
+    expect(mockUploadFile.mock.calls[0][0]).toBe(atLimit);
+    expect(mockTrackEvent.mock.calls).toStrictEqual([
+      [
+        'creator_course_image_size_check',
+        { surface: 'cover', result: 'too_large' },
+      ],
+      [
+        'creator_course_image_size_check',
+        { surface: 'cover', result: 'allowed' },
+      ],
+    ]);
+  });
+
+  it('defers an 11 MiB file to the API without reporting a local check when the limit is unknown', async () => {
+    mockEnvState.courseUploadMaxBytes = null;
+    mockUploadFile.mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 0, data: '/api/storage/courses/cover' }),
+    });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    expect(
+      screen.getByText('module.shifuSetting.imageFormatHint'),
+    ).toBeVisible();
+    const file = new File([new Uint8Array(11 * 1024 * 1024)], 'cover.png', {
+      type: 'image/png',
+    });
+    const input = document.getElementById('imageUpload') as HTMLInputElement;
+    await userEvent.setup().upload(input, file);
+    expect(mockUploadFile.mock.calls[0][0]).toBe(file);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  it('requests the size error in the selected language and allows a retry', async () => {
+    const user = userEvent.setup();
+    i18n.resolvedLanguage = 'fr-FR';
+    i18n.language = 'fr-FR';
+    expect(navigator.language).not.toBe('fr-FR');
+    const message = 'Le fichier dépasse la taille maximale autorisée.';
+    mockUploadFile
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 413, message }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, data: '/api/storage/courses/cover' }),
+      });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    const input = document.getElementById('imageUpload') as HTMLInputElement;
+    const file = new File(['image'], 'cover.png', { type: 'image/png' });
+    await user.upload(input, file);
+    expect(mockUploadFile.mock.calls[0][3]).toEqual({
+      'Accept-Language': 'fr-FR',
+    });
+    expect(await screen.findByText(message)).toBeVisible();
+    await user.upload(input, file);
+    await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+    expect(mockUploadFile).toHaveBeenCalledTimes(2);
   });
 
   it.each(['pointer', 'keyboard'])(

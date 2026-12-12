@@ -3,7 +3,9 @@
 import base64
 import hashlib
 import json
+from io import BytesIO
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -960,10 +962,72 @@ def test_listen_mode_uses_site_tts_defaults(
     assert settings["tts_voice_id"] == "default-voice"
 
 
+def _sample_png() -> bytes:
+    from PIL import Image
+
+    image = BytesIO()
+    Image.new("RGB", (3, 3)).save(image, format="PNG")
+    return image.getvalue()
+
+
+def test_mcp_allows_base64_framing_only_for_course_images(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, session = connected_site
+    _, tokens = grant(client, session)
+    access = tokens["access_token"]
+    upload = Mock(return_value=BASE + "/asset/sample")
+    monkeypatch.setattr("flaskr.service.shifu.mcp.catalog.upload_file", upload)
+    # Keep the pixel count small while testing the full JSON request budget.
+    image = _sample_png().ljust(10 * 1024 * 1024, b"\0")
+    asset = base64.b64encode(image).decode()
+    response = rpc(
+        client, access, "upload_image", filename="sample.png", image_base64=asset
+    )
+    assert output(response) == upload.return_value
+    assert upload.call_args.args[3].read() == image
+    assert rpc(client, access, "find_courses", keyword=asset).json["code"] == 413
+
+
+def test_mcp_checks_decoded_bytes_before_upload_or_cover_change(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, session = connected_site
+    _, tokens = grant(client, session)
+    access = tokens["access_token"]
+    bid = output(rpc(client, access, "create_empty_course", name="Image limit"))["bid"]
+    image = _sample_png()
+    monkeypatch.setitem(
+        client.application.config, "COURSE_UPLOAD_MAX_BYTES", len(image)
+    )
+    upload = Mock(return_value=BASE + "/asset/sample")
+    monkeypatch.setattr("flaskr.service.shifu.mcp.catalog.upload_file", upload)
+    for tool, args in [("upload_image", {}), ("set_course_avatar", {"shifu_bid": bid})]:
+        reply = rpc(
+            client,
+            access,
+            tool,
+            filename="sample.png",
+            image_base64=base64.b64encode(image + b"\0").decode(),
+            **args,
+        )
+        assert reply.json["result"]["isError"]
+        assert reply.json["result"]["content"][0]["text"] == "image_too_large"
+    upload.assert_not_called()
+    retry = rpc(
+        client,
+        access,
+        "upload_image",
+        filename="sample.png",
+        image_base64=base64.b64encode(image).decode(),
+    )
+    assert output(retry) == upload.return_value
+    upload.assert_called_once()
+
+
 def test_analytics_and_image_upload(
     connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from io import BytesIO
     from types import SimpleNamespace
 
     from PIL import Image
@@ -999,9 +1063,7 @@ def test_analytics_and_image_upload(
         shifu_bid=bid,
         query={**query, "shifu_bid": "other"},
     ).json["result"]["isError"]
-    image = BytesIO()
-    Image.new("RGB", (3, 3)).save(image, format="PNG")
-    asset = base64.b64encode(image.getvalue()).decode()
+    asset = base64.b64encode(_sample_png()).decode()
     monkeypatch.setattr(
         "flaskr.service.shifu.funcs.upload_to_storage",
         lambda _app, **kw: SimpleNamespace(

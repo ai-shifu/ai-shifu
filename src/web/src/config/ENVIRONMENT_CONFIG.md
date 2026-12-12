@@ -99,12 +99,18 @@ The public response is an allowlisted projection, not an environment dump.
 | Billing     | `BILL_ENABLED`, `BILL_CREDIT_PRECISION`                                                         | `billingEnabled`, `billingCreditPrecision`                                        |
 | Payments    | `PAYMENT_CHANNELS_ENABLED`, `STRIPE_ENABLED`, `STRIPE_PUBLISHABLE_KEY`, `PAY_ORDER_EXPIRE_TIME` | Public channel, Stripe, and checkout-expiry settings                              |
 | Course tree | `UI_ALWAYS_SHOW_LESSON_TREE`                                                                    | `alwaysShowLessonTree`                                                            |
+| Uploads     | `COURSE_UPLOAD_MAX_BYTES`                                                                       | `courseUploadMaxBytes`                                                            |
 | Branding    | `LOGO_WIDE_URL`, `LOGO_SQUARE_URL`, `FAVICON_URL`                                               | `logoWideUrl`, `logoSquareUrl`, `faviconUrl`                                      |
 | Navigation  | `HOME_URL`, `CONTACT_US_URL`, `OFFICIAL_SITE_URL`                                               | `homeUrl`, `contactUsUrl`, `officialSiteUrl`                                      |
 | Analytics   | `ANALYTICS_UMAMI_SCRIPT`, `ANALYTICS_UMAMI_SITE_ID`                                             | `umamiScriptSrc`, `umamiWebsiteId`                                                |
 | Debug UI    | `DEBUG_ERUDA_ENABLED`                                                                           | `enableEruda`                                                                     |
 | Prices      | `CURRENCY_SYMBOL`, `DEFAULT_SHIFU_PRICE`, `MIN_SHIFU_PRICE`                                     | `currencySymbol`, `defaultCoursePrice`, `minimumPaidCoursePrice`                  |
 | Legal links | `LEGAL_AGREEMENT_URL_<LOCALE>`, `LEGAL_PRIVACY_URL_<LOCALE>`                                    | Locale-indexed `legalUrls`                                                        |
+
+The cover picker and lesson image editor use the inclusive per-file limit
+in bytes. When discovery fails or the field is unavailable, the browser omits
+the size hint and sends the file for server validation. The backend enforces
+the configured value on each upload and URL import, defaulting to 10 MiB.
 
 Legal suffixes use uppercase locale codes with underscores, for example
 `EN_US`, `ZH_CN` and `UR_PK`. Supported locales are defined by

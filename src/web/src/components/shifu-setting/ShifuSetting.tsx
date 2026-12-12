@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { uploadFile } from '@/lib/file-upload';
-import { type ErrorWithCode } from '@/lib/request';
+import { type ErrorWithCode, getCurrentLanguageHeaders } from '@/lib/request';
 import { onSseJson, openSseStream } from '@/lib/sse-client';
 import { showAiServiceErrorToast } from '@/lib/ai-service-toast';
 import {
@@ -78,6 +78,7 @@ import { useEnvStore } from '@/store';
 import { TITLE_MAX_LENGTH } from '@/constants/ui-constants';
 import { useShifu, useUserStore } from '@/store';
 import { useTracking } from '@/hooks/use-tracking';
+import { useCourseUploadLimit } from '@/hooks/use-course-upload-limit';
 import { useBillingOverview } from '@/hooks/use-billing-data';
 import {
   AskProviderSchemaValidationError,
@@ -247,6 +248,7 @@ export default function ShifuSettingDialog({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedImageUrl, setUploadedImageUrl] = useState('');
   const { trackEvent } = useTracking();
+  const { checkFileSize, maxSize } = useCourseUploadLimit('cover');
   const { requestExclusive, releaseExclusive } = useExclusiveAudio();
   // Ask configuration state
   const [askModel, setAskModel] = useState('');
@@ -1097,12 +1099,14 @@ export default function ShifuSettingDialog({
   };
 
   // Handle image upload
-  const handleImageUpload = async e => {
-    const file = e.target.files[0];
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     if (file) {
-      // Validate file size
-      if (file.size > 2 * 1024 * 1024) {
-        setImageError(t('module.shifuSetting.fileSizeLimit'));
+      // Let the teacher retry the same file after a rejected upload.
+      e.target.value = '';
+      const sizeError = checkFileSize(file);
+      if (sizeError) {
+        setImageError(sizeError);
         setShifuImage(null);
         return;
       }
@@ -1122,12 +1126,11 @@ export default function ShifuSettingDialog({
         setIsUploading(true);
         setUploadProgress(0);
 
-        // Use the uploadFile function from file.ts
         const response = await uploadFile(
           file,
           '/api/shifu/upfile',
           undefined,
-          undefined,
+          getCurrentLanguageHeaders(),
           progress => {
             setUploadProgress(progress);
           },
@@ -1138,6 +1141,11 @@ export default function ShifuSettingDialog({
         }
 
         const res = await response.json();
+        if (res.code === 413) {
+          setImageError(res.message || t('module.shifuSetting.uploadFailed'));
+          setShifuImage(null);
+          return;
+        }
         if (res.code !== 0) {
           throw new Error(res.message);
         }
@@ -2025,7 +2033,10 @@ export default function ShifuSettingDialog({
                     {t('module.shifuSetting.shifuAvatar')}
                   </p>
                   <span className='text-xs text-muted-foreground'>
-                    {t('module.shifuSetting.imageFormatHint')}
+                    {t('module.shifuSetting.imageFormatHint', {
+                      hasLimit: maxSize !== null,
+                      maxSize: maxSize ?? '',
+                    })}
                   </span>
                   <div className='flex flex-col gap-3'>
                     {uploadedImageUrl ? (

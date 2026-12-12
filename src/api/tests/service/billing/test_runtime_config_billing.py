@@ -189,6 +189,17 @@ def runtime_config_client(monkeypatch: object) -> Iterator[FlaskClient]:
         dao.db.drop_all()
 
 
+def test_runtime_config_reports_course_upload_limit(
+    runtime_config_client: FlaskClient,
+) -> None:
+    response = runtime_config_client.get("/api/runtime-config")
+    assert response.get_json()["data"]["courseUploadMaxBytes"] == 10 * 1024 * 1024
+
+    runtime_config_client.application.config["COURSE_UPLOAD_MAX_BYTES"] = 123456
+    response = runtime_config_client.get("/api/runtime-config")
+    assert response.get_json()["data"]["courseUploadMaxBytes"] == 123456
+
+
 def test_runtime_config_returns_billing_extensions_for_custom_domain(
     runtime_config_client: object,
 ) -> None:
