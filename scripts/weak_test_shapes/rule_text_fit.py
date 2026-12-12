@@ -21,8 +21,15 @@ FIXTURE_RULES = {
     "good/at-least-one-line.spec.ts": "",
     "bad/short-circuit-vertical-fit.spec.ts": "horizontal-only-fit",
     "bad/conditional-awaited-vertical-fit.spec.ts": "horizontal-only-fit",
+    "bad/conditional-continue-vertical-fit.spec.ts": "horizontal-only-fit",
+    "bad/conditional-reassign-vertical-fit.spec.ts": "horizontal-only-fit",
+    "bad/regex-route-phone-note-fit.spec.ts": "horizontal-only-fit",
+    "bad/test-each-phone-note-fit.spec.ts": "horizontal-only-fit",
+    "bad/it-each-phone-note-fit.spec.ts": "horizontal-only-fit",
     "bad/reassigned-vertical-fit.spec.ts": "horizontal-only-fit",
     "bad/shadowed-combined-fit.spec.ts": "horizontal-only-fit",
+    "good/annotated-typed-combined-fit.spec.ts": "",
+    "good/exclusive-branch-fit.spec.ts": "",
     "good/typed-combined-fit.spec.ts": "",
     "good/outer-combined-fit.spec.ts": "",
     "good/commented-test.spec.ts": "",
@@ -34,7 +41,9 @@ FIXTURE_RULES = {
 FIT_TOKENS_RE = re.compile(
     r"[{}]|\b(?:if|for|while)\s*(?P<condition>\()|\belse\b"
     r"|(?P<guard>&&|\|\||[?:])\s*(?:\(\s*)*(?=(?:await\s+)?expect\b)"
+    r"|(?<![\w$.])(?P<jump>continue|return)\b"
     r"|\b(?:const|let|var)\s+(?P<binding>[\w$]+)"
+    r"(?:\s*:\s*[\w$.]+)?"
     r"(?:\s*=\s*(?:await\s+)?(?P<helper>[\w$]+)\s*\()?"
     r"|(?<![\w$.])(?P<assignment>[A-Za-z_$][\w$]*)\s*=(?!=|>)"
     r"|\b(?:await\s+)?expect\s*(?P<expect>\()\s*(?P<layout>[\w$]+)\s*\.\s*"
@@ -91,18 +100,63 @@ def visible_scope(
     )
 
 
-def fit_assertions(body: str) -> list[FitAssertion]:
+def _covers(parents: dict[int, int], outer: int, inner: int) -> bool:
+    """Return whether an assertion at outer also runs for a check at inner."""
+    seen: set[int] = set()
+    current = inner
+    while current not in seen:
+        if current == outer:
+            return True
+        seen.add(current)
+        parent = parents.get(current)
+        if parent is None:
+            return False
+        current = parent
+    return False
+
+
+def _split_scope(parents: dict[int, int], coverage: list[int], child: int) -> None:
+    """Leave the path that exited, so a later check does not cover it."""
+    parents[child] = coverage[-1]
+    coverage[-1] = child
+
+
+def fit_assertions(body: str) -> tuple[list[FitAssertion], dict[int, int]]:
     """Find positive fit assertions and minimum line counts for each layout value."""
     assertions: list[FitAssertion] = []
     blocks = [-1]
+    coverage = [-1]
+    parents: dict[int, int] = {}
     bindings: dict[tuple[int, str], LayoutBinding] = {}
+    branch_blocks: set[int] = set()
+    block_kinds = [""]
+    block_exits = [False]
     conditional_body = -1
+    pending_kind = ""
     for token in FIT_TOKENS_RE.finditer(body):
         if token[0] == "{":
+            kind = pending_kind if token.start() == conditional_body else ""
+            pending_kind = ""
+            if kind == "branch":
+                branch_blocks.add(token.start())
+            parents[token.start()] = coverage[-1]
             blocks.append(token.start())
+            coverage.append(token.start())
+            block_kinds.append(kind)
+            block_exits.append(False)
         elif token[0] == "}":
             if len(blocks) > 1:
                 blocks.pop()
+                coverage.pop()
+                kind = block_kinds.pop()
+                exited = block_exits.pop()
+                if exited and kind == "branch":
+                    _split_scope(parents, coverage, token.start())
+        elif token["jump"]:
+            if token.start() == conditional_body or block_kinds[-1] != "branch":
+                _split_scope(parents, coverage, token.start())
+            if block_kinds[-1] == "branch" and token.start() != conditional_body:
+                block_exits[-1] = True
         elif name := token["binding"]:
             helper = token["helper"]
             if helper and visible_scope(blocks, bindings, helper) is not None:
@@ -110,7 +164,13 @@ def fit_assertions(body: str) -> list[FitAssertion]:
             bindings[blocks[-1], name] = LayoutBinding(token.start(), helper)
         elif name := token["assignment"]:
             scope = visible_scope(blocks, bindings, name)
-            if scope is not None:
+            if scope is None:
+                continue
+            # A branch that may not run leaves the previous measurement in place.
+            conditional = token.start() == conditional_body or (
+                scope != blocks[-1] and blocks[-1] in branch_blocks
+            )
+            if not conditional:
                 bindings[scope, name] = LayoutBinding(token.start())
         elif token["condition"] or token["guard"] or token[0] == "else":
             end = (
@@ -119,6 +179,12 @@ def fit_assertions(body: str) -> list[FitAssertion]:
                 else token.end()
             )
             conditional_body = len(body) - len(body[end:].lstrip())
+            if token["guard"]:
+                pending_kind = ""
+            elif token[0].startswith(("for", "while")):
+                pending_kind = "loop"
+            else:
+                pending_kind = "branch"
         else:
             end = match_group(body, token.start("expect"))
             property_name = token["property"]
@@ -138,11 +204,15 @@ def fit_assertions(body: str) -> list[FitAssertion]:
                 if declaration is not None
                 else LayoutBinding(-1)
             )
-            scope = token.start() if token.start() == conditional_body else blocks[-1]
+            if token.start() == conditional_body:
+                scope = token.start()
+                parents.setdefault(scope, coverage[-1])
+            else:
+                scope = coverage[-1]
             assertions.append(
                 FitAssertion(layout, binding, scope, property_name, token.start())
             )
-    return assertions
+    return assertions, parents
 
 
 def checks_all_edges(object_body: str) -> bool:
@@ -219,22 +289,23 @@ def horizontal_only_fit_violations(
 ) -> list[Violation]:
     """Report a width-only assertion on a layout required to wrap."""
     body = mask_non_code(case.body)
-    assertions = fit_assertions(body)
-    wrapped = {
-        (item.layout, item.binding.offset)
-        for item in assertions
-        if item.property == "lines"
-    }
-    vertical = {
-        (item.layout, item.binding.offset, item.scope)
-        for item in assertions
-        if item.property == "fitsVertically"
-    }
+    assertions, parents = fit_assertions(body)
     message = (
         "This fit check only compares horizontal edges, so a clipped note still "
         "passes while its extra lines stay in the DOM. Assert each fragment's top "
         "and bottom against the element's visible bounds, separate from the page viewport."
     )
+
+    def paired(item: FitAssertion, kind: str) -> bool:
+        """Return whether kind checks this same measured value on this path."""
+        return any(
+            other.property == kind
+            and other.layout == item.layout
+            and other.binding.offset == item.binding.offset
+            and _covers(parents, other.scope, item.scope)
+            for other in assertions
+        )
+
     return [
         Violation(
             path,
@@ -244,8 +315,8 @@ def horizontal_only_fit_violations(
         )
         for item in assertions
         if item.property == "fits"
-        and (item.layout, item.binding.offset) in wrapped
-        and (item.layout, item.binding.offset, item.scope) not in vertical
+        and paired(item, "lines")
+        and not paired(item, "fitsVertically")
         and item.binding.helper not in combined_helpers
     ]
 

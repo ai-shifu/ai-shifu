@@ -60,6 +60,11 @@ def skip_comment(text: str, index: int) -> int:
     return len(text) if end == -1 else end + 2
 
 
+def _escaped_regex_closer(text: str, index: int) -> bool:
+    """Return whether index is the closer of a regex, not the start of a comment."""
+    return text.startswith("//", index) and index > 0 and text[index - 1] == "\\"
+
+
 def mask_non_code(text: str) -> str:
     """Blank comments and strings while preserving source offsets and lines."""
     parts: list[str] = []
@@ -70,6 +75,10 @@ def mask_non_code(text: str) -> str:
         start = match.start()
         parts.append(text[cursor:start])
         if text[start] == "/":
+            if _escaped_regex_closer(text, start):
+                parts.append(text[start])
+                cursor = start + 1
+                continue
             cursor = skip_comment(text, start)
         else:
             cursor = skip_string(text, start, text[start])
@@ -90,6 +99,9 @@ def match_group(text: str, open_index: int) -> int:
             cursor = skip_string(text, cursor, char)
             continue
         if char == "/" and text.startswith(("//", "/*"), cursor):
+            if _escaped_regex_closer(text, cursor):
+                cursor += 1
+                continue
             cursor = skip_comment(text, cursor)
             continue
         if char == opening:
@@ -112,6 +124,9 @@ def callback_brace(text: str, paren_index: int) -> int | None:
             cursor = skip_string(text, cursor, char)
             continue
         if char == "/" and text.startswith(("//", "/*"), cursor):
+            if _escaped_regex_closer(text, cursor):
+                cursor += 1
+                continue
             cursor = skip_comment(text, cursor)
             continue
         if text.startswith("=>", cursor) and depth == 1:
@@ -140,6 +155,14 @@ def iter_tests(text: str) -> list[TestCase]:
     code = mask_non_code(text)
     for match in TEST_NAME_RE.finditer(code):
         paren_index = match.end() - 1
+        if ".each" in match.group():
+            table_end = match_group(code, paren_index)
+            nxt = table_end
+            while nxt < len(code) and code[nxt].isspace():
+                nxt += 1
+            if nxt >= len(code) or code[nxt] != "(":
+                continue
+            paren_index = nxt
         brace = callback_brace(code, paren_index)
         if brace is None:
             continue
