@@ -45,7 +45,7 @@ def skip_string(text: str, index: int, quote: str) -> int:
             cursor += 2
             continue
         if quote == "`" and text.startswith("${", cursor):
-            cursor = match_brace(text, cursor + 1)
+            cursor = match_group(text, cursor + 1)
             continue
         if text[cursor] == quote:
             return cursor + 1
@@ -62,8 +62,28 @@ def skip_comment(text: str, index: int) -> int:
     return len(text) if end == -1 else end + 2
 
 
-def match_brace(text: str, open_index: int) -> int:
-    """Return the index after the closing brace for the brace at open_index."""
+def mask_non_code(text: str) -> str:
+    """Blank comments and strings while preserving source offsets and lines."""
+    parts: list[str] = []
+    cursor = 0
+    for match in re.finditer(r"""['"`]|//|/\*""", text):
+        if match.start() < cursor:
+            continue
+        start = match.start()
+        parts.append(text[cursor:start])
+        if text[start] == "/":
+            cursor = skip_comment(text, start)
+        else:
+            cursor = skip_string(text, start, text[start])
+        parts.append(re.sub(r"[^\n]", " ", text[start:cursor]))
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def match_group(text: str, open_index: int) -> int:
+    """Return the index after the matching brace or parenthesis."""
+    opening = text[open_index]
+    closing = {"{": "}", "(": ")"}[opening]
     depth = 0
     cursor = open_index
     while cursor < len(text):
@@ -74,9 +94,9 @@ def match_brace(text: str, open_index: int) -> int:
         if char == "/" and text.startswith(("//", "/*"), cursor):
             cursor = skip_comment(text, cursor)
             continue
-        if char == "{":
+        if char == opening:
             depth += 1
-        elif char == "}":
+        elif char == closing:
             depth -= 1
             if depth == 0:
                 return cursor + 1
@@ -124,7 +144,7 @@ def iter_tests(text: str) -> list[TestCase]:
         brace = callback_brace(text, paren_index)
         if brace is None:
             continue
-        body_end = match_brace(text, brace)
+        body_end = match_group(text, brace)
         cases.append(
             TestCase(
                 line=line_number(text, match.start()),
