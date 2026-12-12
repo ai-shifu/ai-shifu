@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import re
 
-from ._support import TestCase, Violation, line_number
+from ._support import TestCase, Violation, line_number, skip_comment, skip_string
 
 FIXTURE_RULES = {
     "bad/login-margin.spec.ts": "one-sided-margin",
+    "bad/commented-margin.spec.ts": "one-sided-margin",
+    "bad/margin.spec.ts": "one-sided-margin",
+    "bad/margin-top.spec.ts": "one-sided-margin",
+    "bad/margin-right.spec.ts": "one-sided-margin",
     "good/login-margin.spec.ts": "",
     "good/relative-position.spec.ts": "",
     "bad/viewport-margin.spec.ts": "one-sided-margin",
@@ -17,7 +21,7 @@ FIXTURE_RULES = {
 }
 
 
-MARGIN_NAME_RE = re.compile(r"^[A-Za-z_][\w.]*[Mm]argin\w*$")
+MARGIN_NAME_RE = re.compile(r"^(?:[A-Za-z_][\w.]*)?[Mm]argin\w*$")
 
 
 PEER_EDGE_START_RE = re.compile(r"^[A-Za-z_]\w*!?\.(?P<axis>[xy])\b")
@@ -64,17 +68,40 @@ def is_margin_expr(expr: str) -> bool:
     )
 
 
+def _executable_source(text: str) -> str:
+    """Blank comments and string literals without moving later source."""
+    chars = list(text)
+    cursor = 0
+    while cursor < len(text):
+        char = text[cursor]
+        if char in {"'", '"', "`"}:
+            end = skip_string(text, cursor, char)
+        elif text.startswith(("//", "/*"), cursor):
+            end = skip_comment(text, cursor)
+        else:
+            cursor += 1
+            continue
+        for index in range(cursor, end):
+            if chars[index] != "\n":
+                chars[index] = " "
+        cursor = end
+    return "".join(chars)
+
+
 def margin_violations(path: str, case: TestCase) -> list[Violation]:
     """Return one-sided margin assertions in one test."""
     bounds: dict[str, set[str]] = {}
     lines: dict[str, int] = {}
     far_edges: set[str] = set()
-    for match in EXPECT_BOUND_RE.finditer(case.body):
+    source = _executable_source(case.body)
+    for match in EXPECT_BOUND_RE.finditer(source):
         expr = match.group("expr").split(",", 1)[0].strip()
         key = re.sub(r"\s+", "", expr)
         matcher = match.group("matcher")
         kind = "lower" if "Greater" in matcher else "upper"
-        target = case.body[match.end() :].split(")", 1)[0].strip()
+        target = (
+            source[match.end() :].split(")", 1)[0].strip().removesuffix(",").rstrip()
+        )
         far_edge = FAR_EDGE_RE.fullmatch(key)
         if far_edge and kind == "upper":
             key = far_edge.group("edge")
