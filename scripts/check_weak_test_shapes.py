@@ -34,7 +34,7 @@ def repository_files() -> list[Path]:
     files: list[Path] = []
     for root in TEST_ROOTS:
         for path in root.rglob("*"):
-            if path.suffix not in {".ts", ".tsx"}:
+            if path.suffix not in {".js", ".jsx", ".ts", ".tsx"}:
                 continue
             if ".test." in path.name or ".spec." in path.name:
                 files.append(path)
