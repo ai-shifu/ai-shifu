@@ -22,7 +22,6 @@ import Loading from '@/components/loading';
 import { useTranslation } from 'react-i18next';
 import { ErrorWithCode } from '@/lib/request';
 import ErrorDisplay from '@/components/ErrorDisplay';
-import MobileUnsupportedDialog from '@/components/MobileUnsupportedDialog';
 import ShifuPermissionDialog from '@/components/shifu-setting/ShifuPermissionDialog';
 import ImportActivationDialog from '@/components/order/ImportActivationDialog';
 import CreatorRedemptionCodeDialog from './orders/CreatorRedemptionCodeDialog';
@@ -583,7 +582,6 @@ const ScriptManagementPage = () => {
 
   return (
     <>
-      <MobileUnsupportedDialog />
       <ShifuPermissionDialog
         open={permissionDialogOpen}
         onOpenChange={nextOpen => {
