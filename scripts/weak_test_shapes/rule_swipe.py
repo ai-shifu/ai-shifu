@@ -35,11 +35,10 @@ def has_pointer_sequence(body: str) -> bool:
     if PERFORM_SWIPE_RE.search(body):
         return True
     down = POINTER_DOWN_RE.search(body)
-    move = POINTER_MOVE_RE.search(body)
-    up = POINTER_UP_RE.search(body)
-    if down is None or move is None or up is None:
+    if down is None:
         return False
-    return down.start() < move.start() < up.start()
+    move = POINTER_MOVE_RE.search(body, down.end())
+    return move is not None and POINTER_UP_RE.search(body, move.end()) is not None
 
 
 def claims_swipe(case: TestCase) -> bool:

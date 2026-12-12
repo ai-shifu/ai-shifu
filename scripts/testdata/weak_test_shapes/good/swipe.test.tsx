@@ -13,3 +13,11 @@ test('a swipe fires pointer down, move, and up', () => {
   fireEvent.pointerMove(notice);
   fireEvent.pointerUp(notice);
 });
+
+test('a swipe can start after the pointer hovers over the toast', () => {
+  const notice = document.createElement('div');
+  fireEvent.pointerMove(notice);
+  fireEvent.pointerDown(notice);
+  fireEvent.pointerMove(notice);
+  fireEvent.pointerUp(notice);
+});
