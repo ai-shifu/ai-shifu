@@ -52,14 +52,10 @@ This repository includes a small set of scripts focused on internationalization 
 
 - scripts/check_weak_test_shapes.py
   - Checks TypeScript unit and browser tests in lefthook and Static Checks.
-  - In direct `test`, `it`, `test.each`, and `it.each` callbacks, a layout
-    with a two-line minimum and a positive `fits` assertion needs a positive
-    `fitsVertically` assertion for that same measured value on the same
-    execution path, or a local helper whose `fits` predicate checks all four
-    edges. A later assertion does not cover a path that `continue`s or
-    `return`s, a conditional remeasurement leaves the original value on the
-    other path, and a wrapping assertion in one branch does not wrap the
-    other branch.
+  - In direct test callbacks, a layout with a two-line minimum and a positive
+    `fits` assertion needs a positive `fitsVertically` assertion for the same
+    measurement and execution block, or a local helper whose `fits` predicate
+    checks all four edges.
   - Rule modules live under `scripts/weak_test_shapes/`. Their fixtures under
     `scripts/testdata/weak_test_shapes/` show which assertions fail and pass.
   - Run `python scripts/check_weak_test_shapes.py` to verify the fixtures and scan the repository.
