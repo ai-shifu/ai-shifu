@@ -26,6 +26,7 @@ from scripts.evaluate_mdf_interactions import (
     evaluate_case,
     main,
     repeated_visible_question,
+    shows_control_tag,
 )
 from scripts.mdf_interaction_review import main as review_main
 
@@ -280,6 +281,10 @@ def test_live_question_checks_visible_meaning_separately_from_binding(
     if "step_1.question.options" in failures:
         expected["question"]["options"] = [["Another park", "other"]]
     fixture["replay"][0]["text"] = prose
+    if not prose:
+        # A live lesson that opens on its control alone is asked to write first; a model that
+        # never does still has the control shown on the last attempt, and judged as it is.
+        fixture["replay"][:1] = [fixture["replay"][0]] * 4
     case = Case.model_validate(fixture)
     judged = []
 
@@ -316,7 +321,9 @@ def test_live_question_checks_visible_meaning_separately_from_binding(
         else []
     )
     assert result["question_judge_requests"] == len(judged)
-    assert result["model_requests"] == (2 if status == "first_attempt_pass" else 1)
+    assert result["model_requests"] == (
+        2 if status == "first_attempt_pass" else 1 if prose else 4
+    )
 
 
 @pytest.mark.parametrize(
@@ -1189,3 +1196,23 @@ def test_offline_replay_checks_question_count_independently_of_pending(
     (result,) = _report(output)["results"]
     assert len(result["steps"][0]["questions"]) == 2
     assert result["failures"] == ([] if allow_queue else ["step_1.question_count"])
+
+
+_TAG = '<control>{"type": "single", "options": [{"display": "Next"}]}</control>'
+
+
+@pytest.mark.parametrize(
+    ("visible", "authored", "shown"),
+    [
+        (f"Pick one.\n\n{_TAG}", "Teach.", True),
+        (f"Pick one.\n\n   {_TAG}\nMore.", "Teach.", True),
+        (f"The tag {_TAG} is named mid-line.", "Teach.", False),
+        (f"An example:\n\n```\n{_TAG}\n```\n", "Teach.", False),
+        (f"An example:\n\n{_TAG}\n", f"Show this example:\n\n{_TAG}\n", False),
+        ("Pick one.", "Teach.", False),
+    ],
+)
+def test_only_a_copied_control_tag_counts_as_shown(
+    visible: str, authored: str, shown: bool
+) -> None:
+    assert shows_control_tag(visible, authored) is shown

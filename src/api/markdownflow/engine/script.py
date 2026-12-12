@@ -63,6 +63,9 @@ class ScriptBundle:
     script: str
     constraints: str | None = None
     extras: Mapping[str, str] = field(default_factory=dict)
+    # The host asks for the script's controls to reach the model as parsed `interact`
+    # arguments. It stays with the session, so one started on the notation keeps it.
+    parsed_controls: bool = False
 
     def all_text(self) -> str:
         """Join every document in the bundle, for syntax detection."""
@@ -71,11 +74,14 @@ class ScriptBundle:
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-ready form of the bundle."""
-        return {
+        saved: dict[str, Any] = {
             "script": self.script,
             "constraints": self.constraints,
             "extras": dict(self.extras),
         }
+        if self.parsed_controls:
+            saved["parsed_controls"] = True
+        return saved
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> ScriptBundle:
@@ -84,6 +90,7 @@ class ScriptBundle:
             script=d["script"],
             constraints=d.get("constraints"),
             extras=dict(d.get("extras") or {}),
+            parsed_controls=bool(d.get("parsed_controls")),
         )
 
 
@@ -360,9 +367,62 @@ def render_first_prompt(
     return memory_section + "\n\n" + render_script_documents(bundle)
 
 
+def _verbatim_spans(script: str) -> list[tuple[int, int]]:
+    """Return the `===...===` spans and `!===` blocks the model reproduces character by character."""
+    spans: list[tuple[int, int]] = []
+    at = 0
+    block: int | None = None
+    fence: str | None = None
+    for line in script.splitlines(keepends=True):
+        opened = _FENCE_RE.match(line)
+        if opened and fence is None:
+            fence = opened.group(1)
+        elif opened and fence is not None and _closes_fence(line, fence):
+            fence = None
+        elif fence is None and line.strip() == "!===":
+            if block is None:
+                block = at
+            else:
+                spans.append((block, at + len(line)))
+                block = None
+        elif fence is None and block is None:
+            spans.extend(
+                (at + found.start(), at + found.end())
+                for found in _LITERAL_SPAN_RE.finditer(line)
+            )
+        at += len(line)
+    if block is not None:
+        spans.append((block, at))
+    return spans
+
+
+def parsed_script(bundle: ScriptBundle) -> str | None:
+    """Return the script with its controls as parsed arguments, or None if it keeps its notation.
+
+    None when the host did not ask for it, or when the host cannot stand behind every control
+    (see `render_controls_as_arguments`). The whole lesson then stays on the notation, so the
+    model never reads two forms of a control in one script.
+    """
+    if not bundle.parsed_controls:
+        return None
+    # Imported here: `tools` reaches this module through `session`.
+    from .tools import render_controls_as_arguments
+
+    return render_controls_as_arguments(
+        bundle.script, verbatim=_verbatim_spans(bundle.script)
+    )
+
+
 def render_script_documents(bundle: ScriptBundle) -> str:
-    """Render the script, constraints and extras part of the first user message."""
-    parts = [f"<script>\n{bundle.script}\n</script>"]
+    """Render the script, constraints and extras part of the first user message.
+
+    With `parsed_controls`, the script's live controls are handed over as the `interact`
+    arguments each stands for: the model copies them instead of reading `?[...]` itself.
+    """
+    script = parsed_script(bundle)
+    if script is None:
+        script = bundle.script
+    parts = [f"<script>\n{script}\n</script>"]
     if bundle.constraints:
         parts.append(f"<constraints>\n{bundle.constraints}\n</constraints>")
     for name, body in bundle.extras.items():
