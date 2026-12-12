@@ -301,6 +301,7 @@
 | `docs/exec-plans/completed/uow-commit-site-migration.md` | Unit-of-Work Commit-Site Migration | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/urdu-product-locale.md` | Urdu product locale | `exec-plan-completed` | `completed` | `cross-surface` | `2026-09-27` | `false` |
 | `docs/exec-plans/completed/validate-manual-agent-instructions.md` | Validate Agent Instructions | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
+| `docs/exec-plans/completed/validate-wrapped-text-fit.md` | Validate wrapped-text fit in frontend tests | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/verification-code-login-reuse.md` | Reuse Email and SMS Verification Login | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/index.md` | Execution Plans | `generated-doc` | `generated` | `repo` | `-` | `false` |
 | `docs/exec-plans/tech-debt-tracker.md` | Tech Debt Tracker | `exec-plan-support` | `active` | `repo` | `-` | `true` |

@@ -662,8 +662,9 @@ flows before promoting them.
 - `prettier-check.yml`: checks frontend formatting for frontend changes in PRs;
   does not run on pushes to `main`.
 - `repo-harness.yml`: the `Static Checks` job validates architecture
-  boundaries, instructions, generated knowledge artifacts, translation
-  parity and locale metadata, and the MarkdownFlow release pins on PRs into `main`.
+  boundaries, instructions, generated knowledge artifacts, known weak
+  TypeScript test assertions, translation parity and locale metadata, and the
+  MarkdownFlow release pins on PRs into `main`.
 - `runtime-harness.yml`: builds the API and Web production AMD64 images once
   with Docker Bake on the same runner, smoke-tests their default startup and
   dependencies, then reuses those loaded images for the Docker-backed

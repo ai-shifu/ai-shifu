@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from ._support import TestCase, Violation, line_number, mask_non_code, match_group
@@ -18,34 +19,34 @@ FIXTURE_RULES = {
     "good/combined-fit.spec.ts": "",
     "bad/at-least-two-lines.spec.ts": "horizontal-only-fit",
     "good/at-least-one-line.spec.ts": "",
+    "bad/short-circuit-vertical-fit.spec.ts": "horizontal-only-fit",
+    "bad/conditional-awaited-vertical-fit.spec.ts": "horizontal-only-fit",
+    "bad/reassigned-vertical-fit.spec.ts": "horizontal-only-fit",
+    "bad/shadowed-combined-fit.spec.ts": "horizontal-only-fit",
+    "good/typed-combined-fit.spec.ts": "",
+    "good/outer-combined-fit.spec.ts": "",
+    "good/commented-test.spec.ts": "",
+    "good/unrelated-fit.spec.ts": "",
+    "good/single-line-title.spec.ts": "",
     "good/phone-note-fit.spec.ts": "",
 }
 
-FITS_ASSERT_RE = re.compile(r"\.fits\b")
-FITS_VERTICAL_RE = re.compile(r"\bfitsVertically\b")
-TOP_EDGE_RE = re.compile(r"\b(?:rect|bounds)\.top\b")
-BOTTOM_EDGE_RE = re.compile(r"\b(?:rect|bounds)\.bottom\b")
-
-LINE_COUNT_ASSERT_RE = re.compile(
-    r"\.lines\s*(?:,\s*)?\)\s*\.\s*toBeGreaterThan(?P<inclusive>OrEqual)?"
-    r"\s*\(\s*(?P<count>\d+)\s*\)"
-)
-
-INLINE_HORIZONTAL_FIT_RE = re.compile(
-    r"rect\.left\b[\s\S]{0,160}?rect\.right\b|rect\.right\b[\s\S]{0,160}?rect\.left\b"
-)
-
 FIT_TOKENS_RE = re.compile(
     r"[{}]|\b(?:if|for|while)\s*(?P<condition>\()|\belse\b"
-    r"|\bconst\s+(?P<binding>[\w$]+)\s*=\s*(?:await\s+)?"
-    r"(?P<helper>[\w$]+)\s*\("
-    r"|\bexpect\s*(?P<expect>\()\s*(?P<layout>[\w$]+)\s*\.\s*"
-    r"(?P<property>fitsVertically|fits)\s*(?=[,)])"
+    r"|(?P<guard>&&|\|\||[?:])\s*(?:\(\s*)*(?=(?:await\s+)?expect\b)"
+    r"|\b(?:const|let|var)\s+(?P<binding>[\w$]+)"
+    r"(?:\s*=\s*(?:await\s+)?(?P<helper>[\w$]+)\s*\()?"
+    r"|(?<![\w$.])(?P<assignment>[A-Za-z_$][\w$]*)\s*=(?!=|>)"
+    r"|\b(?:await\s+)?expect\s*(?P<expect>\()\s*(?P<layout>[\w$]+)\s*\.\s*"
+    r"(?P<property>fitsVertically|fits|lines)\s*(?=[,)])"
 )
 PASSING_MATCHER_RE = re.compile(r"\s*\.\s*(?:toBe\s*\(\s*true|toBeTruthy\s*\()\s*\)")
-
+LINE_COUNT_MATCHER_RE = re.compile(
+    r"\s*\.\s*toBeGreaterThan(?P<inclusive>OrEqual)?\s*\(\s*(?P<count>\d+)\s*\)"
+)
 
 FUNCTION_RE = re.compile(r"\bfunction\s+(?P<name>[\w$]+)\s*\(")
+FUNCTION_BODY_RE = re.compile(r"\s*(?::\s*[\w$.]+(?:<[^{};]+>)?\s*)?(?P<body>\{)")
 RETURN_RE = re.compile(r"\breturn\b")
 RETURN_EVALUATE_RE = re.compile(r"\breturn\s+[\w$]+\.evaluate\s*(?P<call>\()")
 RETURN_OBJECT_RE = re.compile(r"\breturn\s*(?P<object>\{)")
@@ -63,32 +64,55 @@ EDGE_DIRECTIONS = {"left": ">", "right": "<", "top": ">", "bottom": "<"}
 
 
 @dataclass(frozen=True)
+class LayoutBinding:
+    """One value of a local layout variable."""
+
+    offset: int
+    helper: str | None = None
+
+
+@dataclass(frozen=True)
 class FitAssertion:
-    """A positive fit assertion for a named layout in one execution block."""
+    """One positive assertion on a layout value in a specific execution block."""
 
     layout: str
+    binding: LayoutBinding
     scope: int
     property: str
     offset: int
-    helper: str | None
+
+
+def visible_scope(
+    blocks: list[int], bindings: dict[tuple[int, str], LayoutBinding], name: str
+) -> int | None:
+    """Find the nearest block declaring name."""
+    return next(
+        (block for block in reversed(blocks) if (block, name) in bindings), None
+    )
 
 
 def fit_assertions(body: str) -> list[FitAssertion]:
-    """Find actual positive assertions and record their immediate scopes."""
+    """Find positive fit assertions and minimum line counts for each layout value."""
     assertions: list[FitAssertion] = []
-    blocks: list[int] = []
-    bindings: dict[tuple[int, str], str] = {}
+    blocks = [-1]
+    bindings: dict[tuple[int, str], LayoutBinding] = {}
     conditional_body = -1
     for token in FIT_TOKENS_RE.finditer(body):
         if token[0] == "{":
             blocks.append(token.start())
         elif token[0] == "}":
-            if blocks:
+            if len(blocks) > 1:
                 blocks.pop()
-        elif token["binding"]:
-            scope = blocks[-1] if blocks else -1
-            bindings[scope, token["binding"]] = token["helper"]
-        elif token["condition"] or token[0] == "else":
+        elif name := token["binding"]:
+            helper = token["helper"]
+            if helper and visible_scope(blocks, bindings, helper) is not None:
+                helper = None
+            bindings[blocks[-1], name] = LayoutBinding(token.start(), helper)
+        elif name := token["assignment"]:
+            scope = visible_scope(blocks, bindings, name)
+            if scope is not None:
+                bindings[scope, name] = LayoutBinding(token.start())
+        elif token["condition"] or token["guard"] or token[0] == "else":
             end = (
                 match_group(body, token.start("condition"))
                 if token["condition"]
@@ -97,19 +121,27 @@ def fit_assertions(body: str) -> list[FitAssertion]:
             conditional_body = len(body) - len(body[end:].lstrip())
         else:
             end = match_group(body, token.start("expect"))
-            if PASSING_MATCHER_RE.match(body, end):
-                scope = blocks[-1] if blocks else -1
-                if token.start() == conditional_body:
-                    scope = token.start()
-                assertions.append(
-                    FitAssertion(
-                        token["layout"],
-                        scope,
-                        token["property"],
-                        token.start(),
-                        bindings.get((blocks[-1] if blocks else -1, token["layout"])),
-                    )
-                )
+            property_name = token["property"]
+            if property_name == "lines":
+                count = LINE_COUNT_MATCHER_RE.match(body, end)
+                if count is None or int(count["count"]) < (
+                    2 if count["inclusive"] else 1
+                ):
+                    continue
+            elif not PASSING_MATCHER_RE.match(body, end):
+                continue
+
+            layout = token["layout"]
+            declaration = visible_scope(blocks, bindings, layout)
+            binding = (
+                bindings[declaration, layout]
+                if declaration is not None
+                else LayoutBinding(-1)
+            )
+            scope = token.start() if token.start() == conditional_body else blocks[-1]
+            assertions.append(
+                FitAssertion(layout, binding, scope, property_name, token.start())
+            )
     return assertions
 
 
@@ -153,11 +185,16 @@ def checks_all_edges(object_body: str) -> bool:
 def combined_fit_helpers(text: str) -> set[str]:
     """Find local helpers whose returned fits flag asserts both axes."""
     helpers: set[str] = set()
-    for function in FUNCTION_RE.finditer(text):
-        end = match_group(text, function.end() - 1)
-        brace = len(text) - len(text[end:].lstrip())
-        if text[brace : brace + 1] != "{":
+    functions = list(FUNCTION_RE.finditer(text))
+    name_counts = Counter(function["name"] for function in functions)
+    for function in functions:
+        if name_counts[function["name"]] > 1:
             continue
+        end = match_group(text, function.end() - 1)
+        function_body = FUNCTION_BODY_RE.match(text, end)
+        if function_body is None:
+            continue
+        brace = function_body.start("body")
         body = text[brace + 1 : match_group(text, brace) - 1]
         returns = list(RETURN_RE.finditer(body))
         if not returns or len(returns) > 2:
@@ -177,50 +214,22 @@ def combined_fit_helpers(text: str) -> set[str]:
     return helpers
 
 
-def defines_vertical_fit(text: str) -> bool:
-    """Return whether text computes a vertical fit or mentions its result."""
-    return bool(
-        FITS_VERTICAL_RE.search(text)
-        or (TOP_EDGE_RE.search(text) and BOTTOM_EDGE_RE.search(text))
-    )
-
-
-def requires_wrapped_text(body: str) -> bool:
-    """Return whether a line-count assertion requires at least two lines."""
-    return any(
-        int(match["count"]) >= (2 if match["inclusive"] else 1)
-        for match in LINE_COUNT_ASSERT_RE.finditer(body)
-    )
-
-
 def horizontal_only_fit_violations(
-    path: str, case: TestCase, has_vertical_fit: bool, combined_helpers: set[str]
+    path: str, case: TestCase, combined_helpers: set[str]
 ) -> list[Violation]:
-    """Report width-only assertions for wrapped text."""
+    """Report a width-only assertion on a layout required to wrap."""
     body = mask_non_code(case.body)
-    if has_vertical_fit and not requires_wrapped_text(body):
-        return []
     assertions = fit_assertions(body)
+    wrapped = {
+        (item.layout, item.binding.offset)
+        for item in assertions
+        if item.property == "lines"
+    }
     vertical = {
-        (item.layout, item.scope)
+        (item.layout, item.binding.offset, item.scope)
         for item in assertions
         if item.property == "fitsVertically"
     }
-    horizontal = [item for item in assertions if item.property == "fits"]
-    offsets = [
-        item.offset
-        for item in horizontal
-        if (item.layout, item.scope) not in vertical
-        and item.helper not in combined_helpers
-    ]
-    if not horizontal:
-        inline = INLINE_HORIZONTAL_FIT_RE.search(body)
-        match = FITS_ASSERT_RE.search(body) or inline
-        if match and not (
-            inline and TOP_EDGE_RE.search(body) and BOTTOM_EDGE_RE.search(body)
-        ):
-            offsets.append(match.start())
-
     message = (
         "This fit check only compares horizontal edges, so a clipped note still "
         "passes while its extra lines stay in the DOM. Assert each fragment's top "
@@ -229,23 +238,23 @@ def horizontal_only_fit_violations(
     return [
         Violation(
             path,
-            case.body_line + line_number(body, offset) - 1,
+            case.body_line + line_number(body, item.offset) - 1,
             "horizontal-only-fit",
             message,
         )
-        for offset in offsets
+        for item in assertions
+        if item.property == "fits"
+        and (item.layout, item.binding.offset) in wrapped
+        and (item.layout, item.binding.offset, item.scope) not in vertical
+        and item.binding.helper not in combined_helpers
     ]
 
 
 def scan(path: str, text: str, cases: list[TestCase]) -> list[Violation]:
-    """Check text-fit assertions in the test callbacks."""
-    code = mask_non_code(text)
-    has_vertical_fit = defines_vertical_fit(code)
-    combined_helpers = combined_fit_helpers(code)
+    """Check wrapped text-fit assertions in the test callbacks."""
+    combined_helpers = combined_fit_helpers(mask_non_code(text))
     return [
         violation
         for case in cases
-        for violation in horizontal_only_fit_violations(
-            path, case, has_vertical_fit, combined_helpers
-        )
+        for violation in horizontal_only_fit_violations(path, case, combined_helpers)
     ]

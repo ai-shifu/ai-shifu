@@ -12,8 +12,6 @@ TEST_NAME_RE = re.compile(r"(?:^|[^\w])(?:test|it)(?:\.(?:each|only|skip))?\s*\(
 class TestCase:
     """One test or it callback."""
 
-    line: int
-    header: str
     body: str
     body_line: int
 
@@ -139,16 +137,15 @@ def callback_brace(text: str, paren_index: int) -> int | None:
 def iter_tests(text: str) -> list[TestCase]:
     """Return each test callback in source order."""
     cases: list[TestCase] = []
-    for match in TEST_NAME_RE.finditer(text):
+    code = mask_non_code(text)
+    for match in TEST_NAME_RE.finditer(code):
         paren_index = match.end() - 1
-        brace = callback_brace(text, paren_index)
+        brace = callback_brace(code, paren_index)
         if brace is None:
             continue
-        body_end = match_group(text, brace)
+        body_end = match_group(code, brace)
         cases.append(
             TestCase(
-                line=line_number(text, match.start()),
-                header=text[match.start() : brace],
                 body=text[brace:body_end],
                 body_line=line_number(text, brace),
             )

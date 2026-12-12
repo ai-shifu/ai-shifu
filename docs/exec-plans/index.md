@@ -268,6 +268,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Unit-of-Work Commit-Site Migration](./completed/uow-commit-site-migration.md)
 - [Urdu product locale](./completed/urdu-product-locale.md)
 - [Validate Agent Instructions](./completed/validate-manual-agent-instructions.md)
+- [Validate wrapped-text fit in frontend tests](./completed/validate-wrapped-text-fit.md)
 - [Reuse Email and SMS Verification Login](./completed/verification-code-login-reuse.md)
 
 ## Supporting Tracker
