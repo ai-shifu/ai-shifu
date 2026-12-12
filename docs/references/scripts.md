@@ -55,6 +55,7 @@ This repository includes a small set of scripts focused on internationalization 
   - Rule modules live under `scripts/weak_test_shapes/`. Their fixtures under
     `scripts/testdata/weak_test_shapes/` show which assertions fail and pass.
   - Run `python scripts/check_weak_test_shapes.py` to verify the fixtures and scan the repository.
+  - Regression tests: `python -m unittest discover -s scripts -p 'test_rule_margins.py'`.
 
 - scripts/check_uow_commit_sites.py
   - Ratchet for the backend unit-of-work migration (`src/api/flaskr/dao/uow.py`): counts `db.session.commit()` call sites under `src/api/flaskr/` outside `dao/` and compares them with `docs/generated/uow-commit-baseline.json`.

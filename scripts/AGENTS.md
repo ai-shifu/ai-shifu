@@ -61,6 +61,8 @@ under `scripts/`, including translation utilities and AI-doc tooling.
 - `python scripts/check_weak_test_shapes.py` checks frontend tests for known
   weak assertions. Keep each rule and its fixtures aligned so Static Checks
   and lefthook enforce the same behavior.
+- `python -m unittest discover -s scripts -p 'test_rule_margins.py'` proves
+  the margin rule accepts only executable bounds.
 
 - `python scripts/build_repo_knowledge_index.py` regenerates the knowledge
   indexes, generated document inventory, and ignored harness health snapshot.
