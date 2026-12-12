@@ -927,6 +927,34 @@ def test_live_interaction_events_use_ui_role_and_generated_input(
         assert persisted.role == "ui"
 
 
+def test_live_correction_does_not_prefill_or_store_prepared_lesson_text(
+    adapter_app: object,
+) -> None:
+    scope = ListenScope("correction")
+    question = "Which file should we open?"
+    # Structured feedback is committed before the next control is emitted.
+    add_rows(
+        scope.block(
+            type=BLOCK_TYPE_MDCONTENT_VALUE,
+            generated_content=f"Explain your choice.\n\n> A\n\n{question}",
+        )
+    )
+    event = RunMarkdownFlowDTO(
+        outline_bid=scope.outline_bid,
+        generated_block_bid=scope.generated_block_bid,
+        type=GeneratedType.INTERACTION,
+        content="?[...Your reason]",
+        interaction_question=question,
+    )
+    (interaction,) = streamed_elements(
+        scope.adapter(adapter_app, persist_only_final=True).process([event])
+    )
+    (stored,) = scope.persisted()
+    for payload in (interaction.__json__()["payload"], json.loads(stored.payload)):
+        assert payload["interaction_question"] == question
+        assert "user_input" not in payload
+
+
 # ---------------------------------------------------------------------------
 # ElementPayloadDTO.asks tests
 # ---------------------------------------------------------------------------

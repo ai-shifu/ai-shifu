@@ -5,6 +5,7 @@ from __future__ import annotations
 from flaskr.service.learn.elements.payloads import _deserialize_payload
 from flaskr.service.learn.learn_dtos import ElementType
 from flaskr.service.learn.models import LearnGeneratedBlock, LearnGeneratedElement
+from flaskr.service.shifu.consts import BLOCK_TYPE_MDINTERACTION_VALUE
 from sqlalchemy import or_
 
 
@@ -122,12 +123,14 @@ def find_follow_up_element_rows(
 
 
 def _load_interaction_user_input(generated_block_bid: str) -> str:
+    """Only a standalone interaction stores the learner's answer as generated content."""
     if not generated_block_bid:
         return ""
 
     interaction_block = (
         LearnGeneratedBlock.query.filter(
             LearnGeneratedBlock.generated_block_bid == generated_block_bid,
+            LearnGeneratedBlock.type == BLOCK_TYPE_MDINTERACTION_VALUE,
             LearnGeneratedBlock.deleted == 0,
             LearnGeneratedBlock.status == 1,
         )
