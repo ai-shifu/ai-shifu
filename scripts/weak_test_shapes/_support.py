@@ -108,8 +108,32 @@ def each_registration_paren(text: str, table_index: int) -> int | None:
     return registration if text.startswith("(", registration) else None
 
 
-def callback_brace(text: str, paren_index: int) -> int | None:
-    """Return the callback brace index for a test call whose paren is paren_index."""
+def expression_end(text: str, start: int) -> int:
+    """Return the index where an expression-bodied callback stops."""
+    nesting = 0
+    cursor = start
+    while cursor < len(text):
+        char = text[cursor]
+        if char in "'\"`":
+            cursor = skip_string(text, cursor, char)
+            continue
+        if char == "/" and text.startswith(("//", "/*"), cursor):
+            cursor = skip_comment(text, cursor)
+            continue
+        if char in "([{":
+            nesting += 1
+        elif char in ")]}":
+            if nesting == 0:
+                return cursor
+            nesting -= 1
+        elif char == "," and nesting == 0:
+            return cursor
+        cursor += 1
+    return len(text)
+
+
+def callback_span(text: str, paren_index: int) -> tuple[int, int] | None:
+    """Return the callback body span for a test call whose paren is paren_index."""
     depth = 0
     cursor = paren_index
     while cursor < len(text):
@@ -121,13 +145,14 @@ def callback_brace(text: str, paren_index: int) -> int | None:
             cursor = skip_comment(text, cursor)
             continue
         if text.startswith("=>", cursor) and depth == 1:
-            brace = skip_whitespace(text, cursor + 2)
-            if text.startswith("{", brace):
-                return brace
+            start = skip_whitespace(text, cursor + 2)
+            if text.startswith("{", start):
+                return start, group_end(text, start, "}")
+            return start, expression_end(text, start)
         if text.startswith("function", cursor) and depth == 1:
             brace = text.find("{", cursor)
             if brace != -1:
-                return brace
+                return brace, group_end(text, brace, "}")
         if char == "(":
             depth += 1
         elif char == ")":
@@ -139,11 +164,24 @@ def callback_brace(text: str, paren_index: int) -> int | None:
 
 
 def iter_tests(text: str) -> list[TestCase]:
-    """Return each test callback in source order."""
+    """Return each executable test callback in source order."""
     cases: list[TestCase] = []
-    for match in TEST_NAME_RE.finditer(text):
+    cursor = 0
+    while cursor < len(text):
+        char = text[cursor]
+        if char in "'\"`":
+            cursor = skip_string(text, cursor, char)
+            continue
+        if char == "/" and text.startswith(("//", "/*"), cursor):
+            cursor = skip_comment(text, cursor)
+            continue
+        match = TEST_NAME_RE.match(text, cursor)
+        if match is None:
+            cursor += 1
+            continue
         header_start = match.start()
         paren_index = match.end()
+        cursor = match.end()
         if match.group("each"):
             registration = each_registration_paren(text, paren_index)
             if registration is None:
@@ -151,16 +189,16 @@ def iter_tests(text: str) -> list[TestCase]:
             header_start = paren_index = registration
         elif not text.startswith("(", paren_index):
             continue
-        brace = callback_brace(text, paren_index)
-        if brace is None:
+        span = callback_span(text, paren_index)
+        if span is None:
             continue
-        body_end = group_end(text, brace, "}")
+        body_start, body_end = span
         cases.append(
             TestCase(
                 line=line_number(text, match.start()),
-                header=text[header_start:brace],
-                body=text[brace:body_end],
-                body_line=line_number(text, brace),
+                header=text[header_start:body_start],
+                body=text[body_start:body_end],
+                body_line=line_number(text, body_start),
             )
         )
     return cases

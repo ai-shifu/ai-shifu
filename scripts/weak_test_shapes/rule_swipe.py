@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ._support import TestCase, Violation
+from ._support import TestCase, Violation, skip_comment, skip_string
 
 FIXTURE_RULES = {
     "bad/swipe.test.tsx": "swipe-without-pointer-sequence",
@@ -19,27 +19,47 @@ SWIPE_RE = re.compile(r"\bswipe\b", re.IGNORECASE)
 COMMENT_RE = re.compile(r"//.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
 
 
-POINTER_DOWN_RE = re.compile(r"pointerdown\s*\(|['\"]pointerdown['\"]", re.IGNORECASE)
+POINTER_DOWN_RE = re.compile(r"pointerdown\s*\(", re.IGNORECASE)
 
 
-POINTER_MOVE_RE = re.compile(r"pointermove\s*\(|['\"]pointermove['\"]", re.IGNORECASE)
+POINTER_MOVE_RE = re.compile(r"pointermove\s*\(", re.IGNORECASE)
 
 
-POINTER_UP_RE = re.compile(r"pointerup\s*\(|['\"]pointerup['\"]", re.IGNORECASE)
+POINTER_UP_RE = re.compile(r"pointerup\s*\(", re.IGNORECASE)
 
 
 PERFORM_SWIPE_RE = re.compile(r"\bperformSwipe\s*\(")
 
 
+def executed_code(text: str) -> str:
+    """Drop comments and quoted text so only calls count as a swipe."""
+    parts: list[str] = []
+    cursor = 0
+    while cursor < len(text):
+        char = text[cursor]
+        if char in "'\"`":
+            cursor = skip_string(text, cursor, char)
+            parts.append(" ")
+            continue
+        if char == "/" and text.startswith(("//", "/*"), cursor):
+            cursor = skip_comment(text, cursor)
+            parts.append(" ")
+            continue
+        parts.append(char)
+        cursor += 1
+    return "".join(parts)
+
+
 def has_pointer_sequence(body: str) -> bool:
     """Return whether body swipes with down, move, and up in that order."""
-    if PERFORM_SWIPE_RE.search(body):
+    source = executed_code(body)
+    if PERFORM_SWIPE_RE.search(source):
         return True
-    down = POINTER_DOWN_RE.search(body)
+    down = POINTER_DOWN_RE.search(source)
     if down is None:
         return False
-    move = POINTER_MOVE_RE.search(body, down.end())
-    return move is not None and POINTER_UP_RE.search(body, move.end()) is not None
+    move = POINTER_MOVE_RE.search(source, down.end())
+    return move is not None and POINTER_UP_RE.search(source, move.end()) is not None
 
 
 def claims_swipe(case: TestCase) -> bool:

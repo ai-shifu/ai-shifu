@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 import check_weak_test_shapes
 from weak_test_shapes._support import iter_tests
-from weak_test_shapes.rule_swipe import claims_swipe
+from weak_test_shapes.rule_swipe import claims_swipe, scan
+
+SWIPE = "swipe-without-pointer-sequence"
 
 
 class RepositoryFilesTest(unittest.TestCase):
@@ -48,6 +50,103 @@ class ParameterizedTestsTest(unittest.TestCase):
                 assert "'displays the toast'" in case.header
                 assert "expect(notice).toBeVisible()" in case.body
                 assert not claims_swipe(case)
+
+
+def reported_swipe(source: str) -> list[str]:
+    """Return the swipe violations the checker reports for one test file."""
+    return [item.rule_id for item in scan("case.test.tsx", source, iter_tests(source))]
+
+
+class SwipeEvidenceTest(unittest.TestCase):
+    """A mentioned swipe still needs a press, a move, and a release."""
+
+    def test_only_an_executed_swipe_passes(self) -> None:
+        """Ignore comments, strings, and listeners, and check one-line callbacks."""
+        blocked = (
+            "fireEvent.pointerDown(notice); fireEvent.pointerMove(notice);\n"
+            "// fireEvent.pointerUp(notice);\n"
+        )
+        listeners = (
+            "addEventListener('pointerdown', record); "
+            "addEventListener('pointermove', record); "
+            "addEventListener('pointerup', record); "
+            "expect(seen).toEqual(['pointerdown', 'pointermove', 'pointerup']);"
+        )
+        samples = (
+            (
+                "commented release",
+                f"it.each(['validation'])('swipe on the %s toast', () => {{ {blocked} }});",
+                [SWIPE],
+            ),
+            (
+                "comment claims swipe",
+                f"test('keeps the toast', () => {{ // swipe across the toast\n{blocked} }});",
+                [SWIPE],
+            ),
+            (
+                "commented swipe is complete",
+                "test('keeps the toast', () => { // swipe across the toast\n"
+                "fireEvent.pointerDown(notice); fireEvent.pointerMove(notice); "
+                "fireEvent.pointerUp(notice); });",
+                [],
+            ),
+            (
+                "listeners are not a swipe",
+                "test('a swipe dispatches pointerdown, pointermove, and pointerup', "
+                f"() => {{ {listeners} }});",
+                [SWIPE],
+            ),
+            (
+                "helper call is a swipe",
+                "test('a swipe dispatches pointerdown, pointermove, and pointerup', "
+                f"() => {{ {listeners} performSwipe(target, {{ x: 10 }}, {{ x: 80 }}); }});",
+                [],
+            ),
+            (
+                "expression misses the release",
+                "test('swipe', () => fireEvent.pointerMove(notice));",
+                [SWIPE],
+            ),
+            (
+                "expression calls the helper",
+                "test('swipe', () => performSwipe(notice, { x: 4 }, { x: 90 }));",
+                [],
+            ),
+            (
+                "commented registration",
+                "// test('swipe', () => { fireEvent.pointerMove(notice); });\n"
+                "/* test('swipe', () => { fireEvent.pointerMove(notice); }); */",
+                [],
+            ),
+            (
+                "registration in a string",
+                "const sample = \"test('swipe', () => { fireEvent.pointerMove(notice); });\";",
+                [],
+            ),
+            (
+                "executable registration",
+                "test('swipe', () => { fireEvent.pointerMove(notice); });",
+                [SWIPE],
+            ),
+            (
+                "commented helper",
+                "test('swipe', () => { /* performSwipe(notice, from, to) */ "
+                "fireEvent.pointerMove(notice); });",
+                [SWIPE],
+            ),
+            (
+                "event names in strings",
+                "test('reads a swipe from event name strings', () => { "
+                "const expected = ['pointerdown', 'pointermove', 'pointerup']; "
+                "const note = 'performSwipe(notice, from, to)'; "
+                "fireEvent.pointerMove(notice); });",
+                [SWIPE],
+            ),
+        )
+        for name, source, expected in samples:
+            with self.subTest(name=name):
+                actual = reported_swipe(source)
+                assert actual == expected, actual
 
 
 if __name__ == "__main__":
