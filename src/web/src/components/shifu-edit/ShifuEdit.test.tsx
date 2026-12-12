@@ -1834,7 +1834,28 @@ describe('ShifuEdit draft conflict checks', () => {
     });
     afterEach(() => {
       window.matchMedia = originalMatchMedia;
+      window.localStorage.removeItem('shifu-outline-panel-width');
     });
+
+    test.each([256, 340])(
+      'uses the expanded outline width of %ipx for the compact catalog',
+      async width => {
+        if (width !== 256) {
+          window.localStorage.setItem(
+            'shifu-outline-panel-width',
+            String(width),
+          );
+        }
+        const user = userEvent.setup();
+        render(<ScriptEditor id='shifu-1' />);
+        await user.click(
+          screen.getByRole('button', { name: 'module.shifu.catalog' }),
+        );
+        expect(screen.getByRole('dialog').parentElement).toHaveStyle({
+          '--editor-outline-width': `${width}px`,
+        });
+      },
+    );
 
     test('keeps the lesson and catalog mounted and records each panel opening once', async () => {
       const user = userEvent.setup();

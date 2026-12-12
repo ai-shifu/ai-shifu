@@ -1930,7 +1930,14 @@ const ScriptEditor = ({
           </Button>
         </nav>
       )}
-      <div className='relative flex min-h-0 flex-1 overflow-hidden'>
+      <div
+        className='relative flex min-h-0 flex-1 overflow-hidden'
+        style={
+          {
+            '--editor-outline-width': `${outlineWidth}px`,
+          } as React.CSSProperties
+        }
+      >
         <EditorSidePanel
           panel='catalog'
           compact={compact}
