@@ -102,6 +102,29 @@ def _history_input(block: LearnGeneratedBlock) -> str | None:
     return elements[0].payload.user_input if elements[0].payload else None
 
 
+def test_stale_default_does_not_hide_a_later_submission_of_the_same_text(
+    classroom: str,
+) -> None:
+    spec = InteractionSpec(type="text", prompt="Repeat this", placeholder="Answer")
+    question = _block(classroom, classroom + "-q", 0, generated_content="First line")
+    _control(classroom, question, render_interaction(spec))
+    control = LearnGeneratedElement.query.filter_by(user_bid=classroom).one()
+    control.payload = json.dumps({"user_input": question.generated_content})
+    db.session.commit()
+    assert _history_input(question) is None
+
+    _block(
+        classroom,
+        classroom + "-a",
+        1,
+        block_content_conf=_record(
+            [{"tool_call_id": "call-q", "spec": spec.model_dump()}], ["First line"]
+        ),
+    )
+    db.session.commit()
+    assert json.loads(_history_input(question))["inputText"] == "First line"
+
+
 @pytest.mark.parametrize(
     ("kind", "options", "values", "expected"),
     [
