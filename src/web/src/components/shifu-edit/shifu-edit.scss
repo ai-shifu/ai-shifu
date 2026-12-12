@@ -70,6 +70,10 @@
     visibility 0s 240ms;
 
   &[data-side='left'] {
+    right: auto;
+    box-sizing: border-box;
+    width: min(var(--editor-outline-width), 100% - 2rem);
+    border-right: 1px solid var(--border);
     transform: translateX(-100%);
   }
   &[data-open='true'] {
