@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-TEST_NAME_RE = re.compile(r"(?:^|[^\w])(?:test|it)(?:\.(?:each|only|skip))?\s*\(")
+TEST_NAME_RE = re.compile(
+    r"(?:^|[^\w])(?:test|it)(?:\.(?:only|skip))?"
+    r"(?:(?P<each>\.each)\s*[(`]|\s*\()"
+)
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ def skip_string(text: str, index: int, quote: str) -> int:
             cursor += 2
             continue
         if quote == "`" and text.startswith("${", cursor):
-            cursor = match_brace(text, cursor + 1)
+            cursor = match_delimiter(text, cursor + 1, "}")
             continue
         if text[cursor] == quote:
             return cursor + 1
@@ -62,8 +65,9 @@ def skip_comment(text: str, index: int) -> int:
     return len(text) if end == -1 else end + 2
 
 
-def match_brace(text: str, open_index: int) -> int:
-    """Return the index after the closing brace for the brace at open_index."""
+def match_delimiter(text: str, open_index: int, closing: str) -> int:
+    """Return the index after the matching closing delimiter."""
+    opening = text[open_index]
     depth = 0
     cursor = open_index
     while cursor < len(text):
@@ -74,9 +78,9 @@ def match_brace(text: str, open_index: int) -> int:
         if char == "/" and text.startswith(("//", "/*"), cursor):
             cursor = skip_comment(text, cursor)
             continue
-        if char == "{":
+        if char == opening:
             depth += 1
-        elif char == "}":
+        elif char == closing:
             depth -= 1
             if depth == 0:
                 return cursor + 1
@@ -121,10 +125,24 @@ def iter_tests(text: str) -> list[TestCase]:
     cases: list[TestCase] = []
     for match in TEST_NAME_RE.finditer(text):
         paren_index = match.end() - 1
+        if match.group("each"):
+            if text[paren_index] == "`":
+                paren_index = skip_string(text, paren_index, "`")
+            else:
+                paren_index = match_delimiter(text, paren_index, ")")
+            while paren_index < len(text):
+                if text[paren_index].isspace():
+                    paren_index += 1
+                elif text.startswith(("//", "/*"), paren_index):
+                    paren_index = skip_comment(text, paren_index)
+                else:
+                    break
+            if not text.startswith("(", paren_index):
+                continue
         brace = callback_brace(text, paren_index)
         if brace is None:
             continue
-        body_end = match_brace(text, brace)
+        body_end = match_delimiter(text, brace, "}")
         cases.append(
             TestCase(
                 line=line_number(text, match.start()),

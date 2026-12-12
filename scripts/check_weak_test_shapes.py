@@ -31,14 +31,14 @@ def scan_file(path: Path, rules: list[ModuleType]) -> list[Violation]:
 
 def repository_files() -> list[Path]:
     """Return frontend test and e2e spec files."""
-    files: list[Path] = []
-    for root in TEST_ROOTS:
-        for path in root.rglob("*"):
-            if path.suffix not in {".ts", ".tsx"}:
-                continue
-            if ".test." in path.name or ".spec." in path.name:
-                files.append(path)
-    return sorted(files)
+    return sorted(
+        path
+        for root in TEST_ROOTS
+        for path in root.rglob("*")
+        if path.suffix in {".js", ".jsx", ".ts", ".tsx"}
+        and path.stem.endswith((".test", ".spec"))
+        and path.is_file()
+    )
 
 
 def prove_fixtures(rules: list[ModuleType]) -> list[str]:

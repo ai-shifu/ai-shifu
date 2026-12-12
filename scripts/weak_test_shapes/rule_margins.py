@@ -11,6 +11,8 @@ FIXTURE_RULES = {
     "good/login-margin.spec.ts": "",
     "bad/viewport-margin.spec.ts": "one-sided-margin",
     "bad/viewport-far-margin.spec.ts": "one-sided-margin",
+    "bad/viewport-parameterized.test.js": "one-sided-margin",
+    "bad/viewport-parameterized-tagged.test.jsx": "one-sided-margin",
 }
 
 
