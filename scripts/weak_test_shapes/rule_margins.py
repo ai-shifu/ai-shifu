@@ -9,6 +9,7 @@ from ._support import TestCase, Violation, line_number
 FIXTURE_RULES = {
     "bad/login-margin.spec.ts": "one-sided-margin",
     "good/login-margin.spec.ts": "",
+    "good/relative-position.spec.ts": "",
     "bad/viewport-margin.spec.ts": "one-sided-margin",
     "bad/viewport-far-margin.spec.ts": "one-sided-margin",
     "bad/viewport-parameterized.test.js": "one-sided-margin",
@@ -88,7 +89,7 @@ def margin_violations(path: str, case: TestCase) -> list[Violation]:
             continue
         else:
             edge = EDGE_MEMBER_RE.fullmatch(key)
-            if edge and not matcher.endswith("OrEqual"):
+            if edge:
                 peer_edge = EDGE_MEMBER_RE.fullmatch(target)
                 if peer_edge and peer_edge.group("axis") == edge.group("axis"):
                     continue
