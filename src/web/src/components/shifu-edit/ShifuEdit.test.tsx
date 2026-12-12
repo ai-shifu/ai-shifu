@@ -1847,10 +1847,10 @@ describe('ShifuEdit draft conflict checks', () => {
       window.localStorage.removeItem('shifu-outline-panel-width');
     });
 
-    test('limits compact mode to widths below the default catalog and prompt combined', () => {
+    test('keeps compact mode through the full teaching prompt width', () => {
       render(<ScriptEditor id='shifu-1' />);
 
-      expect(window.matchMedia).toHaveBeenCalledWith('(width < 1156px)');
+      expect(window.matchMedia).toHaveBeenCalledWith('(width <= 900px)');
       const workspace = screen.getByTestId('teaching-prompt-workspace');
       expect(workspace.firstElementChild).toHaveStyle({ maxWidth: '900px' });
     });

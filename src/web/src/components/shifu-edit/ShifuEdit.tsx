@@ -90,9 +90,8 @@ const MarkdownFlowEditor = dynamic(
   },
 );
 
-const OUTLINE_DEFAULT_WIDTH = 256;
 const PROMPT_DEFAULT_WIDTH = 900;
-const COMPACT_EDITOR_QUERY = `(width < ${OUTLINE_DEFAULT_WIDTH + PROMPT_DEFAULT_WIDTH}px)`;
+const COMPACT_EDITOR_QUERY = `(width <= ${PROMPT_DEFAULT_WIDTH}px)`;
 const compactSnapshot = () =>
   window.matchMedia?.(COMPACT_EDITOR_QUERY).matches ?? false;
 const subscribeCompact = (notify: () => void) => {
@@ -102,6 +101,7 @@ const subscribeCompact = (notify: () => void) => {
 };
 const desktopSnapshot = () => false;
 
+const OUTLINE_DEFAULT_WIDTH = 256;
 const OUTLINE_COLLAPSED_WIDTH = 60;
 const OUTLINE_STORAGE_KEY = 'shifu-outline-panel-width';
 const DEBUG_TOGGLE_BUTTON_CLASS =
@@ -2069,14 +2069,14 @@ const ScriptEditor = ({
                       'items-center pb-2',
                       compact
                         ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1'
-                        : 'flex gap-3',
+                        : 'flex flex-wrap gap-x-3 gap-y-1',
                     )}
                   >
                     <div
                       className={
                         compact
                           ? 'contents'
-                          : 'flex flex-1 min-w-0 items-baseline gap-2'
+                          : 'flex grow min-w-0 items-baseline gap-2'
                       }
                     >
                       <h2
@@ -2094,7 +2094,7 @@ const ScriptEditor = ({
                           'min-w-0 text-xs leading-5 text-muted-foreground',
                           compact
                             ? 'row-start-2 col-span-full'
-                            : 'flex-1 truncate',
+                            : 'w-16 grow truncate',
                         )}
                       >
                         <MarkdownFlowLink
