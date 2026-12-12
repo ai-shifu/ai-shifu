@@ -36,7 +36,6 @@ from flaskr.service.order.consts import LEARN_STATUS_COMPLETED, LEARN_STATUS_RES
 from flaskr.service.shifu.consts import (
     BLOCK_TYPE_MDANSWER_VALUE,
     BLOCK_TYPE_MDASK_VALUE,
-    BLOCK_TYPE_MDCONTENT_VALUE,
     BLOCK_TYPE_MDINTERACTION_VALUE,
 )
 from flaskr.service.tts.models import AUDIO_STATUS_COMPLETED, LearnGeneratedAudio
@@ -81,10 +80,9 @@ def _load_interaction_user_input_by_block_bid(
     )
     interaction_user_input_by_block_bid: dict[str, str] = {}
     for interaction_block in interaction_blocks:
-        if interaction_block.generated_content:
-            interaction_user_input_by_block_bid[
-                interaction_block.generated_block_bid
-            ] = interaction_block.generated_content
+        interaction_user_input_by_block_bid[
+            interaction_block.generated_block_bid or ""
+        ] = str(interaction_block.generated_content or "")
     # MDF 2.0 stores submitted values on the following turn, together with the
     # exact pending control. Scope the look-ahead to the same learner and attempt.
     scopes = {
@@ -154,7 +152,6 @@ def _load_interaction_user_input_by_block_bid(
             .options(
                 load_only(
                     LearnGeneratedBlock.generated_block_bid,
-                    LearnGeneratedBlock.type,
                     LearnGeneratedBlock.user_bid,
                     LearnGeneratedBlock.shifu_bid,
                     LearnGeneratedBlock.outline_item_bid,
@@ -166,14 +163,6 @@ def _load_interaction_user_input_by_block_bid(
             .order_by(LearnGeneratedBlock.position.asc(), LearnGeneratedBlock.id.asc())
             .all()
         )
-        # Older streams saved the whole lesson text as a control default. Clear
-        # it even for pending questions. A proven answer below wins by element ID.
-        for block in turn_blocks:
-            if (
-                block.type == BLOCK_TYPE_MDCONTENT_VALUE
-                and block.generated_block_bid in interaction_block_bids
-            ):
-                interaction_user_input_by_block_bid[block.generated_block_bid] = ""
         interaction_user_input_by_block_bid.update(
             project_interaction_inputs(
                 turn_blocks, rows, repeated_controls=repeated_controls
@@ -182,14 +171,12 @@ def _load_interaction_user_input_by_block_bid(
     return interaction_user_input_by_block_bid
 
 
-def _historical_user_input(
-    row: LearnGeneratedElement, inputs: dict[str, str]
-) -> str | None:
-    """Prefer the element's answer. No matching block leaves legacy snapshots intact."""
+def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -> str:
+    """Prefer the 2.0 interaction element; legacy answers belong to their own block."""
     return inputs.get(
         row.element_bid or "",
         inputs.get(
-            row.target_element_bid or "", inputs.get(row.generated_block_bid or "")
+            row.target_element_bid or "", inputs.get(row.generated_block_bid or "", "")
         ),
     )
 

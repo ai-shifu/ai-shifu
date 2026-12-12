@@ -45,7 +45,6 @@ from flaskr.service.learn.type_state_machine import (
 )
 from flaskr.service.shifu.consts import (
     ASK_MODE_ENABLE,
-    BLOCK_TYPE_INPUT_VALUE,
     BLOCK_TYPE_MDCONTENT_VALUE,
     BLOCK_TYPE_MDINTERACTION_VALUE,
 )
@@ -954,44 +953,6 @@ def test_live_correction_does_not_prefill_or_store_prepared_lesson_text(
     for payload in (interaction.__json__()["payload"], json.loads(stored.payload)):
         assert payload["interaction_question"] == question
         assert "user_input" not in payload
-
-
-@pytest.mark.parametrize(
-    ("block_type", "stored_input", "expected"),
-    [
-        (BLOCK_TYPE_MDCONTENT_VALUE, "Which file should we open?", None),
-        (BLOCK_TYPE_INPUT_VALUE, "Legacy answer", "Legacy answer"),
-    ],
-)
-def test_interaction_history_ignores_stale_lesson_text_in_saved_payload(
-    app: object, block_type: int, stored_input: str, expected: str | None
-) -> None:
-    require_app(app)
-    scope = ListenScope("saved-input")
-    question = "Which file should we open?"
-    with app.app_context():
-        reset_learn_tables()
-        add_rows(
-            scope.progress(),
-            scope.block(type=block_type, generated_content=question),
-            scope.render(
-                element_bid="saved-control",
-                element_type="interaction",
-                content_text="?[...Your reason]",
-                payload=_serialize_payload(
-                    ElementPayloadDTO(
-                        user_input=stored_input, interaction_question=question
-                    )
-                ),
-            ),
-        )
-        result = scope.record(app, include_non_navigable=True)
-
-    (element,) = result.elements
-    (event,) = result.events
-    for control in (element, event.content):
-        assert control.payload.interaction_question == question
-        assert control.payload.user_input == expected
 
 
 # ---------------------------------------------------------------------------

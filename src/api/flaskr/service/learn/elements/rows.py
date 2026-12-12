@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 def _element_from_row(
     row: LearnGeneratedElement,
     *,
-    interaction_user_input: str | None = None,
+    interaction_user_input: str = "",
 ) -> ElementDTO:
     element_type_raw = str(row.element_type or ElementType.TEXT.value)
     try:
@@ -98,10 +98,9 @@ def _element_from_row(
         content_text=row.content_text or "",
         payload=_deserialize_payload(row.payload or ""),
     )
-    # None preserves a snapshot. An explicit empty answer clears a stale default.
-    if element_type == ElementType.INTERACTION and interaction_user_input is not None:
+    if element_type == ElementType.INTERACTION and interaction_user_input:
         payload = dto.payload or ElementPayloadDTO()
-        payload.user_input = interaction_user_input or None
+        payload.user_input = interaction_user_input
         dto.payload = payload
     return dto
 
@@ -202,7 +201,7 @@ def _deserialize_event_content(
 def _event_from_row(
     row: LearnGeneratedElement,
     *,
-    interaction_user_input: str | None = None,
+    interaction_user_input: str = "",
 ) -> RunElementSSEMessageDTO:
     content: (
         str
