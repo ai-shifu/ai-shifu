@@ -305,7 +305,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     renderOpenSettings();
     await screen.findByDisplayValue('Private course name');
     expect(
-      screen.getByText('module.shifuSetting.supportedFormats'),
+      screen.getByText('module.shifuSetting.imageFormatHint'),
     ).toBeVisible();
     const file = new File([new Uint8Array(11 * 1024 * 1024)], 'cover.png', {
       type: 'image/png',

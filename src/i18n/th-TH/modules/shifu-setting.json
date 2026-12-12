@@ -125,7 +125,7 @@
   "draftSelfUpdateDescription": "บทเรียนนี้ถูกอัปเดตในหน้าอื่นหรือเครื่องมืออื่น โปรดโหลดเนื้อหาล่าสุดเพื่อแก้ไขต่ออย่างปลอดภัย",
   "draftSelfUpdateTitle": "เนื้อหาอัปเดตที่อื่นแล้ว",
   "fileSizeLimit": "ขนาดไฟล์ต้องไม่เกิน {maxSize}",
-  "imageFormatHint": "ใช้บนการ์ดหลักสูตรและหน้าผู้เรียน รองรับ JPG หรือ PNG สูงสุด {maxSize} แนะนำอัตราส่วน 1:1",
+  "imageFormatHint": "ใช้บนการ์ดหลักสูตรและหน้าผู้เรียน รองรับ JPG หรือ PNG{hasLimit, select, true { สูงสุด {maxSize}} other {}} แนะนำอัตราส่วน 1:1",
   "inputKeywords": "กรอกคีย์เวิร์ดแล้วกด Enter",
   "keywords": "คีย์เวิร์ดหลักสูตร",
   "liveVoiceDescription": "เลือกเสียงสำเร็จรูปของ Gemini สำหรับการถามต่อแบบเสียงสด",

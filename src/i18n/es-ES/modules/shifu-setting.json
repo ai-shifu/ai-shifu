@@ -125,7 +125,7 @@
   "draftSelfUpdateDescription": "Esta lección se ha actualizado desde otra página o herramienta. Carga el contenido más reciente para seguir editando de forma segura.",
   "draftSelfUpdateTitle": "Contenido actualizado en otro lugar",
   "fileSizeLimit": "El archivo no puede superar los {maxSize}",
-  "imageFormatHint": "Se usa en la tarjeta del curso y en la página del alumno. JPG o PNG, máximo {maxSize}. Se recomienda una imagen cuadrada",
+  "imageFormatHint": "Se usa en la tarjeta del curso y en la página del alumno. JPG o PNG{hasLimit, select, true {, máximo {maxSize}} other {}}. Se recomienda una imagen cuadrada",
   "inputKeywords": "Escribe una palabra clave y pulsa Intro",
   "keywords": "Palabras clave del curso",
   "liveVoiceDescription": "Elige una voz preconfigurada de Gemini para las conversaciones de seguimiento en directo.",

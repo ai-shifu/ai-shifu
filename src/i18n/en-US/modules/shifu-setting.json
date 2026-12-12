@@ -125,7 +125,7 @@
   "draftSelfUpdateDescription": "This lesson was updated in another page or tool. Load the latest content to keep editing safely.",
   "draftSelfUpdateTitle": "Content updated elsewhere",
   "fileSizeLimit": "File size cannot exceed {maxSize}",
-  "imageFormatHint": "Used on the course card and learner page. JPG or PNG, up to {maxSize}, 1:1 recommended",
+  "imageFormatHint": "Used on the course card and learner page. JPG or PNG{hasLimit, select, true {, up to {maxSize}} other {}}, 1:1 recommended",
   "inputKeywords": "Enter a keyword and press Enter",
   "keywords": "Course keywords",
   "liveVoiceDescription": "Choose a Gemini preset voice for live follow-up conversations.",

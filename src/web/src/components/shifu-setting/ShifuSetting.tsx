@@ -2033,9 +2033,10 @@ export default function ShifuSettingDialog({
                     {t('module.shifuSetting.shifuAvatar')}
                   </p>
                   <span className='text-xs text-muted-foreground'>
-                    {maxSize
-                      ? t('module.shifuSetting.imageFormatHint', { maxSize })
-                      : t('module.shifuSetting.supportedFormats')}
+                    {t('module.shifuSetting.imageFormatHint', {
+                      hasLimit: maxSize !== null,
+                      maxSize: maxSize ?? '',
+                    })}
                   </span>
                   <div className='flex flex-col gap-3'>
                     {uploadedImageUrl ? (
