@@ -20,6 +20,38 @@ describe('layout assertions', () => {
     expectMarginWithin(4, 0, 8);
   });
 
+  test.each([NaN, Infinity, -Infinity])(
+    'rejects %s as a margin or computed box margin',
+    invalid => {
+      const card = { x: 4, y: 4, width: invalid, height: 836 };
+      const parent = { width: 390, height: 844 };
+
+      expect(() => expectMarginWithin(invalid, 0, 8)).toThrow(
+        /Box margin.*finite/,
+      );
+      expect(() => expectBoxInsideParent(card, parent, 0, 8)).toThrow(
+        /right margin.*finite/,
+      );
+    },
+  );
+
+  test.each([NaN, Infinity, -Infinity])(
+    'rejects %s as either bound',
+    invalid => {
+      const card = { x: 4, y: 4, width: 382, height: 836 };
+      const parent = { width: 390, height: 844 };
+
+      expect(() => expectMarginWithin(4, invalid, 8)).toThrow(/finite bounds/);
+      expect(() => expectMarginWithin(4, 0, invalid)).toThrow(/finite bounds/);
+      expect(() => expectBoxInsideParent(card, parent, invalid, 8)).toThrow(
+        /finite bounds/,
+      );
+      expect(() => expectBoxInsideParent(card, parent, 0, invalid)).toThrow(
+        /finite bounds/,
+      );
+    },
+  );
+
   test('rejects a lower bound that is above the upper bound', () => {
     expect(() => expectMarginWithin(4, 8, 0)).toThrow(/lower bound first/);
     expect(() =>

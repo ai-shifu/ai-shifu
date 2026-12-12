@@ -19,19 +19,40 @@ const overflowMessage = (
 ) =>
   `${side} margin ${margin} is outside ${min}..${max}. A margin below ${min} means the box overflows its parent. Call expectMarginWithin(margin, min, max) or expectBoxInsideParent so both bounds are required.`;
 
+const validateBounds = (assertion: string, min: number, max: number): void => {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    throw new Error(
+      `${assertion} needs finite bounds (received ${min}..${max}).`,
+    );
+  }
+  if (min > max) {
+    throw new Error(
+      `${assertion} needs the lower bound first (received ${min}..${max}).`,
+    );
+  }
+};
+
+const checkMargin = (
+  side: string,
+  margin: number,
+  min: number,
+  max: number,
+): void => {
+  if (!Number.isFinite(margin)) {
+    throw new Error(`${side} margin must be finite (received ${margin}).`);
+  }
+  if (margin < min || margin > max) {
+    throw new Error(overflowMessage(side, margin, min, max));
+  }
+};
+
 export const expectMarginWithin = (
   margin: number,
   min: number,
   max: number,
 ): void => {
-  if (min > max) {
-    throw new Error(
-      `expectMarginWithin needs the lower bound first (received ${min}..${max}).`,
-    );
-  }
-  if (margin < min || margin > max) {
-    throw new Error(overflowMessage('Box', margin, min, max));
-  }
+  validateBounds('expectMarginWithin', min, max);
+  checkMargin('Box', margin, min, max);
 };
 
 export const expectBoxInsideParent = (
@@ -40,11 +61,7 @@ export const expectBoxInsideParent = (
   min: number,
   max: number,
 ): void => {
-  if (min > max) {
-    throw new Error(
-      `expectBoxInsideParent needs the lower bound first (received ${min}..${max}).`,
-    );
-  }
+  validateBounds('expectBoxInsideParent', min, max);
   const margins: Array<[string, number]> = [
     ['left', box.x],
     ['right', parent.width - box.x - box.width],
@@ -52,8 +69,6 @@ export const expectBoxInsideParent = (
     ['bottom', parent.height - box.y - box.height],
   ];
   for (const [side, margin] of margins) {
-    if (margin < min || margin > max) {
-      throw new Error(overflowMessage(side, margin, min, max));
-    }
+    checkMargin(side, margin, min, max);
   }
 };
