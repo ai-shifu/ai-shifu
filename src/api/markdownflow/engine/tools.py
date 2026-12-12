@@ -17,6 +17,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from markdownflow.syntax.parser.interaction import InteractionParser
 from markdownflow.syntax.parser.marker_context import (
     analyze_marker_context,
 )
@@ -34,11 +35,15 @@ from .direction import (
     quoted_in,
 )
 from .interaction import InteractionSpec, InteractionType, Option
-from .interaction_markup import INTERACTION_MARKUP_RETRY, contains_interaction_markup
+from .interaction_markup import (
+    INTERACTION_MARKUP_RETRY,
+    contains_interaction_markup,
+    text_before_control_tag,
+)
 from .session import answer_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from pydantic_ai.tools import ToolDefinition
 
@@ -61,6 +66,8 @@ class Deps:
     # yet. A turn the host carried on may open with the control of a question the previous one
     # wrote, and a turn answering a submission may carry its feedback in the call alone.
     turn_starts_unasked: bool = False
+    # The lesson's controls were handed over as parsed arguments rather than notation.
+    parsed_controls: bool = False
     # Transient request guidance; never persisted as learner evidence or a grade.
     resuming_interaction: bool = False
     legacy_interact_args: bool = False
@@ -262,7 +269,7 @@ def script_options(script_text: str) -> dict[str, str]:
     options: dict[str, str] = {}
     for question in _script_questions(script_text):
         for choice in question.choices:
-            for half in _split_unescaped(choice, "//")[:2]:
+            for half in _choice_halves(choice):
                 written = half.strip()
                 if written:
                     options[written] = _unescape(written)
@@ -367,47 +374,110 @@ def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]
     return questions
 
 
+def _choice_halves(choice: str) -> list[str]:
+    """Split `display//value` at its first separator, as the syntax parser does.
+
+    Whatever follows belongs to the value: `Docs//https://example.org` stores the whole URL.
+    """
+    at = _find_unescaped(choice, "//")
+    return [choice] if at < 0 else [choice[:at], choice[at + 2 :]]
+
+
+def _arguments(
+    variable: str | None,
+    options: list[dict[str, str]],
+    *,
+    multi: bool,
+    text: bool,
+    placeholder: str | None,
+) -> dict[str, Any]:
+    if not options:
+        kind = "text"
+    elif text:
+        kind = "multi_or_text" if multi else "single_or_text"
+    else:
+        kind = "multi" if multi else "single"
+    arguments: dict[str, Any] = {"type": kind}
+    if variable:
+        arguments["question"] = variable
+    if options:
+        arguments["options"] = options
+    if text and placeholder:
+        arguments["placeholder"] = placeholder
+    return arguments
+
+
+def _grammar_arguments(notation: str) -> dict[str, Any] | None:
+    """Return the arguments the syntax parser reads from one `?[...]`, or None if it cannot."""
+    try:
+        parsed = InteractionParser().parse(notation)
+    except ValueError:
+        return None
+    if "error" in parsed or "type" not in parsed:
+        return None
+    options = [
+        {"display": button["display"]}
+        if button["value"] == button["display"]
+        else {"display": button["display"], "value": button["value"]}
+        for button in parsed.get("buttons", [])
+    ]
+    return _arguments(
+        parsed.get("variable"),
+        options,
+        multi=bool(parsed.get("is_multi_select")),
+        text="question" in parsed,
+        placeholder=parsed.get("question"),
+    )
+
+
 def control_arguments(question: _Question) -> dict[str, Any]:
     """Return the `interact` arguments one authored control stands for."""
     options: list[dict[str, str]] = []
     for choice in question.choices:
         if not choice.strip():
             continue
-        halves = [
-            _unescape(half.strip()) for half in _split_unescaped(choice, "//")[:2]
-        ]
+        halves = [_unescape(half.strip()) for half in _choice_halves(choice)]
         option = {"display": halves[0]}
         if len(halves) == 2 and halves[1] != halves[0]:
             option["value"] = halves[1]
         options.append(option)
-    if not options:
-        kind = "text"
-    elif question.text:
-        kind = "multi_or_text" if question.multi else "single_or_text"
-    else:
-        kind = "multi" if question.multi else "single"
-    arguments: dict[str, Any] = {"type": kind}
-    if question.variable:
-        arguments["question"] = question.variable
-    if options:
-        arguments["options"] = options
-    if question.text and question.placeholder:
-        arguments["placeholder"] = question.placeholder
-    return arguments
+    return _arguments(
+        question.variable,
+        options,
+        multi=question.multi,
+        text=question.text,
+        placeholder=question.placeholder,
+    )
 
 
-def render_controls_as_arguments(script_text: str) -> str:
+def render_controls_as_arguments(
+    script_text: str, *, verbatim: Sequence[tuple[int, int]] = ()
+) -> str | None:
     """Replace each live `?[...]` with the parsed `interact` arguments it stands for.
 
     The host reads the notation, so the model copies ready arguments instead of interpreting
     separators, escapes and bindings itself. Transcribing them was where a flash-tier model
     went wrong: wrong arguments in 5 of 180 live conversations, none once they were handed
     over (DeepSeek V4.1 Flash, 2026-12-04). Notation shown as literal Markdown is left alone.
+
+    Returns None when the host cannot stand behind every control, and the lesson then keeps
+    its notation throughout: a control inside a `verbatim` span the model must reproduce, one
+    whose options or placeholder name a `{{variable}}` only the model can fill in, or one this
+    module's scanner and the syntax parser read differently.
     """
     out: list[str] = []
     at = 0
     for start, end, question in _script_question_spans(script_text):
-        payload = json.dumps(control_arguments(question), ensure_ascii=False)
+        notation = script_text[start:end]
+        binding = read_interaction_variable(notation[2:-1])
+        arguments = control_arguments(question)
+        if (
+            any(begin < end and start < finish for begin, finish in verbatim)
+            or "{{" in notation[2 + (binding.end if binding else 0) :]
+            or arguments != _grammar_arguments(notation)
+        ):
+            return None
+        payload = json.dumps(arguments, ensure_ascii=False)
         out.extend((script_text[at:start], f"<control>{payload}</control>"))
         at = end
     out.append(script_text[at:])
@@ -426,7 +496,7 @@ def authored_interaction_questions(script_text: str) -> tuple[_Question, ...]:
 
 def _authored_choice_values(question: _Question) -> list[str]:
     return [
-        _unescape(_split_unescaped(choice, "//")[:2][-1].strip())
+        _unescape(_choice_halves(choice)[-1].strip())
         for choice in question.choices
         if choice.strip()
     ]
@@ -827,6 +897,21 @@ def _as_the_script_writes_it(option: Option, written: dict[str, str]) -> Option:
             else None
         ),
     )
+
+
+def shown_text_in_turn(ctx: RunContext[Deps]) -> int:
+    """Count this turn's content as `text_in_turn` does, without what the host withheld.
+
+    A `<control>` tag written as text is dropped from the stream with the rest of its
+    response, so neither counts as something the learner was told.
+    """
+    shown = 0
+    for msg in ctx.messages[ctx.deps.history_len :]:
+        if not isinstance(msg, ModelResponse):
+            continue
+        text = "".join(p.content for p in msg.parts if isinstance(p, TextPart))
+        shown += sum(1 for ch in text_before_control_tag(text) if not ch.isspace())
+    return shown
 
 
 def text_in_turn(ctx: RunContext[Deps]) -> int:
@@ -1616,10 +1701,11 @@ async def interact(
         and direction is None
         and bool(question)
         and not last_attempt
+        and ctx.deps.parsed_controls
         and ctx.deps.turn_starts_unasked
         and not ctx.deps.resuming_interaction
         and ctx.deps.feedback_repair_tools is None
-        and text_in_turn(ctx) == 0
+        and shown_text_in_turn(ctx) == 0
     ):
         # Nothing has been shown in this turn, so asking again repeats nothing on screen --
         # unlike a retry over a question missing from prose that was already streamed.

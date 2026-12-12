@@ -84,13 +84,7 @@ async def test_unexpanded_source_reaches_initial_and_resumed_sdk_requests(
             for part in message.parts
             if isinstance(part, UserPromptPart) and isinstance(part.content, str)
         )
-        assert (
-            "<script>\nShow {{goal}}, then ask "
-            '<control>{"type": "single", "options": [{"display": "Next"}]}</control>. '
-            "After selection, show {{goal}} again and ask "
-            '<control>{"type": "text", "placeholder": "Reflection"}</control>.'
-            "\n</script>"
-        ) in payload
+        assert "<script>\n" + bundle.script + "\n</script>" in payload
         assert "<constraints>\n" + bundle.constraints + "\n</constraints>" in payload
         assert '<extra name="reference">\n{{goal}}\n</extra>' in payload
         assert "Never display this metadata" in info.instructions

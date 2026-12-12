@@ -66,6 +66,6 @@ def test_the_model_is_told_to_pass_a_question_through_unchanged() -> None:
     placeholder of the model's own.
     """
     syntax = _PROMPT.read_text()
-    assert "call `interact` with exactly those arguments" in syntax
-    assert "Do not reword, reorder, add or drop anything" in syntax
-    assert "never drop an option, add one, or write a placeholder of your own" in syntax
+    assert "Pass its options to `interact` exactly as written" in syntax
+    assert "keep single choice single and multiple choice multiple" in syntax
+    assert "use the author's own `...prompt` as the placeholder" in syntax

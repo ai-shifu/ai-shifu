@@ -18,6 +18,19 @@ _FENCE = re.compile(r"[ ]{0,3}(`{3,}|~{3,})(.*)$")
 # `render_controls_as_arguments`). Copied into content at a line start, it is the same mistake
 # as a written `<interact>` tag: 5 of 90 live DeepSeek V4.1 Flash runs did it (2026-12-04).
 _CONTROL = re.compile(r"[ ]{0,3}<control>")
+_CONTROL_LINE = re.compile(r"(?m)^[ ]{0,3}<control>")
+
+
+def text_before_control_tag(text: str) -> str:
+    """Return what one response showed before a `<control>` tag opening a line, if it has one.
+
+    Fences and authored literals are not weighed here: this only bounds how much prose a
+    response may be credited with, and crediting too little asks the model to write again.
+    """
+    found = _CONTROL_LINE.search(text)
+    return text if found is None else text[: found.start()]
+
+
 INTERACTION_MARKUP_RETRY = (
     "You wrote a <control> or <interact ...> tag as text instead of calling a tool. "
     "No question was created and no learner answer was received. The learner was not "

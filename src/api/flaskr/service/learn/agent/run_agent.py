@@ -432,7 +432,10 @@ def _load_or_start(
         # would switch the tool protocol off. It is also the stable prefix every turn of every
         # lesson shares, so per-lesson text there costs the prefix cache. The engine already
         # has a slot for author-supplied rules that arrive as user content.
-        bundle = ScriptBundle(script=script, constraints=teaching_brief or None)
+        # New sessions only: one already started keeps the form its first message was sent in.
+        bundle = ScriptBundle(
+            script=script, constraints=teaching_brief or None, parsed_controls=True
+        )
         session = await engine.new_session(bundle, user_id=user_bid, listen_mode=False)
         session.user_memory = dict(user_memory)
         session.memory_generations = dict(generations)

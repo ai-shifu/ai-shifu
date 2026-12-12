@@ -280,6 +280,10 @@ def test_live_question_checks_visible_meaning_separately_from_binding(
     if "step_1.question.options" in failures:
         expected["question"]["options"] = [["Another park", "other"]]
     fixture["replay"][0]["text"] = prose
+    if not prose:
+        # A live lesson that opens on its control alone is asked to write first; a model that
+        # never does still has the control shown on the last attempt, and judged as it is.
+        fixture["replay"][:1] = [fixture["replay"][0]] * 4
     case = Case.model_validate(fixture)
     judged = []
 
@@ -316,7 +320,9 @@ def test_live_question_checks_visible_meaning_separately_from_binding(
         else []
     )
     assert result["question_judge_requests"] == len(judged)
-    assert result["model_requests"] == (2 if status == "first_attempt_pass" else 1)
+    assert result["model_requests"] == (
+        2 if status == "first_attempt_pass" else 1 if prose else 4
+    )
 
 
 @pytest.mark.parametrize(

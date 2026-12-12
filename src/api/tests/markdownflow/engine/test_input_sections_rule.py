@@ -38,30 +38,38 @@ def test_the_first_message_uses_the_section_names_the_rule_gives() -> None:
         assert tag in script_source
 
 
-def test_the_notation_names_the_control_s_question_as_the_answer_key() -> None:
-    """A control arrives parsed; its `question` is the binding the other rules speak of."""
+def test_the_notation_uses_only_the_binding_text_for_the_answer_key() -> None:
+    """Both binding forms keep the stored key separate from the control notation."""
     notation = (_PROMPTS / "syntax.md").read_text()
-    assert "the JSON inside is the complete set of arguments" in notation
-    assert "the key its answer is stored under" in notation
-    assert "what the other rules call the control's binding" in notation
+    assert (
+        "copy only the text between the leading braces into `interact.question`"
+        in notation
+    )
+    assert "?[{{binding}} ...]" in notation
+    assert "?[%{{binding}} ...]" in notation
     assert "{{What would you like to learn?}}" in notation
-    assert '"question":"What would you like to learn?"' in notation
-    # The model no longer reads the control notation, so nothing teaches it.
-    assert "?[" not in notation
+    assert 'question="What would you like to learn?"' in notation
 
 
-def test_the_notation_leaves_no_escape_for_the_model_to_read() -> None:
-    r"""Told how to read `\.`, the model dropped `\d`'s backslash when repeating `\d+.\d+`.
-
-    The host now removes the notation's escapes before the model sees an option, so the only
-    rule left is to copy what it is given.
-    """
+def test_the_notation_says_how_to_read_an_escape_in_an_option() -> None:
+    r"""Told to copy options exactly, the model copied `a\|b` backslash and all."""
     notation = (_PROMPTS / "syntax.md").read_text()
-    assert "already written as the learner sees them" in notation
-    assert "copy every character, each backslash included" in notation
-    # What the learner typed is repeated as it is: `file\\.txt` stays `file\\.txt`.
-    assert "what the learner typed, an option of a control you created" in notation
-    assert "repeat it exactly as it is" in notation
+    assert "only stops that character being read as notation" in notation
+    assert "is the option `a|b`" in notation
+
+
+def test_the_escape_rule_is_only_for_reading_the_notation() -> None:
+    r"""Told how to read `\.`, the model dropped `\d`'s backslash when repeating `\d+.\d+`."""
+    notation = (_PROMPTS / "syntax.md").read_text()
+    assert (
+        "This is only how to read the notation of the script's own questions"
+        in notation
+    )
+    assert "the second `\\d` keeps its backslash" in notation
+    # What the learner typed is not notation: `file\\.txt` is repeated as `file\\.txt`.
+    assert (
+        "what the learner typed, an option you made up -- is not notation" in notation
+    )
 
 
 def test_the_end_of_a_lesson_is_not_announced_to_the_learner() -> None:

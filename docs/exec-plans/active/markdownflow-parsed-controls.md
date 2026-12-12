@@ -32,7 +32,12 @@ on asking the question in prose.
 - [x] 2026-12-11 23:20 UTC: Compared the rebased branch with current `main`.
   One lesson opened on its control with nothing said in 6 of 10 runs; added a
   guard for that and measured the branch again.
-- [ ] Open the pull request and await review.
+- [x] 2026-12-12 02:10 UTC: Opened the pull request.
+- [x] 2026-12-12 04:30 UTC: CI and review showed the change reached the
+  Profile runtime and disagreed with the syntax parser on some controls. Made
+  it a per-session request from the host and render only what both readers
+  agree on.
+- [ ] Await review.
 
 ## Surprises & Discoveries
 
@@ -57,6 +62,14 @@ the same lesson had not done this, so a small prompt difference is enough to
 tip a lesson into it. Nothing has been streamed at that point, which removes
 the reason question-visibility retries were dropped on 2026-11-11: there is no
 prose on screen to repeat.
+
+Backend CI failed in the Profile runtime, which this plan had not exercised:
+it asks a question with the call alone by design, and its option values may
+name a `{{variable}}` that only the model can fill in. The browser harness's
+model stub also recognised the lesson by its `?[...]` text. Review found that
+the engine's control scanner, written to repair model output, reads mixed
+`||` and `|`, a second `...` and a second `//` differently from the syntax
+parser.
 
 ## Decision Log
 
@@ -84,6 +97,25 @@ prose on screen to repeat.
   the previous turn wrote, and a turn answering a submission may carry its
   feedback in the call under the feedback contract. This checks that prose
   exists, not whether it contains a question.
+- 2026-12-12: The host asks for parsed controls per session, through
+  `ScriptBundle.parsed_controls`, and only the course runtime does. This
+  supersedes "removed the switch": the default engine, the Profile runtime and
+  every session already started keep the notation, its prompt and the earlier
+  behaviour. The flag is saved with the session, so one lesson never changes
+  form midway. The parsed-controls prompt is `syntax_controls.md`; `syntax.md`
+  is unchanged.
+- 2026-12-12: Render only when the host can stand behind every control in the
+  script; otherwise the whole lesson keeps its notation. That covers a control
+  the engine scanner and the syntax parser read differently, one whose options
+  or placeholder name a `{{variable}}`, and one inside a `===` span or `!===`
+  block. Aligning the scanner with the parser would change how existing
+  lessons bind answers, which is a separate problem.
+- 2026-12-12: A `display//value` choice splits at its first `//`, as the
+  syntax parser does, so a URL value is kept whole. This also corrects the
+  existing authored-value match.
+- 2026-12-12: The opening guard applies only to parsed-controls lessons and
+  counts only prose the stream filter let through, so a withheld `<control>`
+  tag is not taken for teaching.
 
 ## Outcomes & Retrospective
 
@@ -123,8 +155,10 @@ with that same model as judge.
   the script section of the first message.
 - `src/api/markdownflow/engine/interaction_markup.py`: the stream filter and
   the retry text for a tag written as content.
-- `src/api/markdownflow/engine/prompts/syntax.md`: the notation the model is
-  told about.
+- `src/api/markdownflow/engine/prompts/syntax_controls.md`: what the model is
+  told in a parsed-controls lesson, in place of `syntax.md`.
+- `src/api/flaskr/service/learn/agent/run_agent.py`: the course runtime asks
+  for parsed controls when it starts a session.
 - `src/api/scripts/evaluate_mdf_interactions.py`: the replay and live
   evaluator; it now reports a tag that reaches the learner.
 
@@ -162,15 +196,17 @@ For a live comparison, run the evaluator with `--live`, the production model,
 
 ## Idempotence and Recovery
 
-No stored data changes shape. Sessions saved before this change resume: the
-history holds the same `interact` calls, and only the first message's script
-section is rendered differently on the next request. Reverting the change
-restores the previous prompt and rendering with no migration.
+A saved script bundle gains an optional `parsed_controls` key, written only
+when set. Sessions saved before this change have no key and resume on the
+notation exactly as before. Reverting the change makes later code ignore the
+key; a session started with it then reads its already-sent first message
+under the notation prompt until the lesson is restarted.
 
 ## Interfaces and Dependencies
 
-The `interact` tool schema, interaction events and session serialization are
-unchanged. The first user message's `<script>` section now contains
-`<control>` tags in place of live `?[...]` controls; constraints and extra
-documents are unchanged. Hosts that filter narrated `?[...]` keep doing so,
+The `interact` tool schema and interaction events are unchanged.
+`ScriptBundle` gains `parsed_controls`, default off. With it, the first user
+message's `<script>` section contains `<control>` tags in place of live
+`?[...]` controls; constraints and extra documents are unchanged. The browser
+harness's model stub recognises both forms. Hosts that filter narrated `?[...]` keep doing so,
 and the engine withholds a copied `<control>` tag before a host sees it.

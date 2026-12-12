@@ -23,16 +23,18 @@ from markdownflow.engine.interaction_markup import (
     authored_interaction_markup,
     contains_interaction_markup,
 )
-from markdownflow.engine.script import render_first_prompt
+from markdownflow.engine.script import parsed_script, render_first_prompt
 from markdownflow.engine.tools import (
     _script_questions,
     control_arguments,
     render_controls_as_arguments,
 )
+from markdownflow.syntax.parser.interaction import InteractionParser
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     RetryPromptPart,
+    ToolReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -41,6 +43,10 @@ TAG = (
     '<control>{"type": "text", "question": "Why?", "placeholder": "Explain"}</control>'
 )
 SPEC = {"type": "text", "question": "Why?", "placeholder": "Explain"}
+
+
+def _parsed(script: str) -> ScriptBundle:
+    return ScriptBundle(script=script, parsed_controls=True)
 
 
 def _said(events: list[object]) -> str:
@@ -164,6 +170,7 @@ def test_the_first_message_carries_the_parsed_controls_only_in_the_script() -> N
         script="Ask. ?[{{Why?}} ...Explain]",
         constraints="Never write ?[Next] yourself.",
         extras={"reference": "An author writes ?[Next] to pause."},
+        parsed_controls=True,
     )
     prompt = render_first_prompt(bundle, {})
     assert "<script>\nAsk. " + TAG + "\n</script>" in prompt
@@ -243,7 +250,7 @@ async def test_a_copied_tag_with_the_real_call_shows_only_the_question() -> None
         }
 
     engine = Engine(FunctionModel(stream_function=model))
-    session = await engine.new_session("Ask.\n?[{{Why?}} ...Explain]")
+    session = await engine.new_session(_parsed("Ask.\n?[{{Why?}} ...Explain]"))
     events = [e async for e in engine.run_turn(session)]
     assert "<script>\nAsk.\n" + TAG + "\n</script>" in seen[0]
     assert "?[" not in seen[0]
@@ -276,7 +283,9 @@ async def test_a_copied_tag_alone_is_sent_back_and_asked_through_the_tool() -> N
         }
 
     engine = Engine(FunctionModel(stream_function=model))
-    session = await engine.new_session("Ask.\n?[{{Why?}} ...Explain]\nNext part.")
+    session = await engine.new_session(
+        _parsed("Ask.\n?[{{Why?}} ...Explain]\nNext part.")
+    )
     events = [e async for e in engine.run_turn(session)]
     assert calls == 2
     assert _said(events) == "Why?\n\n"
@@ -319,7 +328,7 @@ async def test_an_answered_question_is_not_put_again_with_nothing_said(
         }
 
     engine = Engine(FunctionModel(stream_function=model))
-    session = await engine.new_session("Ask.\n?[{{Why?}} ...Explain]")
+    session = await engine.new_session(_parsed("Ask.\n?[{{Why?}} ...Explain]"))
     [e async for e in engine.run_turn(session)]
     events = [
         e
@@ -360,7 +369,9 @@ async def test_a_lesson_does_not_open_on_a_control_with_nothing_said() -> None:
         }
 
     engine = Engine(FunctionModel(stream_function=model))
-    session = await engine.new_session("Show the paper.\n?[{{Why?}} ...Explain]")
+    session = await engine.new_session(
+        _parsed("Show the paper.\n?[{{Why?}} ...Explain]")
+    )
     events = [e async for e in engine.run_turn(session)]
     assert calls == 2
     assert _said(events) == "Paper bends easily when flat.\n\nWhy?"
@@ -385,7 +396,9 @@ async def test_a_model_that_never_writes_still_gets_its_control_shown() -> None:
         }
 
     engine = Engine(FunctionModel(stream_function=model))
-    session = await engine.new_session("Show the paper.\n?[{{Why?}} ...Explain]")
+    session = await engine.new_session(
+        _parsed("Show the paper.\n?[{{Why?}} ...Explain]")
+    )
     events = [e async for e in engine.run_turn(session)]
     assert calls > 1
     assert not any(isinstance(e, ErrorEvent) for e in events)
@@ -414,9 +427,188 @@ async def test_a_carried_on_turn_may_open_with_the_control_of_a_written_question
         }
 
     engine = Engine(FunctionModel(stream_function=model))
-    session = await engine.new_session("Show the paper.\n?[{{Why?}} ...Explain]")
+    session = await engine.new_session(
+        _parsed("Show the paper.\n?[{{Why?}} ...Explain]")
+    )
     [e async for e in engine.run_turn(session)]
     events = [e async for e in engine.run_turn(session)]
     assert calls == 2
     assert not any(isinstance(e, ErrorEvent) for e in events)
+    assert events[-1].reason == "interaction"
+
+
+def test_a_host_that_did_not_ask_keeps_the_notation_and_its_prompt() -> None:
+    script = "Ask. ?[{{Why?}} ...Explain]"
+    assert "<script>\n" + script + "\n</script>" in render_first_prompt(
+        ScriptBundle(script=script), {}
+    )
+    engine = Engine(FunctionModel(stream_function=lambda _m, _i: None))
+    notation = engine.compose_instructions(uses_syntax=True)
+    parsed = engine.compose_instructions(uses_syntax=True, parsed_controls=True)
+    assert engine.prompts.syntax.strip() in notation
+    assert "<control>" not in notation
+    assert engine.prompts.syntax.strip() not in parsed
+    assert "?[" not in engine.prompts.syntax_controls
+    assert "call `interact` with exactly those arguments" in parsed
+    assert "never drop an option, add one, or write a placeholder of your own" in parsed
+
+
+def test_a_stored_session_keeps_the_form_it_started_on() -> None:
+    old = ScriptBundle.from_dict({"script": "?[Next]", "constraints": None})
+    assert not old.parsed_controls
+    assert ScriptBundle.from_dict(_parsed("?[Next]").to_dict()).parsed_controls
+
+
+def test_a_value_keeps_everything_after_its_first_separator() -> None:
+    source = "?[{{Site?}} Docs//https://example.org/docs | Skip//none]"
+    [question] = _script_questions(source)
+    assert control_arguments(question)["options"] == [
+        {"display": "Docs", "value": "https://example.org/docs"},
+        {"display": "Skip", "value": "none"},
+    ]
+    assert '"value": "https://example.org/docs"' in (
+        parsed_script(_parsed(source)) or ""
+    )
+
+
+@pytest.mark.anyio
+async def test_a_selected_url_value_is_stored_whole() -> None:
+    source = "Pick.\n?[{{Site?}} Docs//https://example.org/docs | Skip//none]"
+    [question] = _script_questions(source)
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        if any(
+            isinstance(part, ToolReturnPart)
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+        ):
+            yield "Thanks."
+            return
+        yield "Where to?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                json_args=json.dumps(control_arguments(question)),
+                tool_call_id="site",
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(_parsed(source))
+    [asked] = [
+        e async for e in engine.run_turn(session) if isinstance(e, InteractionRequest)
+    ]
+    assert [option.value for option in asked.spec.options] == [
+        "https://example.org/docs",
+        "none",
+    ]
+    assert asked.spec.variable == "Site?"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The scanner and the syntax parser read these differently.
+        "?[{{Which?}} A||B|C]",
+        "?[{{Which?}} Wait... | Go...Your reason]",
+        # Only the model can fill in a value held in memory.
+        "?[{{role}} Primary//{{primary}} | Other//other]",
+        # Text the model reproduces character by character.
+        "===Use ?[A | B] for a choice.===",
+        "!===\nUse ?[A | B] for a choice.\n!===",
+    ],
+)
+def test_a_lesson_the_host_cannot_stand_behind_keeps_its_notation(source: str) -> None:
+    script = "Start.\n?[Next]\n" + source
+    bundle = _parsed(script)
+    assert parsed_script(bundle) is None
+    assert "<script>\n" + script + "\n</script>" in render_first_prompt(bundle, {})
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "?[{{q}} A//a | B]",
+        "?[{{q}} A||B]",
+        "?[{{q}} A | B...other]",
+        "?[A||B...x]",
+        "?[{{q}}...hint]",
+        "?[...hint]",
+        "?[Next]",
+        "?[{{q}} a\\|b | c\\//d//v...h\\.\\.\\.x]",
+        "?[{{q}} Docs//https://example.org | Skip//none]",
+    ],
+)
+def test_rendered_arguments_are_what_the_syntax_parser_reads(source: str) -> None:
+    rendered = parsed_script(_parsed(source))
+    assert rendered is not None
+    arguments = json.loads(
+        rendered.removeprefix("<control>").removesuffix("</control>")
+    )
+    grammar = InteractionParser().parse(source)
+    assert [
+        (option["display"], option.get("value", option["display"]))
+        for option in arguments.get("options", [])
+    ] == [(button["display"], button["value"]) for button in grammar.get("buttons", [])]
+    assert arguments["type"].startswith("multi") == grammar["is_multi_select"]
+    assert arguments.get("placeholder") == grammar.get("question")
+    assert arguments.get("question") == grammar.get("variable")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("tag_then_call_alone", [False, True])
+async def test_a_withheld_tag_is_not_what_the_lesson_opened_with(
+    tag_then_call_alone: bool,
+) -> None:
+    calls = 0
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield TAG
+            if tag_then_call_alone:
+                return
+        if calls == 3:
+            yield "Paper bends easily when flat.\n\nWhy?"
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(SPEC), tool_call_id=f"why-{calls}"
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(
+        _parsed("Show the paper.\n?[{{Why?}} ...Explain]")
+    )
+    events = [e async for e in engine.run_turn(session)]
+    assert calls == 3
+    assert _said(events) == "Paper bends easily when flat.\n\nWhy?"
+    assert session.pending[0].tool_call_id == "why-3"
+
+
+@pytest.mark.anyio
+async def test_a_host_on_the_notation_may_open_on_a_control_alone() -> None:
+    calls = 0
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(SPEC), tool_call_id="why"
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session("Show the paper.\n?[{{Why?}} ...Explain]")
+    events = [e async for e in engine.run_turn(session)]
+    assert calls == 1
     assert events[-1].reason == "interaction"

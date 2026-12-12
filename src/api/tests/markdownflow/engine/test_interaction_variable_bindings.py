@@ -127,13 +127,7 @@ def test_old_memory_cannot_replace_a_binding_or_its_later_read(
     prompt = render_first_prompt(ScriptBundle(source), memory)
     assert "OLD_ANSWER" not in prompt
     assert '"nickname": "Lin"' in prompt
-    # The control reaches the model parsed; its binding is still not replaced by memory.
-    assert (
-        example
-        + '<control>{"type": "single", "question": "goal", "options": '
-        + '[{"display": "A"}, {"display": "B"}]}</control>\n'
-        + "Goal: {{goal}}; name: {{nickname}}."
-    ) in prompt
+    assert source in prompt
 
 
 @pytest.mark.anyio

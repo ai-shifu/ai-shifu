@@ -231,3 +231,31 @@ def test_invalid_request_is_rejected_without_logging_content(
     status, _, _ = _request(model_server, "POST", "/v1/responses", body.encode())
     assert status == 400
     assert capsys.readouterr().err == ""
+
+
+def test_a_control_sent_as_parsed_arguments_is_asked_too(model_server: int) -> None:
+    """The course runtime sends the authored control already parsed."""
+    control = json.dumps(
+        {
+            "type": "single",
+            "question": "e2e_answer",
+            "options": [
+                {"display": "Visible A", "value": "a"},
+                {"display": "Visible B", "value": "b"},
+            ],
+        }
+    )
+    text = f"Choose a learning path.\n\n<control>{control}</control>"
+    _, call = _output(
+        model_server,
+        _payload(
+            [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": text}],
+                }
+            ]
+        ),
+    )
+    assert call["name"] == "interact"

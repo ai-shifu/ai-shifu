@@ -97,7 +97,6 @@ async def test_a_question_holding_two_authored_questions_is_still_refused() -> N
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            yield "Here is the exercise.\n"
             yield _call("c1", type="text", question=f"{PLAIN} {SECOND}")
         else:
             yield _call("c2", type="text", question=SECOND)
@@ -275,7 +274,6 @@ async def test_authored_wording_conflicting_with_the_hint_requires_a_retry(
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            yield "Here is the exercise.\n"
             yield _call(
                 "first",
                 type="text",

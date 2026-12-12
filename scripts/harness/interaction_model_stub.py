@@ -46,7 +46,9 @@ def responses_output(payload: dict[str, Any]) -> list[dict[str, Any]]:
         items = [{"role": "user", "content": items}]
     authored = any(
         re.search(
-            r"\?\[\s*%?\{\{\s*e2e_answer\s*\}\}",
+            # The authored notation, or the parsed arguments the course runtime sends.
+            r"\?\[\s*%?\{\{\s*e2e_answer\s*\}\}"
+            r'|<control>\{[^\n]*"question": "e2e_answer"',
             responses_text(item.get("content", "")),
         )
         for item in items

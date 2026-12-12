@@ -545,6 +545,7 @@ async def run_step(
         StartTurn,
         TurnDone,
     )
+    from markdownflow.engine.interaction_markup import text_before_control_tag
 
     if step.action == "start":
         turn = StartTurn()
@@ -593,8 +594,9 @@ async def run_step(
         )
         prose.append(visible)
         narrated_controls.extend(syntax.spans)
-        if "<control>" in visible:
-            # The script hands controls over as `<control>` tags; one reached the learner.
+        if text_before_control_tag(visible) != visible:
+            # The script hands controls over as `<control>` tags; one opening a line reached
+            # the learner. Naming the tag mid-sentence is ordinary prose.
             narrated_controls.append("<control>")
         turn_outcomes.append(outcome)
         if (
@@ -782,7 +784,12 @@ async def evaluate_case(
     renderer = renderer_for(case.locale)
     engine = course_engine(observed, renderer, temperature, live=not offline)
     session = await engine.new_session(
-        ScriptBundle(script=case.teaching_prompt, constraints=case.course_prompt),
+        ScriptBundle(
+            script=case.teaching_prompt,
+            constraints=case.course_prompt,
+            # As the course runtime starts a lesson. Replays were recorded on the notation.
+            parsed_controls=not offline,
+        ),
         memory=case.memory,
     )
     steps = []
