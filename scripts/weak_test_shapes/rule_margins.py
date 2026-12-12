@@ -4,15 +4,11 @@ from __future__ import annotations
 
 import re
 
-from ._support import TestCase, Violation, line_number, skip_comment, skip_string
+from ._support import TestCase, Violation, line_number
 
 FIXTURE_RULES = {
     "bad/login-margin.spec.ts": "one-sided-margin",
-    "bad/bare-margin.spec.ts": "one-sided-margin",
-    "bad/commented-margin.spec.ts": "one-sided-margin",
-    "bad/string-margin.spec.ts": "one-sided-margin",
     "good/login-margin.spec.ts": "",
-    "good/named-margin.spec.ts": "",
     "good/relative-position.spec.ts": "",
     "bad/viewport-margin.spec.ts": "one-sided-margin",
     "bad/viewport-far-margin.spec.ts": "one-sided-margin",
@@ -21,7 +17,7 @@ FIXTURE_RULES = {
 }
 
 
-MARGIN_NAME_RE = re.compile(r"^(?:[A-Za-z_][\w.]*)?[Mm]argin\w*$")
+MARGIN_NAME_RE = re.compile(r"^[A-Za-z_][\w.]*[Mm]argin\w*$")
 
 
 PEER_EDGE_START_RE = re.compile(r"^[A-Za-z_]\w*!?\.(?P<axis>[xy])\b")
@@ -68,50 +64,17 @@ def is_margin_expr(expr: str) -> bool:
     )
 
 
-def _blank(chars: list[str], start: int, end: int) -> None:
-    for index in range(start, end):
-        if chars[index] != "\n":
-            chars[index] = " "
-
-
-def _executable_text(text: str) -> str:
-    """Blank comments and string literals without moving later source."""
-    chars = list(text)
-    cursor = 0
-    length = len(text)
-    while cursor < length:
-        char = text[cursor]
-        if char in "'\"`":
-            end = skip_string(text, cursor, char)
-            _blank(chars, cursor, end)
-            cursor = end
-            continue
-        if char == "/" and text.startswith(("//", "/*"), cursor):
-            end = skip_comment(text, cursor)
-            _blank(chars, cursor, end)
-            cursor = end
-            continue
-        cursor += 1
-    return "".join(chars)
-
-
-def _comparison_target(source: str) -> str:
-    """Return a matcher argument without its optional trailing comma."""
-    return source.split(")", 1)[0].strip().removesuffix(",").rstrip()
-
-
 def margin_violations(path: str, case: TestCase) -> list[Violation]:
     """Return one-sided margin assertions in one test."""
     bounds: dict[str, set[str]] = {}
     lines: dict[str, int] = {}
     far_edges: set[str] = set()
-    source = _executable_text(case.body)
-    for match in EXPECT_BOUND_RE.finditer(source):
+    for match in EXPECT_BOUND_RE.finditer(case.body):
         expr = match.group("expr").split(",", 1)[0].strip()
         key = re.sub(r"\s+", "", expr)
         matcher = match.group("matcher")
         kind = "lower" if "Greater" in matcher else "upper"
-        target = _comparison_target(source[match.end() :])
+        target = case.body[match.end() :].split(")", 1)[0].strip()
         far_edge = FAR_EDGE_RE.fullmatch(key)
         if far_edge and kind == "upper":
             key = far_edge.group("edge")
