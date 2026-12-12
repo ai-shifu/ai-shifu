@@ -10,10 +10,14 @@ FIXTURE_RULES = {
     "bad/login-margin.spec.ts": "one-sided-margin",
     "good/login-margin.spec.ts": "",
     "bad/viewport-margin.spec.ts": "one-sided-margin",
+    "bad/viewport-far-margin.spec.ts": "one-sided-margin",
 }
 
 
 MARGIN_NAME_RE = re.compile(r"^[A-Za-z_][\w.]*[Mm]argin\w*$")
+
+
+PEER_EDGE_START_RE = re.compile(r"^[A-Za-z_]\w*!?\.(?P<axis>[xy])\b")
 
 
 EDGE_MEMBER_RE = re.compile(r"^(?P<box>[A-Za-z_]\w*!?)\.(?P<axis>[xy])$")
@@ -67,19 +71,25 @@ def margin_violations(path: str, case: TestCase) -> list[Violation]:
         key = re.sub(r"\s+", "", expr)
         matcher = match.group("matcher")
         kind = "lower" if "Greater" in matcher else "upper"
+        target = case.body[match.end() :].split(")", 1)[0].strip()
         far_edge = FAR_EDGE_RE.fullmatch(key)
         if far_edge and kind == "upper":
-            edge = far_edge.group("edge")
-            if EDGE_DIMENSIONS[edge[-1]] == far_edge.group("size"):
-                far_edges.add(edge)
-        if not is_margin_expr(expr):
-            continue
-        edge = EDGE_MEMBER_RE.fullmatch(key)
-        if edge and not matcher.endswith("OrEqual"):
-            target = case.body[match.end() :].split(")", 1)[0].strip()
-            peer_edge = EDGE_MEMBER_RE.fullmatch(target)
-            if peer_edge and peer_edge.group("axis") == edge.group("axis"):
+            key = far_edge.group("edge")
+            axis = key[-1]
+            if EDGE_DIMENSIONS[axis] != far_edge.group("size"):
                 continue
+            peer_edge = PEER_EDGE_START_RE.match(target)
+            if peer_edge and peer_edge.group("axis") == axis:
+                far_edges.add(key)
+                continue
+        elif not is_margin_expr(expr):
+            continue
+        else:
+            edge = EDGE_MEMBER_RE.fullmatch(key)
+            if edge and not matcher.endswith("OrEqual"):
+                peer_edge = EDGE_MEMBER_RE.fullmatch(target)
+                if peer_edge and peer_edge.group("axis") == edge.group("axis"):
+                    continue
         bounds.setdefault(key, set()).add(kind)
         lines.setdefault(
             key, case.body_line + line_number(case.body, match.start()) - 1

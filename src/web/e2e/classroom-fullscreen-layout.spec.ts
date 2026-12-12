@@ -38,6 +38,7 @@ for (const viewport of viewports) {
     const slideBox = (await slide.boundingBox())!;
 
     expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(slideBox.y);
+    expect(buttonBox.x).toBeGreaterThanOrEqual(0);
     expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(viewport.width);
   });
 }
