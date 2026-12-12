@@ -522,6 +522,23 @@ def failed_criteria(
     return failures
 
 
+def shows_control_tag(visible: str, authored: str) -> bool:
+    """Report whether a copied `<control>` tag reached the learner.
+
+    The script hands controls over as `<control>` tags. Recognized as the engine's stream
+    filter does: a tag opening a line counts, while one named mid-sentence, shown inside a
+    fence, or written by the author as a literal example is ordinary content.
+    """
+    from markdownflow.engine.interaction_markup import (
+        authored_interaction_markup,
+        contains_interaction_markup,
+    )
+
+    return "<control>" in visible and contains_interaction_markup(
+        visible, authored_interaction_markup(authored)
+    )
+
+
 async def run_step(
     engine: Engine,
     session: Session,
@@ -545,7 +562,6 @@ async def run_step(
         StartTurn,
         TurnDone,
     )
-    from markdownflow.engine.interaction_markup import text_before_control_tag
 
     if step.action == "start":
         turn = StartTurn()
@@ -594,9 +610,7 @@ async def run_step(
         )
         prose.append(visible)
         narrated_controls.extend(syntax.spans)
-        if text_before_control_tag(visible) != visible:
-            # The script hands controls over as `<control>` tags; one opening a line reached
-            # the learner. Naming the tag mid-sentence is ordinary prose.
+        if shows_control_tag(visible, session.script.all_text()):
             narrated_controls.append("<control>")
         turn_outcomes.append(outcome)
         if (

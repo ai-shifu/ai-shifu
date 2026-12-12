@@ -26,6 +26,7 @@ from scripts.evaluate_mdf_interactions import (
     evaluate_case,
     main,
     repeated_visible_question,
+    shows_control_tag,
 )
 from scripts.mdf_interaction_review import main as review_main
 
@@ -1195,3 +1196,23 @@ def test_offline_replay_checks_question_count_independently_of_pending(
     (result,) = _report(output)["results"]
     assert len(result["steps"][0]["questions"]) == 2
     assert result["failures"] == ([] if allow_queue else ["step_1.question_count"])
+
+
+_TAG = '<control>{"type": "single", "options": [{"display": "Next"}]}</control>'
+
+
+@pytest.mark.parametrize(
+    ("visible", "authored", "shown"),
+    [
+        (f"Pick one.\n\n{_TAG}", "Teach.", True),
+        (f"Pick one.\n\n   {_TAG}\nMore.", "Teach.", True),
+        (f"The tag {_TAG} is named mid-line.", "Teach.", False),
+        (f"An example:\n\n```\n{_TAG}\n```\n", "Teach.", False),
+        (f"An example:\n\n{_TAG}\n", f"Show this example:\n\n{_TAG}\n", False),
+        ("Pick one.", "Teach.", False),
+    ],
+)
+def test_only_a_copied_control_tag_counts_as_shown(
+    visible: str, authored: str, shown: bool
+) -> None:
+    assert shows_control_tag(visible, authored) is shown
