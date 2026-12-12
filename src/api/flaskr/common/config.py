@@ -233,7 +233,7 @@ ENV_VARS: dict[str, EnvVar] = {
         name="COURSE_UPLOAD_MAX_BYTES",
         default=10 * 1024 * 1024,
         type=int,
-        description="Maximum bytes per course file uploaded via HTTP or imported from a URL.",
+        description="Maximum bytes per course file uploaded via HTTP, MCP or URL import.",
         validator=lambda value: int(value) > 0,
         group="storage",
     ),
@@ -2843,7 +2843,7 @@ def get_config(key: str, default: object = None) -> object:
 
 
 def get_course_upload_max_bytes(app: Flask) -> int:
-    """Return the shared byte ceiling for HTTP course uploads and URL downloads."""
+    """Return the maximum file size in bytes across course upload paths."""
     key = "COURSE_UPLOAD_MAX_BYTES"
     return int(app.config.get(key, ENV_VARS[key].default))
 

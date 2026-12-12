@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
 from flask import Flask, current_app, g
+from flaskr.common.config import get_course_upload_max_bytes
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.check_risk.api import check_text_with_risk_control
 from flaskr.service.creator_analytics.api import run_credit_detail, run_dsl
@@ -392,6 +393,9 @@ def upload_image(
 
     try:
         raw = base64.b64decode(image_base64, validate=True)
+        if len(raw) > get_course_upload_max_bytes(app()):
+            msg = "image_too_large"
+            raise ToolError(msg)
         with Image.open(BytesIO(raw)) as im:
             extension = {"JPEG": "jpg", "PNG": "png", "GIF": "gif"}.get(im.format)
             if not extension:

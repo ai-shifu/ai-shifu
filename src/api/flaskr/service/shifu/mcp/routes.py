@@ -4,12 +4,14 @@ import json
 
 from flask import Flask, Response, after_this_request, g, jsonify, request
 from flask.typing import ResponseReturnValue
+from flaskr.common.config import get_course_upload_max_bytes
 from flaskr.common.http import bypass_token_validation, fmt, sensitive_body
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.user.api import get_user_entity_by_bid
 from pydantic import ValidationError
 from redis.exceptions import RedisError
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from .catalog import (
     LESSON_REVISION_UNAVAILABLE,
@@ -29,6 +31,8 @@ from .oauth import (
 )
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+_GENERAL_BODY_LIMIT = 12 * 1024 * 1024
+_IMAGE_ENVELOPE_BYTES = 64 * 1024
 PUBLIC_TOOL_ERRORS = {
     code: code
     for code in (
@@ -48,6 +52,9 @@ PUBLIC_TOOL_ERRORS = {
 def register_mcp(app: Flask) -> None:
     """Register the course resource and its first-party OAuth endpoints."""
     register_oauth(app)
+    # Base64 encodes each group of up to three bytes as four characters.
+    encoded_bytes = 4 * ((get_course_upload_max_bytes(app) + 2) // 3)
+    body_limit = max(_GENERAL_BODY_LIMIT, encoded_bytes + _IMAGE_ENVELOPE_BYTES)
 
     @app.route(
         "/api/mcp",
@@ -55,7 +62,7 @@ def register_mcp(app: Flask) -> None:
         provide_automatic_options=False,
     )
     @bypass_token_validation
-    @sensitive_body(max_bytes=12 * 1024 * 1024)
+    @sensitive_body(max_bytes=body_limit)
     def course_mcp() -> ResponseReturnValue:
         origin = request.headers.get("Origin")
         if origin and not is_allowed_browser_origin(app, origin):
@@ -119,6 +126,14 @@ def register_mcp(app: Flask) -> None:
         ):
             return error(-32600, "Invalid request", 400)
         method = msg["method"]
+        args = msg.get("params", {})
+        # The shared endpoint only knows which budget applies after parsing JSON.
+        if len(request.get_data()) > _GENERAL_BODY_LIMIT and not (
+            method == "tools/call"
+            and isinstance(args, dict)
+            and args.get("name") in ("upload_image", "set_course_avatar")
+        ):
+            raise RequestEntityTooLarge
         if "id" not in msg:
             return (
                 Response(status=202)
@@ -127,7 +142,6 @@ def register_mcp(app: Flask) -> None:
             )
         if type(rid) not in {str, int}:
             return error(-32600, "Invalid request id", 400)
-        args = msg.get("params", {})
         if not isinstance(args, dict):
             return error(-32602, "Invalid params")
         if method == "initialize":
