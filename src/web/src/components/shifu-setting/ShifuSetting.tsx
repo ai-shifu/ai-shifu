@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { uploadFile } from '@/lib/file-upload';
-import { type ErrorWithCode } from '@/lib/request';
+import { type ErrorWithCode, getCurrentLanguageHeaders } from '@/lib/request';
 import { onSseJson, openSseStream } from '@/lib/sse-client';
 import { showAiServiceErrorToast } from '@/lib/ai-service-toast';
 import {
@@ -1126,12 +1126,11 @@ export default function ShifuSettingDialog({
         setIsUploading(true);
         setUploadProgress(0);
 
-        // Use the uploadFile function from file.ts
         const response = await uploadFile(
           file,
           '/api/shifu/upfile',
           undefined,
-          undefined,
+          getCurrentLanguageHeaders(),
           progress => {
             setUploadProgress(progress);
           },

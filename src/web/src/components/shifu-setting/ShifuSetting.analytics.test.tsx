@@ -1,4 +1,5 @@
 import React from 'react';
+import i18n from 'i18next';
 import userEvent from '@testing-library/user-event';
 import {
   act,
@@ -127,7 +128,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: { maxSize?: string }) =>
       options?.maxSize ? `${key} ${options.maxSize}` : key,
-    i18n: { resolvedLanguage: 'en-US', language: 'en-US' },
+    i18n: jest.requireMock('i18next'),
   }),
 }));
 
@@ -219,6 +220,8 @@ const renderOpenSettings = (onSave = jest.fn()) => {
 describe('ShifuSettingDialog analytics producer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    i18n.resolvedLanguage = 'en-US';
+    i18n.language = 'en-US';
     mockAskSettingsSection.mockReset();
     mockTtsConfig.mockResolvedValue({ providers: [], model_options: [] });
     mockListMinimaxTtsVoices.mockResolvedValue({ voices: [] });
@@ -292,9 +295,12 @@ describe('ShifuSettingDialog analytics producer', () => {
     ]);
   });
 
-  it('shows a newer server limit error and lets the teacher pick the same file again', async () => {
+  it('requests the size error in the selected language and allows a retry', async () => {
     const user = userEvent.setup();
-    const message = 'The image exceeds the current file limit.';
+    i18n.resolvedLanguage = 'fr-FR';
+    i18n.language = 'fr-FR';
+    expect(navigator.language).not.toBe('fr-FR');
+    const message = 'Le fichier dépasse la taille maximale autorisée.';
     mockUploadFile
       .mockResolvedValueOnce({
         ok: true,
@@ -309,6 +315,9 @@ describe('ShifuSettingDialog analytics producer', () => {
     const input = document.getElementById('imageUpload') as HTMLInputElement;
     const file = new File(['image'], 'cover.png', { type: 'image/png' });
     await user.upload(input, file);
+    expect(mockUploadFile.mock.calls[0][3]).toEqual({
+      'Accept-Language': 'fr-FR',
+    });
     expect(await screen.findByText(message)).toBeVisible();
     await user.upload(input, file);
     await waitFor(() => expect(screen.queryByText(message)).toBeNull());
