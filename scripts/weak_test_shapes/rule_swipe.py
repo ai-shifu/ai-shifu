@@ -8,6 +8,7 @@ from ._support import TestCase, Violation
 
 FIXTURE_RULES = {
     "bad/swipe.test.tsx": "swipe-without-pointer-sequence",
+    "bad/swipe-each.test.tsx": "swipe-without-pointer-sequence",
     "good/swipe.test.tsx": "",
 }
 

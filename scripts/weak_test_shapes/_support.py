@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-TEST_NAME_RE = re.compile(r"(?:^|[^\w])(?:test|it)(?:\.(?:each|only|skip))?\s*\(")
+TEST_NAME_RE = re.compile(
+    r"(?<!\w)(?:test|it)(?:\.(?:only|skip))?(?P<each>\.each)?\s*(?=[(<`])"
+)
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,7 @@ def skip_string(text: str, index: int, quote: str) -> int:
             cursor += 2
             continue
         if quote == "`" and text.startswith("${", cursor):
-            cursor = match_brace(text, cursor + 1)
+            cursor = group_end(text, cursor + 1, "}")
             continue
         if text[cursor] == quote:
             return cursor + 1
@@ -62,8 +64,9 @@ def skip_comment(text: str, index: int) -> int:
     return len(text) if end == -1 else end + 2
 
 
-def match_brace(text: str, open_index: int) -> int:
-    """Return the index after the closing brace for the brace at open_index."""
+def group_end(text: str, open_index: int, closing: str) -> int:
+    """Return the index after a balanced group, or the end of the text."""
+    opening = text[open_index]
     depth = 0
     cursor = open_index
     while cursor < len(text):
@@ -74,14 +77,35 @@ def match_brace(text: str, open_index: int) -> int:
         if char == "/" and text.startswith(("//", "/*"), cursor):
             cursor = skip_comment(text, cursor)
             continue
-        if char == "{":
+        if char == opening:
             depth += 1
-        elif char == "}":
+        elif char == closing and (closing != ">" or text[cursor - 1] != "="):
             depth -= 1
             if depth == 0:
                 return cursor + 1
         cursor += 1
     return len(text)
+
+
+def skip_whitespace(text: str, index: int) -> int:
+    """Return the index of the next non-whitespace character or end of text."""
+    while index < len(text) and text[index].isspace():
+        index += 1
+    return index
+
+
+def each_registration_paren(text: str, table_index: int) -> int | None:
+    """Find the title and callback call that follows a Jest input table."""
+    if text[table_index] == "<":
+        table_index = skip_whitespace(text, group_end(text, table_index, ">"))
+    if text.startswith("(", table_index):
+        table_end = group_end(text, table_index, ")")
+    elif text.startswith("`", table_index):
+        table_end = skip_string(text, table_index, "`")
+    else:
+        return None
+    registration = skip_whitespace(text, table_end)
+    return registration if text.startswith("(", registration) else None
 
 
 def callback_brace(text: str, paren_index: int) -> int | None:
@@ -97,10 +121,8 @@ def callback_brace(text: str, paren_index: int) -> int | None:
             cursor = skip_comment(text, cursor)
             continue
         if text.startswith("=>", cursor) and depth == 1:
-            brace = cursor + 2
-            while brace < len(text) and text[brace].isspace():
-                brace += 1
-            if brace < len(text) and text[brace] == "{":
+            brace = skip_whitespace(text, cursor + 2)
+            if text.startswith("{", brace):
                 return brace
         if text.startswith("function", cursor) and depth == 1:
             brace = text.find("{", cursor)
@@ -120,15 +142,23 @@ def iter_tests(text: str) -> list[TestCase]:
     """Return each test callback in source order."""
     cases: list[TestCase] = []
     for match in TEST_NAME_RE.finditer(text):
-        paren_index = match.end() - 1
+        header_start = match.start()
+        paren_index = match.end()
+        if match.group("each"):
+            registration = each_registration_paren(text, paren_index)
+            if registration is None:
+                continue
+            header_start = paren_index = registration
+        elif not text.startswith("(", paren_index):
+            continue
         brace = callback_brace(text, paren_index)
         if brace is None:
             continue
-        body_end = match_brace(text, brace)
+        body_end = group_end(text, brace, "}")
         cases.append(
             TestCase(
                 line=line_number(text, match.start()),
-                header=text[match.start() : brace],
+                header=text[header_start:brace],
                 body=text[brace:body_end],
                 body_line=line_number(text, brace),
             )
