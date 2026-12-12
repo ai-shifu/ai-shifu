@@ -1056,6 +1056,7 @@ async def test_accepted_control_only_feedback_needs_an_actual_authored_rule(
         nonlocal calls
         calls += 1
         if calls == 1:
+            yield "Here is the exercise.\n"
             yield _call(
                 {
                     "type": "text",
@@ -1861,6 +1862,7 @@ async def test_streamed_feedback_protects_session_mirrors_of_successful_writes(
         nonlocal calls
         calls += 1
         if calls == 1:
+            yield "Here is the exercise.\n"
             yield _call(
                 {
                     "type": "text",

@@ -109,6 +109,7 @@ def _repair_turn(*quotes: str) -> tuple[Engine, list[str], list[int]]:
     async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
         calls[0] += 1
         if calls[0] == 1:
+            yield "Here is the exercise.\n"
             yield _call(
                 {
                     "type": "text",
@@ -209,6 +210,7 @@ async def test_direction_derives_its_fixed_control_fields() -> None:
         nonlocal calls
         calls += 1
         if calls == 1:
+            yield "Here is the exercise.\n"
             yield _call(
                 {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
                 "original",
@@ -254,6 +256,7 @@ async def test_a_finish_gets_the_second_repair_too() -> None:
         nonlocal calls
         calls += 1
         if calls == 1:
+            yield "Here is the exercise.\n"
             yield _call(
                 {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
                 "original",
@@ -350,6 +353,7 @@ async def test_a_finish_rejected_past_its_repairs_reports_the_reason() -> None:
         nonlocal calls
         calls += 1
         if calls == 1:
+            yield "Here is the exercise.\n"
             yield _call(
                 {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
                 "original",
@@ -394,6 +398,7 @@ async def test_exercise_history_uses_the_restored_authored_placeholder() -> None
         nonlocal calls
         calls += 1
         if calls == 1:
+            yield "Here is the exercise.\n"
             # No placeholder: the host restores the author's hint.
             yield _call({"type": "text", "question": "Explain it."}, "original")
         elif calls == 2:

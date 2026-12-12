@@ -1143,6 +1143,7 @@ class Engine:
             else frozenset(),
         )
         deps.history_len = len(session.messages) if session.started else 0
+        deps.turn_starts_unasked = isinstance(turn, (StartTurn, MessageTurn))
         if session.started and not session.pending:
             deps.interaction_markup_pending = _unanswered_interaction_markup(
                 session.messages,

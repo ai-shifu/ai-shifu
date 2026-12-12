@@ -361,8 +361,16 @@ def render_first_prompt(
 
 
 def render_script_documents(bundle: ScriptBundle) -> str:
-    """Render the script, constraints and extras part of the first user message."""
-    parts = [f"<script>\n{bundle.script}\n</script>"]
+    """Render the script, constraints and extras part of the first user message.
+
+    The script's live controls are handed over already parsed, as the `interact` arguments each
+    stands for: the model copies them instead of reading the `?[...]` notation itself.
+    """
+    # Imported here: `tools` reaches this module through `session`.
+    from .tools import render_controls_as_arguments
+
+    script = render_controls_as_arguments(bundle.script)
+    parts = [f"<script>\n{script}\n</script>"]
     if bundle.constraints:
         parts.append(f"<constraints>\n{bundle.constraints}\n</constraints>")
     for name, body in bundle.extras.items():

@@ -593,6 +593,9 @@ async def run_step(
         )
         prose.append(visible)
         narrated_controls.extend(syntax.spans)
+        if "<control>" in visible:
+            # The script hands controls over as `<control>` tags; one reached the learner.
+            narrated_controls.append("<control>")
         turn_outcomes.append(outcome)
         if (
             not live
