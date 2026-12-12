@@ -34,6 +34,19 @@ def responses_text(content: str | list[dict[str, Any]]) -> str:
     return "".join(part.get("text", "") for part in content)
 
 
+def asks_for_the_answer(text: str) -> bool:
+    """Find the fixture's control, as authored notation or as parsed arguments."""
+    if re.search(r"\?\[\s*%?\{\{\s*e2e_answer\s*\}\}", text):
+        return True
+    # The course runtime sends the control parsed. Plain substring checks: this text is
+    # request input, and a pattern spanning the tag would backtrack on a hostile one.
+    return any(
+        '"question": "e2e_answer"' in line
+        for line in text.splitlines()
+        if "<control>{" in line
+    )
+
+
 def responses_output(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """Ask once, then finish only after the engine returns the learner's answer."""
     tools = {
@@ -45,12 +58,7 @@ def responses_output(payload: dict[str, Any]) -> list[dict[str, Any]]:
     if isinstance(items, str):
         items = [{"role": "user", "content": items}]
     authored = any(
-        re.search(
-            # The authored notation, or the parsed arguments the course runtime sends.
-            r"\?\[\s*%?\{\{\s*e2e_answer\s*\}\}"
-            r'|<control>\{[^\n]*"question": "e2e_answer"',
-            responses_text(item.get("content", "")),
-        )
+        asks_for_the_answer(responses_text(item.get("content", "")))
         for item in items
         if item.get("role") == "user"
     )
