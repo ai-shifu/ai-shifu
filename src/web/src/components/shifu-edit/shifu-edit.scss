@@ -53,6 +53,90 @@
   }
 }
 
+.editor-panel-controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: clamp(0.5rem, 1.5vw, 1.25rem);
+  padding: 0.375rem clamp(0.5rem, 1.5vw, 1.25rem);
+  border-bottom: 1px solid var(--border);
+  background: var(--background, white);
+
+  > button {
+    flex: none;
+    height: 2rem;
+    padding-inline: 0.625rem;
+    color: var(--muted-foreground);
+
+    &[aria-expanded='true'] {
+      background: color-mix(in srgb, var(--primary) 8%, transparent);
+      color: var(--primary);
+    }
+
+    @media (any-pointer: coarse), (width < 48rem) {
+      min-height: 2.75rem;
+    }
+
+    @media (width < 24rem) {
+      flex-shrink: 1;
+      gap: 0.375rem;
+      padding-inline: 0.5rem;
+      font-size: 0.8125rem;
+      height: auto;
+      white-space: normal;
+    }
+  }
+}
+
+.editor-workspace {
+  --panel-motion: 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --catalog-width: min(var(--editor-outline-width), 40%);
+
+  &[data-catalog-docked='true'] .editor-panes {
+    left: var(--catalog-width);
+  }
+
+  &[data-resizing='true'] .editor-panes {
+    transition: none;
+  }
+}
+
+.editor-panes {
+  position: absolute;
+  inset: 0;
+  font-size: 0.875rem;
+  transition: left var(--panel-motion);
+
+  &[data-split='true'] .editor-prompt {
+    right: 50%;
+  }
+
+  // The catalog returns when this layout hides simulation. Keep embedded
+  // slides at their open width even as the prompt moves to make room.
+  &[data-layout='split'] {
+    --simulation-width: 50vw;
+  }
+}
+
+.editor-prompt {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+  overflow: auto;
+  transition: right var(--panel-motion);
+}
+
+@container (width < 28rem) {
+  .editor-prompt-header > :first-child {
+    display: contents;
+
+    p {
+      flex-basis: 100%;
+      order: 1;
+    }
+  }
+}
+
 .editor-slide-over {
   position: absolute;
   inset: 0;
@@ -63,11 +147,45 @@
   background: var(--background, white);
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
-  transform: translateX(100%);
   visibility: hidden;
   transition:
-    transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1),
-    visibility 0s 240ms;
+    transform var(--panel-motion, 220ms ease-out),
+    visibility 0s 220ms;
+
+  &[data-docked='true'] {
+    z-index: 1;
+    padding: 0;
+
+    &[data-side='left'] {
+      width: var(--catalog-width);
+    }
+  }
+
+  // Slide out from the current edge, then resize the hidden pane. Its
+  // transcript keeps the same line wrapping when toggled at a fixed width.
+  &[data-side='right'] {
+    left: 100%;
+    right: auto;
+    width: 100%;
+    transition:
+      left var(--panel-motion, 220ms ease-out),
+      width 0s 220ms,
+      visibility 0s 220ms;
+
+    &[data-open='true'] {
+      left: 0;
+      transition:
+        left var(--panel-motion, 220ms ease-out),
+        width var(--panel-motion, 220ms ease-out);
+    }
+    &[data-docked='true'] {
+      width: var(--simulation-width, 50%);
+      background: transparent;
+      &[data-open='true'] {
+        left: 50%;
+      }
+    }
+  }
 
   &[data-side='left'] {
     right: auto;
@@ -75,13 +193,22 @@
     width: min(var(--editor-outline-width), 100% - 2rem);
     border-right: 1px solid var(--border);
     transform: translateX(-100%);
+    &[data-docked='false'][data-open='true'] {
+      box-shadow: 6px 0 24px rgb(15 23 42 / 10%);
+    }
   }
   &[data-open='true'] {
     visibility: visible;
     transform: translateX(0);
     transition-delay: 0s;
   }
-  @media (prefers-reduced-motion: reduce) {
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-panes,
+  .editor-prompt,
+  .editor-slide-over,
+  .editor-slide-over[data-side='right'][data-open] {
     transition: none;
   }
 }
