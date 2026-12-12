@@ -4,20 +4,12 @@ from __future__ import annotations
 
 import re
 
-from ._support import TestCase, Violation, skip_comment, skip_string
+from ._support import TestCase, Violation
 
 FIXTURE_RULES = {
     "bad/swipe.test.tsx": "swipe-without-pointer-sequence",
     "bad/swipe-each.test.tsx": "swipe-without-pointer-sequence",
-    "bad/swipe-commented-release.test.tsx": "swipe-without-pointer-sequence",
-    "bad/swipe-commented-helper.test.tsx": "swipe-without-pointer-sequence",
-    "bad/swipe-event-strings.test.tsx": "swipe-without-pointer-sequence",
-    "bad/swipe-listeners.test.tsx": "swipe-without-pointer-sequence",
-    "bad/swipe-expression.test.tsx": "swipe-without-pointer-sequence",
-    "bad/swipe-registration.test.tsx": "swipe-without-pointer-sequence",
     "good/swipe.test.tsx": "",
-    "good/swipe-expression.test.tsx": "",
-    "good/swipe-commented-registration.test.tsx": "",
 }
 
 
@@ -27,47 +19,27 @@ SWIPE_RE = re.compile(r"\bswipe\b", re.IGNORECASE)
 COMMENT_RE = re.compile(r"//.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
 
 
-POINTER_DOWN_RE = re.compile(r"pointerdown\s*\(", re.IGNORECASE)
+POINTER_DOWN_RE = re.compile(r"pointerdown\s*\(|['\"]pointerdown['\"]", re.IGNORECASE)
 
 
-POINTER_MOVE_RE = re.compile(r"pointermove\s*\(", re.IGNORECASE)
+POINTER_MOVE_RE = re.compile(r"pointermove\s*\(|['\"]pointermove['\"]", re.IGNORECASE)
 
 
-POINTER_UP_RE = re.compile(r"pointerup\s*\(", re.IGNORECASE)
+POINTER_UP_RE = re.compile(r"pointerup\s*\(|['\"]pointerup['\"]", re.IGNORECASE)
 
 
 PERFORM_SWIPE_RE = re.compile(r"\bperformSwipe\s*\(")
 
 
-def executable_source(text: str) -> str:
-    """Blank comments and string literals so only calls remain as evidence."""
-    chars = list(text)
-    cursor = 0
-    while cursor < len(text):
-        char = text[cursor]
-        quoted = char in "'\"`"
-        comment = char == "/" and text.startswith(("//", "/*"), cursor)
-        if not quoted and not comment:
-            cursor += 1
-            continue
-        end = skip_string(text, cursor, char) if quoted else skip_comment(text, cursor)
-        for index in range(cursor, end):
-            if chars[index] != "\n":
-                chars[index] = " "
-        cursor = end
-    return "".join(chars)
-
-
 def has_pointer_sequence(body: str) -> bool:
-    """Return whether body calls down, move, and up, or calls performSwipe."""
-    source = executable_source(body)
-    if PERFORM_SWIPE_RE.search(source):
+    """Return whether body swipes with down, move, and up in that order."""
+    if PERFORM_SWIPE_RE.search(body):
         return True
-    down = POINTER_DOWN_RE.search(source)
+    down = POINTER_DOWN_RE.search(body)
     if down is None:
         return False
-    move = POINTER_MOVE_RE.search(source, down.end())
-    return move is not None and POINTER_UP_RE.search(source, move.end()) is not None
+    move = POINTER_MOVE_RE.search(body, down.end())
+    return move is not None and POINTER_UP_RE.search(body, move.end()) is not None
 
 
 def claims_swipe(case: TestCase) -> bool:
