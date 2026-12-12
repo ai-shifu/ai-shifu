@@ -305,6 +305,12 @@ detection, and authored navigation boundaries.
 
 ## Tests
 
+- Derive test expectations independently from the implementation.
+  For consequential changes, use a fresh-context agent to derive
+  acceptance cases from requirements and public interfaces alone.
+- Verify that the same test passes with correct behavior and fails
+  at the intended assertion when the original bug or a realistic
+  regression is present.
 - Run the smallest relevant backend, frontend, or script checks first, then
   widen only when the change crosses a shared contract or multiple surfaces.
 - When a task touches only docs or instruction files, at minimum run
