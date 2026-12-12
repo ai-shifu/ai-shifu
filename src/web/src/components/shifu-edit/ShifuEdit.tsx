@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import api from '@/api';
 import { useTracking } from '@/hooks/use-tracking';
+import { useCourseUploadLimit } from '@/hooks/use-course-upload-limit';
 import type { DebugVariableValues } from '@/types/debug-session';
 import {
   buildUrlWithLessonId,
@@ -88,23 +89,6 @@ const MarkdownFlowEditor = dynamic(
     ),
   },
 );
-
-const lessonImageUploadProps: UploadProps = {
-  async customRequest({ file, onSuccess, onError }) {
-    const body = new FormData();
-    body.append('file', file);
-    try {
-      const url = await request.post('/api/shifu/upfile', body, {
-        skipErrorToast: true,
-      });
-      onSuccess?.(url);
-    } catch (error) {
-      onError?.(
-        error instanceof Error ? error : new Error(getRequestFallbackMessage()),
-      );
-    }
-  },
-};
 
 // Include large landscape iPads with a connected pointer.
 const COMPACT_EDITOR_QUERY =
@@ -174,6 +158,33 @@ const ScriptEditor = ({
   const { t, i18n } = useTranslation();
   const { t: tOnboarding } = useTranslation('module.onboarding');
   const { trackEvent } = useTracking();
+  const { checkFileSize } = useCourseUploadLimit('lesson');
+  const lessonImageUploadProps = useMemo<UploadProps>(
+    () => ({
+      async customRequest({ file, onSuccess, onError }) {
+        const sizeError = checkFileSize(file);
+        if (sizeError) {
+          onError?.(new Error(sizeError));
+          return;
+        }
+        const body = new FormData();
+        body.append('file', file);
+        try {
+          const url = await request.post('/api/shifu/upfile', body, {
+            skipErrorToast: true,
+          });
+          onSuccess?.(url);
+        } catch (error) {
+          onError?.(
+            error instanceof Error
+              ? error
+              : new Error(getRequestFallbackMessage()),
+          );
+        }
+      },
+    }),
+    [checkFileSize],
+  );
   const trackLessonPreviewClick = (
     activation: LessonPreviewActivation,
     shifuBid: string,

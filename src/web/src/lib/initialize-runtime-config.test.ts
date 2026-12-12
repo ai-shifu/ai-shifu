@@ -43,6 +43,7 @@ describe('runtime host branding', () => {
               homeUrl: 'https://site.example.test/home',
               stripePublishableKey: 'pk_course_owner',
               paymentChannels: ['stripe'],
+              courseUploadMaxBytes: 123456,
               learnerImageStoragePrefixes: [
                 'https://cdn.example.test/learner-images/',
               ],
@@ -70,6 +71,7 @@ describe('runtime host branding', () => {
             homeUrl: 'https://site.example.test/home',
             stripePublishableKey: 'pk_course_owner',
             paymentChannels: ['stripe'],
+            courseUploadMaxBytes: 123456,
             learnerImageStoragePrefixes: [
               'https://cdn.example.test/learner-images/',
             ],
@@ -129,6 +131,9 @@ describe('runtime host branding', () => {
           { cache: 'no-store' },
         );
         expect(useEnvStore.getState().baseURL).toBe(expectedBase);
+        expect(useEnvStore.getState().courseUploadMaxBytes).toBe(
+          10 * 1024 * 1024,
+        );
       });
     },
   );

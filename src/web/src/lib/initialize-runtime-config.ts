@@ -141,6 +141,11 @@ const loadRuntimeConfig = async () => {
   const payload = await fetchRuntimeConfig();
   const runtimeConfig = payload?.data ?? payload;
   useEnvStore.setState({
+    courseUploadMaxBytes:
+      Number.isSafeInteger(runtimeConfig?.courseUploadMaxBytes) &&
+      runtimeConfig.courseUploadMaxBytes > 0
+        ? runtimeConfig.courseUploadMaxBytes
+        : useEnvStore.getInitialState().courseUploadMaxBytes,
     learnerImageStoragePrefixes: normalizeStringArray(
       runtimeConfig?.learnerImageStoragePrefixes,
       useEnvStore.getState().learnerImageStoragePrefixes,

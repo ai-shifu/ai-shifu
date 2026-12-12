@@ -210,7 +210,12 @@ jest.mock('@/lib/text-utils', () => ({
   copyText: (text: string) => mockCopyText(text),
 }));
 jest.mock('@/store', () => ({
-  useEnvStore: jest.fn(() => 'https://example.com'),
+  useEnvStore: (
+    selector: (state: {
+      baseURL: string;
+      courseUploadMaxBytes: number;
+    }) => unknown,
+  ) => selector({ baseURL: 'https://example.com', courseUploadMaxBytes: 5 }),
   __esModule: true,
   useShifu: () =>
     mockUseRealShifu
@@ -563,6 +568,19 @@ describe('ShifuEdit draft conflict checks', () => {
         uploadProps: UploadProps;
       };
 
+      const tooLarge = new File(['image!'], 'private.png', {
+        type: 'image/png',
+      });
+      await uploadProps.customRequest?.({ file: tooLarge, onError, onSuccess });
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'module.shifuSetting.fileSizeLimit',
+        }),
+      );
+      expect(uploadResponse).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+      onError.mockClear();
+
       await uploadProps.customRequest?.({ file, onError, onSuccess });
       expect(onError).toHaveBeenCalledWith(
         expect.objectContaining({ message }),
@@ -571,6 +589,20 @@ describe('ShifuEdit draft conflict checks', () => {
 
       await uploadProps.customRequest?.({ file, onError, onSuccess });
       expect(onSuccess).toHaveBeenCalledWith(uploadedUrl);
+      expect(mockTrackEvent.mock.calls).toStrictEqual([
+        [
+          'creator_course_image_size_check',
+          { surface: 'lesson', result: 'too_large' },
+        ],
+        [
+          'creator_course_image_size_check',
+          { surface: 'lesson', result: 'allowed' },
+        ],
+        [
+          'creator_course_image_size_check',
+          { surface: 'lesson', result: 'allowed' },
+        ],
+      ]);
       expect(onError).toHaveBeenCalledTimes(1);
       expect(toast).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledWith(

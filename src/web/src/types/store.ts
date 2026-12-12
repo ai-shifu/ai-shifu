@@ -25,6 +25,7 @@ export interface EnvStoreState {
   umamiScriptSrc: string;
   eruda: string;
   baseURL: string;
+  courseUploadMaxBytes: number;
   learnerImageStoragePrefixes: string[];
   logoHorizontal: string;
   logoVertical: string;
