@@ -201,7 +201,17 @@ jest.mock('@/components/ui/Tabs', () => ({
   ),
 }));
 jest.mock('react-rnd', () => ({
-  Rnd: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Rnd: ({
+    children,
+    size,
+  }: React.PropsWithChildren<{ size: React.CSSProperties }>) => (
+    <div
+      data-testid='outline-panel'
+      style={size}
+    >
+      {children}
+    </div>
+  ),
 }));
 jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
 jest.mock('@/lib/text-utils', () => ({
@@ -1837,6 +1847,14 @@ describe('ShifuEdit draft conflict checks', () => {
       window.localStorage.removeItem('shifu-outline-panel-width');
     });
 
+    test('limits compact mode to widths below the default catalog and prompt combined', () => {
+      render(<ScriptEditor id='shifu-1' />);
+
+      expect(window.matchMedia).toHaveBeenCalledWith('(width < 1156px)');
+      const workspace = screen.getByTestId('teaching-prompt-workspace');
+      expect(workspace.firstElementChild).toHaveStyle({ maxWidth: '900px' });
+    });
+
     test.each([256, 340])(
       'uses the expanded outline width of %ipx for the compact catalog',
       async width => {
@@ -1853,6 +1871,9 @@ describe('ShifuEdit draft conflict checks', () => {
         );
         expect(screen.getByRole('dialog').parentElement).toHaveStyle({
           '--editor-outline-width': `${width}px`,
+        });
+        expect(screen.getByTestId('outline-panel')).toHaveStyle({
+          width: `${width}px`,
         });
       },
     );

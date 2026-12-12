@@ -90,9 +90,9 @@ const MarkdownFlowEditor = dynamic(
   },
 );
 
-// Include large landscape iPads with a connected pointer.
-const COMPACT_EDITOR_QUERY =
-  '(width < 1280px), (max-width: 1440px) and (any-pointer: coarse)';
+const OUTLINE_DEFAULT_WIDTH = 256;
+const PROMPT_DEFAULT_WIDTH = 900;
+const COMPACT_EDITOR_QUERY = `(width < ${OUTLINE_DEFAULT_WIDTH + PROMPT_DEFAULT_WIDTH}px)`;
 const compactSnapshot = () =>
   window.matchMedia?.(COMPACT_EDITOR_QUERY).matches ?? false;
 const subscribeCompact = (notify: () => void) => {
@@ -102,7 +102,6 @@ const subscribeCompact = (notify: () => void) => {
 };
 const desktopSnapshot = () => false;
 
-const OUTLINE_DEFAULT_WIDTH = 256;
 const OUTLINE_COLLAPSED_WIDTH = 60;
 const OUTLINE_STORAGE_KEY = 'shifu-outline-panel-width';
 const DEBUG_TOGGLE_BUTTON_CLASS =
@@ -189,6 +188,7 @@ const ScriptEditor = ({
   const isDebugPanelOpen = compact
     ? compactPanel === 'simulation'
     : desktopDebugOpen;
+  const splitView = !compact && isDebugPanelOpen;
   const compactCatalogOpen = compactPanel === 'catalog';
   const CatalogIcon = compactCatalogOpen ? PanelLeftClose : PanelLeftOpen;
   const SimulationIcon = isDebugPanelOpen ? PanelRightClose : PanelRightOpen;
@@ -1963,11 +1963,8 @@ const ScriptEditor = ({
               topRight: false,
             }}
             size={{
-              width: compact
-                ? '100%'
-                : foldOutlineTree
-                  ? OUTLINE_COLLAPSED_WIDTH
-                  : outlineWidth,
+              // Keep the same width across layouts so docking never animates from 100%.
+              width: catalogExpanded ? outlineWidth : OUTLINE_COLLAPSED_WIDTH,
               height: '100%',
             }}
             minWidth={
@@ -1982,9 +1979,10 @@ const ScriptEditor = ({
             onResizeStop={handleOutlineResizeStop}
             className={cn(
               'bg-white overflow-hidden !transform-none',
+              // Rnd can retain the compact column's inline flex-basis after a resize.
               compact
                 ? 'min-h-0 flex-1'
-                : 'shrink-0 border-r transition-[width] duration-200',
+                : '!flex-none border-r transition-[width] duration-200',
             )}
             style={{ position: 'relative' }}
           >
@@ -2060,10 +2058,9 @@ const ScriptEditor = ({
             <div
               className={cn(
                 'pt-5 px-6 pb-10 max-md:p-4 flex flex-col h-full w-full mx-auto',
-                !compact && isDebugPanelOpen
-                  ? 'pr-0'
-                  : 'max-w-[900px] relative',
+                splitView ? 'pr-0' : 'relative',
               )}
+              style={{ maxWidth: splitView ? undefined : PROMPT_DEFAULT_WIDTH }}
             >
               {currentNode?.depth && currentNode.depth > 0 ? (
                 <>
