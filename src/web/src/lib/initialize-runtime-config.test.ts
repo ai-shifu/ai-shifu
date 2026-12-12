@@ -131,12 +131,28 @@ describe('runtime host branding', () => {
           { cache: 'no-store' },
         );
         expect(useEnvStore.getState().baseURL).toBe(expectedBase);
-        expect(useEnvStore.getState().courseUploadMaxBytes).toBe(
-          10 * 1024 * 1024,
-        );
+        expect(useEnvStore.getState().courseUploadMaxBytes).toBeNull();
       });
     },
   );
+
+  test('does not invent a limit after a runtime config outage', async () => {
+    const discovery = { ok: true, json: async () => ({ apiBaseUrl: '' }) };
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(discovery)
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce(discovery);
+
+    await jest.isolateModulesAsync(async () => {
+      const { useEnvStore } = await import('@/store/env-store');
+      const { initializeEnvData } = await import('./initialize-runtime-config');
+      await initializeEnvData();
+      expect(useEnvStore.getState().courseUploadMaxBytes).toBeNull();
+      expect(useEnvStore.getState().runtimeConfigLoaded).toBe(true);
+    });
+  });
 
   test.each(
     ['http', 'json', 'network', 'response-shape'].flatMap(failure => [

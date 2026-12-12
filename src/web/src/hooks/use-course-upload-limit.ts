@@ -19,12 +19,14 @@ export function useCourseUploadLimit(surface: 'cover' | 'lesson') {
   const { trackEvent } = useTracking();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const maxSize = useMemo(
-    () => formatLimit(maxBytes, locale),
+    () => (maxBytes === null ? null : formatLimit(maxBytes, locale)),
     [maxBytes, locale],
   );
 
   const checkFileSize = useCallback(
     (file: File) => {
+      // An unavailable runtime config cannot tell us which files to reject.
+      if (maxBytes === null) return null;
       const tooLarge = file.size > maxBytes;
       void trackEvent('creator_course_image_size_check', {
         surface,

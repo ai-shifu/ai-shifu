@@ -21,6 +21,8 @@ A 10 MiB PNG needed more than 13 MiB of JSON. Conversely, an MCP upload of
 Keep the existing general MCP request budget for non-image tools. Allow
 Base64 expansion and 64 KiB for JSON metadata on image calls. Check decoded
 bytes before image processing. The API remains authoritative for old clients.
+If runtime discovery fails or omits the limit, let the server decide.
+A guessed Web ceiling could block valid uploads on sites with larger limits.
 
 ## Outcomes & Retrospective
 
@@ -47,7 +49,8 @@ The authoring team uses the weekly fraction of oversized selections by
 surface to decide where to improve image guidance. Emit
 `creator_course_image_size_check` once per file entering the local size check
 from an editable course cover or lesson, including collaborators. Exclude
-cancelled selections, read-only views, previews, learners and MCP. A retry
+cancelled selections, read-only views, previews, learners, MCP and files
+sent without a known limit. No local decision is made for those files. A retry
 is a new selection. Renders and network callbacks emit nothing.
 
 Count raw `too_large` events over all checks per surface. This synchronous
@@ -84,5 +87,5 @@ changing the deployment setting and reload the editor to refresh its copy.
 
 ## Interfaces and Dependencies
 
-`GET /api/runtime-config` adds `courseUploadMaxBytes`. Older responses use
-the 10 MiB Web fallback. No database or stored resource changes are needed.
+`GET /api/runtime-config` adds `courseUploadMaxBytes`. Older responses leave
+the browser limit unknown. No database or stored resource changes are needed.

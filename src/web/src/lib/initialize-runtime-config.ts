@@ -145,7 +145,7 @@ const loadRuntimeConfig = async () => {
       Number.isSafeInteger(runtimeConfig?.courseUploadMaxBytes) &&
       runtimeConfig.courseUploadMaxBytes > 0
         ? runtimeConfig.courseUploadMaxBytes
-        : useEnvStore.getInitialState().courseUploadMaxBytes,
+        : null,
     learnerImageStoragePrefixes: normalizeStringArray(
       runtimeConfig?.learnerImageStoragePrefixes,
       useEnvStore.getState().learnerImageStoragePrefixes,

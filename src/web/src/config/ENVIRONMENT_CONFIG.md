@@ -108,8 +108,9 @@ The public response is an allowlisted projection, not an environment dump.
 | Legal links | `LEGAL_AGREEMENT_URL_<LOCALE>`, `LEGAL_PRIVACY_URL_<LOCALE>`                                    | Locale-indexed `legalUrls`                                                        |
 
 The cover picker and lesson image editor use the inclusive per-file limit
-in bytes. If an older API omits the field, the browser falls back to 10 MiB.
-The backend enforces the configured value on each upload and URL import.
+in bytes. When discovery fails or the field is unavailable, the browser omits
+the size hint and sends the file for server validation. The backend enforces
+the configured value on each upload and URL import, defaulting to 10 MiB.
 
 Legal suffixes use uppercase locale codes with underscores, for example
 `EN_US`, `ZH_CN` and `UR_PK`. Supported locales are defined by

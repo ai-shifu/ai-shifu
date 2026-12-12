@@ -35,7 +35,7 @@ const mockCurrentShifu = {
 };
 
 const mockEnvState = {
-  courseUploadMaxBytes: 3 * 1024 * 1024,
+  courseUploadMaxBytes: null as number | null,
   currencySymbol: '¥',
   minimumPaidCoursePrice: 0.5,
   billingEnabled: 'false',
@@ -231,6 +231,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     mockTrackEvent.mockImplementation(() => undefined);
     mockGetFollowUpModelCatalog.mockResolvedValue([]);
     mockEnvState.billingEnabled = 'false';
+    mockEnvState.courseUploadMaxBytes = 3 * 1024 * 1024;
     mockUserState.userInfo.user_id = 'owner-1';
     mockAskPreview.mockResolvedValue({ answer: 'Preview answer' });
     mockBillingOverview.debug_allowed = undefined;
@@ -274,7 +275,7 @@ describe('ShifuSettingDialog analytics producer', () => {
 
     const cover = (bytes: number) =>
       new File([new Uint8Array(bytes)], 'private.png', { type: 'image/png' });
-    const atLimit = cover(mockEnvState.courseUploadMaxBytes);
+    const atLimit = cover(3 * 1024 * 1024);
     fireEvent.change(input, { target: { files: [cover(atLimit.size + 1)] } });
     const error = 'module.shifuSetting.fileSizeLimit 3 MiB';
     expect(screen.getByText(error)).toBeVisible();
@@ -293,6 +294,26 @@ describe('ShifuSettingDialog analytics producer', () => {
         { surface: 'cover', result: 'allowed' },
       ],
     ]);
+  });
+
+  it('defers an 11 MiB file to the API without reporting a local check when the limit is unknown', async () => {
+    mockEnvState.courseUploadMaxBytes = null;
+    mockUploadFile.mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 0, data: '/api/storage/courses/cover' }),
+    });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    expect(
+      screen.getByText('module.shifuSetting.supportedFormats'),
+    ).toBeVisible();
+    const file = new File([new Uint8Array(11 * 1024 * 1024)], 'cover.png', {
+      type: 'image/png',
+    });
+    const input = document.getElementById('imageUpload') as HTMLInputElement;
+    await userEvent.setup().upload(input, file);
+    expect(mockUploadFile.mock.calls[0][0]).toBe(file);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   it('requests the size error in the selected language and allows a retry', async () => {
