@@ -1,16 +1,37 @@
 """Create and run the Flask application."""
 
+# The Windows time-zone pin below must run before third-party imports.
+# ruff: noqa: E402
+
 import os
 import time
 
-# Force UTC for this process on Windows before any other import can read the
-# local time zone. The Windows C runtime caches the zone on its first local-time
-# call, so a later TZ write is ignored. Setting TZ scopes UTC to this process
-# instead of switching the machine time zone (the old tzutil approach did).
-# The C runtime only understands POSIX-style values such as "UTC0", not IANA
-# names like "Asia/Shanghai".
-if os.name == "nt":
+
+def _pin_windows_crt_local_time_to_utc() -> None:
+    """Make this process's C-runtime local time UTC without touching the OS.
+
+    The old approach ran ``tzutil``, which switched the whole machine's time
+    zone. Instead, give the Windows C runtime a POSIX-style ``TZ`` ("UTC0";
+    it does not parse IANA names), force its one-time zone initialization with
+    ``time.localtime()``, then restore the original ``TZ``. The runtime keeps
+    the cached zone, while the application config (which also reads ``TZ``
+    and hands it to IANA consumers such as Celery) sees the original value.
+    """
+    original_tz = os.environ.get("TZ")
     os.environ["TZ"] = "UTC0"
+    try:
+        time.localtime()
+    finally:
+        if original_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = original_tz
+
+
+# Must run before any other import can read the local time zone: the Windows C
+# runtime caches the zone on its first local-time call.
+if os.name == "nt":
+    _pin_windows_crt_local_time_to_utc()
 
 from dataclasses import dataclass
 from pathlib import Path
