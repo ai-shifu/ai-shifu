@@ -33,7 +33,7 @@ SCRIPT = (
 WRONG = "A program executes without prior memory storage."
 ISSUE = "Your answer denies prior storage."
 QUESTION = "Where does the processor obtain its first instruction?"
-DISPLAY = "> " + WRONG + "\n\n" + QUESTION
+DISPLAY = f'You wrote "{WRONG}"\n\n{QUESTION}'
 
 
 def _direction() -> dict:
@@ -47,7 +47,6 @@ def _direction() -> dict:
                 "criterion_quote": CRITERION,
                 "submission_quote": WRONG,
                 "observed_issue": ISSUE,
-                "guiding_question": QUESTION,
             }
         ],
     }
@@ -117,6 +116,7 @@ async def test_structured_direction_uses_one_request_and_preserves_navigation(
             )
         elif calls == 2:
             assert WRONG in ModelMessagesTypeAdapter.dump_json(messages).decode()
+            yield DISPLAY
             yield _call(
                 {
                     "type": "text",
@@ -203,10 +203,10 @@ async def test_structured_direction_uses_one_request_and_preserves_navigation(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("indent", [None, 0, 1, 2, 3])
-async def test_question_contract_keeps_guiding_question_and_its_answer_together(
+async def test_question_contract_keeps_correction_and_its_answer_together(
     indent: int | None,
 ) -> None:
-    """Render the structured guidance once and store the answer to that exact question."""
+    """Show the model's prose once and store the correction under its own question."""
     original_question = "What must happen before a program executes?"
     answer = "The processor fetches the instruction from memory."
     calls = 0
@@ -228,6 +228,7 @@ async def test_question_contract_keeps_guiding_question_and_its_answer_together(
             )
         elif calls == 2:
             assert '"status":"authored_section"' in (info.instructions or "")
+            yield DISPLAY
             yield _call(
                 {
                     "type": "text",
@@ -257,6 +258,8 @@ async def test_question_contract_keeps_guiding_question_and_its_answer_together(
     assert _text(events) == DISPLAY
     (correction,) = [e for e in events if isinstance(e, InteractionRequest)]
     assert correction.spec.question == QUESTION
+    assert correction.spec.source_question == original_question
+    assert correction.spec.structured_correction
     session = Session.loads(session.dumps())
     events = await _collect(
         engine.run_turn(session, InteractionResponseTurn(id="correction", text=answer))
@@ -277,7 +280,13 @@ async def test_question_contract_keeps_guiding_question_and_its_answer_together(
         "submission",
         "answer_id",
         "extra_prompt",
-        "free_prose",
+        "missing_question",
+        "blank_question",
+        "missing_prose",
+        "blank_prose",
+        "control_only_prose",
+        "retired_question",
+        "blank_issue",
         "second_interaction",
         "other_section",
         "answer_wrapper",
@@ -311,7 +320,7 @@ async def test_invalid_direction_is_retried_before_display_and_not_saved_as_teac
             return
         args = {
             "type": "text",
-            "prompt": "",
+            "question": QUESTION,
             "placeholder": "Answer",
             "direction": _direction(),
         }
@@ -333,12 +342,23 @@ async def test_invalid_direction_is_retried_before_display_and_not_saved_as_teac
             elif bad == "answer_wrapper":
                 args["direction"]["focuses"][0]["submission_quote"] = "Learner wrote: "
             elif bad == "markup":
-                args["direction"]["focuses"][0]["guiding_question"] = (
-                    '<interact type="text" />'
-                )
+                args["question"] = '<interact type="text" />'
             elif bad == "extra_prompt":
+                args.pop("question")
                 args["prompt"] = "How is the next action chosen?"
-            elif bad == "free_prose":
+            elif bad == "missing_question":
+                args.pop("question")
+            elif bad == "blank_question":
+                args["question"] = " "
+            elif bad == "blank_issue":
+                args["direction"]["focuses"][0]["observed_issue"] = " "
+            elif bad == "retired_question":
+                args["direction"]["focuses"][0]["guiding_question"] = QUESTION
+            if bad == "control_only_prose":
+                yield '<interact type="text" />'
+            elif bad == "blank_prose":
+                yield "  \n "
+            elif bad != "missing_prose":
                 yield leak[:10]
                 yield leak[10:]
             call = _call(args, "invalid")
@@ -367,6 +387,7 @@ async def test_invalid_direction_is_retried_before_display_and_not_saved_as_teac
             yield call
         else:
             assert calls == 3
+            yield DISPLAY
             yield _call(args, "valid")
 
     engine = Engine(FunctionModel(stream_function=model))
@@ -401,7 +422,15 @@ async def test_feedback_preserves_multiple_or_unspecified_authored_counts(
     plan = copy.deepcopy(_direction())
     plan["rule_quote"] = rule
     plan["aspect_limit"] = limit
-    plan["focuses"] *= 2
+    next_question = "What happens after that instruction?"
+    plan["focuses"].append(
+        {
+            "criterion_quote": "Explain stored-program execution.",
+            "submission_quote": None,
+            "observed_issue": "The next step is missing.",
+        }
+    )
+    teaching = f"{QUESTION}\n\n{next_question}"
     calls = 0
 
     async def model(
@@ -412,8 +441,8 @@ async def test_feedback_preserves_multiple_or_unspecified_authored_counts(
         calls += 1
         feedback = {}
         if calls == 2:
+            yield teaching
             if limit is None:
-                yield QUESTION + "\n" + QUESTION
                 feedback = {
                     "review": {
                         "answer_id": "original",
@@ -428,7 +457,9 @@ async def test_feedback_preserves_multiple_or_unspecified_authored_counts(
         yield _call(
             {
                 "type": "text",
-                "prompt": "",
+                "question": "Explain execution."
+                if calls == 1
+                else f"{QUESTION} {next_question}",
                 "placeholder": "Answer",
                 **feedback,
             },
@@ -443,9 +474,8 @@ async def test_feedback_preserves_multiple_or_unspecified_authored_counts(
     events = await _collect(
         engine.run_turn(session, InteractionResponseTurn(text=WRONG))
     )
-    assert _text(events).count(QUESTION) == 2
-    if limit is not None:
-        assert QUESTION + "\n\n" + QUESTION in _text(events)
+    assert _text(events) == teaching
+    assert session.pending[0].spec.question == f"{QUESTION} {next_question}"
     assert calls == 2
 
 
@@ -462,10 +492,12 @@ async def test_direction_pause_is_saved_before_visible_feedback_can_be_interrupt
         """Return controlled arguments to exercise provenance and display boundaries."""
         nonlocal calls
         calls += 1
+        if calls == 2:
+            yield DISPLAY
         yield _call(
             {
                 "type": "text",
-                "prompt": "",
+                "question": "Explain execution." if calls == 1 else QUESTION,
                 "placeholder": "Answer",
                 **({"direction": _direction()} if calls == 2 else {}),
             },
@@ -478,7 +510,10 @@ async def test_direction_pause_is_saved_before_visible_feedback_can_be_interrupt
     stream = engine.run_turn(session, InteractionResponseTurn(text=WRONG))
     async for event in stream:
         if isinstance(event, ContentDelta):
+            assert event.prepared_content == DISPLAY
             break
+    else:
+        pytest.fail("No prepared model feedback was delivered")
     await stream.aclose()
     restored = Session.loads(session.dumps())
     assert restored.pending[0].tool_call_id == "correction"
@@ -511,10 +546,11 @@ async def test_anchored_failure_before_tool_keeps_unseen_answer_for_reload() -> 
             evidence = ModelMessagesTypeAdapter.dump_json(messages).decode()
             assert WRONG in evidence
             assert "Unfinished candidate feedback" not in evidence
+            yield DISPLAY
             yield _call(
                 {
                     "type": "text",
-                    "prompt": "",
+                    "question": QUESTION,
                     "placeholder": "Answer",
                     "direction": _direction(),
                 },
@@ -555,10 +591,12 @@ async def test_omitted_requirement_has_no_invented_submission_quote() -> None:
         """Return an omission with an exact author criterion and no claimed quotation."""
         nonlocal calls
         calls += 1
+        if calls == 2:
+            yield QUESTION
         yield _call(
             {
                 "type": "text",
-                "prompt": "",
+                "question": "Explain execution." if calls == 1 else QUESTION,
                 "placeholder": "Answer",
                 **({"direction": direction} if calls == 2 else {}),
             },

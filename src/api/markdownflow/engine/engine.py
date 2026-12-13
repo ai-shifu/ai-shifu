@@ -62,7 +62,7 @@ from .answer_context import (
     authored_answer_section,
     without_answer_reference,
 )
-from .direction import direction_history, feedback_retry_history, has_direction
+from .direction import feedback_retry_history, has_direction, visible_feedback_history
 from .events import (
     ContentDelta,
     ErrorEvent,
@@ -755,15 +755,13 @@ class Engine:
         reference-validated arithmetic calculator. Semantic grades and question
         grouping still come from the model; no learner memory is written.
 
-        `feedback_contract` requires a model-declared feedback branch before
-        displaying supported returned text answers. Ordinary feedback uses review
-        on an existing tool; checking directions with an authored positive count
-        use interact.direction. Sources are checked before display, but the model
-        still chooses the grade/stage. Unspecified counts retain ordinary feedback.
-        Off preserves portable hosts' previous optional contract.
+        `feedback_contract` requires the model to declare its feedback branch
+        on the current tool. For an authored positive checking count, the
+        correction carries evidence in interact.feedback. The model supplies
+        the teaching text and chooses the grade and stage.
 
-        `stream_answer_feedback` streams ordinary prose for a uniquely anchored answer,
-        then allows a single request to repair missing or rejected tool calls.
+        `stream_answer_feedback` streams that prose for a uniquely anchored
+        answer and permits bounded repairs for missing or rejected calls.
 
         `buffer_model_responses` withholds each model response's text until its
         tools succeed or defer and discards the text if that response is retried.
@@ -948,7 +946,9 @@ class Engine:
         self, ctx: RunContext[Deps], messages: list[ModelMessage]
     ) -> list[ModelMessage]:
         if self.buffer_model_responses and not ctx.deps.feedback_contract:
-            return direction_history(messages, {}, ctx.deps.hidden_feedback_responses)
+            return visible_feedback_history(
+                messages, ctx.deps.hidden_feedback_responses
+            )
         if not ctx.deps.feedback_contract or ctx.deps.stream_answer_feedback:
             return messages
         return feedback_retry_history(
@@ -1029,9 +1029,9 @@ class Engine:
             instructions += "\n\n" + self.feedback_instructions
             if ctx.deps.stream_answer_feedback:
                 instructions += (
-                    "\n\nOrdinary teaching prose is shown as it arrives. In checking-direction "
-                    "correction, use only structured interact.feedback and no free prose. "
-                    "A repair requests only missing or rejected tool calls. Do not repeat teaching."
+                    "\n\nTeaching prose is shown as it arrives. In checking-direction "
+                    "correction, ask the question in prose before interact.feedback. "
+                    "On repair, supply only what is requested. Never repeat delivered teaching."
                 )
         if ctx.deps.authored_answer_reference is not None:
             instructions += answer_reference_instructions(
@@ -1484,7 +1484,7 @@ class Engine:
         markup = InteractionMarkupFilter(deps.literal_interaction_markup)
         markup_noticed = False
         # Portable hosts may buffer an answer-feedback response. The course host
-        # streams ordinary prose and validates structured hints and actions separately.
+        # streams model prose and validates evidence and actions separately.
         buffer_direction = self.buffer_model_responses or (
             bool(deps.direction_sections) and not deps.stream_answer_feedback
         )
@@ -1628,8 +1628,11 @@ class Engine:
                 markup_noticed = True
             return _retry_output(displayed) if displayed else []
 
-        def _text(text: str, *, from_model: bool = False) -> list[Event]:
-            if from_model and deps.feedback_repair_tools is not None:
+        def _model_text(text: str) -> list[Event]:
+            if (
+                deps.feedback_repair_tools is not None
+                and not deps.feedback_repair_prose
+            ):
                 return []
             if buffer_direction:
                 direction_chunks.append(text)
@@ -1637,7 +1640,7 @@ class Engine:
             return _markup_output(markup.feed(text))
 
         def _release_direction_chunks() -> list[Event]:
-            """Release unchanged ordinary text once this response has no direction call."""
+            """Release buffered model text after the response passes validation."""
             released: list[Event] = []
             for chunk in direction_chunks:
                 released.extend(_markup_output(markup.feed(chunk)))
@@ -1761,19 +1764,18 @@ class Engine:
                         for e in _settle_markup():
                             yield e
                         if ev.part.content and not silent:
-                            for e in _text(ev.part.content, from_model=True):
+                            for e in _model_text(ev.part.content):
                                 yield e
                     elif (
                         isinstance(ev, PartDeltaEvent)
                         and isinstance(ev.delta, TextPartDelta)
                         and not silent
                     ):
-                        for e in _text(ev.delta.content_delta, from_model=True):
+                        for e in _model_text(ev.delta.content_delta):
                             yield e
                     elif isinstance(ev, FunctionToolCallEvent):
                         if ev.part.tool_call_id in resumed:
                             continue
-                        direction_call = None
                         if buffer_direction or deps.stream_answer_feedback:
                             response = next(
                                 (
@@ -1788,25 +1790,18 @@ class Engine:
                                 if response is not None
                                 else None
                             )
-                            if response is not None:
-                                direction_call = next(
-                                    (
-                                        p
-                                        for p in response.parts
-                                        if isinstance(p, ToolCallPart)
-                                        and has_direction(p)
-                                    ),
-                                    None,
-                                )
-                            if problem or direction_call is not None:
-                                # Interact validates the structured call separately
-                                # from any prose already streamed by the host.
+                            if problem:
                                 direction_chunks.clear()
-                                if problem and response is not None:
+                                if response is not None:
                                     deps.hide_feedback_response(response)
-                            elif (
-                                deps.feedback_contract or self.buffer_model_responses
-                            ) and response is not None:
+                            elif response is not None and (
+                                deps.feedback_contract
+                                or self.buffer_model_responses
+                                or any(
+                                    isinstance(p, ToolCallPart) and has_direction(p)
+                                    for p in response.parts
+                                )
+                            ):
                                 # Validation is not tool success: later interaction guards
                                 # and argument checks can still request a retry.
                                 if response is not feedback_response:
@@ -1820,14 +1815,6 @@ class Engine:
                             yield e
                         for e in _settle_retry():
                             yield e
-                        if (
-                            deps.stream_answer_feedback
-                            and direction_call is not None
-                            and deps.feedback_response_displayed
-                        ):
-                            deps.displayed_direction_prose[
-                                direction_call.tool_call_id
-                            ] = "".join(shown[response_shown_start:])
                         yield ToolCall(
                             id=ev.part.tool_call_id,
                             name=ev.part.tool_name,
@@ -1889,17 +1876,32 @@ class Engine:
                                 content=getattr(ev.part, "content", None),
                             )
                     elif isinstance(ev, AgentRunResultEvent):
+                        result = ev.result
+                        pending = (
+                            [
+                                PendingInteraction(
+                                    call.tool_call_id,
+                                    InteractionSpec.model_validate(
+                                        result.output.metadata.get(
+                                            call.tool_call_id, {}
+                                        )
+                                    ),
+                                )
+                                for call in result.output.calls
+                            ]
+                            if isinstance(result.output, DeferredToolRequests)
+                            else []
+                        )
+                        correction = any(
+                            item.spec.structured_correction for item in pending
+                        )
                         if feedback_response is not None:
                             calls = {
                                 p.tool_call_id
                                 for p in feedback_response.parts
                                 if isinstance(p, ToolCallPart)
                             }
-                            deferred = (
-                                {call.tool_call_id for call in ev.result.output.calls}
-                                if isinstance(ev.result.output, DeferredToolRequests)
-                                else set()
-                            )
+                            deferred = {item.tool_call_id for item in pending}
                             if calls <= feedback_completed | deferred:
                                 _, review = feedback_response_problem(
                                     deps, feedback_response
@@ -1909,10 +1911,8 @@ class Engine:
                                 deps.hide_feedback_response(feedback_response)
                                 direction_chunks.clear()
                             feedback_response = None
-                        if buffer_direction:
-                            if deps.direction_rendered or (
-                                deps.feedback_contract and deps.feedback_review is None
-                            ):
+                        if buffer_direction and not correction:
+                            if deps.feedback_contract and deps.feedback_review is None:
                                 direction_chunks.clear()
                             else:
                                 for e in _release_direction_chunks():
@@ -1922,20 +1922,17 @@ class Engine:
                             yield e
                         for e in _settle_retry():
                             yield e
-                        result = ev.result
                         # A resumed request may use a projected copy of an old initial prompt.
                         # Keep its original saved evidence and append only this run's messages.
                         session.messages = (
                             [
                                 *session.messages,
-                                *direction_history(
+                                *visible_feedback_history(
                                     without_answer_reference(
                                         result.new_messages(),
                                         deps.authored_answer_reference,
                                     ),
-                                    deps.direction_rendered,
                                     deps.hidden_feedback_responses,
-                                    displayed_prose=deps.displayed_direction_prose,
                                 ),
                             ]
                             if session.started
@@ -1950,33 +1947,18 @@ class Engine:
                             session.messages, None
                         )
                         if self.buffer_model_responses:
-                            session.messages = direction_history(
+                            session.messages = visible_feedback_history(
                                 session.messages,
-                                deps.direction_rendered,
                                 deps.hidden_feedback_responses,
-                                displayed_prose=deps.displayed_direction_prose,
                             )
                         history_saved = True
-                        direction_pending: set[str] = set()
-                        if isinstance(result.output, DeferredToolRequests):
-                            for call in result.output.calls:
-                                if call.tool_call_id in deps.direction_rendered:
-                                    spec = InteractionSpec.model_validate(
-                                        result.output.metadata.get(
-                                            call.tool_call_id, {}
-                                        )
-                                    )
-                                    session.pending.append(
-                                        PendingInteraction(call.tool_call_id, spec)
-                                    )
-                                    if (
-                                        spec.question_owns_memory
-                                        or spec.generated_control
-                                    ):
-                                        session.interaction_specs[call.tool_call_id] = (
-                                            spec
-                                        )
-                                    direction_pending.add(call.tool_call_id)
+                        session.pending.extend(pending)
+                        for item in pending:
+                            if (
+                                item.spec.question_owns_memory
+                                or item.spec.generated_control
+                            ):
+                                session.interaction_specs[item.tool_call_id] = item.spec
                         repeated = carried_on and _repeats_previous_turn(
                             session.messages,
                             deps.history_len,
@@ -2017,21 +1999,24 @@ class Engine:
                         if not session.interrupted:
                             session.request_inputs = []
                         session.usage = accumulate_usage(session.usage, result.usage)
-                        prepared_events: list[Event] = []
-                        for call_id in direction_pending:
-                            direction = deps.direction_rendered[call_id]
-                            if call_id in deps.displayed_direction_prose:
-                                direction = "\n\n" + direction
-                            prepared_events.extend(_text(direction))
-                        prepared_events.extend(_flush_markup())
-                        prepared_content = "".join(shown)
-                        for event in prepared_events:
-                            if direction_pending and isinstance(event, ContentDelta):
-                                yield event.model_copy(
-                                    update={"prepared_content": prepared_content}
-                                )
-                            else:
-                                yield event
+                        if correction:
+                            # Checkpoint model text and its pending input together. In
+                            # streaming mode the text has already reached the host.
+                            prepared_events = _release_direction_chunks()
+                            prepared_events.extend(_flush_markup())
+                            prepared_events.extend(_settle_retry())
+                            prepared_content = "".join(shown)
+                            if not any(
+                                isinstance(e, ContentDelta) for e in prepared_events
+                            ):
+                                prepared_events.append(ContentDelta(text=""))
+                            for event in prepared_events:
+                                if isinstance(event, ContentDelta):
+                                    yield event.model_copy(
+                                        update={"prepared_content": prepared_content}
+                                    )
+                                else:
+                                    yield event
                         if segmenter:
                             for e in self._segment(
                                 segmenter.finish(), seg_state, session, final=True
@@ -2043,17 +2028,9 @@ class Engine:
                             # in the same response as `finish`, the script's last question is
                             # still the learner's to answer, and the turn that takes the answer
                             # ends the lesson (see `_finished_in`).
-                            for call in result.output.calls:
-                                spec = InteractionSpec.model_validate(
-                                    result.output.metadata.get(call.tool_call_id, {})
-                                )
-                                pending = PendingInteraction(call.tool_call_id, spec)
-                                if call.tool_call_id not in direction_pending:
-                                    session.pending.append(pending)
-                                if spec.question_owns_memory:
-                                    session.interaction_specs[call.tool_call_id] = spec
+                            for item in pending:
                                 yield InteractionRequest(
-                                    id=pending.tool_call_id, spec=spec
+                                    id=item.tool_call_id, spec=item.spec
                                 )
                             yield TurnDone(reason="interaction", usage=session.usage)
                         elif deps.finished is not None:
@@ -2124,13 +2101,11 @@ class Engine:
                     )
                 session.messages = [
                     *session.messages,
-                    *direction_history(
+                    *visible_feedback_history(
                         without_answer_reference(
                             new_messages, deps.authored_answer_reference
                         ),
-                        deps.direction_rendered,
                         deps.hidden_feedback_responses,
-                        displayed_prose=deps.displayed_direction_prose,
                     ),
                 ]
                 session.messages = language_request_history(session.messages, None)

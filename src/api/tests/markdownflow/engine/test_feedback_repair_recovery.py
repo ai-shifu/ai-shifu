@@ -5,16 +5,15 @@ import json
 from collections.abc import AsyncIterator
 
 import pytest
-from markdownflow.engine import Engine, ErrorEvent, InteractionResponseTurn
+from markdownflow.engine import Engine, ErrorEvent, InteractionResponseTurn, Session
 from markdownflow.engine.direction import (
     DirectionFeedback,
     FeedbackReview,
     quoted_in,
-    shown_direction_control,
     source_excerpt,
 )
 from markdownflow.engine.feedback_repair import FeedbackRepairError
-from pydantic_ai.messages import ModelMessage, RetryPromptPart, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, RetryPromptPart, TextPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from .test_direction_feedback import (
@@ -73,7 +72,6 @@ def test_direction_compares_rewrapped_quotes_as_the_same_excerpt() -> None:
                 "criterion_quote": CRITERION,
                 "submission_quote": "The area peaks\nat six metres.",
                 "observed_issue": "Issue.",
-                "guiding_question": "Question?",
             }
         ],
     )
@@ -202,7 +200,9 @@ def test_feedback_repair_error_survives_copying() -> None:
 
 
 @pytest.mark.anyio
-async def test_direction_derives_its_fixed_control_fields() -> None:
+async def test_direction_preserves_its_question_and_restores_the_original_control() -> (
+    None
+):
     calls = 0
 
     async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
@@ -214,12 +214,11 @@ async def test_direction_derives_its_fixed_control_fields() -> None:
                 "original",
             )
         else:
-            # The original question, a same-language display copy and a new placeholder:
-            # each was rejected before, though none of them is the model's to choose.
+            yield DISPLAY
             yield _call(
                 {
                     "type": "text",
-                    "question": "Explain it.",
+                    "question": QUESTION,
                     "display_question": "Explain it.",
                     "placeholder": "Try again",
                     "feedback": _direction(),
@@ -243,6 +242,110 @@ async def test_direction_derives_its_fixed_control_fields() -> None:
         None,
         "Answer",
     )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(
+    "invalid", ["missing_prose", "copied_question", "missing_then_copied"]
+)
+async def test_correction_repairs_only_teaching_that_has_not_been_shown(
+    streaming: bool,
+    invalid: str,
+) -> None:
+    """Preserve the original answer and show exactly one correction across a retry."""
+    original = "Explain it."
+    calls = 0
+    final_call = 4 if invalid == "missing_then_copied" else 3
+
+    async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "question": original, "placeholder": "Answer"},
+                "original",
+            )
+            return
+        assert calls <= final_call
+        if streaming and calls > 2:
+            prompt = next(
+                str(p.content)
+                for p in messages[-1].parts
+                if isinstance(p, RetryPromptPart)
+            )
+            if calls == 3 and invalid != "copied_question":
+                assert "Write the complete correction" in prompt
+                assert "Do not write any prose" not in prompt
+            else:
+                assert "Do not write any prose" in prompt
+        silent = calls == 2 and invalid != "copied_question"
+        if not silent:
+            yield DISPLAY
+        question = original if not silent and calls < final_call else QUESTION
+        yield _call(
+            {"type": "text", "question": question, "feedback": _direction()},
+            f"bad-{calls}" if calls < final_call else "correction",
+        )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        memory_admission=True,
+        feedback_contract=True,
+        stream_answer_feedback=streaming,
+    )
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == final_call
+    assert _text(events) == DISPLAY
+    restored = Session.loads(session.dumps())
+    assert restored.memory == {original: WRONG}
+    (pending,) = restored.pending
+    assert pending.tool_call_id == "correction"
+    assert pending.spec.question == QUESTION
+    assert pending.spec.source_question == original
+    assert [
+        part.content
+        for message in restored.messages
+        for part in message.parts
+        if isinstance(part, TextPart)
+    ] == [DISPLAY]
+
+
+@pytest.mark.anyio
+async def test_a_silent_direction_exhausts_repairs_without_an_orphan_control() -> None:
+    calls = 0
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
+                "original",
+            )
+            return
+        yield _call(
+            {"type": "text", "question": QUESTION, "feedback": _direction()},
+            f"silent-{calls}",
+        )
+
+    engine = _engine(stream)
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    turn = engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    events = [event async for event in turn]
+    errors = [e for e in events if isinstance(e, ErrorEvent)]
+    assert [(e.error_type, e.error_reason) for e in errors] == [
+        ("FeedbackRepairError", "repair_exhausted")
+    ]
+    assert calls == 4
+    assert not _text(events)
+    assert not any(e.type == "interaction.request" for e in events)
+    assert not any(p.tool_call_id.startswith("silent-") for p in session.pending)
 
 
 @pytest.mark.anyio
@@ -288,7 +391,7 @@ async def test_a_finish_gets_the_second_repair_too() -> None:
     assert not any(isinstance(e, ErrorEvent) for e in events)
 
 
-def test_displayed_quotes_are_the_learners_own_text() -> None:
+def test_evidence_matching_preserves_distinct_source_excerpts() -> None:
     answer = "x = a b\ny = ab"
     assert source_excerpt("ab", answer) == "ab"  # exact copies win
     assert source_excerpt("a  b", answer) == "a b"
@@ -304,42 +407,13 @@ def test_displayed_quotes_are_the_learners_own_text() -> None:
                 "criterion_quote": CRITERION,
                 "submission_quote": "ab",
                 "observed_issue": "Issue.",
-                "guiding_question": "Question?",
             }
         ],
     )
     # Distinct in the learner's answer, so not the same evidence twice.
     assert direction.problem(SCRIPT, {"original": answer}) is None
-    shown = direction.with_source_quotes(answer)
-    assert shown.render() == "> ✓ a b\n\n> ab\n\nQuestion?"
-
-
-def test_exercise_history_reports_the_displayed_direction_control() -> None:
-    original = {"type": "text", "question": "Explain it.", "placeholder": "Answer"}
-
-    def correction(answer_id: str, placeholder: str) -> dict:
-        return {
-            "type": "text",
-            "question": "Explain it.",
-            "display_question": "Explain it.",
-            "placeholder": placeholder,
-            "feedback": {**_direction(), "answer_id": answer_id},
-        }
-
-    sent = {
-        "original": original,
-        "first": correction("original", "Try again"),
-        "second": correction("first", "Once more"),
-    }
-    for call_id in ("first", "second"):
-        shown = shown_direction_control(sent[call_id], sent.get)
-        assert (shown["question"], shown["placeholder"]) == (QUESTION, "Answer")
-        assert "display_question" not in shown
-    assert shown_direction_control(original, sent.get) is original
-    looped = correction("looped", "Loop")
-    assert (
-        shown_direction_control(looped, {"looped": looped}.get)["placeholder"] == "Loop"
-    )
+    assert direction.accepted_quotes == ["a  b"]
+    assert direction.focuses[0].submission_quote == "ab"
 
 
 @pytest.mark.anyio
@@ -385,28 +459,49 @@ async def test_a_finish_rejected_past_its_repairs_reports_the_reason() -> None:
 
 
 @pytest.mark.anyio
-async def test_exercise_history_uses_the_restored_authored_placeholder() -> None:
-    script = SCRIPT.replace("?[...Answer]", "?[{{Explain it.}} ...Answer hint]")
+@pytest.mark.parametrize("authored_placeholder", [False, True])
+@pytest.mark.parametrize("reused_key", [None, "Explain it.", QUESTION])
+async def test_exercise_history_reports_the_displayed_correction_controls(
+    authored_placeholder: bool,
+    reused_key: str | None,
+) -> None:
+    """Use the persisted controls even when the raw tools supplied different hints."""
+    script = SCRIPT
+    original = {"type": "text", "question": "Explain it."}
+    if authored_placeholder:
+        script = SCRIPT.replace("?[...Answer]", "?[{{Explain it.}} ...Answer hint]")
+    else:
+        original["placeholder"] = "Answer"
+    expected_hint = "Answer hint" if authored_placeholder else "Answer"
     calls = 0
     pages: list[str] = []
+    questions = (QUESTION, "Where must that instruction be before execution?")
+    history_request = 4 if reused_key is None else 5
 
     async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
         nonlocal calls
         calls += 1
         if calls == 1:
-            # No placeholder: the host restores the author's hint.
-            yield _call({"type": "text", "question": "Explain it."}, "original")
-        elif calls == 2:
+            yield _call(original, "original")
+        elif calls < history_request:
+            rejected = calls == 3 and reused_key is not None
+            question = questions[0] if calls == 2 else questions[1]
+            if calls <= 3:
+                yield question
             yield _call(
                 {
                     "type": "text",
-                    "question": "Explain it.",
-                    "placeholder": "Try again",
-                    "feedback": _direction(),
+                    "question": reused_key if rejected else question,
+                    "display_question": "Explain it.",
+                    "placeholder": "Try again" if calls == 2 else "Once more",
+                    "feedback": {
+                        **_direction(),
+                        "answer_id": "original" if calls == 2 else "first",
+                    },
                 },
-                "correction",
+                "rejected" if rejected else "first" if calls == 2 else "second",
             )
-        elif calls == 3:
+        elif calls == history_request:
             yield {
                 0: DeltaToolCall(
                     name="read_exercise_history",
@@ -429,7 +524,7 @@ async def test_exercise_history_uses_the_restored_authored_placeholder() -> None
                         {
                             "summary": "Done",
                             "feedback": {
-                                "answer_id": "correction",
+                                "answer_id": "second",
                                 "phase": "accepted",
                                 "submission_quote": "stored",
                                 "reason": "The actual answer supports this branch.",
@@ -449,12 +544,33 @@ async def test_exercise_history_uses_the_restored_authored_placeholder() -> None
     engine.stream_answer_feedback = True
     session = await engine.new_session(script)
     await _collect(engine.run_turn(session))
-    await _collect(engine.run_turn(session, InteractionResponseTurn(text=WRONG)))
-    assert session.pending[0].spec.placeholder == "Answer hint"
+    for call_id, question in zip(("first", "second"), questions, strict=True):
+        events = await _collect(
+            engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+        )
+        assert _text(events) == question
+        session = Session.loads(session.dumps())
+        spec = session.interaction_specs[call_id]
+        assert spec == session.pending[0].spec
+        assert spec.source_question == original["question"]
+        assert (spec.question, spec.display_question, spec.placeholder) == (
+            question,
+            None,
+            expected_hint,
+        )
     await _collect(
         engine.run_turn(session, InteractionResponseTurn(text="It is stored first."))
     )
     records = json.loads(json.loads(pages[0])["text"])
-    shown = records[0]["following_interaction"]
-    assert (shown["question"], shown["placeholder"]) == (QUESTION, "Answer hint")
-    assert records[1]["question"]["placeholder"] == "Answer hint"
+    assert len(records) == 3
+    for index, question in enumerate(questions):
+        assert records[index]["following_teaching"] == [question]
+        for shown in (
+            records[index]["following_interaction"],
+            records[index + 1]["question"],
+        ):
+            assert (shown["question"], shown["placeholder"]) == (
+                question,
+                expected_hint,
+            )
+            assert not shown.get("display_question")

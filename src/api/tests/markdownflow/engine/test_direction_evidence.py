@@ -15,6 +15,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from .test_direction_feedback import (
     CRITERION,
+    DISPLAY,
     QUESTION,
     SCRIPT,
     WRONG,
@@ -38,14 +39,17 @@ async def test_internal_diagnosis_cannot_disclose_missing_requirements(
     plan["accepted_quotes"] = [ACCEPTED]
     plan["focuses"][0]["submission_quote"] = "without prior memory storage"
     plan["focuses"][0]["observed_issue"] = CRITERION
+    teaching = f'You identified "{ACCEPTED}". Consider "without prior memory storage".\n\n{QUESTION}'
 
     async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
         nonlocal calls
         calls += 1
+        if calls == 2:
+            yield teaching
         yield _call(
             {
                 "type": "text",
-                "prompt": "",
+                "question": "Explain execution." if calls == 1 else QUESTION,
                 "placeholder": "Answer",
                 **({"direction": plan} if calls == 2 else {}),
             },
@@ -64,9 +68,7 @@ async def test_internal_diagnosis_cannot_disclose_missing_requirements(
     )
     shown = _text(events)
     assert CRITERION not in shown
-    assert (
-        shown == "> ✓ " + ACCEPTED + "\n\n> without prior memory storage\n\n" + QUESTION
-    )
+    assert shown == teaching
     original = next(
         part
         for message in session.messages
@@ -110,10 +112,13 @@ async def test_same_excerpt_cannot_be_both_accepted_and_contradicted(
         plan = _direction()
         if calls == 2:
             plan["accepted_quotes"] = [WRONG]
+            yield f"✓ {WRONG}"
+        elif calls == 3:
+            yield DISPLAY
         yield _call(
             {
                 "type": "text",
-                "prompt": "",
+                "question": "Explain execution." if calls == 1 else QUESTION,
                 "placeholder": "Answer",
                 **({"direction": plan} if calls > 1 else {}),
             },
@@ -134,7 +139,8 @@ async def test_same_excerpt_cannot_be_both_accepted_and_contradicted(
     )
     events = await _collect(engine.run_turn(session, turn))
     assert "✓" not in _text(events)
-    assert _text(events) == "> " + WRONG + "\n\n" + QUESTION
+    assert _text(events) == DISPLAY
+    assert "✓" not in session.dumps()
     assert session.pending[0].tool_call_id == "correction"
     assert calls == 3
 
@@ -151,10 +157,12 @@ async def test_new_direction_cannot_skip_an_authored_count_with_null(
     async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
         nonlocal calls
         calls += 1
+        if calls == 2:
+            yield DISPLAY
         yield _call(
             {
                 "type": "text",
-                "prompt": "",
+                "question": "Explain execution." if calls == 1 else QUESTION,
                 "placeholder": "Answer",
                 **({"direction": plan} if calls == 2 else {}),
             },

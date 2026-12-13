@@ -181,6 +181,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Unavailable Learner Values](./completed/mdf2-unavailable-learner-values.md)
 - [Remove unused memory definition type configuration](./completed/memory-definition-type-cleanup.md)
 - [Mobile Learner Personalization Dialog](./completed/mobile-personalization-dialog.md)
+- [Keep teaching prose in model text](./completed/model-authored-teaching.md)
 - [Centralize model option display normalization](./completed/model-option-display-normalization.md)
 - [Respect the course output language in agent lessons](./completed/multilingual-agent-lessons.md)
 - [Multilingual Subtitle Segmentation](./completed/multilingual-subtitle-segmentation.md)

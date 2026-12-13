@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import RunContext  # noqa: TC002 - Runtime tool schema annotation.
@@ -20,17 +20,17 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from .direction import (
-    FeedbackReview,
-    shown_direction_control,
-)
-from .interaction import InteractionSpec
+from .direction import FeedbackReview  # noqa: TC001 - Runtime tool schema annotation.
 from .tools import (
     LESSON_OVER,
     Deps,
-    normalize_script_text_input,
     validate_direction_call,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from .interaction import InteractionSpec
 
 RESULT_BYTES = 8192
 MAX_SUBMISSIONS = 200
@@ -118,8 +118,24 @@ def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def _shown_question(
+    call: ToolCallPart, specs: Mapping[str, InteractionSpec] | None
+) -> dict[str, Any]:
+    """Use the accepted control for corrections while retaining original tool evidence."""
+    args = call.args_as_dict()
+    spec = specs.get(call.tool_call_id) if specs else None
+    if spec is None or not spec.structured_correction:
+        return args
+    shown = {**args, "question": spec.question, "placeholder": spec.placeholder}
+    shown.pop("display_question", None)
+    return shown
+
+
 def _following_teaching(
-    messages: list[ModelMessage], answered_at: int
+    messages: list[ModelMessage],
+    answered_at: int,
+    specs: Mapping[str, InteractionSpec] | None = None,
+    rejected: frozenset[str] = frozenset(),
 ) -> tuple[list[str], dict[str, Any] | None]:
     """Keep exact same-turn text, stopping before a new interaction or user turn."""
     text = []
@@ -133,8 +149,10 @@ def _following_teaching(
         if isinstance(message, ModelResponse):
             for part in message.parts:
                 if isinstance(part, ToolCallPart) and part.tool_name == "interact":
+                    if part.tool_call_id in rejected:
+                        continue  # Only the control failed. Its prose may have streamed.
                     try:
-                        return text, part.args_as_dict()
+                        return text, _shown_question(part, specs)
                     except (AssertionError, ValueError, TypeError):
                         return text, {"status": "unavailable"}
                 if isinstance(part, TextPart):
@@ -183,39 +201,13 @@ def _records(ctx: RunContext[Deps]) -> list[dict[str, Any]] | None:
     if set(returns).difference(calls):
         return None
 
-    def sent(call_id: str) -> dict[str, Any] | None:
-        """Another call's arguments, with the authored placeholder the host restored."""
-        found = calls.get(call_id)
-        try:
-            args = found[1].args_as_dict() if found else None
-        except (AssertionError, ValueError, TypeError):
-            return None
-        if args is None or "prompt" in args:
-            return args
-        try:
-            # As `interact` builds it: a question asks for, and names, its own answer.
-            question = (args.get("question") or "").strip()
-            spec = normalize_script_text_input(
-                InteractionSpec.model_validate(
-                    {
-                        **args,
-                        "question": question,
-                        "variable": question or None,
-                        "question_owns_memory": bool(question),
-                    }
-                ),
-                ctx.deps.script_questions,
-            )
-        except (TypeError, ValueError):
-            return args
-        if spec.placeholder is not None:
-            args = {**args, "placeholder": spec.placeholder}
-        return args
-
-    def shown(args: dict[str, Any]) -> dict[str, Any]:
-        """Report a checking direction's control as displayed, not as the model sent it."""
-        return shown_direction_control(args, sent)
-
+    rejected = frozenset(
+        part.tool_call_id
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, RetryPromptPart)
+    )
     records = []
     for call_id, (asked_at, call, teaching) in calls.items():
         result = returns.get(call_id)
@@ -242,14 +234,14 @@ def _records(ctx: RunContext[Deps]) -> list[dict[str, Any]] | None:
             return None
         if len(records) == MAX_EVIDENCE_RECORDS:
             return None
-        teaching_after, next_interaction = _following_teaching(messages, answered_at)
-        if next_interaction is not None and "status" not in next_interaction:
-            next_interaction = shown(next_interaction)
+        teaching_after, next_interaction = _following_teaching(
+            messages, answered_at, ctx.deps.interaction_specs, rejected
+        )
         source = _encode([asked_at, call_id, args, answer.content])
         records.append(
             {
                 "reference": f"answer-{asked_at}-{hashlib.sha256(source.encode()).hexdigest()[:16]}",
-                "question": shown(args),
+                "question": _shown_question(call, ctx.deps.interaction_specs),
                 "teaching": teaching,
                 "answer": answer.content,
                 "answer_group": answered_at,

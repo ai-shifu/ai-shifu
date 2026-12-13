@@ -65,8 +65,6 @@ class Deps:
     direction_answers: dict[str, str] = field(default_factory=dict)
     direction_inputs: dict[str, InteractionSpec] = field(default_factory=dict)
     direction_sections: dict[str, str] = field(default_factory=dict)
-    direction_rendered: dict[str, str] = field(default_factory=dict)
-    displayed_direction_prose: dict[str, str] = field(default_factory=dict)
     feedback_contract: bool = False
     feedback_review: FeedbackReview | None = None
     hidden_feedback_responses: set[int] = field(default_factory=set)
@@ -79,6 +77,7 @@ class Deps:
     feedback_response_displayed: bool = False
     # None outside repair; an empty tuple allows either next terminal tool.
     feedback_repair_tools: tuple[str, ...] | None = None
+    feedback_repair_prose: bool = False
     feedback_repair_memory_targets: dict[int, tuple[str, str]] = field(
         default_factory=dict
     )
@@ -1080,10 +1079,8 @@ def feedback_response_problem(
                 "checking direction cannot be mixed with an ordinary feedback branch",
                 None,
             )
-        return (
-            None,
-            None,
-        )  # interact validates its entire structured call before display.
+        # interact validates the structured evidence and control.
+        return None, None
     delivery_problem = None
     if (
         not deps.stream_answer_feedback
@@ -1228,22 +1225,20 @@ async def interact(
     When no intervening navigation is authored, follow the author's next step normally.
 
     For an authored checking-direction correction of a uniquely anchored text input
-    with an authored aspect/question count,
-    send `direction` in this same tool call instead of writing free content. Copy
+    with an authored aspect/question count, write the complete feedback and ask
+    the unanswered question in visible prose first. Send `direction` in this call. Copy
     `answer_id` from the returned interaction, `rule_quote` from the author's stage
     rule, and each criterion from the current authored section. Select only the
     genuinely unmatched focus or focuses allowed now. Copy the authored aspect
     positive limit; null is invalid. Never invent or relax it. Each focus
-    has an internal observed issue and one unanswered guiding question, without worked
-    reasoning, compound checks or a list of the other gaps. Quote actual submitted
-    evidence for a contradiction; use null for an omission, never an authored sample
-    mistake. `accepted_quotes` contains unique exact correct answer excerpts for
-    authored acknowledgement, or []. Only accepted/contradicted answer quotes and
-    unanswered questions are displayed; diagnoses/criteria stay internal. The host
-    checks provenance, not correctness or semantic focus.
-    Use type `text` and the original authored placeholder. In `question`, copy the guiding
-    questions exactly in their order with a single space between them. Do not add another tool
-    call or any free content to that model response. This collects the correction directly, without
+    has an internal observed issue. Ask only about the allowed focus or focuses,
+    without worked reasoning, compound checks or a list of the other gaps. Quote
+    actual submitted evidence for a contradiction and use null for an omission.
+    `accepted_quotes` contains unique exact correct answer excerpts or [].
+    These fields are internal evidence only. Write any authored acknowledgement
+    in the prose yourself. Use type `text`, the original authored placeholder and `generated_control=false`.
+    Set `question` to the new question you asked, even for a bound source input.
+    Do not send another tool in this response. This collects the correction without
     a planning request. For passing answers, later authored help, navigation,
     clarification, stages without an authored count, multiple questions within one
     aspect, or an input without an
@@ -1275,12 +1270,7 @@ async def interact(
     legacy_call = prompt is not None
     sent_question: str | None = None
     if direction is not None and not legacy_call:
-        # A checking direction asks the corrected text input again under its guiding questions.
-        # Its question, placeholder and (absent) translation are fixed by the direction and that
-        # input, so derive them. Rejecting a copied original question, placeholder or same-language
-        # display_question spent the turn's repairs: with the learner's language on, DeepSeek Flash
-        # failed most local replays of two CN production lessons that way (2026-11-29).
-        question = " ".join(focus.guiding_question for focus in direction.focuses)
+        # A correction owns its new question but reuses the original input hint.
         display_question = None
         corrected = ctx.deps.direction_inputs.get(direction.answer_id)
         if corrected is not None:
@@ -1471,6 +1461,9 @@ async def interact(
             previous := ctx.deps.direction_inputs.get(direction.answer_id)
         ):
             source_question = previous.source_question or previous.variable
+            if question in (source_question, previous.variable, previous.question):
+                message = "Use the new correction question from your prose as question, distinct from the original and previous questions."
+                raise ModelRetry(message)
     if any(
         asks_the_answered_question_again(
             ctx,
@@ -1509,7 +1502,7 @@ async def interact(
         placeholder=placeholder,
         question_owns_memory=owns_memory,
         generated_control=generated_control and not legacy_call,
-        structured_correction=direction is not None and not legacy_call,
+        structured_correction=direction is not None,
         source_question=source_question,
     )
     if legacy_call or owns_memory:
@@ -1570,11 +1563,6 @@ async def interact(
             # Carry on in the same turn when the lesson has no authored pause. Leave a repaired
             # interaction deferred so only the learner can answer a control first written as text.
             return NO_PAUSE
-    if direction is not None and (
-        answer := ctx.deps.direction_answers.get(direction.answer_id)
-    ):
-        direction = direction.with_source_quotes(answer)
-    direction_text = direction.render() if direction is not None else ""
     if direction is not None:
         problem = direction.problem(ctx.deps.authored_text, ctx.deps.direction_answers)
         if direction.answer_id not in ctx.deps.direction_sections:
@@ -1599,41 +1587,25 @@ async def interact(
         if (
             not problem
             and previous is not None
-            and (
-                (
-                    legacy_call
-                    and (spec.question != "" or spec.variable != previous.variable)
-                )
-                or (
-                    not legacy_call
-                    and spec.question
-                    != " ".join(focus.guiding_question for focus in direction.focuses)
-                )
-            )
+            and legacy_call
+            and (spec.question != "" or spec.variable != previous.variable)
         ):
             problem = (
                 "direction requires an empty prompt and the original text input binding"
-                if legacy_call
-                else "direction requires question to contain the exact guiding questions in order, joined by one space"
             )
-        if not problem and contains_interaction_markup(
-            direction_text, ctx.deps.literal_interaction_markup
-        ):
-            problem = "direction must not contain unexecuted interaction markup"
         if not problem and (
             response is None
             or sum(isinstance(p, ToolCallPart) for p in response.parts) != 1
         ):
             problem = "direction must be the sole tool call in its response"
-        if (
-            not problem
-            and not ctx.deps.stream_answer_feedback
-            and response is not None
-            and any(
-                isinstance(p, TextPart) and p.content.strip() for p in response.parts
-            )
+        if not problem and not (
+            ctx.deps.stream_answer_feedback and ctx.deps.feedback_text_delivered
         ):
-            problem = "direction must be the sole tool call, without free content in its response"
+            prose = _prose_before_call(response, ctx.tool_call_id)
+            if not prose.strip() or contains_interaction_markup(
+                prose, ctx.deps.literal_interaction_markup
+            ):
+                problem = "Write the complete correction and ask the question in visible prose before calling interact"
         if problem:
             if not ctx.deps.stream_answer_feedback:
                 problem += "; correct the whole call before anything is displayed"
@@ -1649,8 +1621,6 @@ async def interact(
         )
         raise ModelRetry(msg)
     ctx.deps.interaction_markup_pending = False
-    if direction is not None:
-        ctx.deps.direction_rendered[ctx.tool_call_id] = direction_text
     raise CallDeferred(metadata=spec.model_dump(mode="json"))
 
 
@@ -1812,7 +1782,8 @@ async def prepare_feedback_tool(
         properties["question"] = {
             "type": "string",
             "description": (
-                "With a nonempty leading {{...}} or %{{...}} binding, copy only its exact "
+                "For a checking correction, use the new follow-up question from prose. "
+                "Otherwise, with a nonempty leading {{...}} or %{{...}} binding, copy only its exact "
                 "inner text, trimming outer whitespace. For an unbound answer control, use "
                 "the full learner-facing question from prose. For other unbound controls, "
                 "omit this field. A nonempty value is the storage key for the accepted answer."
@@ -1859,8 +1830,8 @@ async def prepare_feedback_tool(
         "When the host requires an explicit feedback branch"
     )[0]
     description = description.replace(
-        "send `direction` in this same tool call instead of writing free content.",
-        "send its direction object in `feedback` without free content.",
+        "Send `direction` in this call.",
+        "Send its direction object in `feedback`.",
     ).replace("omit `direction`", "choose ordinary review")
     kind = "direction or review" if definition.name == "interact" else "review"
     description += (
