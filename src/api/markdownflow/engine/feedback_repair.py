@@ -155,6 +155,14 @@ class CompleteFeedback(AbstractCapability[Deps]):
             and not completed
             and not (set(rejected) & (offered_tools - _TERMINAL_TOOLS))
         ):
+            # Only a printed control commits the retry to interact. The rejected
+            # branch may itself have been wrong, even on the final answer.
+            if deps.interaction_markup_pending:
+                deps.feedback_repair_tools = ("interact",)
+                action = "interact"
+            else:
+                deps.feedback_repair_tools = ()
+                action = "interact or finish"
             # A streamed acknowledgement alone does not ask the question.
             deps.feedback_repair_prose = missing_question or (
                 not deps.feedback_text_delivered
@@ -165,25 +173,20 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 )
             )
             if deps.feedback_repair_prose:
-                deps.feedback_repair_tools = ("interact",)
                 instruction = (
                     "If you already asked a question, correct only the tool's question to match. "
                     "Otherwise write only the missing question in prose. Never repeat earlier feedback."
                     if deps.feedback_text_delivered
-                    else "Write the complete correction and ask the question in visible prose."
+                    else "Recheck the answer against the authored stage. "
+                    "Write the complete correction and ask the question in visible prose if another attempt is needed. "
+                    "For a passing answer give the authored confirmation."
                 )
                 notice = (
-                    f"{instruction} Call interact with feedback for current answer_id {answer_id}. "
-                    "Use the new question from that prose as question." + current
+                    f"{instruction} Make exactly one {action} call with feedback for current answer_id {answer_id}. "
+                    "For a correction, call interact with the question asked in prose. "
+                    "Do not skip a required learner action." + current
                 )
             else:
-                # A printed control already tells us which tool is missing.
-                if deps.interaction_markup_pending:
-                    deps.feedback_repair_tools = ("interact",)
-                    action = "interact"
-                else:
-                    deps.feedback_repair_tools = ()
-                    action = "interact or finish"
                 notice = (
                     f"Send only the actual {action} tool call for the next authored "
                     f"action, with feedback for current answer_id {answer_id}. "

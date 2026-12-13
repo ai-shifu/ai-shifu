@@ -349,6 +349,88 @@ async def test_a_silent_direction_exhausts_repairs_without_an_orphan_control() -
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("repair", ["finish", "both", "printed_control"])
+async def test_silent_invalid_direction_can_reassess_the_final_answer(
+    repair: str,
+) -> None:
+    """A rejected branch does not commit the lesson to another correction."""
+    script = (
+        f"{RULE}\n\n## Execution\nExplain it.\n?[...Answer]\n\n"
+        f"{CRITERION}\nConfirm a complete answer and finish."
+    )
+    answer = "The program must be stored in memory before it runs."
+    confirmation = "Correct. Storage comes before execution."
+    calls = 0
+    prompts: list[str] = []
+
+    async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
+                "original",
+            )
+        elif calls == 2:
+            if repair == "printed_control":
+                yield '<interact type="text" placeholder="Answer" />'
+            direction = _direction()
+            direction["aspect_limit"] = None
+            direction["focuses"][0]["submission_quote"] = answer
+            yield _call(
+                {"type": "text", "question": QUESTION, "feedback": direction},
+                "invalid",
+            )
+        else:
+            assert calls == 3
+            prompts.extend(
+                str(p.content)
+                for p in messages[-1].parts
+                if isinstance(p, RetryPromptPart)
+            )
+            if repair == "finish":
+                yield confirmation
+            feedback = {
+                "answer_id": "original",
+                "phase": "accepted",
+                "submission_quote": answer,
+                "reason": "The answer already explains prior memory storage.",
+            }
+            tools = {
+                0: DeltaToolCall(
+                    name="finish",
+                    json_args=json.dumps({"summary": "Done", "feedback": feedback}),
+                    tool_call_id="finish",
+                )
+            }
+            if repair == "both":
+                tools[1] = _call(
+                    {"type": "text", "question": QUESTION, "feedback": feedback},
+                    "extra",
+                )[0]
+            yield tools
+
+    engine = _engine(stream)
+    session = await engine.new_session(script)
+    await _collect(engine.run_turn(session))
+    turn = engine.run_turn(session, InteractionResponseTurn(text=answer))
+    events = [event async for event in turn]
+    errors = [e.error_reason for e in events if isinstance(e, ErrorEvent)]
+    assert calls == 3
+    assert not any(e.type == "interaction.request" for e in events)
+    if repair == "finish":
+        assert not errors
+        assert session.finished
+        assert _text(events) == confirmation
+        assert "interact or finish" in prompts[0]
+    else:
+        assert errors == ["repair_wrong_tools"]
+        assert not session.finished
+        if repair == "printed_control":
+            assert "interact or finish" not in prompts[0]
+
+
+@pytest.mark.anyio
 async def test_a_finish_gets_the_second_repair_too() -> None:
     calls = 0
     quotes = ["Never said.", "Still never said.", ANSWER]
