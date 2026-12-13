@@ -174,11 +174,13 @@ def test_localized_profile_keeps_distinct_bound_questions_with_shared_input_shap
 
     model = FunctionModel(stream_function=script)
     first = run_profile_turn(session, {}, model)
+    session = type(session).from_cache_payload(session.to_cache_payload())
     restored = run_profile_turn(session, {}, model)
     second = run_profile_turn(session, {"goal": ["Apprendre la géométrie"]}, model)
     final = run_profile_turn(session, {"background": ["Enseignement"]}, model)
 
-    for turn, question in [(first, "goal"), (restored, "goal"), (second, "background")]:
+    assert restored.chunks == [first.chunks[-1]]
+    for turn, question in [(first, "goal"), (second, "background")]:
         question_chunk, input_chunk = turn.chunks
         assert question_chunk.content == translations[question]
         assert input_chunk.interaction_id == f"ask-{question}"
@@ -190,7 +192,7 @@ def test_localized_profile_keeps_distinct_bound_questions_with_shared_input_shap
     }
 
 
-def test_pending_structured_correction_reloads_guidance_before_its_input() -> None:
+def test_pending_structured_correction_reloads_only_its_input() -> None:
     original = "What skill would you like to develop?"
     guiding = "Which part of that skill would you practice first?"
     rule = "First give one checking direction, one aspect per round."
@@ -262,10 +264,7 @@ def test_pending_structured_correction_reloads_guidance_before_its_input() -> No
     (interaction,) = [
         event for event in reloaded if event["event_type"] == "interaction"
     ]
-    assert any(
-        event["event_type"] == "content" and event["content"] == guiding
-        for event in reloaded[: reloaded.index(interaction)]
-    )
+    assert [event["event_type"] for event in reloaded] == ["interaction", "done"]
     assert interaction["interaction_id"] == "correction"
     assert interaction["content"] == initial_input["content"]
     assert exact_replay == reloaded

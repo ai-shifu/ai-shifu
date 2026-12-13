@@ -147,14 +147,20 @@ def _run(
         ("Compare *literal* and <tag>?", r"Compare \*literal\* and \<tag\>?"),
     ],
 )
-def test_pending_reload_restores_question_before_the_same_controls(
+def test_pending_reload_returns_only_the_control_while_exact_replay_keeps_prose(
     question: str, display_question: str
 ) -> None:
     calls = 0
 
-    async def script(_messages: list[ModelMessage], info: AgentInfo) -> StreamChunks:
+    async def script(messages: list[ModelMessage], info: AgentInfo) -> StreamChunks:
         nonlocal calls
         calls += 1
+        if _finished(messages):
+            yield ""
+            return
+        if _tool_returns(messages):
+            yield _finish()
+            return
         assert "ask the question in visible Markdown prose" in (info.instructions or "")
         yield display_question
         yield {
@@ -179,19 +185,32 @@ def test_pending_reload_restores_question_before_the_same_controls(
     )
     assert _run(runtime, view, index=0) == opening
     assert calls == 1
+    saved = runtime.store.load(view["session_id"]).engine_session
     reloaded = _run(runtime, view, request_id="reload")
-    (pending,) = [event for event in reloaded if event["event_type"] == "interaction"]
-    (restored_question,) = [
-        event
-        for event in reloaded
-        if event["event_type"] == "content" and event["is_final"]
-    ]
-    assert restored_question["content"] == display_question
-    assert reloaded.index(restored_question) < reloaded.index(pending)
+    assert [event["event_type"] for event in reloaded] == ["interaction", "done"]
+    pending = reloaded[0]
+    summary = _terminal(reloaded)
+    assert summary["next_turn_index"] == 2
+    assert summary["pending_interaction_ids"] == ["goal"]
+    assert summary["awaiting_input"]
+    assert not summary["input_accepted"]
+    assert runtime.store.load(view["session_id"]).engine_session == saved
     assert pending["interaction_id"] == "goal"
     assert pending["content"] == interaction["content"]
     assert _run(runtime, view, index=1, request_id="reload") == reloaded
     assert calls == 1
+
+    answered = _run(
+        runtime,
+        view,
+        index=summary["next_turn_index"],
+        request_id="answer",
+        expected_interaction_id=pending["interaction_id"],
+        values={question: ["Geometry"]},
+    )
+    assert _terminal(answered)["input_accepted"]
+    assert _terminal(answered)["done"]
+    assert runtime.store.load(view["session_id"]).variables[question] == "Geometry"
 
 
 def _terminal(events: list[dict[str, Any]]) -> dict[str, Any]:

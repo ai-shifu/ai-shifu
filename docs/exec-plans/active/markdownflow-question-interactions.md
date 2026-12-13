@@ -67,6 +67,9 @@ body caused the already streamed introduction and options to appear twice.
   and carries the wording in the interaction title metadata.
 - 2026-11-08: On Profile reload, restore saved structured guidance ahead of its
   pending correction control.
+- 2026-12-13: Supersede that Profile reload behavior. A new request with no
+  answer restores only the pending control. See the
+  [Profile session contract](../../product-specs/profile-onboarding-startup.md#questionnaire-execution).
 - 2026-11-11: Require the model to ask ordinary answer questions in visible
   prose before calling the tool and to supply guiding questions for structured
   correction feedback. Validate tool arguments and preserve exact answer

@@ -2,7 +2,7 @@
 title: Profile onboarding startup
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-11-07
+last_reviewed: 2026-12-13
 canonical: true
 ---
 
@@ -70,6 +70,14 @@ pager and course element adapter, then delivered in the Profile SSE envelope.
 The Profile host buffers the validated turn until its Redis write succeeds.
 Clients use each element's `is_final` signal to sequence text and rich content
 with the same reading-mode renderer as the course.
+
+When a new request resumes a pending question without an answer, return the
+same first control and its interaction ID, followed by `done`. This advances
+the host request revision only. It leaves native history, answers and the
+pending queue intact and makes no model call. Clients retain the model's
+original prose. The host never turns a question binding, translation or
+correction into a new `content` event. An exact retry of the latest request
+still replays its original events, including any model prose.
 
 The private learner profile is a separate transformation of native accepted
 interaction answers, including unnamed answers, plus validated supplemental
