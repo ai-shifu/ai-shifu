@@ -62,6 +62,10 @@ const publishModeIcons: Record<LearningMode, LucideIcon> = {
   classroom: Presentation,
 };
 
+const historyRowClassName =
+  'inline-flex items-center text-sm font-normal leading-5';
+const historyIconClassName = 'mr-2 h-4 w-4 shrink-0';
+
 const writeClipboardText = async (text: string) => {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
@@ -160,7 +164,7 @@ const Header = ({
       })
     : lastModifiedLabel;
   const historyTooltip = t('module.shifu.history.title');
-  const showHistoryEntry = !error && !isSaving && Boolean(lessonHistoryUrl);
+  const hasLessonHistory = !error && Boolean(lessonHistoryUrl);
   const getCourseUrl = () =>
     buildCourseLearningUrl(currentShifu?.bid || '', currentShifu?.url);
   const getCourseShareUrl = () => {
@@ -477,7 +481,14 @@ const Header = ({
             </div>
 
             <div className='flex items-center max-md:col-start-3 max-md:col-end-5 max-md:row-start-2 max-md:empty:hidden'>
-              {isSaving && <Loading className='h-4 w-4 mr-1' />}
+              {isSaving && (
+                <div className={historyRowClassName}>
+                  <Loading className={historyIconClassName} />
+                  {hasLessonHistory && (
+                    <span className='invisible'>{lessonHistoryText}</span>
+                  )}
+                </div>
+              )}
               {error && (
                 <span className='flex flex-row items-center text-red-500'>
                   <CircleAlert
@@ -487,17 +498,20 @@ const Header = ({
                   {error}
                 </span>
               )}
-              {showHistoryEntry ? (
+              {hasLessonHistory && !isSaving ? (
                 <TooltipProvider delayDuration={200}>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Link
                         href={lessonHistoryUrl || '#'}
                         onClick={onLessonHistoryClick}
-                        className='inline-flex items-center text-sm font-normal leading-5 text-[rgba(0,0,0,0.45)] transition-colors hover:text-foreground'
+                        className={cn(
+                          historyRowClassName,
+                          'text-[rgba(0,0,0,0.45)] transition-colors hover:text-foreground',
+                        )}
                         aria-label={historyTooltip}
                       >
-                        <History className='mr-2 h-4 w-4 shrink-0' />
+                        <History className={historyIconClassName} />
                         <span className='underline decoration-dashed decoration-1 underline-offset-[3px]'>
                           {lessonHistoryText}
                         </span>
