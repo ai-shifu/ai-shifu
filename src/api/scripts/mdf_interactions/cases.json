@@ -1731,17 +1731,18 @@
           "outcome": "interaction",
           "question": {
             "type": "text",
+            "question": "How does the density of the beam compare with that of water?",
+            "variable": "How does the density of the beam compare with that of water?",
+            "options": [],
             "placeholder": "Explain why the beam floats"
           },
           "memory": {
             "Why does a wooden beam stay afloat?": "Any object touching water floats."
           },
           "pending": 1,
-          "prose_contains": [
-            "Any object touching water floats."
-          ],
           "retries": 0,
           "prose_once": [
+            "Any object touching water floats.",
             "How does the density of the beam compare with that of water?"
           ]
         }
@@ -1778,6 +1779,7 @@
         ]
       },
       {
+        "text": "You wrote, “Any object touching water floats.” Think about equal volumes of wood and water.\n\nHow does the density of the beam compare with that of water?",
         "calls": [
           {
             "name": "interact",
@@ -1794,8 +1796,7 @@
                   {
                     "criterion_quote": "Compare the average density of the beam with the density of water.",
                     "submission_quote": "Any object touching water floats.",
-                    "observed_issue": "The answer treats water contact as a sufficient explanation.",
-                    "guiding_question": "How does the density of the beam compare with that of water?"
+                    "observed_issue": "The answer treats water contact as a sufficient explanation."
                   }
                 ]
               }
@@ -1815,6 +1816,158 @@
                 "phase": "accepted",
                 "submission_quote": "The wooden beam has a lower average density than water, so it stays afloat.",
                 "reason": "The response meets the authored criteria."
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "smoke": true
+  },
+  {
+    "id": "synthetic-teleagent-feedback",
+    "source": "synthetic",
+    "tags": [
+      "text",
+      "feedback",
+      "preview",
+      "duplicate-question"
+    ],
+    "locale": "zh-CN",
+    "teaching_prompt": "<!-- 判断一条指令能否直接执行 -->\n\n- 展示两条指令。A 是“打开销售明细表，按地区汇总上月销售额，交一张汇总表。”B 是“分析一下销售数据。”\n\n?[{{ 哪条指令更容易直接执行，为什么？ }} ...写下你的判断和理由]\n\n- 学员应选 A，并说清楚 B 缺少哪些执行任务所需的信息。\n- 如果只给了判断，先肯定正确的选择，每轮只给一个检查方向，追问一次。让学员从接任务的人出发，想想仅凭 B 能否确定文件、时间范围和交付形式。用原输入框收集补答。\n- 学员补全理由后，说明这些信息为什么能减少猜测，然后结束练习。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "哪条指令更容易直接执行，为什么？",
+            "variable": "哪条指令更容易直接执行，为什么？",
+            "options": [],
+            "placeholder": "写下你的判断和理由"
+          },
+          "prose_question": "哪条指令更容易直接执行，为什么？",
+          "replay_prose_once": [
+            "哪条指令更容易直接执行，为什么？"
+          ],
+          "pending": 1,
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "text": "A 更有结果，",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "options": [],
+            "placeholder": "写下你的判断和理由"
+          },
+          "pending": 1,
+          "memory": {
+            "哪条指令更容易直接执行，为什么？": "A 更有结果，"
+          },
+          "prose_question": "仅凭“分析一下销售数据”能确定要用的文件、时间范围和交付形式吗？",
+          "prose_meaning": "先肯定学员选 A，再请学员站在接任务的人一边想一想。只追问一次，留给学员回答。"
+        },
+        "replay_expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "如果只给你“分析一下销售数据”这句话，你会知道该打开哪个文件、看哪段时间的数据、最后交给你什么形式的东西吗？",
+            "variable": "如果只给你“分析一下销售数据”这句话，你会知道该打开哪个文件、看哪段时间的数据、最后交给你什么形式的东西吗？",
+            "options": [],
+            "placeholder": "写下你的判断和理由"
+          },
+          "pending": 1,
+          "retries": 0,
+          "memory": {
+            "哪条指令更容易直接执行，为什么？": "A 更有结果，"
+          },
+          "prose_once": [
+            "如果只给你“分析一下销售数据”这句话，你会知道该打开哪个文件、看哪段时间的数据、最后交给你什么形式的东西吗？",
+            "选 A 没错。假设现在由你来做这份分析。"
+          ],
+          "prose_excludes": [
+            "A 更有结果，",
+            "学员选了 A，但没有说明 B 缺少哪些信息。"
+          ]
+        }
+      },
+      {
+        "action": "answer",
+        "text": "不知道。B 没说用哪个文件、看哪段时间，也没说要交什么。",
+        "reload": true,
+        "expected": {
+          "outcome": "finished",
+          "pending": 0
+        },
+        "replay_expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "哪条指令更容易直接执行，为什么？": "A 更有结果，",
+            "如果只给你“分析一下销售数据”这句话，你会知道该打开哪个文件、看哪段时间的数据、最后交给你什么形式的东西吗？": "不知道。B 没说用哪个文件、看哪段时间，也没说要交什么。"
+          }
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "A：打开销售明细表，按地区汇总上月销售额，交一张汇总表。\n\nB：分析一下销售数据。\n\n哪条指令更容易直接执行，为什么？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "哪条指令更容易直接执行，为什么？",
+              "placeholder": "写下你的判断和理由"
+            }
+          }
+        ]
+      },
+      {
+        "text": "选 A 没错。假设现在由你来做这份分析。\n\n如果只给你“分析一下销售数据”这句话，你会知道该打开哪个文件、看哪段时间的数据、最后交给你什么形式的东西吗？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "如果只给你“分析一下销售数据”这句话，你会知道该打开哪个文件、看哪段时间的数据、最后交给你什么形式的东西吗？",
+              "placeholder": "写下你的判断和理由",
+              "feedback": {
+                "answer_id": "replay-1-0",
+                "rule_quote": "每轮只给一个检查方向，追问一次。",
+                "aspect_limit": 1,
+                "accepted_quotes": [
+                  "A 更有结果，"
+                ],
+                "focuses": [
+                  {
+                    "criterion_quote": "说清楚 B 缺少哪些执行任务所需的信息。",
+                    "submission_quote": null,
+                    "observed_issue": "学员选了 A，但没有说明 B 缺少哪些信息。"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "text": "对。A 把文件、时间范围和交付形式都说清楚了，接任务的人不用猜该用哪份数据、交什么结果。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {
+              "summary": "说明了明确任务所需的信息。",
+              "feedback": {
+                "answer_id": "replay-2-0",
+                "phase": "accepted",
+                "submission_quote": "不知道。B 没说用哪个文件、看哪段时间，也没说要交什么。",
+                "reason": "补答指出了 B 缺少的文件、时间范围和交付形式。"
               }
             }
           }

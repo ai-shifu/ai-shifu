@@ -32,7 +32,7 @@ survive pinned Ark, OpenAI and DashScope transformations. Inactive/initial or
 unsupported states retain legacy definitions. Native legacy aliases and valid
 sibling declarations remain compatible. Repeated identical reviews across
 simultaneous inputs are one decision; conflicting declarations and direction
-siblings fail before display or writes.
+siblings fail before tool execution. A streaming host may already have shown the model's prose.
 
 Do not parse a serialized feedback string into an object or rewrite tool-call
 history. The earlier balanced-model classroom failed on four such strings;
@@ -226,122 +226,66 @@ visible as learner evidence. Original tool calls and retry budgets are unchanged
 
 ### Structured checking directions
 
-For a uniquely anchored returned text input, the existing `interact` tool accepts
-an optional `direction` object when the current stage has an authored positive
-aspect/question count. The model selects that count, phase and unmatched focuses. Each focus carries an exact current-section
-criterion, an exact submitted quote for a contradiction (null for an omission),
-an internal observed issue and one unanswered guiding question. Select one
-concrete missing or contradicted requirement per focus, not a heading or coverage
-checklist bundling several gaps. Diagnose only that requirement and ask about it;
-a broad request for everything else missing is not one aspect just because it is
-one sentence. These native-field instructions guide the model; quote provenance
-and array length cannot prove semantic focus. Required
-`accepted_quotes` contains unique exact excerpts from this actual submission that
-the model judges correct, including acknowledgements required by the author, or
-an explicit empty list. The stage rule must also quote original author text. The
-host verifies these sources and the declared cardinality before displaying
-accepted excerpts with a check mark, contradiction excerpts and unanswered
-questions. Criteria, diagnoses, internal rules and declared limits are retained in
-the original tool arguments for audit, without becoming teaching text. The host
-verifies quote provenance, not correctness. Saved pending controls lacking this
-new field, or with an old null/missing count, can still resume their original
-answer; existing history is preserved.
+For a uniquely anchored returned text input with an authored positive aspect
+or question count, the model writes the complete permitted hint and unanswered
+question in visible Markdown. It calls `interact` once to collect the correction.
+The model uses the exact follow-up wording as `question`, joining several
+permitted questions in order on one line. The correction keeps the original
+placeholder. Its answer is stored separately under the new question while
+`source_question` links it to the original exercise. Reusing the original or
+previous key requests a repair.
 
-The call defers the same normalized text input with an empty prompt and its
-original placeholder and eligible variable. Eligibility follows that normalized
-text control; both browser `values` and portable-host `text` transports, including
-saved-answer recovery, provide actual evidence without their formatting prefixes. Mixed free prose, additional
-tool calls, forged sources and unexecuted interaction markup reject the whole
-response through the existing SDK retry budget. Built-in sibling calls are
-rejected before their bodies execute, including finish and memory writes in either
-order. The host neither clips a hint
-nor adds a planning request. A valid first call works with a one-request budget.
-Explicit multiple authored counts remain supported by the structured tool. New
-structured calls cannot use null to avoid declaring a count. When no count is
-authored, ordinary review-authored feedback quotes the current stage rule and
-preserves the author's multiplicity and disclosure limits; no one-question rule
-is invented. Passing
-answers, later help, navigation, clarifications, multiple required questions within one aspect and unsupported
-anchors retain
-the ordinary interaction path and protocols.
+On hosts with `feedback_contract=True` the model supplies structured evidence
+in `interact.feedback`. The optional tool form uses `direction`. Each focus
+identifies one missing or contradicted requirement through a current-section
+criterion, a submitted excerpt for a contradiction (null for an omission)
+and an internal observed issue. The authored stage rule must quote the author.
+The declared limit must be positive and bound the number of focuses.
+`accepted_quotes` must be unique excerpts from this submission or an empty
+list. An accepted excerpt cannot also serve as contradiction evidence. These
+checks establish provenance and counts. The model remains responsible for
+the stage, semantic focus, grading and wording of any acknowledgement.
 
-The production host enables `Engine(feedback_contract=True)`. For supported
-returned text answers, visible ordinary feedback or an interaction/finish must
-declare `review` in that same existing tool response: `accepted`, `clarification`
-or `authored_help`, bound to an actual answer ID and submitted quote with an
-internal reason. Authored help also cites exact current author text permitting
-that stage, including lesson-wide rules outside the current question heading.
-Exact source provenance does not establish that the quoted rule applies now.
-A checking-direction correction must instead use `direction`; multiple authored
-guiding questions keep separate Markdown paragraphs.
-Omitting the branch retries before display, including plain-text output and
-prose preceding any built-in tool; invalid finish/memory siblings cannot execute.
-Read-only lookups without prose may precede the decision, and later report pages
-inherit it without a separate planning request. Portable hosts default to the
-previous optional contract. Unsupported anchors and navigation are unaffected.
-The declaration makes the model decision explicit and validates its sources;
-it does not prove that the model graded the answer or chose the stage correctly.
-Native review.phase guidance repeats the branch-choice boundary where the model
-selects it: a local conditional hint is not permission to waive a lesson-wide
-checking count, and earlier knowledge help is not a failed answer attempt. These
-remain model judgments, not a new host semantic grader or planning request.
+All teaching, including quotations, comes from model text. The engine never
+formats evidence as a quote or check mark, copies a control question into
+prose, or reconstructs teaching from tool arguments for history or reports.
+The report uses the accepted interaction's question and restored placeholder,
+skipping rejected calls while retaining any prose actually streamed.
+A correction cannot be combined with sibling calls, including memory writes
+or finish. A valid response requires no additional planning request.
 
-When ordinary prose has been withheld during this run, a replacement interaction
-or finish cannot silently complete with only a control or internal review reason.
-It must supply new visible content with its valid branch, or a successful earlier
-page must already have supplied the replacement. Read-only lookups remain allowed
-without content but cannot clear this delivery obligation. A valid structured
-direction supplies its own rendered correction instead of ordinary prose. Calls
-that never had rejected prose retain authored control-only behavior. Accepted
-answers must deliver content before navigation or finish even when no earlier
-prose was rejected. A successful earlier content page satisfies that obligation;
-a lookup alone does not. Explicit authored control-only acceptance remains
-available by quoting its exact current rule in review.rule_quote and explaining
-the exception in reason. All supplied rule quotes are source-checked, without
-interpreting whether the model selected the applicable rule. This checks
-presence and tool success, not whether new text is a correct or complete answer;
-never restore rejected explanations verbatim or increase request budgets.
-When both a replacement's rule source and its missing content are invalid,
-report those problems together in the existing retry. Do not mask the source
-error until a later retry or spend an additional request to discover it.
-The request-local pending-delivery state also keeps the complete recovery notice
-on the latest retry after an earlier SDK projection has removed rejected prose.
-Do not infer that recovery is complete merely because that response is absent
-from the projected history. Preserve the actual validation error, require fresh
-content with a native tool and applicable branch, and append the notice only
-once. Successful earlier pages and raw stored evidence remain unchanged; this
-does not restore rejected prose or increase the existing request/retry budget.
+Ordinary feedback uses the review form of `interact.feedback` or
+`finish.feedback`, or `review` on the first existing read or memory call.
+It binds `accepted`, `clarification` or `authored_help` to a returned answer,
+a submitted quote and an internal reason. Authored help also quotes the
+author's current rule. Use this path for directions without an authored count
+and for multiple questions within one aspect. Preserve the author's pacing
+and disclosure limits. Read-only lookups without prose can precede the
+decision. Later report pages can inherit it.
 
-Accepted excerpts cannot also appear as the same exact contradiction quote in a
-structured direction. Reject incompatible annotations before display and let the
-existing retry select distinct correct excerpts or an empty list. This does not
-grade the answer, compare overlapping text spans or invent an acknowledgement;
-different model-selected correct and contradicted excerpts remain supported.
+Buffered hosts withhold text until validation and discard rejected text.
+On retry the model must supply the complete teaching with its valid tool.
+A replacement control, internal reason or lookup alone cannot satisfy a
+pending delivery obligation. A previously delivered page can satisfy it.
+For ordinary accepted feedback a control-only exception requires the
+explicit authored rule and its reason. The request-local pending state
+preserves the recovery instruction across SDK history projections.
 
-On supported resumed answers, text waits until the first new tool identifies
-whether its model response uses this contract. Declared ordinary calls release the
-unchanged chunks; a structured response is displayed only after validation, with
-its pending correction and visible history already prepared. A host-only content
-metadata field carries the complete validated turn, including earlier ordinary
-chunks. It is excluded from SSE serialization. The production host commits that
-state and full filtered block before displaying the first direction chunk,
-including content fully held by host filters and later released during flush; a
-disconnect reloads the correction rather than the original answered input. The
-normal terminal path does not commit it twice. Buffered provider
-failures before any display retain the original answer for recovery. This adds
-response-level latency for supported ordinary answer turns but no whole-turn
-report buffer. Old evidence stays unchanged; new rejected prose is retained only
-in raw tool/retry evidence, not as displayed teaching.
+The course host streams model prose immediately. Before exposing a correction
+input, check that its question appears in the model's visible words, allowing
+Markdown emphasis, inline code and layout whitespace. Acknowledgement alone
+cannot open an input. If the question was missing, request only that missing
+text with the repaired call. If the question was already delivered, correct
+the tool arguments alone. Buffered hosts require a complete replacement.
+Repairs use the existing bounded budget. Unrecoverable failures leave the
+lesson unfinished. Wording checks do not establish semantic correctness.
 
-This is structural provenance, not a semantic grader: the model can still choose
-the wrong phase, misread an authored count, combine checks in one question or
-misdiagnose a genuine quoted answer. Real-model pacing and complete fresh
-natural-compression acceptance therefore remain separate gates. Earlier failed
-probes cannot be replaced by controlled SDK success.
-
-SDK feedback tests verify policy delivery and preservation of original attempts
-through corrections and reload. Controlled responses do not establish real-model
-compliance; deployed checkpoint and fresh-classroom evidence remain separate.
+When a correction is ready, a host-only `prepared_content` field carries
+the full displayed turn alongside its saved history and pending control.
+Buffered delivery attaches it to the text. Streaming delivery uses an empty
+delta after the prose. The course host commits the filtered text and control
+together before exposing the control. The empty delta produces no extra SSE
+text or speech. A reload after the checkpoint resumes the correction.
 
 The report-specific prompt, calculator description and successful-calculation
 reminder repeat the original-submission evidence boundary at the point of final

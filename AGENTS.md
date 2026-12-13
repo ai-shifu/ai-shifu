@@ -276,6 +276,13 @@ enforces this on every PR into `main` and fails on a pre-release/dev pin.
 
 ## The MarkdownFlow 2.0 engine library
 
+Only explicit model text may supply teaching prose. Never add teaching from
+tool arguments, control titles, feedback evidence, memory or application state
+in a host, the engine or a renderer. Filtering, formatting, segmentation and
+faithful replay of delivered model text are allowed. Keep controls, status
+notices and errors separate. Recover missing teaching through bounded model
+retries or a recoverable failure.
+
 `src/api/markdownflow/` holds the application-independent MarkdownFlow 2.0
 engine library. Course and Profile runtimes use the shared application binding in
 `src/api/flaskr/api/markdownflow.py`; gateway integration lives under

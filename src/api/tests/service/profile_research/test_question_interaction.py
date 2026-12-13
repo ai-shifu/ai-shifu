@@ -197,21 +197,29 @@ def test_pending_structured_correction_reloads_guidance_before_its_input() -> No
     criterion = "Require a specific skill."
     placeholder = "Share your answer"
     answer = "Everything."
+    teaching = f'You wrote "{answer}" Let us narrow that down.\n\n{guiding}'
+    corrected = "Writing clear introductions."
     document = f"{rule}\n\n## Learning goal\n{criterion}\n?[{{{{{original}}}}}...{placeholder}]"
     calls = 0
 
     async def script(messages: list[ModelMessage], _info: AgentInfo) -> Stream:
         nonlocal calls
         calls += 1
-        if not _returns(messages):
+        answers = _returns(messages)
+        if _returns(messages, "finish"):
+            yield ""
+        elif len(answers) == 2:
+            yield _finish()
+        elif not answers:
             yield original
             yield _text_input("original", original, placeholder)
         else:
+            yield teaching
             yield _text_input(
                 "correction",
                 guiding,
-                placeholder,
-                feedback={
+                "Replacement hint",
+                direction={
                     "answer_id": "original",
                     "rule_quote": rule,
                     "aspect_limit": 1,
@@ -221,7 +229,6 @@ def test_pending_structured_correction_reloads_guidance_before_its_input() -> No
                             "criterion_quote": criterion,
                             "submission_quote": answer,
                             "observed_issue": "The answer does not name a specific skill.",
-                            "guiding_question": guiding,
                         }
                     ],
                 },
@@ -240,13 +247,18 @@ def test_pending_structured_correction_reloads_guidance_before_its_input() -> No
     reloaded = _run(runtime, view, request_id="reload")
     exact_replay = _run(runtime, view, request_id="reload", index=2)
 
-    assert any(
-        event["event_type"] == "content" and guiding in event["content"]
-        for event in initial
+    assert (
+        "".join(
+            event["content"]
+            for event in initial
+            if event["event_type"] == "content" and event["is_final"]
+        )
+        == teaching
     )
     (initial_input,) = [
         event for event in initial if event["event_type"] == "interaction"
     ]
+    assert initial_input["content"].endswith(f"...{placeholder}]")
     (interaction,) = [
         event for event in reloaded if event["event_type"] == "interaction"
     ]
@@ -258,3 +270,20 @@ def test_pending_structured_correction_reloads_guidance_before_its_input() -> No
     assert interaction["content"] == initial_input["content"]
     assert exact_replay == reloaded
     assert calls == 2
+
+    _run(
+        runtime,
+        view,
+        values={guiding: [corrected]},
+        expected_interaction_id="correction",
+        request_id="correct",
+    )
+    session = runtime.store.load(view["session_id"])
+    assert session.variables == {original: answer, guiding: corrected}
+    assert [
+        (item["prompt"], item["variable"], item["answer"])
+        for item in profile_answer_evidence(session)
+    ] == [
+        (original, original, f"Learner wrote: {answer}"),
+        (guiding, guiding, f"Learner wrote: {corrected}"),
+    ]

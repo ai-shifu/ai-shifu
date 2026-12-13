@@ -1,4 +1,4 @@
-# Declare the feedback branch before displaying this returned text answer
+# Give feedback on this returned text answer
 
 On the first feedback for a uniquely anchored text input, send the complete
 authored feedback and the actual tool call in the same response on the first
@@ -11,7 +11,8 @@ below.
 
 - A failed answer at the author's checking-direction stage with an authored
   aspect/question count MUST use
-  `interact.feedback`, without free content or sibling calls. This is the
+  `interact.feedback`. Write the complete hint and question in prose first.
+  Send this single tool call without sibling calls. This is the
   correction input itself, not a planning call. Copy `answer_id` exactly from
   the host `authored_section.answer_id` reference, together with the
   original authored rule/criterion and actual submission evidence. A direction
@@ -49,14 +50,14 @@ exactly, and `observed_issue` records your diagnosis without being displayed.
 Supply `accepted_quotes` as unique exact excerpts from this actual returned
 submission that you judge already correct. Include authored acknowledgements of
 covered parts, or [] if none. Never also label contradiction evidence as correct;
-do not invent learner wording. Visible direction feedback contains only these
-accepted excerpts marked with a check, actual contradiction excerpts, and the
-permitted unanswered questions. Each focus cites an exact submitted excerpt
-for a contradiction or uses null for an omission. The questions must leave the
-missing requirement and its reasoning to the learner rather than disclose a
-solution or checklist. Set the tool's `type` to `text`, keep the original
-input placeholder, and set `question` to the guiding questions in order,
-joined by a single space. The host renders them as part of the feedback.
+do not invent learner wording. All fields in the feedback object stay internal.
+Write acknowledgements and any quotations in the teaching prose yourself,
+using the learner's own words. Each focus cites an exact submitted excerpt
+for a contradiction or uses null for an omission. Ask the permitted questions
+once in prose and leave the missing requirement and its reasoning to the learner.
+Use `type` = `text` and keep the original placeholder. Set `question` to the
+new correction question from prose, joining multiple questions in order with
+one space. Do not copy the original question or its binding into this field.
 
 Every ordinary feedback object includes the actual returned `answer_id`, an
 exact `submission_quote` from that input and a brief internal `reason`.

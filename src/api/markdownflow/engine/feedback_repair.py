@@ -1,4 +1,4 @@
-"""Repair a missing or rejected answer-feedback tool call once."""
+"""Repair missing or rejected feedback without repeating delivered teaching."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 
+from .direction import has_direction
 from .tools import Deps, remember_target
 
 if TYPE_CHECKING:
@@ -95,7 +96,7 @@ def _memory_repair_targets(
 
 
 class CompleteFeedback(AbstractCapability[Deps]):
-    """Target only missing or rejected tool calls on the native retry."""
+    """Request only missing teaching and failed actions on a native retry."""
 
     async def before_model_request(
         self, ctx: RunContext[Deps], request_context: ModelRequestContext
@@ -104,6 +105,9 @@ class CompleteFeedback(AbstractCapability[Deps]):
         deps = ctx.deps
         if not deps.stream_answer_feedback:
             return request_context
+        deps.feedback_repair_prose = False
+        missing_question = deps.correction_question_missing
+        deps.correction_question_missing = False
         last = request_context.messages[-1]
         retries = (
             [part for part in last.parts if isinstance(part, RetryPromptPart)]
@@ -128,6 +132,14 @@ class CompleteFeedback(AbstractCapability[Deps]):
         }
         returned = [part for part in last.parts if isinstance(part, ToolReturnPart)]
         completed = {part.tool_name for part in returned}
+        response = next(
+            (
+                m
+                for m in reversed(request_context.messages[:-1])
+                if isinstance(m, ModelResponse)
+            ),
+            None,
+        )
         answer_id = next(iter(deps.direction_sections))
         answer = deps.direction_answers.get(answer_id)
         # Name the current answer itself: across correction rounds the model quoted the
@@ -143,20 +155,45 @@ class CompleteFeedback(AbstractCapability[Deps]):
             and not completed
             and not (set(rejected) & (offered_tools - _TERMINAL_TOOLS))
         ):
-            # A printed control already tells us which tool is missing.
+            # Only a printed control commits the retry to interact. The rejected
+            # branch may itself have been wrong, even on the final answer.
             if deps.interaction_markup_pending:
                 deps.feedback_repair_tools = ("interact",)
                 action = "interact"
             else:
                 deps.feedback_repair_tools = ()
                 action = "interact or finish"
-            notice = (
-                f"Send only the actual {action} tool call for the next authored "
-                f"action, with feedback for current answer_id {answer_id}. "
-                "Use ordinary authored_help with its exact rule when there is no authored "
-                "checking-direction count. Do not skip a required learner action."
-                + current
+            # A streamed acknowledgement alone does not ask the question.
+            deps.feedback_repair_prose = missing_question or (
+                not deps.feedback_text_delivered
+                and response is not None
+                and any(
+                    isinstance(p, ToolCallPart) and has_direction(p)
+                    for p in response.parts
+                )
             )
+            if deps.feedback_repair_prose:
+                instruction = (
+                    "If you already asked a question, correct only the tool's question to match. "
+                    "Otherwise write only the missing question in prose. Never repeat earlier feedback."
+                    if deps.feedback_text_delivered
+                    else "Recheck the answer against the authored stage. "
+                    "Write the complete correction and ask the question in visible prose if another attempt is needed. "
+                    "For a passing answer give the authored confirmation."
+                )
+                notice = (
+                    f"{instruction} Make exactly one {action} call with feedback for current answer_id {answer_id}. "
+                    "For a correction, call interact with the question asked in prose. "
+                    "Do not skip a required learner action." + current
+                )
+            else:
+                notice = (
+                    f"Send only the actual {action} tool call for the next authored "
+                    f"action, with feedback for current answer_id {answer_id}. "
+                    "Use ordinary authored_help with its exact rule when there is no authored "
+                    "checking-direction count. Do not skip a required learner action."
+                    + current
+                )
         else:
             if (
                 len(rejected) != len(retries)
@@ -172,14 +209,6 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 + current
             )
             if "remember" in rejected:
-                response = next(
-                    (
-                        m
-                        for m in reversed(request_context.messages[:-1])
-                        if isinstance(m, ModelResponse)
-                    ),
-                    None,
-                )
                 if response is None:
                     message = "Cannot find the response with the rejected memory write"
                     raise FeedbackRepairError(message, reason="memory_response_missing")
@@ -198,7 +227,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 )
                 + "\n\n"
                 + notice
-                + " Do not write any prose.",
+                + ("" if deps.feedback_repair_prose else " Do not write any prose."),
             )
             if isinstance(part, RetryPromptPart)
             else part
@@ -216,7 +245,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
         request_context: ModelRequestContext,  # noqa: ARG002 - Capability hook signature.
         response: ModelResponse,
     ) -> ModelResponse:
-        """Drop repair prose and reject unrelated tool calls before execution."""
+        """Drop repeated teaching and reject unrelated tool calls before execution."""
         deps = ctx.deps
         if not deps.stream_answer_feedback:
             return response
@@ -246,6 +275,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
         ):
             message = "Answer feedback repair changed a rejected memory write's target"
             raise FeedbackRepairError(message, reason="memory_target_changed")
+        if deps.feedback_repair_prose:
+            return response
         return replace(
             response,
             parts=[part for part in response.parts if not isinstance(part, TextPart)],

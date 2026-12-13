@@ -9,6 +9,10 @@ behavior separate from structural library extraction.
 
 ## Boundaries
 
+- Enforce the [model-authored teaching rule](../../../AGENTS.md#the-markdownflow-20-engine-library)
+  at the content event boundary. Test that control arguments cannot add text
+  to the stream, narration or assistant history, including retries.
+
 - Keep the package importable without Flask, SQLAlchemy or `flaskr`.
 - Accept models through the native model contract. Provider routing, billing,
   tracing and credentials belong in the application integration layer.
