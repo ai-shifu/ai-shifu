@@ -97,15 +97,9 @@ function bucketRequiresActiveSubscription(
 
 function buildCategorySummary(
   buckets: BillingWalletBucket[],
-  options: {
-    hasActiveSubscription: boolean;
-    activeSubscriptionEffectiveTo: string | null;
-    now?: Date;
-  },
+  hasActiveSubscription: boolean,
+  now = new Date(),
 ): CategorySummaryRow[] {
-  const { activeSubscriptionEffectiveTo, hasActiveSubscription } = options;
-  const now = options.now || new Date();
-
   return CATEGORY_ORDER.flatMap<CategorySummaryRow>(category => {
     const activeBuckets = buckets.filter(
       bucket =>
@@ -129,40 +123,29 @@ function buildCategorySummary(
       ];
     }
 
-    if (category === 'subscription') {
-      const manualGrantExpiry = activeBuckets
-        .filter(
-          bucket =>
-            bucket.source_type === 'manual' &&
-            Boolean(bucket.effective_to?.trim()),
-        )
-        .map(bucket => bucket.effective_to as string)
-        .sort((left, right) => left.localeCompare(right))[0];
-
-      return [
-        {
-          category,
-          availableCredits: activeBuckets.reduce(
-            (total, bucket) => total + Number(bucket.available_credits || 0),
-            0,
-          ),
-          effectiveTo: hasActiveSubscription
-            ? activeSubscriptionEffectiveTo
-            : manualGrantExpiry || null,
-        },
-      ];
+    // A top-up window controls availability, not ownership. Only plan credits expire.
+    const creditsByExpiry = new Map<number, number>();
+    for (const bucket of activeBuckets) {
+      const expiry =
+        category === 'subscription'
+          ? parseBillingDateValue(bucket.effective_to)
+          : null;
+      const key = expiry?.getTime() ?? Infinity;
+      creditsByExpiry.set(
+        key,
+        (creditsByExpiry.get(key) ?? 0) + Number(bucket.available_credits),
+      );
     }
 
-    return [
-      {
+    return Array.from(creditsByExpiry)
+      .sort(([a], [b]) => a - b)
+      .map(([expiry, availableCredits]) => ({
         category,
-        availableCredits: activeBuckets.reduce(
-          (total, bucket) => total + Number(bucket.available_credits || 0),
-          0,
-        ),
-        effectiveTo: null,
-      },
-    ];
+        availableCredits,
+        effectiveTo: Number.isFinite(expiry)
+          ? new Date(expiry).toISOString()
+          : null,
+      }));
   });
 }
 
@@ -252,10 +235,6 @@ export function BillingCreditDetailsPanel({
     !['canceled', 'expired', 'draft'].includes(overview.subscription.status) &&
     (!subscriptionPeriodEnd || subscriptionPeriodEnd > new Date()),
   );
-  const activeSubscriptionEffectiveTo =
-    hasActiveSubscription && overview?.subscription?.current_period_end_at
-      ? String(overview.subscription.current_period_end_at)
-      : null;
 
   React.useEffect(() => {
     if (overviewLoading || !overview?.creator_bid) {
@@ -274,12 +253,8 @@ export function BillingCreditDetailsPanel({
   ]);
 
   const summaryRows = useMemo(
-    () =>
-      buildCategorySummary(bucketList?.items || [], {
-        hasActiveSubscription,
-        activeSubscriptionEffectiveTo,
-      }),
-    [activeSubscriptionEffectiveTo, bucketList?.items, hasActiveSubscription],
+    () => buildCategorySummary(bucketList?.items || [], hasActiveSubscription),
+    [bucketList?.items, hasActiveSubscription],
   );
 
   const totalCreditsLabel = formatBillingCreditBalance(
