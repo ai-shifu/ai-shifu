@@ -106,6 +106,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
         if not deps.stream_answer_feedback:
             return request_context
         deps.feedback_repair_prose = False
+        missing_question = deps.correction_question_missing
+        deps.correction_question_missing = False
         last = request_context.messages[-1]
         retries = (
             [part for part in last.parts if isinstance(part, RetryPromptPart)]
@@ -153,9 +155,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
             and not completed
             and not (set(rejected) & (offered_tools - _TERMINAL_TOOLS))
         ):
-            # Only a missing correction can require new teaching. Once the
-            # learner has seen prose, a retry must never repeat or extend it.
-            deps.feedback_repair_prose = (
+            # A streamed acknowledgement alone does not ask the question.
+            deps.feedback_repair_prose = missing_question or (
                 not deps.feedback_text_delivered
                 and response is not None
                 and any(
@@ -165,9 +166,14 @@ class CompleteFeedback(AbstractCapability[Deps]):
             )
             if deps.feedback_repair_prose:
                 deps.feedback_repair_tools = ("interact",)
+                instruction = (
+                    "If you already asked a question, correct only the tool's question to match. "
+                    "Otherwise write only the missing question in prose. Never repeat earlier feedback."
+                    if deps.feedback_text_delivered
+                    else "Write the complete correction and ask the question in visible prose."
+                )
                 notice = (
-                    "Write the complete correction and ask the question in visible prose, "
-                    f"then call interact with feedback for current answer_id {answer_id}. "
+                    f"{instruction} Call interact with feedback for current answer_id {answer_id}. "
                     "Use the new question from that prose as question." + current
                 )
             else:

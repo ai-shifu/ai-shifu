@@ -1465,7 +1465,7 @@ class Engine:
         # all again (general-education course, 2026-09-24). From that answer on, text is held
         # back while it reads as something this turn already said.
         said: list[str] = []
-        shown: list[str] = []
+        shown = deps.delivered_chunks
         response_index = 0
         response_shown_start = 0
         shown_response = 0

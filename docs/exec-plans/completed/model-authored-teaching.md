@@ -13,6 +13,8 @@ control arguments must never become extra prose, speech or assistant history.
   delivery paths. Verified the TeleAgent example with streamed and held prose.
 - [x] 2026-12-13 11:41 CST: Verified the offline library, course and Profile
   tests, negative assertions, report controls and full local case replay.
+- [x] 2026-12-13 11:52 CST: Reproduced and fixed the case where an
+  acknowledgement alone allowed a question to remain only in tool arguments.
 
 ## Surprises & Discoveries
 
@@ -25,15 +27,15 @@ that call and reads the saved control while retaining the delivered prose.
 
 Use the existing question for the correction answer key and keep the original
 question as its source. Remove the nested question without a compatibility
-reader. Keep citation checks private. Preserve tool-only repair once prose
-has been shown. A missing correction needs model text before a control.
+reader. Keep citation checks private. Preserve tool-only repair once the
+question has been shown. Ask for missing words only when streaming.
 
 ## Outcomes & Retrospective
 
 The TeleAgent regression exposed a duplicated question and an unsolicited
 quote before the change. The replay now delivers exactly the model's text.
 Of 30 offline cases, 22 passed directly, 6 recovered on retry and 2 reproduced
-expected failures. All 3,528 applicable library tests passed. One combination
+expected failures. The applicable library tests passed. One combination
 does not apply to finish. Both application hosts passed local tests.
 These controlled cases establish delivery behavior. Live provider behavior
 and production rollout are outside this change.
@@ -67,7 +69,7 @@ Use the repository harness and architecture checks from the repository root.
 
 The sales-data question appears once before a single control. Evidence does
 not add quotes. The original submission and correction keep separate keys.
-A correction without prose cannot silently advance. Reconnection resumes the pending
+A correction with no visible question cannot silently advance. Reconnection resumes the pending
 correction, and a failed repair cannot duplicate previously delivered prose.
 
 ## Idempotence and Recovery

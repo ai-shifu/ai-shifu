@@ -574,3 +574,113 @@ async def test_exercise_history_reports_the_displayed_correction_controls(
                 expected_hint,
             )
             assert not shown.get("display_question")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("statement_only", [False, True], ids=["mismatch", "statement"])
+async def test_correction_requires_the_question_in_visible_prose(
+    streaming: bool, statement_only: bool
+) -> None:
+    """A control must collect the answer to the question the learner actually saw."""
+    statement = "You identified the program."
+    teaching = f"{statement}\n\n{QUESTION}"
+    calls = 0
+
+    async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
+                "original",
+            )
+            return
+        if calls == 2:
+            yield statement if statement_only else teaching
+            question = QUESTION if statement_only else "When does execution finish?"
+            yield _call(
+                {"type": "text", "question": question, "feedback": _direction()},
+                "rejected",
+            )
+            return
+        assert calls == 3
+        retry = next(p for p in messages[-1].parts if isinstance(p, RetryPromptPart))
+        if not streaming:
+            yield DISPLAY
+        elif statement_only:
+            assert "Do not write any prose" not in str(retry.content)
+            yield QUESTION
+        yield _call(
+            {"type": "text", "question": QUESTION, "feedback": _direction()},
+            "repaired",
+        )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        feedback_contract=True,
+        stream_answer_feedback=streaming,
+    )
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == 3
+    assert [e.id for e in events if e.type == "interaction.request"] == ["repaired"]
+    shown = _text(events)
+    assert shown.split() == (teaching if streaming else DISPLAY).split()
+    assert [
+        e.prepared_content
+        for e in events
+        if e.type == "content.delta" and e.prepared_content
+    ] == [shown]
+    restored = Session.loads(session.dumps())
+    (pending,) = restored.pending
+    assert (pending.tool_call_id, pending.spec.question) == ("repaired", QUESTION)
+    assert "rejected" not in restored.interaction_specs
+    saved = [
+        part.content
+        for message in restored.messages
+        for part in message.parts
+        if isinstance(part, TextPart)
+    ]
+    expected = [statement, QUESTION] if statement_only else [teaching]
+    assert saved == (expected if streaming else [DISPLAY])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_formatted_correction_matches_the_plain_question(streaming: bool) -> None:
+    """Inline emphasis and a soft line break do not change the visible question."""
+    teaching = "Where does the **processor** obtain\nits first instruction?"
+    calls = 0
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield _call(
+                {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
+                "original",
+            )
+        else:
+            yield teaching
+            yield _call(
+                {"type": "text", "question": QUESTION, "feedback": _direction()},
+                "correction",
+            )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        feedback_contract=True,
+        stream_answer_feedback=streaming,
+    )
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == 2
+    assert _text(events) == teaching
+    assert session.pending[0].spec.question == QUESTION

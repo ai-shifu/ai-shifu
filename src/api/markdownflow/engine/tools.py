@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from markdown_it import MarkdownIt
 from pydantic import ValidationError
 from pydantic_ai import CallDeferred, ModelRetry, RunContext
 from pydantic_ai.messages import (
@@ -73,6 +74,8 @@ class Deps:
     )
     feedback_text_pending: bool = False
     feedback_text_delivered: bool = False
+    delivered_chunks: list[str] = field(default_factory=list)
+    correction_question_missing: bool = False
     stream_answer_feedback: bool = False
     feedback_response_displayed: bool = False
     # None outside repair; an empty tuple allows either next terminal tool.
@@ -489,6 +492,18 @@ def _binding_wording(text: str) -> str:
     """Normalize the question with the script grammar and collapse layout whitespace."""
     unescaped = _unescape(text).replace(r"\[", "[").replace(r"\]", "]")
     return " ".join(unescaped.split())
+
+
+def _correction_wording(text: str) -> str:
+    """Compare visible words across emphasis, inline code and paragraph breaks."""
+    words = "".join(
+        child.content
+        for token in MarkdownIt().parse(text)
+        if token.type == "inline"
+        for child in token.children or ()
+        if child.type in ("text", "code_inline")
+    )
+    return "".join(words.split())
 
 
 def _wording_in_prose(candidates: set[str | None], prose: str) -> str | None:
@@ -1598,14 +1613,23 @@ async def interact(
             or sum(isinstance(p, ToolCallPart) for p in response.parts) != 1
         ):
             problem = "direction must be the sole tool call in its response"
-        if not problem and not (
-            ctx.deps.stream_answer_feedback and ctx.deps.feedback_text_delivered
-        ):
-            prose = _prose_before_call(response, ctx.tool_call_id)
+        if not problem:
+            # A tool-only repair can bind a question already streamed. Buffered
+            # retries must instead supply the whole correction again.
+            prose = (
+                "".join(ctx.deps.delivered_chunks)
+                if ctx.deps.stream_answer_feedback
+                else _prose_before_call(response, ctx.tool_call_id)
+            )
             if not prose.strip() or contains_interaction_markup(
                 prose, ctx.deps.literal_interaction_markup
             ):
                 problem = "Write the complete correction and ask the question in visible prose before calling interact"
+            elif not legacy_call:
+                wording = _correction_wording(spec.question)
+                if not wording or wording not in _correction_wording(prose):
+                    ctx.deps.correction_question_missing = True
+                    problem = "The correction question must match the question asked in visible prose."
         if problem:
             if not ctx.deps.stream_answer_feedback:
                 problem += "; correct the whole call before anything is displayed"

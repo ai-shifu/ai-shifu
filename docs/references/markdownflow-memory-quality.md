@@ -271,12 +271,14 @@ For ordinary accepted feedback a control-only exception requires the
 explicit authored rule and its reason. The request-local pending state
 preserves the recovery instruction across SDK history projections.
 
-The course host streams model prose immediately. If a correction arrives
-without prose, the model must supply it with the repaired call. Once text
-has been shown, retries repair only the missing or rejected tools, dropping
-repeated prose. Repairs use the existing bounded budget. Unrecoverable
-failures leave the lesson unfinished. Neither successful offline tests nor
-provenance checks establish real-model compliance with the teaching policy.
+The course host streams model prose immediately. Before exposing a correction
+input, check that its question appears in the model's visible words, allowing
+Markdown emphasis, inline code and layout whitespace. Acknowledgement alone
+cannot open an input. If the question was missing, request only that missing
+text with the repaired call. If the question was already delivered, correct
+the tool arguments alone. Buffered hosts require a complete replacement.
+Repairs use the existing bounded budget. Unrecoverable failures leave the
+lesson unfinished. Wording checks do not establish semantic correctness.
 
 When a correction is ready, a host-only `prepared_content` field carries
 the full displayed turn alongside its saved history and pending control.
