@@ -111,6 +111,7 @@ from .script import (
     collected_names,
     detect_syntax,
     final_preserved_line,
+    parsed_script,
     render_first_prompt,
     substitution_names,
 )
@@ -229,6 +230,8 @@ class Prompts:
     base: str
     listen_mode: str
     syntax: str
+    # Replaces `syntax` in a lesson whose controls reach the model as parsed arguments.
+    syntax_controls: str = ""
     html_display: str = ""
     html_display_generic: str = ""
     answer_review: str = ""
@@ -240,6 +243,7 @@ class Prompts:
             base=load_prompt("system"),
             listen_mode=load_prompt("listen_mode"),
             syntax=load_prompt("syntax"),
+            syntax_controls=load_prompt("syntax_controls"),
             html_display=load_prompt("html_display"),
             html_display_generic=load_prompt("html_display_generic"),
             answer_review=load_prompt("answer_review").strip(),
@@ -967,6 +971,7 @@ class Engine:
         *,
         listen_mode: bool = False,
         uses_syntax: bool = False,
+        parsed_controls: bool = False,
         render: RenderProfile = "sandbox",
     ) -> str:
         """Build the single system message for a given host capability set.
@@ -999,7 +1004,11 @@ class Engine:
         if listen_mode:
             parts.append(self.prompts.listen_mode)
         if uses_syntax:
-            parts.append(self.prompts.syntax)
+            parts.append(
+                self.prompts.syntax_controls
+                if parsed_controls and self.prompts.syntax_controls
+                else self.prompts.syntax
+            )
         if self.extra_instructions:
             parts.append(self.extra_instructions)
         parts.append(self.exercise_instructions)
@@ -1010,6 +1019,7 @@ class Engine:
         instructions = self.compose_instructions(
             listen_mode=ctx.deps.listen_mode,
             uses_syntax=ctx.deps.uses_syntax,
+            parsed_controls=ctx.deps.parsed_controls,
             render=self.render,
         )
         if self.memory_recall:
@@ -1142,6 +1152,8 @@ class Engine:
             else frozenset(),
         )
         deps.history_len = len(session.messages) if session.started else 0
+        deps.turn_starts_unasked = isinstance(turn, (StartTurn, MessageTurn))
+        deps.parsed_controls = parsed_script(session.script) is not None
         if session.started and not session.pending:
             deps.interaction_markup_pending = _unanswered_interaction_markup(
                 session.messages,
