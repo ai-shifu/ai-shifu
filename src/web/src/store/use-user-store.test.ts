@@ -144,6 +144,28 @@ describe('useUserStore.initUser', () => {
     });
   });
 
+  test('clears revoked credentials before navigation without waiting for guest registration', () => {
+    mockTokenState = { token: 'revoked', faked: false };
+    useUserStore.setState({
+      userInfo: { user_id: 'member' },
+      isLoggedIn: true,
+      isInitialized: true,
+    });
+    window.localStorage.setItem('guest_temp_id', 'old-device');
+    mockRegisterTmp.mockImplementation(() => new Promise(() => {}));
+
+    useUserStore.getState().clearRevokedSession();
+
+    expect(mockRegisterTmp).not.toHaveBeenCalled();
+    expect(mockTokenState).toEqual({ token: '', faked: false });
+    expect(window.localStorage.getItem('guest_temp_id')).toBe('guest-temp-id');
+    expect(useUserStore.getState()).toMatchObject({
+      userInfo: null,
+      isGuest: false,
+      isLoggedIn: false,
+    });
+  });
+
   test('passes exclusion from restored user info and restores guest eligibility on logout', async () => {
     mockTokenState = { token: 'excluded-token', faked: false };
     const excludedUser = {

@@ -132,6 +132,16 @@ export const useUserStore = create<
       }
     },
 
+    // The server has already revoked this session. Clear it synchronously
+    // before full navigation and let the next page bootstrap its own guest.
+    clearRevokedSession: () => {
+      tokenTool.remove();
+      rotateGuestTempId();
+      set({ userInfo: null, isGuest: false, isLoggedIn: false });
+      clearProfileAssistantDrafts();
+      clearGoogleOAuthSession();
+    },
+
     // Public API: Logout user
     logout: async (reload = true) => {
       clearProfileAssistantDrafts();

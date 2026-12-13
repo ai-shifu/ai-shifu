@@ -16,7 +16,7 @@ let mockIdentityGeneration = 0;
 const mockUserStoreState = {
   userInfo: { user_id: 'self', mobile: '', email: '', has_password: true },
   isLoggedIn: true,
-  logout: jest.fn(),
+  clearRevokedSession: jest.fn(),
   getToken: () => `session-${mockIdentityGeneration}`,
 };
 const api = jest.mocked(apiService);
@@ -121,7 +121,7 @@ describe('Change password', () => {
     mockUserStoreState.userInfo.user_id = 'self';
     mockIdentityGeneration = 0;
     mockTrackEvent.mockResolvedValue(undefined);
-    mockUserStoreState.logout.mockResolvedValue(undefined);
+    mockUserStoreState.clearRevokedSession.mockReset();
     api.changePassword.mockResolvedValue({ success: true });
     api.resetPassword.mockResolvedValue({ success: true });
     api.sendEmailCode.mockResolvedValue({ expire_in: 60 });
@@ -191,7 +191,7 @@ describe('Change password', () => {
         ...verificationEvents('current_password', 'change_password'),
         ['user_password_change_result', { result: 'success' }],
       ]);
-      expect(mockUserStoreState.logout).not.toHaveBeenCalled();
+      expect(mockUserStoreState.clearRevokedSession).not.toHaveBeenCalled();
     },
   );
 
@@ -264,7 +264,7 @@ describe('Change password', () => {
       expected_user_id: 'self',
     });
     expect(mockTrackEvent).toHaveBeenCalledTimes(3);
-    expect(mockUserStoreState.logout).not.toHaveBeenCalled();
+    expect(mockUserStoreState.clearRevokedSession).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(window.location.replace).toHaveBeenCalledWith(
         expect.stringMatching(/^\/login\?redirect=/),
@@ -275,12 +275,12 @@ describe('Change password', () => {
       ...verificationEvents('phone', 'change_password'),
     ]);
     expect(mockTrackEvent.mock.invocationCallOrder[3]).toBeLessThan(
-      mockUserStoreState.logout.mock.invocationCallOrder[0],
+      mockUserStoreState.clearRevokedSession.mock.invocationCallOrder[0],
     );
     expect(mockToast).toHaveBeenCalledWith({
       title: 'module.settings.passwordResetSuccess',
     });
-    expect(mockUserStoreState.logout).toHaveBeenCalledWith(false);
+    expect(mockUserStoreState.clearRevokedSession).toHaveBeenCalledTimes(1);
     expect(api.changePassword).not.toHaveBeenCalled();
   });
 
@@ -365,12 +365,12 @@ describe('Change password', () => {
     submit();
     await waitFor(() => expect(mockTrackEvent).toHaveBeenCalledTimes(6));
     expect(onClose).not.toHaveBeenCalled();
-    expect(mockUserStoreState.logout).not.toHaveBeenCalled();
+    expect(mockUserStoreState.clearRevokedSession).not.toHaveBeenCalled();
     expect(window.location.replace).not.toHaveBeenCalled();
     fill('verificationCode', '3579');
     submit();
     await waitFor(() =>
-      expect(mockUserStoreState.logout).toHaveBeenCalledWith(false),
+      expect(mockUserStoreState.clearRevokedSession).toHaveBeenCalledTimes(1),
     );
     expect(api.resetPassword).toHaveBeenLastCalledWith({
       identifier: EMAIL,
@@ -444,7 +444,7 @@ describe('Change password', () => {
       ['user_password_change_result', { result: 'success' }],
     ]);
     expect(api.resetPassword).not.toHaveBeenCalled();
-    expect(mockUserStoreState.logout).not.toHaveBeenCalled();
+    expect(mockUserStoreState.clearRevokedSession).not.toHaveBeenCalled();
   });
 
   it('still sends, resets and signs out when analytics throws or rejects', async () => {
@@ -460,7 +460,7 @@ describe('Change password', () => {
     fillNewPassword();
     submit();
     await waitFor(() =>
-      expect(mockUserStoreState.logout).toHaveBeenCalledWith(false),
+      expect(mockUserStoreState.clearRevokedSession).toHaveBeenCalledTimes(1),
     );
     expect(api.sendEmailCode).toHaveBeenCalledTimes(1);
     expect(api.resetPassword).toHaveBeenCalledTimes(1);
@@ -475,7 +475,7 @@ describe('Change password', () => {
     expect(api.resetPassword).toHaveBeenCalledTimes(1);
     mockIdentityGeneration++;
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(mockUserStoreState.logout).not.toHaveBeenCalled();
+    expect(mockUserStoreState.clearRevokedSession).not.toHaveBeenCalled();
     expect(window.location.replace).not.toHaveBeenCalled();
     expect(mockTrackEvent.mock.calls).toEqual([
       [
@@ -486,9 +486,9 @@ describe('Change password', () => {
   });
 
   it('returns to login even if local session cleanup fails after a reset', async () => {
-    mockUserStoreState.logout.mockRejectedValueOnce(
-      new Error('cleanup failed'),
-    );
+    mockUserStoreState.clearRevokedSession.mockImplementationOnce(() => {
+      throw new Error('cleanup failed');
+    });
     renderModal({ email: EMAIL });
     fill('verificationCode', CODE);
     fillNewPassword();

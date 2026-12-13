@@ -276,9 +276,9 @@ function PasswordForm({
       toast({ title: t('module.settings.passwordResetSuccess') });
       const redirect = buildLoginRedirectPath(window.location.href);
       try {
-        await useUserStore.getState().logout(false);
+        useUserStore.getState().clearRevokedSession();
       } catch {
-        // Recovery already revoked the session. The login page can retry guest setup.
+        // Restricted browser storage must not block the return to login.
       }
       window.location.replace(
         `/login?redirect=${encodeURIComponent(redirect)}`,
