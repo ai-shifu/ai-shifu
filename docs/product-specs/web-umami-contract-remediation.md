@@ -224,6 +224,40 @@ course ID, including read-only access. Its only field is `panel` (`catalog` or
 switching, resizing and rerendering are excluded. Count subsequent folds
 independently. This additive count starts at release with no backfill.
 
+### Course editor panel controls above 900 px
+
+The daily editor report uses `creator_editor_panel_toggle` to decide whether
+teachers still need the catalog while working alongside Learning Simulation.
+Count accepted toolbar activations per UTC day by the three fields below.
+Compare catalog opens over the editor with docked opens. This is a count of
+actions with no exposure denominator, joins or cross-action deduplication.
+
+| Field | Type | Allowed values | Purpose |
+| --- | --- | --- | --- |
+| `panel` | enum | `catalog`, `simulation` | Identify the selected panel |
+| `expanded` | boolean | true, false | Separate opens from folds |
+| `presentation` | enum | `docked`, `overlay` | Identify the placement at activation |
+
+Emit once in the toolbar handler for each pointer or keyboard activation in
+a loaded course above 900 px, including read-only access. Exclude missing
+course IDs, disabled controls, Debug starts, dialog dismissals, initial layout,
+resizes, automatic folds and restores, and rerenders. These bounded UI values
+are the entire payload. No identifiers, lesson names or authored text are sent.
+This additive series starts at release without backfill. At 900 px and below
+the existing compact open and fold events remain the only panel counts.
+Keep the independent keyboard and Debug measurements above. Component tests
+check the exact payload, gating, repeated use, and failed tracking.
+
+The same report counts `creator_editor_catalog_backdrop_close` separately
+to assess use of the shortcut for returning to the prompt. Record one event
+with an empty payload per accepted click outside the floating catalog, in
+both compact and split layouts with a loaded course (including read-only).
+Exclude other dismissals, missing course IDs, resizes and rerenders. This is
+an additive daily count with no joins, exposure denominator or backfill.
+Test dismissal and focus return with tracking unavailable.
+
+### Keyboard and assistive controls
+
 The editor accessibility report counts daily non-pointer activations of the
 outline and settings controls to decide which keyboard workflows to exercise
 in usability testing. `creator_editor_control_activate` counts one accepted
