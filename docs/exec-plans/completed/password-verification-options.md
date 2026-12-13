@@ -59,10 +59,35 @@ code. Clear local login state after confirmed recovery.
 
 ## Validation and Acceptance
 
-Run the settings and navigation Jest suites, password service tests, web
-type-check and lint, translation checks, architecture and repository harness.
-Check that only successful recovery logs out the user and analytics never
-contains credentials or contact data.
+From the repository root, activate the backend environment and run the
+following checks. Install the Web dependencies in `src/web` first.
+
+```bash
+source .venv/bin/activate
+(cd src/api && python -m pytest tests/service/user/ -q)
+(
+  cd src/web
+  npm run test -- --ci --silent --maxWorkers=2 \
+    src/components/auth/ src/components/settings/ \
+    src/components/navigation/MainMenuModal.test.tsx src/app/login/ \
+    src/lib/tracking.test.ts src/store/use-user-store.test.ts \
+    src/hooks/use-auth src/hooks/use-captcha-ticket src/lib/request.test.ts src/api/
+  npm run lint
+  npm run type-check -- --incremental false
+)
+python scripts/check_translations.py
+python scripts/check_translation_usage.py --fail-on-unused
+python scripts/check_architecture_boundaries.py
+python scripts/check_repo_harness.py
+lefthook run pre-commit --all-files
+```
+
+Compare type errors with the same command on the base revision. The Jest
+tests exercise session cleanup and the exact analytics payloads. In a local
+test deployment, open Change password for a signed-in account with both
+contacts. Check the form at 375 by 667 and at desktop width. Switch from
+SMS to email to current password and back. Check that the proof is cleared
+and the sign-out notice appears only for code verification.
 
 ## Idempotence and Recovery
 
