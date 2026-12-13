@@ -209,21 +209,25 @@ def has_direction(call: ToolCallPart) -> bool:
 
 
 def visible_feedback_history(
-    messages: list[ModelMessage], hidden: set[int]
+    messages: list[ModelMessage],
+    hidden: set[int],
+    filtered: dict[int, str] | None = None,
 ) -> list[ModelMessage]:
-    """Keep model prose as delivered, omitting only text withheld on rejection."""
+    """Keep delivered model prose and tool evidence, omitting rejected text."""
     result: list[ModelMessage] = []
     for message in messages:
-        if not isinstance(message, ModelResponse) or id(message) not in hidden:
+        visible = (filtered or {}).get(id(message))
+        if not isinstance(message, ModelResponse) or (
+            id(message) not in hidden and visible is None
+        ):
             result.append(message)
         elif any(isinstance(part, ToolCallPart) for part in message.parts):
-            # Retain tool evidence. A rejected text-only response would be empty.
-            result.append(
-                replace(
-                    message,
-                    parts=[p for p in message.parts if not isinstance(p, TextPart)],
-                )
-            )
+            # A rejected text-only response would be empty. Tool calls stay
+            # intact, including the arguments rejected on the first attempt.
+            parts = [p for p in message.parts if not isinstance(p, TextPart)]
+            if visible and id(message) not in hidden:
+                parts.insert(0, TextPart(visible))
+            result.append(replace(message, parts=parts))
     return result
 
 

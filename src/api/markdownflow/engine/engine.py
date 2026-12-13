@@ -1466,6 +1466,7 @@ class Engine:
         # back while it reads as something this turn already said.
         said: list[str] = []
         shown = deps.delivered_chunks
+        filtered_feedback: dict[int, str] = {}
         response_index = 0
         response_shown_start = 0
         shown_response = 0
@@ -1815,6 +1816,17 @@ class Engine:
                             yield e
                         for e in _settle_retry():
                             yield e
+                        if (
+                            deps.stream_answer_feedback
+                            and feedback_response is not None
+                            and (markup.invalid or retry_dropped)
+                            and has_direction(ev.part)
+                        ):
+                            # Store only the model text that survived the stream
+                            # filters, including on a subsequent tool retry.
+                            filtered_feedback[id(feedback_response)] = "".join(
+                                shown[response_shown_start:]
+                            )
                         yield ToolCall(
                             id=ev.part.tool_call_id,
                             name=ev.part.tool_name,
@@ -1933,6 +1945,7 @@ class Engine:
                                         deps.authored_answer_reference,
                                     ),
                                     deps.hidden_feedback_responses,
+                                    filtered_feedback,
                                 ),
                             ]
                             if session.started
@@ -2106,6 +2119,7 @@ class Engine:
                             new_messages, deps.authored_answer_reference
                         ),
                         deps.hidden_feedback_responses,
+                        filtered_feedback,
                     ),
                 ]
                 session.messages = language_request_history(session.messages, None)

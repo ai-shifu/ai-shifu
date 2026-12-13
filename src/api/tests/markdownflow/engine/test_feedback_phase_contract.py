@@ -1903,11 +1903,13 @@ async def test_streamed_feedback_protects_session_mirrors_of_successful_writes(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("invalid_tool", [False, True])
+@pytest.mark.parametrize("suppressed_tag", [False, True])
 async def test_streamed_direction_preserves_displayed_prose_in_history(
     invalid_tool: bool,
+    suppressed_tag: bool,
 ) -> None:
     calls = 0
-    teaching = f"Take a closer look.\n\n{QUESTION}"
+    teaching = f"Take a closer look.\n\n{QUESTION}" + ("\n" if suppressed_tag else "")
     control = {"type": "text", "question": QUESTION}
 
     async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
@@ -1920,6 +1922,8 @@ async def test_streamed_direction_preserves_displayed_prose_in_history(
             )
         elif calls == 2:
             yield teaching
+            if suppressed_tag:
+                yield '<interact type="text" />'
             direction = _direction()
             if invalid_tool:
                 direction["answer_id"] = "wrong-id"
