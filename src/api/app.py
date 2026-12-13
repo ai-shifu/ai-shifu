@@ -1,8 +1,17 @@
 """Create and run the Flask application."""
 
 import os
-import subprocess
 import time
+
+# Force UTC for this process on Windows before any other import can read the
+# local time zone. The Windows C runtime caches the zone on its first local-time
+# call, so a later TZ write is ignored. Setting TZ scopes UTC to this process
+# instead of switching the machine time zone (the old tzutil approach did).
+# The C runtime only understands POSIX-style values such as "UTC0", not IANA
+# names like "Asia/Shanghai".
+if os.name == "nt":
+    os.environ["TZ"] = "UTC0"
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,12 +25,9 @@ from flaskr.framework.plugin.plugin_manager import (
     get_plugin_manager,
 )
 
-# set timezone to UTC
-# fix windows platform
-if os.name == "nt":
-    # tzutil ships with Windows and is resolved from PATH.
-    subprocess.run(["tzutil", "/s", "UTC"], check=False)  # noqa: S607
-else:
+# Set the process time zone from config on POSIX platforms (Windows is handled
+# at the top of this module).
+if os.name != "nt":
     # Load environment variables first so we can use get_config
     if not os.getenv("SKIP_LOAD_DOTENV"):
         load_dotenv()
