@@ -33,9 +33,10 @@ password is available. First-time setup still uses Set password.
 
 For either verification method, warn before submission that every device,
 including this one, will need to sign in again. After a successful change,
-clear the local session and return to login unless the browser has already
-switched sessions. First-time setup keeps existing sessions. The login
-screen has no separate recovery form.
+clear the local session and return to login, even if another tab already
+cleared the token or registered a guest. Preserve a new authenticated login
+in another tab and skip the redirect in that case. First-time setup keeps
+existing sessions. The login screen has no separate recovery form.
 
 ### 1.2 Password and session consistency
 

@@ -232,7 +232,7 @@ function PasswordForm({
 
     pending.current = true;
     setIsSubmitting(true);
-    const session = changing ? useUserStore.getState().getToken() : null;
+    const session = changing ? useUserStore.getState().getToken() : '';
     try {
       if (useCurrent) {
         await trackRequest('change_password', () =>
@@ -266,20 +266,15 @@ function PasswordForm({
       return;
     }
 
-    // A password change can finish after another tab switches accounts.
-    if (changing && session !== useUserStore.getState().getToken()) {
-      if (mounted.current) onClose();
-      return;
-    }
     if (mounted.current) onClose();
     if (changing) {
-      toast({ title: t('module.settings.passwordResetSuccess') });
-      const redirect = buildLoginRedirectPath(window.location.href);
       try {
-        useUserStore.getState().clearRevokedSession();
+        if (!useUserStore.getState().clearRevokedSession(session)) return;
       } catch {
         // Restricted browser storage must not block the return to login.
       }
+      toast({ title: t('module.settings.passwordResetSuccess') });
+      const redirect = buildLoginRedirectPath(window.location.href);
       window.location.replace(
         `/login?redirect=${encodeURIComponent(redirect)}`,
       );

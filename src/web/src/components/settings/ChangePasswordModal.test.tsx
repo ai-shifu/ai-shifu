@@ -17,7 +17,7 @@ const mockUserStoreState = {
   userInfo: { user_id: 'self', mobile: '', email: '', has_password: true },
   isLoggedIn: true,
   clearRevokedSession: jest.fn(),
-  getToken: () => `session-${mockIdentityGeneration}`,
+  getToken: jest.fn(() => 'submitted-session'),
 };
 const api = jest.mocked(apiService);
 const PHONE = '13800000000';
@@ -122,6 +122,9 @@ const expectReturnToLogin = async () => {
     title: 'module.settings.passwordResetSuccess',
   });
   expect(mockUserStoreState.clearRevokedSession).toHaveBeenCalledTimes(1);
+  expect(mockUserStoreState.clearRevokedSession).toHaveBeenCalledWith(
+    'submitted-session',
+  );
   expect(mockTrackEvent.mock.invocationCallOrder.at(-1)).toBeLessThan(
     mockUserStoreState.clearRevokedSession.mock.invocationCallOrder[0],
   );
@@ -143,7 +146,8 @@ describe('Change password', () => {
     mockUserStoreState.userInfo.user_id = 'self';
     mockIdentityGeneration = 0;
     mockTrackEvent.mockResolvedValue(undefined);
-    mockUserStoreState.clearRevokedSession.mockReset();
+    mockUserStoreState.getToken.mockReturnValue('submitted-session');
+    mockUserStoreState.clearRevokedSession.mockReset().mockReturnValue(true);
     api.changePassword.mockResolvedValue({ success: true });
     api.resetPassword.mockResolvedValue({ success: true });
     api.sendEmailCode.mockResolvedValue({ expire_in: 60 });
@@ -477,6 +481,18 @@ describe('Change password', () => {
     expect(mockTrackEvent).toHaveBeenCalledTimes(4);
   });
 
+  it.each(['', 'guest'])(
+    'returns to login when another tab has already replaced the session with "%s"',
+    async nextToken => {
+      renderModal();
+      fill('currentPassword', CURRENT_ENTRY);
+      fillNewPassword();
+      submit();
+      mockUserStoreState.getToken.mockReturnValue(nextToken);
+      await expectReturnToLogin();
+    },
+  );
+
   it.each(['email', 'current_password'])(
     'does not sign out or attribute a late %s result to a different session',
     async method => {
@@ -490,8 +506,14 @@ describe('Change password', () => {
         byCode ? api.resetPassword : api.changePassword,
       ).toHaveBeenCalledTimes(1);
       mockIdentityGeneration++;
+      mockUserStoreState.getToken.mockReturnValue('new-login');
+      mockUserStoreState.clearRevokedSession.mockReturnValue(false);
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-      expectSessionPreserved();
+      expect(mockUserStoreState.clearRevokedSession).toHaveBeenCalledWith(
+        'submitted-session',
+      );
+      expect(window.location.replace).not.toHaveBeenCalled();
+      expect(mockToast).not.toHaveBeenCalled();
       expect(mockTrackEvent.mock.calls).toEqual([
         [
           'user_password_verification_attempt',

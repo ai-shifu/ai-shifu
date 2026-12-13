@@ -134,12 +134,18 @@ export const useUserStore = create<
 
     // The server has already revoked this session. Clear it synchronously
     // before full navigation and let the next page bootstrap its own guest.
-    clearRevokedSession: () => {
+    clearRevokedSession: revokedToken => {
+      // A different tab can already be recovering as a guest. Only a new
+      // authenticated login should prevent this tab from returning to login.
+      const { token, faked } = tokenTool.get();
+      if (token && !faked && token !== revokedToken) return false;
+
       tokenTool.remove();
       rotateGuestTempId();
       set({ userInfo: null, isGuest: false, isLoggedIn: false });
       clearProfileAssistantDrafts();
       clearGoogleOAuthSession();
+      return true;
     },
 
     // Public API: Logout user

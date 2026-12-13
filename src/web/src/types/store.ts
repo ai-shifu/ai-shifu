@@ -164,7 +164,8 @@ export interface UserStoreState {
   initUser: () => Promise<void>;
   login: (userInfo: any, token: string) => Promise<void>;
   logout: (reload?: boolean) => Promise<void>;
-  clearRevokedSession: () => void;
+  // Returns false if another signed-in session has replaced the revoked one.
+  clearRevokedSession: (revokedToken: string) => boolean;
   updateUserInfo: (info: Partial<UserInfo>) => void;
   refreshUserInfo: (options?: { skipErrorToast?: boolean }) => Promise<void>;
   ensureGuestToken: () => Promise<void>;
