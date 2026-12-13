@@ -1,0 +1,212 @@
+---
+title: Hand Authored Controls to the Model Already Parsed
+status: in-progress
+owner_surface: learner
+last_reviewed: 2026-12-11
+canonical: false
+---
+
+# Hand Authored Controls to the Model Already Parsed
+
+## Purpose / Big Picture
+
+Learners often saw an interaction control with no question before it, or with
+the wrong options or input hint. The lesson model had to read the author's
+`?[...]` notation and transcribe it into `interact` arguments while also
+teaching, and a flash-tier model got that transcription wrong often enough to
+notice. The host now parses each authored control and gives the model the
+finished `interact` arguments, so the model copies them and spends its effort
+on asking the question in prose.
+
+## Progress
+
+- [x] 2026-12-04 10:20 UTC: Measured the old behaviour on eleven models. Five
+  prompt-only rewrites did not improve on the existing prompts.
+- [x] 2026-12-04 11:20 UTC: Prototyped host-side parsing behind an environment
+  switch and measured it on DeepSeek V4.1 Flash.
+- [x] 2026-12-04 19:30 UTC: Fixed the two regressions the prototype introduced
+  (a copied tag in prose, and a silent repeat of an answered question) and
+  measured again with 180 conversations per arm.
+- [x] 2026-12-11 22:40 UTC: Rebased on `main`, removed the switch, replaced the
+  notation prompt, added engine regressions and updated the pinned prompt hash.
+- [x] 2026-12-11 23:20 UTC: Compared the rebased branch with current `main`.
+  One lesson opened on its control with nothing said in 6 of 10 runs; added a
+  guard for that and measured the branch again.
+- [x] 2026-12-12 02:10 UTC: Opened the pull request.
+- [x] 2026-12-12 04:30 UTC: CI and review showed the change reached the
+  Profile runtime and disagreed with the syntax parser on some controls. Made
+  it a per-session request from the host and render only what both readers
+  agree on.
+- [ ] Await review.
+
+## Surprises & Discoveries
+
+Missing questions track model capability far more than prompt wording. With
+the unchanged prompts, three larger OpenAI models asked every question while
+six flash-tier models missed between 3% and 62% of them.
+
+The prototype moved the old mistake rather than removing it. Models that used
+to copy `?[...]` into prose copied the new tag instead, in 5 of 90
+conversations, and one invented the learner's answer and carried on. The
+engine already had a recovery path for a tool call written as text, so the tag
+joined it.
+
+Putting ready arguments in the script also made one model repeat an answered
+question in an otherwise empty response, attaching its feedback to the call.
+The same repeat appeared without the change in 2 of 10 runs of that lesson, so
+the guard applies to every lesson.
+
+After the rebase, one lesson's opening turn was the `interact` call alone in 6
+of 10 runs: the model skipped the teaching before the control. Earlier runs of
+the same lesson had not done this, so a small prompt difference is enough to
+tip a lesson into it. Nothing has been streamed at that point, which removes
+the reason question-visibility retries were dropped on 2026-11-11: there is no
+prose on screen to repeat.
+
+Backend CI failed in the Profile runtime, which this plan had not exercised:
+it asks a question with the call alone by design, and its option values may
+name a `{{variable}}` that only the model can fill in. The browser harness's
+model stub also recognised the lesson by its `?[...]` text. Review found that
+the engine's control scanner, written to repair model output, reads mixed
+`||` and `|`, a second `...` and a second `//` differently from the syntax
+parser.
+
+## Decision Log
+
+- 2026-12-04: Keep the `interact` tool schema and the stored call history
+  unchanged. A control-id-only call would have been stricter, but eight
+  modules read raw `interact` arguments from history.
+- 2026-12-04: Render controls as `<control>{json}</control>` in the first
+  message only. The session keeps the author's script, so parsing, section
+  lookup and quote validation still read the original notation.
+- 2026-12-04: A copied tag at a line start is refused the same way as a
+  written `<interact>` tag. The rest of that response is withheld as well,
+  because it was written past a control the learner never saw.
+- 2026-12-04: Leave a tag in the middle of a line alone. No run produced one,
+  and withholding it would require holding every line that contains `<`.
+- 2026-12-11: Leave the other prompts' "binding" wording in place. The
+  notation prompt states that a control's `question` is that binding, and this
+  is the combination the live runs measured.
+- 2026-12-11: The silent-repeat guard is not limited to authored controls or
+  to a switch. A direction correction and a pause without a question are
+  exempt, because both legitimately arrive without prose.
+
+- 2026-12-11: Refuse an answer control called with nothing written, but only
+  in a turn that opens the lesson or answers a learner's message, and never on
+  the last retry. A carried-on turn may open with the control of a question
+  the previous turn wrote, and a turn answering a submission may carry its
+  feedback in the call under the feedback contract. This checks that prose
+  exists, not whether it contains a question.
+- 2026-12-12: The host asks for parsed controls per session, through
+  `ScriptBundle.parsed_controls`, and only the course runtime does. This
+  supersedes "removed the switch": the default engine, the Profile runtime and
+  every session already started keep the notation, its prompt and the earlier
+  behaviour. The flag is saved with the session, so one lesson never changes
+  form midway. The parsed-controls prompt is `syntax_controls.md`; `syntax.md`
+  is unchanged.
+- 2026-12-12: Render only when the host can stand behind every control in the
+  script; otherwise the whole lesson keeps its notation. That covers a control
+  the engine scanner and the syntax parser read differently, one whose options
+  or placeholder name a `{{variable}}`, and one inside a `===` span or `!===`
+  block. Aligning the scanner with the parser would change how existing
+  lessons bind answers, which is a separate problem.
+- 2026-12-12: A `display//value` choice splits at its first `//`, as the
+  syntax parser does, so a URL value is kept whole. This also corrects the
+  existing authored-value match.
+- 2026-12-12: The opening guard applies only to parsed-controls lessons and
+  counts only prose the stream filter let through, so a withheld `<control>`
+  tag is not taken for teaching.
+
+## Outcomes & Retrospective
+
+Before the rebase, on DeepSeek V4.1 Flash at temperature 0.3 with 180
+conversations per arm: missing questions fell from 14 of 199 to 2 of 199,
+conversations with wrong control arguments from 5 to 0, behaviour failures
+from 26 to 3, and tool retries rose from 32 to 43. Both remaining missing
+questions were in a lesson with no authored control.
+
+After the rebase, against current `main`, same model and settings, 180
+conversations per arm:
+
+| Measure | `main` | This branch |
+| --- | --- | --- |
+| Control shown without its question | 12 of 200 | 9 of 200 |
+| The same, in lessons with authored controls and no feedback retry | 8 | 1 |
+| Conversations with wrong control arguments | 7 | 0 |
+| Conversations with notation or a tag in prose | 2 | 0 |
+| Steps with an extra or missing control | 3 | 0 |
+| Conversations with a behaviour failure | 22 | 9 |
+| Tool retries | 32 | 40 |
+| Model requests | 536 | 540 |
+
+Eight of the branch's nine missing questions are outside what this change
+addresses: five in a lesson with no authored control, and three where the
+model rewords the question after a wrong answer. `main` had already improved
+on the 2026-12-04 baseline through its own binding repairs, so the gain here
+is smaller than the earlier comparison suggested. The evidence is one model,
+with that same model as judge.
+
+## Context and Orientation
+
+- `src/api/markdownflow/engine/tools.py`: `control_arguments` and
+  `render_controls_as_arguments` turn a parsed control into arguments;
+  `asks_the_answered_question_in_silence` is the repeat guard in `interact`.
+- `src/api/markdownflow/engine/script.py`: `render_script_documents` renders
+  the script section of the first message.
+- `src/api/markdownflow/engine/interaction_markup.py`: the stream filter and
+  the retry text for a tag written as content.
+- `src/api/markdownflow/engine/prompts/syntax_controls.md`: what the model is
+  told in a parsed-controls lesson, in place of `syntax.md`.
+- `src/api/flaskr/service/learn/agent/run_agent.py`: the course runtime asks
+  for parsed controls when it starts a session.
+- `src/api/scripts/evaluate_mdf_interactions.py`: the replay and live
+  evaluator; it now reports a tag that reaches the learner.
+
+## Plan of Work
+
+Parse in the host, hand over arguments, keep the tool contract, and recover
+from the two failure shapes the new format invites. Measure each step on the
+live evaluator against the same model and temperature as production.
+
+## Concrete Steps
+
+1. Render each live control as its `interact` arguments in the first message.
+2. Replace the notation prompt's reading rules with copying rules.
+3. Refuse a copied tag and withhold what follows it in that response.
+4. Refuse a silent repeat of the question just answered.
+5. Refuse an answer control that opens a lesson or a reply with nothing said.
+6. Add engine regressions and update the pinned prompt hash.
+
+## Validation and Acceptance
+
+A lesson with authored controls reaches the model with no `?[` outside
+literal Markdown. A model that copies the tag into prose shows the learner the
+question only, and the interaction is raised through the tool. A model that
+answers a submission with nothing but the same question is asked again and
+goes on with feedback. A model that opens a lesson with the call alone is
+asked to deliver the teaching and the question first; if it never does, the
+control is still shown on the last attempt.
+
+    cd src/api && python -m pytest tests/markdownflow/ -q
+    cd src/api && python scripts/evaluate_mdf_interactions.py --suite all
+
+For a live comparison, run the evaluator with `--live`, the production model,
+`--temperature 0.3` and `--repeat 10` on this branch and on `main`, and compare
+`prose_question`, `question.*` and `narrated_controls`.
+
+## Idempotence and Recovery
+
+A saved script bundle gains an optional `parsed_controls` key, written only
+when set. Sessions saved before this change have no key and resume on the
+notation exactly as before. Reverting the change makes later code ignore the
+key; a session started with it then reads its already-sent first message
+under the notation prompt until the lesson is restarted.
+
+## Interfaces and Dependencies
+
+The `interact` tool schema and interaction events are unchanged.
+`ScriptBundle` gains `parsed_controls`, default off. With it, the first user
+message's `<script>` section contains `<control>` tags in place of live
+`?[...]` controls; constraints and extra documents are unchanged. The browser
+harness's model stub recognises both forms. Hosts that filter narrated `?[...]` keep doing so,
+and the engine withholds a copied `<control>` tag before a host sees it.

@@ -240,7 +240,10 @@ def test_resumed_and_retaken_requests_use_current_language_without_losing_answer
         assert not finished
         assert not fresh.started
         assert fresh.id != first_id
-        assert fresh.script == ScriptBundle(script="Teach a fresh lesson.")
+        # A new course session hands its controls to the model already parsed.
+        assert fresh.script == ScriptBundle(
+            script="Teach a fresh lesson.", parsed_controls=True
+        )
         assert fresh.user_memory["sys_user_language"] == "en-US"
 
 

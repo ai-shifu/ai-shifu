@@ -522,6 +522,23 @@ def failed_criteria(
     return failures
 
 
+def shows_control_tag(visible: str, authored: str) -> bool:
+    """Report whether a copied `<control>` tag reached the learner.
+
+    The script hands controls over as `<control>` tags. Recognized as the engine's stream
+    filter does: a tag opening a line counts, while one named mid-sentence, shown inside a
+    fence, or written by the author as a literal example is ordinary content.
+    """
+    from markdownflow.engine.interaction_markup import (
+        authored_interaction_markup,
+        contains_interaction_markup,
+    )
+
+    return "<control>" in visible and contains_interaction_markup(
+        visible, authored_interaction_markup(authored)
+    )
+
+
 async def run_step(
     engine: Engine,
     session: Session,
@@ -593,6 +610,8 @@ async def run_step(
         )
         prose.append(visible)
         narrated_controls.extend(syntax.spans)
+        if shows_control_tag(visible, session.script.all_text()):
+            narrated_controls.append("<control>")
         turn_outcomes.append(outcome)
         if (
             not live
@@ -779,7 +798,12 @@ async def evaluate_case(
     renderer = renderer_for(case.locale)
     engine = course_engine(observed, renderer, temperature, live=not offline)
     session = await engine.new_session(
-        ScriptBundle(script=case.teaching_prompt, constraints=case.course_prompt),
+        ScriptBundle(
+            script=case.teaching_prompt,
+            constraints=case.course_prompt,
+            # As the course runtime starts a lesson. Replays were recorded on the notation.
+            parsed_controls=not offline,
+        ),
         memory=case.memory,
     )
     steps = []
