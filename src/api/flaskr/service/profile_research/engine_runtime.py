@@ -65,9 +65,6 @@ When the authored questionnaire is complete, call finish. The host creates the f
 profile privately afterward; do not publish a profile draft or a summary of private answers.
 """.strip()
 _ACCEPTED_ANSWER_PREFIXES = ("Learner wrote: ", "Learner chose: ")
-_QUESTION_PROSE_ESCAPES = str.maketrans(
-    {char: "\\" + char for char in r"\`*_{}[]<>()#+-.!|&~$="}
-)
 
 
 @dataclass
@@ -239,17 +236,11 @@ def run_profile_turn(
         msg = "MarkdownFlow 2.0 cannot resume the saved profile question"
         raise ProfileResearchError(msg)
     if working.pending and not user_input:
-        pending = working.pending[0]
-        question = pending.spec.presented_question
-        chunks = []
-        if question.strip():
-            chunks = (
-                _content_chunks([question])
-                if pending.spec.structured_correction
-                else [ProfileChunk(content=question.translate(_QUESTION_PROSE_ESCAPES))]
-            )
-        chunks.append(_pending_chunk(pending))
-        return ProfileTurnResult(chunks=chunks, reason="interaction")
+        # A fresh resume restores the control only. Exact request retries
+        # replay their original events in the host before reaching this path.
+        return ProfileTurnResult(
+            chunks=[_pending_chunk(working.pending[0])], reason="interaction"
+        )
     if user_input and not working.pending:
         msg = "MarkdownFlow 2.0 has no profile question to answer"
         raise ProfileResearchValidationError(msg)

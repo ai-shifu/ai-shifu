@@ -128,7 +128,8 @@ def test_question_argument_never_adds_to_model_prose(
             )
         }
 
-    result = run_profile_turn(session, {}, FunctionModel(stream_function=script))
+    model = FunctionModel(stream_function=script)
+    result = run_profile_turn(session, {}, model)
     interaction = result.chunks[-1]
     assert calls == 1
     assert interaction.interaction_id == f"attempt-{calls}"
@@ -137,6 +138,14 @@ def test_question_argument_never_adds_to_model_prose(
     pending = Session.from_dict(session.engine_session).pending[0]
     assert pending.tool_call_id == interaction.interaction_id
     assert pending.spec.question == question
+
+    restored = _ProfileResearchSession.from_cache_payload(session.to_cache_payload())
+    reloaded = run_profile_turn(restored, {}, model)
+    assert reloaded.chunks == [interaction]
+    assert reloaded.reason == "interaction"
+    assert not reloaded.input_accepted
+    assert restored.engine_session == session.engine_session
+    assert calls == 1
 
 
 def test_pending_queue_and_reload_return_only_controls_with_answer_identity() -> None:
@@ -171,8 +180,7 @@ def test_pending_queue_and_reload_return_only_controls_with_answer_identity() ->
     assert second.chunks[-1].interaction_id == "second"
     session = _ProfileResearchSession.from_cache_payload(session.to_cache_payload())
     reloaded = run_profile_turn(session, {}, model)
-    assert reloaded.chunks[-1].interaction == second.chunks[-1].interaction
-    assert reloaded.chunks[-1].interaction_id == "second"
+    assert reloaded.chunks == [second.chunks[-1]]
     assert calls == 1
     final = run_profile_turn(session, {"input": ["Two"]}, model)
     assert final.input_accepted
@@ -374,7 +382,7 @@ def test_named_binding_rejects_wrong_key_and_ignores_extraneous_values() -> None
     assert session.variables == {}
     assert profile_answer_evidence(session) == []
     reloaded = run_profile_turn(session, {}, model)
-    assert reloaded.chunks[-1].interaction == rejected.chunks[-1].interaction
+    assert reloaded.chunks == rejected.chunks
     assert calls == 1
     accepted = run_profile_turn(
         session, {"role": ["Teacher"], "unrelated": ["Engineer"]}, model
