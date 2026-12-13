@@ -322,6 +322,60 @@ def test_wrong_old_password_changes_neither_credentials_nor_sessions(
         )
 
 
+def test_menu_reset_checks_session_and_contact_before_consuming_code(
+    app: Flask, password_account: tuple[str, str]
+) -> None:
+    user_bid, identifier = password_account
+    other_user = uuid.uuid4().hex
+    with app.app_context():
+        create_user_entity(
+            user_bid=other_user,
+            identify=f"{other_user}@example.com",
+            state=USER_STATE_REGISTERED,
+            language="en-US",
+        )
+        other_token = _save_session(app, other_user)
+        token = _save_session(app, user_bid)
+        _issue_code(identifier)
+
+    def reset(
+        session: str, expected: str, *, contact: str = identifier, code: str = _CODE
+    ) -> int:
+        response = app.test_client().post(
+            "/api/user/reset_password",
+            headers={"Token": session},
+            json={
+                "identifier": contact,
+                "expected_user_id": expected,
+                "code": code,
+                "new_password": _NEW_PASSWORD,
+            },
+        )
+        return response.get_json(force=True)["code"]
+
+    assert reset("", user_bid) == ERROR_CODE["server.user.userNotLogin"]
+    assert reset(other_token, user_bid) == ERROR_CODE["server.user.sessionNotFound"]
+    stale_contact = reset(other_token, other_user)
+    assert stale_contact == ERROR_CODE["server.user.emailNotBound"]
+    assert (
+        reset(other_token, other_user, contact="missing@example.com") == stale_contact
+    )
+    assert (
+        reset(token, user_bid, code="invalid")
+        == ERROR_CODE["server.user.mailCheckError"]
+    )
+    with app.app_context():
+        assert verify_password(_OLD_PASSWORD, get_password_hash(_credential(user_bid)))
+        assert UserToken.query.filter_by(token=token).count() == 1
+
+    # The original challenge is still available to its owner.
+    assert reset(token, user_bid) == 0
+    with app.app_context():
+        assert verify_password(_NEW_PASSWORD, get_password_hash(_credential(user_bid)))
+        assert UserToken.query.filter_by(token=token).count() == 0
+        assert UserToken.query.filter_by(token=other_token).count() == 1
+
+
 @pytest.mark.parametrize("code_state", ["wrong", "expired", "missing"])
 def test_invalid_recovery_code_never_changes_password_or_revokes_sessions(
     app: Flask, password_account: tuple[str, str], code_state: str

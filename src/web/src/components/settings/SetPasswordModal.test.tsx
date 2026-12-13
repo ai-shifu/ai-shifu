@@ -1,7 +1,16 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import SetPasswordModal from './SetPasswordModal';
+import PasswordModal from './PasswordModal';
+
+const SetPasswordModal = (
+  props: Omit<React.ComponentProps<typeof PasswordModal>, 'mode'>,
+) => (
+  <PasswordModal
+    {...props}
+    mode='set'
+  />
+);
 
 const mockToast = jest.fn();
 const mockSendEmailCode = jest.fn();
@@ -11,6 +20,7 @@ const mockVerifyCaptcha = jest.fn();
 const mockGetCaptcha = jest.fn();
 
 const mockUserStoreState = {
+  isLoggedIn: true,
   userInfo: null as {
     mobile: string;
     email: string;
@@ -64,38 +74,6 @@ jest.mock('@/api', () => ({
     sendSmsCode: (...args: unknown[]) => mockSendSmsCode(...args),
     setPassword: (...args: unknown[]) => mockSetPassword(...args),
   },
-}));
-
-jest.mock('./SettingBaseModal', () => ({
-  __esModule: true,
-  default: ({
-    open,
-    children,
-    onOk,
-    okDisabled,
-    title,
-    okText,
-  }: {
-    open: boolean;
-    children: React.ReactNode;
-    onOk: () => void;
-    okDisabled?: boolean;
-    title: string;
-    okText: string;
-  }) =>
-    open ? (
-      <div>
-        <h1>{title}</h1>
-        {children}
-        <button
-          type='button'
-          onClick={onOk}
-          disabled={okDisabled}
-        >
-          {okText}
-        </button>
-      </div>
-    ) : null,
 }));
 
 describe('SetPasswordModal', () => {

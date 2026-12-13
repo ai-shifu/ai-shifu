@@ -24,6 +24,8 @@
   "noContactMethod": "Please bind a phone number or email first",
   "passwordChangeSuccess": "Password changed",
   "passwordMismatch": "Passwords do not match",
+  "passwordResetNotice": "If you change your password using a code, you’ll need to sign in again on all devices, including this one.",
+  "passwordResetSuccess": "Password changed. Please sign in again.",
   "passwordSetSuccess": "Password updated",
   "phone": "Phone",
   "resendCountdown": "{count, plural, one {Resend in # second} other {Resend in # seconds}}",
@@ -41,6 +43,8 @@
   "setPassword": "Set Password",
   "verificationCode": "Verification Code",
   "verificationCodeRequired": "Please enter the verification code",
+  "verifyByCode": "Verify with a code",
   "verifyByEmail": "Email code",
+  "verifyByPassword": "Verify with your current password",
   "verifyByPhone": "Phone code"
 }

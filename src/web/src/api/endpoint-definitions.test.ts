@@ -42,6 +42,12 @@ describe('auth api definitions', () => {
     );
   });
 
+  test('keeps password setup, change and recovery on distinct POST endpoints', () => {
+    expect(api.setPassword).toBe('POST /user/set_password');
+    expect(api.changePassword).toBe('POST /user/change_password');
+    expect(api.resetPassword).toBe('POST /user/reset_password');
+  });
+
   test('exposes admin onboarding endpoints', () => {
     expect(api.getCreatorOnboardingStatus).toBe('GET /user/onboarding/status');
     expect(api.completeCreatorOnboarding).toBe(

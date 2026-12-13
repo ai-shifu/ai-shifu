@@ -24,6 +24,8 @@
   "noContactMethod": "Primero vincula un número de teléfono o una dirección de correo electrónico",
   "passwordChangeSuccess": "Contraseña cambiada",
   "passwordMismatch": "Las contraseñas no coinciden",
+  "passwordResetNotice": "Si cambias la contraseña con un código de verificación, tendrás que volver a iniciar sesión en todos los dispositivos, incluido este.",
+  "passwordResetSuccess": "Contraseña cambiada. Vuelve a iniciar sesión.",
   "passwordSetSuccess": "Contraseña actualizada",
   "phone": "Teléfono",
   "resendCountdown": "{count, plural, one {Reenviar en # segundo} other {Reenviar en # segundos}}",
@@ -41,6 +43,8 @@
   "setPassword": "Establecer contraseña",
   "verificationCode": "Código de verificación",
   "verificationCodeRequired": "Introduce el código de verificación",
+  "verifyByCode": "Verificar con un código",
   "verifyByEmail": "Código por correo electrónico",
+  "verifyByPassword": "Verificar con tu contraseña actual",
   "verifyByPhone": "Código por teléfono"
 }

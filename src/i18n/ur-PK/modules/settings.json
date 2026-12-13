@@ -24,6 +24,8 @@
   "noContactMethod": "براہ کرم پہلے اپنے اکاؤنٹ سے موبائل نمبر یا ای میل لنک کریں۔",
   "passwordChangeSuccess": "پاس ورڈ تبدیل ہو گیا",
   "passwordMismatch": "دو بار درج کردہ پاس ورڈ متضاد ہیں۔",
+  "passwordResetNotice": "اگر آپ تصدیقی کوڈ سے پاس ورڈ تبدیل کرتے ہیں تو آپ کو اس آلے سمیت تمام آلات پر دوبارہ لاگ ان کرنا ہوگا۔",
+  "passwordResetSuccess": "پاس ورڈ تبدیل ہو گیا ہے۔ براہ کرم دوبارہ لاگ ان کریں۔",
   "passwordSetSuccess": "پاس ورڈ کامیابی سے سیٹ ہو گیا۔",
   "phone": "موبائل فون نمبر",
   "resendCountdown": "{count} سیکنڈ میں دوبارہ بھیجیں۔",
@@ -41,6 +43,8 @@
   "setPassword": "پاس ورڈ سیٹ کریں۔",
   "verificationCode": "تصدیقی کوڈ",
   "verificationCodeRequired": "براہ کرم تصدیقی کوڈ درج کریں۔",
+  "verifyByCode": "کوڈ سے تصدیق کریں",
   "verifyByEmail": "ای میل تصدیقی کوڈ",
+  "verifyByPassword": "موجودہ پاس ورڈ سے تصدیق کریں",
   "verifyByPhone": "موبائل فون کا تصدیقی کوڈ"
 }

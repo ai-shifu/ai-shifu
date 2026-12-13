@@ -24,6 +24,8 @@
   "noContactMethod": "โปรดผูกหมายเลขโทรศัพท์หรืออีเมลก่อน",
   "passwordChangeSuccess": "เปลี่ยนรหัสผ่านแล้ว",
   "passwordMismatch": "รหัสผ่านที่กรอกไม่ตรงกัน",
+  "passwordResetNotice": "หากเปลี่ยนรหัสผ่านด้วยรหัสยืนยัน คุณจะต้องเข้าสู่ระบบอีกครั้งในอุปกรณ์ทุกเครื่อง รวมถึงเครื่องนี้ด้วย",
+  "passwordResetSuccess": "เปลี่ยนรหัสผ่านแล้ว โปรดเข้าสู่ระบบอีกครั้ง",
   "passwordSetSuccess": "ตั้งรหัสผ่านสำเร็จ",
   "phone": "หมายเลขโทรศัพท์",
   "resendCountdown": "ส่งอีกครั้งใน {count} วินาที",
@@ -41,6 +43,8 @@
   "setPassword": "ตั้งรหัสผ่าน",
   "verificationCode": "รหัสยืนยัน",
   "verificationCodeRequired": "โปรดกรอกรหัสยืนยัน",
+  "verifyByCode": "ยืนยันด้วยรหัสยืนยัน",
   "verifyByEmail": "รหัสยืนยันทางอีเมล",
+  "verifyByPassword": "ยืนยันด้วยรหัสผ่านปัจจุบัน",
   "verifyByPhone": "รหัสยืนยันทางโทรศัพท์"
 }

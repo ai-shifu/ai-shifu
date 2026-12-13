@@ -153,13 +153,13 @@ deployments where learners are provisioned centrally.
   with the operator and target `user_bid` only.
 - The user can change the password after signing in. `UserInfo` exposes a
   `has_password` boolean; when password login is enabled and it is true, the
-  account menu offers `Change password` (current password + new password via
-  `POST /api/user/change_password`) instead of the verification-code
-  `Set password` entry, which would otherwise fail with
-  `passwordAlreadySet`. This is the only password path for username-only
-  accounts. The entry emits `user_menu_change_password` on click, and the
+  account menu offers `Change password`. Username-only accounts use the
+  current password with `POST /api/user/change_password`. Accounts with a
+  usable contact default to code verification and can switch to the current
+  password. See [password options and analytics](password-login-design.md).
+  The entry emits `user_menu_change_password` on click, and the
   dialog emits `user_password_change_result` with `result=success|failed`
-  once per request; no password, user ID, or raw error is tracked.
+  once per current-password request. No secrets or identifiers are tracked.
   Verification-code password reset is unavailable to username-only accounts
   because they have no contact to receive a code.
 - The dialog emits `operator_user_create_dialog_viewed` once per open,

@@ -24,6 +24,8 @@
   "noContactMethod": "请先绑定手机号或邮箱",
   "passwordChangeSuccess": "密码已修改",
   "passwordMismatch": "两次输入的密码不一致",
+  "passwordResetNotice": "通过验证码修改密码后，所有设备（包括当前设备）都需要重新登录。",
+  "passwordResetSuccess": "密码已修改，请重新登录。",
   "passwordSetSuccess": "密码设置成功",
   "phone": "手机号",
   "resendCountdown": "{count} 秒后重发",
@@ -41,6 +43,8 @@
   "setPassword": "设置密码",
   "verificationCode": "验证码",
   "verificationCodeRequired": "请输入验证码",
+  "verifyByCode": "改用验证码",
   "verifyByEmail": "邮箱验证码",
+  "verifyByPassword": "使用原密码验证",
   "verifyByPhone": "手机验证码"
 }

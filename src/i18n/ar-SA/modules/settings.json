@@ -24,6 +24,8 @@
   "noContactMethod": "يرجى ربط رقم هاتف أو بريد إلكتروني أولًا",
   "passwordChangeSuccess": "تم تغيير كلمة المرور",
   "passwordMismatch": "كلمتا المرور غير متطابقتين",
+  "passwordResetNotice": "إذا غيّرت كلمة المرور باستخدام رمز التحقق، فستحتاج إلى تسجيل الدخول مجددًا على جميع الأجهزة، بما فيها هذا الجهاز.",
+  "passwordResetSuccess": "تم تغيير كلمة المرور. يرجى تسجيل الدخول مجددًا.",
   "passwordSetSuccess": "تم تعيين كلمة المرور بنجاح",
   "phone": "رقم الهاتف",
   "resendCountdown": "إعادة الإرسال بعد {count, plural, zero {# ثانية} one {ثانية واحدة} two {ثانيتين} few {# ثوانٍ} many {# ثانيةً} other {# ثانية}}",
@@ -41,6 +43,8 @@
   "setPassword": "تعيين كلمة المرور",
   "verificationCode": "رمز التحقق",
   "verificationCodeRequired": "يرجى إدخال رمز التحقق",
+  "verifyByCode": "التحقق باستخدام رمز",
   "verifyByEmail": "رمز التحقق عبر البريد الإلكتروني",
+  "verifyByPassword": "التحقق بكلمة المرور الحالية",
   "verifyByPhone": "رمز التحقق عبر الهاتف"
 }

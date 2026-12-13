@@ -37,6 +37,7 @@ const api = {
   loginPassword: 'POST /user/login_password',
   setPassword: 'POST /user/set_password',
   changePassword: 'POST /user/change_password',
+  resetPassword: 'POST /user/reset_password',
   // referral api
   getReferralInviteProfile: 'GET /referral/invite-profile',
   getReferralInvitePreview: 'GET /referral/invite-preview',

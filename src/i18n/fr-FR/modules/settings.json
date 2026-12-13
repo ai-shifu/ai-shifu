@@ -24,6 +24,8 @@
   "noContactMethod": "Veuillez d’abord lier un numéro de téléphone ou un e-mail",
   "passwordChangeSuccess": "Mot de passe modifié",
   "passwordMismatch": "Les mots de passe ne correspondent pas",
+  "passwordResetNotice": "Si vous modifiez votre mot de passe avec un code de vérification, vous devrez vous reconnecter sur tous vos appareils, y compris celui-ci.",
+  "passwordResetSuccess": "Mot de passe modifié. Veuillez vous reconnecter.",
   "passwordSetSuccess": "Mot de passe mis à jour",
   "phone": "Téléphone",
   "resendCountdown": "{count, plural, one {Renvoyer dans # seconde} other {Renvoyer dans # secondes}}",
@@ -41,6 +43,8 @@
   "setPassword": "Définir le mot de passe",
   "verificationCode": "Code de vérification",
   "verificationCodeRequired": "Veuillez saisir le code de vérification",
+  "verifyByCode": "Vérifier avec un code",
   "verifyByEmail": "Code e-mail",
+  "verifyByPassword": "Vérifier avec le mot de passe actuel",
   "verifyByPhone": "Code téléphone"
 }

@@ -2,7 +2,7 @@
 title: Password Login Feature Design
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-10-31
+last_reviewed: 2026-12-13
 canonical: true
 ---
 
@@ -20,8 +20,20 @@ Add password login capability to AI-Shifu, allowing users to log in via **phone 
 | New user registration (email) | Enter email → Get verification code → Verify → Set password → Done |
 | Existing user sets password | Logged in → Account settings → Set password |
 | Password login | Enter phone/email + password → Login |
-| Forgot password | Enter phone/email → Get verification code → Verify → Reset password |
-| Change password | Logged in → Enter old password + new password → Done |
+| Forgot password | Sign in using an available login method → Account menu → Change password → Verify by code |
+| Change password | Verify by code or current password → Enter and confirm the new password |
+
+The learner and admin menus offer Change password to signed-in accounts
+with a password when password login is enabled. Default to SMS for a usable
+phone, otherwise email. Offer a choice when both contacts are available.
+Use read-only account contacts and the existing image challenge for SMS.
+Switching channels clears verification input. Users can switch to their
+current password and back. Without a usable contact only the current
+password is available. First-time setup still uses Set password.
+
+Warn before submitting a code-based change that every device including
+this one will need to sign in again. Clear the local session after success.
+The login screen has no separate recovery form.
 
 ### 1.2 Password and session consistency
 
@@ -47,6 +59,36 @@ their own existing rules. Cache eviction is best-effort: durable session rows
 remain authoritative even if eviction fails or an earlier login's delayed cache
 callback runs after recovery. Verification-code consumption and attempt limits
 retain their existing fail-closed behavior.
+
+### 1.3 Password change analytics
+
+The product team compares the last seven days of code delivery and completed
+changes by method to decide whether the default channel works and whether
+people need the password fallback. In the learner and admin account menus,
+count raw requests from signed-in users with passwords, including teachers
+in preview when using their own accounts. Exclude guests, initial setup,
+disabled password login, local validation failures and blocked duplicates.
+The central tracking policy still applies to excluded identities and traffic.
+
+- `user_password_verification_attempt` fires once just before an accepted
+  send-code or change request, after SMS image verification when required.
+- `user_password_verification_result` fires once at request settlement,
+  before any local session cleanup. Drop late results after an analytics
+  identity change. Each retry is a new attempt. A pending
+  request blocks repeat clicks. Opening, closing or switching without a
+  request contributes no attempts.
+- The flat payload contains only low-cardinality non-personal enums.
+  `action` is `send_code` or `change_password`. `method` is `phone`, `email`,
+  `fallback` (current password with a code option) or `current_password`
+  (no contact). Only results add `result` of `success` or `failed`.
+- Report successes divided by terminal results by action and method, plus
+  fallback change attempts divided by all change attempts with a code option.
+  No identifiers, joins or exact click-to-result conversion. Counts are
+  best effort. Tests cover timing, duplicate clicks, exact fields, failure
+  isolation and exclusions.
+- Additive events only. Preserve `user_menu_change_password` on menu entry
+  and `user_password_change_result` with only `result` for current-password
+  changes. Do not combine legacy and new counts or backfill historical data.
 
 ## 2. Existing Architecture Analysis
 
@@ -133,12 +175,12 @@ Added in `src/api/flaskr/route/user.py`:
 **POST /user/set_password**
 ```json
 // Request (requires login token)
-{ "new_password": "newPassword123" }
+{ "identifier": "user@example.com", "code": "1234", "new_password": "newPassword123" }
 // Response
 { "code": 0, "msg": "success" }
 ```
 - User must be logged in (valid token required)
-- Rejects if user already has a password (use change_password instead)
+- Rejects if the user already has a password
 - Identifier taken from user's phone or email credential
 
 **POST /user/login_password**
@@ -156,6 +198,13 @@ Added in `src/api/flaskr/route/user.py`:
 // Response
 { "code": 0, "msg": "success" }
 ```
+
+For both change and reset the menu sends the signed-in user's
+`expected_user_id` when available. Reset from the menu requires this ID.
+When present it must match the authenticated session. On reset, contact
+resolution must also match before consuming the code. Omitting the field
+preserves older clients and signed-out recovery. Verification is still
+required.
 
 **POST /user/change_password**
 ```json
@@ -186,9 +235,9 @@ Added in `src/api/flaskr/route/user.py`:
 
 New API functions:
 - `loginPassword(identifier, password)`
-- `setPassword(password)`
-- `resetPassword(identifier, code, password)`
-- `changePassword(oldPassword, newPassword)`
+- `setPassword({ identifier, code, new_password })`
+- `resetPassword({ identifier, code, new_password, expected_user_id })`
+- `changePassword({ old_password, new_password, expected_user_id })`
 
 ### 3.5 Security
 

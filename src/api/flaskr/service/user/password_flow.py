@@ -155,7 +155,12 @@ def change_password(
 
 
 def reset_password(
-    app: Flask, *, identifier: str, code: str, new_password: str
+    app: Flask,
+    *,
+    identifier: str,
+    code: str,
+    new_password: str,
+    expected_user_id: str | None = None,
 ) -> None:
     """Reset the password of an existing user via a verification code."""
     normalized_identifier = _normalize_identifier(identifier)
@@ -165,6 +170,15 @@ def reset_password(
     aggregate = load_user_aggregate_by_identifier(
         normalized_identifier, providers=["phone", "email"]
     )
+    if expected_user_id is not None and (
+        aggregate is None or aggregate.user_bid != expected_user_id
+    ):
+        # A stale contact must not consume a code for its new owner.
+        raise_error(
+            "server.user.emailNotBound"
+            if "@" in normalized_identifier
+            else "server.user.phoneNotBound"
+        )
     if not aggregate:
         raise_error("server.user.userNotFound")
 
