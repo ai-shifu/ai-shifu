@@ -347,7 +347,8 @@ def test_simultaneous_resets_consume_one_real_code_only_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_bid, identifier = mysql_password_account
-    before_consumption = Barrier(2)
+    before_account_lock = Barrier(2)
+    original_lock = password_flow.lock_user_for_auth
     verification_cache = InMemoryCacheProvider()
     original_consume = password_flow.consume_verification_code
     old_tokens = [create_token_value(app, user_bid) for _index in range(2)]
@@ -355,8 +356,12 @@ def test_simultaneous_resets_consume_one_real_code_only_once(
         for token in old_tokens:
             token_store.save(app, user_id=user_bid, token=token, ttl_seconds=120)
 
-    def consume_together(*args: object, **kwargs: object) -> None:
-        before_consumption.wait(timeout=_WAIT_SECONDS)
+    def lock_together(account: str) -> object:
+        # Consumption now runs inside the account lock, which serializes callers.
+        before_account_lock.wait(timeout=_WAIT_SECONDS)
+        return original_lock(account)
+
+    def consume_from_shared_cache(*args: object, **kwargs: object) -> None:
         original_consume(*args, **kwargs, cache_provider=verification_cache)
 
     def reset_to(password: str) -> tuple[str, AppError | None]:
@@ -368,7 +373,10 @@ def test_simultaneous_resets_consume_one_real_code_only_once(
             return password, error
         return password, None
 
-    monkeypatch.setattr(password_flow, "consume_verification_code", consume_together)
+    monkeypatch.setattr(password_flow, "lock_user_for_auth", lock_together)
+    monkeypatch.setattr(
+        password_flow, "consume_verification_code", consume_from_shared_cache
+    )
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [
             executor.submit(_in_app, app, lambda password=password: reset_to(password))

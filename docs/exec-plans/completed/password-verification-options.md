@@ -14,6 +14,9 @@ if message delivery fails. No new public login screen is in scope.
   change paths against the account open in the menu.
 - [x] 2026-12-13 21:28 CST: Verified the UI, server and translations.
   Reviewed the repository checks and generated indexes for this change.
+- [x] 2026-12-13 21:48 CST: Rechecked the contact while holding the account
+  lock before code consumption and tested simultaneous resets on InnoDB.
+  Confirmed the login redirect no longer waits for guest registration.
 
 ## Surprises & Discoveries
 
@@ -34,8 +37,8 @@ The two dialogs now share one form with separate channel cooldowns. Testing
 on a 375 by 667 viewport caught a below-fold submit button. The compact
 contact row and spacing now fit the default form at that size.
 
-The user service suite passed with five MySQL-specific cases skipped because
-no dedicated InnoDB test database was configured. Settings, menu, tracking,
+The user service suite passed on SQLite. The five MySQL-specific cases
+passed separately on an isolated local InnoDB database. Settings, menu, tracking,
 store and API Jest tests passed. A local browser check used simulated
 delivery and credentials. Type checking reported the same eight errors in
 four unrelated test files as the unmodified baseline.
@@ -65,6 +68,10 @@ following checks. Install the Web dependencies in `src/web` first.
 ```bash
 source .venv/bin/activate
 (cd src/api && python -m pytest tests/service/user/ -q)
+# Set DISPOSABLE_MYSQL_URI to an empty, dedicated InnoDB test database.
+# The test fixture creates and drops tables. Enable performance_schema.
+(cd src/api && TEST_SQLALCHEMY_DATABASE_URI="${DISPOSABLE_MYSQL_URI:?}" \
+  python -m pytest tests/service/user/test_password_mysql_concurrency.py -q -x)
 (
   cd src/web
   npm run test -- --ci --silent --maxWorkers=2 \

@@ -201,8 +201,10 @@ Added in `src/api/flaskr/route/user.py`:
 
 For both change and reset the menu sends the signed-in user's
 `expected_user_id` when available. Reset from the menu requires this ID.
-When present it must match the authenticated session. On reset, contact
-resolution must also match before consuming the code. Omitting the field
+When present it must match the authenticated session. On reset the service
+locks the account and verifies current contact ownership before consuming
+the code. It holds these locks through the password update and session
+revocation. Omitting the field
 preserves older clients and signed-out recovery. Verification is still
 required.
 

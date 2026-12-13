@@ -378,9 +378,17 @@ def test_menu_reset_checks_session_and_contact_before_consuming_code(
 
 @pytest.mark.parametrize("code_state", ["wrong", "expired", "missing"])
 def test_invalid_recovery_code_never_changes_password_or_revokes_sessions(
-    app: Flask, password_account: tuple[str, str], code_state: str
+    app: Flask,
+    password_account: tuple[str, str],
+    code_state: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_bid, identifier = password_account
+    monkeypatch.setattr(
+        password_flow,
+        "hash_password",
+        lambda _: pytest.fail("Hashed before verification"),
+    )
     with app.app_context():
         token = _save_session(app, user_bid)
         if code_state != "missing":
@@ -552,6 +560,46 @@ def _move_email(user_bid: str, identifier: str) -> None:
     ).one()
     contact.identifier = identifier
     contact.subject_id = identifier
+
+
+@pytest.mark.parametrize("menu", [False, True])
+def test_reset_keeps_code_usable_when_contact_moves_before_account_lock(
+    app: Flask,
+    password_account: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    menu: bool,
+) -> None:
+    user_bid, identifier = password_account
+    with app.app_context():
+        token = _save_session(app, user_bid)
+        _issue_code(identifier)
+    original_lock = password_flow.lock_user_for_auth
+
+    def move_contact() -> None:
+        with unit_of_work():
+            _move_email(user_bid, f"moved-{identifier}")
+
+    def lock_after_move(account: str) -> object:
+        _worker(app, move_contact)
+        return original_lock(account)
+
+    monkeypatch.setattr(password_flow, "lock_user_for_auth", lock_after_move)
+    with app.app_context(), pytest.raises(AppError) as error:
+        password_flow.reset_password(
+            app,
+            identifier=identifier,
+            code=_CODE,
+            new_password=_NEW_PASSWORD,
+            expected_user_id=user_bid if menu else None,
+        )
+    expected = "server.user.emailNotBound" if menu else "server.user.invalidCredentials"
+    assert error.value.code == ERROR_CODE[expected]
+    with app.app_context(), unit_of_work():
+        assert verify_password(_OLD_PASSWORD, get_password_hash(_credential(user_bid)))
+        assert UserToken.query.filter_by(token=token).count() == 1
+        # A rolled-back SQL update alone is insufficient if the cache still
+        # marks this challenge consumed.
+        password_flow.consume_verification_code(app, identifier=identifier, code=_CODE)
 
 
 @pytest.mark.parametrize(
