@@ -137,8 +137,7 @@ def set_password(
 def change_password(
     app: Flask, *, user_bid: str, old_password: str, new_password: str
 ) -> None:
-    """Change the password of a logged-in user after verifying the old one."""
-    del app  # kept for a uniform service signature
+    """Verify the current password, then replace it and revoke all sessions."""
     creds = list_credentials(user_bid=user_bid, provider_name="password")
     if not creds:
         raise_error("server.user.invalidCredentials")
@@ -162,6 +161,7 @@ def change_password(
         ):
             raise_error("server.user.invalidCredentials")
         set_password_hash(current, new_hash)
+        token_store.revoke_all(app, user_id=user_bid)
 
 
 def reset_password(

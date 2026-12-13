@@ -1,4 +1,4 @@
-"""Prove password-reset ordering with independent InnoDB transactions."""
+"""Prove password replacement ordering with independent InnoDB transactions."""
 
 from __future__ import annotations
 
@@ -184,7 +184,21 @@ def _reset(app: Flask, identifier: str) -> None:
     )
 
 
-def _assert_reset_committed(app: Flask, user_bid: str, revoked_token: str) -> None:
+def _replace_password(app: Flask, user_bid: str, identifier: str, method: str) -> None:
+    if method == "change":
+        password_flow.change_password(
+            app,
+            user_bid=user_bid,
+            old_password=_OLD_PASSWORD,
+            new_password=_NEW_PASSWORD,
+        )
+    else:
+        _reset(app, identifier)
+
+
+def _assert_replacement_committed(
+    app: Flask, user_bid: str, revoked_token: str
+) -> None:
     with app.app_context():
         assert UserToken.query.filter_by(user_id=user_bid).count() == 0
         credential = AuthCredential.query.filter_by(
@@ -199,15 +213,17 @@ def _assert_reset_committed(app: Flask, user_bid: str, revoked_token: str) -> No
         )
 
 
-def test_reset_waits_for_password_issuance_then_revokes_its_committed_token(
+@pytest.mark.parametrize("method", ["change", "reset"])
+def test_replacement_waits_for_password_issuance_then_revokes_its_committed_token(
     app: Flask,
     mysql_password_account: tuple[str, str],
     monkeypatch: pytest.MonkeyPatch,
+    method: str,
 ) -> None:
     user_bid, identifier = mysql_password_account
     issued = Event()
     release_issue = Event()
-    resetting = Event()
+    replacing = Event()
     connections: dict[str, int] = {}
     original_save = token_store.save
 
@@ -217,40 +233,42 @@ def test_reset_waits_for_password_issuance_then_revokes_its_committed_token(
         issued.set()
         _wait_until_set(release_issue, "release of password issuance")
 
-    def reset() -> None:
-        connections["reset"] = _connection_id()
-        resetting.set()
-        _reset(app, identifier)
+    def replace_password() -> None:
+        connections["replacement"] = _connection_id()
+        replacing.set()
+        _replace_password(app, user_bid, identifier, method)
 
     monkeypatch.setattr(token_store, "save", save_before_commit)
     with app.app_context():
         engine = db.engine
     with ThreadPoolExecutor(max_workers=2) as executor:
         login = executor.submit(_login, app, identifier)
-        reset_future = None
+        replacement_future = None
         try:
             _wait_until_set(issued, "staged password session")
-            reset_future = executor.submit(_in_app, app, reset)
-            _wait_until_set(resetting, "reset contender")
+            replacement_future = executor.submit(_in_app, app, replace_password)
+            _wait_until_set(replacing, "replacement contender")
             _observe_account_lock_wait(
                 engine,
-                waiter_id=connections["reset"],
+                waiter_id=connections["replacement"],
                 blocker_id=connections["issue"],
-                contender=reset_future,
+                contender=replacement_future,
             )
         finally:
             release_issue.set()
         body = login.result(timeout=_WAIT_SECONDS)
-        assert reset_future is not None
-        reset_future.result(timeout=_WAIT_SECONDS)
+        assert replacement_future is not None
+        replacement_future.result(timeout=_WAIT_SECONDS)
     assert body["code"] == 0
-    _assert_reset_committed(app, user_bid, body["data"]["token"])
+    _assert_replacement_committed(app, user_bid, body["data"]["token"])
 
 
-def test_password_verified_before_committed_reset_cannot_issue_after_reset(
+@pytest.mark.parametrize("method", ["change", "reset"])
+def test_stale_password_verification_cannot_issue_token_after_replacement(
     app: Flask,
     mysql_password_account: tuple[str, str],
     monkeypatch: pytest.MonkeyPatch,
+    method: str,
 ) -> None:
     import flaskr.route.user as user_route
 
@@ -259,22 +277,24 @@ def test_password_verified_before_committed_reset_cannot_issue_after_reset(
     release_confirmation = Event()
     original_confirm = user_route.confirm_password_login_for_token_issue
 
-    def confirm_after_reset(**evidence: object) -> None:
+    def confirm_after_replacement(**evidence: object) -> None:
         verified.set()
-        _wait_until_set(release_confirmation, "password confirmation after reset")
+        _wait_until_set(release_confirmation, "password confirmation after replacement")
         original_confirm(**evidence)
 
     monkeypatch.setattr(
-        user_route, "confirm_password_login_for_token_issue", confirm_after_reset
+        user_route, "confirm_password_login_for_token_issue", confirm_after_replacement
     )
     with ThreadPoolExecutor(max_workers=2) as executor:
         login = executor.submit(_login, app, identifier)
         try:
             _wait_until_set(verified, "successful password verification")
-            reset_future = executor.submit(
-                _in_app, app, lambda: _reset(app, identifier)
+            replacement_future = executor.submit(
+                _in_app,
+                app,
+                lambda: _replace_password(app, user_bid, identifier, method),
             )
-            reset_future.result(timeout=_WAIT_SECONDS)
+            replacement_future.result(timeout=_WAIT_SECONDS)
         finally:
             release_confirmation.set()
         body = login.result(timeout=_WAIT_SECONDS)

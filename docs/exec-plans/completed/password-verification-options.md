@@ -17,6 +17,9 @@ if message delivery fails. No new public login screen is in scope.
 - [x] 2026-12-13 21:48 CST: Rechecked the contact while holding the account
   lock before code consumption and tested simultaneous resets on InnoDB.
   Confirmed the login redirect no longer waits for guest registration.
+- [x] 2026-12-14 06:18 CST: Unified session revocation for both methods.
+  Checked concurrent sign-in and password changes on InnoDB, and confirmed
+  that first-time setup and failed changes preserve existing sessions.
 
 ## Surprises & Discoveries
 
@@ -28,7 +31,9 @@ request time. A stale menu must not change a different account's password.
 - Keep the existing reset API and add an optional account expectation for
   menu clients. The code still proves control of the contact.
 - Keep first-time setup and current-password changes on their existing APIs.
-  Only code-based changes revoke all sessions. See the
+  Either method of changing an existing password revokes all sessions so
+  users can sign out other devices even when they know their old password.
+  First-time setup preserves sessions. See the
   [password specification](../../product-specs/password-login-design.md).
 
 ## Outcomes & Retrospective
@@ -37,7 +42,7 @@ The two dialogs now share one form with separate channel cooldowns. Testing
 on a 375 by 667 viewport caught a below-fold submit button. The compact
 contact row and spacing now fit the default form at that size.
 
-The user service suite passed on SQLite. The five MySQL-specific cases
+The user service suite passed on SQLite. The seven MySQL-specific cases
 passed separately on an isolated local InnoDB database. Settings, menu, tracking,
 store and API Jest tests passed. A local browser check used simulated
 delivery and credentials. Type checking reported the same eight errors in
@@ -52,7 +57,7 @@ The Flask user routes delegate credential writes to user/password_flow.py.
 
 Reuse the verification form for setup and reset. Allow switching methods
 without carrying over proof. Check the expected account before consuming a
-code. Clear local login state after confirmed recovery.
+code. Clear local login state after either confirmed change.
 
 ## Concrete Steps
 
@@ -94,13 +99,18 @@ tests exercise session cleanup and the exact analytics payloads. In a local
 test deployment, open Change password for a signed-in account with both
 contacts. Check the form at 375 by 667 and at desktop width. Switch from
 SMS to email to current password and back. Check that the proof is cleared
-and the sign-out notice appears only for code verification.
+and the same sign-out notice stays visible for both methods. Submit with
+each method in separate sessions and check the redirect to login. Confirm
+the old sessions can no longer fetch account information. The first-time
+setup dialog should have no such notice or redirect.
 
 ## Idempotence and Recovery
 
 Reject duplicate submissions and allow a retry after failure. No migration
-is needed. Deploy the API before the Web client for the account expectation.
-Revert the Web change independently to restore the previous menu flow.
+is needed. Deploy the API before the Web client so both methods enforce
+the promised sign-out. A Web rollback alone leaves server-side revocation
+in effect. Older clients will learn that their session expired on the next
+authenticated request.
 
 ## Interfaces and Dependencies
 

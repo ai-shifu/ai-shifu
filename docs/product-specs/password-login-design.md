@@ -31,9 +31,11 @@ Switching channels clears verification input. Users can switch to their
 current password and back. Without a usable contact only the current
 password is available. First-time setup still uses Set password.
 
-Warn before submitting a code-based change that every device including
-this one will need to sign in again. Clear the local session after success.
-The login screen has no separate recovery form.
+For either verification method, warn before submission that every device,
+including this one, will need to sign in again. After a successful change,
+clear the local session and return to login unless the browser has already
+switched sessions. First-time setup keeps existing sessions. The login
+screen has no separate recovery form.
 
 ### 1.2 Password and session consistency
 
@@ -46,18 +48,18 @@ transaction. A committed intervening password write invalidates that evidence.
 
 Ordinary password changes compare the verified old hash with a freshly locked
 credential before writing, so a concurrent change cannot be silently overwritten.
-They preserve existing sessions. Verification-code password recovery updates the
-same effective account password, including when another linked contact is used
-for recovery, and deletes every persisted session in one unit of work. Session
-cache entries, refresh markers and attribution are evicted only after the outer
-transaction commits; rollback retains the original password and sessions.
+Verification-code recovery updates the same effective account password,
+including when another linked contact is used for recovery. Both methods
+write the new password and revoke every session in one unit of work. Session
+cache entries, refresh markers and attribution are evicted only after the
+outer transaction commits. Rollback retains the original password and sessions.
 
 Session issuance uses the same account lock as password writes. A session saved
-before recovery commits is revoked by recovery; stale password evidence cannot
-issue a session afterward. Other authentication methods remain authorized by
-their own existing rules. Cache eviction is best-effort: durable session rows
+before either change commits is revoked by that change. Stale password evidence
+cannot issue a session afterward. Other authentication methods remain authorized
+by their own existing rules. Cache eviction is best-effort. Durable session rows
 remain authoritative even if eviction fails or an earlier login's delayed cache
-callback runs after recovery. Verification-code consumption and attempt limits
+callback runs after a change. Verification-code consumption and attempt limits
 retain their existing fail-closed behavior.
 
 ### 1.3 Password change analytics
@@ -73,7 +75,9 @@ The central tracking policy still applies to excluded identities and traffic.
 - `user_password_verification_attempt` fires once just before an accepted
   send-code or change request, after SMS image verification when required.
 - `user_password_verification_result` fires once at request settlement,
-  before any local session cleanup. Drop late results after an analytics
+  before local session cleanup for either change method. A successful change
+  measures API success only. Returning to login generates no second change
+  event and requires no payload change. Drop late results after an analytics
   identity change. Each retry is a new attempt. A pending
   request blocks repeat clicks. Opening, closing or switching without a
   request contributes no attempts.
@@ -167,8 +171,8 @@ Added in `src/api/flaskr/route/user.py`:
 |----------|--------|------|-------------|
 | `/user/set_password` | POST | Token required | Set password for logged-in user (first time only) |
 | `/user/login_password` | POST | None | Login with phone/email + password |
-| `/user/reset_password` | POST | None | Reset password via verification code |
-| `/user/change_password` | POST | Token required | Change password (requires old password) |
+| `/user/reset_password` | POST | Token required with `expected_user_id` | Verify a code, reset the password and revoke all sessions |
+| `/user/change_password` | POST | Token required | Verify the old password, change it and revoke all sessions |
 
 #### Endpoint Details
 

@@ -266,13 +266,13 @@ function PasswordForm({
       return;
     }
 
-    // A reset can finish after a different account has signed in elsewhere.
+    // A password change can finish after another tab switches accounts.
     if (changing && session !== useUserStore.getState().getToken()) {
       if (mounted.current) onClose();
       return;
     }
     if (mounted.current) onClose();
-    if (resetting) {
+    if (changing) {
       toast({ title: t('module.settings.passwordResetSuccess') });
       const redirect = buildLoginRedirectPath(window.location.href);
       try {
@@ -285,12 +285,8 @@ function PasswordForm({
       );
       return;
     }
-    if (changing) {
-      toast({ title: t('module.settings.passwordChangeSuccess') });
-    } else {
-      toast({ title: t('module.settings.passwordSetSuccess') });
-      onSuccess?.();
-    }
+    toast({ title: t('module.settings.passwordSetSuccess') });
+    onSuccess?.();
   }
 
   const title = changing
@@ -313,11 +309,9 @@ function PasswordForm({
       className='max-h-[94dvh] max-w-md overflow-y-auto overscroll-contain rounded-lg p-0 [--settings-action-gap:1rem]'
     >
       <div className='min-w-0 space-y-2.5 sm:space-y-3'>
-        {!resetting && (
+        {!changing && (
           <DialogDescription className='sr-only'>
-            {useCurrent
-              ? t('module.settings.currentPasswordEmpty')
-              : t('module.settings.verificationCodeRequired')}
+            {t('module.settings.verificationCodeRequired')}
           </DialogDescription>
         )}
         {useCurrent ? (
@@ -500,7 +494,7 @@ function PasswordForm({
           ) : null}
         </div>
 
-        {resetting && (
+        {changing && (
           <DialogDescription
             role='note'
             className='text-sm text-muted-foreground'

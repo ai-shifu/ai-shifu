@@ -226,22 +226,37 @@ def test_change_rejects_stale_old_password_instead_of_overwriting_winner(
         )
 
 
+def _replace_password(app: Flask, user_bid: str, identifier: str, method: str) -> None:
+    if method == "change":
+        password_flow.change_password(
+            app,
+            user_bid=user_bid,
+            old_password=_OLD_PASSWORD,
+            new_password=_NEW_PASSWORD,
+        )
+    else:
+        password_flow.reset_password(
+            app, identifier=identifier, code=_CODE, new_password=_NEW_PASSWORD
+        )
+
+
+@pytest.mark.parametrize("method", ["change", "reset"])
 @pytest.mark.parametrize("expired", [False, True])
-def test_reset_revokes_every_durable_session_and_cache_only_after_commit(
+def test_password_replacement_revokes_sessions_and_evicts_cache_only_after_commit(
     app: Flask,
     password_account: tuple[str, str],
+    method: str,
     expired: bool,
 ) -> None:
     user_bid, identifier = password_account
     with app.app_context():
         token = _save_session(app, user_bid, expired=expired)
-        _issue_code(identifier)
+        if method == "reset":
+            _issue_code(identifier)
         key = token_store._cache_key(app, token)
         marker = token_store._refresh_marker_key(app, token)
         with unit_of_work():
-            password_flow.reset_password(
-                app, identifier=identifier, code=_CODE, new_password=_NEW_PASSWORD
-            )
+            _replace_password(app, user_bid, identifier, method)
             assert token_store._cache.get(key) == user_bid.encode()
             assert token_store._cache.get(marker) == b"1"
             assert UserToken.query.filter_by(user_id=user_bid).count() == 0
@@ -255,33 +270,41 @@ def test_reset_revokes_every_durable_session_and_cache_only_after_commit(
         )
 
 
-def test_normal_login_change_and_reset_preserve_distinct_session_policies(
+def test_change_and_reset_require_fresh_login_on_all_devices(
     app: Flask, password_account: tuple[str, str]
 ) -> None:
     user_bid, identifier = password_account
     logged_in = _login(app, identifier, _OLD_PASSWORD)
     assert logged_in["code"] == 0
-    token = logged_in["data"]["token"]
+    current_token = logged_in["data"]["token"]
     with app.app_context():
-        password_flow.change_password(
-            app,
-            user_bid=user_bid,
-            old_password=_OLD_PASSWORD,
-            new_password=_NEW_PASSWORD,
-        )
-        assert (
-            token_store.get_and_refresh(
-                app, token=token, expected_user_id=user_bid, ttl_seconds=120
-            ).user_id
-            == user_bid
-        )
-        db.session.commit()
+        other_token = _save_session(app, user_bid)
+    assert other_token != current_token
+    with app.test_client() as client:
+        result = client.post(
+            "/api/user/change_password",
+            headers={"Token": current_token},
+            json={
+                "expected_user_id": user_bid,
+                "old_password": _OLD_PASSWORD,
+                "new_password": _NEW_PASSWORD,
+            },
+        ).get_json(force=True)
+        assert result["code"] == 0
+        for token in (current_token, other_token):
+            info = client.get("/api/user/info", headers={"Token": token})
+            assert (
+                info.get_json(force=True)["code"]
+                == ERROR_CODE["server.user.userTokenExpired"]
+            )
     assert (
         _login(app, identifier, _OLD_PASSWORD)["code"]
         == ERROR_CODE["server.user.invalidCredentials"]
     )
-    assert _login(app, identifier, _NEW_PASSWORD)["code"] == 0
+    fresh_login = _login(app, identifier, _NEW_PASSWORD)
+    assert fresh_login["code"] == 0
     with app.app_context():
+        token = fresh_login["data"]["token"]
         _issue_code(identifier)
         password_flow.reset_password(
             app, identifier=identifier, code=_CODE, new_password=_WINNER_PASSWORD
@@ -414,38 +437,40 @@ def test_invalid_recovery_code_never_changes_password_or_revokes_sessions(
         )
 
 
-@pytest.mark.parametrize("failure_kind", ["after_reset", "commit"])
-def test_reset_failure_rolls_back_password_and_sessions_without_cache_eviction(
+@pytest.mark.parametrize("method", ["change", "reset"])
+@pytest.mark.parametrize("failure_kind", ["after_write", "commit"])
+def test_password_replacement_rollback_preserves_password_sessions_and_cache(
     app: Flask,
     password_account: tuple[str, str],
     monkeypatch: pytest.MonkeyPatch,
+    method: str,
     failure_kind: str,
 ) -> None:
     user_bid, identifier = password_account
     with app.app_context():
         token = _save_session(app, user_bid)
-        _issue_code(identifier)
+        if method == "reset":
+            _issue_code(identifier)
         key = token_store._cache_key(app, token)
         marker = token_store._refresh_marker_key(app, token)
 
         def fail_commit() -> None:
-            message = "reset commit failed"
+            message = "password commit failed"
             raise RuntimeError(message)
 
         if failure_kind == "commit":
             monkeypatch.setattr(db.session, "commit", fail_commit)
 
-        def reset_and_fail() -> None:
+        def replace_and_fail() -> None:
             with unit_of_work():
-                password_flow.reset_password(
-                    app, identifier=identifier, code=_CODE, new_password=_NEW_PASSWORD
-                )
-                if failure_kind == "after_reset":
-                    message = "reset followup failed"
+                _replace_password(app, user_bid, identifier, method)
+                assert UserToken.query.filter_by(token=token).count() == 0
+                if failure_kind == "after_write":
+                    message = "password followup failed"
                     raise RuntimeError(message)
 
-        with pytest.raises(RuntimeError, match=r"reset .*failed"):
-            reset_and_fail()
+        with pytest.raises(RuntimeError, match=r"password .*failed"):
+            replace_and_fail()
         assert verify_password(_OLD_PASSWORD, get_password_hash(_credential(user_bid)))
         assert UserToken.query.filter_by(token=token).count() == 1
         assert token_store._cache.get(key) == user_bid.encode()

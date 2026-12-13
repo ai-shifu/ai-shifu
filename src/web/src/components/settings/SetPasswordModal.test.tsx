@@ -21,6 +21,7 @@ const mockGetCaptcha = jest.fn();
 
 const mockUserStoreState = {
   isLoggedIn: true,
+  clearRevokedSession: jest.fn(),
   userInfo: null as {
     mobile: string;
     email: string;
@@ -57,8 +58,11 @@ jest.mock('@/i18n', () => ({
 }));
 
 jest.mock('@/store', () => ({
-  useUserStore: (selector: (state: typeof mockUserStoreState) => unknown) =>
-    selector(mockUserStoreState),
+  useUserStore: Object.assign(
+    (selector: (state: typeof mockUserStoreState) => unknown) =>
+      selector(mockUserStoreState),
+    { getState: () => mockUserStoreState },
+  ),
 }));
 
 jest.mock('@/hooks/use-toast', () => ({
@@ -163,7 +167,7 @@ describe('SetPasswordModal', () => {
     expect(mockVerifyCaptcha).not.toHaveBeenCalled();
   });
 
-  it('submits the email identifier and verification code when setting a password', async () => {
+  it('sets the first password by email without warning or signing out', async () => {
     const onClose = jest.fn();
     const onSuccess = jest.fn();
 
@@ -175,6 +179,9 @@ describe('SetPasswordModal', () => {
       />,
     );
 
+    expect(
+      screen.queryByText('module.settings.passwordResetNotice'),
+    ).not.toBeInTheDocument();
     fireEvent.change(
       screen.getByLabelText('module.settings.verificationCode'),
       {
@@ -200,6 +207,11 @@ describe('SetPasswordModal', () => {
     });
     expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.settings.passwordSetSuccess',
+    });
+    expect(mockUserStoreState.clearRevokedSession).not.toHaveBeenCalled();
+    expect(window.location.replace).not.toHaveBeenCalled();
   });
 
   it.each([

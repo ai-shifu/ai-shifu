@@ -2,7 +2,7 @@
 title: Operator User Management
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-11-20
+last_reviewed: 2026-12-13
 canonical: true
 ---
 
@@ -156,7 +156,8 @@ deployments where learners are provisioned centrally.
   account menu offers `Change password`. Username-only accounts use the
   current password with `POST /api/user/change_password`. Accounts with a
   usable contact default to code verification and can switch to the current
-  password. See [password options and analytics](password-login-design.md).
+  password. Both methods require a new login on every device after a
+  successful change. See [password options and analytics](password-login-design.md).
   The entry emits `user_menu_change_password` on click, and the
   dialog emits `user_password_change_result` with `result=success|failed`
   once per current-password request. No secrets or identifiers are tracked.
