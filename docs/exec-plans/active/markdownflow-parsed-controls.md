@@ -39,7 +39,7 @@ on asking the question in prose.
   agree on.
 - [x] 2026-12-14 07:40 UTC: Rebased on `main` again as one commit and repeated
   the live comparison on the per-session version.
-- [ ] Await review.
+- [ ] 2026-12-14 07:40 UTC: Await review.
 
 ## Surprises & Discoveries
 
@@ -118,6 +118,15 @@ parser.
 - 2026-12-12: The opening guard applies only to parsed-controls lessons and
   counts only prose the stream filter let through, so a withheld `<control>`
   tag is not taken for teaching.
+
+- 2026-12-14: A parsed-controls lesson does not read the model's options as
+  notation again. They were handed over already read, and a second reading
+  merged an option written `a\\.` with a sibling written `a\.`.
+- 2026-12-14: Text withheld after a copied `<control>` tag stays in the stored
+  response, as the body of a written `<interact>` tag already does. Trimming
+  stored model responses would change the history several modules read; the
+  retry message tells the model what the learner was not shown, and the usual
+  withheld text is the tag itself.
 
 ## Outcomes & Retrospective
 

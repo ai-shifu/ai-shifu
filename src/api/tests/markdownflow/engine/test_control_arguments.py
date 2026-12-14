@@ -18,6 +18,7 @@ from markdownflow.engine import (
     InteractionResponseTurn,
     ScriptBundle,
 )
+from markdownflow.engine.engine import Prompts
 from markdownflow.engine.interaction_markup import (
     InteractionMarkupFilter,
     authored_interaction_markup,
@@ -522,6 +523,8 @@ async def test_a_selected_url_value_is_stored_whole() -> None:
         # Text the model reproduces character by character.
         "===Use ?[A | B] for a choice.===",
         "!===\nUse ?[A | B] for a choice.\n!===",
+        # A fence marker inside a variable reference opens no fence.
+        "{{\n```\n}}\n===Use ?[A | B] for a choice.===",
     ],
 )
 def test_a_lesson_the_host_cannot_stand_behind_keeps_its_notation(source: str) -> None:
@@ -615,3 +618,40 @@ async def test_a_host_on_the_notation_may_open_on_a_control_alone() -> None:
     events = [e async for e in engine.run_turn(session)]
     assert calls == 1
     assert events[-1].reason == "interaction"
+
+
+@pytest.mark.anyio
+async def test_an_option_handed_over_parsed_is_not_read_as_notation_again() -> None:
+    # Read as notation, the first option `a\.` would become `a.`, the same as its sibling.
+    source = "Pick.\n?[{{Pick?}} a\\\\. | a\\.]"
+    [question] = _script_questions(source)
+    assert parsed_script(_parsed(source)) is not None
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        yield "Which one?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                json_args=json.dumps(control_arguments(question)),
+                tool_call_id="pick",
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(_parsed(source))
+    [asked] = [
+        e async for e in engine.run_turn(session) if isinstance(e, InteractionRequest)
+    ]
+    assert [option.display for option in asked.spec.options] == ["a\\.", "a."]
+
+
+def test_a_host_that_builds_prompts_by_position_keeps_its_fields() -> None:
+    prompts = Prompts("base", "listen", "syntax", "sandbox", "generic", "review")
+    assert (prompts.html_display, prompts.html_display_generic) == (
+        "sandbox",
+        "generic",
+    )
+    assert prompts.answer_review == "review"
+    assert prompts.syntax_controls == ""
