@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from flask import current_app
 from flaskr.service.user.models import AuthCredential
 from flaskr.service.user.models import UserInfo as UserEntity
-from flaskr.util.timezone import serialize_with_app_timezone
+from flaskr.util.datetime import to_naive_utc, to_utc_iso
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -19,9 +19,7 @@ def coerce_operator_datetime(value: object) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        if value.tzinfo is not None:
-            return value.astimezone(UTC).replace(tzinfo=None)
-        return value
+        return to_naive_utc(value)
     if isinstance(value, str):
         normalized = value.strip()
         if not normalized:
@@ -36,9 +34,7 @@ def coerce_operator_datetime(value: object) -> datetime | None:
                 value,
             )
             return None
-        if parsed.tzinfo is not None:
-            return parsed.astimezone(UTC).replace(tzinfo=None)
-        return parsed
+        return to_naive_utc(parsed)
     current_app.logger.warning(
         "Unexpected operator datetime value type '%s'",
         type(value).__name__,
@@ -51,12 +47,7 @@ def format_operator_datetime(value: object) -> str:
     normalized_value = coerce_operator_datetime(value)
     if not normalized_value:
         return ""
-    serialized_value = serialize_with_app_timezone(
-        current_app._get_current_object(),
-        normalized_value,
-        tz_name="UTC",
-    )
-    return str(serialized_value or "").replace("+00:00", "Z")
+    return to_utc_iso(normalized_value) or ""
 
 
 def load_operator_user_map(user_bids: Sequence[str]) -> dict[str, dict[str, str]]:

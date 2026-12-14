@@ -1,4 +1,5 @@
 import { LIVE_FOLLOW_UP_CAPACITY_SCOPES } from '@/lib/live-voice-capacity-scopes';
+import mockEnglishChat from '@i18n/en-US/modules/chat.json';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
@@ -9,7 +10,20 @@ import { mockLiveVoiceController } from './live-voice-follow-up.test-support';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { code: string; closeCode?: number }) => {
+      if (key === 'module.chat.liveVoiceDiagnosticCode') {
+        return mockEnglishChat.liveVoiceDiagnosticCode.replace(
+          '{code}',
+          options!.code,
+        );
+      }
+      if (key === 'module.chat.liveVoiceDiagnosticWebSocketCode') {
+        return mockEnglishChat.liveVoiceDiagnosticWebSocketCode
+          .replace('{code}', options!.code)
+          .replace('{closeCode}', String(options!.closeCode));
+      }
+      return key;
+    },
     i18n: { language: 'en-US' },
   }),
 }));

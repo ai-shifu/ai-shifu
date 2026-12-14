@@ -1,11 +1,13 @@
 {
   "__namespace__": "module.chapterSetting",
   "addLesson": "添加",
+  "addLessonAriaLabel": "添加小节",
   "chapterName": "章名称",
   "chapterNamePlaceholder": "请输入章名称",
   "chapterSettingsTitle": "章设置",
   "free": "免费",
   "guest": "免登录",
+  "guestIconAlt": "访客",
   "hidden": "隐藏",
   "isHidden": "可见性",
   "learningPermission": "学习权限",

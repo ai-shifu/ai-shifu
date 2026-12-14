@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
 
 from flaskr.dao import db
-from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc
+from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_naive_utc
 
 from .bucket_categories import resolve_credit_bucket_priority
 from .consts import (
@@ -51,6 +50,8 @@ from .wallets import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from flask import Flask
 
 
@@ -86,9 +87,7 @@ class ReservedActivationTarget:
 
 
 def _normalize_utc_datetime(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
+    return to_naive_utc(value)
 
 
 def _datetime_sort_value(value: datetime | None) -> datetime:

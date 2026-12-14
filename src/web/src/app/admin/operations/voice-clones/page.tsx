@@ -103,13 +103,6 @@ const formatOwnerSecondary = (item: AdminOperationVoiceCloneItem) => {
   return contacts.join(' / ');
 };
 
-const formatDuration = (durationMs: number) => {
-  if (!durationMs || durationMs <= 0) {
-    return EMPTY_LABEL;
-  }
-  return `${(durationMs / 1000).toFixed(1)}s`;
-};
-
 const hasPositiveCredits = (value: string) => {
   const amount = Number(value || 0);
   return Number.isFinite(amount) && amount > 0;
@@ -123,6 +116,12 @@ const formatDisplayTime = (value: string) =>
 
 export default function AdminOperationVoiceClonesPage() {
   const { t } = useTranslation();
+  const formatDuration = (durationMs: number) =>
+    durationMs && durationMs > 0
+      ? t('module.operationsVoiceClone.detail.durationSeconds', {
+          seconds: (durationMs / 1000).toFixed(1),
+        })
+      : EMPTY_LABEL;
   const { isReady } = useOperatorGuard();
   const loginMethodsEnabled = useEnvStore(
     (state: EnvStoreState) => state.loginMethodsEnabled,

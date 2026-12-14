@@ -3,6 +3,7 @@ import { ScrollToBottomControl } from 'markdown-flow-ui/scroll';
 import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
+import escape from 'lodash/escape';
 import { useRouter } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -183,11 +184,10 @@ export const LessonConversation = ({
   const router = useRouter();
   const lessonFeedbackSubmitLabel = t('module.chat.lessonFeedbackSubmit');
   const lessonPdfCourseQrLabel = t('module.chat.lessonPdfCourseQrLabel');
-  const askButtonMarkup = useMemo(
-    () =>
-      `<custom-button-after-content><img src="${AskIcon.src}" alt="ask" width="14" height="14" /><span>${t('module.chat.ask')}</span></custom-button-after-content>`,
-    [t],
-  );
+  const askButtonMarkup = useMemo(() => {
+    const askLabel = escape(t('module.chat.ask'));
+    return `<custom-button-after-content><img src="${AskIcon.src}" alt="" width="14" height="14" /><span>${askLabel}</span></custom-button-after-content>`;
+  }, [t]);
   const chatBoxBottomRef = useRef<HTMLDivElement | null>(null);
   const showOutputInProgressToast = useCallback(() => {
     toast({

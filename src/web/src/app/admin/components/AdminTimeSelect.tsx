@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
 const TIME_HOURS = Array.from({ length: 24 }, (_, index) =>
@@ -70,6 +71,7 @@ export default function AdminTimeSelect({
   triggerClassName,
   dropdownClassName,
 }: AdminTimeSelectProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const hourListRef = useRef<HTMLDivElement>(null);
@@ -161,7 +163,7 @@ export default function AdminTimeSelect({
           <div
             ref={hourListRef}
             role='group'
-            aria-label='Hour'
+            aria-label={t('common.core.hour')}
             className='max-h-56 overflow-y-auto border-r border-border p-1'
           >
             {TIME_HOURS.map(item => {
@@ -183,7 +185,7 @@ export default function AdminTimeSelect({
           <div
             ref={minuteListRef}
             role='group'
-            aria-label='Minute'
+            aria-label={t('common.core.minute')}
             className='max-h-56 overflow-y-auto p-1'
           >
             {TIME_MINUTES.map(item => {

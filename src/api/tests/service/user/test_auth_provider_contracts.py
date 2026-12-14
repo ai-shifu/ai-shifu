@@ -116,7 +116,7 @@ def test_phone_challenge_normalizes_number_and_requires_captcha_by_default(
         app, ChallengeRequest(identifier="+86 13800138000", metadata=metadata)
     )
     sender.assert_called_once_with(
-        app, "13800138000", None, None, require_captcha=required
+        app, "13800138000", None, None, require_captcha=required, before_issue=None
     )
     assert response.identifier == "13800138000"
     assert response.expire_in == 0

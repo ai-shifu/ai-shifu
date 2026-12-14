@@ -125,7 +125,12 @@ let mockLanguage = 'zh-CN';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { speed: number }) => {
+      if (key === 'module.chat.listenPlaybackSpeedValue') {
+        return `${options?.speed}x`;
+      }
+      return key;
+    },
     i18n: {
       language: mockLanguage,
       resolvedLanguage: mockLanguage,
@@ -1509,6 +1514,30 @@ describe('ListenModeSlideRenderer', () => {
     expect(onPlayerVisibilityChange).toHaveBeenLastCalledWith(false);
     expect(askOverlay).toHaveClass('slide-ask-overlay--with-player');
     expect(askOverlay).not.toHaveClass('slide-ask-overlay--standalone');
+  });
+
+  it('gives the mobile ask button a single accessible name', () => {
+    render(
+      <ListenModeSlideRenderer
+        items={[
+          {
+            type: 'content',
+            content: 'Hello',
+            element_bid: 'content-1',
+            is_speakable: true,
+          },
+        ]}
+        mobileStyle={true}
+        chatRef={createChatRef()}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', {
+        name: 'module.chat.ask',
+        exact: true,
+      }),
+    ).toBeInTheDocument();
   });
 
   it('keeps the mobile slide layout reserved when controls hide', () => {

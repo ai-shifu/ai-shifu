@@ -58,7 +58,10 @@ jest.mock('next/image', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     i18n: { language: 'en-US' },
-    t: (key: string) => {
+    t: (key: string, options?: { version?: string }) => {
+      if (key === 'component.menus.navigationMenus.versionNumber') {
+        return `v${options?.version}`;
+      }
       if (key === 'component.menus.navigationMenus.version') {
         return mockVersionLabel;
       }
@@ -189,19 +192,10 @@ jest.mock('@/lib/i18n-locales', () => ({
   localeCodes: ['en-US', 'de-DE'],
 }));
 
-jest.mock('../settings/ChangePasswordModal', () => ({
+jest.mock('../settings/PasswordModal', () => ({
   __esModule: true,
-  default: ({ open }: { open: boolean }) =>
-    open ? <div data-testid='change-password-modal' /> : null,
-}));
-
-jest.mock('../settings/SetPasswordModal', () => ({
-  __esModule: true,
-  SetPasswordModal: undefined,
-  default: ({ open }: { open: boolean }) =>
-    open ? (
-      <div data-testid='set-password-modal'>set-password-modal</div>
-    ) : null,
+  default: ({ open, mode }: { open: boolean; mode: 'set' | 'change' }) =>
+    open ? <div data-testid={`${mode}-password-modal`} /> : null,
 }));
 
 jest.mock('@/components/ui/AlertDialog', () => ({
@@ -2001,6 +1995,12 @@ describe('MainMenuModal', () => {
 
       expect(screen.getByText('module.user.login')).toBeInTheDocument();
       expect(screen.queryByText('module.user.logout')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('module.settings.setPassword'),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('module.settings.changePassword'),
+      ).not.toBeInTheDocument();
     },
   );
 
@@ -2094,6 +2094,34 @@ describe('MainMenuModal', () => {
       );
     },
   );
+
+  test('opens the admin password dialog even when tracking throws and closes it on logout', () => {
+    mockUserStoreState.userInfo.has_password = true;
+    mockTrackEvent.mockImplementationOnce(() => {
+      throw new Error('offline');
+    });
+    const menu = (
+      <MainMenuModal
+        open
+        onClose={jest.fn()}
+        onPersonalInfoClick={jest.fn()}
+        surface='admin'
+      />
+    );
+    const { rerender } = render(menu);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.settings.changePassword' }),
+    );
+    expect(screen.getByTestId('change-password-modal')).toBeInTheDocument();
+    mockUserStoreState.isLoggedIn = false;
+    rerender(React.cloneElement(menu, { open: false }));
+    expect(
+      screen.queryByTestId('change-password-modal'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('module.settings.changePassword'),
+    ).not.toBeInTheDocument();
+  });
 
   test('hides change password when password login is unavailable', () => {
     mockEnvState.loginMethodsEnabled = ['phone'];

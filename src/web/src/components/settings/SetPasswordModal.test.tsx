@@ -1,7 +1,16 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import SetPasswordModal from './SetPasswordModal';
+import PasswordModal from './PasswordModal';
+
+const SetPasswordModal = (
+  props: Omit<React.ComponentProps<typeof PasswordModal>, 'mode'>,
+) => (
+  <PasswordModal
+    {...props}
+    mode='set'
+  />
+);
 
 const mockToast = jest.fn();
 const mockSendEmailCode = jest.fn();
@@ -11,6 +20,8 @@ const mockVerifyCaptcha = jest.fn();
 const mockGetCaptcha = jest.fn();
 
 const mockUserStoreState = {
+  isLoggedIn: true,
+  clearRevokedSession: jest.fn(),
   userInfo: null as {
     mobile: string;
     email: string;
@@ -47,8 +58,11 @@ jest.mock('@/i18n', () => ({
 }));
 
 jest.mock('@/store', () => ({
-  useUserStore: (selector: (state: typeof mockUserStoreState) => unknown) =>
-    selector(mockUserStoreState),
+  useUserStore: Object.assign(
+    (selector: (state: typeof mockUserStoreState) => unknown) =>
+      selector(mockUserStoreState),
+    { getState: () => mockUserStoreState },
+  ),
 }));
 
 jest.mock('@/hooks/use-toast', () => ({
@@ -64,38 +78,6 @@ jest.mock('@/api', () => ({
     sendSmsCode: (...args: unknown[]) => mockSendSmsCode(...args),
     setPassword: (...args: unknown[]) => mockSetPassword(...args),
   },
-}));
-
-jest.mock('./SettingBaseModal', () => ({
-  __esModule: true,
-  default: ({
-    open,
-    children,
-    onOk,
-    okDisabled,
-    title,
-    okText,
-  }: {
-    open: boolean;
-    children: React.ReactNode;
-    onOk: () => void;
-    okDisabled?: boolean;
-    title: string;
-    okText: string;
-  }) =>
-    open ? (
-      <div>
-        <h1>{title}</h1>
-        {children}
-        <button
-          type='button'
-          onClick={onOk}
-          disabled={okDisabled}
-        >
-          {okText}
-        </button>
-      </div>
-    ) : null,
 }));
 
 describe('SetPasswordModal', () => {
@@ -185,7 +167,7 @@ describe('SetPasswordModal', () => {
     expect(mockVerifyCaptcha).not.toHaveBeenCalled();
   });
 
-  it('submits the email identifier and verification code when setting a password', async () => {
+  it('sets the first password by email without warning or signing out', async () => {
     const onClose = jest.fn();
     const onSuccess = jest.fn();
 
@@ -197,6 +179,9 @@ describe('SetPasswordModal', () => {
       />,
     );
 
+    expect(
+      screen.queryByText('module.settings.passwordResetNotice'),
+    ).not.toBeInTheDocument();
     fireEvent.change(
       screen.getByLabelText('module.settings.verificationCode'),
       {
@@ -222,6 +207,11 @@ describe('SetPasswordModal', () => {
     });
     expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.settings.passwordSetSuccess',
+    });
+    expect(mockUserStoreState.clearRevokedSession).not.toHaveBeenCalled();
+    expect(window.location.replace).not.toHaveBeenCalled();
   });
 
   it.each([

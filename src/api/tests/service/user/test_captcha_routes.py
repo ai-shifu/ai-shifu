@@ -2,7 +2,9 @@
 
 import base64
 import json
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Barrier
 
 from flasgger.utils import parse_docstring
 from PIL import Image
@@ -205,6 +207,48 @@ def test_send_sms_code_consumes_ticket_once(
     )
     assert response.status_code == 200
     assert body["code"] == 1010
+
+
+def test_concurrent_sms_requests_can_only_spend_one_ticket_once(
+    test_client: object, app: object, monkeypatch: object
+) -> None:
+    from flaskr.common.cache_provider import InMemoryCacheProvider
+    from flaskr.service.user import captcha
+    from flaskr.service.user import utils as user_utils
+
+    cache = InMemoryCacheProvider()
+    monkeypatch.setattr(captcha, "redis", cache)
+    ticket = _get_ticket(test_client, app)
+    before_delete = Barrier(2)
+    delete = cache.delete
+    sent: list[str] = []
+
+    def delete_together(key: str) -> int:
+        # Both requests reach deletion before either can remove the ticket.
+        before_delete.wait(timeout=5)
+        return delete(key)
+
+    def send(mobile: str) -> int:
+        with app.test_client() as client:
+            _, body = _post_json(
+                client,
+                "/api/user/send_sms_code",
+                {"mobile": mobile, "captcha_ticket": ticket},
+            )
+            return body["code"]
+
+    monkeypatch.setattr(cache, "delete", delete_together)
+    monkeypatch.setattr(
+        user_utils,
+        "send_sms_code_ali",
+        lambda _app, mobile, _code: sent.append(mobile) or True,
+    )
+    # Distinct numbers ensure the per-phone cooldown cannot hide ticket reuse.
+    numbers = ["13800138005", "13800138006"]
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(send, numbers))
+    assert sorted(results) == [0, 1010]
+    assert sent == [numbers[results.index(0)]]
 
 
 def test_console_send_sms_code_does_not_require_captcha_ticket(

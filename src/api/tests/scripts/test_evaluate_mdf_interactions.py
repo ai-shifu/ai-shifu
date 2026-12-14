@@ -824,6 +824,34 @@ def test_bundled_offline_replay_checks_question_in_prose(
     assert step["question"]["variable"] == expected["question"]["variable"]
 
 
+@pytest.mark.parametrize(
+    ("extra", "failure"),
+    [("question", "prose_once[0]"), ("quote", "prose_excludes[0]")],
+)
+def test_teleagent_replay_detects_extra_prose_with_one_valid_control(
+    extra: str, failure: str
+) -> None:
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    fixture = next(
+        row for row in catalog if row["id"] == "synthetic-teleagent-feedback"
+    )
+    response = fixture["replay"][1]
+    args = response["calls"][0]["args"]
+    if extra == "question":
+        response["text"] += "\n\n" + args["question"]
+    else:
+        response["text"] += "\n\n> ✓ " + args["feedback"]["accepted_quotes"][0]
+
+    result = asyncio.run(evaluate_case(Case.model_validate(fixture)))
+
+    assert result["status"] == "behavior_failure"
+    assert result["failures"] == [f"step_2.{failure}"]
+    criteria = result["steps"][1]["criteria"]
+    assert criteria["question_count"] == "passed"
+    assert criteria["question.variable"] == "passed"
+    assert criteria["memory"] == "passed"
+
+
 @pytest.mark.parametrize("live", [False, True])
 def test_model_failure_preserves_the_observed_memory_check(live: bool) -> None:
     fixture = _case()

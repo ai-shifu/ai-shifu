@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 
 from flask import Flask, Response, request
 from flaskr.common.config import get_config
@@ -135,7 +135,7 @@ from flaskr.service.user.api import (
     get_account_cancellation_status,
     request_user_account_cancellation,
 )
-from flaskr.util.datetime import parse_naive_utc
+from flaskr.util.datetime import parse_naive_utc, to_naive_utc
 from pydantic import ValidationError
 
 MAX_CONTACT_LENGTH = 320
@@ -201,9 +201,7 @@ def _parse_datetime_filter(
         parsed = datetime.fromisoformat(normalized)
     except ValueError:
         raise_param_error(field_name)
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-    return parsed
+    return to_naive_utc(parsed)
 
 
 def _normalize_query_text(raw_value: object) -> str:

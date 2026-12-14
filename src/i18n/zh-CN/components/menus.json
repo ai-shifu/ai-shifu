@@ -7,6 +7,7 @@
     "language": "语言",
     "openSource": "开源项目",
     "personalInfo": "个性化设置",
-    "version": "版本"
+    "version": "版本",
+    "versionNumber": "v{version}"
   }
 }

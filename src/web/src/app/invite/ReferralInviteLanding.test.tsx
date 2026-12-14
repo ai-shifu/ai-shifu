@@ -114,10 +114,11 @@ describe('ReferralInviteLanding', () => {
     expect(
       screen.getByText('module.referral.inviteLanding.trialHint:{"days":30}'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'AI-Shifu' })).toHaveAttribute(
-      'href',
-      'https://official.example.com',
-    );
+    expect(
+      screen
+        .getByAltText('module.referral.inviteLanding.brandName')
+        .closest('a'),
+    ).toHaveAttribute('href', 'https://official.example.com');
     expect(
       screen.queryByLabelText('module.referral.inviteLanding.codeLabel'),
     ).not.toBeInTheDocument();
@@ -134,10 +135,11 @@ describe('ReferralInviteLanding', () => {
         { skipErrorToast: true },
       ),
     );
-    expect(screen.getByRole('link', { name: 'AI-Shifu' })).toHaveAttribute(
-      'href',
-      'https://ai-shifu.cn',
-    );
+    expect(
+      screen
+        .getByAltText('module.referral.inviteLanding.brandName')
+        .closest('a'),
+    ).toHaveAttribute('href', 'https://ai-shifu.cn');
   });
 
   test('redirects directly from invite-code route without re-entering code', async () => {

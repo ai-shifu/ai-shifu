@@ -7,6 +7,7 @@
     "language": "ภาษา",
     "openSource": "โครงการโอเพนซอร์ส",
     "personalInfo": "การตั้งค่าการปรับให้เหมาะกับคุณ",
-    "version": "เวอร์ชัน"
+    "version": "เวอร์ชัน",
+    "versionNumber": "v{version}"
   }
 }

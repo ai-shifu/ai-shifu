@@ -13,7 +13,7 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
 )
-from flaskr.util.datetime import to_utc_iso
+from flaskr.util.datetime import to_naive_utc, to_utc_iso
 
 from .consts import BILL_CONFIG_KEY_CREDIT_PRECISION, BILL_CONFIG_KEY_ENABLED
 from .value_objects import JsonObjectMap
@@ -160,11 +160,11 @@ def coerce_datetime(value: object) -> datetime | None:
     if value in (None, ""):
         return None
     if isinstance(value, datetime):
-        return value
+        return to_naive_utc(value)
     if isinstance(value, (int, float)):
         if value <= 0:
             return None
-        return datetime.fromtimestamp(value, UTC).replace(tzinfo=None)
+        return to_naive_utc(datetime.fromtimestamp(value, UTC))
     text = str(value).strip()
     if not text:
         return None
@@ -172,14 +172,12 @@ def coerce_datetime(value: object) -> datetime | None:
         epoch_seconds = int(text)
         if epoch_seconds <= 0:
             return None
-        return datetime.fromtimestamp(epoch_seconds, UTC).replace(tzinfo=None)
+        return to_naive_utc(datetime.fromtimestamp(epoch_seconds, UTC))
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
-    if parsed.tzinfo is not None:
-        return parsed.astimezone(UTC).replace(tzinfo=None)
-    return parsed
+    return to_naive_utc(parsed)
 
 
 def normalize_mysql_datetime(value: datetime) -> datetime:

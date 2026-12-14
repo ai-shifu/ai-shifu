@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "Introduce los créditos adicionales",
     "campaignPrice": "Precio de la campaña",
     "campaignPricePlaceholder": "Introduce el precio de la campaña",
+    "currencyFallback": "CNY",
     "dialogTitle": "Crear campaña de planes",
     "editDialogTitle": "Editar campaña de planes",
     "hitOrderCount": "Pedidos que cumplen la promoción",

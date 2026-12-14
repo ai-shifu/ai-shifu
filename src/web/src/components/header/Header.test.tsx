@@ -18,6 +18,7 @@ import {
 } from '@/store/use-shifu';
 
 let mockUseRealShifu = false;
+let mockIsSaving = false;
 const mockSaveMdflow = jest.fn();
 const mockToast = jest.fn();
 const mockTrackEvent = jest.fn();
@@ -48,7 +49,7 @@ jest.mock('@/store', () => ({
     mockUseRealShifu
       ? jest.requireActual('@/store/use-shifu').useShifu()
       : {
-          isSaving: false,
+          isSaving: mockIsSaving,
           error: null,
           currentShifu: mockCurrentShifu,
           actions: {
@@ -162,6 +163,7 @@ const renderHeader = (props: React.ComponentProps<typeof Header> = {}) =>
 describe('Header publish success link', () => {
   beforeEach(() => {
     mockUseRealShifu = false;
+    mockIsSaving = false;
     mockSaveMdflow.mockReset().mockResolvedValue(undefined);
     mockToast.mockReset();
     mockTrackEvent.mockReset();
@@ -334,6 +336,34 @@ describe('Header publish success link', () => {
       [recoveryEvent, { surface: 'publish', action: 'use_saved_draft' }],
       [recoveryEvent, { surface: 'publish', action: 'use_saved_draft' }],
     ]);
+  });
+
+  test('reserves the history label space without a clickable link during autosave', () => {
+    const props = {
+      lessonHistoryUrl: '/shifu/course-1/history?lessonid=lesson-1',
+      lessonHistoryUpdatedAt: new Date(),
+    };
+    const { container, rerender } = render(<Header {...props} />, {
+      wrapper: AlertProvider,
+    });
+    const history = { name: 'module.shifu.history.title' };
+    const label = 'component.header.lastLessonModifiedWithRelativeTime';
+    expect(screen.getByRole('link', history)).toHaveTextContent(label);
+    expect(container.querySelector('.lucide-history')).toHaveClass(
+      'h-4',
+      'w-4',
+    );
+
+    mockIsSaving = true;
+    rerender(<Header {...props} />);
+    expect(screen.queryByRole('link', history)).not.toBeInTheDocument();
+    expect(container.querySelector('.animate-spin')).toHaveClass('h-4', 'w-4');
+    expect(screen.getByText(label)).toHaveClass('invisible');
+
+    mockIsSaving = false;
+    rerender(<Header {...props} />);
+    expect(screen.getByRole('link', history)).toHaveTextContent(label);
+    expect(container.querySelector('.animate-spin')).not.toBeInTheDocument();
   });
 
   test('keeps one accessible tooltip on the lesson history link', async () => {

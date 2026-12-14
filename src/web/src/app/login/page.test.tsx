@@ -16,13 +16,15 @@ const logoutMock = jest.fn(() => Promise.resolve());
 // effect that depends on them re-run on every render.
 const mockRouter = { replace: replaceMock };
 const mockSearchParams = {
-  get: jest.fn(() => null),
+  get: jest.fn<string | null, [string]>(() => null),
 };
 const mockPasswordLogin = jest.fn(
   ({
+    onLoginSuccess,
     forceEmailIdentifier,
     supportEmailIdentifier,
   }: {
+    onLoginSuccess: () => void;
     forceEmailIdentifier?: boolean;
     supportEmailIdentifier?: boolean;
   }) => (
@@ -30,14 +32,22 @@ const mockPasswordLogin = jest.fn(
       data-testid='password-login'
       data-force-email-identifier={String(Boolean(forceEmailIdentifier))}
       data-support-email-identifier={String(Boolean(supportEmailIdentifier))}
-    />
+    >
+      <button
+        type='button'
+        aria-label='Complete sign-in'
+        onClick={onLoginSuccess}
+      />
+    </div>
   ),
 );
 const mockEmailLogin = jest.fn(
   ({
+    onLoginSuccess,
     loginContext,
     courseId,
   }: {
+    onLoginSuccess: () => void;
     loginContext?: string;
     courseId?: string;
   }) => (
@@ -45,7 +55,13 @@ const mockEmailLogin = jest.fn(
       data-testid='email-login'
       data-login-context={loginContext}
       data-course-id={courseId}
-    />
+    >
+      <button
+        type='button'
+        aria-label='Complete sign-in'
+        onClick={onLoginSuccess}
+      />
+    </div>
   ),
 );
 
@@ -115,18 +131,29 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/components/auth/PhoneLogin', () => ({
-  PhoneLogin: ({ isActive }: { isActive: boolean }) => (
+  PhoneLogin: ({
+    isActive,
+    onLoginSuccess,
+  }: {
+    isActive: boolean;
+    onLoginSuccess: () => void;
+  }) => (
     <div
       data-testid='phone-login'
       data-active={isActive}
     >
       <input aria-label='Phone number' />
+      <button
+        type='button'
+        aria-label='Complete sign-in'
+        onClick={onLoginSuccess}
+      />
     </div>
   ),
 }));
 
 jest.mock('@/components/auth/EmailLogin', () => ({
-  EmailLogin: (props: { loginContext?: string; courseId?: string }) =>
+  EmailLogin: (props: Parameters<typeof mockEmailLogin>[0]) =>
     mockEmailLogin(props),
 }));
 
@@ -139,10 +166,8 @@ jest.mock('@/components/auth/GoogleLoginButton', () => ({
 }));
 
 jest.mock('@/components/auth/PasswordLogin', () => ({
-  PasswordLogin: (props: {
-    forceEmailIdentifier?: boolean;
-    supportEmailIdentifier?: boolean;
-  }) => mockPasswordLogin(props),
+  PasswordLogin: (props: Parameters<typeof mockPasswordLogin>[0]) =>
+    mockPasswordLogin(props),
 }));
 
 jest.mock('@/components/language-select', () => ({
@@ -249,6 +274,7 @@ describe('AuthPage', () => {
     i18n.language = 'zh-CN';
     i18n.resolvedLanguage = 'zh-CN';
     jest.clearAllMocks();
+    mockSearchParams.get.mockReset().mockReturnValue(null);
     mockPasswordLogin.mockClear();
     mockEmailLogin.mockClear();
     mockUserState.userInfo = null;
@@ -258,6 +284,27 @@ describe('AuthPage', () => {
     mockEnvState.loginMethodsEnabled = ['phone'];
     mockEnvState.defaultLoginMethod = 'phone';
     mockEnvState.runtimeConfigLoaded = true;
+  });
+
+  describe.each(['phone', 'email', 'password'])('%s sign-in', method => {
+    it.each([
+      ['/c/course?lessonid=1#outline', '/c/course?lessonid=1#outline'],
+      ['/admin/orders', '/admin'],
+      ['/admin/orders#paid', '/admin/orders#paid'],
+      ['//example.invalid/c', '/admin'],
+    ])('returns to a local destination for %s', async (redirect, expected) => {
+      mockEnvState.loginMethodsEnabled = [method];
+      mockEnvState.defaultLoginMethod = method;
+      mockSearchParams.get.mockImplementation(key =>
+        key === 'redirect' ? redirect : null,
+      );
+      render(<AuthPage />);
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Complete sign-in' }),
+      );
+      expect(replaceMock).toHaveBeenCalledWith(expected);
+    });
   });
 
   it.each([

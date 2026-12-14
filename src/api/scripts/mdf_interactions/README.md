@@ -1,14 +1,14 @@
 # Interaction evaluation coverage
 
-The bundled catalog has 29 cases, including 17 derived from distinct Langfuse
-sessions and 12 synthetic cases. The 12-case smoke suite covers choice, text,
+The bundled catalog has 30 cases, including 17 derived from distinct Langfuse
+sessions and 13 synthetic cases. The 13-case smoke suite covers choice, text,
 and combined submissions, including one-option navigation. The navigation
 fixtures check the authored option, require an explicit click, and verify that
 fixed choices preserve learner memory. Both observation paths accept any
 navigation question, including an empty title. They check the button's
 submitted value, the scenario-specific question after the click, and unchanged
 memory across the click. Preparation prose can omit a reminder to click.
-The full catalog includes 11 replay-only cases.
+The full catalog includes 10 replay-only cases.
 
 ## Teaching paths
 
@@ -27,6 +27,7 @@ The full catalog includes 11 replay-only cases.
 | Ask about the required format, return to the same question, then answer it | `clarify-before-answering` |
 | Receive a targeted hint, revise the answer, then complete the exercise | `lf-feedback-missing-branch` |
 | See evidence-based guidance with the original input hint, then submit a correction | `lf-feedback-checking-placeholder` |
+| Read one follow-up about a sales analysis task and answer it after reload | `synthetic-teleagent-feedback` |
 
 ## Replay regressions
 
@@ -37,6 +38,7 @@ The full catalog includes 11 replay-only cases.
 | Unauthored pause before a question or at a section divider | `lf-extra-pause-06`, `continue-without-authored-pause` |
 | Wrong answer ID, control-only retry after withheld prose, or missing feedback branch | `lf-feedback-wrong-answer-id`, `lf-feedback-control-only-retry`, `lf-feedback-missing-branch` |
 | Wrong input hint on a checking-direction response is restored without a retry | `lf-feedback-checking-placeholder` |
+| Feedback evidence adds no extra quote or repeated question, and the two answers keep separate memory keys | `synthetic-teleagent-feedback` |
 | Literal markup in a code fence versus a control written into teaching prose | `synthetic-literal-control`, `synthetic-narrated-fallback` |
 | Retry budget exhausted after repeated invalid calls | `synthetic-retry-exhaustion` |
 | Blank submission after reload leaves the question pending | `synthetic-blank-answer-reload` |
@@ -75,6 +77,13 @@ guidance, with runnable lesson steps and feedback based on the learner response.
 The new teaching paths and corrective responses are authored fixtures. Opaque
 course groups and case tags record structural provenance. The catalog omits
 source identifiers, raw prompts, generated reasoning, and private metadata.
+
+`synthetic-teleagent-feedback` reconstructs a December 13, 2026 draft preview
+issue from the reported short learner answer and follow-up question. The
+lesson, surrounding prose, tool calls and second answer are synthetic. No
+production trace was imported. Replay checks the exact question in the
+model's prose and its matching control binding. Live checks allow the model
+to phrase the follow-up differently and judge its intent and pacing.
 
 When curating a case, identify the behavior that would fail independently of
 the existing cases. A different topic, paraphrased prompt, or one extra option

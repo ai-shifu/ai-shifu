@@ -122,6 +122,8 @@ import {
 const asModelIndex = (model: string | null | undefined): ModelIndex | null =>
   model && /^[1-9]$/.test(model) ? (model as ModelIndex) : null;
 
+const DEFAULT_COURSE_KEYWORD = 'AIGC';
+
 interface Shifu {
   description: string;
   bid: string;
@@ -227,7 +229,18 @@ export default function ShifuSettingDialog({
     billingEnabled &&
     billingOverview?.debug_allowed === false;
   const selectModelHint = t('module.shifuSetting.modelOptions.hint');
-  const [keywords, setKeywords] = useState(['AIGC']);
+  const [keywords, setKeywords] = useState([DEFAULT_COURSE_KEYWORD]);
+  const presentKeyword = (keyword: string) => {
+    if (keyword !== DEFAULT_COURSE_KEYWORD) {
+      return keyword;
+    }
+    const translated = t('module.shifuSetting.defaultKeyword', {
+      defaultValue: DEFAULT_COURSE_KEYWORD,
+    });
+    return translated && translated !== 'module.shifuSetting.defaultKeyword'
+      ? translated
+      : DEFAULT_COURSE_KEYWORD;
+  };
   const [shifuImage, setShifuImage] = useState<File | null>(null);
   const [imageError, setImageError] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -2592,7 +2605,7 @@ export default function ShifuSettingDialog({
                         variant='secondary'
                         className='flex items-center gap-1'
                       >
-                        {keyword}
+                        {presentKeyword(keyword)}
                         <button
                           type='button'
                           disabled={currentShifu?.readonly}

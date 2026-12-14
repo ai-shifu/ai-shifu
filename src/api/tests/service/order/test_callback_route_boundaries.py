@@ -235,3 +235,88 @@ def test_matching_integration_uses_latest_order_snapshot_and_exact_owner(
         else:
             with pytest.raises(RuntimeError, match="does not match"):
                 callback._require_matching_integration(*args)
+
+
+def test_scoped_alipay_form_callback_preserves_payload_with_request_logging(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: object,
+) -> None:
+    from pathlib import Path
+    from urllib.parse import urlencode
+
+    from alipay.aop.api.util.SignatureUtils import get_sign_content, sign_with_rsa2
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from flaskr.common.log import init_log
+    from flaskr.service.billing.customization import ProviderCredentialContext
+    from flaskr.service.order.payment_providers.alipay import AlipayProvider
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pkcs1_pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    ).decode()
+    pkcs1_raw = "".join(pkcs1_pem.splitlines()[1:-1])
+    pub_pem = (
+        key.public_key()
+        .public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
+    pub_raw = "".join(pub_pem.splitlines()[1:-1])
+
+    app = Flask(__name__)
+    app.config["LOGGING_PATH"] = str(Path(str(tmp_path)) / "test.log")
+    init_log(app)
+    callback.register_callback_handler(app, "/api/callback")
+
+    context = ProviderCredentialContext(
+        integration_bid="int-ali-1",
+        creator_bid="owner-1",
+        provider="alipay",
+        public_config={"app_id": "alipay-app-test"},
+        secret_config={"app_private_key": pkcs1_raw, "alipay_public_key": pub_raw},
+        callback_token="int-ali-1.token",
+    )
+    billing_mock = Mock(return_value=SimpleNamespace(matched=False))
+    legacy_mock = Mock(return_value=True)
+    integration_mock = Mock()
+    monkeypatch.setattr(
+        callback, "resolve_provider_credential_context", Mock(return_value=context)
+    )
+    monkeypatch.setattr(
+        callback, "get_payment_provider", Mock(return_value=AlipayProvider())
+    )
+    monkeypatch.setattr(callback, "apply_billing_native_notification", billing_mock)
+    monkeypatch.setattr(callback, "success_buy_record_from_native", legacy_mock)
+    monkeypatch.setattr(callback, "_require_matching_integration", integration_mock)
+
+    form_fields = {
+        "out_trade_no": "attempt-form-1",
+        "trade_no": "trade-form-1",
+        "trade_status": "TRADE_SUCCESS",
+        "total_amount": "9.90",
+        "charset": "utf-8",
+    }
+    form_fields["sign"] = sign_with_rsa2(
+        pkcs1_raw, get_sign_content(form_fields), "utf-8"
+    )
+    form_fields["sign_type"] = "RSA2"
+
+    response = app.test_client().post(
+        "/api/order/webhooks/alipay/int-ali-1.token",
+        data=urlencode(form_fields),
+        content_type="application/x-www-form-urlencoded",
+    )
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "success"
+    integration_mock.assert_called_once_with(
+        "alipay", "attempt-form-1", "owner-1", "int-ali-1"
+    )
+    legacy_mock.assert_called_once()
+    log_text = (Path(str(tmp_path)) / "test.log").read_text(encoding="utf-8")
+    assert "<sensitive body omitted>" in log_text
+    assert form_fields["sign"] not in log_text

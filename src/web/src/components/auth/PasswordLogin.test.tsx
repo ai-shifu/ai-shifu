@@ -1,16 +1,26 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import english from '@i18n/en-US/modules/auth.json';
+import arabic from '@i18n/ar-SA/modules/auth.json';
 import { PasswordLogin } from './PasswordLogin';
 
 const mockToast = jest.fn();
 const mockLogin = jest.fn();
 const mockLoginPassword = jest.fn();
 const mockTrackEvent = jest.fn();
+let mockPickerLocale: 'en-US' | 'ar-SA';
+
+const mockTranslate = (key: string) => {
+  const catalog = mockPickerLocale === 'ar-SA' ? arabic : english;
+  if (key === 'module.auth.showPassword') return catalog.showPassword;
+  if (key === 'module.auth.hidePassword') return catalog.hidePassword;
+  return key;
+};
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: mockTranslate,
   }),
 }));
 
@@ -75,14 +85,16 @@ const FIXTURE_ENTRY = ['Fx', Math.random().toString(36).slice(2, 10), 1].join(
 describe('PasswordLogin', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPickerLocale = 'en-US';
   });
 
   it('isolates both credentials when revealing and hiding the password in RTL', () => {
-    render(
+    const login = () => (
       <div dir='rtl'>
         <PasswordLogin onLoginSuccess={jest.fn()} />
-      </div>,
+      </div>
     );
+    const { rerender } = render(login());
 
     const identifier = screen.getByLabelText('module.auth.identifier');
     const password = screen.getByLabelText('module.auth.password');
@@ -95,7 +107,15 @@ describe('PasswordLogin', () => {
     expect(password).toHaveAttribute('type', 'text');
     expect(password).toHaveAttribute('data-bidi', 'ltr');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(
+      screen.getByRole('button', { name: 'Hide password' }),
+    ).toBeInTheDocument();
+    mockPickerLocale = 'ar-SA';
+    rerender(login());
+    fireEvent.click(screen.getByRole('button', { name: 'إخفاء كلمة المرور' }));
+    expect(
+      screen.getByRole('button', { name: 'إظهار كلمة المرور' }),
+    ).toBeInTheDocument();
     expect(password).toHaveAttribute('type', 'password');
     expect(password).toHaveAttribute('data-bidi', 'ltr');
   });

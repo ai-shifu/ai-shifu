@@ -87,6 +87,35 @@ describe('useGoogleAuth analytics contract', () => {
       ([eventName]) => eventName === 'learner_login_result',
     );
 
+  it.each([
+    ['/c/course?mode=listen#lesson', '/admin', '/c/course?mode=listen#lesson'],
+    ['//example.invalid', '/c/saved', '/c/saved'],
+    [undefined, '//example.invalid', '/admin'],
+  ])(
+    'returns a local destination after a successful OAuth exchange',
+    async (fallbackRedirect, saved, expected) => {
+      mockGoogleOauthCallback.mockResolvedValue(
+        successfulGoogleCallbackResponse,
+      );
+      mockGetGoogleOAuthRedirect.mockReturnValue(saved);
+      const onSuccess = jest.fn();
+      const { result } = renderHook(() => useGoogleAuth({ onSuccess }));
+
+      await act(async () => {
+        const session = await result.current.finalizeGoogleLogin({
+          code: 'oauth-code-private',
+          state: 'expected-state',
+          fallbackRedirect,
+        });
+        expect(session.redirect).toBe(expected);
+      });
+      expect(onSuccess).toHaveBeenCalledWith(
+        successfulGoogleCallbackResponse.data.userInfo,
+        expected,
+      );
+    },
+  );
+
   it('records the accepted OAuth start before the request and a bounded start failure', async () => {
     mockGoogleOauthStart.mockRejectedValue(new Error('private OAuth detail'));
     const { result } = renderHook(() => useGoogleAuth());

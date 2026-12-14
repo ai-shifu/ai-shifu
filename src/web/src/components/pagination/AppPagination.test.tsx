@@ -2,6 +2,10 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { AppPagination } from './AppPagination';
 
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
 describe('AppPagination', () => {
   test('hides pagination when only one page is available', () => {
     render(
@@ -18,9 +22,7 @@ describe('AppPagination', () => {
       />,
     );
 
-    expect(
-      screen.queryByRole('navigation', { name: 'pagination' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
   test('disables previous on the first page and moves forward', () => {

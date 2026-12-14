@@ -115,6 +115,7 @@
     "ownerRequired": "يمكن لمسؤول هذه الدورة فقط تنفيذ هذا الإجراء.",
     "publicationRequired": "يتاح هذا الإجراء بعد نشر الدورة."
   },
+  "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "عند التفعيل، يبدأ المتعلم هذه الدورة في وضع الاستماع افتراضيًا",
   "defaultListenModeTitle": "الفتح في وضع الاستماع افتراضيًا",
   "draftConflictDescription": "عُدّلت هذه الدورة بواسطة {phone}. حمّل أحدث محتوى للاطلاع على أحدث التغييرات.",

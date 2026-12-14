@@ -1005,9 +1005,9 @@ def _stream_turn(
             session = session_holder.get("session")
             prepared = event.prepared_content if session is not None else None
             if not persisted and prepared is not None:
-                # Structured feedback is complete and its correction is pending before
-                # any text is yielded. Commit that whole response on the host thread;
-                # a disconnect cannot restore the original answered question.
+                # Streaming hosts may already have shown the prose. Commit the
+                # complete text and pending correction before exposing the control
+                # so a disconnect cannot restore the original answered question.
                 prepared = _prepared_lesson_text(prepared)
                 if debug_store is not None:
                     debug_store.save(

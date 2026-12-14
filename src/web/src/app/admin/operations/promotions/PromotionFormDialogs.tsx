@@ -1261,6 +1261,9 @@ export const PackageCampaignDialog = ({
                                             <span className='shrink-0 text-sm text-muted-foreground'>
                                               {resolveCampaignPriceCurrencySymbol(
                                                 option.currency,
+                                                t(
+                                                  'module.operationsPromotion.packageCampaign.currencyFallback',
+                                                ),
                                               )}
                                             </span>
                                           )}

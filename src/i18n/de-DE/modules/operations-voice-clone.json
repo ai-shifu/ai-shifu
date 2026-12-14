@@ -24,6 +24,7 @@
     "courseId": "Kurskennung",
     "createdAt": "Erstellt am",
     "displayName": "Sprachbezeichnung",
+    "durationSeconds": "{seconds}s",
     "empty": "Kein Datensatz ausgewählt",
     "failureDetail": "Einzelheiten zum Ausfall",
     "minimax": "MiniMax Info",

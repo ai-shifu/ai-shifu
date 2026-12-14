@@ -24,6 +24,7 @@
     "courseId": "Course ID",
     "createdAt": "Created At",
     "displayName": "Voice Name",
+    "durationSeconds": "{seconds}s",
     "empty": "No record selected",
     "failureDetail": "Failure Details",
     "minimax": "MiniMax Info",

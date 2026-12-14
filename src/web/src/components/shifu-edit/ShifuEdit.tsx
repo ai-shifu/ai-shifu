@@ -2,11 +2,9 @@
 import React, {
   useState,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useCallback,
   useRef,
-  useSyncExternalStore,
 } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -17,8 +15,7 @@ import { Rnd } from 'react-rnd';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronLeft,
-  Columns2,
-  ListCollapse,
+  ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -75,7 +72,12 @@ import {
   useOnboarding,
 } from '@/hooks/use-onboarding';
 import { ONBOARDING_TARGET_IDS } from '@/lib/onboarding-targets';
-import { EditorSidePanel, type EditorPanel } from './EditorSidePanel';
+import { EditorSidePanel } from './EditorSidePanel';
+import {
+  OUTLINE_DEFAULT_WIDTH,
+  PROMPT_DEFAULT_WIDTH,
+  useEditorPanels,
+} from './use-editor-panels';
 import './shifu-edit.scss';
 
 const MarkdownFlowEditor = dynamic(
@@ -90,23 +92,7 @@ const MarkdownFlowEditor = dynamic(
   },
 );
 
-// Include large landscape iPads with a connected pointer.
-const COMPACT_EDITOR_QUERY =
-  '(width < 1280px), (max-width: 1440px) and (any-pointer: coarse)';
-const compactSnapshot = () =>
-  window.matchMedia?.(COMPACT_EDITOR_QUERY).matches ?? false;
-const subscribeCompact = (notify: () => void) => {
-  const query = window.matchMedia?.(COMPACT_EDITOR_QUERY);
-  query?.addEventListener('change', notify);
-  return () => query?.removeEventListener('change', notify);
-};
-const desktopSnapshot = () => false;
-
-const OUTLINE_DEFAULT_WIDTH = 256;
-const OUTLINE_COLLAPSED_WIDTH = 60;
 const OUTLINE_STORAGE_KEY = 'shifu-outline-panel-width';
-const DEBUG_TOGGLE_BUTTON_CLASS =
-  'h-8 w-8 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 const SUPPORTED_EDITOR_TRIGGER_SOURCES = new Set([
   'editor_entry',
   'manual_create',
@@ -176,39 +162,9 @@ const ScriptEditor = ({
   const isInitialized = useUserStore(state => state.isInitialized);
   const isGuest = useUserStore(state => state.isGuest);
   const refreshUserInfo = useUserStore(state => state.refreshUserInfo);
-  const [foldOutlineTree, setFoldOutlineTree] = useState(false);
+  const [resizingOutline, setResizingOutline] = useState(false);
   const [outlineWidth, setOutlineWidth] = useState(OUTLINE_DEFAULT_WIDTH);
   const [editMode, setEditMode] = useState<EditMode>('quickEdit' as EditMode);
-  const compact = useSyncExternalStore(
-    subscribeCompact,
-    compactSnapshot,
-    desktopSnapshot,
-  );
-  const [compactPanel, setCompactPanel] = useState<EditorPanel | null>(null);
-  const [desktopDebugOpen, setDesktopDebugOpen] = useState(false);
-  const isDebugPanelOpen = compact
-    ? compactPanel === 'simulation'
-    : desktopDebugOpen;
-  const compactCatalogOpen = compactPanel === 'catalog';
-  const CatalogIcon = compactCatalogOpen ? PanelLeftClose : PanelLeftOpen;
-  const SimulationIcon = isDebugPanelOpen ? PanelRightClose : PanelRightOpen;
-  const catalogExpanded = compact || !foldOutlineTree;
-  const backgroundInert = compact && compactPanel !== null;
-  const panelOpener = useRef<HTMLButtonElement | null>(null);
-  const debugToggleButtonRef = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!compact) {
-      panelOpener.current = null;
-      setCompactPanel(null);
-    } else if (!compactPanel && panelOpener.current) {
-      const opener = panelOpener.current.disabled
-        ? debugToggleButtonRef.current
-        : panelOpener.current;
-      opener?.focus({ preventScroll: true });
-      panelOpener.current = null;
-    }
-  }, [compact, compactPanel]);
-  const restoreDebugToggleFocusRef = useRef(false);
   const [isDebugPreparing, setIsDebugPreparing] = useState(false);
   const [addChapterDialogOpen, setAddChapterDialogOpen] = useState(false);
   const [isDraftConflictDialogOpen, setIsDraftConflictDialogOpen] =
@@ -257,6 +213,22 @@ const ScriptEditor = ({
     autosavePaused,
     failedLessonSaves = [],
   } = useShifu();
+  const {
+    layout,
+    catalogOverlay,
+    catalogOpen,
+    simulationOpen: isDebugPanelOpen,
+    activeOverlay,
+    catalogToggle,
+    simulationToggle,
+    activatePanel,
+    closePanel,
+    dismissCatalogBackdrop,
+  } = useEditorPanels(Boolean(currentShifu?.bid));
+  const compact = layout === 'compact';
+  const splitView = !compact && isDebugPanelOpen;
+  const CatalogIcon = catalogOpen ? PanelLeftClose : PanelLeftOpen;
+  const SimulationIcon = isDebugPanelOpen ? PanelRightClose : PanelRightOpen;
   const activeFailedSave = failedLessonSaves.find(
     failure => failure.outlineId === currentNode?.bid,
   );
@@ -1061,29 +1033,10 @@ const ScriptEditor = ({
     });
   }, [draftConflictMode, latestDraftMeta, syncDraftFromRemote]);
 
-  const activateCompactPanel = (
-    panel: EditorPanel,
-    opener: HTMLButtonElement,
-    entry: 'panel_control' | 'debug',
-  ) => {
-    panelOpener.current = opener;
-    if (entry === 'panel_control' && compactPanel === panel) {
-      setCompactPanel(null);
-      if (currentShifu?.bid)
-        void trackEvent('creator_editor_panel_fold', { panel });
-      return;
-    }
-    setCompactPanel(panel);
-    if (currentShifu?.bid)
-      void trackEvent('creator_editor_panel_open', { panel, entry });
-  };
-
   const handleToggleDebugPanel = (
     event: React.MouseEvent<HTMLButtonElement>,
   ) => {
     const { currentTarget } = event;
-    restoreDebugToggleFocusRef.current =
-      !compact && currentTarget === currentTarget.ownerDocument.activeElement;
     if (
       !isDebugPanelOpen &&
       isKeyboardButtonActivation(event) &&
@@ -1098,19 +1051,8 @@ const ScriptEditor = ({
         mdflow,
       );
     }
-    if (compact) {
-      activateCompactPanel('simulation', currentTarget, 'panel_control');
-    } else {
-      setDesktopDebugOpen(prev => !prev);
-    }
+    activatePanel('simulation', currentTarget);
   };
-
-  useLayoutEffect(() => {
-    if (restoreDebugToggleFocusRef.current) {
-      restoreDebugToggleFocusRef.current = false;
-      debugToggleButtonRef.current?.focus({ preventScroll: true });
-    }
-  }, [isDebugPanelOpen]);
 
   const handleHideUnusedVariables = useCallback(async () => {
     if (!currentShifu?.bid) return;
@@ -1162,14 +1104,8 @@ const ScriptEditor = ({
   }, [selectedHistoryVersionId]);
 
   const handleChapterSelect = useCallback(() => {
-    if (!isDebugPanelOpen) {
-      return;
-    }
-    if (compact) setCompactPanel(null);
-    else setDesktopDebugOpen(false);
-    stopDebugRun();
-    resetDebugSession();
-  }, [compact, isDebugPanelOpen, stopDebugRun, resetDebugSession]);
+    closePanel('simulation');
+  }, [closePanel]);
 
   const handleStartDebug = async (
     event: React.MouseEvent<HTMLButtonElement>,
@@ -1187,9 +1123,7 @@ const ScriptEditor = ({
       return targetOutline !== currentNodeBidRef.current;
     };
     trackLessonPreviewClick('start', targetShifu, targetOutline, targetMdflow);
-    if (compact)
-      activateCompactPanel('simulation', event.currentTarget, 'debug');
-    else setDesktopDebugOpen(true);
+    activatePanel('simulation', event.currentTarget, 'debug');
     setIsDebugPreparing(true);
     resetDebugSession();
 
@@ -1595,7 +1529,7 @@ const ScriptEditor = ({
     currentShifu?.bid,
   );
 
-  const outlineToggleLabel = foldOutlineTree
+  const outlineToggleLabel = !catalogOpen
     ? t('module.chat.openCatalog')
     : t('module.chat.closeCatalog');
   const debugToggleLabel = isDebugPanelOpen
@@ -1652,6 +1586,7 @@ const ScriptEditor = ({
     (_event: unknown, _direction: unknown, ref: HTMLElement) => {
       const width = updateOutlineWidthFromElement(ref);
       persistOutlineWidth(width);
+      setResizingOutline(false);
     },
     [persistOutlineWidth, updateOutlineWidthFromElement],
   );
@@ -1663,10 +1598,9 @@ const ScriptEditor = ({
       });
     }
   };
-  const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
-    trackOutlineToggle(foldOutlineTree, isKeyboardButtonActivation(event));
-    setFoldOutlineTree(prev => !prev);
-  };
+  const chapterName = currentNode?.parent_bid
+    ? chapters.find(chapter => chapter.bid === currentNode.parent_bid)?.name
+    : null;
 
   if (isHistoryPage) {
     return (
@@ -1717,8 +1651,6 @@ const ScriptEditor = ({
                     <MarkdownFlowLink
                       prefix={t('module.shifu.creationArea.descriptionPrefix')}
                       suffix={t('module.shifu.creationArea.descriptionSuffix')}
-                      linkText='MarkdownFlow'
-                      title={`${t('module.shifu.creationArea.descriptionPrefix')} MarkdownFlow ${t('module.shifu.creationArea.descriptionSuffix')}`}
                       targetUrl='https://markdownflow.ai/docs'
                     />
                   </p>
@@ -1891,57 +1823,88 @@ const ScriptEditor = ({
           historyBlocked={Boolean(currentLessonHistoryUrl)}
         />
       )}
-      {compact && (
-        <nav className='flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b bg-white px-3 py-1'>
-          <Button
-            type='button'
-            variant='ghost'
-            className='h-11 px-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
-            aria-haspopup='dialog'
-            aria-controls='editor-side-catalog'
-            aria-expanded={compactCatalogOpen}
-            onClick={event => {
-              trackOutlineToggle(
-                !compactCatalogOpen,
-                isKeyboardButtonActivation(event),
-              );
-              activateCompactPanel(
-                'catalog',
-                event.currentTarget,
-                'panel_control',
-              );
-            }}
+      <nav className='editor-panel-controls'>
+        <Button
+          ref={catalogToggle}
+          type='button'
+          variant='ghost'
+          aria-label={catalogOverlay ? undefined : outlineToggleLabel}
+          title={outlineToggleLabel}
+          aria-haspopup={catalogOverlay ? 'dialog' : undefined}
+          aria-controls='editor-side-catalog'
+          aria-expanded={catalogOpen}
+          onClick={event => {
+            activatePanel('catalog', event.currentTarget);
+            trackOutlineToggle(!catalogOpen, isKeyboardButtonActivation(event));
+          }}
+        >
+          <CatalogIcon aria-hidden='true' />
+          {t('module.shifu.catalog')}
+        </Button>
+        <div className='flex min-w-0 flex-1 items-center gap-2 text-sm'>
+          {chapterName && (
+            <span className='hidden min-w-0 max-w-[45%] items-center gap-2 text-muted-foreground sm:flex'>
+              <span className='truncate'>{chapterName}</span>
+              <ChevronRight
+                aria-hidden='true'
+                className='size-3.5 shrink-0 rtl:rotate-180'
+              />
+            </span>
+          )}
+          <span
+            className='truncate font-medium'
+            title={currentNode?.name}
           >
-            <CatalogIcon aria-hidden='true' />
-            {t('module.shifu.catalog')}
-          </Button>
-          <Button
+            {currentNode?.name}
+          </span>
+        </div>
+        <Button
+          ref={simulationToggle}
+          type='button'
+          variant='ghost'
+          data-testid='learning-simulation-toggle'
+          aria-label={compact ? undefined : debugToggleLabel}
+          title={debugToggleLabel}
+          aria-haspopup={compact ? 'dialog' : undefined}
+          aria-controls='editor-side-simulation'
+          aria-expanded={isDebugPanelOpen}
+          disabled={creditInsufficientAudience === null}
+          onClick={handleToggleDebugPanel}
+        >
+          {t('module.shifu.previewArea.title')}
+          <SimulationIcon aria-hidden='true' />
+        </Button>
+      </nav>
+      <div
+        className='editor-workspace relative min-h-0 flex-1 overflow-hidden'
+        data-catalog-docked={catalogOpen && !catalogOverlay}
+        data-resizing={resizingOutline}
+        style={
+          {
+            '--editor-outline-width': `${outlineWidth}px`,
+          } as React.CSSProperties
+        }
+      >
+        {activeOverlay === 'catalog' && (
+          <button
             type='button'
-            variant='ghost'
-            className='h-11 px-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
-            aria-haspopup='dialog'
-            data-testid='learning-simulation-toggle'
-            ref={debugToggleButtonRef}
-            aria-controls='editor-side-simulation'
-            aria-expanded={isDebugPanelOpen}
-            disabled={creditInsufficientAudience === null}
-            onClick={handleToggleDebugPanel}
-          >
-            {t('module.shifu.previewArea.title')}
-            <SimulationIcon aria-hidden='true' />
-          </Button>
-        </nav>
-      )}
-      <div className='relative flex min-h-0 flex-1 overflow-hidden'>
+            tabIndex={-1}
+            aria-hidden='true'
+            aria-label={t('module.chat.closeCatalog')}
+            className='absolute inset-0 z-30 bg-slate-950/10'
+            onClick={dismissCatalogBackdrop}
+          />
+        )}
         <EditorSidePanel
           panel='catalog'
-          compact={compact}
-          open={compactCatalogOpen}
+          overlay={catalogOverlay}
+          open={catalogOpen}
+          toggleRef={catalogToggle}
           title={t('module.shifu.catalog')}
           closeLabel={t('module.chat.closeCatalog')}
           onClose={keyboardClick => {
+            closePanel('catalog');
             trackOutlineToggle(false, keyboardClick);
-            setCompactPanel(null);
           }}
         >
           <Rnd
@@ -1952,77 +1915,44 @@ const ScriptEditor = ({
               bottomLeft: false,
               bottomRight: false,
               left: false,
-              right: !compact && !foldOutlineTree,
+              right: !catalogOverlay && catalogOpen,
               top: false,
               topLeft: false,
               topRight: false,
             }}
-            size={{
-              width: compact
-                ? '100%'
-                : foldOutlineTree
-                  ? OUTLINE_COLLAPSED_WIDTH
-                  : outlineWidth,
-              height: '100%',
-            }}
-            minWidth={
-              compact
-                ? 0
-                : foldOutlineTree
-                  ? OUTLINE_COLLAPSED_WIDTH
-                  : OUTLINE_DEFAULT_WIDTH
-            }
-            maxWidth={compact ? '100%' : '40%'}
+            size={{ width: outlineWidth, height: '100%' }}
+            minWidth={catalogOverlay ? 0 : OUTLINE_DEFAULT_WIDTH}
+            maxWidth={catalogOverlay ? '100%' : '40vw'}
+            onResizeStart={() => setResizingOutline(true)}
             onResize={handleOutlineResize}
             onResizeStop={handleOutlineResizeStop}
-            className={cn(
-              'bg-white overflow-hidden !transform-none',
-              compact
-                ? 'min-h-0 flex-1'
-                : 'shrink-0 border-r transition-[width] duration-200',
-            )}
+            className='min-h-0 flex-1 bg-white !transform-none'
             style={{ position: 'relative' }}
           >
-            <div className='flex h-full flex-col px-2 py-4'>
-              <div className='flex items-center justify-between gap-3 px-2'>
-                {!compact && (
-                  <button
-                    type='button'
-                    onClick={toggle}
-                    aria-expanded={!foldOutlineTree}
-                    aria-label={outlineToggleLabel}
-                    className='flex shrink-0 items-center gap-2 rounded border bg-white p-1 text-sm hover:bg-gray-100 max-xl:min-h-11 max-xl:min-w-11 max-md:border-0'
-                  >
-                    <ListCollapse className='h-5 w-5' />
-                  </button>
-                )}
-                {catalogExpanded && (
-                  <Button
-                    variant='outline'
-                    className={compact ? 'h-11 flex-1' : 'h-8 flex-1'}
-                    size='sm'
-                    disabled={currentShifu?.readonly}
-                    onClick={handleAddChapterClick}
-                  >
-                    <Plus />
-                    {t('module.shifu.newChapter')}
-                  </Button>
-                )}
+            <div className='flex h-full flex-col overflow-hidden px-2 py-4'>
+              <div className={cn('flex px-2', catalogOverlay && 'pe-12')}>
+                <Button
+                  variant='outline'
+                  className='h-8 flex-1 any-pointer-coarse:min-h-11'
+                  size='sm'
+                  disabled={currentShifu?.readonly}
+                  onClick={handleAddChapterClick}
+                >
+                  <Plus />
+                  {t('module.shifu.newChapter')}
+                </Button>
               </div>
-
-              {catalogExpanded && (
-                <div className='mt-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-10'>
-                  <ol className='text-sm'>
-                    <OutlineTree
-                      items={chapters}
-                      onChange={newChapters => {
-                        actions.setChapters([...newChapters]);
-                      }}
-                      onChapterSelect={handleChapterSelect}
-                    />
-                  </ol>
-                </div>
-              )}
+              <div className='mt-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-10'>
+                <ol className='text-sm'>
+                  <OutlineTree
+                    items={chapters}
+                    onChange={newChapters => {
+                      actions.setChapters([...newChapters]);
+                    }}
+                    onChapterSelect={handleChapterSelect}
+                  />
+                </ol>
+              </div>
             </div>
           </Rnd>
         </EditorSidePanel>
@@ -2036,65 +1966,33 @@ const ScriptEditor = ({
           onFooterAction={handleAddChapterConfirm}
         />
 
-        <div className='relative flex min-h-0 min-w-0 flex-1 overflow-hidden text-sm'>
-          {/* Reserve the editor's share so embedded slides keep their layout while the pane is closed. */}
-          {!compact && !isDebugPanelOpen && (
-            <div
-              aria-hidden='true'
-              className='flex-1'
-            />
-          )}
+        <div
+          className='editor-panes'
+          data-layout={layout}
+          data-split={splitView}
+        >
           <div
-            className={cn(
-              'min-w-0 flex-1 overflow-auto',
-              !compact && !isDebugPanelOpen && 'absolute inset-0',
-            )}
-            inert={backgroundInert || undefined}
+            className='editor-prompt'
+            ref={node => {
+              node?.toggleAttribute('inert', activeOverlay !== null);
+            }}
             data-testid='teaching-prompt-workspace'
           >
             <div
               className={cn(
                 'pt-5 px-6 pb-10 max-md:p-4 flex flex-col h-full w-full mx-auto',
-                !compact && isDebugPanelOpen
-                  ? 'pr-0'
-                  : 'max-w-[900px] relative',
+                splitView && 'pe-3',
               )}
+              style={{ maxWidth: splitView ? undefined : PROMPT_DEFAULT_WIDTH }}
             >
               {currentNode?.depth && currentNode.depth > 0 ? (
                 <>
-                  <div
-                    className={cn(
-                      'items-center pb-2',
-                      compact
-                        ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1'
-                        : 'flex gap-3',
-                    )}
-                  >
-                    <div
-                      className={
-                        compact
-                          ? 'contents'
-                          : 'flex flex-1 min-w-0 items-baseline gap-2'
-                      }
-                    >
-                      <h2
-                        className={cn(
-                          'text-base font-semibold text-foreground',
-                          compact
-                            ? 'break-words'
-                            : 'whitespace-nowrap shrink-0',
-                        )}
-                      >
+                  <div className='editor-prompt-header flex flex-wrap items-center gap-x-3 gap-y-1 pb-2'>
+                    <div className='flex min-w-0 grow items-baseline gap-2'>
+                      <h2 className='text-base font-semibold text-foreground shrink-0 max-w-full break-words'>
                         {t('module.shifu.creationArea.title')}
                       </h2>
-                      <p
-                        className={cn(
-                          'min-w-0 text-xs leading-5 text-muted-foreground',
-                          compact
-                            ? 'row-start-2 col-span-full'
-                            : 'flex-1 truncate',
-                        )}
-                      >
+                      <p className='min-w-0 w-16 grow truncate text-xs leading-5 text-muted-foreground'>
                         <MarkdownFlowLink
                           prefix={t(
                             'module.shifu.creationArea.descriptionPrefix',
@@ -2102,20 +2000,11 @@ const ScriptEditor = ({
                           suffix={t(
                             'module.shifu.creationArea.descriptionSuffix',
                           )}
-                          linkText='MarkdownFlow'
-                          title={`${t('module.shifu.creationArea.descriptionPrefix')} MarkdownFlow ${t('module.shifu.creationArea.descriptionSuffix')}`}
                           targetUrl='https://markdownflow.ai/docs'
                         />
                       </p>
                     </div>
-                    <div
-                      className={cn(
-                        'flex items-center gap-2',
-                        compact
-                          ? 'col-start-2 row-start-1 [&_button]:min-h-11'
-                          : 'ml-auto mr-2 flex-wrap',
-                      )}
-                    >
+                    <div className='flex items-center gap-2 flex-wrap ms-auto any-pointer-coarse:[&_button]:min-h-11 max-md:[&_button]:min-h-11'>
                       <Tabs
                         value={editMode}
                         onValueChange={value => setEditMode(value as EditMode)}
@@ -2151,24 +2040,6 @@ const ScriptEditor = ({
                         )}
                         {t('module.shifu.previewArea.action')}
                       </Button>
-                      {!compact && !isDebugPanelOpen && (
-                        <Button
-                          ref={debugToggleButtonRef}
-                          data-testid='learning-simulation-toggle'
-                          type='button'
-                          variant='outline'
-                          size='icon'
-                          className={cn(
-                            DEBUG_TOGGLE_BUTTON_CLASS,
-                            'xl:absolute xl:top-[60px] xl:right-[-13px] z-10 max-xl:ms-auto max-xl:size-11',
-                          )}
-                          onClick={handleToggleDebugPanel}
-                          aria-label={debugToggleLabel}
-                          title={debugToggleLabel}
-                        >
-                          <Columns2 className='h-4 w-4' />
-                        </Button>
-                      )}
                     </div>
                   </div>
                   {isLoading ? (
@@ -2202,48 +2073,25 @@ const ScriptEditor = ({
             </div>
           </div>
 
-          {!compact && (
-            <div className='w-10 shrink-0 px-1 pt-[60px]'>
-              {isDebugPanelOpen && (
-                <Button
-                  ref={debugToggleButtonRef}
-                  data-testid='learning-simulation-toggle'
-                  type='button'
-                  variant='outline'
-                  size='icon'
-                  className={DEBUG_TOGGLE_BUTTON_CLASS}
-                  onClick={handleToggleDebugPanel}
-                  aria-label={debugToggleLabel}
-                  title={debugToggleLabel}
-                >
-                  <Columns2 className='h-4 w-4' />
-                </Button>
-              )}
-            </div>
-          )}
           <EditorSidePanel
             panel='simulation'
-            compact={compact}
+            overlay={compact}
             open={isDebugPanelOpen}
+            toggleRef={simulationToggle}
+            covered={activeOverlay === 'catalog'}
             title={t('module.shifu.previewArea.title')}
             closeLabel={t('module.shifu.previewArea.close')}
-            onClose={() => setCompactPanel(null)}
+            onClose={() => closePanel('simulation')}
           >
-            {creditInsufficientAudience !== null &&
-            (compact || isDebugPanelOpen || debugItems.length > 0) ? (
+            {creditInsufficientAudience !== null && (
               <div
-                aria-hidden={(!compact && !isDebugPanelOpen) || undefined}
                 className={cn(
-                  'min-h-0 min-w-0 flex-1 overflow-auto',
-                  compact ? 'p-4' : 'pt-5 pe-6 pb-10',
-                  !compact &&
-                    !isDebugPanelOpen &&
-                    'invisible pointer-events-none',
+                  'min-h-0 flex-1 overflow-auto',
+                  compact ? 'p-4' : 'pt-5 ps-3 pe-6 pb-10',
                 )}
               >
                 <div className='h-full'>
                   <DebugPanel
-                    showHeading={!compact}
                     isLoading={debugLoading}
                     errorMessage={debugErrorMessage || undefined}
                     items={debugItems}
@@ -2282,7 +2130,7 @@ const ScriptEditor = ({
                   />
                 </div>
               </div>
-            ) : null}
+            )}
           </EditorSidePanel>
         </div>
 

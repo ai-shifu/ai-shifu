@@ -182,6 +182,11 @@ def test_set_password_requires_login_and_verification_code(
     assert body["code"] == 0
     assert body["data"]["success"] is True
 
+    # Initial setup must keep the session used to set the first password.
+    info = test_client.get("/api/user/info", headers=headers).get_json(force=True)
+    assert info["code"] == 0
+    assert info["data"]["has_password"] is True
+
     # Second attempt should be rejected as already set.
     resp2, body2 = _post_json(
         test_client,

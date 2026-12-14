@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
 import Image, { type StaticImageData } from 'next/image';
+import { useTranslation } from 'react-i18next';
 
 import { useEnvStore } from '@/store/env-store';
 
@@ -13,6 +14,7 @@ import { DEFAULT_WIDE_LOGO, resolveWideLogoSource } from './logo-source';
  * @returns
  */
 export const LogoWithText = ({ direction, size = 64 }) => {
+  const { t } = useTranslation();
   const isRow = direction === 'row';
   const flexFlow = isRow ? 'row nowrap' : 'column nowrap';
   const logoHorizontal = useEnvStore(state => state.logoHorizontal);
@@ -64,7 +66,7 @@ export const LogoWithText = ({ direction, size = 64 }) => {
         >
           <Image
             src={wideLogoSrc}
-            alt='logo'
+            alt={t('common.core.logo')}
             width={wideWidth}
             height={size}
             style={{
@@ -80,7 +82,7 @@ export const LogoWithText = ({ direction, size = 64 }) => {
           />
           <Image
             src={squareLogoSrc}
-            alt='logo'
+            alt={t('common.core.logo')}
             width={size}
             height={size}
             style={{

@@ -7,8 +7,8 @@ from collections.abc import AsyncIterator
 import pytest
 from markdownflow.engine import Engine, InteractionResponseTurn, Session
 from markdownflow.engine.direction import (
-    direction_history,
     feedback_retry_history,
+    visible_feedback_history,
 )
 from markdownflow.engine.tools import Deps
 from pydantic_ai.messages import (
@@ -50,8 +50,8 @@ def test_projected_rejection_stays_alive_only_for_its_turn() -> None:
 
         accepted = ModelResponse(parts=[TextPart("Complete replacement")])
         assert id(accepted) not in deps.hidden_feedback_responses
-        saved = direction_history(
-            [*projected, accepted], {}, deps.hidden_feedback_responses
+        saved = visible_feedback_history(
+            [*projected, accepted], deps.hidden_feedback_responses
         )
         assert saved[-1] is accepted
         assert (

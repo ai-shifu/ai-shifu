@@ -115,6 +115,7 @@
     "ownerRequired": "Solo la persona responsable del curso puede realizar esta acción.",
     "publicationRequired": "Esta acción estará disponible cuando se publique el curso."
   },
+  "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "Si está activado, los alumnos empezarán este curso en modo Escuchar de forma predeterminada",
   "defaultListenModeTitle": "Abrir en modo Escuchar de forma predeterminada",
   "draftConflictDescription": "{phone} ha actualizado este curso. Carga el contenido más reciente para seguir editando de forma segura.",

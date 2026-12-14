@@ -39,8 +39,8 @@ import { useTracking, EVENT_NAMES } from '@/hooks/use-tracking';
 import { useEnvStore } from '@/store/env-store';
 import { environment } from '@/config/environment';
 import { resolveWideLogoSource } from '@/components/logo/logo-source';
-import SetPasswordModal from '../settings/SetPasswordModal';
-import ChangePasswordModal from '../settings/ChangePasswordModal';
+import PasswordModal from '../settings/PasswordModal';
+import { passwordContacts } from '../settings/password-contacts';
 import SessionManagerModal from '../settings/SessionManagerModal';
 import CourseMemoryDialog from '../settings/CourseMemoryDialog';
 
@@ -85,7 +85,9 @@ const AboutVersion = ({
   const { trackEvent } = useTracking();
   const appVersion = environment.appVersion;
   const appBuildSha = environment.appBuildSha.slice(0, 7);
-  const versionText = `v${appVersion}${appBuildSha ? ` (${appBuildSha})` : ''}`;
+  const versionText = `${t('component.menus.navigationMenus.versionNumber', {
+    version: appVersion,
+  })}${appBuildSha ? ` (${appBuildSha})` : ''}`;
 
   // This component mounts with the portal content, after the version is visible.
   useEffect(() => {
@@ -148,16 +150,16 @@ const MainMenuModal = ({
   const isPasswordEnabled = Array.isArray(loginMethodsEnabled)
     ? loginMethodsEnabled.includes('password')
     : false;
-  const hasMobile =
-    typeof userInfo?.mobile === 'string' && userInfo.mobile.trim() !== '';
-  const hasEmail =
-    typeof userInfo?.email === 'string' && userInfo.email.trim() !== '';
-  // An account that already has a password changes it with the current one;
-  // this is the only password path for operator-created username accounts.
-  const canChangePassword =
-    isPasswordEnabled && Boolean(userInfo?.has_password);
-  const canSetPassword =
-    isPasswordEnabled && !canChangePassword && (hasMobile || hasEmail);
+  const { phone, email } = passwordContacts(userInfo);
+  const passwordMode = userInfo?.has_password ? 'change' : 'set';
+  const showPassword =
+    isLoggedIn &&
+    isPasswordEnabled &&
+    (passwordMode === 'change' || Boolean(phone || email));
+  const passwordLabel =
+    passwordMode === 'change'
+      ? t('module.settings.changePassword')
+      : t('module.settings.setPassword');
 
   const { trackEvent } = useTracking();
   const previewMode = useSystemStore(state => state.previewMode);
@@ -234,57 +236,41 @@ const MainMenuModal = ({
     onPersonalInfoClick();
   };
 
-  const [setPasswordModalOpen, setSetPasswordModalOpen] = useState(false);
-  const onSetPasswordClick = (evt: React.MouseEvent) => {
-    evt.preventDefault();
-    evt.stopPropagation();
-    trackEvent(EVENT_NAMES.USER_MENU_SET_PASSWORD, {});
-    if (!isLoggedIn) {
-      trackEvent(EVENT_NAMES.POP_LOGIN, { from: 'user_menu_set_password' });
-      shifu.loginTools.openLogin();
-      return;
-    }
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const passwordContext = `${userInfo?.user_id ?? ''}:${passwordMode}`;
+  useEffect(() => {
+    setPasswordOpen(false);
+  }, [passwordContext, showPassword]);
 
-    setSetPasswordModalOpen(true);
-    onClose?.(evt);
-  };
-  const [changePasswordModalOpen, setChangePasswordModalOpen] = useState(false);
-  const onChangePasswordClick = (evt: React.MouseEvent) => {
-    evt.preventDefault();
-    evt.stopPropagation();
-    trackEvent(EVENT_NAMES.USER_MENU_CHANGE_PASSWORD, {});
-    setChangePasswordModalOpen(true);
-    onClose?.(evt);
-  };
-  const changePasswordRow = canChangePassword ? (
+  const passwordRow = showPassword ? (
     <button
       type='button'
       className={cn(styles.mainMenuModalRow, 'px-2.5')}
-      onClick={onChangePasswordClick}
-      title={t('module.settings.changePassword')}
+      onClick={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        setPasswordOpen(true);
+        onClose?.(event);
+        try {
+          void Promise.resolve(
+            trackEvent(
+              passwordMode === 'change'
+                ? EVENT_NAMES.USER_MENU_CHANGE_PASSWORD
+                : EVENT_NAMES.USER_MENU_SET_PASSWORD,
+              {},
+            ),
+          ).catch(() => {});
+        } catch {
+          // The password dialog must work even if tracking is unavailable.
+        }
+      }}
+      title={passwordLabel}
     >
       <KeyRound
         className={styles.rowIcon}
         size={16}
       />
-      <div className={styles.rowTitle}>
-        {t('module.settings.changePassword')}
-      </div>
-    </button>
-  ) : null;
-
-  const setPasswordRow = canSetPassword ? (
-    <button
-      type='button'
-      className={cn(styles.mainMenuModalRow, 'px-2.5')}
-      onClick={onSetPasswordClick}
-      title={t('module.settings.setPassword')}
-    >
-      <KeyRound
-        className={styles.rowIcon}
-        size={16}
-      />
-      <div className={styles.rowTitle}>{t('module.settings.setPassword')}</div>
+      <div className={styles.rowTitle}>{passwordLabel}</div>
     </button>
   ) : null;
 
@@ -485,8 +471,7 @@ const MainMenuModal = ({
               </span>
             </LanguageSelect>
           </div>
-          {setPasswordRow}
-          {changePasswordRow}
+          {passwordRow}
           {sessionsRow}
           <button
             type='button'
@@ -617,14 +602,11 @@ const MainMenuModal = ({
           }}
         />
       ) : null}
-      <SetPasswordModal
-        open={setPasswordModalOpen}
-        onClose={() => setSetPasswordModalOpen(false)}
+      <PasswordModal
+        open={showPassword && passwordOpen}
+        mode={passwordMode}
+        onClose={() => setPasswordOpen(false)}
         onSuccess={refreshUserInfo}
-      />
-      <ChangePasswordModal
-        open={changePasswordModalOpen}
-        onClose={() => setChangePasswordModalOpen(false)}
       />
     </>
   );

@@ -46,10 +46,19 @@ This repository includes a small set of scripts focused on internationalization 
 - scripts/check_backend_hardcoded_cn.py
   - Fails if Chinese (CJK) characters are found hardcoded in backend Python. All user‑facing text must use i18n keys.
 
+- scripts/check_naive_utc.py
+  - Rejects `replace(tzinfo=None)` under `src/api/flaskr/` outside `to_naive_utc()` in `src/api/flaskr/util/datetime.py`. That call keeps the wall clock and drops the offset.
+  - Regression tests: `python -m unittest discover -s scripts -p 'test_check_naive_utc.py'`.
+
 - scripts/check_uow_commit_sites.py
   - Ratchet for the backend unit-of-work migration (`src/api/flaskr/dao/uow.py`): counts `db.session.commit()` call sites under `src/api/flaskr/` outside `dao/` and compares them with `docs/generated/uow-commit-baseline.json`.
   - Fails when any file gains call sites, and also when sites disappear without shrinking the baseline; run with `--update` after a migration so the baseline only ratchets down.
   - Runs in lefthook pre-commit and in the `Static Checks` workflow; the migration plan lives in `docs/exec-plans/completed/uow-commit-site-migration.md`.
+
+- scripts/check_utc_iso_serialization.py
+  - Fails when backend production code joins `isoformat()` or `strftime()` to a `Z` suffix, including across lines and inside an f-string, or replaces `+00:00` with `Z`.
+  - The only allowed implementation is the body of `to_utc_iso()` in `src/api/flaskr/util/datetime.py`. Code after that function is checked. `fmt()` calls the helper.
+  - Runs in lefthook pre-commit and in the lint workflow.
 
 Notes
 - Legacy allowlists for unused/missing translations have been removed; CI enforces clean state by default.

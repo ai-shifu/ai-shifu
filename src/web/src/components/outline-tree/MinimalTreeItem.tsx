@@ -323,6 +323,10 @@ const MinimalTreeItemComponent = React.forwardRef<
         chapter={
           shouldShowMeta
             ? {
+                settingsAriaLabel: showChapter
+                  ? t('module.chapterSetting.chapterSettingsTitle')
+                  : t('module.chapterSetting.lessonSettingsTitle'),
+                addAriaLabel: t('module.chapterSetting.addLessonAriaLabel'),
                 onSettingsClick: handleChapterSettingsClick,
                 lessonStatus: showLessonSettings ? (
                   <div className='outline-tree_badges'>

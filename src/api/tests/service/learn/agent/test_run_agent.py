@@ -3398,24 +3398,36 @@ def test_echoed_memory_is_hidden_across_recall_without_rejecting_the_control(
 
 @pytest.mark.parametrize("preview_mode", [False, True])
 @pytest.mark.parametrize("disconnect", [False, True])
-@pytest.mark.parametrize("prefix", [False, True])
+@pytest.mark.parametrize(
+    ("prefix", "streaming", "listen"),
+    [
+        pytest.param(False, False, False, id="buffered"),
+        pytest.param(True, False, False, id="buffered-after-lookup"),
+        pytest.param(False, True, False, id="streamed-reading"),
+        pytest.param(False, True, True, id="streamed-listening"),
+    ],
+)
 @pytest.mark.parametrize("invalid_direction", [False, True])
-def test_validated_direction_is_durable_before_first_visible_feedback(
+def test_correction_is_saved_before_buffered_feedback_or_streamed_controls(
     app: object,
     calls: list,
     monkeypatch: pytest.MonkeyPatch,
     preview_mode: bool,
     disconnect: bool,
     prefix: bool,
+    streaming: bool,
+    listen: bool,
     invalid_direction: bool,
 ) -> None:
-    """Use the real bridge/store so a disconnect restores the correction, not its old input."""
+    """Restore the pending correction after a disconnect at either delivery boundary."""
     import json
+    from unittest.mock import Mock
 
     from flaskr.service.learn.agent import session_store
+    from flaskr.service.learn.agent.legacy_protocol import unrenderable_reason
     from markdownflow import bridge
     from markdownflow.engine import Engine
-    from pydantic_ai.messages import RetryPromptPart
+    from pydantic_ai.messages import RetryPromptPart, TextPart
     from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
     rule = "First give one checking direction, one aspect per round."
@@ -3427,14 +3439,23 @@ def test_validated_direction_is_durable_before_first_visible_feedback(
     wrong = "A program executes without prior memory storage."
     original_question = "What must happen before a program runs?"
     question = "Where does the processor obtain its *first instruction*?"
-    rendered = "> " + wrong + "\n\n" + question
+    quote = f'You wrote "{wrong}" Consider the first step.\n\n'
+    teaching = quote + question
+    lead = "Review submitted evidence.\n\n" if prefix else ""
+    expected = lead + teaching
+    correction = "Prepare the program in memory before automatic execution."
     first_correction = 3 if prefix else 2
     valid_correction = first_correction + int(invalid_direction)
     requests = 0
-    learner = f"direction-host-{preview_mode}-{disconnect}-{prefix}-{invalid_direction}"
-    lesson = (
-        f"direction-lesson-{preview_mode}-{disconnect}-{prefix}-{invalid_direction}"
+    case = (
+        f"{preview_mode}-{disconnect}-{prefix}-{streaming}-{listen}-{invalid_direction}"
     )
+    learner = f"direction-host-{case}"
+    lesson = f"direction-lesson-{case}"
+    voice = Mock()
+    voice.speak.return_value = []
+    voice.finish.return_value = []
+    monkeypatch.setattr(run_agent, "LessonVoice", lambda *_a, **_k: voice)
     monkeypatch.setattr(bridge, "BUFFER_LIMIT", 1)
     monkeypatch.setattr(
         run_agent, "save_agent_session", session_store.save_agent_session
@@ -3454,7 +3475,7 @@ def test_validated_direction_is_durable_before_first_visible_feedback(
         if requests == 1:
             yield original_question
         if requests == 2 and prefix:
-            yield "Review submitted evidence.\n\n"
+            yield lead
             yield {
                 0: DeltaToolCall(
                     name="recall", json_args='{"key":"unused"}', tool_call_id="read"
@@ -3469,8 +3490,13 @@ def test_validated_direction_is_durable_before_first_visible_feedback(
                     and "criterion must copy original author text" in str(part.content)
                     for part in messages[-1].parts
                 )
+            if streaming and requests == first_correction:
+                yield quote
+                yield question
+            elif not streaming:
+                yield "Rejected feedback.\n" if invalid else teaching
             args["question"] = question
-            args["direction"] = {
+            args["feedback" if streaming else "direction"] = {
                 "answer_id": "original",
                 "rule_quote": rule,
                 "aspect_limit": 1,
@@ -3482,7 +3508,6 @@ def test_validated_direction_is_durable_before_first_visible_feedback(
                         else criterion,
                         "submission_quote": wrong,
                         "observed_issue": "Your answer denies prior storage.",
-                        "guiding_question": question,
                     }
                 ],
             }
@@ -3490,6 +3515,13 @@ def test_validated_direction_is_durable_before_first_visible_feedback(
         elif requests == valid_correction + 1:
             yield "Accepted."
             args = {"type": "single", "question": "", "options": [{"display": "Next"}]}
+            if streaming:
+                args["feedback"] = {
+                    "answer_id": "correction",
+                    "submission_quote": correction,
+                    "phase": "accepted",
+                    "reason": "The answer now includes prior storage.",
+                }
             call_id = "next"
         yield {
             0: DeltaToolCall(
@@ -3504,7 +3536,12 @@ def test_validated_direction_is_durable_before_first_visible_feedback(
             engine=Engine(
                 FunctionModel(stream_function=stream),
                 render="none",
+                memory_admission=True,
                 memory_recall=True,
+                feedback_contract=streaming,
+                stream_answer_feedback=streaming,
+                interaction_check=unrenderable_reason,
+                pauses_from_notation=True,
                 legacy_interact_args=False,
             ),
             script=script,
@@ -3513,40 +3550,71 @@ def test_validated_direction_is_durable_before_first_visible_feedback(
             outline_bid=lesson,
             user_input=answer,
             preview_mode=preview_mode,
+            listen=listen,
         )
 
     list(run())
     calls.clear()
+    voice.reset_mock()
     response = run(wrong)
+    visible = []
+    saw_feedback = False
     for event in response:
+        visible.append(event)
         assert event.type != GeneratedType.INTERACTION
-        if event.type == GeneratedType.CONTENT and wrong in str(event.content):
+        if not saw_feedback and len(_narration(visible)) > len(lead):
+            saw_feedback = True
+            if not streaming:
+                break
+            assert not any(name == "record_content" for name, _ in calls)
+        if streaming and event.type == GeneratedType.BREAK:
             break
     else:
         pytest.fail("No visible validated feedback")
+    assert saw_feedback
     saved = session_store.load_agent_session(app, learner, lesson)
     assert saved is not None
-    assert saved.pending[0].tool_call_id == "correction"
+    (pending,) = saved.pending
+    assert pending.tool_call_id == "correction"
+    assert pending.spec.question == pending.spec.variable == question
+    assert pending.spec.source_question == original_question
+    assert pending.spec.placeholder == "Answer"
+    assert saved.memory == {original_question: wrong}
     assert not saved.answers
     assert not saved.finished
-    if not preview_mode:
-        assert (
-            next(kw for name, kw in calls if name == "record_content")["content"]
-            == ("Review submitted evidence.\n\n" if prefix else "") + rendered
+    assert (
+        "".join(
+            part.content
+            for message in saved.messages
+            for part in message.parts
+            if isinstance(part, TextPart)
         )
+        == original_question + expected
+    )
+    assert (
+        next(kw for name, kw in calls if name == "record_content")["content"]
+        == expected
+    )
+    if streaming:
+        assert _narration(visible) == expected
+    if listen:
+        assert "".join(call.args[0] for call in voice.speak.call_args_list) == expected
     if disconnect:
         response.close()
     else:
-        list(response)
+        visible.extend(response)
+        assert _narration(visible) == expected
+        (control,) = [e for e in visible if e.type == GeneratedType.INTERACTION]
+        assert control.interaction_question == question
     restored = session_store.load_agent_session(app, learner, lesson)
     assert restored is not None
     assert restored.pending[0].tool_call_id == "correction"
-    if not preview_mode:
-        assert len([c for c in calls if c[0] == "record_content"]) == 1
-    list(run("Prepare the program in memory before automatic execution."))
+    assert len([c for c in calls if c[0] == "record_content"]) == 1
+    list(run(correction))
     accepted = session_store.load_agent_session(app, learner, lesson)
     assert accepted is not None
     assert accepted.pending[0].tool_call_id == "next"
+    assert accepted.memory == {original_question: wrong, question: correction}
     assert requests == valid_correction + 1
 
 

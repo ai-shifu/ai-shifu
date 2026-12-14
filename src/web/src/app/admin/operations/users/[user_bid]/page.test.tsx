@@ -933,7 +933,9 @@ describe('AdminOperationUserDetailPage', () => {
     expect(
       screen.getAllByText('module.operationsUser.detail.title').length,
     ).toBeGreaterThan(0);
-    const breadcrumb = screen.getByRole('navigation', { name: 'breadcrumb' });
+    const breadcrumb = screen.getByRole('navigation', {
+      name: 'component.navigation.breadcrumb',
+    });
     expect(
       within(breadcrumb)
         .getByText('module.operationsUser.detail.title')

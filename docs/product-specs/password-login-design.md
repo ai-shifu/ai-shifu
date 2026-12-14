@@ -2,7 +2,7 @@
 title: Password Login Feature Design
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-10-31
+last_reviewed: 2026-12-14
 canonical: true
 ---
 
@@ -20,8 +20,24 @@ Add password login capability to AI-Shifu, allowing users to log in via **phone 
 | New user registration (email) | Enter email → Get verification code → Verify → Set password → Done |
 | Existing user sets password | Logged in → Account settings → Set password |
 | Password login | Enter phone/email + password → Login |
-| Forgot password | Enter phone/email → Get verification code → Verify → Reset password |
-| Change password | Logged in → Enter old password + new password → Done |
+| Forgot password | Sign in using an available login method → Account menu → Change password → Verify by code |
+| Change password | Verify by code or current password → Enter and confirm the new password |
+
+The learner and admin menus offer Change password to signed-in accounts
+with a password when password login is enabled. Default to SMS for a usable
+phone, otherwise email. Offer a choice when both contacts are available.
+Use read-only account contacts. Ask for an image challenge on repeated
+password-change SMS requests only when the server requires it.
+Switching channels clears verification input. Users can switch to their
+current password and back. Without a usable contact only the current
+password is available. First-time setup still uses Set password.
+
+For either verification method, warn before submission that every device,
+including this one, will need to sign in again. After a successful change,
+clear the local session and return to login, even if another tab already
+cleared the token or registered a guest. Preserve a new authenticated login
+in another tab and skip the redirect in that case. First-time setup keeps
+existing sessions. The login screen has no separate recovery form.
 
 ### 1.2 Password and session consistency
 
@@ -34,19 +50,84 @@ transaction. A committed intervening password write invalidates that evidence.
 
 Ordinary password changes compare the verified old hash with a freshly locked
 credential before writing, so a concurrent change cannot be silently overwritten.
-They preserve existing sessions. Verification-code password recovery updates the
-same effective account password, including when another linked contact is used
-for recovery, and deletes every persisted session in one unit of work. Session
-cache entries, refresh markers and attribution are evicted only after the outer
-transaction commits; rollback retains the original password and sessions.
+Verification-code recovery updates the same effective account password,
+including when another linked contact is used for recovery. Both methods
+write the new password and revoke every session in one unit of work. Session
+cache entries, refresh markers and attribution are evicted only after the
+outer transaction commits. Rollback retains the original password and sessions.
 
 Session issuance uses the same account lock as password writes. A session saved
-before recovery commits is revoked by recovery; stale password evidence cannot
-issue a session afterward. Other authentication methods remain authorized by
-their own existing rules. Cache eviction is best-effort: durable session rows
+before either change commits is revoked by that change. Stale password evidence
+cannot issue a session afterward. Other authentication methods remain authorized
+by their own existing rules. Cache eviction is best-effort. Durable session rows
 remain authoritative even if eviction fails or an earlier login's delayed cache
-callback runs after recovery. Verification-code consumption and attempt limits
+callback runs after a change. Verification-code consumption and attempt limits
 retain their existing fail-closed behavior.
+
+### 1.3 Password change analytics
+
+The product team compares the last seven days of code delivery and completed
+changes by method to decide whether the default channel works and whether
+people need the password fallback. In the learner and admin account menus,
+count raw requests from signed-in users with passwords, including teachers
+in preview when using their own accounts. Exclude guests, initial setup,
+disabled password login, local validation failures and blocked duplicates.
+The central tracking policy still applies to excluded identities and traffic.
+
+- `user_password_verification_attempt` fires once just before each accepted
+  send-code or change request. A retry with a CAPTCHA ticket starts a new
+  attempt after image verification. Loading an image or failing the image
+  check alone does not count as a send request.
+- `user_password_verification_result` fires once at request settlement,
+  before local session cleanup for either change method. A successful change
+  measures API success only. Returning to login generates no second change
+  event and requires no payload change. Drop late results after an analytics
+  identity change. Each retry is a new attempt. A pending
+  request blocks repeat clicks. Opening, closing or switching without a
+  request contributes no attempts.
+- The flat payload contains only low-cardinality non-personal enums.
+  `action` is `send_code` or `change_password`. `method` is `phone`, `email`,
+  `fallback` (current password with a code option) or `current_password`
+  (no contact). Only results add `result` of `success` or `failed`.
+  For `phone` and `send_code`, the additional result `captcha_required`
+  means the server requested an image challenge and sent no message.
+  The product team tracks its share of phone send results over seven days
+  to decide whether to adjust the challenge threshold. Exclude that result
+  from the denominator for send success. Existing events and historical
+  counts are unchanged. No ticket, contact or risk counter is recorded.
+- Report successes divided by terminal results by action and method, plus
+  fallback change attempts divided by all change attempts with a code option.
+  No identifiers, joins or exact click-to-result conversion. Counts are
+  best effort. Tests cover timing, duplicate clicks, exact fields, failure
+  isolation and exclusions.
+- Additive events only. Preserve `user_menu_change_password` on menu entry
+  and `user_password_change_result` with only `result` for current-password
+  changes. Do not combine legacy and new counts or backfill historical data.
+
+### 1.4 Sending an SMS to change an existing password
+
+The authenticated change dialog requests delivery without preloading an
+image. The server requires a registered account with a password and selects
+its verified phone credential. The account ID and normalized phone displayed
+by the menu must still match. Lock the account and contact before the code
+lock, recheck ownership and commit the verification record before releasing
+the database locks. Account cancellation and SMS issuance therefore share
+the same account lock. Delivery happens outside the transaction. A stale
+menu, a guest or a numeric username alone cannot select a destination.
+
+Each account can make five send attempts in a rolling hour across devices.
+Two can proceed without a CAPTCHA. Later attempts require a single-use
+ticket. A challenge response alone consumes no allowance, changes no SMS
+code and starts no countdown. Once admitted to the provider, an attempt
+counts even if ticket validation, the phone cooldown, the IP limit or
+delivery fails. Each slot recovers one hour after use. Use shared Redis
+when configured and reject sends on a quota-store error. Without Redis the
+account limit applies within the local process.
+
+The existing phone and IP limits still apply. A ticket does not override
+them. Public Web sign-in and initial password setup still use the public
+SMS sender with a CAPTCHA. Email, current-password verification, password
+strength checks and session revocation are unchanged.
 
 ## 2. Existing Architecture Analysis
 
@@ -124,21 +205,22 @@ Added in `src/api/flaskr/route/user.py`:
 | Endpoint | Method | Auth | Description |
 |----------|--------|------|-------------|
 | `/user/set_password` | POST | Token required | Set password for logged-in user (first time only) |
+| `/user/send_password_sms_code` | POST | Token required | Send to the verified account phone or request a CAPTCHA |
 | `/user/login_password` | POST | None | Login with phone/email + password |
-| `/user/reset_password` | POST | None | Reset password via verification code |
-| `/user/change_password` | POST | Token required | Change password (requires old password) |
+| `/user/reset_password` | POST | Token required with `expected_user_id` | Verify a code, reset the password and revoke all sessions |
+| `/user/change_password` | POST | Token required | Verify the old password, change it and revoke all sessions |
 
 #### Endpoint Details
 
 **POST /user/set_password**
 ```json
 // Request (requires login token)
-{ "new_password": "newPassword123" }
+{ "identifier": "user@example.com", "code": "1234", "new_password": "newPassword123" }
 // Response
 { "code": 0, "msg": "success" }
 ```
 - User must be logged in (valid token required)
-- Rejects if user already has a password (use change_password instead)
+- Rejects if the user already has a password
 - Identifier taken from user's phone or email credential
 
 **POST /user/login_password**
@@ -149,6 +231,20 @@ Added in `src/api/flaskr/route/user.py`:
 { "code": 0, "data": { "token": "...", "user_info": {...} } }
 ```
 
+**POST /user/send_password_sms_code**
+
+The request requires `expected_user_id` and `expected_mobile` as assertions.
+It accepts an optional `language` and a `captcha_ticket` on retry. A successful
+business response contains one of the following data objects.
+
+- `{"captcha_required": false, "expire_in": 300}` indicates the sender
+  accepted the SMS. The expiry follows the SMS configuration.
+- `{"captcha_required": true}` asks the user to solve the image challenge
+  and request delivery again. The client never resubmits automatically.
+
+Deploy the API before the Web client. Older clients continue to use
+`/user/send_sms_code` with the existing ticket requirement.
+
 **POST /user/reset_password**
 ```json
 // Request
@@ -156,6 +252,15 @@ Added in `src/api/flaskr/route/user.py`:
 // Response
 { "code": 0, "msg": "success" }
 ```
+
+For both change and reset the menu sends the signed-in user's
+`expected_user_id` when available. Reset from the menu requires this ID.
+When present it must match the authenticated session. On reset the service
+locks the account and verifies current contact ownership before consuming
+the code. It holds these locks through the password update and session
+revocation. Omitting the field
+preserves older clients and signed-out recovery. Verification is still
+required.
 
 **POST /user/change_password**
 ```json
@@ -186,9 +291,10 @@ Added in `src/api/flaskr/route/user.py`:
 
 New API functions:
 - `loginPassword(identifier, password)`
-- `setPassword(password)`
-- `resetPassword(identifier, code, password)`
-- `changePassword(oldPassword, newPassword)`
+- `setPassword({ identifier, code, new_password })`
+- `sendPasswordSmsCode({ expected_user_id, expected_mobile, language, captcha_ticket? })`
+- `resetPassword({ identifier, code, new_password, expected_user_id })`
+- `changePassword({ old_password, new_password, expected_user_id })`
 
 ### 3.5 Security
 

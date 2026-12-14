@@ -37,44 +37,51 @@ def _normalize_identifier(identifier: str) -> str:
     return stripped.lower() if "@" in stripped else normalize_phone_identifier(stripped)
 
 
-def _write_password_credential(
+def _lock_password_owner(
+    user_bid: str,
+    identifier: str,
+    *,
+    mismatch_error: str = "server.user.invalidCredentials",
+) -> None:
+    """Refresh ownership under the caller's account and contact locks."""
+    if lock_user_for_auth(user_bid) is None:
+        raise_error(mismatch_error)
+    resolved = load_user_aggregate_by_identifier(
+        identifier, providers=["phone", "email"], for_update=True
+    )
+    if resolved is None or resolved.user_bid != user_bid:
+        raise_error(mismatch_error)
+
+
+def _write_locked_password_credential(
     app: Flask,
     *,
     user_bid: str,
     identifier: str,
-    new_password: str,
+    password_hash: str,
     require_unset: bool = False,
 ) -> None:
-    """Write the effective account password after locking its current identity."""
-    password_hash = hash_password(new_password)
+    """Write the effective password while the caller holds the owner lock."""
     subject_format = "email" if "@" in identifier else "phone"
-    with unit_of_work():
-        if lock_user_for_auth(user_bid) is None:
-            raise_error("server.user.invalidCredentials")
-        resolved = load_user_aggregate_by_identifier(
-            identifier, providers=["phone", "email"], for_update=True
-        )
-        if resolved is None or resolved.user_bid != user_bid:
-            raise_error("server.user.invalidCredentials")
-        pwd_cred = lock_password_credential(user_bid=user_bid)
-        if pwd_cred:
-            if require_unset and get_password_hash(pwd_cred):
-                raise_error("server.user.passwordAlreadySet")
-            set_password_hash(pwd_cred, password_hash)
-            return
-        pwd_cred = AuthCredential(
-            credential_bid=generate_id(app),
-            user_bid=user_bid,
-            provider_name="password",
-            subject_id=identifier,
-            subject_format=subject_format,
-            identifier=identifier,
-            raw_profile="",
-            state=CREDENTIAL_STATE_VERIFIED,
-            deleted=0,
-        )
-        db.session.add(pwd_cred)
+    pwd_cred = lock_password_credential(user_bid=user_bid)
+    if pwd_cred:
+        if require_unset and get_password_hash(pwd_cred):
+            raise_error("server.user.passwordAlreadySet")
         set_password_hash(pwd_cred, password_hash)
+        return
+    pwd_cred = AuthCredential(
+        credential_bid=generate_id(app),
+        user_bid=user_bid,
+        provider_name="password",
+        subject_id=identifier,
+        subject_format=subject_format,
+        identifier=identifier,
+        raw_profile="",
+        state=CREDENTIAL_STATE_VERIFIED,
+        deleted=0,
+    )
+    db.session.add(pwd_cred)
+    set_password_hash(pwd_cred, password_hash)
 
 
 def set_password(
@@ -115,20 +122,22 @@ def set_password(
 
     # Validate ownership by consuming a verification code for the chosen identifier.
     consume_verification_code(app, identifier=selected_identifier, code=code)
-    _write_password_credential(
-        app,
-        user_bid=user_bid,
-        identifier=selected_identifier,
-        new_password=new_password,
-        require_unset=True,
-    )
+    password_hash = hash_password(new_password)
+    with unit_of_work():
+        _lock_password_owner(user_bid, selected_identifier)
+        _write_locked_password_credential(
+            app,
+            user_bid=user_bid,
+            identifier=selected_identifier,
+            password_hash=password_hash,
+            require_unset=True,
+        )
 
 
 def change_password(
     app: Flask, *, user_bid: str, old_password: str, new_password: str
 ) -> None:
-    """Change the password of a logged-in user after verifying the old one."""
-    del app  # kept for a uniform service signature
+    """Verify the current password, then replace it and revoke all sessions."""
     creds = list_credentials(user_bid=user_bid, provider_name="password")
     if not creds:
         raise_error("server.user.invalidCredentials")
@@ -152,30 +161,49 @@ def change_password(
         ):
             raise_error("server.user.invalidCredentials")
         set_password_hash(current, new_hash)
+        token_store.revoke_all(app, user_id=user_bid)
 
 
 def reset_password(
-    app: Flask, *, identifier: str, code: str, new_password: str
+    app: Flask,
+    *,
+    identifier: str,
+    code: str,
+    new_password: str,
+    expected_user_id: str | None = None,
 ) -> None:
     """Reset the password of an existing user via a verification code."""
     normalized_identifier = _normalize_identifier(identifier)
 
-    # Reset is only allowed for existing users. New users must go through
-    # phone-code / Google login first.
-    aggregate = load_user_aggregate_by_identifier(
-        normalized_identifier, providers=["phone", "email"]
-    )
-    if not aggregate:
-        raise_error("server.user.userNotFound")
+    if expected_user_id is None:
+        # Public recovery needs a candidate account to lock. Only the locked
+        # lookup below establishes current ownership.
+        aggregate = load_user_aggregate_by_identifier(
+            normalized_identifier, providers=["phone", "email"]
+        )
+        if not aggregate:
+            raise_error("server.user.userNotFound")
+        user_bid = aggregate.user_bid
+        mismatch_error = "server.user.invalidCredentials"
+    else:
+        user_bid = expected_user_id
+        mismatch_error = (
+            "server.user.emailNotBound"
+            if "@" in normalized_identifier
+            else "server.user.phoneNotBound"
+        )
 
-    user_bid = aggregate.user_bid
-    # Credential replacement and durable-session revocation commit together.
     with unit_of_work():
+        # The consumed-code cache marker survives rollback. Check ownership
+        # before creating it and keep both locks through session revocation.
+        _lock_password_owner(
+            user_bid, normalized_identifier, mismatch_error=mismatch_error
+        )
         consume_verification_code(app, identifier=normalized_identifier, code=code)
-        _write_password_credential(
+        _write_locked_password_credential(
             app,
             user_bid=user_bid,
             identifier=normalized_identifier,
-            new_password=new_password,
+            password_hash=hash_password(new_password),
         )
         token_store.revoke_all(app, user_id=user_bid)
