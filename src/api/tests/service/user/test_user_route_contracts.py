@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from flaskr.i18n import translate_for_language
 from flaskr.route import user as routes
 from flaskr.service.common.dtos import UserInfo, UserToken
 from flaskr.service.common.models import ERROR_CODE
@@ -94,6 +95,78 @@ def test_password_change_passes_authenticated_account_and_returns_success(
     change.assert_called_once_with(
         app, user_bid="account", old_password="Oldpass1", new_password="Newpass2"
     )
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_password_change_rejects_account_switch_in_another_tab(
+    test_client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change = Mock()
+    monkeypatch.setattr(routes.password_flow, "change_password", change)
+    payload = {
+        "old_password": "Oldpass1",
+        "new_password": "Newpass2",
+        "expected_user_id": "another-account",
+    }
+    response = test_client.post("/api/user/change_password", json=payload)
+    assert (
+        response.get_json(force=True)["code"]
+        == ERROR_CODE["server.user.sessionNotFound"]
+    )
+    change.assert_not_called()
+    payload["expected_user_id"] = "account"
+    response = test_client.post("/api/user/change_password", json=payload)
+    assert response.get_json(force=True)["code"] == 0
+    change.assert_called_once()
+
+
+@pytest.mark.parametrize("expected", [None, "", "  ", 1])
+def test_malformed_menu_reset_cannot_fall_back_to_public_recovery(
+    test_client: object, monkeypatch: pytest.MonkeyPatch, expected: object
+) -> None:
+    reset = Mock()
+    monkeypatch.setattr(routes.password_flow, "reset_password", reset)
+    result = test_client.post(
+        "/api/user/reset_password",
+        json={
+            "identifier": "person@example.com",
+            "code": "2468",
+            "new_password": "Newpass2",
+            "expected_user_id": expected,
+        },
+    ).get_json(force=True)
+    assert result["code"] == ERROR_CODE["server.common.paramsError"]
+    assert "expected_user_id" in result["message"]
+    reset.assert_not_called()
+
+
+def test_public_reset_remains_available_with_a_stale_session(
+    test_client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reset = Mock()
+    monkeypatch.setattr(routes.password_flow, "reset_password", reset)
+    payload = {
+        "identifier": "person@example.com",
+        "code": "2468",
+        "new_password": "Newpass2",
+    }
+    headers = {"Token": "expired", "Accept-Language": "fr-FR"}
+    result = test_client.post(
+        "/api/user/reset_password", json=payload, headers=headers
+    ).get_json(force=True)
+    assert result["code"] == 0
+    reset.assert_called_once()
+    assert reset.call_args.kwargs == {**payload, "expected_user_id": None}
+
+    payload["expected_user_id"] = "account"
+    rejected = test_client.post(
+        "/api/user/reset_password", json=payload, headers=headers
+    ).get_json(force=True)
+    assert rejected["code"] == ERROR_CODE["server.user.userNotFound"]
+    assert rejected["message"] == translate_for_language(
+        "server.user.userNotFound", "fr-FR"
+    )
+    reset.assert_called_once()
 
 
 @pytest.mark.usefixtures("signed_in")

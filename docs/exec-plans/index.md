@@ -203,6 +203,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Run frontend and backend tests with two workers](./completed/parallel-test-workers.md)
 - [Password Login Account Rate Limit](./completed/password-login-rate-limit.md)
 - [Standard password and session consistency](./completed/password-session-consistency.md)
+- [Verification choices for password changes](./completed/password-verification-options.md)
 - [Separate course permission contact validation](./completed/permission-contact-validation.md)
 - [Restart Profile collection after rejected edits](./completed/profile-edit-restart.md)
 - [Profile questionnaire MarkdownFlow 2.0 runtime](./completed/profile-markdownflow-v2.md)

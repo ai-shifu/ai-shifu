@@ -144,6 +144,64 @@ describe('useUserStore.initUser', () => {
     });
   });
 
+  test('clears revoked credentials before navigation without waiting for guest registration', () => {
+    mockTokenState = { token: 'revoked', faked: false };
+    useUserStore.setState({
+      userInfo: { user_id: 'member' },
+      isLoggedIn: true,
+      isInitialized: true,
+    });
+    window.localStorage.setItem('guest_temp_id', 'old-device');
+    mockRegisterTmp.mockImplementation(() => new Promise(() => {}));
+
+    expect(useUserStore.getState().clearRevokedSession('revoked')).toBe(true);
+
+    expect(mockRegisterTmp).not.toHaveBeenCalled();
+    expect(mockTokenState).toEqual({ token: '', faked: false });
+    expect(window.localStorage.getItem('guest_temp_id')).toBe('guest-temp-id');
+    expect(useUserStore.getState()).toMatchObject({
+      userInfo: null,
+      isGuest: false,
+      isLoggedIn: false,
+    });
+  });
+
+  test.each([
+    { token: '', faked: false },
+    { token: 'guest', faked: true },
+  ])(
+    'finishes sign-out when another tab has already recovered as "$token"',
+    stored => {
+      mockTokenState = stored;
+      useUserStore.setState({
+        userInfo: { user_id: 'member' },
+        isLoggedIn: true,
+        isGuest: false,
+      });
+      expect(useUserStore.getState().clearRevokedSession('revoked')).toBe(true);
+      expect(useUserStore.getState()).toMatchObject({
+        userInfo: null,
+        isLoggedIn: false,
+      });
+      expect(mockRegisterTmp).not.toHaveBeenCalled();
+    },
+  );
+
+  test('preserves a new signed-in session when a revoked request finishes late', () => {
+    mockTokenState = { token: 'new-login', faked: false };
+    const userInfo = { user_id: 'another-member' };
+    useUserStore.setState({ userInfo, isLoggedIn: true });
+    window.localStorage.setItem('guest_temp_id', 'another-device');
+
+    expect(useUserStore.getState().clearRevokedSession('revoked')).toBe(false);
+    expect(mockTokenState).toEqual({ token: 'new-login', faked: false });
+    expect(window.localStorage.getItem('guest_temp_id')).toBe('another-device');
+    expect(useUserStore.getState()).toMatchObject({
+      userInfo,
+      isLoggedIn: true,
+    });
+  });
+
   test('passes exclusion from restored user info and restores guest eligibility on logout', async () => {
     mockTokenState = { token: 'excluded-token', faked: false };
     const excludedUser = {

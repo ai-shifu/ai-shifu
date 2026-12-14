@@ -5,7 +5,6 @@
   "confirmPassword": "Confirm Password",
   "confirmPasswordEmpty": "Please confirm your password",
   "currentPassword": "Current Password",
-  "currentPasswordEmpty": "Please enter your current password",
   "email": "Email",
   "memoryChanged": "This memory changed. The list was refreshed; review it before deleting again.",
   "memoryConfirm": "Delete memory",
@@ -22,8 +21,9 @@
   "memoryTitle": "Course memory",
   "newPassword": "New Password",
   "noContactMethod": "Please bind a phone number or email first",
-  "passwordChangeSuccess": "Password changed",
   "passwordMismatch": "Passwords do not match",
+  "passwordResetNotice": "After you change your password, you’ll need to sign in again on all devices, including this one.",
+  "passwordResetSuccess": "Password changed. Please sign in again.",
   "passwordSetSuccess": "Password updated",
   "phone": "Phone",
   "resendCountdown": "{count, plural, one {Resend in # second} other {Resend in # seconds}}",
@@ -41,6 +41,8 @@
   "setPassword": "Set Password",
   "verificationCode": "Verification Code",
   "verificationCodeRequired": "Please enter the verification code",
+  "verifyByCode": "Verify with a code",
   "verifyByEmail": "Email code",
+  "verifyByPassword": "Verify with your current password",
   "verifyByPhone": "Phone code"
 }

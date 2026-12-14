@@ -75,8 +75,8 @@ class TokenStoreProvider:
         if not user_id or not token:
             return
 
-        # Share the recovery lock before reading or inserting token rows. A save
-        # committed before reset is revoked; a later save waits for reset.
+        # Share the account lock with password changes and resets. They revoke
+        # sessions committed before the replacement and serialize later saves.
         lock_user_for_auth(user_id)
         ttl_seconds = int(ttl_seconds)
         now = now_utc()
@@ -119,7 +119,7 @@ class TokenStoreProvider:
         uow.on_commit(populate_cache)
 
     def revoke_all(self, app: Flask, *, user_id: str) -> int:
-        """Delete every session within recovery's UOW; evict only on commit."""
+        """Delete every session in the caller's transaction and evict on commit."""
         records = (
             UserTokenModel.query.filter_by(user_id=user_id).with_for_update().all()
         )
