@@ -525,7 +525,8 @@ provider and you only ever signed in with that code, set a password once:
 1. Add `password` to `LOGIN_METHODS_ENABLED` in `docker/.env`, for example
    `LOGIN_METHODS_ENABLED="phone,password"`.
 2. Temporarily add `ENV="development"` to `docker/.env`, and set
-   `UNIVERSAL_VERIFICATION_CODE` there to a temporary code of your own. The
+   `UNIVERSAL_VERIFICATION_CODE` there to a temporary code of your own. Use
+   exactly four digits, because the sign-in form accepts no other code. The
    bundle no longer supplies `1024`, so an empty or missing value leaves the
    code switched off.
 3. Recreate the containers so that they load the changed `.env`: run
