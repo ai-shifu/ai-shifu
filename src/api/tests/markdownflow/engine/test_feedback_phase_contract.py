@@ -2187,7 +2187,6 @@ async def test_streamed_correction_with_misplaced_display_question_needs_no_repa
     """A presentation-only label on a correction cannot spend the single repair."""
     original_question = "What must happen before a program executes?"
     calls = 0
-    teaching = "The learner has already seen this explanation."
 
     async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
         nonlocal calls
@@ -2196,12 +2195,11 @@ async def test_streamed_correction_with_misplaced_display_question_needs_no_repa
         if calls == 1:
             yield _call({**control, "question": original_question}, "original")
         else:
-            yield teaching
-            guiding = _direction()["focuses"][0]["guiding_question"]
+            yield DISPLAY
             yield _call(
                 {
                     **control,
-                    "question": guiding,
+                    "question": QUESTION,
                     "display_question": "Translated guiding question",
                     "feedback": _direction(),
                 },
@@ -2225,7 +2223,8 @@ async def test_streamed_correction_with_misplaced_display_question_needs_no_repa
     (correction,) = Session.loads(session.dumps()).pending
     assert correction.tool_call_id == "correction"
     assert correction.spec.display_question is None
-    assert _text(events).endswith(DISPLAY)
+    assert correction.spec.question == QUESTION
+    assert _text(events) == DISPLAY
 
 
 @pytest.mark.anyio
