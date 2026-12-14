@@ -87,6 +87,18 @@ jest.mock('@/hooks/use-billing-data', () => ({
 const mockUseBillingOverview = useBillingOverview as jest.Mock;
 const mockUseBillingWalletBuckets = useBillingWalletBuckets as jest.Mock;
 
+function expectSubscriptionRows(expected: [string, string][]) {
+  const labels = screen.getAllByText(
+    'module.billing.ledger.category.subscription',
+  );
+  expect(labels).toHaveLength(expected.length);
+  expected.forEach(([balance, expiry], index) => {
+    const row = within(labels[index].parentElement as HTMLElement);
+    expect(row.getByText(balance)).toBeInTheDocument();
+    expect(row.getByText(expiry)).toBeInTheDocument();
+  });
+}
+
 describe('BillingCreditDetailsPanel', () => {
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(new Date('2026-04-15T00:00:00Z'));
@@ -435,7 +447,7 @@ describe('BillingCreditDetailsPanel', () => {
     jest.useRealTimers();
   });
 
-  test('renders subscription credits in one row and prefers the active subscription expiry', async () => {
+  test('shows each subscription credit balance with its own expiry', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     const onUpgrade = jest.fn();
     render(<BillingCreditDetailsPanel onUpgrade={onUpgrade} />);
@@ -450,15 +462,14 @@ describe('BillingCreditDetailsPanel', () => {
       screen.getByText('module.billing.details.totalCreditsLabel'),
     ).toBeInTheDocument();
     expect(screen.getByText('1,110')).toBeInTheDocument();
-    expect(
-      screen.getAllByText('module.billing.ledger.category.subscription'),
-    ).toHaveLength(1);
+    expectSubscriptionRows([
+      ['10.00', '2026-08-13 07:59'],
+      ['90.00', '2026-10-13 07:59'],
+    ]);
     expect(
       screen.getByText('module.billing.ledger.category.topup'),
     ).toBeInTheDocument();
-    expect(screen.getByText('100.00')).toBeInTheDocument();
     expect(screen.getByText('1,000.00')).toBeInTheDocument();
-    expect(screen.getByText('2026-10-13 07:59')).toBeInTheDocument();
     expect(
       screen.getByText('module.billing.details.topupAvailabilityLabel'),
     ).toBeInTheDocument();
@@ -471,6 +482,40 @@ describe('BillingCreditDetailsPanel', () => {
     );
 
     expect(onUpgrade).toHaveBeenCalledTimes(1);
+  });
+
+  test('combines only matching expiry instants and sorts later and undated grants last', () => {
+    const [manual, plan, topup] = mockUseBillingWalletBuckets().data.items;
+    mockUseBillingWalletBuckets.mockReturnValue({
+      data: {
+        items: [
+          {
+            ...manual,
+            wallet_bucket_bid: 'undated-gift',
+            source_type: 'gift',
+            effective_to: null,
+            available_credits: 5.25,
+          },
+          { ...manual, effective_to: '2027-01-02T14:07:33Z' },
+          plan,
+          {
+            ...manual,
+            wallet_bucket_bid: 'same-expiry',
+            effective_to: '2026-10-13T07:59:00+08:00',
+            available_credits: 4.75,
+          },
+          topup,
+        ],
+      },
+    });
+
+    render(<BillingCreditDetailsPanel />);
+
+    expectSubscriptionRows([
+      ['94.75', '2026-10-13 07:59'],
+      ['10.00', '2027-01-02 22:07'],
+      ['5.25', 'module.billing.ledger.neverExpires'],
+    ]);
   });
 
   test('formats the total credit balance with the active language locale', () => {
@@ -674,7 +719,7 @@ describe('BillingCreditDetailsPanel', () => {
     });
   });
 
-  test('falls back to the earliest manual grant expiry when no active subscription remains', () => {
+  test('keeps separate manual grant expiries without an active subscription', () => {
     mockUseBillingOverview.mockReturnValue({
       data: {
         creator_bid: 'creator-1',
@@ -751,26 +796,16 @@ describe('BillingCreditDetailsPanel', () => {
     });
 
     render(<BillingCreditDetailsPanel />);
-
-    const subscriptionLabel = screen.getByText(
-      'module.billing.ledger.category.subscription',
-    );
-    const subscriptionRow = subscriptionLabel.closest('.grid');
-
-    expect(subscriptionRow).not.toBeNull();
+    expectSubscriptionRows([
+      ['20.00', '2026-05-06 15:59'],
+      ['100.00', '2026-05-23 18:00'],
+    ]);
     expect(
       screen.getByText('module.billing.ledger.category.topup'),
     ).toBeInTheDocument();
-    expect(subscriptionLabel).toBeInTheDocument();
-    expect(
-      within(subscriptionRow as HTMLElement).getByText('120.00'),
-    ).toBeInTheDocument();
-    expect(
-      within(subscriptionRow as HTMLElement).getByText('2026-05-06 15:59'),
-    ).toBeInTheDocument();
   });
 
-  test('does not fall back to manual grant expiry while an active subscription still exists', () => {
+  test('keeps the manual grant expiry even if the active subscription has no end date', () => {
     mockUseBillingOverview.mockReturnValue({
       data: {
         creator_bid: 'creator-1',
@@ -837,20 +872,7 @@ describe('BillingCreditDetailsPanel', () => {
 
     render(<BillingCreditDetailsPanel />);
 
-    const subscriptionLabel = screen.getByText(
-      'module.billing.ledger.category.subscription',
-    );
-    const subscriptionRow = subscriptionLabel.closest('.grid');
-
-    expect(subscriptionRow).not.toBeNull();
-    expect(
-      within(subscriptionRow as HTMLElement).getByText(
-        'module.billing.ledger.neverExpires',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(subscriptionRow as HTMLElement).queryByText('2026-05-06 15:59'),
-    ).not.toBeInTheDocument();
+    expectSubscriptionRows([['35.00', '2026-05-06 15:59']]);
   });
 
   test('excludes future subscription buckets but keeps credit packs independent of expiry windows', () => {
