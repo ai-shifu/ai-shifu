@@ -17,7 +17,7 @@ from flaskr.service.user.auth.factory import (
     has_provider,
     register_provider,
 )
-from flaskr.service.user.password_sms import verified_password_phone
+from flaskr.service.user.password_sms import lock_password_phone
 from flaskr.service.user.phone_flow import verify_phone_code
 from flaskr.service.user.repository import find_credential, load_user_aggregate
 from flaskr.service.user.utils import send_sms_code
@@ -45,7 +45,7 @@ class PhoneAuthProvider(AuthProvider):
             request.metadata.get("captcha_ticket"),
             require_captcha=bool(request.metadata.get("require_captcha", True)),
             before_issue=(
-                partial(verified_password_phone, password_user_bid, identifier)
+                partial(lock_password_phone, password_user_bid, identifier)
                 if password_user_bid is not None
                 else None
             ),

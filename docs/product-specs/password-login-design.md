@@ -109,9 +109,11 @@ The central tracking policy still applies to excluded identities and traffic.
 The authenticated change dialog requests delivery without preloading an
 image. The server requires a registered account with a password and selects
 its verified phone credential. The account ID and normalized phone displayed
-by the menu must still match. Recheck the binding after acquiring the
-verification code lock, before replacing an active code. A stale menu,
-a guest or a numeric username alone cannot select a destination.
+by the menu must still match. Lock the account and contact before the code
+lock, recheck ownership and commit the verification record before releasing
+the database locks. Account cancellation and SMS issuance therefore share
+the same account lock. Delivery happens outside the transaction. A stale
+menu, a guest or a numeric username alone cannot select a destination.
 
 Each account can make five send attempts in a rolling hour across devices.
 Two can proceed without a CAPTCHA. Later attempts require a single-use

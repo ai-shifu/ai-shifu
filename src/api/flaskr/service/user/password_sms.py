@@ -15,7 +15,11 @@ from flaskr.service.common.phone_numbers import (
 )
 from flaskr.service.user.auth import ChallengeRequest, get_provider
 from flaskr.service.user.consts import USER_STATE_UNREGISTERED
-from flaskr.service.user.repository import load_user_aggregate
+from flaskr.service.user.repository import (
+    find_credential,
+    load_user_aggregate,
+    lock_user_for_auth,
+)
 from flaskr.service.user.verification_codes import verification_cache_provider
 from redis.exceptions import RedisError
 
@@ -50,7 +54,7 @@ def _reserve_attempt(
     return "limited"
 
 
-def verified_password_phone(user_bid: str, expected_mobile: str) -> str:
+def _verified_password_phone(user_bid: str, expected_mobile: str) -> str:
     """Resolve the verified phone for an existing password and reject stale forms."""
     account = load_user_aggregate(user_bid)
     if not account or account.state == USER_STATE_UNREGISTERED:
@@ -74,6 +78,20 @@ def verified_password_phone(user_bid: str, expected_mobile: str) -> str:
     return phone
 
 
+def lock_password_phone(user_bid: str, phone: str) -> None:
+    """Keep ownership stable through the verification record's commit."""
+    if lock_user_for_auth(user_bid) is None:
+        raise_error("server.user.userNotLogin")
+    if (
+        find_credential(
+            provider_name="phone", identifier=phone, user_bid=user_bid, for_update=True
+        )
+        is None
+    ):
+        raise_error("server.user.phoneNotBound")
+    _verified_password_phone(user_bid, phone)
+
+
 def send_password_sms_code(
     app: Flask,
     *,
@@ -83,7 +101,7 @@ def send_password_sms_code(
     ip: str | None,
 ) -> dict[str, bool | int]:
     """Send a code or tell the caller to complete an image challenge first."""
-    phone = verified_password_phone(user_bid, expected_mobile)
+    phone = _verified_password_phone(user_bid, expected_mobile)
 
     try:
         decision = _reserve_attempt(app, user_bid, has_ticket=bool(captcha_ticket))

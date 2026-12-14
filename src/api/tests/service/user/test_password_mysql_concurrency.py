@@ -5,21 +5,25 @@ from __future__ import annotations
 import os
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Barrier, Event
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 import pytest
 from flaskr.common.cache_provider import InMemoryCacheProvider
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE, AppError
-from flaskr.service.user import password_flow
+from flaskr.service.user import password_flow, password_sms
+from flaskr.service.user import utils as user_utils
+from flaskr.service.user.consts import USER_STATE_REGISTERED
 from flaskr.service.user.models import AuthCredential, UserToken, UserVerifyCode
 from flaskr.service.user.password_utils import hash_password, verify_password
 from flaskr.service.user.repository import (
     create_user_entity,
     get_password_hash,
+    get_user_entity_by_bid,
     set_password_hash,
     upsert_credential,
 )
@@ -32,7 +36,6 @@ from tests.common.fixtures.fake_redis import FakeRedis
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from concurrent.futures import Future
 
     from flask import Flask
     from sqlalchemy.engine import Engine
@@ -359,6 +362,69 @@ def test_shared_token_save_waits_for_reset_commit_before_creating_new_session(
             )
             is not None
         )
+
+
+def test_password_sms_waits_for_cancellation_and_cannot_recreate_deleted_codes(
+    app: Flask,
+    mysql_password_account: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_bid, _ = mysql_password_account
+    mobile = f"138{int(user_bid[:8], 16) % 100_000_000:08d}"
+    delivery = Mock(return_value=True)
+    monkeypatch.setattr(user_utils, "send_sms_code_ali", delivery)
+    with app.app_context(), unit_of_work():
+        account = get_user_entity_by_bid(user_bid)
+        assert account is not None
+        account.state = USER_STATE_REGISTERED
+        upsert_credential(
+            app,
+            user_bid=user_bid,
+            provider_name="phone",
+            subject_id=mobile,
+            subject_format="phone",
+            identifier=mobile,
+            metadata={},
+            verified=True,
+        )
+        db.session.add(
+            UserVerifyCode(phone=mobile, verify_code=_CODE, verify_code_type=1)
+        )
+
+    waiter_id: Future[int] = Future()
+    original_lock = password_sms.lock_user_for_auth
+
+    def observe_sender_lock(user_bid: str) -> object:
+        # Record the connection in the session that actually issues the SMS.
+        waiter_id.set_result(_connection_id())
+        return original_lock(user_bid)
+
+    def send() -> None:
+        password_sms.send_password_sms_code(
+            app, user_bid=user_bid, expected_mobile=mobile, captcha_ticket=None, ip=None
+        )
+
+    monkeypatch.setattr(password_sms, "lock_user_for_auth", observe_sender_lock)
+    with app.app_context(), ThreadPoolExecutor(max_workers=1) as executor:
+        with unit_of_work():
+            account = get_user_entity_by_bid(user_bid, for_update=True)
+            assert account is not None
+            account.deleted = 1
+            AuthCredential.query.filter_by(user_bid=user_bid).update({"deleted": 1})
+            assert UserVerifyCode.query.filter_by(phone=mobile).delete() == 1
+            db.session.flush()
+            sending = executor.submit(_in_app, app, send)
+            _observe_account_lock_wait(
+                db.engine,
+                waiter_id=waiter_id.result(timeout=_WAIT_SECONDS),
+                blocker_id=_connection_id(),
+                contender=sending,
+            )
+        with pytest.raises(AppError) as rejected:
+            sending.result(timeout=_WAIT_SECONDS)
+        assert rejected.value.code == ERROR_CODE["server.user.userNotLogin"]
+        assert UserVerifyCode.query.filter_by(phone=mobile).count() == 0
+        delivery.assert_not_called()
 
 
 def test_simultaneous_resets_consume_one_real_code_only_once(

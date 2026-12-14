@@ -14,6 +14,8 @@ first-time password setup and email paths unchanged.
   conditional CAPTCHA and tracking outcome.
 - [x] 2026-12-14 08:49 CST: Verified throttling, retries, password changes
   with a previously sent code, and unchanged sign-in and setup flows.
+- [x] 2026-12-14 09:03 CST: Verified that a concurrent account cancellation
+  blocks issuance and the sender cannot recreate erased phone records.
 
 ## Surprises & Discoveries
 
@@ -29,6 +31,9 @@ deletion. Only the caller that deletes the live ticket can now use it.
 - Reuse the SMS provider, IP and phone limits, and single-use CAPTCHA tickets.
   See the [product contract](../../product-specs/password-login-design.md)
   for eligibility, quotas and event semantics.
+- Lock the account and phone before the verification code. Commit the record
+  under the account lock to serialize with cancellation. Only the code lock
+  stays held during the SMS provider call.
 
 ## Outcomes & Retrospective
 

@@ -31,11 +31,7 @@ from flaskr.service.user.repository import (
 from flaskr.service.user.token_store import token_store
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
-
     from flask import Flask
-    from flaskr.common.cache_provider import CacheProvider
-    from flaskr.service.user.verification_codes import CodeKind
 
     from tests.common.fixtures.fake_redis import FakeRedis
 
@@ -177,25 +173,21 @@ def test_switching_accounts_or_changing_the_bound_phone_requires_a_fresh_form(
     sender.assert_not_called()
 
 
-def test_phone_unbound_while_waiting_for_the_code_lock_is_not_sent_a_code(
+def test_phone_unbound_after_initial_check_is_not_sent_a_code(
     app: Flask, sender: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token, expected = _account(app)
-    acquire_lock = user_utils.verification_code_lock
+    reserve = password_sms._reserve_attempt
 
-    def unbind_before_lock(
-        app: Flask, *, kind: CodeKind, identifier: str, cache_provider: CacheProvider
-    ) -> AbstractContextManager[CacheProvider]:
+    def unbind_during_reservation(
+        app: Flask, user_bid: str, *, has_ticket: bool
+    ) -> str:
         with app.app_context(), unit_of_work():
-            credential = list_credentials(
-                user_bid=expected["expected_user_id"], provider_name="phone"
-            )[0]
+            credential = list_credentials(user_bid=user_bid, provider_name="phone")[0]
             credential.deleted = 1
-        return acquire_lock(
-            app, kind=kind, identifier=identifier, cache_provider=cache_provider
-        )
+        return reserve(app, user_bid, has_ticket=has_ticket)
 
-    monkeypatch.setattr(user_utils, "verification_code_lock", unbind_before_lock)
+    monkeypatch.setattr(password_sms, "_reserve_attempt", unbind_during_reservation)
     result = _send(app, token, expected)
     assert result["code"] == ERROR_CODE["server.user.phoneNotBound"]
     sender.assert_not_called()

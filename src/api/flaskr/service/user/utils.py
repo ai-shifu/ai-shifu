@@ -455,7 +455,7 @@ def _prepare_verification_challenge(
     policy: _VerificationChallengePolicy,
     deliver: Callable[[_PreparedVerificationChallenge], bool],
     *,
-    before_issue: Callable[[], object] | None = None,
+    before_issue: Callable[[], None] | None = None,
 ) -> _PreparedVerificationChallenge:
     # Two-step contract (durable record -> provider delivery -> mark sent):
     # the steps below are real commits only when no caller owns the
@@ -464,41 +464,42 @@ def _prepare_verification_challenge(
     _enforce_verification_ip_limit(app, ip, policy)
     kind = "email" if policy.verify_code_type == 2 else "sms"
     challenge_cache = verification_cache_provider()
-    with verification_code_lock(
-        app,
-        kind=kind,
-        identifier=identifier,
-        cache_provider=challenge_cache,
-    ) as challenge_cache:
-        identifier_limit_key = (
-            _redis_prefix(app, policy.identifier_limit_prefix_config) + identifier
-        )
-        last_send_time = challenge_cache.get(identifier_limit_key)
-        interval = int(app.config[policy.interval_config])
-        if last_send_time and int(time.time()) - int(last_send_time) < interval:
-            raise_error(policy.rate_limit_error)
-
-        # A phone may have been unbound while waiting for the code lock.
-        # Recheck in the sender's fresh session before replacing an active code.
-        if before_issue is not None:
-            before_issue()
-
-        code = "".join(secrets.choice(string.digits) for _ in range(4))
-        expire_in = int(app.config[policy.expire_time_config])
-        clear_verification_attempts(
-            app,
-            kind=kind,
-            identifier=identifier,
-            cache_provider=challenge_cache,
-        )
-        code_key = _redis_prefix(app, policy.code_prefix_config) + identifier
-        challenge_cache.set(code_key, code, ex=expire_in)
-        challenge_cache.set(identifier_limit_key, int(time.time()), ex=interval)
-
-        is_email = policy.verify_code_type == 2
-        # Step 1 - the code record must be durable before delivery is
-        # attempted, so an audit row exists even when delivery fails.
+    # Follow password reset's account -> contact -> code lock order. Keep
+    # only the code lock across delivery, never a database transaction.
+    with contextlib.ExitStack() as locks:
         with unit_of_work():
+            if before_issue is not None:
+                before_issue()
+            challenge_cache = locks.enter_context(
+                verification_code_lock(
+                    app,
+                    kind=kind,
+                    identifier=identifier,
+                    cache_provider=challenge_cache,
+                )
+            )
+            identifier_limit_key = (
+                _redis_prefix(app, policy.identifier_limit_prefix_config) + identifier
+            )
+            last_send_time = challenge_cache.get(identifier_limit_key)
+            interval = int(app.config[policy.interval_config])
+            if last_send_time and int(time.time()) - int(last_send_time) < interval:
+                raise_error(policy.rate_limit_error)
+
+            code = "".join(secrets.choice(string.digits) for _ in range(4))
+            expire_in = int(app.config[policy.expire_time_config])
+            clear_verification_attempts(
+                app,
+                kind=kind,
+                identifier=identifier,
+                cache_provider=challenge_cache,
+            )
+            code_key = _redis_prefix(app, policy.code_prefix_config) + identifier
+            challenge_cache.set(code_key, code, ex=expire_in)
+            challenge_cache.set(identifier_limit_key, int(time.time()), ex=interval)
+
+            is_email = policy.verify_code_type == 2
+            # Commit the audit record before invoking the provider.
             record = create_user_verify_code(
                 mail=identifier if is_email else None,
                 phone=None if is_email else identifier,
@@ -533,7 +534,7 @@ def send_sms_code(
     captcha_ticket: str | None = None,
     require_captcha: bool = True,
     *,
-    before_issue: Callable[[], object] | None = None,
+    before_issue: Callable[[], None] | None = None,
 ) -> dict[str, int]:
     """Send and persist an SMS verification code for a phone number."""
     phone = normalize_phone_identifier(phone)
