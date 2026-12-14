@@ -2,7 +2,7 @@
 title: Hand Authored Controls to the Model Already Parsed
 status: in-progress
 owner_surface: learner
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 canonical: false
 ---
 
@@ -37,6 +37,8 @@ on asking the question in prose.
   Profile runtime and disagreed with the syntax parser on some controls. Made
   it a per-session request from the host and render only what both readers
   agree on.
+- [x] 2026-12-14 07:40 UTC: Rebased on `main` again as one commit and repeated
+  the live comparison on the per-session version.
 - [ ] Await review.
 
 ## Surprises & Discoveries
@@ -145,6 +147,31 @@ model rewords the question after a wrong answer. `main` had already improved
 on the 2026-12-04 baseline through its own binding repairs, so the gain here
 is smaller than the earlier comparison suggested. The evidence is one model,
 with that same model as judge.
+
+On 2026-12-14, after the per-session rework and a second rebase, this branch
+at f9ad22067 against `main` at 4862b2783, same model and settings, 180
+conversations per arm:
+
+| Measure | `main` | This branch |
+| --- | --- | --- |
+| Control shown without its question | 11 of 200 | 2 of 200 |
+| Conversations with wrong control arguments | 7 | 0 |
+| Conversations with notation or a tag in prose | 1 | 0 |
+| Conversations with an extra or missing control | 8 | 3 |
+| Conversations with a behaviour failure | 36 | 15 |
+| Tool retries | 36 | 51 |
+| Model requests | 528 | 544 |
+
+One case, `lf-feedback-checking-placeholder`, fails on both arms, 9 and 10 of
+10 runs, on a check this change does not affect: it wants the learner's
+sentence quoted with its capital letter and the model quotes it in lower case.
+Without that case the behaviour failures are 27 and 5. Both remaining missing
+questions are in one lesson where the model rewords the question after a wrong
+answer. The three remaining extra or missing controls are one conversation
+each in three lessons. Retries rise because the guards send a silent control
+back to the model. This is one run per arm. Five of the nine missing questions
+in the previous table were in a lesson with no authored control, which missed
+none this time; one run does not show that as an improvement.
 
 ## Context and Orientation
 
