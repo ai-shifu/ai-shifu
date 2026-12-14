@@ -587,9 +587,12 @@ do not call the LLM.
 
 ### First Login
 
-Open `http://localhost:3000/admin` and sign in with password login as `admin`.
-The password is generated on the first start and printed once to the API
-container log:
+Open the administration page and sign in with password login as `admin`:
+`http://localhost:8080/admin` for a Docker installation, or
+`http://localhost:3000/admin` for a manual installation.
+
+On a Docker installation, the password is generated on the first start and
+printed once to the API container log:
 
 ```bash
 docker logs ai-shifu-api 2>&1 | grep -A3 "administrator account created"
