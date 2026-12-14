@@ -344,13 +344,25 @@ def render_first_prompt(
 
 
 def _verbatim_spans(script: str) -> list[tuple[int, int]]:
-    """Return the `===...===` spans and `!===` blocks the model reproduces character by character."""
+    """Return the `===...===` spans and `!===` blocks the model reproduces character by character.
+
+    Read twice, with code fences and without. This line scan can take a fence marker inside a
+    multi-line `{{...}}` for a real fence and lose every span after it, while the control
+    scanner skips the whole reference; a span either reading finds keeps the lesson on its
+    notation.
+    """
+    return _verbatim_spans_read(script, fences=True) + _verbatim_spans_read(
+        script, fences=False
+    )
+
+
+def _verbatim_spans_read(script: str, *, fences: bool) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     at = 0
     block: int | None = None
     fence: str | None = None
     for line in script.splitlines(keepends=True):
-        opened = _FENCE_RE.match(line)
+        opened = _FENCE_RE.match(line) if fences else None
         if opened and fence is None:
             fence = opened.group(1)
         elif opened and fence is not None and _closes_fence(line, fence):

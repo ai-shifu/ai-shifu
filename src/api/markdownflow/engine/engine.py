@@ -230,11 +230,12 @@ class Prompts:
     base: str
     listen_mode: str
     syntax: str
-    # Replaces `syntax` in a lesson whose controls reach the model as parsed arguments.
-    syntax_controls: str = ""
     html_display: str = ""
     html_display_generic: str = ""
     answer_review: str = ""
+    # Replaces `syntax` in a lesson whose controls reach the model as parsed arguments.
+    # Last, so a host that builds `Prompts` by position keeps its fields.
+    syntax_controls: str = ""
 
     @classmethod
     def default(cls) -> Prompts:
@@ -1154,6 +1155,10 @@ class Engine:
         deps.history_len = len(session.messages) if session.started else 0
         deps.turn_starts_unasked = isinstance(turn, (StartTurn, MessageTurn))
         deps.parsed_controls = parsed_script(session.script) is not None
+        if deps.parsed_controls:
+            # The model was handed each option already read, so nothing it passes is notation:
+            # reading `a\.` again as `a.` would merge it with a sibling option written `a.`.
+            deps.script_options = {}
         if session.started and not session.pending:
             deps.interaction_markup_pending = _unanswered_interaction_markup(
                 session.messages,
