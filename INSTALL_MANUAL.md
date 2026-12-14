@@ -524,16 +524,23 @@ provider and you only ever signed in with that code, set a password once:
 
 1. Add `password` to `LOGIN_METHODS_ENABLED` in `docker/.env`, for example
    `LOGIN_METHODS_ENABLED="phone,password"`.
-2. Temporarily add `ENV="development"` to `docker/.env`, keep
-   `UNIVERSAL_VERIFICATION_CODE`, and restart the stack.
-3. Sign in by phone with the universal code, open the account menu, choose
-   **Set Password**, and confirm it with the universal code.
-4. Set `ENV="production"` again, clear `UNIVERSAL_VERIFICATION_CODE`, and
-   restart. From now on, sign in with password login.
+2. Temporarily add `ENV="development"` to `docker/.env`, and set
+   `UNIVERSAL_VERIFICATION_CODE` there to a temporary code of your own. The
+   bundle no longer supplies `1024`, so an empty or missing value leaves the
+   code switched off.
+3. Recreate the containers so that they load the changed `.env`: run
+   `docker compose up -d --force-recreate` with the same project and `-f`
+   arguments as your installation. `docker compose restart` keeps the old
+   environment, so it is not enough.
+4. Sign in by phone with your temporary code, open the account menu, choose
+   **Set Password**, and confirm it with the same code.
+5. Set `ENV="production"` again, clear `UNIVERSAL_VERIFICATION_CODE`, and
+   recreate the containers with the same command. From now on, sign in with
+   password login.
 
-> **Warning:** while step 2 is active, anyone who knows the universal code can
-> sign in as any account. Do it while the instance is not publicly reachable,
-> and do not leave `ENV` set to `development`.
+> **Warning:** from step 3 until step 5 is done, anyone who knows the
+> temporary code can sign in as any account. Do it while the instance is not
+> publicly reachable, and do not leave `ENV` set to `development`.
 
 The pinned and latest Compose bundles no longer set the code themselves, so a
 value left in `docker/.env` is the only remaining source; clearing it is
