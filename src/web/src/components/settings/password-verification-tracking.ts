@@ -1,5 +1,6 @@
 import { EVENT_NAMES, useTracking } from '@/hooks/use-tracking';
 import { getTrackingIdentityGeneration } from '@/lib/tracking';
+import { requiresSmsCaptcha } from './password-contacts';
 
 type Method = 'phone' | 'email' | 'current_password' | 'fallback';
 type Action = 'send_code' | 'change_password';
@@ -22,7 +23,12 @@ export function usePasswordVerificationTracking(method: Method | null) {
     let result = 'failed';
     try {
       const response = await request();
-      result = 'success';
+      result =
+        action === 'send_code' &&
+        method === 'phone' &&
+        requiresSmsCaptcha(response)
+          ? 'captcha_required'
+          : 'success';
       return response;
     } finally {
       if (generation === getTrackingIdentityGeneration()) {

@@ -454,6 +454,8 @@ def _prepare_verification_challenge(
     ip: str | None,
     policy: _VerificationChallengePolicy,
     deliver: Callable[[_PreparedVerificationChallenge], bool],
+    *,
+    before_issue: Callable[[], object] | None = None,
 ) -> _PreparedVerificationChallenge:
     # Two-step contract (durable record -> provider delivery -> mark sent):
     # the steps below are real commits only when no caller owns the
@@ -475,6 +477,11 @@ def _prepare_verification_challenge(
         interval = int(app.config[policy.interval_config])
         if last_send_time and int(time.time()) - int(last_send_time) < interval:
             raise_error(policy.rate_limit_error)
+
+        # A phone may have been unbound while waiting for the code lock.
+        # Recheck in the sender's fresh session before replacing an active code.
+        if before_issue is not None:
+            before_issue()
 
         code = "".join(secrets.choice(string.digits) for _ in range(4))
         expire_in = int(app.config[policy.expire_time_config])
@@ -525,6 +532,8 @@ def send_sms_code(
     ip: str | None = None,
     captcha_ticket: str | None = None,
     require_captcha: bool = True,
+    *,
+    before_issue: Callable[[], object] | None = None,
 ) -> dict[str, int]:
     """Send and persist an SMS verification code for a phone number."""
     phone = normalize_phone_identifier(phone)
@@ -544,6 +553,7 @@ def send_sms_code(
                 send_sms_code_ali(app, phone, prepared.code)
                 or app.config.get("UNIVERSAL_VERIFICATION_CODE")
             ),
+            before_issue=before_issue,
         )
         return {"expire_in": challenge.expire_in}
 

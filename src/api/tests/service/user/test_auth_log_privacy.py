@@ -27,6 +27,7 @@ from flaskr.service.user.user import update_user_open_id
         ("POST", "/api/user/require_tmp"),
         ("POST", "/api/user/captcha/verify"),
         ("POST", "/api/user/send_sms_code"),
+        ("POST", "/api/user/send_password_sms_code"),
         ("POST", "/api/user/console_send_sms_code"),
         ("POST", "/api/user/send_email_code"),
         ("POST", "/api/user/login_sms"),
