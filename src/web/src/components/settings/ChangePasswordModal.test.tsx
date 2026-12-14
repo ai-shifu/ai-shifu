@@ -23,6 +23,11 @@ const api = jest.mocked(apiService);
 const PHONE = '13800000000';
 const EMAIL = 'learner@example.com';
 const CODE = '2468';
+const smsRequest = {
+  expected_user_id: 'self',
+  expected_mobile: PHONE,
+  language: 'en-US',
+};
 
 // Disposable fixture values are generated per run so secret scanners never
 // mistake them for a committed credential.
@@ -68,6 +73,7 @@ jest.mock('@/api', () => ({
     getCaptcha: jest.fn(),
     verifyCaptcha: jest.fn(),
     sendSmsCode: jest.fn(),
+    sendPasswordSmsCode: jest.fn(),
     sendEmailCode: jest.fn(),
     changePassword: jest.fn(),
     resetPassword: jest.fn(),
@@ -139,6 +145,14 @@ const verificationEvents = (
   ['user_password_verification_result', { action, method, result }],
 ];
 
+const requestSmsChallenge = async () => {
+  api.sendPasswordSmsCode.mockResolvedValueOnce({ captcha_required: true });
+  fireEvent.click(button('sendCode'));
+  const captcha = await screen.findByLabelText('module.auth.captchaPrompt');
+  await waitFor(() => expect(captcha).toBeEnabled());
+  return captcha;
+};
+
 describe('Change password', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -151,7 +165,10 @@ describe('Change password', () => {
     api.changePassword.mockResolvedValue({ success: true });
     api.resetPassword.mockResolvedValue({ success: true });
     api.sendEmailCode.mockResolvedValue({ expire_in: 60 });
-    api.sendSmsCode.mockResolvedValue({ expire_in: 60 });
+    api.sendPasswordSmsCode.mockReset().mockResolvedValue({
+      captcha_required: false,
+      expire_in: 60,
+    });
     api.getCaptcha.mockResolvedValue({
       captcha_id: 'challenge',
       image: 'data:image/png;base64,abc',
@@ -162,6 +179,7 @@ describe('Change password', () => {
 
   afterEach(() => {
     expect(api.setPassword).not.toHaveBeenCalled();
+    expect(api.sendSmsCode).not.toHaveBeenCalled();
     const events = JSON.stringify(mockTrackEvent.mock.calls);
     for (const value of [
       PHONE,
@@ -169,6 +187,8 @@ describe('Change password', () => {
       CODE,
       'self',
       'ticket',
+      '1234',
+      'challenge',
       'session',
       CURRENT_ENTRY,
       NEXT_ENTRY,
@@ -246,7 +266,7 @@ describe('Change password', () => {
     expectSessionPreserved();
   });
 
-  it('defaults to SMS, tracks only after CAPTCHA, and signs out after a successful reset', async () => {
+  it('requests an SMS for the signed-in account without a CAPTCHA and signs out after reset', async () => {
     renderModal({ mobile: PHONE, email: EMAIL });
     expect(field('phone')).toHaveValue(PHONE);
     expect(field('phone')).toHaveAttribute('readonly');
@@ -256,27 +276,22 @@ describe('Change password', () => {
     expect(
       screen.queryByLabelText('module.settings.currentPassword'),
     ).toBeNull();
-    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
-    await waitFor(() => expect(captcha).toBeEnabled());
-    expect(button('sendCode')).toBeDisabled();
-    fireEvent.change(captcha, { target: { value: '1234' } });
-    fireEvent.click(button('sendCode'));
-    expect(api.verifyCaptcha).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('captcha-input')).toBeNull();
     expect(mockTrackEvent).not.toHaveBeenCalled();
-
-    await waitFor(() =>
-      expect(api.sendSmsCode).toHaveBeenCalledWith({
-        mobile: PHONE,
-        captcha_ticket: 'ticket',
-        language: 'en-US',
-      }),
-    );
+    const send = button('sendCode');
+    fireEvent.click(send);
+    fireEvent.click(send);
+    expect(api.sendPasswordSmsCode.mock.calls).toStrictEqual([[smsRequest]]);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(button('resendCountdown')).toBeDisabled());
+    expect(api.getCaptcha).not.toHaveBeenCalled();
+    expect(api.verifyCaptcha).not.toHaveBeenCalled();
     expect(api.sendEmailCode).not.toHaveBeenCalled();
     expect(mockTrackEvent.mock.calls).toEqual(
       verificationEvents('phone', 'send_code'),
     );
     expect(mockTrackEvent.mock.invocationCallOrder[0]).toBeLessThan(
-      api.sendSmsCode.mock.invocationCallOrder[0],
+      api.sendPasswordSmsCode.mock.invocationCallOrder[0],
     );
     fill('verificationCode', CODE);
     fillNewPassword();
@@ -299,28 +314,106 @@ describe('Change password', () => {
     expect(api.changePassword).not.toHaveBeenCalled();
   });
 
-  it('does not send or count a request when image verification fails', async () => {
+  it('prompts only on demand and sends the ticket only after a user retries', async () => {
+    mockTrackEvent
+      .mockImplementationOnce(() => {
+        throw new Error('analytics unavailable');
+      })
+      .mockRejectedValue(new Error('unavailable'));
+    renderModal({ mobile: PHONE });
+    const captcha = await requestSmsChallenge();
+    expect(api.getCaptcha).toHaveBeenCalledTimes(1);
+    expect(api.sendPasswordSmsCode.mock.calls).toStrictEqual([[smsRequest]]);
+    expect(mockToast.mock.calls).toEqual([
+      [{ title: 'module.auth.captchaRequired' }],
+    ]);
+    expect(button('sendCode')).toBeDisabled();
+    expect(mockTrackEvent.mock.calls).toEqual(
+      verificationEvents('phone', 'send_code', 'captcha_required'),
+    );
+
+    fireEvent.change(captcha, { target: { value: '1234' } });
+    fireEvent.click(button('sendCode'));
+    expect(api.verifyCaptcha).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(button('resendCountdown')).toBeDisabled());
+    expect(screen.queryByTestId('captcha-input')).toBeNull();
+    expect(api.sendPasswordSmsCode.mock.calls).toStrictEqual([
+      [smsRequest],
+      [{ ...smsRequest, captcha_ticket: 'ticket' }],
+    ]);
+    expect(mockToast).toHaveBeenLastCalledWith({
+      title: 'module.auth.sendSuccess',
+      description: 'module.settings.codeSent',
+    });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ...verificationEvents('phone', 'send_code', 'captcha_required'),
+      ...verificationEvents('phone', 'send_code'),
+    ]);
+    expect(mockTrackEvent.mock.invocationCallOrder[2]).toBeLessThan(
+      api.sendPasswordSmsCode.mock.invocationCallOrder[1],
+    );
+  });
+
+  it('does not prefetch an image or block retries after ordinary SMS errors', async () => {
+    api.sendPasswordSmsCode.mockRejectedValueOnce(
+      new Error('invalid credentials'),
+    );
+    renderModal({ mobile: PHONE });
+    fireEvent.click(button('sendCode'));
+    await waitFor(() => expect(button('sendCode')).toBeEnabled());
+    expect(api.getCaptcha).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalled();
+    fireEvent.click(button('sendCode'));
+    await waitFor(() => expect(button('resendCountdown')).toBeDisabled());
+    expect(api.sendPasswordSmsCode.mock.calls).toStrictEqual([
+      [smsRequest],
+      [smsRequest],
+    ]);
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ...verificationEvents('phone', 'send_code', 'failed'),
+      ...verificationEvents('phone', 'send_code'),
+    ]);
+  });
+
+  it('does not send or count a retry when image verification fails', async () => {
     api.verifyCaptcha.mockRejectedValueOnce(
       Object.assign(new Error('invalid credentials'), { code: 1009 }),
     );
     renderModal({ mobile: PHONE });
-    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
-    await waitFor(() => expect(captcha).toBeEnabled());
+    const captcha = await requestSmsChallenge();
     fireEvent.change(captcha, { target: { value: '1234' } });
     fireEvent.click(button('sendCode'));
     await waitFor(() => expect(captcha).toHaveValue(''));
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'server.user.checkCodeError' }),
     );
-    expect(api.sendSmsCode).not.toHaveBeenCalled();
-    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(api.getCaptcha).toHaveBeenCalledTimes(2);
+    expect(api.sendPasswordSmsCode).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent.mock.calls).toEqual(
+      verificationEvents('phone', 'send_code', 'captcha_required'),
+    );
+  });
+
+  it('refreshes the image after a ticketed SMS request fails', async () => {
+    renderModal({ mobile: PHONE });
+    const captcha = await requestSmsChallenge();
+    api.sendPasswordSmsCode.mockRejectedValueOnce(
+      new Error('invalid credentials'),
+    );
+    fireEvent.change(captcha, { target: { value: '1234' } });
+    fireEvent.click(button('sendCode'));
+    await waitFor(() => expect(captcha).toHaveValue(''));
+    expect(button('sendCode')).toBeDisabled();
+    expect(api.getCaptcha).toHaveBeenCalledTimes(2);
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ...verificationEvents('phone', 'send_code', 'captcha_required'),
+      ...verificationEvents('phone', 'send_code', 'failed'),
+    ]);
   });
 
   it('keeps the SMS cooldown while allowing email delivery', async () => {
     renderModal({ mobile: PHONE, email: EMAIL });
-    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
-    await waitFor(() => expect(captcha).toBeEnabled());
-    fireEvent.change(captcha, { target: { value: '1234' } });
     fireEvent.click(button('sendCode'));
     await waitFor(() => expect(button('resendCountdown')).toBeDisabled());
 
@@ -328,12 +421,30 @@ describe('Change password', () => {
     expect(button('sendCode')).toBeEnabled();
     fireEvent.click(button('verifyByPhone'));
     expect(button('resendCountdown')).toBeDisabled();
-    expect(api.getCaptcha).toHaveBeenCalledTimes(1);
+    expect(api.getCaptcha).not.toHaveBeenCalled();
     fireEvent.click(button('verifyByEmail'));
     fireEvent.click(button('sendCode'));
     await waitFor(() => expect(button('resendCountdown')).toBeDisabled());
-    expect(api.sendSmsCode).toHaveBeenCalledTimes(1);
+    expect(api.sendPasswordSmsCode).toHaveBeenCalledTimes(1);
     expect(api.sendEmailCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not prompt or load an image for a challenge received after close', async () => {
+    let finish!: () => void;
+    api.sendPasswordSmsCode.mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = () => resolve({ captcha_required: true });
+      }),
+    );
+    const { setOpen } = renderModal({ mobile: PHONE });
+    fireEvent.click(button('sendCode'));
+    setOpen(false);
+    await act(async () => finish());
+    expect(api.getCaptcha).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual(
+      verificationEvents('phone', 'send_code', 'captcha_required'),
+    );
   });
 
   it('discards a CAPTCHA ticket that arrives after close', async () => {
@@ -344,15 +455,16 @@ describe('Change password', () => {
       }),
     );
     const { setOpen } = renderModal({ mobile: PHONE });
-    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
-    await waitFor(() => expect(captcha).toBeEnabled());
+    const captcha = await requestSmsChallenge();
     fireEvent.change(captcha, { target: { value: '1234' } });
     fireEvent.click(button('sendCode'));
     expect(api.verifyCaptcha).toHaveBeenCalledTimes(1);
     setOpen(false);
     await act(async () => finish());
-    expect(api.sendSmsCode).not.toHaveBeenCalled();
-    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(api.sendPasswordSmsCode).toHaveBeenCalledTimes(1);
+    expect(mockTrackEvent.mock.calls).toEqual(
+      verificationEvents('phone', 'send_code', 'captcha_required'),
+    );
   });
 
   it('handles email delivery and reset retries without a CAPTCHA or early sign-out', async () => {
@@ -400,14 +512,19 @@ describe('Change password', () => {
 
   it('discards proof on channel changes and restores the default when reopened', async () => {
     const { setOpen } = renderModal({ mobile: PHONE, email: EMAIL });
-    const captcha = screen.getByLabelText('module.auth.captchaPrompt');
-    await waitFor(() => expect(captcha).toBeEnabled());
+    const captcha = await requestSmsChallenge();
     fireEvent.change(captcha, { target: { value: '1234' } });
     fill('verificationCode', CODE);
     fireEvent.click(button('verifyByEmail'));
     expect(field('email')).toHaveValue(EMAIL);
     expect(field('verificationCode')).toHaveValue('');
     expect(screen.queryByTestId('captcha-input')).toBeNull();
+    fireEvent.click(button('verifyByPhone'));
+    await waitFor(() =>
+      expect(screen.getByTestId('captcha-input')).toBeEnabled(),
+    );
+    expect(screen.getByTestId('captcha-input')).toHaveValue('');
+    fireEvent.click(button('verifyByEmail'));
     fill('verificationCode', CODE);
     fireEvent.click(button('verifyByPassword'));
     expect(
@@ -422,14 +539,13 @@ describe('Change password', () => {
     setOpen(false);
     setOpen(true);
     expect(field('phone')).toHaveValue(PHONE);
-    await waitFor(() =>
-      expect(screen.getByTestId('captcha-input')).toBeEnabled(),
-    );
-    expect(screen.getByTestId('captcha-input')).toHaveValue('');
+    expect(screen.queryByTestId('captcha-input')).toBeNull();
     expect(field('verificationCode')).toHaveValue('');
     expect(field('newPassword')).toHaveValue('');
     expect(field('confirmPassword')).toHaveValue('');
-    expect(mockTrackEvent).not.toHaveBeenCalled();
+    expect(mockTrackEvent.mock.calls).toEqual(
+      verificationEvents('phone', 'send_code', 'captcha_required'),
+    );
   });
 
   it('keeps the session on fallback failure and returns to login after a successful retry', async () => {

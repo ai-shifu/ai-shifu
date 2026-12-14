@@ -63,7 +63,7 @@ User-facing workflow and page behavior specifications live here.
 - [Backend-owned outline learning permission default](../product-specs/outline-learning-permission-default.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-10-11` | Canonical: `true`
 - [Password Login Feature Design](../product-specs/password-login-design.md)
-  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-13` | Canonical: `true`
+  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-14` | Canonical: `true`
 - [Profile onboarding startup](../product-specs/profile-onboarding-startup.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-07` | Canonical: `true`
 - [Shared Interaction Rewind](../product-specs/shared-interaction-rewind.md)

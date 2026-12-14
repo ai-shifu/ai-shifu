@@ -237,11 +237,10 @@ def verify_captcha_code(
 
 
 def consume_captcha_ticket(app: Flask, captcha_ticket: str | None) -> None:
-    """Consume captcha ticket."""
+    """Accept only the request that atomically removes the live ticket."""
     if not captcha_ticket:
         raise_error("server.user.checkCodeError")
 
     key = _ticket_key(app, str(captcha_ticket).strip())
-    if redis.get(key) is None:
+    if redis.delete(key) != 1:
         raise_error("server.user.checkCodeExpired")
-    redis.delete(key)

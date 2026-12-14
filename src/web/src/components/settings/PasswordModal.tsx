@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { I18nKey } from '@/types/i18n-keys';
 
 import SettingBaseModal from './SettingBaseModal';
-import { passwordContacts } from './password-contacts';
+import { passwordContacts, requiresSmsCaptcha } from './password-contacts';
 import { usePasswordVerificationTracking } from './password-verification-tracking';
 import { Button } from '@/components/ui/Button';
 import { DialogDescription, DialogTitle } from '@/components/ui/Dialog';
@@ -104,7 +104,12 @@ function PasswordForm({
     return () => clearInterval(timer);
   }, [coolingDown]);
 
-  const showCaptcha = !useCurrent && channel === 'phone' && !countdown;
+  const [smsCaptchaRequired, setSmsCaptchaRequired] = useState(false);
+  const showCaptcha =
+    !useCurrent &&
+    channel === 'phone' &&
+    !countdown &&
+    (!changing || smsCaptchaRequired);
   const {
     captchaImage,
     captchaCode,
@@ -176,19 +181,38 @@ function PasswordForm({
     setIsSending(true);
     try {
       if (channel === 'phone') {
-        const ticket = await verifyCaptcha(key => {
-          setCaptchaErrorKey(key);
-          setCaptchaCode('');
-          void refreshCaptcha({ clearCode: false }).catch(() => {});
-        });
-        if (!ticket || !mounted.current) return;
-        await trackRequest('send_code', () =>
-          apiService.sendSmsCode({
-            mobile: identifier,
-            captcha_ticket: ticket,
-            language: i18n.language,
-          }),
+        let ticket: string | null = null;
+        if (showCaptcha) {
+          ticket = await verifyCaptcha(key => {
+            setCaptchaErrorKey(key);
+            setCaptchaCode('');
+            void refreshCaptcha({ clearCode: false }).catch(() => {});
+          });
+          if (!ticket || !mounted.current) return;
+        }
+        const response = await trackRequest('send_code', () =>
+          changing
+            ? apiService.sendPasswordSmsCode({
+                expected_user_id: userId,
+                expected_mobile: identifier,
+                language: i18n.language,
+                ...(ticket ? { captcha_ticket: ticket } : {}),
+              })
+            : apiService.sendSmsCode({
+                mobile: identifier,
+                captcha_ticket: ticket,
+                language: i18n.language,
+              }),
         );
+        if (changing && mounted.current) {
+          const required = requiresSmsCaptcha(response);
+          setSmsCaptchaRequired(required);
+          if (required) {
+            if (ticket) void refreshCaptcha().catch(() => {});
+            toast({ title: t('module.auth.captchaRequired') });
+            return;
+          }
+        }
       } else {
         await trackRequest('send_code', () =>
           apiService.sendEmailCode({
@@ -206,8 +230,7 @@ function PasswordForm({
       });
     } catch {
       // The transport reports delivery errors. A used ticket cannot be retried.
-      if (mounted.current && channel === 'phone')
-        void refreshCaptcha().catch(() => {});
+      if (mounted.current && showCaptcha) void refreshCaptcha().catch(() => {});
     } finally {
       pending.current = false;
       setIsSending(false);

@@ -18,6 +18,7 @@ const api = {
   getCaptcha: 'GET /user/captcha',
   verifyCaptcha: 'POST /user/captcha/verify',
   sendSmsCode: 'POST /user/send_sms_code',
+  sendPasswordSmsCode: 'POST /user/send_password_sms_code',
   sendEmailCode: 'POST /user/send_email_code',
   emailLogin: 'POST /user/login_email',
   smsLogin: 'POST /user/login_sms',

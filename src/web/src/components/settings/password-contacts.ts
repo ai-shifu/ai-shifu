@@ -14,3 +14,13 @@ export function passwordContacts(user: UserInfo | null) {
     email: email.length <= 320 && isValidEmail(email) ? email : '',
   };
 }
+
+// An image challenge is a normal response, but no SMS has been sent yet.
+export function requiresSmsCaptcha(response: unknown): boolean {
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    'captcha_required' in response &&
+    response.captcha_required === true
+  );
+}
