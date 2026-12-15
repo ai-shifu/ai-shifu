@@ -105,7 +105,9 @@ review 前置条件。
 | `CreditLedgerEntry` | 审计流水，同时临时承载部分 grant 当前状态。 | 长期方向是 ledger append-only，当前状态迁出到显式模型。 |
 
 积分包桶的 `effective_to` 表示可消费窗口的结束时间。窗口结束时，
-[过期扫描](../../src/api/flaskr/service/billing/wallets.py)保留桶内余额并刷新账户快照。
+[过期扫描](../../src/api/flaskr/service/billing/wallets.py)保留积分包桶内的余额。
+若老师在扫描截止时仍有有效套餐，系统跳过该积分包触发的快照刷新。
+若没有有效套餐，系统会重新计算账户快照，仅在可用或预留积分发生变化时写回。
 [付费套餐周期生效](../../src/api/flaskr/service/billing/cycle_state_transitions.py)时，
 系统将符合条件的积分包桶的可消费窗口重新对齐到新周期。
 
