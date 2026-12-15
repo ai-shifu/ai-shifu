@@ -65,6 +65,8 @@ async def test_authored_navigation_waits_for_click_after_answer_and_reload(
             }
         elif calls == (3 if correcting else 2):
             policy = info.instructions or ""
+            assert "one-option navigation" in policy
+            assert "A correct answer or a side question is not that selection" in policy
             assert "three separate learner-facing turns" in policy
             assert "Wait for the click without revealing the next question" in policy
             assert "Neither selects a later navigation" in policy
@@ -130,7 +132,8 @@ async def test_authored_navigation_waits_for_click_after_answer_and_reload(
     assert len(interactions) == 1
     assert session.pending[0].spec.type == "single"
     assert session.pending[0].spec.question == (nav_binding or "")
-    assert session.pending[0].spec.options[0].stored == value
+    (button,) = session.pending[0].spec.options
+    assert (button.display, button.stored) == (label, value)
     before = calls
     await _events(engine.run_turn(session, ContinueTurn()))
     assert calls == before
@@ -158,6 +161,7 @@ async def test_authored_navigation_waits_for_click_after_answer_and_reload(
         )
     )
     assert not any(isinstance(e, ErrorEvent) for e in events)
+    assert "without asking to continue again" in resumed_instructions
     assert (
         "After the learner selects the button, ask the next question in prose "
         "before calling `interact`" in resumed_instructions
