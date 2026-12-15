@@ -37,7 +37,7 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
         "a3a239ad85b130d3832a2f26caa9e129e370edc738a615c883cbe5a0e2f5ebce"
     )
     hashes["v1_syntax"] = (
-        "da583c9acd0beeac661e7a9242aa34af7a0220df9e2bb6afb1280703c9aca12e"
+        "cc79d3ff24db50620f88926c88d3ab8e38f6ad6a137a1a8f423c9db51994dabd"
     )
     hashes["memory_policy"] = (
         "5d43ab143d4e0e625dbd1e8e6815fdb9bfbe93299b8959c3a497472b123a8d78"

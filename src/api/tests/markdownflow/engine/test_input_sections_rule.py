@@ -39,16 +39,19 @@ def test_the_first_message_uses_the_section_names_the_rule_gives() -> None:
 
 
 def test_the_notation_uses_only_the_binding_text_for_the_answer_key() -> None:
-    """Both binding forms keep the stored key separate from the control notation."""
+    """Show question and short-key bindings without legacy prefixes or navigation."""
     notation = (_PROMPTS / "syntax.md").read_text()
     assert (
         "copy only the text between the leading braces into `interact.question`"
         in notation
     )
     assert "?[{{binding}} ...]" in notation
-    assert "?[%{{binding}} ...]" in notation
+    assert "?[%" not in notation
+    assert "?[Next question]" not in notation
     assert "{{What would you like to learn?}}" in notation
     assert 'question="What would you like to learn?"' in notation
+    assert "?[{{availability}} Morning//am || Afternoon//pm]" in notation
+    assert 'question="availability"' in notation
 
 
 def test_the_notation_says_how_to_read_an_escape_in_an_option() -> None:

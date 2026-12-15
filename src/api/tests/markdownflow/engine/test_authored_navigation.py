@@ -65,10 +65,9 @@ async def test_authored_navigation_waits_for_click_after_answer_and_reload(
             }
         elif calls == (3 if correcting else 2):
             policy = info.instructions or ""
-            assert "one-option navigation" in policy
-            assert "A correct answer or a side question is not that selection" in policy
-            assert "without asking to continue again" in policy
             assert "three separate learner-facing turns" in policy
+            assert "Wait for the click without revealing the next question" in policy
+            assert "Neither selects a later navigation" in policy
             interaction_tool = next(
                 t for t in info.function_tools if t.name == "interact"
             )
