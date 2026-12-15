@@ -329,6 +329,7 @@ class Bucket:
         self.lose_reply = False
         self.defer_put = False
         self.defer_copy = False
+        self.lose_copy_reply = False
 
     def object_exists(self, key: str) -> bool:
         return key in self.objects
@@ -394,6 +395,9 @@ class Bucket:
             self.pending.append(apply)
             raise TimeoutError
         apply()
+        if self.lose_copy_reply:
+            self.lose_copy_reply = False
+            raise TimeoutError
 
     def release_pending(self) -> None:
         """Apply writes whose replies were lost and which the server still accepts."""
@@ -469,7 +473,15 @@ def test_oss_denials_do_not_write_or_refresh(
 
 
 @pytest.mark.parametrize(
-    "failure", ["local-write", "local-commit", "oss-write", "oss-commit"]
+    "failure",
+    [
+        "local-write",
+        "local-commit",
+        "oss-write",
+        "oss-stage-outage",
+        "oss-copy",
+        "oss-commit",
+    ],
 )
 def test_failed_replacement_restores_bytes_and_metadata(
     app: Flask,
@@ -497,6 +509,10 @@ def test_failed_replacement_restores_bytes_and_metadata(
             patch.setattr(Path, "replace", Mock(side_effect=OSError("disk full")))
         if failure == "oss-write":
             bucket.lose_reply = True
+        if failure == "oss-stage-outage":
+            patch.setattr(bucket, "put_object", Mock(side_effect=TimeoutError))
+        if failure == "oss-copy":
+            bucket.lose_copy_reply = True
         if failure.endswith("commit"):
             event.listen(Session, "before_commit", fail_commit)
         try:

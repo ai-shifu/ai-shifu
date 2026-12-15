@@ -217,7 +217,11 @@ def upload_to_storage(
     )
 
 
-class CourseImageWriteUnresolvedError(Exception):
+class CourseImageCopyError(Exception):
+    """The public copy may have succeeded despite a failed response."""
+
+
+class CourseImageWriteUnresolvedError(CourseImageCopyError):
     """A public write was sent and can still replace the restored object."""
 
 
@@ -291,7 +295,7 @@ class CourseImageTarget(StorageUploadResult):
             except Exception as error:
                 if not _delete_stored_object(bucket, staging):
                     raise CourseImageWriteUnresolvedError from error
-                raise
+                raise CourseImageCopyError from error
             _delete_stored_object(bucket, staging)
             return
 

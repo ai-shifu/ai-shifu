@@ -12,6 +12,7 @@ from flaskr.dao.uow import on_commit, require_transaction_owner, unit_of_work
 from flaskr.service.common.models import raise_error
 from flaskr.service.common.oss_utils import get_image_content_type
 from flaskr.service.common.storage import (
+    CourseImageCopyError,
     CourseImageWriteUnresolvedError,
     resolve_course_image,
 )
@@ -140,15 +141,13 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
                 row.image_write_token = None
                 on_commit(lambda: target.refresh(app))
         except Exception as error:
-            # A remote PUT may have succeeded even when its response was lost.
-            # Keep the claim if restoration fails, or if a public write can
-            # still land after the original is put back.
-            unresolved = isinstance(error, CourseImageWriteUnresolvedError)
             if published and not _still_claimed(key, token):
                 raise
-            if published or target.config is not None:
+            # A failed staging PUT cannot change the public image. Only a
+            # completed write or an attempted public copy needs restoration.
+            if published or isinstance(error, CourseImageCopyError):
                 target.write(app, original, old_type)
-            if not unresolved:
+            if not isinstance(error, CourseImageWriteUnresolvedError):
                 with unit_of_work():
                     Resource.query.filter_by(
                         resource_id=key, image_write_token=token
