@@ -229,6 +229,14 @@ ENV_VARS: dict[str, EnvVar] = {
         description="Filesystem directory used for local storage provider (relative to app working dir if not absolute).",
         group="storage",
     ),
+    "COURSE_UPLOAD_MAX_BYTES": EnvVar(
+        name="COURSE_UPLOAD_MAX_BYTES",
+        default=10 * 1024 * 1024,
+        type=int,
+        description="Maximum bytes per course file uploaded via HTTP, MCP or URL import.",
+        validator=lambda value: int(value) > 0,
+        group="storage",
+    ),
     "ASK_MAX_HISTORY_LEN": EnvVar(
         name="ASK_MAX_HISTORY_LEN",
         default=10,
@@ -2832,6 +2840,12 @@ def get_config(key: str, default: object = None) -> object:
         # For unknown keys, check environment directly
         return os.environ.get(key, default)
     return Config._instance.get(key, default)
+
+
+def get_course_upload_max_bytes(app: Flask) -> int:
+    """Return the maximum file size in bytes across course upload paths."""
+    key = "COURSE_UPLOAD_MAX_BYTES"
+    return int(app.config.get(key, ENV_VARS[key].default))
 
 
 def has_explicit_env_override(key: str) -> bool:

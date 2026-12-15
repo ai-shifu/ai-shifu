@@ -10,11 +10,12 @@ import json
 import re
 import uuid
 from io import BytesIO
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import requests
 from flaskr.common.cache_provider import cache as redis
-from flaskr.common.config import get_redis_key_prefix
+from flaskr.common.config import get_course_upload_max_bytes, get_redis_key_prefix
 from flaskr.common.safe_outbound import (
     OutboundRedirectError,
     OutboundResponseTooLargeError,
@@ -34,13 +35,9 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 from .models import AiCourseAuth, FavoriteScenario
 from .utils import get_shifu_creator_bid
 
-_REMOTE_IMAGE_MAX_BYTES = 10 * 1024 * 1024
-_REMOTE_IMAGE_POLICY = OutboundUrlPolicy(
-    max_redirects=3,
-    max_response_bytes=_REMOTE_IMAGE_MAX_BYTES,
-    connect_timeout_seconds=5,
-    read_timeout_seconds=10,
-)
+if TYPE_CHECKING:
+    from flask import Flask
+
 _REMOTE_IMAGE_HEADERS = {
     "User-Agent": "AI-Shifu remote image importer",
     "Accept": "image/jpeg,image/png,image/gif,image/*;q=0.8",
@@ -179,7 +176,7 @@ def upload_file(app: object, user_id: str, resource_id: str, file: object) -> st
         return result.url
 
 
-def upload_url(app: object, user_id: str, url: str) -> str:
+def upload_url(app: "Flask", user_id: str, url: str) -> str:
     """Upload a file from a URL to OSS.
 
     Args:
@@ -196,7 +193,13 @@ def upload_url(app: object, user_id: str, url: str) -> str:
             if not url or not url.strip():
                 raise_error("server.file.videoUrlRequired")
             normalized_url = url.strip()
-            with SafeOutboundClient(policy=_REMOTE_IMAGE_POLICY).request(
+            policy = OutboundUrlPolicy(
+                max_redirects=3,
+                max_response_bytes=get_course_upload_max_bytes(app),
+                connect_timeout_seconds=5,
+                read_timeout_seconds=10,
+            )
+            with SafeOutboundClient(policy=policy).request(
                 "GET",
                 normalized_url,
                 headers=_REMOTE_IMAGE_HEADERS,
