@@ -1,0 +1,151 @@
+"""Authorize and coordinate replacements of shared course images."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import uuid
+from typing import TYPE_CHECKING
+
+from flaskr.dao.uow import on_commit, require_transaction_owner, unit_of_work
+from flaskr.service.common.models import raise_error
+from flaskr.service.common.oss_utils import get_image_content_type
+from flaskr.service.common.storage import resolve_course_image
+from flaskr.service.resource.models import Resource
+from flaskr.util.datetime import now_utc
+
+if TYPE_CHECKING:
+    from typing import BinaryIO
+
+    from flask import Flask
+    from flaskr.service.common.storage import CourseImageTarget
+    from werkzeug.datastructures import FileStorage
+
+
+def image_digest(stream: BinaryIO) -> str:
+    """Hash a seekable upload or snapshot without holding the whole image in memory."""
+    stream.seek(0)
+    checksum = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 128), b""):
+        checksum.update(chunk)
+    stream.seek(0)
+    return checksum.hexdigest()
+
+
+def image_origin(target: CourseImageTarget, user_id: str) -> str:
+    """Bind a new image to its uploader and destination without storing credentials."""
+    fields = [
+        user_id,
+        target.provider,
+        target.location,
+        target.bucket,
+        target.object_key,
+        target.url,
+    ]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def _verified_row(
+    target: CourseImageTarget, user_id: str, *, token: str | None = None
+) -> Resource:
+    key = target.object_key
+    rows = (
+        Resource.query.filter(
+            (Resource.resource_id == key)
+            | ((Resource.oss_bucket == target.bucket) & (Resource.oss_name == key))
+            | (Resource.url == target.url)
+        )
+        .populate_existing()
+        .with_for_update()
+        .limit(2)
+        .all()
+    )
+    if len(rows) != 1:
+        raise_error("server.shifu.noPermission")
+    row = rows[0]
+    if (
+        not user_id
+        or row.created_by != user_id
+        or row.updated_by != user_id
+        or row.resource_id != key
+        or row.oss_name != key
+        or row.oss_bucket != target.bucket
+        or row.url != target.url
+        or row.is_deleted
+        or row.status != 0
+        or row.type != 0
+        or row.image_origin != image_origin(target, user_id)
+        or not row.image_sha256
+        or row.image_write_token != token
+    ):
+        raise_error("server.shifu.noPermission")
+    return row
+
+
+def _still_claimed(key: str, token: str) -> bool:
+    # A lost commit acknowledgement must never undo a committed correction
+    # or a subsequent writer's work.
+    with unit_of_work():
+        return (
+            Resource.query.filter_by(resource_id=key, image_write_token=token).first()
+            is not None
+        )
+
+
+def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) -> str:
+    """Claim, replace and finalize without holding a transaction over provider I/O."""
+    require_transaction_owner("replace_course_image")
+    try:
+        target = resolve_course_image(key)
+    except Exception:
+        raise_error("server.shifu.noPermission")
+
+    with unit_of_work():
+        expected = _verified_row(target, user_id).image_sha256
+
+    content_type = get_image_content_type(file.filename)
+    new_digest = image_digest(file.stream)
+    with tempfile.TemporaryFile() as original:
+        try:
+            old_type = target.snapshot(original)
+        except Exception:
+            raise_error("server.shifu.noPermission")
+        if image_digest(original) != expected:
+            raise_error("server.shifu.noPermission")
+
+        # A concurrent writer can finish while we are reading the object.
+        token = uuid.uuid4().hex
+        with unit_of_work():
+            row = _verified_row(target, user_id)
+            claimed = Resource.query.filter_by(
+                id=row.id, image_write_token=None, image_sha256=expected
+            ).update({"image_write_token": token}, synchronize_session=False)
+            if claimed != 1:
+                raise_error("server.shifu.noPermission")
+
+        published = False
+        try:
+            target.write(app, file.stream, content_type)
+            published = True
+            with unit_of_work():
+                row = _verified_row(target, user_id, token=token)
+                row.name = file.filename
+                row.updated_by = user_id
+                row.updated_at = now_utc()
+                row.image_sha256 = new_digest
+                row.image_write_token = None
+                on_commit(lambda: target.refresh(app))
+        except Exception:
+            # A remote PUT may have succeeded even when its response was lost.
+            # Keep the claim if restoration fails so no later writer compounds it.
+            if published and not _still_claimed(key, token):
+                raise
+            if published or target.config is not None:
+                target.write(app, original, old_type)
+            with unit_of_work():
+                Resource.query.filter_by(
+                    resource_id=key, image_write_token=token
+                ).update({"image_write_token": None})
+            raise
+    return target.url

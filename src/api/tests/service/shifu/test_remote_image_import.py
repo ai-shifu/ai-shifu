@@ -83,15 +83,20 @@ def capture_resource_write(monkeypatch: pytest.MonkeyPatch) -> list[object]:
 def _mock_storage(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
     calls: list[dict[str, object]] = []
 
-    def upload_to_storage(_app: object, **kwargs: object) -> object:
-        calls.append(kwargs)
+    def resolve(key: str) -> SimpleNamespace:
         return SimpleNamespace(
+            provider="oss",
+            location="endpoint",
             bucket="course-assets",
-            object_key=str(kwargs["object_key"]),
+            object_key=key,
             url="https://cdn.example/imported.png",
+            write=lambda _app, stream, _mime, **_kw: calls.append(
+                {"file_content": stream}
+            ),
+            refresh=lambda _app: None,
         )
 
-    monkeypatch.setattr(funcs, "upload_to_storage", upload_to_storage)
+    monkeypatch.setattr(funcs, "resolve_course_image", resolve)
     return calls
 
 

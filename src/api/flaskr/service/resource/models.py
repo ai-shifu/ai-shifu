@@ -12,6 +12,14 @@ class Resource(db.Model):
     __tablename__ = "resource"
     id = Column(BIGINT, primary_key=True, autoincrement=True)
     resource_id = Column(String(36), nullable=False, comment="Resource UUID")
+    # Only newly minted course images have verifiable provenance.
+    image_origin = Column(
+        String(64), nullable=True, comment="Course image origin SHA-256"
+    )
+    image_sha256 = Column(String(64), nullable=True, comment="Current image SHA-256")
+    image_write_token = Column(
+        String(32), nullable=True, comment="In-flight replacement"
+    )
     name = Column(String(255), nullable=False, comment="Resource name")
     type = Column(Integer, nullable=False, comment="Resource type")
     oss_bucket = Column(String(255), nullable=False, comment="OSS bucket")

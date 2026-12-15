@@ -1,39 +1,517 @@
-"""Verify course uploads create missing resource records."""
+"""Exercise signed-in course image writes and independent public reads."""
 
+import uuid
+from collections.abc import Iterator
+from contextlib import nullcontext
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
+from typing import BinaryIO
+from unittest.mock import Mock
 
+import pytest
+from flask import Flask
+from flask.testing import FlaskClient
 from flaskr.dao import db
+from flaskr.dao.uow import unit_of_work
+from flaskr.service.common import oss_utils
+from flaskr.service.common.models import ERROR_CODE
+from flaskr.service.config import config_overrides
 from flaskr.service.resource.models import Resource
-from flaskr.service.shifu import funcs
+from flaskr.service.shifu.models import AiCourseAuth, DraftShifu, PublishedOutlineItem
+from flaskr.service.shifu.utils import get_shifu_res_url
+from flaskr.service.user.repository import create_user_entity
+from flaskr.service.user.utils import generate_token
+from PIL import Image
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+
+DENIED = ERROR_CODE["server.shifu.noPermission"]
 
 
-def test_upload_file_creates_resource_when_resource_id_is_missing(
-    app: object, monkeypatch: object
-) -> None:
-    class DummyFile:
-        filename = "avatar.png"
+def png(color: str) -> bytes:
+    stream = BytesIO()
+    Image.new("RGB", (3, 3), color).save(stream, "PNG")
+    return stream.getvalue()
 
-    uploaded = SimpleNamespace(
-        bucket="bucket",
-        object_key="missing-resource-id",
-        url="https://example.test/avatar.png",
+
+@dataclass(frozen=True)
+class Account:
+    """A signed-in test account."""
+
+    bid: str
+    token: str
+
+
+def sign_in(app: Flask, *, creator: bool = True) -> Account:
+    bid = uuid.uuid4().hex
+    with app.app_context(), unit_of_work():
+        user = create_user_entity(
+            user_bid=bid, identify=bid + "@test.local", nickname=bid, state=1
+        )
+        user.is_creator = creator
+        return Account(bid, generate_token(app, bid))
+
+
+@pytest.fixture
+def owner(app: Flask, tmp_path: Path) -> Iterator[Account]:
+    user = sign_in(app)
+    with config_overrides(
+        {"LOCAL_STORAGE_ROOT": str(tmp_path), "STORAGE_PROVIDER": "local"}
+    ):
+        yield user
+    with app.app_context(), unit_of_work():
+        Resource.query.filter_by(created_by=user.bid).delete()
+
+
+def upload(
+    client: FlaskClient,
+    user: Account,
+    key: str | None = None,
+    *,
+    query: bool = False,
+    color: str = "red",
+    name: str = "image.png",
+) -> dict:
+    fields = {} if key is None else {"resource_id": key}
+    response = client.post(
+        "/api/shifu/upfile",
+        headers={"Token": user.token},
+        query_string=fields if query else {},
+        data={"file": (BytesIO(png(color)), name), **({} if query else fields)},
     )
+    return response.get_json(force=True)
 
-    monkeypatch.setattr(funcs, "get_image_content_type", lambda _filename: "image/png")
-    monkeypatch.setattr(funcs, "upload_to_storage", lambda *_args, **_kwargs: uploaded)
 
+def snapshot(app: Flask, key: str) -> list[dict]:
     with app.app_context():
-        db.session.query(Resource).filter_by(resource_id="missing-resource-id").delete()
-        db.session.commit()
+        return [
+            dict(row)
+            for row in db.session.execute(
+                db.select(Resource.__table__)
+                .where(Resource.resource_id == key)
+                .order_by(Resource.id)
+            ).mappings()
+        ]
 
-        result = funcs.upload_file(app, "user-1", "missing-resource-id", DummyFile())
 
-        resource = Resource.query.filter_by(resource_id="missing-resource-id").first()
-        assert result == uploaded.url
-        assert resource is not None
-        assert resource.name == "avatar.png"
-        assert resource.oss_bucket == uploaded.bucket
-        assert resource.oss_name == uploaded.object_key
-        assert resource.url == uploaded.url
-        assert resource.created_by == "user-1"
-        assert resource.updated_by == "user-1"
+@pytest.mark.parametrize(("account", "query"), [("learner", False), ("editor", True)])
+def test_another_account_cannot_replace(
+    app: Flask, test_client: FlaskClient, owner: Account, account: str, query: bool
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+    other = sign_in(app, creator=account != "learner")
+    result = upload(test_client, other, key, query=query, color="blue")
+    assert result["code"] == DENIED
+    assert snapshot(app, key) == before
+    assert test_client.get(url).data == png("red")
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_unknown_id_cannot_create_a_claim(
+    app: Flask, test_client: FlaskClient, owner: Account, tmp_path: Path, existing: bool
+) -> None:
+    key = uuid.uuid4().hex
+    path = tmp_path / "courses" / key
+    if existing:
+        path.parent.mkdir()
+        path.write_bytes(png("blue"))
+    assert upload(test_client, owner, key)["code"] == DENIED
+    assert snapshot(app, key) == []
+    if existing:
+        assert test_client.get(f"/api/storage/courses/{key}").data == png("blue")
+    else:
+        assert not path.exists()
+
+
+def test_owner_corrects_shared_file_twice(
+    app: Flask, test_client: FlaskClient, owner: Account
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    (original,) = snapshot(app, key)
+    for color in ("blue", "green"):
+        result = upload(
+            test_client,
+            owner,
+            key,
+            query=color == "green",
+            color=color,
+            name=f"{color}.png",
+        )
+        assert result["code"] == 0
+        assert result["data"] == url
+        assert test_client.get(url).data == png(color)
+        (row,) = snapshot(app, key)
+        assert row["id"] == original["id"]
+        assert row["created_by"] == row["updated_by"] == owner.bid
+        assert row["created_at"] == original["created_at"]
+        assert row["name"] == f"{color}.png"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"is_deleted": 1},
+        {"status": 1},
+        {"type": 2},
+        {"image_origin": None, "image_sha256": None},
+        {"oss_bucket": "other"},
+        {"oss_name": "other"},
+        {"url": "/other"},
+        {"image_write_token": "busy"},
+        {"updated_by": "other"},
+        {"image_sha256": None},
+        "duplicate",
+        "alias",
+        "different-file",
+        "missing-file",
+        "symlink",
+    ],
+)
+def test_uncertain_records_never_write(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    tmp_path: Path,
+    change: dict | str,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    path = tmp_path / "courses" / key
+    with app.app_context(), unit_of_work():
+        if isinstance(change, dict):
+            Resource.query.filter_by(resource_id=key).update(change)
+        elif change in ("duplicate", "alias"):
+            (row,) = snapshot(app, key)
+            del row["id"]
+            if change == "alias":
+                row["resource_id"] = uuid.uuid4().hex
+            db.session.add(Resource(**row))
+        elif change == "different-file":
+            path.write_bytes(png("green"))
+        elif change == "missing-file":
+            path.unlink()
+        else:
+            path.rename(tmp_path / "other")
+            path.symlink_to(tmp_path / "other")
+    before = snapshot(app, key)
+    public = test_client.get(url)
+    assert upload(test_client, owner, key, color="blue")["code"] == DENIED
+    assert snapshot(app, key) == before
+    assert test_client.get(url).data == public.data
+    assert path.exists() == (change != "missing-file")
+
+
+def test_conflicting_inputs_and_changed_root_are_rejected(
+    app: Flask, test_client: FlaskClient, owner: Account, tmp_path: Path
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+    response = test_client.post(
+        "/api/shifu/upfile?resource_id=",
+        headers={"Token": owner.token},
+        data={"file": (BytesIO(png("blue")), "a.png"), "resource_id": key},
+    )
+    assert response.get_json(force=True)["code"] == DENIED
+    assert len(list((tmp_path / "courses").iterdir())) == 1
+    other = tmp_path / "elsewhere" / "courses" / key
+    other.parent.mkdir(parents=True)
+    other.write_bytes(png("red"))
+    with config_overrides({"LOCAL_STORAGE_ROOT": str(other.parent.parent)}):
+        assert upload(test_client, owner, key, color="blue")["code"] == DENIED
+    assert other.read_bytes() == png("red")
+    assert snapshot(app, key) == before
+    assert test_client.get(url).data == png("red")
+
+
+def test_authorized_change_reaches_draft_copy_and_published_lesson(
+    app: Flask, test_client: FlaskClient, owner: Account
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    recipient = sign_in(app)
+    bid, copy_bid = uuid.uuid4().hex, uuid.uuid4().hex
+    content = f"![diagram]({url})"
+    with app.app_context(), unit_of_work():
+        db.session.add_all(
+            [
+                DraftShifu(
+                    shifu_bid=bid, created_user_bid=recipient.bid, avatar_res_bid=key
+                ),
+                DraftShifu(
+                    shifu_bid=copy_bid,
+                    created_user_bid=recipient.bid,
+                    avatar_res_bid=key,
+                ),
+                PublishedOutlineItem(shifu_bid=bid, content=content),
+                AiCourseAuth(course_id=bid, user_id=recipient.bid, auth_type="[1,2,4]"),
+            ]
+        )
+
+    def check_views(color: str) -> None:
+        with app.app_context():
+            covers = DraftShifu.query.filter(
+                DraftShifu.shifu_bid.in_([bid, copy_bid])
+            ).all()
+            assert len(covers) == 2
+            for course in covers:
+                assert course.created_user_bid == recipient.bid
+                assert course.avatar_res_bid == key
+                assert get_shifu_res_url(course.avatar_res_bid) == url
+            assert (
+                PublishedOutlineItem.query.filter_by(shifu_bid=bid).one().content
+                == content
+            )
+        assert test_client.get(url).data == png(color)
+
+    assert upload(test_client, recipient, key, color="blue")["code"] == DENIED
+    check_views("red")
+    separate = upload(test_client, recipient, "", color="green")["data"]
+    assert separate != url
+    assert test_client.get(separate).data == png("green")
+    check_views("red")
+    assert upload(test_client, owner, key, color="blue")["data"] == url
+    check_views("blue")
+    assert test_client.get(separate).data == png("green")
+
+
+def test_url_import_always_creates_a_fresh_image(
+    test_client: FlaskClient, owner: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = "https://images.example/diagram.png"
+
+    def fetch(*_args: object, **_kwargs: object) -> object:
+        return nullcontext(
+            SimpleNamespace(
+                status=200,
+                headers={"Content-Type": "image/png"},
+                content=png("red"),
+                url=remote,
+            )
+        )
+
+    monkeypatch.setattr("flaskr.service.shifu.funcs.SafeOutboundClient.request", fetch)
+    urls = [
+        test_client.post(
+            "/api/shifu/url-upfile",
+            headers={"Token": owner.token},
+            json={"url": remote},
+        ).get_json(force=True)["data"]
+        for _ in range(2)
+    ]
+    assert urls[0] != urls[1]
+    assert (
+        upload(test_client, owner, urls[0].split("/")[-1], color="blue")["data"]
+        == urls[0]
+    )
+    assert test_client.get(urls[0]).data == png("blue")
+    assert test_client.get(urls[1]).data == png("red")
+
+
+class Bucket:
+    """Keep OSS requests and bytes isolated from live credentials and services."""
+
+    def __init__(self) -> None:
+        """Start with an empty bucket and no CDN requests."""
+        self.objects: dict[str, tuple[bytes, str]] = {}
+        self.puts: list[str] = []
+        self.warm = Mock()
+        self.lose_reply = False
+
+    def object_exists(self, key: str) -> bool:
+        return key in self.objects
+
+    def get_object(self, key: str) -> SimpleNamespace:
+        data, content_type = self.objects[key]
+        return SimpleNamespace(
+            read=BytesIO(data).read, headers={"Content-Type": content_type}
+        )
+
+    def put_object(self, key: str, stream: BinaryIO, headers: dict) -> None:
+        self.puts.append(key)
+        self.objects[key] = stream.read(), headers["Content-Type"]
+        if self.lose_reply:
+            self.lose_reply = False
+            raise TimeoutError
+
+
+@pytest.fixture
+def oss(monkeypatch: pytest.MonkeyPatch) -> Iterator[Bucket]:
+    bucket = Bucket()
+    monkeypatch.setattr(oss_utils, "create_oss_bucket", lambda _config: bucket)
+    monkeypatch.setattr(oss_utils, "warm_up_cdn", bucket.warm)
+    with config_overrides(
+        {
+            "STORAGE_PROVIDER": "oss",
+            "ALIBABA_CLOUD_OSS_COURSES_BUCKET": "shared",
+            "ALIBABA_CLOUD_OSS_BUCKET": "shared",
+            "ALIBABA_CLOUD_OSS_COURSES_ENDPOINT": "oss.example",
+            "ALIBABA_CLOUD_OSS_COURSES_URL": "https://cdn.example",
+            "ALIBABA_CLOUD_OSS_COURSES_ACCESS_KEY_ID": "test",
+            "ALIBABA_CLOUD_OSS_COURSES_ACCESS_KEY_SECRET": "test",
+        }
+    ):
+        yield bucket
+
+
+def test_oss_denials_do_not_write_or_refresh(
+    app: Flask, test_client: FlaskClient, owner: Account, oss: Bucket
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+    assert upload(test_client, sign_in(app), key)["code"] == DENIED
+    for bad in (
+        " ",
+        "learner-images/a.png",
+        "creator-branding/b.png",
+        uuid.uuid4().hex,
+    ):
+        assert upload(test_client, owner, bad)["code"] == DENIED
+    for changes in (
+        {"STORAGE_PROVIDER": "local"},
+        {"ALIBABA_CLOUD_OSS_COURSES_ENDPOINT": "different.example"},
+        {"ALIBABA_CLOUD_OSS_COURSES_BUCKET": "new"},
+        {"ALIBABA_CLOUD_OSS_COURSES_URL": "https://new.example"},
+        {"ALIBABA_CLOUD_OSS_COURSES_ACCESS_KEY_ID": ""},
+    ):
+        with config_overrides(changes):
+            assert upload(test_client, owner, key, color="green")["code"] == DENIED
+    assert snapshot(app, key) == before
+    assert oss.objects == {key: (png("red"), "image/png")}
+    assert oss.puts == [key]
+    oss.warm.assert_called_once()
+
+    for color in ("green", "blue"):
+        assert upload(test_client, owner, key, color=color)["data"] == url
+        assert oss.objects == {key: (png(color), "image/png")}
+    assert oss.warm.call_count == 3
+    with app.app_context(), unit_of_work():
+        Resource.query.filter_by(resource_id=key).update(
+            {"image_origin": None, "image_sha256": None}
+        )
+    # Moving avatars out of a shared bucket cannot prove a legacy row's origin.
+    with config_overrides({"ALIBABA_CLOUD_OSS_BUCKET": "avatars"}):
+        assert upload(test_client, owner, key)["code"] == DENIED
+    assert oss.puts == [key] * 3
+    assert oss.warm.call_count == 3
+
+
+@pytest.mark.parametrize(
+    "failure", ["local-write", "local-commit", "oss-write", "oss-commit"]
+)
+def test_failed_replacement_restores_bytes_and_metadata(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    failure: str,
+) -> None:
+    bucket = request.getfixturevalue("oss") if failure.startswith("oss") else None
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+
+    def fail_commit(session: Session) -> None:
+        if any(
+            isinstance(row, Resource) and row.name == "new.png" for row in session.dirty
+        ):
+            message = "metadata commit failed"
+            raise RuntimeError(message)
+
+    with monkeypatch.context() as patch:
+        if failure == "local-write":
+            patch.setattr(Path, "replace", Mock(side_effect=OSError("disk full")))
+        if failure == "oss-write":
+            bucket.lose_reply = True
+        if failure.endswith("commit"):
+            event.listen(Session, "before_commit", fail_commit)
+        try:
+            result = upload(test_client, owner, key, color="blue", name="new.png")
+        finally:
+            if failure.endswith("commit"):
+                event.remove(Session, "before_commit", fail_commit)
+    assert result["code"] != 0
+    assert snapshot(app, key) == before
+    if bucket:
+        assert bucket.objects == {key: (png("red"), "image/png")}
+        bucket.warm.assert_called_once()
+    else:
+        assert test_client.get(url).data == png("red")
+        assert list((tmp_path / "courses").iterdir()) == [tmp_path / "courses" / key]
+    assert upload(test_client, owner, key, color="green")["data"] == url
+
+
+def test_no_other_account_can_inherit_the_record(
+    app: Flask, test_client: FlaskClient, owner: Account
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    other = sign_in(app)
+    with app.app_context(), unit_of_work():
+        Resource.query.filter_by(resource_id=key).update(
+            {"created_by": other.bid, "updated_by": other.bid}
+        )
+    assert upload(test_client, other, key, color="blue")["code"] == DENIED
+    assert test_client.get(url).data == png("red")
+
+
+def test_competing_overwrite_cannot_use_a_stale_snapshot(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    from flaskr.service.common.storage import CourseImageTarget
+
+    snapshot_image = CourseImageTarget.snapshot
+
+    def overlap(target: CourseImageTarget, stream: BinaryIO) -> str:
+        mime = snapshot_image(target, stream)
+        monkeypatch.setattr(CourseImageTarget, "snapshot", snapshot_image)
+        assert (
+            upload(app.test_client(), owner, key, color="green", name="winner.png")[
+                "code"
+            ]
+            == 0
+        )
+        return mime
+
+    monkeypatch.setattr(CourseImageTarget, "snapshot", overlap)
+    assert upload(test_client, owner, key, color="blue")["code"] == DENIED
+    assert snapshot(app, key)[0]["name"] == "winner.png"
+    assert test_client.get(url).data == png("green")
+
+
+@pytest.mark.parametrize("provider", ["local", "oss"])
+def test_fresh_upload_never_reuses_an_existing_object(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+) -> None:
+    bucket = request.getfixturevalue("oss") if provider == "oss" else None
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+    monkeypatch.setattr(
+        "flaskr.service.shifu.funcs.uuid", SimpleNamespace(uuid4=lambda: uuid.UUID(key))
+    )
+    assert upload(test_client, owner, color="blue")["code"] != 0
+    assert snapshot(app, key) == before
+    if bucket:
+        assert bucket.puts == [key]
+        assert bucket.objects[key][0] == png("red")
+    else:
+        assert test_client.get(url).data == png("red")

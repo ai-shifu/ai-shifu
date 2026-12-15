@@ -1921,6 +1921,11 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
               type: file
               required: true
               description: documents
+            - in: formData
+              name: resource_id
+              type: string
+              required: false
+              description: Omit or leave empty to create. Only the verified original uploader can replace a course image.
         responses:
             200:
                 description: upload success
@@ -1940,7 +1945,10 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         """
         try:
             file = request.files.get("file")
-            resource_id = request.values.get("resource_id") or ""
+            ids = set(request.values.getlist("resource_id"))
+            if len(ids) > 1:
+                raise_error("server.shifu.noPermission")
+            resource_id = next(iter(ids), "")
         except RequestEntityTooLarge as error:
             error.description = _("server.file.fileTooLarge")
             raise

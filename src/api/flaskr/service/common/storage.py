@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
-from dataclasses import dataclass
+import stat
+import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, BinaryIO
 
+from flaskr.service.common import oss_utils
+from flaskr.service.common.models import raise_error
 from flaskr.service.common.oss_utils import (
     OSS_PROFILE_COURSES,
     OSS_PROFILE_DEFAULT,
@@ -208,4 +213,97 @@ def upload_to_storage(
         file_content=file_content,
         object_key=object_key,
         profile=resolved_profile,
+    )
+
+
+@dataclass(frozen=True)
+class CourseImageTarget(StorageUploadResult):
+    """Pin one resolved destination across verification, write and compensation."""
+
+    location: str
+    config: oss_utils.OSSConfig | None = field(default=None, repr=False)
+
+    def snapshot(self, output: BinaryIO) -> str:
+        """Copy current bytes to request-scoped storage and return their media type."""
+        if self.config is not None:
+            bucket = oss_utils.create_oss_bucket(self.config)
+            obj = bucket.get_object(self.object_key)
+            shutil.copyfileobj(obj, output)
+            return obj.headers["Content-Type"]
+        path = Path(self.location)
+        if not path.is_file() or path.is_symlink() or path.stat().st_nlink != 1:
+            raise_error("server.shifu.noPermission")
+        with path.open("rb") as source:
+            shutil.copyfileobj(source, output)
+        return ""
+
+    def write(
+        self, app: Flask, stream: BinaryIO, content_type: str, *, create: bool = False
+    ) -> None:
+        """Publish only complete files, keeping fresh keys exclusive."""
+        if self.config is not None:
+            upload_to_oss(
+                app,
+                file_content=stream,
+                file_id=self.object_key,
+                content_type=content_type,
+                config=self.config,
+                warm_up=False,
+                create_only=create,
+            )
+            return
+
+        path = Path(self.location)
+        if create:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Use the same umask as ordinary local uploads. Never truncate
+            # a pre-existing object, even in a server-generated key collision.
+            with path.open("xb") as output:
+                try:
+                    shutil.copyfileobj(stream, output)
+                    output.flush()
+                except Exception:
+                    path.unlink(missing_ok=True)
+                    raise
+            return
+
+        # Stage on the same filesystem so readers see one complete image.
+        with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+            temp = Path(staging) / "image"
+            with temp.open("wb") as output:
+                shutil.copyfileobj(stream, output)
+            temp.chmod(stat.S_IMODE(path.stat().st_mode))
+            temp.replace(path)
+
+    def refresh(self, app: Flask) -> None:
+        """Warm the public URL only after the metadata commit."""
+        if self.config is not None:
+            oss_utils.warm_up_cdn(app, self.url, self.config)
+
+
+def resolve_course_image(key: str) -> CourseImageTarget:
+    """Resolve one flat server-issued course image key without writing anything."""
+    if not re.fullmatch("[0-9a-f]{32}", key):
+        raise_error("server.shifu.noPermission")
+    if _resolve_provider(OSS_PROFILE_COURSES) == STORAGE_PROVIDER_OSS:
+        config = oss_utils.get_oss_config(OSS_PROFILE_COURSES)
+        if not config.bucket or not config.endpoint or not config.base_url:
+            raise_error("server.shifu.noPermission")
+        return CourseImageTarget(
+            STORAGE_PROVIDER_OSS,
+            oss_utils.build_oss_url(config, key),
+            config.bucket,
+            key,
+            config.endpoint,
+            config,
+        )
+    path = get_local_storage_path(OSS_PROFILE_COURSES, key)
+    if path.parent.is_symlink() or path.is_symlink():
+        raise_error("server.shifu.noPermission")
+    return CourseImageTarget(
+        STORAGE_PROVIDER_LOCAL,
+        build_local_storage_url(OSS_PROFILE_COURSES, key),
+        "",
+        key,
+        str(path.resolve()),
     )
