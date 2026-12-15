@@ -2,7 +2,7 @@
 title: Teacher Analytics Dashboard (v1)
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-08-16
+last_reviewed: 2026-12-15
 canonical: true
 ---
 
@@ -14,9 +14,9 @@ AI-Shifu stores rich learning and conversation data for a published course (Shif
 
 1. Learner progress
 2. Course completion
-3. Follow-up questions (ASK) metrics
-4. Learner personalization (profiles/variables)
-5. Follow-up details (Q/A logs)
+3. Participation and credit consumption by learning mode
+4. Follow-up questions and answers
+5. Lesson ratings and comments
 
 The current implementation:
 
@@ -29,12 +29,9 @@ The current implementation:
 
 ### Course structure (published)
 
-- `shifu_log_published_structs` (`flaskr.service.shifu.models.LogPublishedStruct`)
-  - JSON serialized `HistoryItem` tree (type: `shifu`, `outline`, `block`)
-- `shifu_published_outline_items` (`PublishedOutlineItem`)
-  - `outline_item_bid`, `title`, `type` (trial/normal/guest), `hidden`
-
-This is the **source of truth** for what learners can study in production mode.
+The dashboard uses `PublishedShifu` for course ownership and
+`PublishedOutlineItem` for the visible lesson tree. The `parent_bid` links
+determine which visible items are leaves.
 
 ### Learner progress
 
@@ -47,22 +44,31 @@ This is the **source of truth** for what learners can study in production mode.
   - Multiple records can exist per `(user_bid, outline_item_bid)`. Preserve the
     metric-specific history rules below instead of selecting one latest row.
 
-### Follow-up Q/A logs (追问)
+### Follow-ups and ratings
 
-- `learn_generated_blocks` (`LearnGeneratedBlock`)
-  - Follow-up handler: `flaskr.service.learn.ask.handler.handle_input_ask`
-  - For follow-ups:
-    - Student question: `type = BLOCK_TYPE_MDASK_VALUE`, `role = ROLE_STUDENT`
-    - Teacher answer: `type = BLOCK_TYPE_MDANSWER_VALUE`, `role = ROLE_TEACHER`
-  - Has timestamps: `created_at`, plus `outline_item_bid`, `progress_record_bid`, `position`.
+The [shared reporting helpers](../../src/api/flaskr/service/learn/course_reporting.py)
+select active, non-deleted `LearnGeneratedBlock` questions with
+`BLOCK_TYPE_MDASK_VALUE` and `ROLE_STUDENT`. For each question, the detail
+view scans subsequent active, non-deleted blocks in the same progress record
+in `(created_at, id)` order. It accepts the first matching block, either
+`BLOCK_TYPE_MDANSWER_VALUE` at any position or a teacher's
+`BLOCK_TYPE_MDCONTENT_VALUE` at the question's position. The search stops at
+the next learner question, leaving the answer empty if no block matched.
 
-### Personalization data
+Ratings come from non-deleted `LearnLessonFeedback` rows for the course.
+The rating time uses `updated_at`, falling back to `created_at`.
 
-- Profile item definitions: `flaskr.service.profile.profile_manage.get_profile_item_definition_list(parent_id=shifu_bid)`
-- User variable values: `var_variable_values` (`flaskr.service.profile.models.VariableValue`)
-  - Global/system scope values: `shifu_bid == ""` (core profile labels)
-  - Course scope values: `shifu_bid == <course_id>` (custom variables collected during learning)
-  - Read helper used in learning runtime: `flaskr.service.memory.api.get_user_profiles` (implemented in `memory/course_values.py`)
+### Learning mode metrics
+
+`_build_dashboard_learning_mode_metrics` groups billable production LLM and
+TTS usage by `read`, `listen`, or `classroom`. It includes non-deleted records
+with `status = 0` and `record_level = 0`. When the recorded mode is missing
+or unrecognized, TTS defaults to `listen` and LLM to `read`. The query counts
+distinct participants per mode and joins `BillUsageRecord.usage_bid` to
+the sum of absolute usage debits grouped by `CreditLedgerEntry.source_bid`.
+Usage without a matching debit contributes zero credits. The table reports
+total credits consumed, credits per participant, and daily consumption averaged
+over the last seven days.
 
 ## Implemented course progress metrics
 
@@ -75,8 +81,8 @@ these distinct populations and histories:
 - `_load_course_learner_bids` unions distinct users with any non-deleted,
   non-reset progress record and users with successful, non-deleted manual
   orders. It does not union every paid order.
-- `_load_dashboard_course_learned_lesson_count_map` counts distinct eligible
-  leaf lessons across all non-deleted, non-reset progress rows for each scoped
+- `flaskr.service.learn.api.load_course_learned_lesson_count_map` counts distinct
+  eligible leaf lessons across all non-deleted, non-reset progress rows for each scoped
   learner. The learner list's last-learning subquery in
   `_build_dashboard_course_learners` takes `max(updated_at)` across that
   learner's non-deleted, non-reset course rows. Neither selects a latest row
@@ -117,7 +123,7 @@ time-window and population contract in
 The implemented dashboard service lives in:
 
 - `src/api/flaskr/service/dashboard/`
-  - `dtos.py` (Pydantic DTOs with `__json__`)
+  - `dtos.py` (Pydantic DTOs with `AutoJsonMixin`)
   - `funcs.py` (query/aggregation helpers)
   - `routes.py` (HTTP routes, registered from `flaskr/route/__init__.py`)
 
@@ -152,17 +158,15 @@ All endpoints live under `/api/dashboard` and are additive to existing routes.
    - Returns filterable, paginated learner summaries.
 
 4. `GET /api/dashboard/shifus/{shifu_bid}/follow-ups`
-   - Returns summary cards and a filterable, paginated follow-up table.
+   - Returns a course-wide summary and a filterable, paginated follow-up table.
 
 5. `GET /api/dashboard/shifus/{shifu_bid}/follow-ups/{generated_block_bid}/detail`
    - Returns the selected follow-up, its answer, and the surrounding timeline.
 
 6. `GET /api/dashboard/shifus/{shifu_bid}/ratings`
-   - Returns summary cards and a filterable, paginated rating table.
+   - Returns a course-wide summary and a filterable, paginated rating table.
 
 ### Data access patterns (important implementation notes)
-
-Query guidance reviewed against the implemented dashboard on 2026-09-26:
 
 - Filter by the authorized course scope before aggregating or associating data.
   Course-specific requests use the targeted ownership check; the entry page
@@ -175,7 +179,8 @@ Query guidance reviewed against the implemented dashboard on 2026-09-26:
   an explicit exception: it resolves candidate source status in Python, applies
   that filter, then computes the filtered total and slices the page. Paginating
   before that filter would give incorrect totals and incomplete pages.
-  Compute summary metrics over the full eligible scope, not only the page.
+  Follow-up and rating filters change the table rows and total. Both summaries
+  cover the entire course, even when the filtered table is empty.
 - Retain the metric-specific progress history rules above. In particular,
   completion needs ordered reset/completion history; activity and learned-lesson
   aggregates use all eligible non-reset rows. Batch contact and other display
@@ -194,7 +199,7 @@ second route or metric definition here.
 Follow existing convention:
 
 - `@register_schema_to_swagger`
-- DTOs are `pydantic.BaseModel` with explicit `__json__`.
+- Dashboard DTOs inherit `__json__` from `AutoJsonMixin` alongside `pydantic.BaseModel`.
 
 ## Frontend Design
 
@@ -217,7 +222,7 @@ Then use the generated functions via `import api from '@/api'`.
 
 ### Metric card and table architecture
 
-- Reuse `CourseMetricsCardGrid` for course, follow-up, and rating summaries.
+- Use `CourseMetricsCardGrid` for course metrics and `CourseFeedbackSummaryCards` for follow-up and rating summaries.
 - Reuse `AdminTableShell` for course, learner, follow-up, and rating lists so loading, empty state, footnotes, pagination, and sticky action columns stay consistent with the rest of the admin UI.
 - Keep route-specific filters and row actions in the corresponding dashboard page or focused child component.
 
@@ -231,7 +236,8 @@ Dashboard surfaces:
    - Paginated course table with course-detail and order actions
 2. Course detail
    - Basic course information and aggregate metric cards
-   - Filterable learner table with progress, status, follow-up count, and dates
+   - Learners tab with a filterable table of progress, status, follow-up count, and dates
+   - Learning mode tab with participant counts and credit consumption
 3. Follow-up detail
    - Summary cards and a filterable follow-up table
    - A sheet for the current Q/A record and its conversation timeline

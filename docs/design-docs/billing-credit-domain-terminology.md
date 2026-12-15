@@ -2,7 +2,7 @@
 title: Billing Credit Domain Terminology
 status: accepted
 owner_surface: backend
-last_reviewed: 2026-07-29
+last_reviewed: 2026-12-15
 canonical: true
 ---
 
@@ -23,11 +23,11 @@ review 前置条件。
 | --- | --- | --- | --- |
 | 积分 | Credits | 平台虚拟货币。老师购买、获得并消耗积分。 | `CreditLedgerEntry.amount`、bucket 积分字段、wallet 快照字段 |
 | 账户 | Account | 存放老师所有积分的账户。 | `CreditWallet`。内部 `Wallet` 命名、API 字段和数据库标识暂保留，不做大规模重命名。 |
-| 余额 | Balance | 老师当前可用积分总数。套餐积分余额加可用积分包积分余额，不包含已冻结积分包积分。 | `CreditWallet.available_credits` 等运行时快照字段。 |
+| 余额 | Balance | 老师当前可消耗的积分总数，包含有效期内可独立使用的积分，排除冻结和已预留的积分。 | `CreditWallet.available_credits` 是快照，使用前按积分桶重新判断资格。 |
 | 积分桶 | Credit Bucket | 当前实现中承载一批积分来源、余额、可用窗口和消费优先级的技术投影。 | `CreditWalletBucket` |
 | 账本 | Ledger | 积分变动审计记录。 | `CreditLedgerEntry`。长期方向是 append-only ledger，加显式 grant/allocation 状态。 |
-| 积分套餐 | Plan | 面向老师的周期性订阅商品。每个周期提供套餐积分。 | `BillingProduct.product_type=plan`、subscription order、subscription bucket |
-| 积分包 | Credit Pack | 一次性购买的积分商品。积分包积分不因订阅失效或套餐周期结束而过期。 | `BillingProduct.product_type=topup`、topup order、topup bucket |
+| 积分套餐 | Plan | 面向老师的周期性订阅商品。每个周期提供套餐积分。 | `BillingProduct.product_type` 为 `BILLING_PRODUCT_TYPE_PLAN`，标签为 `plan`。 |
+| 积分包 | Credit Pack | 一次性购买的积分商品。积分包积分不因订阅失效或套餐周期结束而过期。 | `BillingProduct.product_type` 为 `BILLING_PRODUCT_TYPE_TOPUP`，标签为 `topup`。 |
 | 老师 | Teacher | 建课、付费和管理课程的人。 | 通常对应 `creator_bid` 或课程负责人归属。 |
 | 学员 | Learner | 学习课程的人。 | learning usage 的触发用户。 |
 | 使用场景 | Usage Scene | 学习、调试、预览等积分消耗场景。 | `usage_scene`，如 production / debug / preview。 |
@@ -54,13 +54,15 @@ review 前置条件。
 套餐积分 -> 积分包积分
 ```
 
-试用/历史免费积分属于实现兼容点，不是新的产品主分类。当前新老师试用
-bootstrap 写入 subscription-category bucket；历史 `free` bucket 仍可能存在，
-后续审计或迁移时必须按实际持久化类别识别。
+试用、赠送和人工发放描述积分来源。新老师试用通过 0 元套餐订单发放套餐积分。
+活动奖励（`campaign_bonus`）也要按实际业务归属划分为套餐积分或积分包积分。
+审计历史数据时要保留原始桶类别和来源，尤其是历史 `free` 桶。
 
-“赠送积分”不是独立产品积分类型。若文档或代码中出现 gift、bonus、
-campaign bonus 等历史/内部标识，必须按实际业务归属映射为套餐积分或
-积分包积分；例如来自 0 元套餐订单的奖励最终属于套餐积分。
+[扣减规则](../../src/api/flaskr/service/billing/bucket_categories.py)先通过
+`wallet_bucket_requires_active_subscription` 判断哪些桶需要有效套餐，再按运行时类别
+对符合条件的桶排序。
+归入积分包的桶都需要有效套餐。其余桶中，人工发放（`manual`）、赠送（`gift`）
+和历史 `free` 桶可在自身有效期内独立使用，即使扣减顺序与套餐积分相同。
 
 ## 积分生命周期与审计动词
 
@@ -78,13 +80,16 @@ campaign bonus 等历史/内部标识，必须按实际业务归属映射为套�
 用户购买入口不使用 top-up / recharge 语义；但“充值”可以用于生命周期和审计语境，
 表示购买完成后的积分入账结果。
 
+部分计费操作会先预留积分（`hold`），再确认消耗（`consume`）或释放预留（`release`）。
+释放预留只撤销本次占用。它与订阅恢复时解冻积分包、消耗后退还积分含义不同。
+
 ## 套餐订购与预购积分规则
 
 - 新购积分套餐：支付成功后立即开始新订阅周期，并使该周期套餐积分入账。
 - 续订预购：当前周期不变；到期切换时旧周期套餐积分过期，新周期套餐积分入账。
 - 降级预购：当前周期不变；到期切换时旧周期套餐积分过期，新套餐周期开始。
 - 立即升级：新套餐立即生效，旧套餐剩余积分合并到新套餐周期。
-- 积分包：独立购买；是否可消耗取决于当前是否存在有效积分套餐。
+- 积分包：一次性购买，不创建新订阅。老师自助下单和消耗积分包积分时都需要有效套餐。
 
 ## 当前实现映射与重构注意事项
 
@@ -99,24 +104,33 @@ campaign bonus 等历史/内部标识，必须按实际业务归属映射为套�
 | `CreditWalletBucket` | 当前实现的余额、来源、有效窗口和优先级投影。 | 长期方向是 allocation/cycle 更清晰，避免跨订单/跨周期复用。 |
 | `CreditLedgerEntry` | 审计流水，同时临时承载部分 grant 当前状态。 | 长期方向是 ledger append-only，当前状态迁出到显式模型。 |
 
-积分包冻结/解冻是后续 R3/R5 的重要边界：产品规则是积分包积分不过期，
-订阅失效时只是冻结。当前代码中 topup bucket 仍可能带有 subscription-window
-字段；周期过期和 bucket expiration 只能把这些字段视为可消费资格窗口，
-不能表达积分包所有权过期。恢复有效套餐后，topup bucket 的可消费窗口应重新
-对齐到当前套餐周期。
+积分包桶的 `effective_to` 表示可消费窗口的结束时间。窗口结束时，
+[过期扫描](../../src/api/flaskr/service/billing/wallets.py)保留积分包桶内的余额。
+若老师在扫描截止时仍有有效套餐，系统跳过该积分包触发的快照刷新。
+若没有有效套餐，系统会重新计算账户快照，仅在可用或预留积分发生变化时写回。
+[付费套餐周期生效](../../src/api/flaskr/service/billing/cycle_state_transitions.py)时，
+系统将符合条件的积分包桶的可消费窗口重新对齐到新周期。
 
-Runtime admission 当前语义应保持：
+启用计费后，[使用前检查](../../src/api/flaskr/service/billing/admission.py)先筛选
+未删除、状态为 `active`、可用余额大于零且当前处于有效窗口内的桶。只要有一个桶
+满足订阅条件或可独立使用，检查就通过。否则按以下规则返回错误。
 
-- `server.billing.creditInsufficient`：没有任何满足当前可消费资格且余额大于 `0` 的 bucket。
-- `server.billing.subscriptionInactive`：没有有效积分套餐，但老师持有的积分包积分被冻结，暂时无法消耗；重新获得有效积分套餐后解冻。
+- `server.billing.creditInsufficient`：没有桶通过初筛。例如，唯一的积分包桶已过使用窗口，桶内仍有余额。
+- `server.billing.subscriptionInactive`：通过初筛的桶都依赖订阅，老师当前没有有效套餐。
+  例如，积分包仍在使用窗口内，但订阅已失效。
 
-无有效订阅时仍残留套餐积分属于实现异常或历史兼容状态，不属于正常产品语义。
-相关诊断或迁移应把它标记为异常/兼容数据，不应描述为“冻结套餐积分”。
+没有有效订阅时，若仍有通过初筛且依赖订阅的套餐桶，应排查异常或历史兼容数据。
+独立有效的人工发放积分不属于这种异常。
 
 ## Billing-R 重构边界
 
 Billing-R 系列必须按可独立合入的小 PR 推进。每个 PR 合入后都必须保持系统安全，
 不能留下“必须等下一个 PR 才正确”的中间状态。
+
+以下各阶段描述重构目标。现有实现中，`credit_mutations.py` 已支持将预留的续订积分转为可用积分，
+`credit_audit.py` 提供只读诊断，`cycle_state_transitions.py` 负责付费周期状态更新。
+`credit_grant_allocation_views.py` 仅从现有数据构建只读视图。发放状态仍保存在账本
+元数据中，R5 的独立持久化模型和只追加账本尚未落地。
 
 ### R0：术语与领域边界
 
