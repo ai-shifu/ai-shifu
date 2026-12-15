@@ -1,5 +1,7 @@
 """Exercise signed-in course image writes and independent public reads."""
 
+import hashlib
+import os
 import uuid
 from collections.abc import Iterator
 from contextlib import nullcontext
@@ -319,9 +321,14 @@ class Bucket:
     def __init__(self) -> None:
         """Start with an empty bucket and no CDN requests."""
         self.objects: dict[str, tuple[bytes, str]] = {}
+        self.etags: dict[str, str] = {}
         self.puts: list[str] = []
+        self.pending: list[object] = []
+        self.generation = 0
         self.warm = Mock()
         self.lose_reply = False
+        self.defer_put = False
+        self.defer_copy = False
 
     def object_exists(self, key: str) -> bool:
         return key in self.objects
@@ -332,12 +339,70 @@ class Bucket:
             read=BytesIO(data).read, headers={"Content-Type": content_type}
         )
 
-    def put_object(self, key: str, stream: BinaryIO, headers: dict) -> None:
+    def _store(self, key: str, data: tuple[bytes, str]) -> str:
+        self.generation += 1
+        etag = f"{self.generation:032x}"
         self.puts.append(key)
-        self.objects[key] = stream.read(), headers["Content-Type"]
+        self.objects[key] = data
+        self.etags[key] = etag
+        return etag
+
+    def put_object(self, key: str, stream: BinaryIO, headers: dict) -> SimpleNamespace:
+        data = stream.read(), headers["Content-Type"]
+
+        def apply() -> str:
+            return self._store(key, data)
+
+        # A lost reply can mean the PUT is already stored, or that it is still
+        # in flight and may land after the caller has restored the original.
+        if self.defer_put:
+            self.defer_put = False
+            self.pending.append(apply)
+            raise TimeoutError
+        etag = apply()
         if self.lose_reply:
             self.lose_reply = False
             raise TimeoutError
+        return SimpleNamespace(etag=etag)
+
+    def delete_object(self, key: str) -> None:
+        self.objects.pop(key, None)
+        self.etags.pop(key, None)
+
+    def copy_object(
+        self,
+        source_bucket: str,
+        source_key: str,
+        target_key: str,
+        headers: dict | None = None,
+    ) -> None:
+        del source_bucket
+        headers = headers or {}
+
+        def apply() -> None:
+            etag = self.etags.get(source_key)
+            if etag is None:
+                raise FileNotFoundError(source_key)
+            match = headers.get("x-oss-copy-source-if-match")
+            if match is not None and match != etag:
+                message = "precondition failed"
+                raise OSError(message)
+            self._store(target_key, self.objects[source_key])
+
+        if self.defer_copy:
+            self.defer_copy = False
+            self.pending.append(apply)
+            raise TimeoutError
+        apply()
+
+    def release_pending(self) -> None:
+        """Apply writes whose replies were lost and which the server still accepts."""
+        pending, self.pending = self.pending, []
+        for apply in pending:
+            try:
+                apply()
+            except (FileNotFoundError, OSError):
+                continue
 
 
 @pytest.fixture
@@ -396,9 +461,10 @@ def test_oss_denials_do_not_write_or_refresh(
             {"image_origin": None, "image_sha256": None}
         )
     # Moving avatars out of a shared bucket cannot prove a legacy row's origin.
+    published = dict(oss.objects)
     with config_overrides({"ALIBABA_CLOUD_OSS_BUCKET": "avatars"}):
         assert upload(test_client, owner, key)["code"] == DENIED
-    assert oss.puts == [key] * 3
+    assert oss.objects == published == {key: (png("blue"), "image/png")}
     assert oss.warm.call_count == 3
 
 
@@ -447,6 +513,66 @@ def test_failed_replacement_restores_bytes_and_metadata(
         assert test_client.get(url).data == png("red")
         assert list((tmp_path / "courses").iterdir()) == [tmp_path / "courses" / key]
     assert upload(test_client, owner, key, color="green")["data"] == url
+
+
+@pytest.mark.parametrize(
+    "ordering", ["completed", "put-after-restore", "copy-after-restore"]
+)
+def test_lost_oss_reply_cannot_replace_the_restored_original(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    oss: Bucket,
+    ordering: str,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+    if ordering == "put-after-restore":
+        oss.defer_put = True
+    elif ordering == "copy-after-restore":
+        oss.defer_copy = True
+    else:
+        oss.lose_reply = True
+
+    result = upload(test_client, owner, key, color="blue", name="new.png")
+    oss.release_pending()
+
+    assert result["code"] != 0
+    assert snapshot(app, key) == before
+    assert oss.objects[key] == (png("red"), "image/png")
+    assert upload(test_client, owner, key, color="green")["data"] == url
+    assert oss.objects[key][0] == png("green")
+
+
+def test_local_cleanup_after_rename_matches_the_published_bytes(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    real_rmdir = os.rmdir
+
+    def fail_staging_cleanup(path: object, *args: object, **kwargs: object) -> None:
+        if Path(os.fsdecode(path)).name.startswith("tmp"):
+            message = "staging cleanup failed"
+            raise OSError(message)
+        real_rmdir(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rmdir", fail_staging_cleanup)
+        result = upload(test_client, owner, key, color="blue", name="new.png")
+
+    served = test_client.get(url).data
+    (row,) = snapshot(app, key)
+    assert served == png("blue")
+    assert row["image_sha256"] == hashlib.sha256(served).hexdigest()
+    assert row["image_write_token"] is None
+    assert result["code"] == 0
+    assert upload(test_client, owner, key, color="green")["data"] == url
+    assert test_client.get(url).data == png("green")
 
 
 def test_no_other_account_can_inherit_the_record(

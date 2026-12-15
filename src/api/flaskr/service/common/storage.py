@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import tempfile
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -216,6 +217,22 @@ def upload_to_storage(
     )
 
 
+class CourseImageWriteUnresolvedError(Exception):
+    """A public write was sent and can still replace the restored object."""
+
+
+def _delete_stored_object(bucket: object, key: str) -> bool:
+    """Remove a staging object and report whether that removal finished."""
+    delete = getattr(bucket, "delete_object", None)
+    if delete is None:
+        return False
+    try:
+        delete(key)
+    except Exception:
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class CourseImageTarget(StorageUploadResult):
     """Pin one resolved destination across verification, write and compensation."""
@@ -242,15 +259,40 @@ class CourseImageTarget(StorageUploadResult):
     ) -> None:
         """Publish only complete files, keeping fresh keys exclusive."""
         if self.config is not None:
-            upload_to_oss(
-                app,
-                file_content=stream,
-                file_id=self.object_key,
-                content_type=content_type,
-                config=self.config,
-                warm_up=False,
-                create_only=create,
-            )
+            if create:
+                upload_to_oss(
+                    app,
+                    file_content=stream,
+                    file_id=self.object_key,
+                    content_type=content_type,
+                    config=self.config,
+                    warm_up=False,
+                    create_only=True,
+                )
+                return
+            # A timed-out PUT can still land. Stage it away from the public key,
+            # and copy only while the staging object matches this attempt.
+            bucket = oss_utils.create_oss_bucket(self.config)
+            staging = f"{self.object_key}.{uuid.uuid4().hex}"
+            try:
+                uploaded = bucket.put_object(
+                    staging, stream, headers={"Content-Type": content_type}
+                )
+            except Exception:
+                _delete_stored_object(bucket, staging)
+                raise
+            try:
+                bucket.copy_object(
+                    self.bucket,
+                    staging,
+                    self.object_key,
+                    headers={"x-oss-copy-source-if-match": uploaded.etag},
+                )
+            except Exception as error:
+                if not _delete_stored_object(bucket, staging):
+                    raise CourseImageWriteUnresolvedError from error
+                raise
+            _delete_stored_object(bucket, staging)
             return
 
         path = Path(self.location)
@@ -268,7 +310,10 @@ class CourseImageTarget(StorageUploadResult):
             return
 
         # Stage on the same filesystem so readers see one complete image.
-        with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        # Cleanup after the rename must not turn a published file into a failure.
+        with tempfile.TemporaryDirectory(
+            dir=path.parent, ignore_cleanup_errors=True
+        ) as staging:
             temp = Path(staging) / "image"
             with temp.open("wb") as output:
                 shutil.copyfileobj(stream, output)

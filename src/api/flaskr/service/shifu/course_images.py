@@ -11,7 +11,10 @@ from typing import TYPE_CHECKING
 from flaskr.dao.uow import on_commit, require_transaction_owner, unit_of_work
 from flaskr.service.common.models import raise_error
 from flaskr.service.common.oss_utils import get_image_content_type
-from flaskr.service.common.storage import resolve_course_image
+from flaskr.service.common.storage import (
+    CourseImageWriteUnresolvedError,
+    resolve_course_image,
+)
 from flaskr.service.resource.models import Resource
 from flaskr.util.datetime import now_utc
 
@@ -136,16 +139,19 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
                 row.image_sha256 = new_digest
                 row.image_write_token = None
                 on_commit(lambda: target.refresh(app))
-        except Exception:
+        except Exception as error:
             # A remote PUT may have succeeded even when its response was lost.
-            # Keep the claim if restoration fails so no later writer compounds it.
+            # Keep the claim if restoration fails, or if a public write can
+            # still land after the original is put back.
+            unresolved = isinstance(error, CourseImageWriteUnresolvedError)
             if published and not _still_claimed(key, token):
                 raise
             if published or target.config is not None:
                 target.write(app, original, old_type)
-            with unit_of_work():
-                Resource.query.filter_by(
-                    resource_id=key, image_write_token=token
-                ).update({"image_write_token": None})
+            if not unresolved:
+                with unit_of_work():
+                    Resource.query.filter_by(
+                        resource_id=key, image_write_token=token
+                    ).update({"image_write_token": None})
             raise
     return target.url
