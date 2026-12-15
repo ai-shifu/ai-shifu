@@ -11,7 +11,7 @@ Implementation and architecture decisions that shape repository behavior live he
 - [AI Tool Compatibility Layer Design](../design-docs/ai-tool-compat.md)
   - Status: `implemented` | Owner: `repo` | Last reviewed: `2026-09-20` | Canonical: `true`
 - [Billing Credit Domain Terminology](../design-docs/billing-credit-domain-terminology.md)
-  - Status: `accepted` | Owner: `backend` | Last reviewed: `2026-07-29` | Canonical: `true`
+  - Status: `accepted` | Owner: `backend` | Last reviewed: `2026-12-15` | Canonical: `true`
 - [积分通知中心技术设计](../design-docs/billing-credit-notifications-technical-design.md)
   - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Billing 设计文档](../design-docs/billing-subscription-design.md)

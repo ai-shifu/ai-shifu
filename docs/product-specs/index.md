@@ -71,7 +71,7 @@ User-facing workflow and page behavior specifications live here.
 - [Skill Usage Analytics](../product-specs/skill-usage-analytics.md)
   - Status: `implemented` | Owner: `frontend-backend` | Last reviewed: `2026-10-23` | Canonical: `true`
 - [Teacher Analytics Dashboard (v1)](../product-specs/teacher-analytics-dashboard.md)
-  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-08-16` | Canonical: `true`
+  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-15` | Canonical: `true`
 - [Operator Course Creator Transfer](../product-specs/transfer-course-creator.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Web Frontend Umami Contract Remediation](../product-specs/web-umami-contract-remediation.md)
