@@ -1502,9 +1502,10 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         description=(
             "Universal verification code for local development and testing.\n"
             "**SECURITY WARNING:** While active, anyone who knows it can pass\n"
-            "verification for any account. It is ignored when ENV is production\n"
-            "(the default); it takes effect only with a non-production ENV such\n"
-            "as development. Never enable it on a publicly reachable instance."
+            "verification for any account. It takes effect only when ENV is a\n"
+            "development or test value such as development; any other value,\n"
+            "including the default production, ignores it. Never enable it on\n"
+            "a publicly reachable instance."
         ),
         group="auth",
     ),

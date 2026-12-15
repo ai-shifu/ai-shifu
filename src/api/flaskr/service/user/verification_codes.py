@@ -79,8 +79,9 @@ def log_universal_verification_code_status(app: Flask) -> None:
         return
     if is_production_environment(app):
         app.logger.warning(
-            "UNIVERSAL_VERIFICATION_CODE is set but ignored because ENV is "
-            "production; clear it from the deployment configuration."
+            "UNIVERSAL_VERIFICATION_CODE is set but ignored because ENV is not "
+            "a development or test value; clear it from the deployment "
+            "configuration."
         )
         return
     app.logger.warning(
