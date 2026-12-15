@@ -533,15 +533,20 @@ provider and you only ever signed in with that code, set a password once:
    `docker compose up -d --force-recreate` with the same project and `-f`
    arguments as your installation. `docker compose restart` keeps the old
    environment, so it is not enough.
-4. Sign in by phone with your temporary code, open the account menu, choose
-   **Set Password**, and confirm it with the same code.
+4. Sign in with your temporary code. Use your phone number if your account
+   has one; if it has only an email address, sign in by email instead, because
+   a different identifier opens a different account. Then open the account
+   menu, choose **Set Password**, and confirm it with the same code.
 5. Set `ENV="production"` again, clear `UNIVERSAL_VERIFICATION_CODE`, and
    recreate the containers with the same command. From now on, sign in with
    password login.
 
-> **Warning:** from step 3 until step 5 is done, anyone who knows the
-> temporary code can sign in as any account. Do it while the instance is not
-> publicly reachable, and do not leave `ENV` set to `development`.
+> **Warning:** from step 3 until step 5 is done, the temporary code signs in
+> to any account, and a four-digit code can be guessed by trying them all.
+> Make sure that only you can reach the instance during these steps, for
+> example by blocking it at the firewall. Keeping it off the public internet
+> is not enough when other people share its network. Do not leave `ENV` set to
+> `development`.
 
 The pinned and latest Compose bundles no longer set the code themselves, so a
 value left in `docker/.env` is the only remaining source; clearing it is
