@@ -46,12 +46,13 @@ async def test_authored_navigation_waits_for_click_after_answer_and_reload(
     """Check policy delivery and pending controls, including non-selection messages."""
     calls = 0
     correcting = prelude is not None
+    resumed_instructions = ""
 
     async def model(
         _messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
         """Emit controlled teaching to isolate SDK turn and pause mechanics."""
-        nonlocal calls
+        nonlocal calls, resumed_instructions
         calls += 1
         if calls == 1 or (calls == 2 and correcting):
             if calls == 2:
@@ -85,6 +86,7 @@ async def test_authored_navigation_waits_for_click_after_answer_and_reload(
                 spec["question"] = nav_binding
         else:
             assert calls == (4 if correcting else 3)
+            resumed_instructions = " ".join((info.instructions or "").split())
             yield "Second question?"
             spec = {
                 "type": "text",
@@ -156,9 +158,15 @@ async def test_authored_navigation_waits_for_click_after_answer_and_reload(
             InteractionResponseTurn(id=session.pending[0].tool_call_id, values=[value]),
         )
     )
-    assert "Second question?" in "".join(
-        e.text for e in events if isinstance(e, ContentDelta)
+    assert not any(isinstance(e, ErrorEvent) for e in events)
+    assert (
+        "After the learner selects the button, ask the next question in prose "
+        "before calling `interact`" in resumed_instructions
     )
+    (next_input,) = [e for e in events if isinstance(e, InteractionRequest)]
+    before_input = events[: events.index(next_input)]
+    prose = "".join(e.text for e in before_input if isinstance(e, ContentDelta))
+    assert prose.count("Second question?") == 1
     assert session.pending[0].spec.type == "text"
     assert session.pending[0].spec.placeholder == "Answer two"
     assert session.memory == memory

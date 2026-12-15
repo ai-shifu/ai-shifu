@@ -31,13 +31,13 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
     assert len(hashes) == 15
     # Record reviewed runtime guidance changes and keep the historical fixture intact.
     hashes["system"] = (
-        "c16e871dba3d638025c96916c33fe3460eb5090a97c3a5f6fae25edb7ee62d99"
+        "65da106ac987fcfb1f816c79a113ee4af0eb0bcbc81be8f559f15a4fc66d524e"
     )
     hashes["exercise_statistics"] = (
         "a3a239ad85b130d3832a2f26caa9e129e370edc738a615c883cbe5a0e2f5ebce"
     )
     hashes["v1_syntax"] = (
-        "9bbb89a1a1593f9a32aa2864097283f3c86a48f9e4d11ea1d1bc28f039e315ea"
+        "da583c9acd0beeac661e7a9242aa34af7a0220df9e2bb6afb1280703c9aca12e"
     )
     hashes["memory_policy"] = (
         "5d43ab143d4e0e625dbd1e8e6815fdb9bfbe93299b8959c3a497472b123a8d78"
