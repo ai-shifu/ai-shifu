@@ -52,6 +52,7 @@ export class GptLiveConnection {
   private question = '';
   private input: Fragment[] = [];
   private output: Fragment[] = [];
+  private heldOutput: Fragment[] = [];
   private inputFromMs = -Infinity;
   private outputFromMs = -Infinity;
   private readonly commits: GeminiLiveTurnCommit[] = [];
@@ -143,8 +144,9 @@ export class GptLiveConnection {
       ) {
         this.pendingCommentaryId = undefined;
         this.outputFromMs = Math.max(this.outputFromMs, event.end_ms);
-        this.inputFromMs = Math.max(this.inputFromMs, event.end_ms);
         if (this.discardedOutput) this.discardedOutput = 'waiting_for_answer';
+        // Learner speech can start before this acknowledgement ends.
+        this.releaseHeldOutput();
       }
       return;
     }
@@ -163,8 +165,15 @@ export class GptLiveConnection {
       if (user) {
         this.discardedOutput = 'waiting_for_answer';
         this.outputFromMs = Math.max(this.outputFromMs, event.end_ms);
+        // The answer can arrive before its learner caption. Release only the
+        // fragments that start at or after that caption.
+        this.releaseHeldOutput();
       } else if (this.discardedOutput === 'waiting_for_input') {
-        this.outputFromMs = Math.max(this.outputFromMs, event.end_ms);
+        this.heldOutput.push({
+          delta: event.delta,
+          start_ms: event.start_ms,
+          end_ms: event.end_ms,
+        });
         return;
       } else {
         this.discardedOutput = undefined;
@@ -214,6 +223,16 @@ export class GptLiveConnection {
     return fragments.map(fragment => fragment.delta).join('');
   }
 
+  private releaseHeldOutput() {
+    const held = this.heldOutput.splice(0);
+    for (const fragment of held) {
+      this.receive({
+        type: 'session.output_transcript.delta',
+        ...fragment,
+      });
+    }
+  }
+
   private append(type: string, id: string, content: string) {
     if (
       this.channel.readyState !== 'open' ||
@@ -248,6 +267,7 @@ export class GptLiveConnection {
       this.input.length ||
       this.output.length ||
       this.playing ||
+      this.playedInExchange ||
       this.discardedOutput
     )
       this.pendingCommentaryId = id;
@@ -255,6 +275,7 @@ export class GptLiveConnection {
   }
 
   submitText(text: string, seeded = false) {
+    this.heldOutput = [];
     const interruptedTurnIndex =
       this.output.length && this.playing ? this.turnIndex : null;
     if (this.input.length || this.output.length || this.question) {
@@ -311,6 +332,7 @@ export class GptLiveConnection {
 
   pauseOutput() {
     this.paused = true;
+    this.heldOutput = [];
     this.pendingCommentaryId = undefined;
     if (
       this.playedInExchange ||
