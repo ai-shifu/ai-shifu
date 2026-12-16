@@ -779,6 +779,8 @@ export const useLiveVoiceFollowUp = ({
           : null;
       turnWriterRef.current = null;
       const endReason = directSessionEndReason(reason);
+      const requireRetirement =
+        preserveAudio && accumulator instanceof GptLiveConnection;
       const publishFinal = (commits: GeminiLiveTurnCommit[]) => {
         if (!attempt || !session) return;
         commits.forEach(commit =>
@@ -840,12 +842,12 @@ export const useLiveVoiceFollowUp = ({
             reportSessionEnd(attempt, reason, endedAt);
           }
           writer?.enqueue(commits);
-          await writer?.finish(endReason);
+          await writer?.finish(endReason, requireRetirement);
           return true;
         } catch {
-          // Closing the binding is best-effort once every transcript is durable.
-          // A failed /end must not poison all future input on this anchor.
-          return writer ? !writer.hasPendingTurns : false;
+          // Ordinary closes are best-effort once every transcript is durable.
+          // GPT restart admission also depends on the retired predecessor.
+          return !!writer && !requireRetirement && !writer.hasPendingTurns;
         } finally {
           if (attempt) {
             reportSessionEnd(attempt, reason, endedAt);
@@ -865,12 +867,12 @@ export const useLiveVoiceFollowUp = ({
         });
         retryFinalizationRef.current = async () => {
           if (!writer) return false;
-          if (!writer.hasPendingTurns) return true;
+          if (!requireRetirement && !writer.hasPendingTurns) return true;
           try {
             await writer.retryFinish(endReason);
             return true;
           } catch {
-            return !writer.hasPendingTurns;
+            return !requireRetirement && !writer.hasPendingTurns;
           }
         };
       } else void finalize();
@@ -1463,7 +1465,9 @@ export const useLiveVoiceFollowUp = ({
                   // One click may wait for the existing closing budget OR
                   // retry an already failed one, never chain both budgets.
                   if (!retryPreviousFinalization)
-                    throw new Error('Previous Live history was not saved');
+                    throw new Error(
+                      'Previous Live session finalization failed',
+                    );
                   const recovery = retryFinalizationRef.current?.();
                   if (recovery) {
                     lastFinalizationRef.current = recovery;
@@ -1474,7 +1478,9 @@ export const useLiveVoiceFollowUp = ({
                     });
                   }
                   if (!(await recovery))
-                    throw new Error('Previous Live history was not saved');
+                    throw new Error(
+                      'Previous Live session finalization failed',
+                    );
                 }
                 return createSession();
               })

@@ -3990,6 +3990,71 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       },
     );
 
+    it.each(['confirmed', 'failed'])(
+      'waits for predecessor retirement on GPT restart when the retry is %s',
+      async retry => {
+        const first = setupGptPeer();
+        const result = jest.fn();
+        render(
+          <Harness
+            question={question}
+            onTextResult={result}
+          />,
+        );
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'start' })),
+        );
+        act(() => first.event('session.started'));
+        const previous = mockCreateSession.mock.calls[1][2];
+        mockOperationStatus.mockResolvedValue({
+          operation_status: 'issued',
+          request_bid: previous.request_bid,
+          session_bid: 'gpt-session',
+          admission_revision: 'revision',
+          ownership_current: true,
+        });
+        const retirement = createDeferred<object>();
+        mockEndSession
+          .mockRejectedValueOnce(new Error('First retirement response lost'))
+          .mockReturnValueOnce(retirement.promise);
+        const second = setupGptPeer();
+        mockCreateSession
+          .mockReset()
+          .mockImplementation(async (_a, _b, payload) => ({
+            session_bid: 'successor',
+            request_bid: payload.request_bid,
+            webrtc_answer: 'v=0 answer',
+            initial_question_accepted: true,
+            expires_in_ms: 900000,
+            heartbeat_interval_ms: 3000,
+          }));
+
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'text' })),
+        );
+        await act(async () => first.event('session.closed'));
+        expect(mockCreateSession).not.toHaveBeenCalled();
+        expect(mockEndSession.mock.calls).toEqual([
+          ['gpt-session', 'replaced'],
+          ['gpt-session', 'replaced'],
+        ]);
+        expect(mockCommitTurn).not.toHaveBeenCalled();
+
+        if (retry === 'confirmed') {
+          await act(async () => retirement.resolve({}));
+          expect(mockCreateSession).toHaveBeenCalledTimes(1);
+          await act(async () => second.event('session.started'));
+          expect(result).toHaveBeenCalledWith(true);
+        } else {
+          await act(async () =>
+            retirement.reject(new Error('Retirement unavailable')),
+          );
+          expect(mockCreateSession).not.toHaveBeenCalled();
+          expect(result).toHaveBeenCalledWith(false);
+        }
+      },
+    );
+
     it('cancels an unacknowledged seeded question when paused and ignores late events', async () => {
       const { channel, event } = setupGptPeer();
       const result = jest.fn();

@@ -53,8 +53,10 @@ the learner's question into background messages.
 
 For an oversized event, use the initial WebRTC offer if still available.
 Otherwise stop capture, send `session.close`, await closure or a three-second
-local disconnect timeout, and drain the old writer before provisioning a
-replacement. Retain the activated audio graph with the microphone off.
+local disconnect timeout, and wait for the writer to save history and confirm
+server retirement before provisioning a replacement. A failed retirement request
+gets one retry within the closing budget. Keep the draft if retirement cannot
+be confirmed. Retain the activated audio graph with the microphone off.
 The GPT-only offer carries `initial_question` in the sensitive POST body.
 Exclude it from operation status, Redis metadata, analytics and logs.
 

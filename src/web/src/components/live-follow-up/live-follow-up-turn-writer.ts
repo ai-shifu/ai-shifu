@@ -57,6 +57,7 @@ export class LiveFollowUpTurnWriter {
   private recovery: Promise<void> | null = null;
   private finishResult: Promise<void> | null = null;
   private finishResultFailed = false;
+  private retryRetirement = false;
   private closingDeadline: number | null = null;
   private finalized = false;
   private normalQueueStopped = false;
@@ -199,8 +200,9 @@ export class LiveFollowUpTurnWriter {
     }
   }
 
-  finish(reason: string): Promise<void> {
+  finish(reason: string, retryRetirement = false): Promise<void> {
     if (this.finishResult) return this.finishResult;
+    this.retryRetirement = retryRetirement;
     const result =
       this.finishing ??
       this.handoff ??
@@ -217,7 +219,8 @@ export class LiveFollowUpTurnWriter {
 
   /** Explicitly retry a settled failure without discarding its retained outbox. */
   retryFinish(reason: string): Promise<void> {
-    if (this.finalized || !this.finishResultFailed) return this.finish(reason);
+    if (this.finalized || !this.finishResultFailed)
+      return this.finish(reason, this.retryRetirement);
     this.finishResult = null;
     this.finishResultFailed = false;
     this.finishing = null;
@@ -229,7 +232,7 @@ export class LiveFollowUpTurnWriter {
     this.queueGeneration += 1;
     this.normalQueueStopped = true;
     this.chain = null;
-    return this.finish(reason);
+    return this.finish(reason, this.retryRetirement);
   }
 
   private async finishNormally(reason: string) {
@@ -326,9 +329,17 @@ export class LiveFollowUpTurnWriter {
   }
 
   private async closeBinding(reason: string) {
-    await this.waitForClosingRequest(() =>
-      endLiveFollowUpSession(this.sessionBid, reason),
-    );
+    const end = () =>
+      this.waitForClosingRequest(() =>
+        endLiveFollowUpSession(this.sessionBid, reason),
+      );
+    try {
+      await end();
+    } catch (error) {
+      if (!this.retryRetirement) throw error;
+      // The endpoint is idempotent. Retry within the existing closing budget.
+      await end();
+    }
     this.finalized = true;
   }
 }
