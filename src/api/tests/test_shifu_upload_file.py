@@ -27,7 +27,8 @@ from flaskr.service.user.repository import create_user_entity
 from flaskr.service.user.utils import generate_token
 from PIL import Image
 from sqlalchemy import event
-from sqlalchemy.orm import Session
+from sqlalchemy.dialects import mysql
+from sqlalchemy.orm import ORMExecuteState, Session
 
 DENIED = ERROR_CODE["server.shifu.noPermission"]
 
@@ -528,6 +529,53 @@ def test_failed_replacement_restores_bytes_and_metadata(
     else:
         assert test_client.get(url).data == png("red")
         assert list((tmp_path / "courses").iterdir()) == [tmp_path / "courses" / key]
+    assert upload(test_client, owner, key, color="green")["data"] == url
+
+
+def test_lost_commit_reply_checks_current_claim_before_restoring(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    commit = Session.commit
+    reply_lost = False
+    recovery_reads = []
+
+    def lose_finalization_reply(session: Session) -> None:
+        nonlocal reply_lost
+        finalizing = any(
+            isinstance(row, Resource) and row.name == "new.png" for row in session.dirty
+        )
+        commit(session)
+        if finalizing:
+            reply_lost = True
+            raise TimeoutError
+
+    def record_recovery_read(state: ORMExecuteState) -> None:
+        # SQLite ignores row locks. Inspect the actual recovery query for MySQL.
+        if reply_lost and state.is_select and state.bind_mapper is Resource.__mapper__:
+            recovery_reads.append(str(state.statement.compile(dialect=mysql.dialect())))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "commit", lose_finalization_reply)
+        event.listen(Session, "do_orm_execute", record_recovery_read)
+        try:
+            result = upload(test_client, owner, key, color="blue", name="new.png")
+        finally:
+            event.remove(Session, "do_orm_execute", record_recovery_read)
+
+    assert reply_lost
+    assert result["code"] != 0
+    assert recovery_reads
+    assert "LOCK IN SHARE MODE" in recovery_reads[0]
+    (row,) = snapshot(app, key)
+    assert row["image_write_token"] is None
+    assert row["image_sha256"] == hashlib.sha256(png("blue")).hexdigest()
+    assert row["name"] == "new.png"
+    assert test_client.get(url).data == png("blue")
     assert upload(test_client, owner, key, color="green")["data"] == url
 
 

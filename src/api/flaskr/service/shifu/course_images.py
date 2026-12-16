@@ -88,11 +88,13 @@ def _verified_row(
 
 
 def _still_claimed(key: str, token: str) -> bool:
-    # A lost commit acknowledgement must never undo a committed correction
-    # or a subsequent writer's work.
+    # After a lost acknowledgement, wait for the finalizing transaction.
+    # A snapshot read could still see the old token while COMMIT is in flight.
     with unit_of_work():
         return (
-            Resource.query.filter_by(resource_id=key, image_write_token=token).first()
+            Resource.query.filter_by(resource_id=key, image_write_token=token)
+            .with_for_update(read=True)
+            .first()
             is not None
         )
 
