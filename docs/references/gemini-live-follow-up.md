@@ -33,9 +33,11 @@ replacement, or end finalizes the open exchange.
 Captions approximate playback and can differ from the audible prefix on
 interruption. A browser crash before finalization can lose the open turn.
 
-When speech begins over the tutor's answer, the browser uses caption times
-to separate the new question from late fragments of the original one. For
-a typed interruption it matches OpenAI's commentary acknowledgement to the
+When speech begins over the tutor's answer, the browser excludes output that
+began before the end of the learner fragment opening the new exchange or before
+the end of the last known tutor caption, whichever is later. GPT-Live caption
+times are approximate and the events carry no turn identifiers. For a typed
+interruption the browser matches OpenAI's commentary acknowledgement to the
 submitted question and excludes captions from before that timeline boundary.
 Submitting a typed question during playback mutes the peer until a caption
 passes that boundary. When pausing discards an answer, the peer's playback

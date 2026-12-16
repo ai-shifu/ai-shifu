@@ -3637,10 +3637,11 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       act(() => {
         event('session.input_transcript.delta', ' stale input', 1100, 1200);
         event('session.output_transcript.delta', ' stale output', 3800, 4000);
+        event('session.output_transcript.delta', ' Count to zero.', 4000, 4250);
         event(
           'session.output_transcript.delta',
           'It skips the loop.',
-          4500,
+          4250,
           4900,
         );
       });

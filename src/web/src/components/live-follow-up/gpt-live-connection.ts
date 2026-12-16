@@ -183,7 +183,13 @@ export class GptLiveConnection {
         event.start_ms,
       );
       this.inputFromMs = event.start_ms;
-      this.outputFromMs = previousAnswerEnd;
+      // A late continuation may start exactly where the old caption ended.
+      // Exclude output that began during the speech opening the new exchange.
+      this.outputFromMs = Math.max(
+        this.outputFromMs,
+        previousAnswerEnd,
+        event.end_ms,
+      );
       this.finish(
         event.start_ms < previousAnswerEnd ||
           (this.seeded && (this.playing || !this.output.length)),
