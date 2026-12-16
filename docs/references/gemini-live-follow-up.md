@@ -26,8 +26,11 @@ API credentials and prompts out of Redis admission records and analytics.
 WebRTC carries microphone and playback audio. With the microphone off, a
 silent outgoing track keeps the session running for typed questions.
 The GPT connection receives timed captions without a turn-complete event.
-Short and spoken turns keep their existing grouping behavior. Captions
-approximate playback and can differ from the audible prefix on interruption.
+For typed and spoken questions, 1.8 seconds without captions marks a
+provisional pause in the UI. Later captions still extend the same answer.
+The next question, pause, replacement, or end finalizes the open exchange.
+Captions approximate playback and can differ from the audible prefix on
+interruption. A browser crash before finalization can lose the open turn.
 
 ### Long typed questions in GPT-Live
 
@@ -53,12 +56,8 @@ tokens for all message text, leaving room for framing. Reject oversized
 input before minting. Keep the draft until the server confirms
 `initial_question_accepted` and the new peer starts. No automatic replay.
 
-For this initial question the 1.8-second timer only marks a provisional
-pause in the UI. Later captions update the same answer. The next typed or
-spoken question, pause, replacement, or end flushes one report with the
-original question. A pause during speech retains the available prefix.
-On page exit use the existing bounded finalization request. A browser
-crash before that handoff can lose the current in-memory turn.
+A pause during speech retains the available answer prefix. On page exit use
+the existing bounded finalization request.
 
 ### Lifetime and billing
 

@@ -3447,6 +3447,47 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       jest.useRealTimers();
     });
 
+    it.each(['typed', 'spoken'])(
+      'saves a complete short %s exchange after a gap between captions',
+      async input => {
+        const { event } = setupGptPeer();
+        render(<Harness />);
+        fireEvent.click(
+          screen.getByRole('button', {
+            name: input === 'typed' ? 'text' : 'microphone',
+          }),
+        );
+        await act(async () => {});
+        act(() => event('session.started'));
+        if (input === 'spoken') {
+          act(() => event('session.input_transcript.delta', 'Spoken?', 20));
+        }
+        act(() => event('session.output_transcript.delta', 'First.', 100));
+        await act(async () => jest.advanceTimersByTimeAsync(2100));
+        expect(mockCommitTurn).not.toHaveBeenCalled();
+        expect(screen.getByTestId('state')).toHaveTextContent('listening');
+
+        act(() => event('session.output_transcript.delta', ' Last.', 2500));
+        await act(async () => jest.advanceTimersByTimeAsync(2100));
+        expect(screen.getByTestId('transcripts')).toHaveTextContent(
+          'First. Last.',
+        );
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'end' })),
+        );
+        expect(mockCommitTurn).toHaveBeenCalledTimes(1);
+        expect(mockCommitTurn).toHaveBeenCalledWith(
+          'gpt-session',
+          expect.objectContaining({
+            turn_index: 1,
+            user_transcript: input === 'typed' ? 'Typed question' : 'Spoken?',
+            played_answer_transcript: 'First. Last.',
+            interrupted: false,
+          }),
+        );
+      },
+    );
+
     it('starts with the entire question once and waits for session start to clear the draft', async () => {
       const { channel, event } = setupGptPeer();
       const result = jest.fn();
@@ -3537,7 +3578,9 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           act(() =>
             event('session.output_transcript.delta', 'Second answer', 6000),
           );
-          await act(async () => jest.advanceTimersByTimeAsync(2000));
+          await act(async () =>
+            fireEvent.click(screen.getByRole('button', { name: 'end' })),
+          );
           expect(mockCommitTurn).toHaveBeenCalledWith(
             'gpt-session',
             expect.objectContaining({
@@ -3824,6 +3867,14 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       await act(async () => {
         jest.advanceTimersByTime(1900);
       });
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
+      await act(async () => {});
+      expect(mockAudio.attachMicrophone).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        event('session.input_transcript.delta', 'Why?', 100);
+        event('session.output_transcript.delta', 'Because', 120);
+      });
       expect(mockCommitTurn).toHaveBeenCalledWith(
         'gpt-session',
         expect.objectContaining({
@@ -3832,15 +3883,9 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           played_answer_transcript: 'Again again',
         }),
       );
-      fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
-      await act(async () => {});
-      expect(mockAudio.attachMicrophone).toHaveBeenCalledTimes(1);
-      act(() => {
-        event('session.input_transcript.delta', 'Why?', 100);
-        event('session.output_transcript.delta', 'Because', 120);
-      });
       await act(async () => {
         jest.advanceTimersByTime(1900);
+        fireEvent.click(screen.getByRole('button', { name: 'pause' }));
       });
       expect(mockCommitTurn).toHaveBeenCalledWith(
         'gpt-session',
@@ -3850,7 +3895,6 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           played_answer_transcript: 'Because',
         }),
       );
-      fireEvent.click(screen.getByRole('button', { name: 'pause' }));
       act(() => event('session.output_transcript.delta', 'discarded', 200));
       expect(screen.getByTestId('transcripts')).not.toHaveTextContent(
         'discarded',

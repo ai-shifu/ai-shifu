@@ -15,7 +15,8 @@ type Callbacks = {
 type Fragment = { delta: string; start_ms: number; end_ms: number };
 
 // Live sends timed fragments, with neither item IDs nor turn-complete events.
-// For a seeded question, quiet only stops the streaming indicator.
+// Quiet only stops the streaming indicator. The next exchange or session
+// lifecycle boundary finalizes the transcript.
 const ANSWER_QUIET_MS = 1800;
 const commentary = (text: string) =>
   'The learner typed the following question. Answer it aloud now. ' +
@@ -146,20 +147,18 @@ export class GptLiveConnection {
       text: this.text(fragments),
       final: false,
     });
-    if (this.output.length) {
+    if (!user) {
       this.quiet = false;
       this.lastCaptionAt = Date.now();
       window.clearTimeout(this.timer);
       this.timer = window.setTimeout(() => {
-        if (this.seeded) {
-          this.quiet = true;
-          this.callbacks.update({
-            turnIndex: this.turnIndex,
-            role: 'assistant',
-            text: this.text(this.output),
-            final: true,
-          });
-        } else this.finish(false);
+        this.quiet = true;
+        this.callbacks.update({
+          turnIndex: this.turnIndex,
+          role: 'assistant',
+          text: this.text(this.output),
+          final: true,
+        });
         this.callbacks.settled();
       }, ANSWER_QUIET_MS);
     }
@@ -240,8 +239,7 @@ export class GptLiveConnection {
       usageMetadata: null,
       latencyMs: Math.max(
         0,
-        (this.seeded && this.output.length ? this.lastCaptionAt : Date.now()) -
-          this.startedAt,
+        (this.output.length ? this.lastCaptionAt : Date.now()) - this.startedAt,
       ),
     });
     this.startedAt = Date.now();
