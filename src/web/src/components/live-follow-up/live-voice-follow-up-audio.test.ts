@@ -98,6 +98,10 @@ describe('LiveVoiceFollowUpAudio', () => {
         return gain;
       }),
       createMediaStreamSource: jest.fn(() => source),
+      createAnalyser: jest.fn(() => ({
+        fftSize: 0,
+        getFloatTimeDomainData: jest.fn(),
+      })),
       createMediaStreamDestination: jest.fn(() => ({
         stream: { getAudioTracks: () => [{ stop: trackStop }] },
       })),
@@ -325,6 +329,7 @@ describe('LiveVoiceFollowUpAudio', () => {
         active: () => true,
         update,
         settled: jest.fn(),
+        playback: jest.fn(),
       });
       const [speaker, , remote] = gains;
       expect(remote.connect).toHaveBeenCalledWith(speaker);

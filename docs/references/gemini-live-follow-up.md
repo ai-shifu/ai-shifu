@@ -26,9 +26,10 @@ API credentials and prompts out of Redis admission records and analytics.
 WebRTC carries microphone and playback audio. With the microphone off, a
 silent outgoing track keeps the session running for typed questions.
 The GPT connection receives timed captions without a turn-complete event.
-For typed and spoken questions, 1.8 seconds without captions marks a
-provisional pause in the UI. Later captions still extend the same answer.
-The next question, pause, replacement, or end finalizes the open exchange.
+For typed and spoken questions, audible WebRTC playback drives the speaking
+indicator. A gap between captions neither changes the indicator nor closes an
+exchange. Later captions extend the same answer. The next question, pause,
+replacement, or end finalizes the open exchange.
 Captions approximate playback and can differ from the audible prefix on
 interruption. A browser crash before finalization can lose the open turn.
 

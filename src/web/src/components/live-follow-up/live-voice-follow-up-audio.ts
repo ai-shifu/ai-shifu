@@ -209,7 +209,10 @@ export class LiveVoiceFollowUpAudio {
   }
 
   /** Keep a silent outgoing track running for typed questions without mic consent. */
-  connectPeer(peer: RTCPeerConnection) {
+  connectPeer(
+    peer: RTCPeerConnection,
+    onPlaybackActivity: (active: boolean) => void,
+  ) {
     const destination = this.context.createMediaStreamDestination();
     const silence = this.context.createConstantSource();
     silence.offset.value = 0;
@@ -230,6 +233,33 @@ export class LiveVoiceFollowUpAudio {
     // Only the ownership-gated Web Audio graph may render the track audibly.
     const decoder = new Audio();
     decoder.muted = true;
+    // Sample the waveform after the peer gain so discard and authorization
+    // gates also suppress the speaking indicator. The analyser is a tap.
+    const analyser = this.context.createAnalyser();
+    analyser.fftSize = 4096;
+    output.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    let frame: number | undefined;
+    let active = false;
+    const measurePlayback = () => {
+      frame = window.requestAnimationFrame(measurePlayback);
+      let audible = false;
+      if (
+        !this.outputPaused &&
+        !this.rtcOutputMuted &&
+        this.context.state === 'running' &&
+        (this.authorizationDeadline === null ||
+          performance.now() < this.authorizationDeadline)
+      ) {
+        analyser.getFloatTimeDomainData(samples);
+        let energy = 0;
+        for (const sample of samples) energy += sample * sample;
+        audible = Math.sqrt(energy / samples.length) >= 0.015;
+      }
+      if (audible === active) return;
+      active = audible;
+      onPlaybackActivity(active);
+    };
     let remote: MediaStreamAudioSourceNode | undefined;
     peer.ontrack = event => {
       remote?.disconnect();
@@ -238,9 +268,11 @@ export class LiveVoiceFollowUpAudio {
       void decoder.play().catch(() => {});
       remote = this.context.createMediaStreamSource(stream);
       remote.connect(output);
+      frame ??= window.requestAnimationFrame(measurePlayback);
     };
     return () => {
       peer.ontrack = null;
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
       decoder.pause();
       decoder.srcObject = null;
       remote?.disconnect();

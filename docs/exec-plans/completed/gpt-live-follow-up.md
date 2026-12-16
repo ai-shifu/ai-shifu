@@ -82,8 +82,13 @@ failing regression. Test delayed captions after short typed and spoken input,
 new speech overlapping the tutor while earlier speech captions arrive late,
 old output around a matched typed acknowledgement, and the WebRTC playback
 gain across pause, resume and fresh typed or spoken input. The follow-up
-uses simulated provider events and an audio graph test. The paid provider
-and physical microphone were not exercised for these four fixes.
+uses simulated provider events and an audio graph test. The fifth commit
+removes the caption timer and derives speaking state and text interruption
+attribution from WebRTC playback. In headless Chrome, a local WebRTC pair
+played synthetic audio through a 2.2-second caption gap. The indicator stayed
+active through the gap, cleared on silence, and the next explicit boundary
+saved both captions as one answer. The paid provider and physical microphone
+were not exercised for the follow-up fixes.
 
 ## Interfaces and Dependencies
 

@@ -10,14 +10,11 @@ type Callbacks = {
   active: () => boolean;
   update: (update: GeminiLiveTranscriptUpdate) => void;
   settled: () => void;
+  playback: (active: boolean) => void;
 };
 
 type Fragment = { delta: string; start_ms: number; end_ms: number };
 
-// Live sends timed fragments, with neither item IDs nor turn-complete events.
-// Quiet only stops the streaming indicator. The next exchange or session
-// lifecycle boundary finalizes the transcript.
-const ANSWER_QUIET_MS = 1800;
 const commentary = (text: string) =>
   'The learner typed the following question. Answer it aloud now. ' +
   JSON.stringify({ learner_question: text });
@@ -49,7 +46,7 @@ export class GptLiveConnection {
   private pendingCommentaryId?: string;
   private startedAt = Date.now();
   private seeded = false;
-  private quiet = false;
+  private playing = false;
   private lastCaptionAt = 0;
   private question = '';
   private input: Fragment[] = [];
@@ -57,7 +54,7 @@ export class GptLiveConnection {
   private inputFromMs = -Infinity;
   private outputFromMs = -Infinity;
   private readonly commits: GeminiLiveTurnCommit[] = [];
-  private timer?: number;
+  private closeTimer?: number;
   private paused = false;
   private discardedOutput?: 'waiting_for_input' | 'waiting_for_answer';
   private cancelIce?: () => void;
@@ -66,7 +63,20 @@ export class GptLiveConnection {
     private readonly audio: LiveVoiceFollowUpAudio,
     private readonly callbacks: Callbacks,
   ) {
-    this.disconnect = audio.connectPeer(this.peer);
+    this.disconnect = audio.connectPeer(this.peer, active => {
+      if (this.closed || this.paused || !callbacks.active()) return;
+      this.playing = active;
+      if (!this.started) return;
+      callbacks.playback(active);
+      if (this.output.length) {
+        callbacks.update({
+          turnIndex: this.turnIndex,
+          role: 'assistant',
+          text: this.text(this.output),
+          final: !active,
+        });
+      }
+    });
     this.channel.onmessage = event => {
       try {
         this.receive(JSON.parse(event.data));
@@ -107,7 +117,7 @@ export class GptLiveConnection {
   ) {
     if (this.closed) {
       if (event.type === 'session.closed') {
-        window.clearTimeout(this.timer);
+        window.clearTimeout(this.closeTimer);
         this.closePeer();
       }
       return;
@@ -119,6 +129,7 @@ export class GptLiveConnection {
     if (event.type === 'session.started' && !this.started) {
       this.started = true;
       this.callbacks.ready();
+      if (this.playing) this.callbacks.playback(true);
       return;
     }
     if (!this.started || this.paused || !this.callbacks.active()) return;
@@ -174,34 +185,21 @@ export class GptLiveConnection {
       this.inputFromMs = event.start_ms;
       this.outputFromMs = previousAnswerEnd;
       this.finish(
-        event.start_ms < previousAnswerEnd || (this.seeded && !this.quiet),
+        event.start_ms < previousAnswerEnd ||
+          (this.seeded && (this.playing || !this.output.length)),
       );
       this.callbacks.settled();
     }
     const fragments = user ? this.input : this.output;
     fragments.push(event);
     fragments.sort((a, b) => a.start_ms - b.start_ms);
+    if (!user) this.lastCaptionAt = Date.now();
     this.callbacks.update({
       turnIndex: this.turnIndex,
       role: user ? 'user' : 'assistant',
       text: this.text(fragments),
-      final: false,
+      final: !user && !this.playing,
     });
-    if (!user) {
-      this.quiet = false;
-      this.lastCaptionAt = Date.now();
-      window.clearTimeout(this.timer);
-      this.timer = window.setTimeout(() => {
-        this.quiet = true;
-        this.callbacks.update({
-          turnIndex: this.turnIndex,
-          role: 'assistant',
-          text: this.text(this.output),
-          final: true,
-        });
-        this.callbacks.settled();
-      }, ANSWER_QUIET_MS);
-    }
   }
 
   private text(fragments: Fragment[]) {
@@ -249,9 +247,9 @@ export class GptLiveConnection {
 
   submitText(text: string, seeded = false) {
     const interruptedTurnIndex =
-      this.output.length && !this.quiet ? this.turnIndex : null;
+      this.output.length && this.playing ? this.turnIndex : null;
     if (this.input.length || this.output.length || this.question) {
-      this.finish(!this.quiet);
+      this.finish();
       this.callbacks.settled();
     }
     this.startedAt = Date.now();
@@ -272,8 +270,7 @@ export class GptLiveConnection {
     return false;
   }
 
-  private finish(interrupted: boolean) {
-    window.clearTimeout(this.timer);
+  private finish(interrupted = this.playing || !this.output.length) {
     const userTranscript = this.question || this.text(this.input);
     const answer = this.text(this.output);
     if (!userTranscript && !answer) return;
@@ -292,7 +289,6 @@ export class GptLiveConnection {
     this.startedAt = Date.now();
     this.question = '';
     this.seeded = false;
-    this.quiet = false;
     this.input = [];
     this.output = [];
   }
@@ -319,7 +315,8 @@ export class GptLiveConnection {
       // discarded audio audible. Only a caption for new input opens the gain.
       this.audio.setPeerOutputMuted(true);
     }
-    this.finish(!this.quiet);
+    this.finish();
+    this.playing = false;
   }
 
   resumeOutput() {
@@ -331,14 +328,13 @@ export class GptLiveConnection {
   }
 
   finishSession() {
-    this.finish(!this.quiet);
+    this.finish();
     return this.popReady();
   }
 
   close() {
     if (this.closed) return;
     this.closed = true;
-    window.clearTimeout(this.timer);
     this.cancelIce?.();
     this.disconnect();
     if (this.channel.readyState === 'open') {
@@ -346,7 +342,7 @@ export class GptLiveConnection {
         this.channel.send(
           JSON.stringify({ type: 'session.close', event_id: 'close' }),
         );
-        this.timer = window.setTimeout(() => this.closePeer(), 3000);
+        this.closeTimer = window.setTimeout(() => this.closePeer(), 3000);
         return;
       } catch {
         // A concurrently lost channel cannot acknowledge graceful close.

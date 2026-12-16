@@ -73,6 +73,16 @@ saves. No backfill or dual write. Learner events below retain the same triggers,
 payloads and exclusions across both providers. Connection success for GPT
 requires session.started and activated audio. Signaling adds no attempt.
 
+### GPT-Live interruption measurement
+
+The keyboard adoption report still groups locally accepted learner submissions
+by `submission_method` and `interrupted`. For GPT-Live, set `interrupted` when
+WebRTC playback is audibly active at local text acceptance. Captions without
+audible playback do not set it. The event name, eligibility, exclusions,
+once-per-submission count, and payload allowlist stay the same. Compare the GPT
+interruption split within each deployment cohort because older builds estimated
+playback from caption arrivals. Existing records need no backfill.
+
 ### Gemini 3.8 Live replacement (2026-09-16)
 
 At that release the sole supported Live model was `gemini-3.8-live`. Existing Live event

@@ -1390,17 +1390,16 @@ export const useLiveVoiceFollowUp = ({
           },
           update: update => {
             applyTranscriptUpdates([update]);
-            if (update.role === 'assistant' && !update.final) {
-              if (!pendingTextRef.current) acknowledgeText();
-              attempt.serverVoiceState = 'speaking';
-              setViewState(previous => ({ ...previous, state: 'speaking' }));
-            }
+            if (update.role === 'assistant' && !pendingTextRef.current)
+              acknowledgeText();
           },
-          settled: () => {
-            flushReadyCommits(generation);
-            attempt.serverVoiceState = 'listening';
-            setViewState(previous => ({ ...previous, state: 'listening' }));
+          playback: active => {
+            const state = active ? 'speaking' : 'listening';
+            attempt.serverVoiceState = state;
+            if (attempt.connectedAt !== null)
+              setViewState(previous => ({ ...previous, state }));
           },
+          settled: () => flushReadyCommits(generation),
         });
         accumulatorRef.current = connection;
         const webrtc_offer = await connection.offer();

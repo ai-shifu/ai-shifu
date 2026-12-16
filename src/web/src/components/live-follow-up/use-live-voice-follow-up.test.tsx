@@ -3439,7 +3439,11 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         heartbeat_interval_ms: 3000,
         operation_status: 'issued',
       }));
-    return { channel, peer, event, disconnect, speaker };
+    const playback = (active: boolean) =>
+      mockAudio.connectPeer.mock.calls.find(
+        ([connected]) => connected === peer,
+      )?.[1]?.(active);
+    return { channel, peer, event, disconnect, speaker, playback };
   };
 
   describe('GPT restart', () => {
@@ -3500,6 +3504,68 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         );
       },
     );
+
+    it('takes the GPT speaking indicator and interruption from playback, not elapsed caption time', async () => {
+      const { event, playback } = setupGptPeer();
+      render(<Harness />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'text' })),
+      );
+      act(() => {
+        event('session.started');
+        event('session.output_transcript.delta', 'First caption.', 100);
+      });
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      act(() => playback(true));
+      await act(async () => jest.advanceTimersByTimeAsync(2100));
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+
+      act(() => playback(false));
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      act(() => {
+        playback(true);
+        event('session.output_transcript.delta', ' Another caption.', 2700);
+      });
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'interrupt-text' })),
+      );
+      expect(
+        mockTrackEvent.mock.calls.filter(
+          ([name]) => name === 'learner_voice_follow_up_text_submit',
+        ),
+      ).toEqual([
+        [
+          'learner_voice_follow_up_text_submit',
+          {
+            shifu_bid: 'course-1',
+            outline_bid: 'lesson-1',
+            learning_mode: 'read',
+            surface: 'read_content',
+            submission_method: 'keyboard',
+            interrupted: false,
+          },
+        ],
+        [
+          'learner_voice_follow_up_text_submit',
+          {
+            shifu_bid: 'course-1',
+            outline_bid: 'lesson-1',
+            learning_mode: 'read',
+            surface: 'read_content',
+            submission_method: 'button',
+            interrupted: true,
+          },
+        ],
+      ]);
+      expect(mockCommitTurn).toHaveBeenCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          played_answer_transcript: 'First caption. Another caption.',
+          interrupted: true,
+        }),
+      );
+    });
 
     it('separates a spoken interruption from late captions for the original question', async () => {
       const { event } = setupGptPeer();
@@ -3914,12 +3980,15 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     });
 
     it('saves the interrupted prefix exactly once when pausing a restarted answer', async () => {
-      const { event } = setupGptPeer();
+      const { event, playback } = setupGptPeer();
       render(<Harness question={question} />);
       fireEvent.click(screen.getByRole('button', { name: 'text' }));
       await act(async () => {});
       act(() => event('session.started'));
-      act(() => event('session.output_transcript.delta', 'Partial', 20));
+      act(() => {
+        playback(true);
+        event('session.output_transcript.delta', 'Partial', 20);
+      });
       await act(async () =>
         fireEvent.click(screen.getByRole('button', { name: 'pause' })),
       );
