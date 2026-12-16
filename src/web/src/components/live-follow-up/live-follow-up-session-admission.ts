@@ -9,6 +9,8 @@ import {
   type LiveFollowUpSessionRequest,
 } from '@/lib/live-voice-follow-up';
 
+type GptOffer = { webrtc_offer: string; initial_question?: string };
+
 type PendingRequest = {
   shifuBid: string;
   outlineBid: string;
@@ -56,6 +58,8 @@ export class LiveFollowUpSessionAdmission {
     isCurrent: () => boolean,
     onReason?: (reason: 'user_start' | 'takeover') => void,
     allowTakeover = true,
+    prepareOffer?: () => Promise<GptOffer>,
+    restartGpt = false,
   ): Promise<LiveFollowUpSession> {
     const serial = ++this.serial;
     const assertCurrent = () => {
@@ -180,11 +184,32 @@ export class LiveFollowUpSessionAdmission {
         target,
         startedAt: performance.now(),
       };
-      const result = await createLiveFollowUpSession(shifuBid, outlineBid, {
-        ...target,
-        operation: target.operation ?? 'create',
-        request_bid: requestBid,
-      }).catch(async (error: unknown) => {
+      const request = (offer?: GptOffer) =>
+        createLiveFollowUpSession(shifuBid, outlineBid, {
+          ...target,
+          operation: target.operation ?? 'create',
+          request_bid: requestBid,
+          ...offer,
+        });
+      const offerRequest = async () => {
+        assertCurrent();
+        if (!prepareOffer)
+          throw new LiveFollowUpControlError('admission_unavailable');
+        const offer = await prepareOffer();
+        assertCurrent();
+        return request(offer);
+      };
+      // Only an explicit pre-admission challenge permits a second POST.
+      // The SDP and pending question stay local to this request, never in lastRequest or status.
+      const result = await (
+        restartGpt
+          ? offerRequest()
+          : request().then(first =>
+              first?.operation_status === 'offer_required'
+                ? offerRequest()
+                : first,
+            )
+      ).catch(async (error: unknown) => {
         if (
           serial === this.serial &&
           error instanceof Error &&
@@ -211,7 +236,10 @@ export class LiveFollowUpSessionAdmission {
         }
         throw error;
       });
-      if (result && 'ephemeral_token' in result) {
+      if (
+        result &&
+        ('ephemeral_token' in result || 'webrtc_answer' in result)
+      ) {
         // Return even a stale success so the controller can retire exactly its
         // own session. It must not overwrite a later request's recovery identity.
         if (serial === this.serial && result.request_bid === undefined) {
@@ -225,7 +253,11 @@ export class LiveFollowUpSessionAdmission {
           : result;
       }
       assertCurrent();
-      if (!result || result.request_bid !== requestBid) {
+      if (
+        !result ||
+        result.operation_status === 'offer_required' ||
+        result.request_bid !== requestBid
+      ) {
         throw new LiveFollowUpControlError('response_lost');
       }
       if (result.operation_status === 'rejected') {

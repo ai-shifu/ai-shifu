@@ -249,7 +249,12 @@ local function quota(key, limit, multiplier, window, scope)
 end
 quota(KEYS[1], args.rotation_enabled and args.global_credential_limit or 24, 1000, 0, 'global_credentials')
 if not args.rotation_enabled then quota(KEYS[2], 6, 1000, 0, 'worker_credentials') end
-quota(KEYS[3], args.rotation_enabled and not args.legacy and args.user_credential_limit or 1, 1000, 0, 'user_credentials')
+-- A seeded GPT replacement may rotate only its own retired lesson.
+-- Keep every old reservation and the worker, global and mint rate bounds.
+local restart = predecessor and args.gpt_restart and args.gpt_scope ~= ''
+    and head.state == 'retired' and head.gpt_scope == args.gpt_scope
+local rotate_user = not args.legacy and (args.rotation_enabled or restart)
+quota(KEYS[3], rotate_user and args.user_credential_limit or 1, 1000, 0, 'user_credentials')
 if not redis.call('ZSCORE', KEYS[12], KEYS[4]) then quota(KEYS[12], args.active_session_limit, 1, 0, 'active_sessions') end
 quota(KEYS[6], args.user_mint_rate_limit, 1, 60000, 'user_mint_rate')
 quota(KEYS[7], args.global_mint_rate_limit, 1, 60000, 'global_mint_rate')
@@ -270,6 +275,7 @@ op = {request_bid=args.request_bid, session_bid=args.session_bid,
 head = {session_bid=args.session_bid, admission_revision=args.admission_revision,
     identity=args.identity, state='pending', deadline_ms=op.deadline_ms,
     expires_at_ms=expiry}
+if args.gpt_scope ~= '' then head.gpt_scope = args.gpt_scope end
 redis.call('ZADD', KEYS[1], expiry/1000, args.lease_id)
 redis.call('ZADD', KEYS[2], expiry/1000, args.lease_id)
 redis.call('ZADD', KEYS[3], expiry/1000, args.lease_id)
@@ -525,6 +531,8 @@ def begin_admission(
     session_bid: str,
     rotation_enabled: bool,
     legacy: bool = False,
+    gpt: bool = False,
+    gpt_restart: bool = False,
     worker_id: str | None = None,
 ) -> AdmissionResult:
     """Atomically reserve one bounded mint after the Redis recovery guard."""
@@ -536,6 +544,19 @@ def begin_admission(
         app,
         request,
         action="create",
+        gpt_restart=gpt_restart,
+        gpt_scope=_digest(
+            json.dumps(
+                [
+                    request.shifu_bid,
+                    request.outline_bid,
+                    request.anchor_element_bid,
+                    request.preview_mode,
+                ]
+            )
+        )
+        if gpt
+        else "",
         worker_id=resolved_worker,
         session_bid=session_bid,
         rotation_enabled=rotation_enabled,

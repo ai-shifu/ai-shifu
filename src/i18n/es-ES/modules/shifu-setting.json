@@ -128,7 +128,7 @@
   "imageFormatHint": "Se usa en la tarjeta del curso y en la página del alumno. JPG o PNG{hasLimit, select, true {, máximo {maxSize}} other {}}. Se recomienda una imagen cuadrada",
   "inputKeywords": "Escribe una palabra clave y pulsa Intro",
   "keywords": "Palabras clave del curso",
-  "liveVoiceDescription": "Elige una voz preconfigurada de Gemini para las conversaciones de seguimiento en directo.",
+  "liveVoiceDescription": "Elige una voz para las preguntas de seguimiento en directo.",
   "liveVoiceLabel": "Voz para conversaciones en directo",
   "liveVoicePreviewHint": "Guarda estos ajustes y haz clic en «Preguntar» en la vista previa del curso para probar la conversación de voz completa.",
   "liveVoiceStyles": {

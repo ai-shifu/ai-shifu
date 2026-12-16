@@ -995,86 +995,179 @@ describe('ShifuSettingDialog analytics producer', () => {
     });
   });
 
-  it('forces Live to built-in provider-only configuration with the default voice', async () => {
+  it('offers both live models to teachers and saves a selected OpenAI voice', async () => {
+    const ActualAskSettingsSection = jest.requireActual(
+      './AskSettingsSection',
+    ).default;
+    mockAskSettingsSection.mockImplementation(props => (
+      <ActualAskSettingsSection {...props} />
+    ));
     mockGetFollowUpModelCatalog.mockResolvedValue([
-      {
-        model: '1',
-        display_name: 'Text model',
-        interaction_mode: 'text',
-        allowed_roles: ['main', 'follow_up'],
-        billing_mode: 'billable',
-        voices: [],
-        is_default: true,
-      },
       {
         model: 'gemini-3.8-live',
         display_name: 'Gemini Live',
         interaction_mode: 'live_voice',
-        allowed_roles: ['follow_up'],
-        billing_mode: 'free_preview',
         voices: [{ voice_id: 'Kore', style: 'Firm' }],
       },
-    ]);
-    mockGetShifuDetail.mockResolvedValue({
-      bid: 'course-1',
-      name: 'Private course name',
-      description: 'Private course description',
-      keywords: [],
-      model: '',
-      price: 1,
-      avatar: '',
-      system_prompt: '',
-      ask_model: '1',
-      ask_provider_config: {
-        provider: 'dify',
-        mode: 'provider_only',
-        config: { api_key: 'must-not-survive' },
+      {
+        model: 'gpt-live-1.1',
+        display_name: 'GPT-Live',
+        interaction_mode: 'live_voice',
+        voices: [
+          { voice_id: 'marin', style: '' },
+          { voice_id: 'stone', style: '' },
+        ],
       },
-      tts_enabled: false,
-      default_listen_mode_enabled: false,
-      use_learner_language: false,
-    });
-    renderOpenSettings();
+    ]);
+    const scroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = jest.fn();
+    try {
+      renderOpenSettings();
+      const picker = await screen.findByRole('combobox', {
+        name: 'module.shifuSetting.askModel',
+      });
+      fireEvent.keyDown(picker, { key: 'Enter' });
+      expect(
+        await screen.findByRole('option', { name: /Gemini Live/ }),
+      ).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole('option', { name: /GPT-Live/ }), {
+        key: 'Enter',
+      });
+      const voices = await screen.findByRole('combobox', {
+        name: 'module.shifuSetting.liveVoiceLabel',
+      });
+      expect(voices).toHaveTextContent('marin');
+      fireEvent.keyDown(voices, { key: 'Enter' });
+      expect(
+        screen.queryByRole('option', { name: /Kore/ }),
+      ).not.toBeInTheDocument();
+      fireEvent.keyDown(await screen.findByRole('option', { name: 'stone' }), {
+        key: 'Enter',
+      });
+      fireEvent.click(screen.getByLabelText('close-settings'));
+      await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
+      expect(mockSaveShifuDetail.mock.calls[0][0]).toMatchObject({
+        ask_model: 'gpt-live-1.1',
+        ask_provider_config: { config: { live_voice: 'stone' } },
+      });
+    } finally {
+      HTMLElement.prototype.scrollIntoView = scroll;
+    }
+  });
 
-    await waitFor(() => {
-      const latestProps = mockAskSettingsSection.mock.calls.at(-1)?.[0] as {
-        askModelOptions: unknown[];
-      };
-      expect(latestProps.askModelOptions).toHaveLength(2);
-    });
-    const selectLive = mockAskSettingsSection.mock.calls.at(-1)?.[0]
-      .onAskModelChange as (model: string) => void;
-    act(() => selectLive('gemini-3.8-live'));
-    await waitFor(() => {
-      expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
+  it.each([
+    ['gemini-3.8-live', 'Kore', 'google'],
+    ['gpt-live-1.1', 'marin', 'openai'],
+  ])(
+    'saves %s with a compatible voice and records only the provider enum',
+    async (model, voice, provider) => {
+      mockGetFollowUpModelCatalog.mockResolvedValue([
+        {
+          model: '1',
+          display_name: 'Text model',
+          interaction_mode: 'text',
+          allowed_roles: ['main', 'follow_up'],
+          billing_mode: 'billable',
+          voices: [],
+          is_default: true,
+        },
+        {
+          model: 'gemini-3.8-live',
+          display_name: 'Gemini Live',
+          interaction_mode: 'live_voice',
+          allowed_roles: ['follow_up'],
+          billing_mode: 'free_preview',
+          voices: [{ voice_id: 'Kore', style: 'Firm' }],
+        },
+        {
+          model: 'gpt-live-1.1',
+          display_name: 'GPT-Live',
+          interaction_mode: 'live_voice',
+          allowed_roles: ['follow_up'],
+          billing_mode: 'free_preview',
+          voices: [
+            { voice_id: 'marin', style: '' },
+            { voice_id: 'stone', style: '' },
+          ],
+        },
+      ]);
+      mockGetShifuDetail.mockResolvedValue({
+        bid: 'course-1',
+        name: 'Private course name',
+        description: 'Private course description',
+        keywords: [],
+        model: '',
+        price: 1,
+        avatar: '',
+        system_prompt: '',
+        ask_model: '1',
+        ask_provider_config: {
+          provider: 'dify',
+          mode: 'provider_only',
+          config: { api_key: 'must-not-survive' },
+        },
+        tts_enabled: false,
+        default_listen_mode_enabled: false,
+        use_learner_language: false,
+      });
+      renderOpenSettings();
+
+      await waitFor(() => {
+        const latestProps = mockAskSettingsSection.mock.calls.at(-1)?.[0] as {
+          askModelOptions: unknown[];
+        };
+        expect(latestProps.askModelOptions).toHaveLength(3);
+      });
+      const selectLive = mockAskSettingsSection.mock.calls.at(-1)?.[0]
+        .onAskModelChange as (model: string) => void;
+      act(() =>
+        selectLive(
+          model === 'gpt-live-1.1' ? 'gemini-3.8-live' : 'gpt-live-1.1',
+        ),
+      );
+      act(() => selectLive(model));
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      mockTrackEvent.mockImplementationOnce(() => {
+        throw new Error('offline');
+      });
+      await waitFor(() => {
+        expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
+          expect.objectContaining({
+            isLiveVoiceFollowUp: true,
+            liveVoice: voice,
+            resolvedAskProvider: 'llm',
+          }),
+        );
+      });
+
+      fireEvent.click(screen.getByLabelText('close-settings'));
+
+      await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
+      expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
         expect.objectContaining({
-          isLiveVoiceFollowUp: true,
-          liveVoice: 'Kore',
-          resolvedAskProvider: 'llm',
+          ask_model: model,
+          ask_provider_config: {
+            provider: 'llm',
+            mode: 'provider_only',
+            config: { live_voice: voice },
+          },
         }),
       );
-    });
-
-    fireEvent.click(screen.getByLabelText('close-settings'));
-
-    await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
-    expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
-      expect.objectContaining({
-        ask_model: 'gemini-3.8-live',
-        ask_provider_config: {
-          provider: 'llm',
-          mode: 'provider_only',
-          config: { live_voice: 'Kore' },
-        },
-      }),
-    );
-    await waitFor(() => {
-      expect(mockTrackEvent).toHaveBeenCalledWith(
-        'creator_shifu_setting_save',
-        expect.objectContaining({ follow_up_mode: 'live_voice' }),
+      await waitFor(() => {
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          'creator_shifu_setting_save',
+          expect.objectContaining({
+            follow_up_mode: 'live_voice',
+            live_provider: provider,
+          }),
+        );
+      });
+      expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+        /gpt-live|gemini-3.8|marin|Kore|Private|must-not-survive/,
       );
-    });
-  });
+    },
+  );
 
   const configureModelProvider = (modelIndex: string, provider: string) => {
     mockGetFollowUpModelCatalog.mockResolvedValue([
@@ -1624,7 +1717,7 @@ describe('ShifuSetting Live-to-text availability', () => {
           status === 'missing' ? [] : [{ index: '1', available: false }],
         );
       await openLive();
-      await act(async () => latest().onFollowUpModeChange('text'));
+      await act(async () => latest().onRestoreText());
       expect(latest()).toEqual(
         expect.objectContaining({
           isLiveVoiceFollowUp: true,
@@ -1667,7 +1760,7 @@ describe('ShifuSetting Live-to-text availability', () => {
           throw new Error('analytics unavailable');
         });
       await openLive();
-      await act(async () => latest().onFollowUpModeChange('text'));
+      await act(async () => latest().onRestoreText());
       expect(latest()).toEqual(
         expect.objectContaining({
           isLiveVoiceFollowUp: false,
@@ -1701,7 +1794,7 @@ describe('ShifuSetting Live-to-text availability', () => {
     await openLive();
     let switching!: Promise<void>;
     act(() => {
-      switching = latest().onFollowUpModeChange('text');
+      switching = latest().onRestoreText();
     });
     expect(latest().checkingTextMode).toBe(true);
     expect(latest().isLiveVoiceFollowUp).toBe(true);
@@ -1729,9 +1822,9 @@ describe('ShifuSetting Live-to-text availability', () => {
     ]);
     renderOpenSettings();
     await screen.findByDisplayValue('Private Live course');
-    await act(async () => latest().onFollowUpModeChange('live_voice'));
+    await act(async () => latest().onAskModelChange('gemini-3.8-live'));
     expect(latest().isLiveVoiceFollowUp).toBe(true);
-    await act(async () => latest().onFollowUpModeChange('text'));
+    await act(async () => latest().onRestoreText());
     expect(latest().isLiveVoiceFollowUp).toBe(true);
     expect(mockToast).toHaveBeenCalledTimes(1);
     expect(mockTrackEvent).not.toHaveBeenCalled();
@@ -1939,9 +2032,9 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       { index: '1', display_name: 'Default label', available: true },
     ]);
     await open();
-    await act(async () => followUp().onFollowUpModeChange('live_voice'));
+    await act(async () => followUp().onAskModelChange('gemini-3.8-live'));
     expect(followUp().isLiveVoiceFollowUp).toBe(true);
-    await act(async () => followUp().onFollowUpModeChange('text'));
+    await act(async () => followUp().onRestoreText());
     expect(followUp().askModelIndex).toBe('1');
     fireEvent.click(screen.getByLabelText('close-settings'));
     await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));

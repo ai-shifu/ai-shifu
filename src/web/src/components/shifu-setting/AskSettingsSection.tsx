@@ -46,11 +46,10 @@ type AskSettingsSectionProps = {
   canRestoreText?: boolean;
   checkingTextMode?: boolean;
   onAskModelIndexChange?: (modelIndex: ModelIndex) => void;
-  liveAvailable?: boolean;
-  onFollowUpModeChange?: (mode: 'text' | 'live_voice') => void;
+  onRestoreText: () => void;
   askModel: string;
   onAskModelChange: (value: string) => void;
-  askModelOptions: ModelOption[];
+  askModelOptions: (ModelOption & { live: boolean })[];
   isLiveVoiceFollowUp: boolean;
   liveVoices: FollowUpVoice[];
   liveVoice: string;
@@ -81,8 +80,10 @@ export default function AskSettingsSection({
   canRestoreText = false,
   checkingTextMode = false,
   onAskModelIndexChange,
-  liveAvailable,
-  onFollowUpModeChange,
+  askModelOptions,
+  askModel,
+  onAskModelChange,
+  onRestoreText,
   isLiveVoiceFollowUp,
   liveVoices,
   liveVoice,
@@ -103,6 +104,7 @@ export default function AskSettingsSection({
 }: AskSettingsSectionProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const liveModels = askModelOptions.filter(option => option.live);
   const textConfigurationReadonly = readonly || !textDebugAllowed;
 
   return (
@@ -140,13 +142,16 @@ export default function AskSettingsSection({
               {t('module.shifuSetting.askModel')}
             </FormLabel>
             <Select
-              value={isLiveVoiceFollowUp ? 'live_voice' : 'text'}
+              value={isLiveVoiceFollowUp ? askModel : 'text'}
               onValueChange={value =>
-                onFollowUpModeChange?.(value as 'text' | 'live_voice')
+                value === 'text' ? onRestoreText() : onAskModelChange(value)
               }
               disabled={readonly}
             >
-              <SelectTrigger className='h-9'>
+              <SelectTrigger
+                className='h-9'
+                aria-label={t('module.shifuSetting.askModel')}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -161,12 +166,28 @@ export default function AskSettingsSection({
                 >
                   {t('module.shifuSetting.modelOptions.text')}
                 </SelectItem>
-                <SelectItem
-                  value='live_voice'
-                  disabled={!liveAvailable && !isLiveVoiceFollowUp}
-                >
-                  {t('module.shifuSetting.modelOptions.liveVoice')}
-                </SelectItem>
+                {liveModels.map(model => (
+                  <SelectItem
+                    key={model.value}
+                    value={model.value}
+                  >
+                    {t('module.shifuSetting.modelOptions.liveVoice')}
+                    {VOICE_STYLE_SEPARATOR}
+                    {model.label}
+                  </SelectItem>
+                ))}
+                {(!liveModels.length ||
+                  (isLiveVoiceFollowUp &&
+                    !liveModels.some(model => model.value === askModel))) && (
+                  <SelectItem
+                    value={isLiveVoiceFollowUp ? askModel : 'live_voice'}
+                    disabled
+                  >
+                    {t('module.shifuSetting.modelOptions.liveVoice')}
+                    {VOICE_STYLE_SEPARATOR}
+                    {t('module.shifuSetting.modelOptions.unavailable')}
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
             {!isLiveVoiceFollowUp && (
@@ -189,9 +210,12 @@ export default function AskSettingsSection({
                 <Select
                   value={liveVoice}
                   onValueChange={onLiveVoiceChange}
-                  disabled={readonly}
+                  disabled={readonly || !liveVoices.length}
                 >
-                  <SelectTrigger className='h-9'>
+                  <SelectTrigger
+                    className='h-9'
+                    aria-label={t('module.shifuSetting.liveVoiceLabel')}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

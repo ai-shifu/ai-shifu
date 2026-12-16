@@ -128,7 +128,7 @@
   "imageFormatHint": "يظهر في بطاقة الدورة وصفحة التعلم. يدعم JPG وPNG{hasLimit, select, true { حتى {maxSize}} other {}}، ويُفضّل مقاس 1:1",
   "inputKeywords": "أدخل كلمة مفتاحية واضغط Enter",
   "keywords": "الكلمات المفتاحية للدورة",
-  "liveVoiceDescription": "اختر صوتًا جاهزًا من Gemini لمحادثات المتابعة الصوتية المباشرة.",
+  "liveVoiceDescription": "اختر صوتًا لمحادثات المتابعة المباشرة.",
   "liveVoiceLabel": "صوت المحادثة المباشرة",
   "liveVoicePreviewHint": "احفظ هذه الإعدادات أولًا، ثم انقر على «سؤال متابعة» في معاينة الدورة لتجربة المحادثة الصوتية الكاملة.",
   "liveVoiceStyles": {

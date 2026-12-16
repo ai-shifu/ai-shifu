@@ -27,6 +27,7 @@ services:
       CELERY_BROKER_URL: redis://ai-shifu-redis:6379/0
       CELERY_RESULT_BACKEND: redis://ai-shifu-redis:6379/1
       GEMINI_LIVE_ENABLED: "${GEMINI_LIVE_ENABLED:-false}"
+      GPT_LIVE_ENABLED: "${GPT_LIVE_ENABLED:-false}"
       TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-172.29.2.2/32}"
     ports:
       - "127.0.0.1:${AI_SHIFU_API_PORT:-5800}:5800"

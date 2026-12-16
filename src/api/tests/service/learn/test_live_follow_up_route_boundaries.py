@@ -10,6 +10,7 @@ from flask import Flask
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.learn import live_follow_up_routes as live
 from flaskr.service.learn.learn_dtos import OutlineType
+from flaskr.service.learn.live_follow_up_config import DEFAULT_GEMINI_LIVE_VOICE
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 
 from tests.service.learn import published_course
@@ -184,7 +185,7 @@ def test_live_config_uses_valid_teacher_voice_or_default(
         live_config.info.ask_provider_config["config"]["live_voice"] = voice
     info, resolved_voice = _resolve_config()
     assert info is live_config.info
-    assert resolved_voice == (voice or live.DEFAULT_GEMINI_LIVE_VOICE)
+    assert resolved_voice == (voice or DEFAULT_GEMINI_LIVE_VOICE)
     live_config.available.assert_called_once_with(live.GEMINI_LIVE_MODEL_ID)
 
 

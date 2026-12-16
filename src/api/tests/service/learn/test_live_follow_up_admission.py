@@ -1544,3 +1544,39 @@ def test_invalid_capacity_configuration_keeps_default_bounds(value: object) -> N
     for argument, (name, default) in admission._CAPACITY_LIMITS.items():
         app.config[name] = value
         assert admission._capacity_limits(app)[argument] == default
+
+
+def test_gpt_restart_requires_retired_matching_owner_and_keeps_quota(
+    ready_app: Flask, real_redis: RedisHarness
+) -> None:
+    client = real_redis.client
+    ready_app.config["GEMINI_LIVE_USER_CREDENTIAL_LIMIT"] = 2
+
+    def provision(
+        req: admission.AdmissionRequest, *, restart: bool = True
+    ) -> admission.AdmissionResult:
+        return admission.begin_admission(
+            ready_app,
+            req,
+            session_bid=uuid.uuid4().hex,
+            rotation_enabled=False,
+            gpt=True,
+            gpt_restart=restart,
+        )
+
+    first = _request(client)
+    session = provision(first, restart=False)
+    _complete(ready_app, first, session)
+    assert not provision(_successor(client, first, session)).lease
+    _retire(ready_app, first, session)
+    assert not provision(_successor(client, first, session, outline_bid="other")).lease
+    assert not _begin(
+        ready_app, _successor(client, first, session), rotation=False
+    ).lease
+    second = _successor(client, first, session)
+    new_session = provision(second)
+    assert new_session.lease
+    _complete(ready_app, second, new_session)
+    _retire(ready_app, second, new_session)
+    rejected = provision(_successor(client, second, new_session))
+    assert rejected.data["capacity_scopes"] == ["user_credentials"]

@@ -1,16 +1,83 @@
-# Gemini Live follow-up implementation contract
+# Live voice follow-up implementation contract
 
-Reviewed against the merged implementation on 2026-09-26. This describes the
-supported contract; it does not certify a deployment or physical audio device.
+## Choosing a model
+
+Enable `GPT_LIVE_ENABLED=true` and set the server's `OPENAI_API_KEY` to
+offer GPT-Live (`gpt-live-1.1`). The default is off. If set, `OPENAI_BASE_URL`
+must support the Live session endpoint relative to the configured API root.
+Deploy the matching web and API versions before enabling this flag. Gemini
+Live keeps its existing flag, key, capability discovery and WebSocket setup.
+Each provider works independently. In course settings select a live model
+under the follow-up model control, choose a voice and save. Preview uses the
+draft. Publish to change the learner experience. Existing courses retain their
+selection. Disabling a provider hides that option and blocks new sessions for
+its courses without switching them to text or another provider.
+
+### GPT-Live transport
+
+After the normal origin, access and lesson checks, a GPT course returns
+`offer_required` before admission. The browser submits its WebRTC offer with
+the same request ID. Only an admitted request can start a paid session.
+Flask supplies the saved voice, tutor instructions and recent dialogue to
+[OpenAI Live](https://developers.openai.com/api/docs/guides/voice-webrtc).
+The response contains the SDP answer and normal ownership metadata. Keep SDP,
+API credentials and prompts out of Redis admission records and analytics.
+
+WebRTC carries microphone and playback audio. With the microphone off, a
+silent outgoing track keeps the session running for typed questions.
+The GPT connection receives timed captions without a turn-complete event.
+Short and spoken turns keep their existing grouping behavior. Captions
+approximate playback and can differ from the audible prefix on interruption.
+
+### Long typed questions in GPT-Live
+
+The composer keeps its 8,000-character limit. [OpenAI Live](https://developers.openai.com/api/docs/guides/live-conversations)
+accepts 500 tokens per context event and 8,192 tokens across startup messages.
+A framed question of at most 500 UTF-8 bytes fits directly. For larger
+questions, load the browser's local o200k tokenizer and allow up to 480
+estimated tokens including framing for one commentary event. Never split
+the learner's question into background messages.
+
+For an oversized event, use the initial WebRTC offer if still available.
+Otherwise stop capture, send `session.close`, await closure or a three-second
+local disconnect timeout, and drain the old writer before provisioning a
+replacement. Retain the activated audio graph with the microphone off.
+The GPT-only offer carries `initial_question` in the sensitive POST body.
+Exclude it from operation status, Redis metadata, analytics and logs.
+
+The server reserves space for the complete question and a trusted developer
+message requesting an immediate spoken explanation. Fit recent whole history
+messages before those two items. The browser caps the raw question at 7,750
+estimated tokens. The server uses LiteLLM's local o200k estimate with 7,800
+tokens for all message text, leaving room for framing. Reject oversized
+input before minting. Keep the draft until the server confirms
+`initial_question_accepted` and the new peer starts. No automatic replay.
+
+For this initial question the 1.8-second timer only marks a provisional
+pause in the UI. Later captions update the same answer. The next typed or
+spoken question, pause, replacement, or end flushes one report with the
+original question. A pause during speech retains the available prefix.
+On page exit use the existing bounded finalization request. A browser
+crash before that handoff can lose the current in-memory turn.
+
+### Lifetime and billing
+
+OpenAI charges for session duration independently of AI-Shifu credits. The
+existing Live preview policy charges no learner credits. Pausing releases
+capture but retains the connection and can incur charges. End the session to
+disconnect. The app uses the shared 15-minute admission window, ownership
+heartbeats, rotation policy and capacity limits. This window is enforced by
+AI-Shifu and its client, not a provider-side spending cap. Use provider usage
+reports for cost checks. Never retry a lost paid response automatically.
 
 ## Input, history and lifetime
 
 Live is embedded in AskBlock, with one controller in the reading/listening
 parent and `useAskStateStore` as the message owner. Merge provisional messages
 by session, turn and role, then bind the turn-report acknowledgement IDs.
-Keyboard input uses `realtimeInput.text`; microphone capture requires explicit
+Gemini keyboard input uses `realtimeInput.text`; microphone capture requires explicit
 activation. Never replay a question automatically after an ambiguous disconnect.
-Use AUDIO-only setup, automatic VAD, native safety and the supported Live model.
+Gemini uses AUDIO-only setup, automatic VAD and native safety.
 Course Prompt remains excluded from Live context; use committed server history.
 
 Collapse or visibility pause releases microphone/audio exclusivity, clears
@@ -27,7 +94,12 @@ contenders have one winner, and stale callers never reclaim automatically.
 Logical owners and outstanding credentials are separate ledgers. Replacement
 retains disclosed or uncertain credential risk until expiry. Rotation disabled
 denies early takeover but continues accounting while the records are retained.
-Never clear ledgers for capacity.
+Never clear ledgers for capacity. With rotation off, a GPT startup question
+can replace its own retired GPT session at the same course, lesson, anchor
+and preview mode using the predecessor ID and revision. This uses the
+configured per-user credential quota while retaining the rotation-off
+worker and global limits. All old reservations and mint rate checks remain.
+Gemini keeps its existing single-credential guard when rotation is off.
 
 Redis policies that evict keys, including `volatile-lru` and `allkeys-lru`, are
 accepted alongside `noeviction`; acceptance is not a guarantee that the risk
@@ -52,6 +124,8 @@ The separate capacity plan owns proposed US overrides and rollout acceptance.
 
 ## Verification and analytics
 
+See the [GPT-Live verification record](../exec-plans/completed/gpt-live-follow-up.md)
+for the paid WebRTC check and its limits.
 Read the [analytics contract](../product-specs/gemini-live-follow-up-analytics.md)
 for exact eligibility, events, payloads and consumers. Analytics must remain
 independent from admission, billing and user operations.

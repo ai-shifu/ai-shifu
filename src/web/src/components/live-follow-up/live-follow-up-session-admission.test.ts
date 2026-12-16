@@ -215,6 +215,58 @@ describe('Live follow-up controlled admission', () => {
     );
   });
 
+  it('never caches SDP or repeats a paid exchange with a lost response', async () => {
+    create
+      .mockResolvedValueOnce({ operation_status: 'offer_required' })
+      .mockRejectedValueOnce(new Error('lost'));
+    await expect(
+      admission.create(
+        'course-1',
+        'outline-1',
+        target,
+        current,
+        undefined,
+        true,
+        async () => ({
+          webrtc_offer: 'private offer',
+          initial_question: 'private question',
+        }),
+      ),
+    ).rejects.toThrow('lost');
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(admission)).not.toMatch(
+      /private offer|private question/,
+    );
+    status.mockResolvedValueOnce(statusResult({ operation_status: 'pending' }));
+    await expect(
+      admission.create('course-1', 'outline-1', target, current),
+    ).rejects.toHaveProperty('reason', 'pending');
+    expect(JSON.stringify(status.mock.calls)).not.toMatch(
+      /private offer|private question/,
+    );
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not provision a paid connection after cancellation during ICE gathering', async () => {
+    let active = true;
+    create.mockResolvedValueOnce({ operation_status: 'offer_required' });
+    await expect(
+      admission.create(
+        'course-1',
+        'outline-1',
+        target,
+        () => active,
+        undefined,
+        true,
+        async () => {
+          active = false;
+          return { webrtc_offer: 'offer' };
+        },
+      ),
+    ).rejects.toHaveProperty('name', 'AbortError');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('creates once with no status, token cache, or caller-supplied ownership', async () => {
     const session = await admission.create(
       'course-1',
@@ -222,7 +274,7 @@ describe('Live follow-up controlled admission', () => {
       { ...target, replace_session_bid: 'untrusted-owner' },
       current,
     );
-    expect(session.ephemeral_token).toBe('auth_tokens/secret');
+    expect(session).toHaveProperty('ephemeral_token', 'auth_tokens/secret');
     expect(status).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledWith('course-1', 'outline-1', {
       ...target,

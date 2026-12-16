@@ -1,4 +1,4 @@
-"""Transcript-only Langfuse tracing for Gemini Live follow-up sessions."""
+"""Transcript-only Langfuse tracing for Live follow-up sessions."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from flaskr.api.langfuse import (
     get_langfuse_client,
 )
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from .live_follow_up_config import GEMINI_LIVE_MODEL_ID, GPT_LIVE_MODEL_ID
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -43,15 +43,18 @@ class LiveFollowUpTrace:
         user_bid: str,
         shifu_bid: str,
         outline_item_bid: str,
+        model: str = GEMINI_LIVE_MODEL_ID,
     ) -> None:
         """Start a trace containing stable identifiers only."""
+        self._model = model
+        self._provider = "openai" if model == GPT_LIVE_MODEL_ID else "gemini"
         self._app = app
         self._closed = False
         self._trace, self._root = create_trace_with_root_span(
             client=get_langfuse_client(),
             trace_payload={
                 "id": session_bid,
-                "name": "gemini_live_follow_up",
+                "name": f"{self._provider}_live_follow_up",
                 "user_id": user_bid,
                 "session_id": session_bid,
                 "metadata": {
@@ -61,7 +64,7 @@ class LiveFollowUpTrace:
                     "interaction_mode": "live_voice",
                 },
             },
-            root_span_payload={"name": "gemini_live_follow_up_session"},
+            root_span_payload={"name": f"{self._provider}_live_follow_up_session"},
         )
 
     @property
@@ -87,8 +90,8 @@ class LiveFollowUpTrace:
         if not total_tokens:
             total_tokens = input_tokens + output_tokens
         generation = self._root.generation(
-            name="gemini_live_follow_up_turn",
-            model=GEMINI_LIVE_MODEL_ID,
+            name=f"{self._provider}_live_follow_up_turn",
+            model=self._model,
             input=(turn.user_transcript or None),
             metadata={
                 "live_turn_index": int(turn.turn_index),

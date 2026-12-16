@@ -68,7 +68,10 @@ from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc
 
 from .live_catalog import (
     GEMINI_LIVE_MODEL_ALLOWLIST,
+    GPT_LIVE_MODEL_ID,
+    GPT_LIVE_VOICES,
     get_gemini_live_voice_options,
+    gpt_live_api_key,
     is_gemini_live_enabled,
     is_live_follow_up_model,
 )
@@ -2006,8 +2009,10 @@ def get_current_models(app: Flask) -> list[dict[str, object]]:
 
 
 def is_live_follow_up_model_available(model: object) -> bool:
-    """Return whether an allowlisted Live model was capability-discovered."""
+    """Check configured GPT-Live or capability-discovered Gemini Live."""
     normalized_model = str(model or "").strip()
+    if normalized_model == GPT_LIVE_MODEL_ID:
+        return bool(gpt_live_api_key())
     if (
         not is_gemini_live_enabled()
         or normalized_model not in GEMINI_LIVE_MODEL_ALLOWLIST
@@ -2034,20 +2039,26 @@ def get_follow_up_models(app: Flask) -> list[dict[str, object]]:
         }
         for option in get_legacy_course_model_options(app)
     ]
-    for model in GEMINI_LIVE_MODEL_ALLOWLIST:
+    for model in (*GEMINI_LIVE_MODEL_ALLOWLIST, GPT_LIVE_MODEL_ID):
         if not is_live_follow_up_model_available(model):
             continue
         options.append(
             {
                 "model": model,
-                "display_name": "Gemini Live",
+                "display_name": "GPT-Live"
+                if model == GPT_LIVE_MODEL_ID
+                else "Gemini Live",
                 "credit_multiplier": None,
                 "credit_multiplier_label": None,
                 "is_default": False,
                 "interaction_mode": "live_voice",
                 "allowed_roles": ["follow_up"],
                 "billing_mode": "free_preview",
-                "voices": get_gemini_live_voice_options(),
+                "voices": (
+                    [{"voice_id": voice, "style": ""} for voice in GPT_LIVE_VOICES]
+                    if model == GPT_LIVE_MODEL_ID
+                    else get_gemini_live_voice_options()
+                ),
             }
         )
     return options

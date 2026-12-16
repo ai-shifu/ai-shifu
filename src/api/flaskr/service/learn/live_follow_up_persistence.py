@@ -34,7 +34,7 @@ from flaskr.service.shifu.consts import (
 )
 from sqlalchemy import func, text
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from .live_follow_up_config import GEMINI_LIVE_MODEL_ID, GPT_LIVE_MODEL_ID
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -122,6 +122,7 @@ class LiveTurnPersistenceContext:
     request_id: str = ""
     trace_id: str = ""
     source_is_draft: bool = False
+    model: str = GEMINI_LIVE_MODEL_ID
 
 
 @dataclass(frozen=True)
@@ -514,6 +515,7 @@ def _persist_usage(
             _MAX_CLIENT_USAGE_COUNT,
             prompt_tokens + output_tokens,
         )
+    provider = "openai" if context.model == GPT_LIVE_MODEL_ID else "gemini"
     recorded_usage_bid = record_llm_usage(
         app,
         UsageContext(
@@ -533,8 +535,8 @@ def _persist_usage(
             learning_mode=context.learning_mode,
         ),
         usage_bid=usage_bid,
-        provider="gemini",
-        model=GEMINI_LIVE_MODEL_ID,
+        provider=provider,
+        model=context.model,
         is_stream=True,
         input=prompt_tokens,
         input_cache=cached_tokens,
@@ -542,12 +544,12 @@ def _persist_usage(
         total=total_tokens,
         latency_ms=max(0, int(turn.latency_ms or 0)),
         extra={
-            "usage_source": "gemini_live_follow_up_client_report",
+            "usage_source": f"{provider}_live_follow_up_client_report",
             "usage_attestation": "client_reported_untrusted",
             "interaction_mode": "live_voice",
             "live_session_bid": context.session_bid,
             "live_turn_index": int(turn.turn_index),
-            "gemini_usage": _safe_usage_metadata(usage),
+            f"{provider}_usage": _safe_usage_metadata(usage),
         },
     )
     if recorded_usage_bid:

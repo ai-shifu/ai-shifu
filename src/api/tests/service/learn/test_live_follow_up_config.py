@@ -105,3 +105,61 @@ def test_course_live_follow_up_defaults_official_voice() -> None:
         "mode": "provider_only",
         "config": {"live_voice": "Kore"},
     }
+
+
+@pytest.mark.parametrize(
+    ("model", "voice"), [("gpt-live-1.1", "Kore"), ("gemini-3.8-live", "marin")]
+)
+def test_live_voices_are_provider_specific(model: str, voice: str) -> None:
+    config = {"config": {"live_voice": voice}}
+    assert (
+        live_follow_up_config.normalize_live_follow_up_provider_config(model, config)[1]
+        == "live_voice"
+    )
+    assert (
+        live_follow_up_config.normalize_live_follow_up_provider_config("1", config)[0][
+            "config"
+        ]
+        == config["config"]
+    )
+
+
+def test_gpt_live_catalog_requires_opt_in_and_key_independent_of_gemini(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flask import Flask
+    from flaskr.api import llm
+
+    app = Flask(__name__)
+    monkeypatch.setattr(llm, "is_gemini_live_enabled", lambda: False)
+    monkeypatch.setattr(llm, "get_legacy_course_model_options", lambda _: [])
+    with app.app_context():
+        app.config["OPENAI_API_KEY"] = "configured"
+        assert llm.get_follow_up_models(app) == []
+        app.config["GPT_LIVE_ENABLED"] = True
+        [item] = llm.get_follow_up_models(app)
+        assert item["model"] == "gpt-live-1.1"
+        assert item["interaction_mode"] == "live_voice"
+        assert item["allowed_roles"] == ["follow_up"]
+        assert item["voices"][0]["voice_id"] == "marin"
+        monkeypatch.setattr(llm, "is_gemini_live_enabled", lambda: True)
+        monkeypatch.setattr(llm, "GEMINI_MODELS", {GEMINI_LIVE_MODEL_ID})
+        monkeypatch.setattr(
+            llm,
+            "MODEL_SUPPORTED_GENERATION_METHODS",
+            {GEMINI_LIVE_MODEL_ID: frozenset({"bidiGenerateContent"})},
+        )
+        gemini, gpt = llm.get_follow_up_models(app)
+        assert gemini["model"] == GEMINI_LIVE_MODEL_ID
+        assert gpt == item
+        app.config["OPENAI_API_KEY"] = " "
+        assert llm.get_follow_up_models(app) == [gemini]
+        assert live_follow_up_config.is_live_follow_up_model(item["model"])
+        assert (
+            normalize_live_follow_up_course_config(
+                course_model=item["model"],
+                course_follow_up_model="1",
+                provider_config={},
+            )[1]
+            == "model"
+        )

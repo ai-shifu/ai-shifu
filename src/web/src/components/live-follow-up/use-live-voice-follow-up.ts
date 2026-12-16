@@ -16,6 +16,7 @@ import {
   type LiveFollowUpControlReason,
   type LiveFollowUpCapacityScope,
   type LiveFollowUpSession,
+  type GeminiLiveSession,
   type LiveFollowUpState,
   type LiveFollowUpSurface,
   type LiveFollowUpTranscriptRole,
@@ -55,6 +56,7 @@ import {
   LiveVoiceFollowUpAudio,
 } from './live-voice-follow-up-audio';
 import { LiveFollowUpTurnWriter } from './live-follow-up-turn-writer';
+import { GptLiveConnection, needsGptRestart } from './gpt-live-connection';
 import { LiveFollowUpSessionAdmission } from './live-follow-up-session-admission';
 import { LiveFollowUpOwnership } from './live-follow-up-ownership';
 import {
@@ -373,6 +375,7 @@ export const useLiveVoiceFollowUp = ({
   const lastFinalizationFailedRef = useRef(false);
   const retryFinalizationRef = useRef<(() => Promise<boolean>) | null>(null);
   const pendingTextRef = useRef<{
+    gptDelivery?: 'checking' | 'initial' | 'commentary';
     text: string;
     resolve: (sent: boolean) => void;
   } | null>(null);
@@ -384,7 +387,9 @@ export const useLiveVoiceFollowUp = ({
   const reconnectingRef = useRef(false);
   const resumptionHandleRef = useRef<string | null>(null);
   const outputTurnIndexRef = useRef<number | null>(null);
-  const accumulatorRef = useRef<GeminiLiveTurnAccumulator | null>(null);
+  const accumulatorRef = useRef<
+    GeminiLiveTurnAccumulator | GptLiveConnection | null
+  >(null);
   const commitTimerRef = useRef<number | null>(null);
   const turnWriterRef = useRef<LiveFollowUpTurnWriter | null>(null);
   const closingFinalizersRef = useRef(new Set<() => void>());
@@ -755,6 +760,7 @@ export const useLiveVoiceFollowUp = ({
       const attempt = attemptRef.current;
       const session = sessionRef.current;
       const accumulator = accumulatorRef.current;
+      if (accumulator instanceof GptLiveConnection) accumulator.close();
       sessionRef.current = null;
       sessionDeadlineRef.current = null;
       sessionValidUntilRef.current = null;
@@ -932,6 +938,7 @@ export const useLiveVoiceFollowUp = ({
     (
       { anchorElementBid, surface }: StartTarget,
       retainedAudio?: RetainedAudio,
+      restartGpt = false,
     ) => {
       const normalizedAnchor = anchorElementBid.trim();
       if (!normalizedAnchor || !shifuBid || !outlineBid) {
@@ -1067,11 +1074,12 @@ export const useLiveVoiceFollowUp = ({
       const target = { anchorElementBid: normalizedAnchor, surface };
       lastTargetRef.current = target;
       const attempt: ActiveAttempt = {
-        connectionReason: retainedAudio
-          ? (retainedAudio.reason ?? 'expiry')
-          : 'user_start',
+        connectionReason:
+          retainedAudio && !restartGpt
+            ? (retainedAudio.reason ?? 'expiry')
+            : 'user_start',
         attemptReported: false,
-        automaticRenewal: !!retainedAudio,
+        automaticRenewal: !!retainedAudio && !restartGpt,
         ...target,
         shifuBid,
         outlineBid,
@@ -1098,7 +1106,7 @@ export const useLiveVoiceFollowUp = ({
       let connectionDeadline: number | null = null;
       let sessionRequestStartedAt = performance.now();
 
-      if (retainedAudio) reportAttemptStarted(attempt);
+      if (retainedAudio && !restartGpt) reportAttemptStarted(attempt);
       setViewState({
         ...initialState,
         open: true,
@@ -1199,7 +1207,8 @@ export const useLiveVoiceFollowUp = ({
             !setupReadyRef.current ||
             (sessionRef.current?.ownership_timeout_ms &&
               performance.now() >= ownershipDeadlineRef.current) ||
-            websocket?.readyState !== WebSocket.OPEN ||
+            (!websocket &&
+              !(accumulatorRef.current instanceof GptLiveConnection)) ||
             frame.byteLength > MAX_INPUT_AUDIO_FRAME_BYTES
           ) {
             return;
@@ -1222,8 +1231,9 @@ export const useLiveVoiceFollowUp = ({
             }
           }
           if (
+            websocket?.readyState !== WebSocket.OPEN ||
             websocket.bufferedAmount + frame.byteLength * 2 >
-            MAX_BUFFERED_INPUT_AUDIO_BYTES
+              MAX_BUFFERED_INPUT_AUDIO_BYTES
           )
             return;
           sendWebSocketPayload(websocket, encodeGeminiLiveAudioMessage(frame));
@@ -1328,6 +1338,85 @@ export const useLiveVoiceFollowUp = ({
         );
       };
 
+      const markSessionReady = () => {
+        setupReadyRef.current = true;
+        reconnectingRef.current = false;
+        const currentAttempt = attemptRef.current;
+        if (currentAttempt?.generation === generation) {
+          currentAttempt.serverVoiceState = 'listening';
+          if (!startSessionTimers(currentAttempt)) {
+            return;
+          }
+          markConnectedIfReady();
+          if (attemptRef.current?.generation !== generation) return;
+        }
+        setViewState(previousState => ({
+          ...previousState,
+          state:
+            attemptRef.current?.connectedAt === null
+              ? 'connecting'
+              : 'listening',
+        }));
+      };
+      const acknowledgeText = () => {
+        textTransitionRef.current = false;
+        expectedTextResponseTurnRef.current = null;
+        if (textTimerRef.current !== null)
+          window.clearTimeout(textTimerRef.current);
+        textTimerRef.current = null;
+        setViewState(previous => ({ ...previous, textPending: false }));
+      };
+      const prepareOffer = async () => {
+        const audio = await audioPromise;
+        if (attemptRef.current?.generation !== generation)
+          throw new DOMException('Cancelled', 'AbortError');
+        const previous = accumulatorRef.current;
+        if (previous instanceof GptLiveConnection) previous.close();
+        const connection = new GptLiveConnection(audio, {
+          ready: markSessionReady,
+          active: () =>
+            attemptRef.current === attempt &&
+            (!sessionRef.current?.ownership_timeout_ms ||
+              performance.now() < ownershipDeadlineRef.current),
+          failed: () => {
+            if (attemptRef.current === attempt)
+              finishAttempt({
+                reason: 'connection_error',
+                keepOpen: true,
+                errorCode: 'network_error',
+                retryable: true,
+                pendingOutcome: 'failed',
+              });
+          },
+          update: update => {
+            applyTranscriptUpdates([update]);
+            if (update.role === 'assistant' && !update.final) {
+              if (!pendingTextRef.current) acknowledgeText();
+              attempt.serverVoiceState = 'speaking';
+              setViewState(previous => ({ ...previous, state: 'speaking' }));
+            }
+          },
+          settled: () => {
+            flushReadyCommits(generation);
+            attempt.serverVoiceState = 'listening';
+            setViewState(previous => ({ ...previous, state: 'listening' }));
+          },
+        });
+        accumulatorRef.current = connection;
+        const webrtc_offer = await connection.offer();
+        const pending = pendingTextRef.current;
+        if (pending) {
+          pending.gptDelivery ??= (await needsGptRestart(pending.text))
+            ? 'initial'
+            : 'commentary';
+          if (pendingTextRef.current !== pending)
+            throw new DOMException('Cancelled', 'AbortError');
+          if (pending.gptDelivery === 'initial')
+            return { webrtc_offer, initial_question: pending.text };
+        }
+        if (restartGpt) throw new DOMException('Cancelled', 'AbortError');
+        return { webrtc_offer };
+      };
       let sessionPromise: Promise<LiveFollowUpSession>;
       try {
         const retryPreviousFinalization = lastFinalizationFailedRef.current;
@@ -1359,12 +1448,15 @@ export const useLiveVoiceFollowUp = ({
               reportAttemptStarted(attempt);
             },
             !retainedAudio,
+            prepareOffer,
+            restartGpt,
           );
         };
         // New takeovers snapshot durable server history; a dead old page cannot
         // be required to complete its last HTTP report before the learner speaks.
         sessionPromise =
-          !takeoverPolicyRef.current && lastFinalizationRef.current
+          (restartGpt || !takeoverPolicyRef.current) &&
+          lastFinalizationRef.current
             ? lastFinalizationRef.current.then(async saved => {
                 if (!saved) {
                   if (attemptRef.current?.generation !== generation)
@@ -1394,7 +1486,7 @@ export const useLiveVoiceFollowUp = ({
 
       let unexpectedResumptionUsed = false;
       const openGeminiSocket = (
-        session: LiveFollowUpSession,
+        session: GeminiLiveSession,
         resumptionHandle: string | null,
       ) => {
         if (errorCloseTimerRef.current !== null) {
@@ -1491,24 +1583,7 @@ export const useLiveVoiceFollowUp = ({
             if (!resumptionHandle && session.history) {
               sendWebSocketPayload(websocket, JSON.stringify(session.history));
             }
-            setupReadyRef.current = true;
-            reconnectingRef.current = false;
-            const currentAttempt = attemptRef.current;
-            if (currentAttempt?.generation === generation) {
-              currentAttempt.serverVoiceState = 'listening';
-              if (!startSessionTimers(currentAttempt)) {
-                return;
-              }
-              markConnectedIfReady();
-              if (attemptRef.current?.generation !== generation) return;
-            }
-            setViewState(previousState => ({
-              ...previousState,
-              state:
-                attemptRef.current?.connectedAt === null
-                  ? 'connecting'
-                  : 'listening',
-            }));
+            markSessionReady();
           }
 
           const ingest = attemptAccumulator.process(message);
@@ -1563,12 +1638,7 @@ export const useLiveVoiceFollowUp = ({
           ) {
             // An old coalesced interruption/completion is not acknowledgement
             // of the pending question. Wait for activity in its own turn.
-            textTransitionRef.current = false;
-            expectedTextResponseTurnRef.current = null;
-            if (textTimerRef.current !== null)
-              window.clearTimeout(textTimerRef.current);
-            textTimerRef.current = null;
-            setViewState(previous => ({ ...previous, textPending: false }));
+            acknowledgeText();
           }
 
           if (message.goAway) {
@@ -1710,6 +1780,7 @@ export const useLiveVoiceFollowUp = ({
                 : Number.NaN;
           const expiresAt = performance.now() + lifetime;
           if (
+            !('webrtc_answer' in session) &&
             session.rotation_enabled !== true &&
             generationRef.current === generation &&
             Number.isFinite(expiresAt)
@@ -1723,6 +1794,7 @@ export const useLiveVoiceFollowUp = ({
             if (
               !unmountedRef.current &&
               generationRef.current === generation &&
+              !('webrtc_answer' in session) &&
               session.rotation_enabled !== true
             ) {
               setViewState(previous =>
@@ -1817,10 +1889,17 @@ export const useLiveVoiceFollowUp = ({
               ownership.stop();
               return;
             }
-            openGeminiSocket(session, null);
-            return;
           }
-          openGeminiSocket(session, null);
+          if ('webrtc_answer' in session) {
+            const connection = accumulatorRef.current;
+            if (!(connection instanceof GptLiveConnection))
+              throw new Error('Missing WebRTC offer');
+            await connection.accept(session.webrtc_answer);
+          } else {
+            openGeminiSocket(session, null);
+          }
+          if (session.ownership_timeout_ms && session.admission_revision)
+            return;
           const heartbeatMs = Math.min(
             MAX_HEARTBEAT_MS,
             Math.max(MIN_HEARTBEAT_MS, session.heartbeat_interval_ms),
@@ -2225,6 +2304,11 @@ export const useLiveVoiceFollowUp = ({
     (reason: LiveVoiceFollowUpPauseReason = 'panel_closed') => {
       const attempt = attemptRef.current;
       if (!attempt) return;
+      if (pendingTextRef.current?.gptDelivery === 'initial') {
+        // The initial question cannot be withdrawn from a minted peer.
+        finishAttempt({ reason: 'user_close', keepOpen: false });
+        return;
+      }
       if (pausedRef.current) {
         if (reason !== 'microphone_off')
           setViewState(previous => ({ ...previous, open: false }));
@@ -2291,11 +2375,17 @@ export const useLiveVoiceFollowUp = ({
           buildLiveVoiceFollowUpPauseAnalytics({ ...attempt, reason }),
         );
     },
-    [flushReadyCommits, releaseExclusive, stopMicrophone, trackSafely],
+    [
+      finishAttempt,
+      flushReadyCommits,
+      releaseExclusive,
+      stopMicrophone,
+      trackSafely,
+    ],
   );
   pauseRef.current = pause;
 
-  const flushPendingText = useCallback(() => {
+  const flushPendingText = useCallback(async () => {
     const pending = pendingTextRef.current;
     const attempt = attemptRef.current;
     const accumulator = accumulatorRef.current;
@@ -2311,14 +2401,80 @@ export const useLiveVoiceFollowUp = ({
     )
       return;
     const websocket = websocketRef.current;
-    if (
-      !websocket ||
-      websocket.bufferedAmount > MAX_BUFFERED_INPUT_AUDIO_BYTES ||
-      !sendWebSocketPayload(
-        websocket,
-        JSON.stringify({ realtimeInput: { text: pending.text } }),
-      )
-    ) {
+    let sent: boolean;
+    if (accumulator instanceof GptLiveConnection) {
+      if (pending.gptDelivery === 'checking') return;
+      if (!pending.gptDelivery) {
+        pending.gptDelivery = 'checking';
+        try {
+          pending.gptDelivery = (await needsGptRestart(pending.text))
+            ? 'initial'
+            : 'commentary';
+        } catch {
+          if (pendingTextRef.current === pending) {
+            pendingTextRef.current = null;
+            textTransitionRef.current = false;
+            setViewState(previous => ({
+              ...previous,
+              textPending: false,
+              errorCode: 'session_create_failed',
+            }));
+            pending.resolve(false);
+          }
+          return;
+        }
+        if (pendingTextRef.current !== pending) return;
+        if (pending.gptDelivery === 'initial') {
+          // Transfer the one submission across teardown. The old writer and
+          // peer must both finish before the new session receives its question.
+          pendingTextRef.current = null;
+          const audio = finishAttempt({
+            reason: 'replaced',
+            keepOpen: true,
+            preserveAudio: true,
+          });
+          if (
+            !audio ||
+            !start(
+              attempt,
+              {
+                ...audio,
+                muted: true,
+                ready: Promise.all([
+                  audio.ready,
+                  accumulator.disconnected,
+                ]).then(() => {}),
+              },
+              true,
+            )
+          ) {
+            void audio?.audio.stop().catch(() => {});
+            pending.resolve(false);
+            return;
+          }
+          pendingTextRef.current = pending;
+          textTransitionRef.current = true;
+          setViewState(previous => ({ ...previous, textPending: true }));
+          return;
+        }
+      }
+      const session = sessionRef.current;
+      sent =
+        pending.gptDelivery === 'initial'
+          ? !!session &&
+            'webrtc_answer' in session &&
+            session.initial_question_accepted === true
+          : accumulator.sendText(pending.text);
+    } else {
+      sent =
+        !!websocket &&
+        websocket.bufferedAmount <= MAX_BUFFERED_INPUT_AUDIO_BYTES &&
+        sendWebSocketPayload(
+          websocket,
+          JSON.stringify({ realtimeInput: { text: pending.text } }),
+        );
+    }
+    if (!sent) {
       finishAttempt({
         reason: 'connection_error',
         keepOpen: true,
@@ -2328,8 +2484,14 @@ export const useLiveVoiceFollowUp = ({
       });
       return;
     }
-    // WebSocket send is synchronous; register before any provider message can run.
-    const submitted = accumulator.submitText(pending.text);
+    // Register one turn only after the complete question has been sent.
+    const submitted =
+      accumulator instanceof GptLiveConnection
+        ? accumulator.submitText(
+            pending.text,
+            pending.gptDelivery === 'initial',
+          )
+        : accumulator.submitText(pending.text);
     pendingTextRef.current = null;
     if (!submitted) {
       pending.resolve(false);
@@ -2355,7 +2517,7 @@ export const useLiveVoiceFollowUp = ({
         });
       }
     }, GEMINI_LIVE_SETUP_TIMEOUT_MS);
-  }, [applyTranscriptUpdates, finishAttempt, flushReadyCommits]);
+  }, [applyTranscriptUpdates, finishAttempt, flushReadyCommits, start]);
   flushPendingTextRef.current = flushPendingText;
 
   const sendText = useCallback(

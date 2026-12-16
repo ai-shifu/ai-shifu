@@ -77,6 +77,9 @@ export class LiveVoiceFollowUpAudio {
   private pausePromise: Promise<void> | null = null;
   private resumePromise: Promise<void> | null = null;
   private authorizationDeadline: number | null = null;
+  private rtcInput?: GainNode;
+  private rtcOutput?: GainNode;
+  private muted = true;
 
   private constructor(
     private readonly context: AudioContext,
@@ -204,12 +207,76 @@ export class LiveVoiceFollowUpAudio {
       });
   }
 
+  /** Keep a silent outgoing track running for typed questions without mic consent. */
+  connectPeer(peer: RTCPeerConnection) {
+    const destination = this.context.createMediaStreamDestination();
+    const silence = this.context.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(destination);
+    silence.start();
+    const input = this.context.createGain();
+    const output = this.context.createGain();
+    this.rtcInput = input;
+    this.rtcOutput = output;
+    input.connect(destination);
+    this.source?.connect(input);
+    output.connect(this.outputGain);
+    this.updatePeerGains();
+    const [track] = destination.stream.getAudioTracks();
+    peer.addTrack(track, destination.stream);
+    // Chromium needs an attached media element to start remote RTP decoding.
+    // Only the ownership-gated Web Audio graph may render the track audibly.
+    const decoder = new Audio();
+    decoder.muted = true;
+    let remote: MediaStreamAudioSourceNode | undefined;
+    peer.ontrack = event => {
+      remote?.disconnect();
+      const stream = new MediaStream([event.track]);
+      decoder.srcObject = stream;
+      void decoder.play().catch(() => {});
+      remote = this.context.createMediaStreamSource(stream);
+      remote.connect(output);
+    };
+    return () => {
+      peer.ontrack = null;
+      decoder.pause();
+      decoder.srcObject = null;
+      remote?.disconnect();
+      silence.stop();
+      silence.disconnect();
+      track.stop();
+      this.source?.disconnect(input);
+      input.disconnect();
+      output.disconnect();
+      this.rtcInput = this.rtcOutput = undefined;
+    };
+  }
+
+  private updatePeerGains() {
+    if (!this.rtcInput || !this.rtcOutput) return;
+    const remaining =
+      this.authorizationDeadline === null
+        ? Infinity
+        : this.authorizationDeadline - performance.now();
+    const now = this.context.currentTime;
+    for (const node of [this.rtcInput, this.rtcOutput]) {
+      const enabled = remaining > 0 && (node !== this.rtcInput || !this.muted);
+      node.gain.cancelScheduledValues(now);
+      node.gain.setValueAtTime(enabled ? 1 : 0, now);
+      if (enabled && Number.isFinite(remaining))
+        node.gain.setValueAtTime(0, now + remaining / 1000);
+    }
+  }
+
   setMuted(muted: boolean) {
+    this.muted = muted;
+    this.updatePeerGains();
     this.capture?.port.postMessage({ type: 'muted', muted });
   }
 
   setAuthorizationDeadline(deadline: number) {
     this.authorizationDeadline = deadline;
+    this.updatePeerGains();
     // AudioWorklet keeps enforcing silence even if the page thread is stalled.
     const remaining = Math.max(0, deadline - performance.now());
     const message = {
@@ -256,6 +323,7 @@ export class LiveVoiceFollowUpAudio {
           this.callbacks.onInputFrame(event.data);
       };
       this.source.connect(this.capture);
+      if (this.rtcInput) this.source.connect(this.rtcInput);
       this.capture.connect(this.silentGain);
       this.silentGain.connect(this.context.destination);
     } catch (error) {

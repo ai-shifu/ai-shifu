@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import types
 import uuid
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -656,3 +657,27 @@ def test_live_turn_keeps_usage_but_drops_stale_history(app: Flask, reset: bool) 
             progress_record_bid=context.progress_record_bid
         ).count()
         assert load_persisted_live_follow_up_turn(session_bid, 1) == result
+
+
+def test_gpt_live_usage_records_bound_provider_without_billing_learner(
+    app: Flask,
+) -> None:
+    context = replace(
+        _persistence_context(session_bid=str(uuid.uuid4())), model="gpt-live-1.1"
+    )
+    with app.app_context():
+        _insert_anchor(context)
+        result = persist_live_follow_up_turn(
+            app,
+            context,
+            LiveTurnPersistenceInput(
+                1, "Question", "Reply", interrupted=False, latency_ms=50
+            ),
+        )
+        assert result.history_saved
+    # Metering commits independently. Read from a new MySQL transaction.
+    with app.app_context():
+        row = BillUsageRecord.query.filter_by(usage_bid=result.usage_bid).one()
+        assert (row.provider, row.model, row.billable) == ("openai", "gpt-live-1.1", 0)
+        assert row.extra["usage_source"] == "openai_live_follow_up_client_report"
+        assert "gemini_usage" not in row.extra

@@ -52,4 +52,6 @@ def test_live_feature_flag_defaults_off_in_deployment_examples() -> None:
             relative_path
         ), relative_path
 
+        assert 'GPT_LIVE_ENABLED: "${GPT_LIVE_ENABLED:-false}"' in _read(relative_path)
+    assert 'GPT_LIVE_ENABLED="False"' in _read("docker/.env.example.full")
     assert 'GEMINI_LIVE_ENABLED="False"' in _read("docker/.env.example.full")

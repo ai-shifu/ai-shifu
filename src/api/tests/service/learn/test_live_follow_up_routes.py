@@ -1933,3 +1933,162 @@ def test_end_receipt_uses_latest_cursor_under_database_lock(
     data = _post_action(app, "end", {"reason": "ended_by_user"}).get_json()["data"]
     assert data["admission_revision"] == "revision-1"
     assert calls[0]["last_committed_index"] == 2
+
+
+def test_gpt_only_negotiates_after_access_without_persisting_sdp_or_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flaskr.service.learn import gpt_live
+
+    app = _route_app(monkeypatch, enabled=False)
+    app.config.update(GPT_LIVE_ENABLED=True, OPENAI_API_KEY="private-test-key")
+    _stub_session_validation(monkeypatch)
+    monkeypatch.setattr(
+        routes,
+        "_resolve_live_config",
+        lambda *_args, **_kwargs: (SimpleNamespace(ask_model="gpt-live-1.1"), "stone"),
+    )
+    monkeypatch.setattr(
+        routes, "mint_gemini_live_ephemeral_token", Mock(side_effect=AssertionError)
+    )
+    monkeypatch.setattr(
+        routes,
+        "live_follow_up_readiness",
+        lambda _, enabled: {"status": "ready" if enabled else "disabled"},
+    )
+    assert (
+        app.test_client()
+        .get("/api/learn/live-follow-up/readiness")
+        .json["data"]["status"]
+        == "ready"
+    )
+    admitted = Mock(return_value=_admission())
+    stored = Mock(return_value=True)
+    monkeypatch.setattr(routes, "begin_admission", admitted)
+    monkeypatch.setattr(routes, "complete_admission", stored)
+    post = Mock(
+        return_value=Mock(
+            status_code=201,
+            json=lambda: {"transport": {"type": "webrtc", "sdp": "v=0 answer"}},
+        )
+    )
+    monkeypatch.setattr(gpt_live.requests, "post", post)
+    payload = _valid_payload(
+        request_bid=_admission().data["request_bid"],
+        model="untrusted",
+        voice="untrusted",
+    )
+    with pytest.raises(AppError):
+        _post_session(app, payload, origin="https://untrusted.example.com")
+    assert _post_session(app, payload).json["data"] == {
+        "operation_status": "offer_required"
+    }
+    with pytest.raises(AppError):
+        _post_session(app, {**payload, "webrtc_offer": 123})
+    admitted.assert_not_called()
+    post.assert_not_called()
+    response = _post_session(app, {**payload, "webrtc_offer": "v=0 offer"})
+    body = response.json["data"]
+    assert body["webrtc_answer"] == "v=0 answer"
+    assert not {"history", "ephemeral_token", "websocket_url", "setup"} & body.keys()
+    assert "private" not in response.get_data(as_text=True)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "v=0" not in str(stored.call_args)
+    assert "private-test-key" not in str(stored.call_args)
+    binding = session_store._decode_session(
+        stored.call_args.kwargs["session_payload"]
+    ).binding
+    assert (binding.model, binding.voice_name) == ("gpt-live-1.1", "stone")
+    post.assert_called_once()
+    assert post.call_args.args[0] == "https://api.openai.com/v1/live/sessions"
+    params = post.call_args.kwargs
+    assert params["headers"]["Authorization"] == "Bearer private-test-key"
+    assert params["allow_redirects"] is False
+    assert params["json"]["transport"] == {"type": "webrtc", "sdp": "v=0 offer"}
+    session = params["json"]["session"]
+    assert session["model"] == binding.model
+    assert session["audio"]["output"]["voice"] == "stone"
+    assert session["store"] is False
+    assert session["input"][0]["content"] == [
+        {"type": "input_text", "text": "Earlier question"}
+    ]
+    assert "private system instruction" in session["instructions"]
+    assert "Multipart" not in session["instructions"]
+    channel = session["client"]["data_channel"]
+    assert set(channel["allowed_client_events"]) == {
+        "session.commentary.append",
+        "session.close",
+    }
+    assert {"type": "session.thinking.appended"} not in channel["allowed_server_events"]
+
+
+def test_gpt_live_failure_is_bounded_and_never_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _route_app(monkeypatch, enabled=False)
+    app.config.update(GPT_LIVE_ENABLED=True, OPENAI_API_KEY="private-test-key")
+    _stub_session_validation(monkeypatch)
+    monkeypatch.setattr(
+        routes,
+        "_resolve_live_config",
+        lambda *_a, **_kw: (SimpleNamespace(ask_model="gpt-live-1.1"), "marin"),
+    )
+    provision = Mock(side_effect=routes.GPTLiveError("private diagnostic"))
+    fail = Mock()
+    monkeypatch.setattr(routes, "create_gpt_live_session", provision)
+    monkeypatch.setattr(routes, "fail_admission", fail)
+    response = _post_session(
+        app,
+        _valid_payload(
+            request_bid=_admission().data["request_bid"], webrtc_offer="v=0 offer"
+        ),
+    )
+    assert response.json["data"]["operation_status"] == "failed"
+    assert "private" not in response.get_data(as_text=True)
+    provision.assert_called_once()
+    assert fail.call_args.kwargs["undisclosed"] is False
+
+
+def test_gpt_restart_includes_full_question_once_after_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flaskr.service.learn import gpt_live
+
+    app = _route_app(monkeypatch, enabled=False)
+    app.config.update(GPT_LIVE_ENABLED=True, OPENAI_API_KEY="private-test-key")
+    _stub_session_validation(monkeypatch)
+    monkeypatch.setattr(
+        routes,
+        "_resolve_live_config",
+        lambda *_a, **_kw: (SimpleNamespace(ask_model="gpt-live-1.1"), "stone"),
+    )
+    stored = Mock(return_value=True)
+    monkeypatch.setattr(routes, "complete_admission", stored)
+    post = Mock(
+        return_value=Mock(
+            status_code=201,
+            json=lambda: {"transport": {"type": "webrtc", "sdp": "v=0 answer"}},
+        )
+    )
+    monkeypatch.setattr(gpt_live.requests, "post", post)
+    question = "First. " + "What happens after a loop? " * 275 + "Last?"
+    payload = _valid_payload(
+        request_bid=_admission().data["request_bid"],
+        webrtc_offer="v=0 offer",
+        initial_question=question,
+    )
+    response = _post_session(app, payload)
+    session = post.call_args.kwargs["json"]["session"]
+    items = session["input"]
+    assert [item["role"] for item in items] == ["user", "developer", "user"]
+    assert items[0]["content"][0]["text"] == "Earlier question"
+    assert "aloud" in items[-2]["content"][0]["text"]
+    assert items[-1]["content"] == [{"type": "input_text", "text": question}]
+    assert response.json["data"]["initial_question_accepted"] is True
+    assert "What happens" not in str(stored.call_args)
+    assert "What happens" not in response.get_data(as_text=True)
+
+    for invalid in ("", 1, "x" * 8001, "🧪" * 3900):
+        with pytest.raises(AppError):
+            _post_session(app, {**payload, "initial_question": invalid})
+    post.assert_called_once()

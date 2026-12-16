@@ -489,18 +489,24 @@ def test_billing_candidates_include_the_canonical_litellm_id(
     assert candidates[0] == "qwen-max"
 
 
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("gemini", "gemini-3.1-flash-live-preview"),
+        ("gemini", "gemini-3.8-live"),
+        ("openai", "gpt-live-1.1"),
+    ],
+)
 def test_prefixed_live_only_model_is_rejected_without_metadata(
-    clean_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    clean_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    model: str,
 ) -> None:
-    from flaskr.service.learn.live_follow_up_config import (
-        GEMINI_LIVE_ONLY_MODEL_IDS,
-    )
-
-    clean_env["GEMINI_API_KEY"] = "secret"
-    live_model = min(GEMINI_LIVE_ONLY_MODEL_IDS)
+    clean_env[f"{provider.upper()}_API_KEY"] = "secret"
     # Discovery failed or a proxy omitted generation-method metadata.
     monkeypatch.setattr(llm, "MODEL_SUPPORTED_GENERATION_METHODS", {})
-    values = {"LLM_MODEL_1_ID": f"gemini/{live_model}"}
+    values = {"LLM_MODEL_1_ID": f"{provider}/{model}"}
     monkeypatch.setattr(
         model_selection, "get_config", lambda key, *_args: values.get(key)
     )

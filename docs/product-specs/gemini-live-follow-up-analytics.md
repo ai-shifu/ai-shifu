@@ -1,12 +1,12 @@
 ---
-title: Embedded Gemini Live Follow-Up Analytics
+title: Embedded Live Voice Follow-Up Analytics
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-09-16
+last_reviewed: 2026-12-16
 canonical: true
 ---
 
-# Embedded Gemini Live Follow-Up Analytics
+# Embedded Live Voice Follow-Up Analytics
 
 This is the v2 product contract for Live input in the existing AskBlock. Follow
 [the shared privacy and delivery rules](../references/frontend-product-analytics.md).
@@ -49,9 +49,33 @@ mode, and surface uses only the IDs/enums below.
 
 ## Population, triggers, and deduplication
 
+The keyboard adoption metric counts one accepted learner submission even
+when GPT-Live needs a replacement session. Apply the same eligibility,
+timing, exclusions and payload as the text submit event below. The new
+connection has its own attempt and result using the existing user-start
+or takeover reason. Closing the previous connection uses `replaced`.
+Signaling, retries of metadata lookups and caption pauses add no submission.
+Never send question content, token counts or provider event identifiers.
+The aggregate consumer and historical series are unchanged.
+
+### Teacher Live choice (2026-12-16)
+
+To compare successful saves using each voice provider, extend
+`creator_shifu_setting_save` with optional `live_provider` equal to
+`openai` or `google` only for a recognized Live selection. Count one event
+per successful manual or automatic course settings save by an editing teacher.
+Exclude selection changes alone, read-only views, validation failures and
+failed requests. Keep all existing fields, exclusions and fail-open behavior.
+Exclude raw model names, voices, prompts, keys, SDP, errors and transcripts.
+The creator adoption report groups live_voice saves by this enum and save_type
+in UTC seven-day windows. Missing values are unknown, including historical
+saves. No backfill or dual write. Learner events below retain the same triggers,
+payloads and exclusions across both providers. Connection success for GPT
+requires session.started and activated audio. Signaling adds no attempt.
+
 ### Gemini 3.8 Live replacement (2026-09-16)
 
-The sole supported Live model is now `gemini-3.8-live`. Existing Live event
+At that release the sole supported Live model was `gemini-3.8-live`. Existing Live event
 names, triggers, populations, exclusions, deduplication, payload allowlists,
 and best-effort delivery remain unchanged: this replaces the provider model
 behind the same keyboard/microphone interactions. Teacher setting-save events

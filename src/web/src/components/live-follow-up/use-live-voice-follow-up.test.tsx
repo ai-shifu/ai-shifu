@@ -1,3 +1,4 @@
+import { TextEncoder, TextDecoder } from 'node:util';
 import React from 'react';
 import {
   act,
@@ -43,6 +44,7 @@ jest.mock('./use-live-follow-up-readiness', () => ({
 }));
 
 const mockAudio = {
+  connectPeer: jest.fn(),
   setCallbacks: jest.fn(),
   clearPlayback: jest.fn(),
   enqueueOutput: jest.fn(),
@@ -247,7 +249,9 @@ const Harness = ({
   sessionScope = learningMode,
   onTurnCommitted,
   onTextResult,
+  question = 'Typed question',
 }: {
+  question?: string;
   shifuBid?: string;
   outlineBid?: string;
   anchorElementBid?: string;
@@ -316,7 +320,7 @@ const Harness = ({
                 anchorElementBid,
                 surface: previewMode ? 'teacher_preview' : 'read_content',
               },
-              'Typed question',
+              question,
               'keyboard',
             )
             .then(sent => onTextResult?.(sent));
@@ -3378,6 +3382,500 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       (frame: ArrayBuffer) => `encoded-audio-${frame.byteLength}`,
     );
     mockParseServerMessage.mockReturnValue(null);
+  });
+
+  const setupGptPeer = (rotation = false) => {
+    const speaker = { kind: 'audio', enabled: true };
+    const disconnect = jest.fn();
+    mockAudio.connectPeer.mockReturnValue(disconnect);
+    const channel = {
+      readyState: 'open',
+      send: jest.fn(),
+      onmessage: (_event: { data: string }) => {},
+    };
+    const peer = {
+      getReceivers: () => [{ track: speaker }],
+      createDataChannel: () => channel,
+      createOffer: jest
+        .fn()
+        .mockResolvedValue({ type: 'offer', sdp: 'v=0 offer' }),
+      setLocalDescription: jest.fn(),
+      iceGatheringState: 'complete',
+      localDescription: { sdp: 'v=0 offer' },
+      setRemoteDescription: jest.fn(),
+      close: jest.fn(),
+    };
+    globalThis.RTCPeerConnection = jest.fn(
+      () => peer,
+    ) as unknown as typeof RTCPeerConnection;
+    const event = (type: string, delta = '', start_ms = 0) =>
+      channel.onmessage({
+        data: JSON.stringify({ type, delta, start_ms, end_ms: start_ms + 10 }),
+      });
+    mockCreateSession
+      .mockResolvedValueOnce({ operation_status: 'offer_required' })
+      .mockImplementationOnce(async (_course, _outline, payload) => ({
+        session_bid: 'gpt-session',
+        rotation_enabled: rotation,
+        admission_revision: 'revision',
+        ownership_timeout_ms: 10000,
+        request_bid: payload.request_bid,
+        webrtc_answer: 'v=0 answer',
+        initial_question_accepted: payload.initial_question ? true : undefined,
+        expires_in_ms: 900000,
+        heartbeat_interval_ms: 3000,
+        operation_status: 'issued',
+      }));
+    return { channel, peer, event, disconnect, speaker };
+  };
+
+  describe('GPT restart', () => {
+    const original = globalThis.RTCPeerConnection;
+    const question =
+      'First 🌏 ' + 'What does this loop do? '.repeat(210) + 'Last';
+    const globals = {
+      TextEncoder: globalThis.TextEncoder,
+      TextDecoder: globalThis.TextDecoder,
+    };
+    beforeEach(() => {
+      Object.assign(globalThis, { TextEncoder, TextDecoder });
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      globalThis.RTCPeerConnection = original;
+      Object.assign(globalThis, globals);
+      jest.useRealTimers();
+    });
+
+    it('starts with the entire question once and waits for session start to clear the draft', async () => {
+      const { channel, event } = setupGptPeer();
+      const result = jest.fn();
+      render(
+        <Harness
+          question={question}
+          onTextResult={result}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      expect(mockCreateSession.mock.calls[1][2].initial_question).toBe(
+        question,
+      );
+      expect(result).not.toHaveBeenCalled();
+      await act(async () => event('session.started'));
+      await act(async () => event('session.started'));
+      expect(result).toHaveBeenCalledTimes(1);
+      expect(result).toHaveBeenCalledWith(true);
+      expect(channel.send).not.toHaveBeenCalled();
+      expect(mockRequestMicrophone).not.toHaveBeenCalled();
+      expect(
+        mockTrackEvent.mock.calls.filter(
+          ([name]) => name === 'learner_voice_follow_up_text_submit',
+        ),
+      ).toEqual([
+        [
+          'learner_voice_follow_up_text_submit',
+          {
+            shifu_bid: 'course-1',
+            outline_bid: 'lesson-1',
+            learning_mode: 'read',
+            surface: 'read_content',
+            submission_method: 'keyboard',
+            interrupted: false,
+          },
+        ],
+      ]);
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
+        'What does',
+      );
+    });
+
+    it.each(['end', 'pause', 'interrupt-text', 'speech'])(
+      'keeps the explanation together across silence up to %s',
+      async boundary => {
+        const { event } = setupGptPeer();
+        const saved = jest.fn();
+        render(
+          <Harness
+            question={question}
+            onTurnCommitted={saved}
+          />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'text' }));
+        await act(async () => {});
+        act(() => event('session.started'));
+        act(() => event('session.output_transcript.delta', 'First.', 100));
+        await act(async () => jest.advanceTimersByTimeAsync(15000));
+        expect(mockCommitTurn).not.toHaveBeenCalled();
+        expect(screen.getByTestId('state')).toHaveTextContent('listening');
+        act(() => event('session.output_transcript.delta', ' Last.', 4000));
+        await act(async () => jest.advanceTimersByTimeAsync(2100));
+        expect(mockCommitTurn).not.toHaveBeenCalled();
+        expect(screen.getByTestId('transcripts')).toHaveTextContent(
+          'First. Last.',
+        );
+        if (boundary === 'speech') {
+          fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
+          await act(async () => {});
+          act(() =>
+            event('session.input_transcript.delta', 'New question', 5100),
+          );
+        } else fireEvent.click(screen.getByRole('button', { name: boundary }));
+        await act(async () => {});
+        expect(mockCommitTurn).toHaveBeenCalledTimes(1);
+        expect(mockCommitTurn).toHaveBeenCalledWith(
+          'gpt-session',
+          expect.objectContaining({
+            turn_index: 1,
+            user_transcript: question,
+            played_answer_transcript: 'First. Last.',
+            interrupted: false,
+          }),
+        );
+        expect(saved).toHaveBeenCalledTimes(1);
+        if (boundary === 'interrupt-text' || boundary === 'speech') {
+          act(() =>
+            event('session.output_transcript.delta', 'Second answer', 6000),
+          );
+          await act(async () => jest.advanceTimersByTimeAsync(2000));
+          expect(mockCommitTurn).toHaveBeenCalledWith(
+            'gpt-session',
+            expect.objectContaining({
+              turn_index: 2,
+              user_transcript:
+                boundary === 'speech' ? 'New question' : 'Next question',
+              played_answer_transcript: 'Second answer',
+            }),
+          );
+        }
+      },
+    );
+
+    it.each([true, false])(
+      'retires the old peer and saves history before replacing it once (rotation %s)',
+      async rotation => {
+        mockOwner.mockResolvedValue({
+          rotation_enabled: rotation,
+          operation_status: 'missing',
+          admission_revision: null,
+        });
+        const first = setupGptPeer(rotation);
+        const result = jest.fn();
+        render(
+          <Harness
+            question={question}
+            onTextResult={result}
+          />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'interrupt-text' }));
+        await act(async () => {});
+        await act(async () => first.event('session.started'));
+        act(() =>
+          first.event('session.output_transcript.delta', 'Earlier answer', 10),
+        );
+        const previous = mockCreateSession.mock.calls[1][2];
+        mockOwner.mockResolvedValue({
+          rotation_enabled: rotation,
+          operation_status: 'retired',
+          admission_revision: 'revision',
+        });
+        mockOperationStatus.mockResolvedValue({
+          operation_status: 'issued',
+          request_bid: previous.request_bid,
+          session_bid: 'gpt-session',
+          admission_revision: 'revision',
+          ownership_current: true,
+        });
+        const saved = createDeferred<object>();
+        mockCommitTurn.mockReturnValueOnce(saved.promise);
+        const second = setupGptPeer();
+        mockCreateSession
+          .mockReset()
+          .mockImplementation(async (_a, _b, payload) => ({
+            session_bid: 'successor',
+            rotation_enabled: rotation,
+            admission_revision: 'revision-2',
+            ownership_timeout_ms: 10000,
+            request_bid: payload.request_bid,
+            webrtc_answer: 'v=0 answer',
+            initial_question_accepted: true,
+            expires_in_ms: 900000,
+            heartbeat_interval_ms: 3000,
+          }));
+        result.mockClear();
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'text' })),
+        );
+        expect(JSON.parse(first.channel.send.mock.calls.at(-1)[0]).type).toBe(
+          'session.close',
+        );
+        expect(mockCommitTurn).toHaveBeenCalledWith(
+          'gpt-session',
+          expect.objectContaining({
+            user_transcript: 'Next question',
+            played_answer_transcript: 'Earlier answer',
+          }),
+        );
+        expect(mockCreateSession).not.toHaveBeenCalled();
+        await act(async () => saved.resolve({}));
+        expect(mockCreateSession).not.toHaveBeenCalled();
+        await act(async () => first.event('session.closed'));
+        expect(mockEndSession).toHaveBeenCalled();
+        expect(mockCreateSession).toHaveBeenCalledTimes(1);
+        expect(mockCreateSession.mock.calls[0][2]).toMatchObject({
+          initial_question: question,
+          webrtc_offer: 'v=0 offer',
+          ...(rotation
+            ? { operation: 'takeover' }
+            : { replace_session_bid: 'gpt-session' }),
+          expected_admission_revision: 'revision',
+        });
+        expect(result).not.toHaveBeenCalled();
+        await act(async () => second.event('session.started'));
+        expect(result).toHaveBeenCalledWith(true);
+        await act(async () => jest.advanceTimersByTimeAsync(6100));
+        expect(
+          mockTrackEvent.mock.calls.filter(
+            ([name]) => name === 'learner_voice_follow_up_text_submit',
+          ),
+        ).toHaveLength(2);
+        expect(second.channel.send).not.toHaveBeenCalled();
+        expect(JSON.stringify(mockOperationStatus.mock.calls)).not.toContain(
+          'What does',
+        );
+        expect(mockCreateSession).toHaveBeenCalledTimes(1);
+        act(() => first.event('session.output_transcript.delta', 'stale', 20));
+        act(() =>
+          second.event('session.output_transcript.delta', 'Latest', 50),
+        );
+        await act(async () => jest.advanceTimersByTimeAsync(3000));
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'end' })),
+        );
+        expect(mockCommitTurn).toHaveBeenCalledTimes(2);
+        expect(mockCommitTurn).toHaveBeenLastCalledWith(
+          'successor',
+          expect.objectContaining({
+            turn_index: 1,
+            user_transcript: question,
+            played_answer_transcript: 'Latest',
+          }),
+        );
+        expect(mockRequestMicrophone).not.toHaveBeenCalled();
+      },
+    );
+
+    it('cancels an unacknowledged seeded question when paused and ignores late events', async () => {
+      const { channel, event } = setupGptPeer();
+      const result = jest.fn();
+      render(
+        <Harness
+          question={question}
+          onTextResult={result}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'pause' })),
+      );
+      expect(result).toHaveBeenCalledWith(false);
+      expect(channel.send).toHaveBeenCalledWith(
+        expect.stringContaining('session.close'),
+      );
+      act(() => event('session.started'));
+      act(() => event('session.output_transcript.delta', 'stale', 10));
+      await act(async () => jest.advanceTimersByTimeAsync(21000));
+      expect(result).toHaveBeenCalledTimes(1);
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+    });
+
+    it('keeps a token-small question over 500 bytes in the open session', async () => {
+      const { event, channel } = setupGptPeer();
+      const short = 'What happens next? '.repeat(40);
+      render(<Harness question={short} />);
+      fireEvent.click(screen.getByRole('button', { name: 'start' }));
+      await act(async () => {});
+      act(() => event('session.started'));
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'text' })),
+      );
+      expect(mockCreateSession).toHaveBeenCalledTimes(2);
+      expect(channel.send).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(channel.send.mock.calls[0][0])).toMatchObject({
+        type: 'session.commentary.append',
+        content: expect.stringContaining(short.trim()),
+      });
+    });
+
+    it('returns a Chinese draft on missing startup without replay or a phantom saved turn', async () => {
+      const { event } = setupGptPeer();
+      const long =
+        '第一段。' + '请详细解释循环中的变量。'.repeat(115) + '结尾？';
+      const result = jest.fn();
+      render(
+        <Harness
+          question={long}
+          onTextResult={result}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      expect(mockCreateSession.mock.calls[1][2].initial_question).toBe(long);
+      await act(async () => jest.advanceTimersByTimeAsync(21000));
+      act(() => event('session.started'));
+      act(() => event('session.output_transcript.delta', 'Late', 40));
+      expect(result).toHaveBeenCalledWith(false);
+      expect(result).toHaveBeenCalledTimes(1);
+      expect(mockCreateSession).toHaveBeenCalledTimes(2);
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+    });
+
+    it('saves the interrupted prefix exactly once when pausing a restarted answer', async () => {
+      const { event } = setupGptPeer();
+      render(<Harness question={question} />);
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      act(() => event('session.started'));
+      act(() => event('session.output_transcript.delta', 'Partial', 20));
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'pause' })),
+      );
+      act(() => event('session.output_transcript.delta', 'discarded', 40));
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'start' })),
+      );
+      act(() =>
+        event('session.output_transcript.delta', 'still discarded', 70),
+      );
+      await act(async () => jest.advanceTimersByTimeAsync(2100));
+      expect(mockCommitTurn).toHaveBeenCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          user_transcript: question,
+          played_answer_transcript: 'Partial',
+          interrupted: true,
+        }),
+      );
+      expect(mockCommitTurn).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not treat a generic WebRTC answer as confirmation of the initial question', async () => {
+      const { channel, event } = setupGptPeer();
+      mockCreateSession
+        .mockReset()
+        .mockResolvedValueOnce({ operation_status: 'offer_required' })
+        .mockResolvedValueOnce({
+          session_bid: 'unconfirmed',
+          webrtc_answer: 'v=0 answer',
+          expires_in_ms: 900000,
+          heartbeat_interval_ms: 3000,
+        });
+      const result = jest.fn();
+      render(
+        <Harness
+          question={question}
+          onTextResult={result}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      await act(async () => event('session.started'));
+      expect(result).toHaveBeenCalledWith(false);
+      expect(channel.send).toHaveBeenCalledTimes(1);
+      expect(channel.send).toHaveBeenCalledWith(
+        expect.stringContaining('session.close'),
+      );
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+      expect(screen.getByTestId('state')).toHaveTextContent('ended');
+    });
+  });
+
+  it('negotiates GPT once and saves typed and spoken turns without using a Gemini socket', async () => {
+    jest.useFakeTimers();
+    const original = globalThis.RTCPeerConnection;
+    const { channel, peer, event, disconnect } = setupGptPeer();
+    try {
+      render(<Harness />);
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      expect(mockRequestMicrophone).not.toHaveBeenCalled();
+      expect(mockSockets).toHaveLength(0);
+      expect(mockCreateSession).toHaveBeenCalledTimes(2);
+      expect(mockCreateSession.mock.calls[1][2]).toEqual({
+        ...mockCreateSession.mock.calls[0][2],
+        webrtc_offer: 'v=0 offer',
+      });
+      expect(peer.setRemoteDescription).toHaveBeenCalledWith({
+        type: 'answer',
+        sdp: 'v=0 answer',
+      });
+      expect(channel.send).not.toHaveBeenCalled();
+      act(() => event('session.started'));
+      expect(JSON.parse(channel.send.mock.calls[0][0])).toMatchObject({
+        type: 'session.commentary.append',
+        content: expect.stringContaining('Typed question'),
+      });
+      act(() => {
+        event('session.output_transcript.delta', ' again', 20);
+        event('session.output_transcript.delta', 'Again', 10);
+      });
+      expect(screen.getByTestId('text-pending')).toHaveTextContent('false');
+      await act(async () => {
+        jest.advanceTimersByTime(1900);
+      });
+      expect(mockCommitTurn).toHaveBeenCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          turn_index: 1,
+          user_transcript: 'Typed question',
+          played_answer_transcript: 'Again again',
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
+      await act(async () => {});
+      expect(mockAudio.attachMicrophone).toHaveBeenCalledTimes(1);
+      act(() => {
+        event('session.input_transcript.delta', 'Why?', 100);
+        event('session.output_transcript.delta', 'Because', 120);
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(1900);
+      });
+      expect(mockCommitTurn).toHaveBeenCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          turn_index: 2,
+          user_transcript: 'Why?',
+          played_answer_transcript: 'Because',
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'pause' }));
+      act(() => event('session.output_transcript.delta', 'discarded', 200));
+      expect(screen.getByTestId('transcripts')).not.toHaveTextContent(
+        'discarded',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'end' }));
+      await act(async () => event('session.closed'));
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(peer.close).toHaveBeenCalled();
+      expect(
+        mockTrackEvent.mock.calls.filter(
+          ([name]) => name === 'learner_voice_follow_up_attempt',
+        ),
+      ).toHaveLength(1);
+      expect(
+        mockTrackEvent.mock.calls.filter(
+          ([name]) => name === 'learner_voice_follow_up_result',
+        ),
+      ).toHaveLength(1);
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+        /v=0|gpt-session|Typed question|Because/,
+      );
+    } finally {
+      globalThis.RTCPeerConnection = original;
+      jest.useRealTimers();
+    }
   });
 
   it('activates audio and discovers ownership in the real click stack before minting', async () => {

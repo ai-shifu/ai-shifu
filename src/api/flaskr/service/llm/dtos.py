@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 class FollowUpVoiceOptionDTO(BaseModel):
     """Describe one provider-owned Live voice option."""
 
-    voice_id: str = Field(..., description="Gemini prebuilt voiceName identifier")
+    voice_id: str = Field(..., description="Provider-specific Live voice identifier")
     style: str = Field(..., description="Stable provider voice style")
 
     def __json__(self) -> dict[str, str]:

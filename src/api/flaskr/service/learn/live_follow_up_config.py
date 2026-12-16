@@ -1,12 +1,16 @@
-"""Stable Gemini Live follow-up model and voice contracts."""
+"""Stable Live follow-up model and voice contracts."""
 
 from __future__ import annotations
 
 import json
 from typing import Literal
 
+from flask import current_app, has_app_context
+from flaskr.common.llm_routing import config_value
 from flaskr.service.config import get_config
 
+GPT_LIVE_MODEL_ID = "gpt-live-1.1"
+GPT_LIVE_VOICES = ("marin", "cedar", "stone", "willow", "pearl", "meridian")
 GEMINI_LIVE_MODEL_ID = "gemini-3.8-live"
 GEMINI_LIVE_MODEL_ALLOWLIST = frozenset({GEMINI_LIVE_MODEL_ID})
 # Protocol identity is broader than availability: unsupported Live-only models
@@ -65,6 +69,15 @@ def _config_bool(value: object) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def gpt_live_api_key() -> str:
+    """Resolve the deployment opt-in without DB or Redis I/O on readiness probes."""
+    if not has_app_context() or not _config_bool(
+        current_app.config.get("GPT_LIVE_ENABLED")
+    ):
+        return ""
+    return config_value("OPENAI_API_KEY", current_app.config.get)
+
+
 def is_gemini_live_enabled() -> bool:
     """Return whether the global Gemini Live kill switch is enabled."""
     return _config_bool(get_config("GEMINI_LIVE_ENABLED", default=False))
@@ -77,7 +90,8 @@ def is_gemini_live_rotation_enabled() -> bool:
 
 def is_live_follow_up_model(model: object) -> bool:
     """Identify known Live-only models, including unavailable selections."""
-    return str(model or "").strip() in GEMINI_LIVE_ONLY_MODEL_IDS
+    name = str(model or "").strip()
+    return name == GPT_LIVE_MODEL_ID or name in GEMINI_LIVE_ONLY_MODEL_IDS
 
 
 def get_follow_up_interaction_mode(model: object) -> FollowUpInteractionMode:
@@ -85,9 +99,15 @@ def get_follow_up_interaction_mode(model: object) -> FollowUpInteractionMode:
     return "live_voice" if is_live_follow_up_model(model) else "text"
 
 
-def is_valid_live_voice(voice_id: object) -> bool:
-    """Validate an exact provider voiceName identifier."""
-    return str(voice_id or "").strip() in GEMINI_LIVE_VOICE_IDS
+def is_valid_live_voice(voice_id: object, model: object = None) -> bool:
+    """Validate the selected model's voice or a retained voice in text mode."""
+    voice = str(voice_id or "").strip()
+    name = str(model or "").strip()
+    if name == GPT_LIVE_MODEL_ID:
+        return voice in GPT_LIVE_VOICES
+    if name in GEMINI_LIVE_ONLY_MODEL_IDS:
+        return voice in GEMINI_LIVE_VOICE_IDS
+    return voice in GEMINI_LIVE_VOICE_IDS or voice in GPT_LIVE_VOICES
 
 
 def get_gemini_live_voice_options() -> list[dict[str, str]]:
@@ -123,39 +143,23 @@ def normalize_live_follow_up_provider_config(
     raw_config = parsed.get("config")
     config = dict(raw_config) if isinstance(raw_config, dict) else {}
 
-    voice_value = config.get("live_voice")
-    normalized_voice = str(voice_value or "").strip()
-    if normalized_voice and normalized_voice not in GEMINI_LIVE_VOICE_IDS:
-        return {
-            "provider": provider,
-            "mode": mode,
-            "config": config,
-        }, "live_voice"
-
-    if is_live_follow_up_model(model):
+    result = {"provider": provider, "mode": mode, "config": config}
+    voice = str(config.get("live_voice") or "").strip()
+    live = is_live_follow_up_model(model)
+    gpt = str(model or "").strip() == GPT_LIVE_MODEL_ID
+    if voice and not is_valid_live_voice(voice, model):
+        return result, "live_voice"
+    if live:
         if provider != "llm":
-            return {
-                "provider": provider,
-                "mode": mode,
-                "config": config,
-            }, "provider"
+            return result, "provider"
         if mode != "provider_only":
-            return {
-                "provider": provider,
-                "mode": mode,
-                "config": config,
-            }, "mode"
-        config["live_voice"] = normalized_voice or DEFAULT_GEMINI_LIVE_VOICE
-    elif normalized_voice:
-        # Preserve a valid teacher selection when switching temporarily back to
-        # a text follow-up model.
-        config["live_voice"] = normalized_voice
-
-    return {
-        "provider": provider,
-        "mode": mode,
-        "config": config,
-    }, None
+            return result, "mode"
+        config["live_voice"] = voice or (
+            GPT_LIVE_VOICES[0] if gpt else DEFAULT_GEMINI_LIVE_VOICE
+        )
+    elif voice:
+        config["live_voice"] = voice
+    return result, None
 
 
 def normalize_live_follow_up_course_config(

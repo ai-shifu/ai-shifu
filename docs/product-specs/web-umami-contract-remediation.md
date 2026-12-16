@@ -118,7 +118,7 @@ keys, labels, personal information, answers and memory contents are excluded.
 - Metric definition: raw successful saves/creates and accepted actions per day,
   grouped only by the documented enums or stable business IDs. The follow-up
   adoption view groups successful `creator_shifu_setting_save` rows by
-  `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`,
+  `follow_up_mode`, `live_provider` (optional), `price_tier`, `main_model_index`, `follow_up_model_index`,
   `main_model_fallback` and `follow_up_model_fallback`. These are usage counts, not exact user
   funnels.
 - Actor and surface: authenticated teachers in the Web frontend authoring surfaces.
@@ -140,7 +140,9 @@ keys, labels, personal information, answers and memory contents are excluded.
   booleans (the latter is false for Live). These fields describe the effective
   selections confirmed by the successful save, including unchanged legacy
   values resolved to model 1. No raw saved selection, configured display name,
-  physical model ID, provider identity or configuration is collected.
+  physical model ID or provider configuration is collected. For Live saves,
+  group by the optional `live_provider` enum per the
+  [Live choice contract](gemini-live-follow-up-analytics.md).
 - The decision supported is whether teachers adopt configured model choices and
   how often saved course settings still depend on compatibility fallback. The
   daily consumer groups successful saves by effective index and fallback flag;
@@ -285,7 +287,7 @@ New control values start at release with no backfill.
 
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
+| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `live_provider` (optional), `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
 | `creator_outline_setting_save` | After lesson settings save succeeds                                          | `shifu_bid`, `outline_bid`, `save_type`, `variant`, `learning_permission`, `hide_chapter`                                                                                                                                      |
 | `creator_chapter_setting_save` | After chapter settings save succeeds                                         | `shifu_bid`, `outline_bid`, `save_type`                                                                                                                                                                                        |
 | `creator_outline_create`       | After an outline unit is created                                             | `shifu_bid`, `outline_bid`, `parent_bid`                                                                                                                                                                                       |

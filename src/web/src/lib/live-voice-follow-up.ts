@@ -62,6 +62,8 @@ export type LiveFollowUpSessionRequest = {
   learning_mode: LiveFollowUpLearningMode;
   surface: LiveFollowUpSurface;
   operation?: 'create' | 'takeover';
+  webrtc_offer?: string;
+  initial_question?: string;
   request_bid?: string;
   replace_session_bid?: string;
   expected_admission_revision?: string;
@@ -152,16 +154,19 @@ export type GeminiLiveHistoryMessage = {
   };
 };
 
-export type LiveFollowUpSession = {
-  session_bid: string;
+export type GeminiLiveSession = LiveSessionMetadata & {
   ephemeral_token: string;
   websocket_url: string;
   setup: GeminiLiveSetupMessage;
   history: GeminiLiveHistoryMessage | null;
+  new_session_expires_at: string;
+};
+
+type LiveSessionMetadata = {
+  session_bid: string;
   expires_at: string;
   // Relative to the server response; new servers always provide this field.
   expires_in_ms?: number;
-  new_session_expires_at: string;
   heartbeat_interval_ms: number;
   request_bid?: string;
   admission_revision?: string;
@@ -170,6 +175,17 @@ export type LiveFollowUpSession = {
   ownership_timeout_ms?: number;
   previous_admission_revision?: string;
 };
+
+export type LiveFollowUpSession =
+  | GeminiLiveSession
+  | (LiveSessionMetadata & {
+      webrtc_answer: string;
+      initial_question_accepted?: boolean;
+    });
+type LiveSessionResult =
+  | LiveFollowUpSession
+  | LiveFollowUpOperationResult
+  | { operation_status: 'offer_required' };
 
 export type LiveFollowUpTurnReport = {
   turn_index: number;
@@ -212,12 +228,12 @@ export const createLiveFollowUpSession = (
   shifuBid: string,
   outlineBid: string,
   payload: LiveFollowUpSessionRequest,
-): Promise<LiveFollowUpSession | LiveFollowUpOperationResult> => {
+): Promise<LiveSessionResult> => {
   const sessionPath = `/api/learn/shifu/${encodeURIComponent(shifuBid)}/live-follow-up/${encodeURIComponent(outlineBid)}/session`;
   return request.post(sessionPath, payload, {
     skipErrorToast: true,
     credentials: 'include',
-  }) as Promise<LiveFollowUpSession | LiveFollowUpOperationResult>;
+  }) as Promise<LiveSessionResult>;
 };
 
 export const getLiveFollowUpOperationStatus = (

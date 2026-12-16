@@ -11,7 +11,7 @@ Evergreen repository references and operational guides live here.
 - [Docker image publication](../references/docker-image-publication.md)
 - [Follow-up Classroom Context](../references/follow-up-classroom-context.md)
 - [Frontend Product Analytics](../references/frontend-product-analytics.md)
-- [Gemini Live follow-up implementation contract](../references/gemini-live-follow-up.md)
+- [Live voice follow-up implementation contract](../references/gemini-live-follow-up.md)
 - [Simplified Chinese product terminology](../references/i18n-zh-CN.md)
 - [Internationalization (i18n) Guide](../references/i18n.md)
 - [Lesson Content Revision Comparison Performance](../references/lesson-content-update-performance.md)

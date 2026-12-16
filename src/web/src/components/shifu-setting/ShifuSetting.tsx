@@ -718,6 +718,7 @@ export default function ShifuSettingDialog({
     () =>
       followUpModels.map(item => ({
         value: item.model,
+        live: item.interaction_mode === 'live_voice',
         label: item.display_name,
         creditMultiplier: item.credit_multiplier ?? null,
         creditMultiplierLabel: item.credit_multiplier_label || '',
@@ -817,7 +818,11 @@ export default function ShifuSettingDialog({
           (selectedModel?.voices || []).map(voice => voice.voice_id),
         );
         setLiveVoiceDraft(previous =>
-          allowedVoiceIds.has(previous) ? previous : DEFAULT_LIVE_VOICE,
+          allowedVoiceIds.has(previous)
+            ? previous
+            : allowedVoiceIds.has(DEFAULT_LIVE_VOICE)
+              ? DEFAULT_LIVE_VOICE
+              : selectedModel?.voices?.[0]?.voice_id || DEFAULT_LIVE_VOICE,
         );
       } else {
         setAskModelIndex(asModelIndex(value) || '1');
@@ -828,62 +833,44 @@ export default function ShifuSettingDialog({
     [followUpModels, markModelEdited],
   );
 
-  const handleFollowUpModeChange = useCallback(
-    async (mode: 'text' | 'live_voice') => {
-      if (currentShifu?.readonly) return;
-      const version = ++followUpModeRequestRef.current;
-      if (mode === 'live_voice') {
-        const live = followUpModels.find(
-          item => item.interaction_mode === 'live_voice',
-        );
-        if (live) handleAskModelChange(live.model);
+  const restoreTextModel = useCallback(async () => {
+    if (currentShifu?.readonly) return;
+    const version = ++followUpModeRequestRef.current;
+    const model = legacyTextModelRef.current;
+    let modelIndex = textModelIndexDraftRef.current || '1';
+    if (modelIndex) {
+      setCheckingTextMode(true);
+      let available = false;
+      try {
+        const options = await api.getCourseModelOptions({});
+        if (Array.isArray(options)) {
+          const option = options.find(option => option.index === modelIndex);
+          // A removed slot follows the same fallback as saved course values.
+          if (!option) modelIndex = '1';
+          available = options.some(
+            option => option.index === modelIndex && option.available === true,
+          );
+        }
+      } catch {
+        // Keep the saved mode when availability cannot be confirmed.
+      }
+      if (version !== followUpModeRequestRef.current) return;
+      setCheckingTextMode(false);
+      if (!available) {
+        toast({
+          'data-failure-category': 'unavailable',
+          title: t('module.shifuSetting.modelOptions.unavailable'),
+          variant: 'destructive',
+        });
         return;
       }
-      const model = legacyTextModelRef.current;
-      let modelIndex = textModelIndexDraftRef.current || '1';
-      if (modelIndex) {
-        setCheckingTextMode(true);
-        let available = false;
-        try {
-          const options = await api.getCourseModelOptions({});
-          if (Array.isArray(options)) {
-            const option = options.find(option => option.index === modelIndex);
-            // A removed slot follows the same fallback as saved course values.
-            if (!option) modelIndex = '1';
-            available = options.some(
-              option =>
-                option.index === modelIndex && option.available === true,
-            );
-          }
-        } catch {
-          // Keep the saved mode when availability cannot be confirmed.
-        }
-        if (version !== followUpModeRequestRef.current) return;
-        setCheckingTextMode(false);
-        if (!available) {
-          toast({
-            'data-failure-category': 'unavailable',
-            title: t('module.shifuSetting.modelOptions.unavailable'),
-            variant: 'destructive',
-          });
-          return;
-        }
-      }
-      setAskModel(model);
-      setAskModelIndex(modelIndex);
-      markModelEdited('followUp', modelIndex);
-      setAskPreviewResult('');
-      setAskPreviewMeta(null);
-    },
-    [
-      currentShifu?.readonly,
-      followUpModels,
-      handleAskModelChange,
-      markModelEdited,
-      t,
-      toast,
-    ],
-  );
+    }
+    setAskModel(model);
+    setAskModelIndex(modelIndex);
+    markModelEdited('followUp', modelIndex);
+    setAskPreviewResult('');
+    setAskPreviewMeta(null);
+  }, [currentShifu?.readonly, markModelEdited, t, toast]);
 
   const applyMinimaxManualVoiceId = useCallback(() => {
     const normalizedVoiceId = minimaxManualVoiceId.trim();
@@ -1320,6 +1307,7 @@ export default function ShifuSettingDialog({
                 defaultListenModeEnabled,
                 useLearnerLanguage,
                 followUpMode: isLiveVoiceFollowUp ? 'live_voice' : 'text',
+                liveModel: modelSelectionSnapshot.followUp,
                 price: Number(data.price),
                 mainModelIndex: effectiveMainIndex,
                 followUpModelIndex: effectiveFollowUpIndex,
@@ -2208,10 +2196,7 @@ export default function ShifuSettingDialog({
                       setAskPreviewResult('');
                       setAskPreviewMeta(null);
                     }}
-                    liveAvailable={followUpModels.some(
-                      item => item.interaction_mode === 'live_voice',
-                    )}
-                    onFollowUpModeChange={handleFollowUpModeChange}
+                    onRestoreText={restoreTextModel}
                     isLiveVoiceFollowUp={isLiveVoiceFollowUp}
                     liveVoices={selectedFollowUpModel?.voices || []}
                     liveVoice={selectedLiveVoice}
