@@ -108,9 +108,12 @@ contenders have one winner, and stale callers never reclaim automatically.
 Logical owners and outstanding credentials are separate ledgers. Replacement
 retains disclosed or uncertain credential risk until expiry. Rotation disabled
 denies early takeover but continues accounting while the records are retained.
-Never clear ledgers for capacity. With rotation off, a GPT startup question
-can replace its own retired GPT session at the same course, lesson, anchor
-and preview mode using the predecessor ID and revision. This uses the
+Never clear ledgers for capacity. A confirmed GPT refusal releases only the
+credential reservation for that attempt.
+Uncertain responses and failures saving a created session retain it until expiry.
+With rotation off, a GPT startup question can replace only an issued and
+subsequently retired GPT session at the same course, lesson, anchor and
+preview mode using the predecessor ID and revision. This uses the
 configured per-user credential quota while retaining the rotation-off
 worker and global limits. All old reservations and mint rate checks remain.
 Gemini keeps its existing single-credential guard when rotation is off.

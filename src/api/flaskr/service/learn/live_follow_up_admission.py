@@ -173,6 +173,7 @@ if args.action == 'complete' or args.action == 'fail' then
         redis.call('SET', KEYS[10], args.session_payload, 'PXAT', op.expires_at_ms + 30000)
         op.operation_status = 'issued'
         head.state = 'issued'
+        head.was_issued = true
         redis.call('ZADD', KEYS[12], op.expires_at_ms, KEYS[4])
     else
         -- Only the originating worker can prove that its response was never
@@ -249,10 +250,10 @@ local function quota(key, limit, multiplier, window, scope)
 end
 quota(KEYS[1], args.rotation_enabled and args.global_credential_limit or 24, 1000, 0, 'global_credentials')
 if not args.rotation_enabled then quota(KEYS[2], 6, 1000, 0, 'worker_credentials') end
--- A seeded GPT replacement may rotate only its own retired lesson.
+-- A failed start also retires its owner, but cannot authorize a restart.
 -- Keep every old reservation and the worker, global and mint rate bounds.
 local restart = predecessor and args.gpt_restart and args.gpt_scope ~= ''
-    and head.state == 'retired' and head.gpt_scope == args.gpt_scope
+    and head.was_issued and head.state == 'retired' and head.gpt_scope == args.gpt_scope
 local rotate_user = not args.legacy and (args.rotation_enabled or restart)
 quota(KEYS[3], rotate_user and args.user_credential_limit or 1, 1000, 0, 'user_credentials')
 if not redis.call('ZSCORE', KEYS[12], KEYS[4]) then quota(KEYS[12], args.active_session_limit, 1, 0, 'active_sessions') end

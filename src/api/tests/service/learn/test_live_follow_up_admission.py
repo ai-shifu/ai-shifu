@@ -1564,6 +1564,12 @@ def test_gpt_restart_requires_retired_matching_owner_and_keeps_quota(
             gpt_restart=restart,
         )
 
+    failed_request = _request(client, user_bid="failed-start")
+    failed = provision(failed_request, restart=False)
+    admission.fail_admission(ready_app, failed_request, failed, undisclosed=False)
+    blocked = provision(_successor(client, failed_request, failed))
+    assert blocked.data["capacity_scopes"] == ["user_credentials"]
+
     first = _request(client)
     session = provision(first, restart=False)
     _complete(ready_app, first, session)

@@ -17,6 +17,10 @@ class GPTLiveError(RuntimeError):
     """Provisioning failed without exposing credentials, context or SDP."""
 
 
+class GPTLiveRejectedError(GPTLiveError):
+    """The provider refused the request before creating a session."""
+
+
 _START_ANSWER = (
     "Immediately explain the last learner question aloud. Skip greetings and "
     "acknowledgments. After answering, listen normally."
@@ -103,6 +107,8 @@ def create_gpt_live_session(
             timeout=10,
             allow_redirects=False,
         )
+        if response.status_code in {400, 401, 403, 404, 422, 429}:
+            raise GPTLiveRejectedError
         if response.status_code == 201:
             body = response.json()
             transport = body.get("transport") if isinstance(body, dict) else None

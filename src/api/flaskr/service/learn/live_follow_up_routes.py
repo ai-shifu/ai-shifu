@@ -50,6 +50,7 @@ from flaskr.service.learn.gemini_live_token import (
 )
 from flaskr.service.learn.gpt_live import (
     GPTLiveError,
+    GPTLiveRejectedError,
     create_gpt_live_session,
     gpt_live_input,
 )
@@ -1022,30 +1023,27 @@ def register_live_follow_up_routes(
             expires_in_ms = max(
                 0, math.ceil((expires_at.timestamp() - admission_time()) * 1000)
             )
-        except (LiveFollowUpCapacityError, LiveFollowUpSessionStoreError):
-            if admission is not None and admission_request is not None:
-                with contextlib.suppress(Exception):
-                    fail_admission(app, admission_request, admission)
-            if not legacy:
-                return _failed_operation_response(
-                    app, admission_request, rotation_enabled=rotation
-                )
-            raise_param_error("live_follow_up")
-        except (GeminiLiveTokenError, GPTLiveError) as exc:
+        except (
+            LiveFollowUpCapacityError,
+            LiveFollowUpSessionStoreError,
+            GeminiLiveTokenError,
+            GPTLiveError,
+        ) as exc:
             if admission is not None and admission_request is not None:
                 with contextlib.suppress(Exception):
                     fail_admission(
                         app,
                         admission_request,
                         admission,
-                        undisclosed=not isinstance(
-                            exc, (GeminiLiveTokenTimeoutError, GPTLiveError)
-                        ),
+                        undisclosed=isinstance(exc, GPTLiveRejectedError)
+                        if gpt
+                        else not isinstance(exc, GeminiLiveTokenTimeoutError),
                     )
-            app.logger.error(  # noqa: TRY400 - never log provider response details
-                "Live session provisioning failed session=%s",
-                session_bid,
-            )
+            if isinstance(exc, (GeminiLiveTokenError, GPTLiveError)):
+                app.logger.error(  # noqa: TRY400 - never log provider response details
+                    "Live session provisioning failed session=%s",
+                    session_bid,
+                )
             if not legacy:
                 return _failed_operation_response(
                     app, admission_request, rotation_enabled=rotation

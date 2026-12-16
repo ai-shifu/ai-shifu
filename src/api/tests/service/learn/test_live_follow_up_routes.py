@@ -12,6 +12,7 @@ from typing import ClassVar
 from unittest.mock import Mock
 
 import pytest
+import requests
 from flask import Flask, request
 from flaskr.common.http import get_sensitive_body_limit, init_sensitive_body_policy
 from flaskr.service.common.models import AppError
@@ -2023,9 +2024,32 @@ def test_gpt_only_negotiates_after_access_without_persisting_sdp_or_keys(
     assert {"type": "session.thinking.appended"} not in channel["allowed_server_events"]
 
 
+@pytest.mark.parametrize(
+    ("status", "commit", "release"),
+    [
+        (400, None, True),
+        (401, None, True),
+        (403, None, True),
+        (404, None, True),
+        (422, None, True),
+        (429, None, True),
+        (408, None, False),
+        (503, None, False),
+        (None, None, False),  # Transport timeout.
+        (201, None, False),  # Missing SDP after creation.
+        (201, False, False),
+        (201, LiveFollowUpCapacityUnavailableError("private diagnostic"), False),
+    ],
+)
 def test_gpt_live_failure_is_bounded_and_never_falls_back(
     monkeypatch: pytest.MonkeyPatch,
+    status: int | None,
+    commit: bool | Exception | None,
+    *,
+    release: bool,
 ) -> None:
+    from flaskr.service.learn import gpt_live
+
     app = _route_app(monkeypatch, enabled=False)
     app.config.update(GPT_LIVE_ENABLED=True, OPENAI_API_KEY="private-test-key")
     _stub_session_validation(monkeypatch)
@@ -2034,9 +2058,16 @@ def test_gpt_live_failure_is_bounded_and_never_falls_back(
         "_resolve_live_config",
         lambda *_a, **_kw: (SimpleNamespace(ask_model="gpt-live-1.1"), "marin"),
     )
-    provision = Mock(side_effect=routes.GPTLiveError("private diagnostic"))
+    body = {"error": "private diagnostic"}
+    if commit is not None:
+        body = {"transport": {"type": "webrtc", "sdp": "v=0 answer"}}
+    provision = Mock(return_value=Mock(status_code=status, json=lambda: body))
+    if status is None:
+        provision.side_effect = requests.Timeout("private diagnostic")
+    complete = Mock(side_effect=[commit])
+    monkeypatch.setattr(routes, "complete_admission", complete)
     fail = Mock()
-    monkeypatch.setattr(routes, "create_gpt_live_session", provision)
+    monkeypatch.setattr(gpt_live.requests, "post", provision)
     monkeypatch.setattr(routes, "fail_admission", fail)
     response = _post_session(
         app,
@@ -2047,7 +2078,8 @@ def test_gpt_live_failure_is_bounded_and_never_falls_back(
     assert response.json["data"]["operation_status"] == "failed"
     assert "private" not in response.get_data(as_text=True)
     provision.assert_called_once()
-    assert fail.call_args.kwargs["undisclosed"] is False
+    assert complete.called is (commit is not None)
+    assert fail.call_args.kwargs["undisclosed"] is release
 
 
 def test_gpt_restart_includes_full_question_once_after_history(
