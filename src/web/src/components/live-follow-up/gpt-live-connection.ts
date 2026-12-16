@@ -53,6 +53,8 @@ export class GptLiveConnection {
   private question = '';
   private input: Fragment[] = [];
   private output: Fragment[] = [];
+  private inputFromMs = -Infinity;
+  private outputFromMs = -Infinity;
   private readonly commits: GeminiLiveTurnCommit[] = [];
   private timer?: number;
   private paused = false;
@@ -127,15 +129,27 @@ export class GptLiveConnection {
       return;
     const user = event.type === 'session.input_transcript.delta';
     if (!user && event.type !== 'session.output_transcript.delta') return;
+    if (event.start_ms < (user ? this.inputFromMs : this.outputFromMs)) return;
     if (user) this.waitForLearner = false;
     if (this.waitForLearner) return;
+    // Speech can start before the tutor stops. Input from before the answer
+    // began, or still overlapping the question, belongs to the open exchange.
     if (
       user &&
       (this.seeded ||
         (this.output.length &&
-          event.start_ms >= this.output[this.output.length - 1].end_ms))
+          event.start_ms >= this.output[0].start_ms &&
+          this.input.every(fragment => fragment.end_ms <= event.start_ms)))
     ) {
-      this.finish(this.seeded && !this.quiet);
+      const previousAnswerEnd = this.output.reduce(
+        (end, fragment) => Math.max(end, fragment.end_ms),
+        event.start_ms,
+      );
+      this.inputFromMs = event.start_ms;
+      this.outputFromMs = previousAnswerEnd;
+      this.finish(
+        event.start_ms < previousAnswerEnd || (this.seeded && !this.quiet),
+      );
       this.callbacks.settled();
     }
     const fragments = user ? this.input : this.output;
@@ -203,7 +217,7 @@ export class GptLiveConnection {
     const interruptedTurnIndex =
       this.output.length && !this.quiet ? this.turnIndex : null;
     if (this.input.length || this.output.length || this.question) {
-      this.finish(true);
+      this.finish(!this.quiet);
       this.callbacks.settled();
     }
     this.startedAt = Date.now();
@@ -235,7 +249,7 @@ export class GptLiveConnection {
       userTranscript,
       playedAnswerTranscript: answer,
       fullAnswerTranscript: answer,
-      interrupted: interrupted && !this.quiet,
+      interrupted,
       usageMetadata: null,
       latencyMs: Math.max(
         0,
@@ -253,7 +267,7 @@ export class GptLiveConnection {
   pauseOutput() {
     this.paused = true;
     if (this.seeded) this.waitForLearner = true;
-    this.finish(true);
+    this.finish(!this.quiet);
   }
 
   resumeOutput() {
@@ -265,7 +279,7 @@ export class GptLiveConnection {
   }
 
   finishSession() {
-    this.finish(true);
+    this.finish(!this.quiet);
     return this.popReady();
   }
 

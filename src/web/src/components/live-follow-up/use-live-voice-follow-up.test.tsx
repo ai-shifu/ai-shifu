@@ -3408,9 +3408,14 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     globalThis.RTCPeerConnection = jest.fn(
       () => peer,
     ) as unknown as typeof RTCPeerConnection;
-    const event = (type: string, delta = '', start_ms = 0) =>
+    const event = (
+      type: string,
+      delta = '',
+      start_ms = 0,
+      end_ms = start_ms + 10,
+    ) =>
       channel.onmessage({
-        data: JSON.stringify({ type, delta, start_ms, end_ms: start_ms + 10 }),
+        data: JSON.stringify({ type, delta, start_ms, end_ms }),
       });
     mockCreateSession
       .mockResolvedValueOnce({ operation_status: 'offer_required' })
@@ -3487,6 +3492,65 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         );
       },
     );
+
+    it('separates a spoken interruption from late captions for the original question', async () => {
+      const { event } = setupGptPeer();
+      render(<Harness />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'microphone' })),
+      );
+      act(() => {
+        event('session.started');
+        event('session.input_transcript.delta', 'Why does it stop', 500, 900);
+        event('session.output_transcript.delta', 'The loop ends.', 3000, 4000);
+        event('session.input_transcript.delta', ' at zero?', 900, 1100);
+      });
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+
+      await act(async () =>
+        event(
+          'session.input_transcript.delta',
+          'What if it is empty?',
+          3500,
+          4200,
+        ),
+      );
+      expect(mockCommitTurn).toHaveBeenCalledTimes(1);
+      expect(mockCommitTurn).toHaveBeenCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          turn_index: 1,
+          user_transcript: 'Why does it stop at zero?',
+          played_answer_transcript: 'The loop ends.',
+          interrupted: true,
+        }),
+      );
+
+      act(() => {
+        event('session.input_transcript.delta', ' stale input', 1100, 1200);
+        event('session.output_transcript.delta', ' stale output', 3800, 4000);
+        event(
+          'session.output_transcript.delta',
+          'It skips the loop.',
+          4500,
+          4900,
+        );
+      });
+      await act(async () => jest.advanceTimersByTimeAsync(2100));
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'end' })),
+      );
+      expect(mockCommitTurn).toHaveBeenCalledTimes(2);
+      expect(mockCommitTurn).toHaveBeenLastCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          turn_index: 2,
+          user_transcript: 'What if it is empty?',
+          played_answer_transcript: 'It skips the loop.',
+          interrupted: false,
+        }),
+      );
+    });
 
     it('starts with the entire question once and waits for session start to clear the draft', async () => {
       const { channel, event } = setupGptPeer();
