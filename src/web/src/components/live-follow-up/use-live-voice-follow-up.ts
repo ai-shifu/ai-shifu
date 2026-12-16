@@ -192,6 +192,7 @@ export type LiveVoiceFollowUpViewState = {
 export type LiveVoiceFollowUpController = LiveVoiceFollowUpViewState & {
   readiness: LiveReadinessState;
   prepare: () => void;
+  readVoiceLevel: () => number;
   start: (target: StartTarget) => void;
   startMicrophone: (target: StartTarget) => void;
   stopMicrophone: (explicit?: boolean) => void;
@@ -2496,7 +2497,14 @@ export const useLiveVoiceFollowUp = ({
     };
   }, []);
 
+  const readVoiceLevel = useCallback(() => {
+    if (mutedRef.current || pausedRef.current || !setupReadyRef.current)
+      return 0;
+    return audioRef.current?.readVoiceLevel() ?? 0;
+  }, []);
+
   return {
+    readVoiceLevel,
     ...viewState,
     readiness: readiness.readiness,
     prepare: readiness.prepare,

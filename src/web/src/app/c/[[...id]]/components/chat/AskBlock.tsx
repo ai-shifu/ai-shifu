@@ -47,7 +47,7 @@ import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import {
   LiveVoiceFollowUpControls,
-  LiveVoiceFollowUpMicrophoneButton,
+  LiveVoiceFollowUpInput,
 } from '@/components/live-follow-up/LiveVoiceFollowUpControls';
 import type {
   LiveVoiceFollowUpController,
@@ -928,49 +928,43 @@ export default function AskBlock({
       <div
         className={cn(extraClass)}
         ref={inputWrapperRef}
-        onKeyDownCapture={handleInputKeyDownCapture}
+        onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div
-          className={isLive && liveVoice ? styles.liveInput : undefined}
-          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
-        >
-          <MarkdownFlowInput
-            showImageInput={!isLive}
-            imageInput={
-              !isLive
-                ? { ...imageInput, disabled: isStreamingRef.current }
-                : undefined
-            }
-            disabled={
-              isLive &&
-              liveVoice?.readiness !== 'ready' &&
-              !(
-                liveVoice?.anchorElementBid === element_bid &&
-                liveVoice.state !== 'ended'
-              )
-            }
-            locale={markdownFlowLocale}
-            lang=''
-            placeholder={t('module.chat.askContent')}
-            value={inputValue}
-            onChange={handleInputChange}
-            onSend={handleSendCustomQuestion}
-            sendShortcut={mobileStyle ? 'none' : 'enter'}
-            className={cn(
-              styles.inputGroup,
-              isStreamingRef.current ? styles.isSending : '',
-            )}
-            textareaClassName={
-              isLive && liveVoice ? styles.liveTextarea : undefined
-            }
-          />
+        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
           {isLive && liveVoice ? (
-            <LiveVoiceFollowUpMicrophoneButton
+            <LiveVoiceFollowUpInput
               controller={liveVoice}
               target={liveTarget}
-              className={styles.liveMicrophone}
+              value={inputValue}
+              onChange={handleInputChange}
+              onSend={method => {
+                pendingSubmissionMethodRef.current = method;
+                void handleSendCustomQuestion();
+              }}
+              mobile={mobileStyle}
             />
-          ) : null}
+          ) : (
+            <MarkdownFlowInput
+              showImageInput={!isLive}
+              imageInput={
+                !isLive
+                  ? { ...imageInput, disabled: isStreamingRef.current }
+                  : undefined
+              }
+              disabled={isLive}
+              locale={markdownFlowLocale}
+              lang=''
+              placeholder={t('module.chat.askContent')}
+              value={inputValue}
+              onChange={handleInputChange}
+              onSend={handleSendCustomQuestion}
+              sendShortcut={mobileStyle ? 'none' : 'enter'}
+              className={cn(
+                styles.inputGroup,
+                isStreamingRef.current ? styles.isSending : '',
+              )}
+            />
+          )}
         </div>
         {isLive && liveVoice ? (
           <LiveVoiceFollowUpControls

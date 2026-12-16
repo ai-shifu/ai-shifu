@@ -4,7 +4,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
   LiveVoiceFollowUpControls,
-  LiveVoiceFollowUpMicrophoneButton,
+  LiveVoiceFollowUpInput,
 } from './LiveVoiceFollowUpControls';
 import { mockLiveVoiceController } from './live-voice-follow-up.test-support';
 
@@ -27,6 +27,12 @@ jest.mock('react-i18next', () => ({
     i18n: { language: 'en-US' },
   }),
 }));
+const inputProps = {
+  value: '',
+  mobile: false,
+  onChange: jest.fn(),
+  onSend: jest.fn(),
+};
 const target = { anchorElementBid: 'anchor', surface: 'read_content' as const };
 
 it('removes idle instructions and the inline privacy notice', () => {
@@ -56,7 +62,8 @@ it.each(['checking', 'warming', 'unavailable'] as const)(
     });
     render(
       <>
-        <LiveVoiceFollowUpMicrophoneButton
+        <LiveVoiceFollowUpInput
+          {...inputProps}
           controller={controller}
           target={target}
         />
@@ -74,7 +81,7 @@ it.each(['checking', 'warming', 'unavailable'] as const)(
     expect(
       screen.queryByRole('button', { name: 'module.chat.liveVoiceRetry' }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'module.chat.liveVoiceErrors.server_error',
     );
@@ -88,7 +95,8 @@ it.each(['checking', 'warming', 'unavailable'] as const)(
 it('renders compact manual controls without opening a dialog or microphone', () => {
   const controller = mockLiveVoiceController();
   render(
-    <LiveVoiceFollowUpMicrophoneButton
+    <LiveVoiceFollowUpInput
+      {...inputProps}
       controller={controller}
       target={target}
     />,
@@ -132,7 +140,8 @@ it('retains the credential cooldown and recovers through the microphone rather t
   });
   const { rerender } = render(
     <>
-      <LiveVoiceFollowUpMicrophoneButton
+      <LiveVoiceFollowUpInput
+        {...inputProps}
         controller={controller}
         target={target}
       />
@@ -157,7 +166,8 @@ it('retains the credential cooldown and recovers through the microphone rather t
     screen.queryByText('module.chat.liveVoiceRetryAvailableAt'),
   ).not.toBeInTheDocument();
   rerender(
-    <LiveVoiceFollowUpMicrophoneButton
+    <LiveVoiceFollowUpInput
+      {...inputProps}
       controller={{ ...controller, retryAvailableAt: null, retryable: true }}
       target={target}
     />,
@@ -180,7 +190,8 @@ it('shows no paused hint and resumes only through deliberate input', () => {
   });
   render(
     <>
-      <LiveVoiceFollowUpMicrophoneButton
+      <LiveVoiceFollowUpInput
+        {...inputProps}
         controller={controller}
         target={target}
       />
@@ -190,7 +201,7 @@ it('shows no paused hint and resumes only through deliberate input', () => {
       />
     </>,
   );
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
   expect(controller.start).not.toHaveBeenCalled();
   expect(controller.startMicrophone).not.toHaveBeenCalled();
   expect(controller.sendText).not.toHaveBeenCalled();
@@ -253,7 +264,8 @@ it('keeps microphone state and deliberate off analytics on the input action', ()
     muted: false,
   });
   render(
-    <LiveVoiceFollowUpMicrophoneButton
+    <LiveVoiceFollowUpInput
+      {...inputProps}
       controller={controller}
       target={target}
     />,
@@ -330,38 +342,35 @@ it.each(['checking', 'warming', 'ready'] as const)(
   },
 );
 
-it('animates only audible input, respects reduced motion, and always permits active microphone-off', () => {
+it('keeps capture stoppable during reconnection but gates a pending start', () => {
   const controller = mockLiveVoiceController({
     anchorElementBid: 'anchor',
     muted: false,
     state: 'reconnecting',
-    inputActive: true,
+    microphonePending: true,
   });
   const { rerender } = render(
-    <LiveVoiceFollowUpMicrophoneButton
+    <LiveVoiceFollowUpInput
+      {...inputProps}
       controller={controller}
       target={target}
     />,
   );
-  const microphone = screen.getByRole('button');
-  expect(microphone).toHaveClass('motion-safe:animate-pulse');
-  expect(microphone).toBeEnabled();
-  fireEvent.click(microphone);
+  const action = screen.getByRole('button');
+  expect(action).toHaveAttribute('aria-busy', 'true');
+  expect(action).toBeEnabled();
+  fireEvent.click(action);
   expect(controller.stopMicrophone).toHaveBeenCalledWith(true);
   rerender(
-    <LiveVoiceFollowUpMicrophoneButton
-      controller={{ ...controller, inputActive: false }}
+    <LiveVoiceFollowUpInput
+      {...inputProps}
+      controller={{ ...controller, state: 'connecting', muted: true }}
       target={target}
     />,
   );
-  expect(microphone).not.toHaveClass('motion-safe:animate-pulse');
-  rerender(
-    <LiveVoiceFollowUpMicrophoneButton
-      controller={{ ...controller, muted: true }}
-      target={target}
-    />,
-  );
-  expect(microphone).not.toHaveClass('motion-safe:animate-pulse');
+  expect(action).toBeDisabled();
+  fireEvent.click(action);
+  expect(controller.startMicrophone).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -441,3 +450,73 @@ it.each(LIVE_FOLLOW_UP_CAPACITY_SCOPES)(
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   },
 );
+
+it('uses the same level for either speaker, stops sampling for reduced motion and cleans up on exit', () => {
+  const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  const media = Object.assign(new EventTarget(), { matches: false });
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: () => media,
+  });
+  let tick: FrameRequestCallback;
+  const request = jest
+    .spyOn(window, 'requestAnimationFrame')
+    .mockImplementation(cb => {
+      tick = cb;
+      return 10;
+    });
+  const cancel = jest
+    .spyOn(window, 'cancelAnimationFrame')
+    .mockImplementation(() => {});
+  try {
+    const readVoiceLevel = jest.fn(() => 0);
+    const controller = mockLiveVoiceController({
+      readVoiceLevel,
+      open: true,
+      muted: false,
+      state: 'listening',
+      anchorElementBid: 'anchor',
+    });
+    const composer = (voice: typeof controller) => (
+      <LiveVoiceFollowUpInput
+        {...inputProps}
+        target={target}
+        controller={voice}
+      />
+    );
+    const { rerender, unmount } = render(composer(controller));
+    const action = screen.getByRole('button');
+    const level = () => Number(action.style.getPropertyValue('--voice-level'));
+    tick!(0);
+    const quiet = level();
+    tick!(1500);
+    expect(level()).toBeGreaterThan(quiet);
+    readVoiceLevel.mockReturnValue(1);
+    tick!(1516);
+    const speaking = level();
+    expect(speaking).toBeGreaterThan(0.15);
+    rerender(composer({ ...controller, state: 'speaking' }));
+    tick!(1532);
+    expect(level()).toBeGreaterThan(speaking);
+    expect(screen.getByRole('button')).toBe(action);
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    expect(cancel).toHaveBeenCalledWith(10);
+    expect(action.style.getPropertyValue('--voice-level')).toBe('');
+    expect(action).toHaveClass('voiceActive');
+    media.matches = false;
+    media.dispatchEvent(new Event('change'));
+    tick!(1600);
+    expect(level()).toBeGreaterThan(0);
+    unmount();
+    expect(action.style.getPropertyValue('--voice-level')).toBe('');
+    request.mockClear();
+    media.dispatchEvent(new Event('change'));
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+    cancel.mockRestore();
+    if (previous) Object.defineProperty(window, 'matchMedia', previous);
+    else Reflect.deleteProperty(window, 'matchMedia');
+  }
+});

@@ -47,6 +47,7 @@
   "listenPlaybackSpeedAriaLabel": "ความเร็วการเล่น: {speed}",
   "listenPlaybackSpeedLabel": "ความเร็วการเล่น",
   "listenPlaybackSpeedValue": "{speed}x",
+  "liveVoiceActive": "การสนทนาด้วยเสียงเปิดอยู่",
   "liveVoiceCapacityScopes": {
     "active_sessions": "เซสชันเสียงที่ใช้งานอยู่ของทั้งระบบถึงขีดจำกัดแล้ว",
     "global_credentials": "ข้อมูลรับรองเสียงที่ยังไม่หมดอายุของทั้งระบบถึงขีดจำกัดแล้ว",
@@ -86,6 +87,8 @@
     "websocket_failed": "ไม่สามารถเชื่อมต่อเสียงได้ เบราว์เซอร์ไม่ได้ระบุสาเหตุ โปรดตรวจสอบเครือข่ายแล้วลองอีกครั้ง"
   },
   "liveVoiceMicrophoneOptional": "ไมโครโฟนไม่พร้อมใช้งาน คุณยังพิมพ์คำถามและฟังคำตอบได้ หรือลองเปิดไมโครโฟนอีกครั้ง",
+  "liveVoicePlaceholder": "ถามต่อ",
+  "liveVoiceSend": "ส่ง",
   "liveVoiceStartMicrophone": "เปิดไมโครโฟน",
   "liveVoiceStopMicrophone": "ปิดไมโครโฟน",
   "liveVoiceTextTooLong": "คำถามยาวเกินไป โปรดใช้ไม่เกิน 8000 ตัวอักษร",

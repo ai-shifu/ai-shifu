@@ -47,6 +47,7 @@
   "listenPlaybackSpeedAriaLabel": "播放倍速：{speed}",
   "listenPlaybackSpeedLabel": "播放倍速",
   "listenPlaybackSpeedValue": "{speed}x",
+  "liveVoiceActive": "语音对话已开启。",
   "liveVoiceCapacityScopes": {
     "active_sessions": "全站活跃语音会话数量已达上限。",
     "global_credentials": "全站未过期语音凭证数量已达上限。",
@@ -86,6 +87,8 @@
     "websocket_failed": "无法建立语音连接，浏览器未提供具体原因，请检查网络后重试。"
   },
   "liveVoiceMicrophoneOptional": "麦克风不可用。你仍可打字提问、听语音回答，或再次开启麦克风。",
+  "liveVoicePlaceholder": "继续提问",
+  "liveVoiceSend": "发送",
   "liveVoiceStartMicrophone": "开启麦克风",
   "liveVoiceStopMicrophone": "关闭麦克风",
   "liveVoiceTextTooLong": "问题过长，请缩短至 8000 字以内。",

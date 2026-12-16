@@ -1,8 +1,10 @@
 'use client';
 
-import { Loader2, Mic, MicOff } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { ArrowUp, AudioLines, Loader2, Square } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/components/ui/Button';
+import { Textarea } from '@/components/ui/Textarea';
+import styles from './LiveVoiceFollowUpControls.module.scss';
 import { cn } from '@/lib/utils';
 import { liveVoiceErrorPresentation } from './live-voice-error-presentation';
 import type {
@@ -15,59 +17,172 @@ type LiveVoiceControlsProps = {
   target: LiveVoiceFollowUpTarget;
 };
 
-/** Manual capture action, positioned beside Send by the original input. */
-export const LiveVoiceFollowUpMicrophoneButton = ({
+type LiveVoiceInputProps = LiveVoiceControlsProps & {
+  value: string;
+  onChange: React.ChangeEventHandler<HTMLTextAreaElement>;
+  onSend: (method: 'keyboard' | 'button') => void;
+  mobile: boolean;
+};
+
+// Sample locally without re-rendering the lesson or collecting audio levels.
+function useVoiceRing(active: boolean, readLevel: () => number) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const button = ref.current;
+    if (!active || !button || !window.matchMedia) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+    let level = 0;
+    const draw = (now: number) => {
+      const next = readLevel();
+      level += (next - level) * (next > level ? 0.38 : 0.12);
+      const breath = 0.075 * (1 - Math.cos((now * 2 * Math.PI) / 3000));
+      const amount = level + (1 - level) * breath;
+      button.style.setProperty('--voice-level', amount.toFixed(3));
+      frame = window.requestAnimationFrame(draw);
+    };
+    const stop = () => {
+      window.cancelAnimationFrame(frame);
+      button.style.removeProperty('--voice-level');
+    };
+    const sync = () => {
+      stop();
+      if (!reduced.matches) frame = window.requestAnimationFrame(draw);
+    };
+    sync();
+    reduced.addEventListener('change', sync);
+    return () => {
+      reduced.removeEventListener('change', sync);
+      stop();
+    };
+  }, [active, readLevel]);
+  return ref;
+}
+
+// MarkdownFlowInput always disables its built-in action for an empty draft.
+// Live needs one action that remains operable in that same slot.
+export const LiveVoiceFollowUpInput = ({
   controller,
   target,
-  className,
-}: LiveVoiceControlsProps & { className?: string }) => {
+  value,
+  onChange,
+  onSend,
+  mobile,
+}: LiveVoiceInputProps) => {
   const { t } = useTranslation();
   const ownsTarget = controller.anchorElementBid === target.anchorElementBid;
-  const muted = !ownsTarget || controller.muted;
+  const ready =
+    controller.readiness === 'ready' ||
+    (ownsTarget && controller.state !== 'ended');
+  const hasText = !!value.trim();
+  const capturing = ownsTarget && !controller.muted;
   const pending = ownsTarget && controller.microphonePending;
+  const textPending = ownsTarget && controller.textPending;
+  const canStart =
+    ready &&
+    !pending &&
+    !textPending &&
+    !(
+      ownsTarget &&
+      (controller.retryAvailableAt !== null ||
+        controller.state === 'reconnecting')
+    );
+  const action = hasText ? 'send' : capturing ? 'stop' : 'start';
+  const active =
+    action === 'stop' &&
+    !pending &&
+    controller.open &&
+    !controller.paused &&
+    controller.state !== 'ended';
+  const ringRef = useVoiceRing(active, controller.readVoiceLevel);
+  const busy = hasText ? textPending : pending;
+  const label = hasText
+    ? t('module.chat.liveVoiceSend')
+    : capturing
+      ? t('module.chat.liveVoiceStopMicrophone')
+      : t('module.chat.liveVoiceStartMicrophone');
+
   return (
-    <Button
-      type='button'
-      variant='ghost'
-      size='icon'
-      className={cn(
-        'h-8 w-8 shrink-0 rounded-full',
-        !muted &&
-          controller.inputActive &&
-          'motion-safe:animate-pulse bg-primary/15 ring-2 ring-primary/40',
-        className,
-      )}
-      aria-label={
-        muted
-          ? t('module.chat.liveVoiceStartMicrophone')
-          : t('module.chat.liveVoiceStopMicrophone')
-      }
-      aria-pressed={!muted}
-      aria-busy={pending}
-      disabled={
-        muted &&
-        ((controller.readiness !== 'ready' &&
-          !(ownsTarget && controller.state !== 'ended')) ||
-          pending ||
-          (ownsTarget &&
-            (controller.textPending ||
-              controller.retryAvailableAt !== null ||
-              controller.state === 'reconnecting')))
-      }
-      onClick={() =>
-        muted
-          ? controller.startMicrophone(target)
-          : controller.stopMicrophone(true)
-      }
-    >
-      {pending ? (
-        <Loader2 className='h-4 w-4 animate-spin' />
-      ) : muted ? (
-        <MicOff className='h-4 w-4' />
-      ) : (
-        <Mic className='h-4 w-4 text-primary' />
-      )}
-    </Button>
+    <div className={styles.composer}>
+      <Textarea
+        minRows={1}
+        disabled={!ready}
+        aria-label={t('module.chat.liveVoicePlaceholder')}
+        placeholder={t('module.chat.liveVoicePlaceholder')}
+        className={styles.draft}
+        value={value}
+        onChange={onChange}
+        onKeyDown={event => {
+          if (
+            mobile ||
+            event.key !== 'Enter' ||
+            event.shiftKey ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229
+          )
+            return;
+          event.preventDefault();
+          // Keyboard submission never dispatches the context-sensitive action.
+          if (hasText && ready && !textPending) onSend('keyboard');
+        }}
+      />
+      <button
+        type='button'
+        ref={ringRef}
+        className={cn(styles.action, active && styles.voiceActive)}
+        aria-label={label}
+        aria-pressed={hasText ? undefined : capturing}
+        aria-busy={busy}
+        disabled={hasText ? !ready || textPending : !capturing && !canStart}
+        onKeyDown={event => {
+          // Prevent the browser from synthesizing a start click from a key.
+          if (
+            action === 'start' &&
+            (event.key === 'Enter' || event.key === ' ')
+          ) {
+            event.preventDefault();
+          }
+        }}
+        onClick={() => {
+          if (action === 'send') onSend('button');
+          else if (action === 'stop') controller.stopMicrophone(true);
+          else controller.startMicrophone(target);
+        }}
+      >
+        <AudioLines
+          aria-hidden
+          className={cn(
+            styles.icon,
+            action === 'start' && !pending && styles.shown,
+          )}
+        />
+        <ArrowUp
+          aria-hidden
+          className={cn(styles.icon, action === 'send' && styles.shown)}
+        />
+        <Square
+          aria-hidden
+          fill='currentColor'
+          className={cn(
+            styles.icon,
+            styles.stop,
+            action === 'stop' && !pending && styles.shown,
+          )}
+        />
+        {!hasText && pending && (
+          <Loader2
+            aria-hidden
+            className={cn(styles.icon, styles.shown, styles.pending)}
+          />
+        )}
+      </button>
+      <span
+        className='sr-only'
+        role='status'
+      >
+        {active ? t('module.chat.liveVoiceActive') : null}
+      </span>
+    </div>
   );
 };
 

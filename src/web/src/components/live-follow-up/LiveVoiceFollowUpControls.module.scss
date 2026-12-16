@@ -1,0 +1,132 @@
+.composer {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-end;
+  background: white;
+  border: 1px solid #e5e5e5;
+  border-radius: 28px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+
+  &:focus-within {
+    border-color: var(--primary);
+  }
+
+  .draft {
+    flex: 1;
+    min-width: 0;
+    min-height: 54px;
+    padding: 17px 0;
+    padding-inline-start: 18px;
+    border: 0;
+    background: transparent;
+    color: #0a0a0a;
+    font-size: 16px;
+    line-height: 20px;
+    word-break: normal;
+    overflow-wrap: anywhere;
+    resize: none;
+
+    &::placeholder {
+      color: #637280;
+    }
+  }
+}
+
+.action {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin: 10px;
+  border-radius: 50%;
+  color: white;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--primary);
+  }
+
+  &:enabled:hover::before {
+    background: color-mix(in srgb, var(--primary), black 12%);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+}
+
+.voiceActive::after {
+  content: '';
+  position: absolute;
+  inset: -3.5px;
+  border: 2px solid var(--primary);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: calc(0.25 + 0.64 * var(--voice-level, 0));
+  transform: scale(calc(1 + 0.24 * var(--voice-level, 0)));
+}
+
+@media (max-width: 760px) {
+  .composer .draft {
+    min-height: 48px;
+    padding-block: 14px;
+  }
+
+  .action {
+    width: 32px;
+    height: 32px;
+    margin: 8px;
+  }
+
+  .voiceActive::after {
+    transform: scale(calc(1 + 0.19 * var(--voice-level, 0)));
+  }
+}
+
+.icon {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  opacity: 0;
+  transform: scale(0.72);
+  pointer-events: none;
+}
+
+.stop {
+  width: 11px;
+  height: 11px;
+}
+
+.shown {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon {
+    transition:
+      opacity 140ms ease-out,
+      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .pending {
+    animation: spin 1s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

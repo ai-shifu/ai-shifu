@@ -6,6 +6,7 @@ export const mockLiveVoiceController = (
   open: false,
   readiness: 'ready',
   prepare: jest.fn(),
+  readVoiceLevel: () => 0,
   paused: false,
   state: 'ended',
   muted: true,

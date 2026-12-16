@@ -47,6 +47,7 @@
   "listenPlaybackSpeedAriaLabel": "سرعة التشغيل: {speed}",
   "listenPlaybackSpeedLabel": "سرعة التشغيل",
   "listenPlaybackSpeedValue": "{speed}x",
+  "liveVoiceActive": "المحادثة الصوتية نشطة.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "تم بلوغ الحد العام للجلسات الصوتية النشطة.",
     "global_credentials": "تم بلوغ الحد العام لبيانات اعتماد الصوت غير المنتهية.",
@@ -86,6 +87,8 @@
     "websocket_failed": "تعذر إنشاء الاتصال الصوتي. لم يقدم المتصفح سبباً محدداً. تحقق من الشبكة وأعد المحاولة."
   },
   "liveVoiceMicrophoneOptional": "الميكروفون غير متاح. يمكنك كتابة الأسئلة وسماع الإجابات، أو محاولة تشغيله مجددًا.",
+  "liveVoicePlaceholder": "اطرح سؤالًا آخر",
+  "liveVoiceSend": "إرسال",
   "liveVoiceStartMicrophone": "تشغيل الميكروفون",
   "liveVoiceStopMicrophone": "إيقاف الميكروفون",
   "liveVoiceTextTooLong": "السؤال طويل جدًا. يُرجى ألا يتجاوز 8000 حرف.",

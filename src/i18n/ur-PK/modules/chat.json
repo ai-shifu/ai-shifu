@@ -47,6 +47,7 @@
   "listenPlaybackSpeedAriaLabel": "پلے بیک کی رفتار: {speed}",
   "listenPlaybackSpeedLabel": "پلے بیک کی رفتار",
   "listenPlaybackSpeedValue": "{speed}x",
+  "liveVoiceActive": "صوتی گفتگو جاری ہے۔",
   "liveVoiceCapacityScopes": {
     "active_sessions": "پوری سائٹ پر فعال صوتی سیشنز کی تعداد بالائی حد تک پہنچ گئی ہے۔",
     "global_credentials": "پوری سائٹ پر درست صوتی رسائی کی اسناد کی تعداد حد تک پہنچ گئی ہے۔",
@@ -86,6 +87,8 @@
     "websocket_failed": "صوتی کنکشن قائم نہیں کیا جا سکتا۔ براؤزر کوئی خاص وجہ فراہم نہیں کرتا ہے۔ براہ کرم نیٹ ورک چیک کریں اور دوبارہ کوشش کریں۔"
   },
   "liveVoiceMicrophoneOptional": "مائیکروفون دستیاب نہیں ہے۔ آپ اب بھی سوالات ٹائپ کر سکتے ہیں، صوتی جوابات سن سکتے ہیں، یا مائیکروفون کو دوبارہ آن کر سکتے ہیں۔",
+  "liveVoicePlaceholder": "مزید سوال پوچھیں",
+  "liveVoiceSend": "بھیجیں",
   "liveVoiceStartMicrophone": "مائیکروفون آن کریں۔",
   "liveVoiceStopMicrophone": "مائکروفون بند کر دیں۔",
   "liveVoiceTextTooLong": "سوال بہت لمبا ہے۔ اسے زیادہ سے زیادہ 8000 حروف تک مختصر کریں۔",

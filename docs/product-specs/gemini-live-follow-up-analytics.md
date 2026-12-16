@@ -2,7 +2,7 @@
 title: Embedded Gemini Live Follow-Up Analytics
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-09-16
+last_reviewed: 2026-12-16
 canonical: true
 ---
 
@@ -48,6 +48,16 @@ an exchange to one input method are not supported. Grouping by course, lesson,
 mode, and surface uses only the IDs/enums below.
 
 ## Population, triggers, and deduplication
+
+### Shared composer action (2026-12-16)
+
+Compare deliberate microphone adoption and typed submissions across the UI
+release using the existing reports, eligibility, payloads and deduplication
+below. Clicking the waveform requests microphone-on. Clicking Stop requests
+explicit microphone-off. Typing releases capture implicitly. A nonblank draft
+uses the existing text-submit event with the original keyboard or button
+method. Empty Enter, clearing a draft, and ring animation produce no events.
+Audio levels stay in the browser. No schema change or backfill is required.
 
 ### Gemini 3.8 Live replacement (2026-09-16)
 
