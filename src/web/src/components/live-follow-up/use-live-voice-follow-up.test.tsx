@@ -3626,6 +3626,49 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       );
     });
 
+    it('keeps a later fragment of the same spoken question with that question', async () => {
+      const { event } = setupGptPeer();
+      render(<Harness />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'microphone' })),
+      );
+      act(() => {
+        event('session.started');
+        event('session.input_transcript.delta', 'What if', 0, 500);
+        event('session.output_transcript.delta', 'It returns', 400, 1100);
+        event(
+          'session.input_transcript.delta',
+          ' the list is empty?',
+          500,
+          1000,
+        );
+      });
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+      expect(screen.getByTestId('transcripts')).toHaveTextContent(
+        'What if the list is empty?',
+      );
+      act(() =>
+        event(
+          'session.output_transcript.delta',
+          ' an empty result.',
+          1100,
+          1800,
+        ),
+      );
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'end' })),
+      );
+      expect(mockCommitTurn).toHaveBeenCalledTimes(1);
+      expect(mockCommitTurn).toHaveBeenCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          turn_index: 1,
+          user_transcript: 'What if the list is empty?',
+          played_answer_transcript: 'It returns an empty result.',
+        }),
+      );
+    });
+
     it('waits for the matching typed interruption before accepting new answer captions', async () => {
       const { event, channel } = setupGptPeer();
       render(<Harness />);

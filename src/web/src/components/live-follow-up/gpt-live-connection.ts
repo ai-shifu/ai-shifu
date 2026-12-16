@@ -169,14 +169,14 @@ export class GptLiveConnection {
         this.audio.setPeerOutputMuted(false);
       }
     }
-    // Speech can start before the tutor stops. Input from before the answer
-    // began, or still overlapping the question, belongs to the open exchange.
+    // Speech can start before the tutor stops. A fragment that meets or
+    // overlaps the previous learner fragment is the same question.
     if (
       user &&
       (this.seeded ||
         (this.output.length &&
           event.start_ms >= this.output[0].start_ms &&
-          this.input.every(fragment => fragment.end_ms <= event.start_ms)))
+          this.input.every(fragment => fragment.end_ms < event.start_ms)))
     ) {
       const previousAnswerEnd = this.output.reduce(
         (end, fragment) => Math.max(end, fragment.end_ms),
