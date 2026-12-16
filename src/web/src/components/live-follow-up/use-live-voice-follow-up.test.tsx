@@ -82,6 +82,17 @@ jest.mock('./live-voice-follow-up-audio', () => ({
 
 jest.mock('@/lib/request', () => ({ __esModule: true, default: jest.fn() }));
 
+const mockNeedsGptRestart = jest.fn((text: string) =>
+  jest.requireActual('./gpt-live-connection').needsGptRestart(text),
+);
+jest.mock('./gpt-live-connection', () => {
+  const actual = jest.requireActual('./gpt-live-connection');
+  return {
+    ...actual,
+    needsGptRestart: (text: string) => mockNeedsGptRestart(text),
+  };
+});
+
 jest.mock('@/lib/live-voice-follow-up', () => ({
   LIVE_FOLLOW_UP_CAPACITY_ERROR_CODE: 4018,
   LiveFollowUpControlError: jest.requireActual('@/lib/live-voice-follow-up')
@@ -3376,6 +3387,10 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     mockAudio.stop.mockReset().mockResolvedValue(undefined);
     mockAudio.interruptPlayback.mockReset().mockResolvedValue(undefined);
     mockEndSession.mockReset().mockResolvedValue({});
+    mockNeedsGptRestart.mockReset();
+    mockNeedsGptRestart.mockImplementation((text: string) =>
+      jest.requireActual('./gpt-live-connection').needsGptRestart(text),
+    );
     mockResolveWebSocketUrl.mockReturnValue(
       'wss://generativelanguage.googleapis.com/constrained?access_token=ephemeral',
     );
@@ -3385,7 +3400,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     mockParseServerMessage.mockReturnValue(null);
   });
 
-  const setupGptPeer = (rotation = false) => {
+  const setupGptPeer = (rotation = false, expiresInMs = 900_000) => {
     const speaker = { kind: 'audio', enabled: true };
     const disconnect = jest.fn();
     mockAudio.connectPeer.mockReturnValue(disconnect);
@@ -3435,7 +3450,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         request_bid: payload.request_bid,
         webrtc_answer: 'v=0 answer',
         initial_question_accepted: payload.initial_question ? true : undefined,
-        expires_in_ms: 900000,
+        expires_in_ms: expiresInMs,
         heartbeat_interval_ms: 3000,
         operation_status: 'issued',
       }));
@@ -3445,6 +3460,63 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       )?.[1]?.(active);
     return { channel, peer, event, disconnect, speaker, playback };
   };
+
+  it('renews a rotated Gemini session without waiting for the previous finalization', async () => {
+    jest.useFakeTimers();
+    mockOwner.mockResolvedValue({
+      operation_status: 'issued',
+      admission_revision: 'revision-1',
+      rotation_enabled: true,
+    });
+    mockOperationStatus.mockImplementation(
+      async (_shifu, _outline, requestBid) => ({
+        request_bid: requestBid,
+        operation_status: 'issued',
+        rotation_enabled: true,
+        session_bid: 'session-1',
+        admission_revision: 'revision-1',
+        ownership_current: true,
+      }),
+    );
+    const turn = createDeferred<object>();
+    mockCommitTurn.mockReturnValue(turn.promise);
+    mockCreateSession.mockImplementationOnce(
+      async (_course, _outline, payload) => ({
+        ...sessionResponse(Date.now() + 1_000),
+        session_bid: 'session-1',
+        request_bid: payload.request_bid,
+        admission_revision: 'revision-1',
+        rotation_enabled: true,
+        ownership_timeout_ms: 10_000,
+        operation_status: 'issued',
+      }),
+    );
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
+    await waitFor(() => expect(mockSockets).toHaveLength(1));
+    act(() => mockSockets[0].open());
+    await makeReady();
+    act(() => {
+      mockSockets[0].message(
+        serverEvent({
+          inputTranscripts: ['Question?'],
+          outputTranscripts: ['Answer.'],
+          audioChunks: [new ArrayBuffer(4)],
+          turnComplete: true,
+        }),
+      );
+      mockActivateAudio.mock.calls[0][0].onPlaybackProgress(1, 4);
+    });
+    const created = mockCreateSession.mock.calls.length;
+    let saved = false;
+    void turn.promise.then(() => {
+      saved = true;
+    });
+    await act(async () => jest.advanceTimersByTimeAsync(1_500));
+    expect(saved).toBe(false);
+    expect(mockCreateSession.mock.calls.length).toBeGreaterThan(created);
+    expect(screen.getByTestId('error')).toBeEmptyDOMElement();
+  });
 
   describe('GPT restart', () => {
     const original = globalThis.RTCPeerConnection;
@@ -3462,6 +3534,55 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       globalThis.RTCPeerConnection = original;
       Object.assign(globalThis, globals);
       jest.useRealTimers();
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        value: false,
+      });
+    });
+
+    it('waits for this page to save the GPT exchange before automatic renewal', async () => {
+      const turn = createDeferred<object>();
+      mockCommitTurn.mockReturnValue(turn.promise);
+      mockOwner.mockResolvedValue({
+        operation_status: 'issued',
+        admission_revision: 'revision',
+        rotation_enabled: true,
+      });
+      mockOperationStatus.mockImplementation(
+        async (_shifu, _outline, requestBid) => ({
+          request_bid: requestBid,
+          operation_status: 'issued',
+          rotation_enabled: true,
+          session_bid: 'gpt-session',
+          admission_revision: 'revision',
+          ownership_current: true,
+        }),
+      );
+      const { event } = setupGptPeer(true, 1_000);
+      render(<Harness />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'microphone' })),
+      );
+      await act(async () => event('session.started'));
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('muted')).toHaveTextContent('false');
+      act(() => {
+        event('session.input_transcript.delta', 'Question?', 20, 80);
+        event('session.output_transcript.delta', 'Answer.', 100, 200);
+      });
+      const created = mockCreateSession.mock.calls.length;
+      await act(async () => jest.advanceTimersByTimeAsync(1_500));
+      expect(mockCommitTurn).toHaveBeenCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          user_transcript: 'Question?',
+          played_answer_transcript: 'Answer.',
+        }),
+      );
+      expect(mockCreateSession).toHaveBeenCalledTimes(created);
+
+      await act(async () => turn.resolve({}));
+      expect(mockCreateSession.mock.calls.length).toBeGreaterThan(created);
     });
 
     it.each(['typed', 'spoken'])(

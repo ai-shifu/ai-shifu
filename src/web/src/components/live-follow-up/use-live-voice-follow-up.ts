@@ -373,6 +373,7 @@ export const useLiveVoiceFollowUp = ({
   const pauseFlushRef = useRef<{ generation: number } | null>(null);
   const lastFinalizationRef = useRef<Promise<boolean> | null>(null);
   const lastFinalizationFailedRef = useRef(false);
+  const gptRetirementRef = useRef(false);
   const retryFinalizationRef = useRef<(() => Promise<boolean>) | null>(null);
   const pendingTextRef = useRef<{
     gptDelivery?: 'checking' | 'initial' | 'commentary';
@@ -760,6 +761,7 @@ export const useLiveVoiceFollowUp = ({
       const attempt = attemptRef.current;
       const session = sessionRef.current;
       const accumulator = accumulatorRef.current;
+      gptRetirementRef.current = accumulator instanceof GptLiveConnection;
       if (accumulator instanceof GptLiveConnection) accumulator.close();
       sessionRef.current = null;
       sessionDeadlineRef.current = null;
@@ -1453,10 +1455,13 @@ export const useLiveVoiceFollowUp = ({
             restartGpt,
           );
         };
-        // New takeovers snapshot durable server history; a dead old page cannot
-        // be required to complete its last HTTP report before the learner speaks.
+        // New Gemini takeovers snapshot durable server history; a dead old
+        // page cannot be required to finish its last HTTP report first. A GPT
+        // renewal on this page still has to save the exchange it just heard.
+        const waitForGptRetirement =
+          !!retainedAudio && !restartGpt && gptRetirementRef.current;
         sessionPromise =
-          (restartGpt || !takeoverPolicyRef.current) &&
+          (restartGpt || !takeoverPolicyRef.current || waitForGptRetirement) &&
           lastFinalizationRef.current
             ? lastFinalizationRef.current.then(async saved => {
                 if (!saved) {
