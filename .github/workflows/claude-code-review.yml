@@ -4,12 +4,16 @@ name: Claude Code Review
 # Claude subscription through CLAUDE_CODE_OAUTH_TOKEN (generate it locally with
 # `claude setup-token`) instead of a pay-per-use API key.
 #
-# Dependabot PRs are skipped: GitHub withholds Actions secrets from Dependabot
-# runs and the action rejects bot actors, so the job could only fail.
+# Bot-triggered runs (Dependabot and other apps) are skipped: GitHub withholds
+# Actions secrets from Dependabot runs and the action rejects bot actors, so
+# the job could only fail.
 #
-# The reviewer is read-only: it can only comment on the PR. Do not add
-# `track_progress` or write tools, because the action feeds public PR comments
-# to the model and those tools could let a commenter steer it into pushing code.
+# The reviewer is read-only: it can only post inline review comments. Do not
+# add `track_progress`, write tools or `gh pr comment`, because the action feeds
+# public PR text to the model and those could let a commenter steer it into
+# pushing code or publishing runner credentials. The job's own token is passed
+# explicitly (`github_token`) so the declared read/comment permissions apply and
+# the Claude GitHub App is not required.
 #
 # Uses the `pull_request` trigger on purpose: pull requests from forks do not
 # receive repository secrets, so they are skipped rather than run with a
@@ -17,7 +21,7 @@ name: Claude Code Review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    types: [opened, synchronize, ready_for_review, reopened, converted_to_draft]
 
 concurrency:
   group: claude-code-review-${{ github.event.pull_request.number }}
@@ -25,18 +29,17 @@ concurrency:
 
 jobs:
   review:
-    # Skip drafts, fork PRs and Dependabot PRs (no access to secrets).
+    # Skip drafts, fork PRs and bot-triggered runs (no access to secrets).
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]'
+      github.event.sender.type != 'Bot'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: write
       issues: read
-      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,19 +50,21 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
 
-            Review this pull request. Read the nearest AGENTS.md for the
-            files you inspect and follow the repository rules there.
+            Review this pull request. Read the root AGENTS.md and every
+            AGENTS.md between the root and the files you inspect, and follow
+            the repository rules there.
             Evaluate only whether the PR solves its stated problem
             correctly, safely, completely, and with adequate tests,
             including regressions or contract effects it introduces. Do not
             raise findings about unrelated or pre-existing problems.
 
-            Post inline comments for concrete issues and one short summary
-            comment. Do not comment on style that linters already enforce.
+            Post inline comments for concrete issues; do not post other
+            comments. Do not comment on style that linters already enforce.
           claude_args: |
             --permission-mode default
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)"
