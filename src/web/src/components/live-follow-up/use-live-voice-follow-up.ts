@@ -374,6 +374,7 @@ export const useLiveVoiceFollowUp = ({
   const lastFinalizationRef = useRef<Promise<boolean> | null>(null);
   const lastFinalizationFailedRef = useRef(false);
   const gptRetirementRef = useRef(false);
+  const tokenizerLoadFailedRef = useRef(false);
   const retryFinalizationRef = useRef<(() => Promise<boolean>) | null>(null);
   const pendingTextRef = useRef<{
     gptDelivery?: 'checking' | 'initial' | 'commentary';
@@ -2424,6 +2425,7 @@ export const useLiveVoiceFollowUp = ({
           if (pendingTextRef.current === pending) {
             pendingTextRef.current = null;
             textTransitionRef.current = false;
+            tokenizerLoadFailedRef.current = true;
             setViewState(previous => ({
               ...previous,
               textPending: false,
@@ -2517,6 +2519,14 @@ export const useLiveVoiceFollowUp = ({
         .catch(() => {});
     }
     pending.resolve(true);
+    if (tokenizerLoadFailedRef.current) {
+      tokenizerLoadFailedRef.current = false;
+      setViewState(previous =>
+        previous.errorCode === 'session_create_failed'
+          ? { ...previous, errorCode: null }
+          : previous,
+      );
+    }
     textTimerRef.current = window.setTimeout(() => {
       if (attemptRef.current === attempt && textTransitionRef.current) {
         finishAttempt({

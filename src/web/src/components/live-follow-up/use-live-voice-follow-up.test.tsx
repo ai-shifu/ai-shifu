@@ -3585,6 +3585,34 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       expect(mockCreateSession.mock.calls.length).toBeGreaterThan(created);
     });
 
+    it('clears a tokenizer load failure after the next GPT question is accepted', async () => {
+      const { channel, event } = setupGptPeer();
+      mockNeedsGptRestart.mockRejectedValueOnce(
+        new Error('tokenizer chunk failed'),
+      );
+      render(<Harness question={'Explain the loop. '.repeat(40)} />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'microphone' })),
+      );
+      act(() => event('session.started'));
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'text' })),
+      );
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('error')).toHaveTextContent(
+        'session_create_failed',
+      );
+
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'interrupt-text' })),
+      );
+      expect(channel.send).toHaveBeenCalledWith(
+        expect.stringContaining('Next question'),
+      );
+      expect(screen.getByTestId('error')).toBeEmptyDOMElement();
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+    });
+
     it.each(['typed', 'spoken'])(
       'saves a complete short %s exchange after a gap between captions',
       async input => {
