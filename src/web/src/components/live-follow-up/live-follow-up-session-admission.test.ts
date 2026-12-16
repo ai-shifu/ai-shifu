@@ -310,6 +310,75 @@ describe('Live follow-up controlled admission', () => {
     },
   );
 
+  it('keeps the predecessor while a no-offer challenge is still in flight', async () => {
+    await admission.create('course-1', 'outline-1', target, current);
+    const predecessor = create.mock.calls[0][2].request_bid;
+    let resolveChallenge: (value: {
+      operation_status: 'offer_required';
+    }) => void = () => {};
+    create.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveChallenge = resolve;
+        }),
+    );
+    status.mockImplementation(async (_course, _outline, requestBid) =>
+      requestBid === predecessor
+        ? statusResult()
+        : statusResult({
+            request_bid: requestBid,
+            operation_status: 'missing',
+          }),
+    );
+    const challenged = admission.create(
+      'course-1',
+      'outline-1',
+      target,
+      current,
+      undefined,
+      true,
+      async () => ({ webrtc_offer: 'v=0 offer' }),
+    );
+    for (
+      let attempt = 0;
+      attempt < 20 && create.mock.calls.length < 2;
+      attempt += 1
+    )
+      await Promise.resolve();
+    expect(create.mock.calls.length).toBe(2);
+
+    await admission.create('course-1', 'outline-1', target, current);
+    expect(status.mock.calls.at(-1)?.[2]).toBe(predecessor);
+    expect(create.mock.calls.at(-1)![2].replace_session_bid).toBe('session-1');
+
+    resolveChallenge({ operation_status: 'offer_required' });
+    await expect(challenged).rejects.toHaveProperty('name', 'AbortError');
+  });
+
+  it('records a minted no-offer session instead of keeping the predecessor', async () => {
+    await admission.create('course-1', 'outline-1', target, current);
+    status.mockImplementation(async (_course, _outline, requestBid) =>
+      statusResult({ request_bid: requestBid }),
+    );
+    const offer = jest.fn(async () => ({ webrtc_offer: 'v=0 offer' }));
+    await admission.create(
+      'course-1',
+      'outline-1',
+      target,
+      current,
+      undefined,
+      true,
+      offer,
+    );
+    expect(offer).not.toHaveBeenCalled();
+    const minted = create.mock.calls[1][2].request_bid;
+    status.mockImplementation(async (_course, _outline, requestBid) =>
+      statusResult({ request_bid: requestBid }),
+    );
+    await admission.create('course-1', 'outline-1', target, current);
+    expect(status.mock.calls.at(-1)![2]).toBe(minted);
+  });
+
   it('creates once with no status, token cache, or caller-supplied ownership', async () => {
     const session = await admission.create(
       'course-1',

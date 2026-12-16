@@ -178,21 +178,28 @@ export class LiveFollowUpSessionAdmission {
         Date.now() + this.clockOffsetMs,
       );
       let submitted = false;
-      const request = (offer?: GptOffer) => {
+      const remember = () => {
         submitted = true;
-        this.lastRequest = {
-          shifuBid,
-          outlineBid,
-          requestBid,
-          target,
-          startedAt: performance.now(),
-        };
-        return createLiveFollowUpSession(shifuBid, outlineBid, {
+        if (serial === this.serial) {
+          this.lastRequest = {
+            shifuBid,
+            outlineBid,
+            requestBid,
+            target,
+            startedAt: performance.now(),
+          };
+        }
+      };
+      const post = (offer?: GptOffer) =>
+        createLiveFollowUpSession(shifuBid, outlineBid, {
           ...target,
           operation: target.operation ?? 'create',
           request_bid: requestBid,
           ...offer,
         });
+      const request = (offer?: GptOffer) => {
+        remember();
+        return post(offer);
       };
       const offerRequest = async () => {
         assertCurrent();
@@ -204,17 +211,26 @@ export class LiveFollowUpSessionAdmission {
       };
       // Only an explicit pre-admission challenge permits a second POST.
       // The SDP and pending question stay local to this request, never in lastRequest or status.
+      // A no-offer POST that can be challenged must not replace the predecessor
+      // until that challenge resolves. Callers without prepareOffer still
+      // record the request before the POST, as they do today.
       const result = await (
         restartGpt
           ? offerRequest()
-          : request().then(first => {
-              if (first?.operation_status !== 'offer_required') return first;
-              // This challenge confirms that the POST did not start admission.
-              // Keep the predecessor while ICE gathering can still be cancelled.
-              if (serial === this.serial) this.lastRequest = previous;
-              submitted = false;
-              return offerRequest();
-            })
+          : prepareOffer
+            ? (() => {
+                submitted = true;
+                return post().then(first => {
+                  if (first?.operation_status === 'offer_required') {
+                    if (serial === this.serial) this.lastRequest = previous;
+                    submitted = false;
+                    return offerRequest();
+                  }
+                  remember();
+                  return first;
+                });
+              })()
+            : request()
       ).catch(async (error: unknown) => {
         if (!submitted) throw error;
         if (
@@ -226,20 +242,29 @@ export class LiveFollowUpSessionAdmission {
           // Legacy capacity rejection is known to happen before token minting.
           // Keep the previous owner; an unknown transport failure is different.
           this.lastRequest = previous;
-        } else if (
-          owner.rotation_enabled &&
-          serial === this.serial &&
-          isCurrent() &&
-          performance.now() < deadline
-        ) {
-          // A lost response may already have disclosed a credential. Inspect
-          // metadata only; never repeat minting or cache/recover bearer tokens.
-          await getLiveFollowUpOperationStatus(
-            shifuBid,
-            outlineBid,
-            requestBid,
-            target,
-          ).catch(() => undefined);
+        } else {
+          if (
+            prepareOffer &&
+            serial === this.serial &&
+            this.lastRequest?.requestBid !== requestBid
+          ) {
+            remember();
+          }
+          if (
+            owner.rotation_enabled &&
+            serial === this.serial &&
+            isCurrent() &&
+            performance.now() < deadline
+          ) {
+            // A lost response may already have disclosed a credential. Inspect
+            // metadata only; never repeat minting or cache/recover bearer tokens.
+            await getLiveFollowUpOperationStatus(
+              shifuBid,
+              outlineBid,
+              requestBid,
+              target,
+            ).catch(() => undefined);
+          }
         }
         throw error;
       });
