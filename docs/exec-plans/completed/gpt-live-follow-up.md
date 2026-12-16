@@ -74,6 +74,17 @@ Existing Gemini selection and session tests must still pass.
 Disable GPT_LIVE_ENABLED to stop new sessions. Retain saved selections,
 admission leases and history. Never retry an ambiguous paid request.
 
+## Review follow-up
+
+Devin's four findings on [PR #3542](https://github.com/ai-shifu/ai-shifu/pull/3542)
+share the same GPT-Live caption and playback path. Each fix starts with a
+failing regression. Test delayed captions after short typed and spoken input,
+new speech overlapping the tutor while earlier speech captions arrive late,
+old output around a matched typed acknowledgement, and the WebRTC playback
+gain across pause, resume and fresh typed or spoken input. The follow-up
+uses simulated provider events and an audio graph test. The paid provider
+and physical microphone were not exercised for these four fixes.
+
 ## Interfaces and Dependencies
 
 Use OpenAI Live sessions over WebRTC. Keep project credentials in Flask.

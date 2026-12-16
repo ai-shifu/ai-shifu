@@ -59,11 +59,11 @@ export class GptLiveConnection {
   private readonly commits: GeminiLiveTurnCommit[] = [];
   private timer?: number;
   private paused = false;
-  private waitForLearner = false;
+  private discardedOutput?: 'waiting_for_input' | 'waiting_for_answer';
   private cancelIce?: () => void;
 
   constructor(
-    audio: LiveVoiceFollowUpAudio,
+    private readonly audio: LiveVoiceFollowUpAudio,
     private readonly callbacks: Callbacks,
   ) {
     this.disconnect = audio.connectPeer(this.peer);
@@ -131,20 +131,33 @@ export class GptLiveConnection {
         this.pendingCommentaryId = undefined;
         this.outputFromMs = Math.max(this.outputFromMs, event.end_ms);
         this.inputFromMs = Math.max(this.inputFromMs, event.end_ms);
+        if (this.discardedOutput) this.discardedOutput = 'waiting_for_answer';
       }
       return;
     }
     const user = event.type === 'session.input_transcript.delta';
     if (
       !event.delta ||
+      !Number.isFinite(event.start_ms) ||
+      !Number.isFinite(event.end_ms) ||
       (!user &&
         (this.pendingCommentaryId ||
           event.type !== 'session.output_transcript.delta'))
     )
       return;
     if (event.start_ms < (user ? this.inputFromMs : this.outputFromMs)) return;
-    if (user) this.waitForLearner = false;
-    if (this.waitForLearner) return;
+    if (this.discardedOutput) {
+      if (user) {
+        this.discardedOutput = 'waiting_for_answer';
+        this.outputFromMs = Math.max(this.outputFromMs, event.end_ms);
+      } else if (this.discardedOutput === 'waiting_for_input') {
+        this.outputFromMs = Math.max(this.outputFromMs, event.end_ms);
+        return;
+      } else {
+        this.discardedOutput = undefined;
+        this.audio.setPeerOutputMuted(false);
+      }
+    }
     // Speech can start before the tutor stops. Input from before the answer
     // began, or still overlapping the question, belongs to the open exchange.
     if (
@@ -228,7 +241,7 @@ export class GptLiveConnection {
       this.question ||
       this.input.length ||
       this.output.length ||
-      this.waitForLearner
+      this.discardedOutput
     )
       this.pendingCommentaryId = id;
     return true;
@@ -242,7 +255,6 @@ export class GptLiveConnection {
       this.callbacks.settled();
     }
     this.startedAt = Date.now();
-    this.waitForLearner = false;
     this.question = text;
     this.seeded = seeded;
     return {
@@ -288,7 +300,25 @@ export class GptLiveConnection {
   pauseOutput() {
     this.paused = true;
     this.pendingCommentaryId = undefined;
-    if (this.seeded) this.waitForLearner = true;
+    if (
+      this.question ||
+      this.input.length ||
+      this.output.length ||
+      this.discardedOutput
+    ) {
+      this.discardedOutput = 'waiting_for_input';
+      this.inputFromMs = this.input.reduce(
+        (end, fragment) => Math.max(end, fragment.end_ms),
+        this.inputFromMs,
+      );
+      this.outputFromMs = this.output.reduce(
+        (end, fragment) => Math.max(end, fragment.end_ms),
+        this.outputFromMs,
+      );
+      // Reauthorizing the session and resuming its AudioContext must not make
+      // discarded audio audible. Only a caption for new input opens the gain.
+      this.audio.setPeerOutputMuted(true);
+    }
     this.finish(!this.quiet);
   }
 

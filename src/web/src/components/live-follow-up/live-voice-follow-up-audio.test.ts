@@ -1,3 +1,4 @@
+import { GptLiveConnection } from './gpt-live-connection';
 import { LiveVoiceFollowUpAudio } from './live-voice-follow-up-audio';
 
 jest.mock('@/lib/live-voice-follow-up', () => ({
@@ -40,6 +41,10 @@ describe('LiveVoiceFollowUpAudio', () => {
     globalThis,
     'AudioWorkletNode',
   );
+  const originalPeer = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'RTCPeerConnection',
+  );
   const originalMediaDevices = Object.getOwnPropertyDescriptor(
     navigator,
     'mediaDevices',
@@ -61,6 +66,7 @@ describe('LiveVoiceFollowUpAudio', () => {
     restore(window, 'AudioContext', originalAudioContext);
     restore(globalThis, 'AudioWorkletNode', originalAudioWorkletNode);
     restore(navigator, 'mediaDevices', originalMediaDevices);
+    restore(globalThis, 'RTCPeerConnection', originalPeer);
   });
 
   const createPausableAudio = async () => {
@@ -73,11 +79,18 @@ describe('LiveVoiceFollowUpAudio', () => {
     }> = [];
     const context = {
       state: 'running' as AudioContextState,
+      currentTime: 0,
       destination: {},
       audioWorklet: { addModule: jest.fn().mockResolvedValue(undefined) },
       createGain: jest.fn(() => {
         const gain = {
-          gain: { value: 1 },
+          gain: {
+            value: 1,
+            cancelScheduledValues: jest.fn(),
+            setValueAtTime(value: number, time: number) {
+              if (time === 0) this.value = value;
+            },
+          },
           connect: jest.fn(),
           disconnect: jest.fn(),
         };
@@ -85,6 +98,15 @@ describe('LiveVoiceFollowUpAudio', () => {
         return gain;
       }),
       createMediaStreamSource: jest.fn(() => source),
+      createMediaStreamDestination: jest.fn(() => ({
+        stream: { getAudioTracks: () => [{ stop: trackStop }] },
+      })),
+      createConstantSource: jest.fn(() => ({
+        ...source,
+        offset: { value: 1 },
+        start: jest.fn(),
+        stop: jest.fn(),
+      })),
       resume: jest.fn<Promise<void>, []>(),
       suspend: jest.fn<Promise<void>, []>(),
       close: jest.fn<Promise<void>, []>(),
@@ -260,6 +282,102 @@ describe('LiveVoiceFollowUpAudio', () => {
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(context.close).not.toHaveBeenCalled();
   });
+
+  it.each(['spoken', 'typed'])(
+    'keeps discarded GPT audio silent until an answer to fresh %s input',
+    async input => {
+      const { audio, gains, acknowledgeFlush } = await createPausableAudio();
+      const channel = {
+        readyState: 'open',
+        send: jest.fn(),
+        onmessage: (_event: MessageEvent<string>) => {},
+      };
+      Object.defineProperty(globalThis, 'RTCPeerConnection', {
+        configurable: true,
+        value: jest.fn(() => ({
+          createDataChannel: () => channel,
+          addTrack: jest.fn(),
+          close: jest.fn(),
+        })),
+      });
+      const receive = (
+        type: string,
+        delta = '',
+        start_ms = 0,
+        end_ms = start_ms + 100,
+        client_event_id?: string,
+      ) =>
+        channel.onmessage(
+          new MessageEvent('message', {
+            data: JSON.stringify({
+              type,
+              delta,
+              start_ms,
+              end_ms,
+              client_event_id,
+            }),
+          }),
+        );
+      const update = jest.fn();
+      const connection = new GptLiveConnection(audio, {
+        ready: jest.fn(),
+        failed: jest.fn(),
+        active: () => true,
+        update,
+        settled: jest.fn(),
+      });
+      const [speaker, , remote] = gains;
+      expect(remote.connect).toHaveBeenCalledWith(speaker);
+      receive('session.started');
+      connection.submitText('Earlier question', input === 'typed');
+      receive('session.output_transcript.delta', 'Previously played.', 1000);
+      expect(remote.gain.value).toBe(1);
+
+      connection.pauseOutput();
+      const paused = audio.pauseOutput();
+      acknowledgeFlush();
+      await paused;
+      await audio.resumeOutput();
+      connection.resumeOutput();
+      audio.setAuthorizationDeadline(performance.now() + 10_000);
+      expect(speaker.gain.value).toBe(1);
+      expect(remote.gain.value).toBe(0);
+      receive('session.output_transcript.delta', 'Discarded.', 1500);
+      update.mockClear();
+
+      if (input === 'typed') {
+        expect(connection.sendText('New question')).toBe(true);
+        connection.submitText('New question');
+        const command = JSON.parse(channel.send.mock.calls[0][0]);
+        receive(
+          'session.commentary.appended',
+          '',
+          2000,
+          2000,
+          command.event_id,
+        );
+      } else {
+        receive('session.input_transcript.delta', 'New question', 1800, 2000);
+      }
+      receive(
+        'session.output_transcript.delta',
+        'Still discarded.',
+        1950,
+        2000,
+      );
+      expect(remote.gain.value).toBe(0);
+      expect(update).not.toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'assistant' }),
+      );
+
+      receive('session.output_transcript.delta', 'Fresh answer.', 2300);
+      expect(remote.gain.value).toBe(1);
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'assistant', text: 'Fresh answer.' }),
+      );
+      connection.finishSession();
+    },
+  );
 
   it('does not let a pending pause suspend an immediately resumed context', async () => {
     const { audio, context, gains, acknowledgeFlush } =

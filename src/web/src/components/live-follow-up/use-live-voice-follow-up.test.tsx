@@ -50,6 +50,7 @@ const mockAudio = {
   enqueueOutput: jest.fn(),
   finishOutput: jest.fn(),
   setMuted: jest.fn(),
+  setPeerOutputMuted: jest.fn(),
   setAuthorizationDeadline: jest.fn(),
   attachMicrophone: jest.fn(),
   stopMicrophone: jest.fn(),
@@ -3939,6 +3940,9 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         }),
       );
       expect(mockCommitTurn).toHaveBeenCalledTimes(1);
+      expect(mockAudio.setPeerOutputMuted).toHaveBeenCalledTimes(1);
+      expect(mockAudio.setPeerOutputMuted).toHaveBeenCalledWith(true);
+      expect(mockCreateSession).toHaveBeenCalledTimes(2);
     });
 
     it('does not treat a generic WebRTC answer as confirmation of the initial question', async () => {

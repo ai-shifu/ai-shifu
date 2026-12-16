@@ -79,6 +79,7 @@ export class LiveVoiceFollowUpAudio {
   private authorizationDeadline: number | null = null;
   private rtcInput?: GainNode;
   private rtcOutput?: GainNode;
+  private rtcOutputMuted = false;
   private muted = true;
 
   private constructor(
@@ -218,6 +219,7 @@ export class LiveVoiceFollowUpAudio {
     const output = this.context.createGain();
     this.rtcInput = input;
     this.rtcOutput = output;
+    this.rtcOutputMuted = false;
     input.connect(destination);
     this.source?.connect(input);
     output.connect(this.outputGain);
@@ -260,12 +262,18 @@ export class LiveVoiceFollowUpAudio {
         : this.authorizationDeadline - performance.now();
     const now = this.context.currentTime;
     for (const node of [this.rtcInput, this.rtcOutput]) {
-      const enabled = remaining > 0 && (node !== this.rtcInput || !this.muted);
+      const muted = node === this.rtcInput ? this.muted : this.rtcOutputMuted;
+      const enabled = remaining > 0 && !muted;
       node.gain.cancelScheduledValues(now);
       node.gain.setValueAtTime(enabled ? 1 : 0, now);
       if (enabled && Number.isFinite(remaining))
         node.gain.setValueAtTime(0, now + remaining / 1000);
     }
+  }
+
+  setPeerOutputMuted(muted: boolean) {
+    this.rtcOutputMuted = muted;
+    this.updatePeerGains();
   }
 
   setMuted(muted: boolean) {

@@ -32,6 +32,14 @@ The next question, pause, replacement, or end finalizes the open exchange.
 Captions approximate playback and can differ from the audible prefix on
 interruption. A browser crash before finalization can lose the open turn.
 
+When speech begins over the tutor's answer, the browser uses caption times
+to separate the new question from late fragments of the original one. For
+a typed interruption it matches OpenAI's commentary acknowledgement to the
+submitted question and excludes captions from before that timeline boundary.
+When pausing discards an answer, the peer's playback stays muted across resume
+until a caption belongs to fresh input. This gate uses caption timing because
+the WebRTC audio track does not identify individual answers.
+
 ### Long typed questions in GPT-Live
 
 The composer keeps its 8,000-character limit. [OpenAI Live](https://developers.openai.com/api/docs/guides/live-conversations)
