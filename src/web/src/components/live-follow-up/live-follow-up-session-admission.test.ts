@@ -267,6 +267,49 @@ describe('Live follow-up controlled admission', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['challenge', 'restart'])(
+    'preserves the predecessor after offer cancellation during a GPT %s',
+    async path => {
+      await admission.create('course-1', 'outline-1', target, current);
+      const predecessor = create.mock.calls[0][2].request_bid;
+      status.mockImplementation(async (_course, _outline, requestBid) =>
+        requestBid === predecessor
+          ? statusResult()
+          : statusResult({
+              request_bid: requestBid,
+              operation_status: 'missing',
+            }),
+      );
+      if (path === 'challenge') {
+        create.mockResolvedValueOnce({ operation_status: 'offer_required' });
+      }
+
+      let active = true;
+      await expect(
+        admission.create(
+          'course-1',
+          'outline-1',
+          target,
+          () => active,
+          undefined,
+          true,
+          async () => {
+            active = false;
+            return { webrtc_offer: 'cancelled offer' };
+          },
+          path === 'restart',
+        ),
+      ).rejects.toHaveProperty('name', 'AbortError');
+      expect(create).toHaveBeenCalledTimes(path === 'challenge' ? 2 : 1);
+
+      await admission.create('course-1', 'outline-1', target, current);
+      expect(status.mock.calls.at(-1)![2]).toBe(predecessor);
+      expect(create.mock.calls.at(-1)![2].replace_session_bid).toBe(
+        'session-1',
+      );
+    },
+  );
+
   it('creates once with no status, token cache, or caller-supplied ownership', async () => {
     const session = await admission.create(
       'course-1',

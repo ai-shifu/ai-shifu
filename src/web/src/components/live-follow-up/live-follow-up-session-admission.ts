@@ -177,20 +177,23 @@ export class LiveFollowUpSessionAdmission {
       const requestBid = createLiveFollowUpRequestBid(
         Date.now() + this.clockOffsetMs,
       );
-      this.lastRequest = {
-        shifuBid,
-        outlineBid,
-        requestBid,
-        target,
-        startedAt: performance.now(),
-      };
-      const request = (offer?: GptOffer) =>
-        createLiveFollowUpSession(shifuBid, outlineBid, {
+      let submitted = false;
+      const request = (offer?: GptOffer) => {
+        submitted = true;
+        this.lastRequest = {
+          shifuBid,
+          outlineBid,
+          requestBid,
+          target,
+          startedAt: performance.now(),
+        };
+        return createLiveFollowUpSession(shifuBid, outlineBid, {
           ...target,
           operation: target.operation ?? 'create',
           request_bid: requestBid,
           ...offer,
         });
+      };
       const offerRequest = async () => {
         assertCurrent();
         if (!prepareOffer)
@@ -204,12 +207,16 @@ export class LiveFollowUpSessionAdmission {
       const result = await (
         restartGpt
           ? offerRequest()
-          : request().then(first =>
-              first?.operation_status === 'offer_required'
-                ? offerRequest()
-                : first,
-            )
+          : request().then(first => {
+              if (first?.operation_status !== 'offer_required') return first;
+              // This challenge confirms that the POST did not start admission.
+              // Keep the predecessor while ICE gathering can still be cancelled.
+              if (serial === this.serial) this.lastRequest = previous;
+              submitted = false;
+              return offerRequest();
+            })
       ).catch(async (error: unknown) => {
+        if (!submitted) throw error;
         if (
           serial === this.serial &&
           error instanceof Error &&
