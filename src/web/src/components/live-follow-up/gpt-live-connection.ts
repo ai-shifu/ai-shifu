@@ -239,6 +239,7 @@ export class GptLiveConnection {
       this.question ||
       this.input.length ||
       this.output.length ||
+      this.playing ||
       this.discardedOutput
     )
       this.pendingCommentaryId = id;
@@ -251,6 +252,12 @@ export class GptLiveConnection {
     if (this.input.length || this.output.length || this.question) {
       this.finish();
       this.callbacks.settled();
+    }
+    if (!seeded && this.playing) {
+      // The PCM flush does not affect the peer's remote track. Keep its gain
+      // closed until a caption passes the new question's acknowledgement gate.
+      this.discardedOutput = 'waiting_for_input';
+      this.audio.setPeerOutputMuted(true);
     }
     this.startedAt = Date.now();
     this.question = text;

@@ -3567,6 +3567,40 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       );
     });
 
+    it('mutes interrupted WebRTC output until the new typed answer arrives', async () => {
+      const { channel, event, playback } = setupGptPeer();
+      render(<Harness />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'text' })),
+      );
+      act(() => {
+        event('session.started');
+        playback(true);
+        event('session.output_transcript.delta', 'First answer.', 100);
+      });
+
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'interrupt-text' })),
+      );
+      expect(mockAudio.setPeerOutputMuted.mock.calls).toEqual([[true]]);
+
+      const command = JSON.parse(channel.send.mock.calls.at(-1)![0]);
+      act(() => {
+        event('session.commentary.appended', '', 300, 300, command.event_id);
+        event('session.output_transcript.delta', 'Old answer tail.', 250);
+      });
+      expect(mockAudio.setPeerOutputMuted.mock.calls).toEqual([[true]]);
+
+      act(() => event('session.output_transcript.delta', 'New answer.', 400));
+      expect(mockAudio.setPeerOutputMuted.mock.calls).toEqual([
+        [true],
+        [false],
+      ]);
+      expect(screen.getByTestId('transcripts')).toHaveTextContent(
+        'New answer.',
+      );
+    });
+
     it('separates a spoken interruption from late captions for the original question', async () => {
       const { event } = setupGptPeer();
       render(<Harness />);

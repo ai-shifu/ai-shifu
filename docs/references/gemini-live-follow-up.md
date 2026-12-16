@@ -37,9 +37,10 @@ When speech begins over the tutor's answer, the browser uses caption times
 to separate the new question from late fragments of the original one. For
 a typed interruption it matches OpenAI's commentary acknowledgement to the
 submitted question and excludes captions from before that timeline boundary.
-When pausing discards an answer, the peer's playback stays muted across resume
-until a caption belongs to fresh input. This gate uses caption timing because
-the WebRTC audio track does not identify individual answers.
+Submitting a typed question during playback mutes the peer until a caption
+passes that boundary. When pausing discards an answer, the peer's playback
+stays muted across resume until a caption belongs to fresh input. The WebRTC
+audio track carries no answer identifiers.
 
 ### Long typed questions in GPT-Live
 
