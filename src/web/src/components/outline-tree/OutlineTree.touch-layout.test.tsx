@@ -1,10 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'fs';
 import path from 'path';
 import React, { useState } from 'react';
 import { act, render } from '@testing-library/react';
 import { chromium } from '@playwright/test';
-import postcss from 'postcss';
-import tailwind from '@tailwindcss/postcss';
 import api from '@/api';
 import { ShifuProvider, useShifu } from '@/store/use-shifu';
 import type { Outline } from '@/types/shifu';
@@ -102,14 +101,12 @@ async function renderCatalog() {
 it('keeps touch controls visible and shows a handle only on the hovered desktop row', async () => {
   (api.getShifuDetail as jest.Mock).mockResolvedValue({ bid: 'course-1' });
   const view = await renderCatalog();
-  const tailwindCss = (
-    await postcss([tailwind()]).process(
-      `@import "tailwindcss";
-@source "${path.join(process.cwd(), 'src/components/dnd-kit-sortable-tree/ui/simple/SimpleTreeItemWrapper.tsx')}";
-@source "${path.join(process.cwd(), 'src/components/outline-tree')}";`,
-      { from: path.join(process.cwd(), 'src/app/globals.css') },
-    )
-  ).css;
+  // Tailwind registers a Node loader hook, which Jest 30 disallows in its sandbox.
+  const tailwindCss = execFileSync(
+    process.execPath,
+    ['e2e/compile-catalog-css.mjs'],
+    { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
+  );
   const componentCss = [
     'src/components/dnd-kit-sortable-tree/ui/simple/simple-tree-item-wrapper.css',
     'src/components/outline-tree/outline-tree.css',
