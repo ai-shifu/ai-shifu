@@ -46,6 +46,7 @@ export class GptLiveConnection {
   private started = false;
   private turnIndex = 1;
   private questionId = 0;
+  private pendingCommentaryId?: string;
   private startedAt = Date.now();
   private seeded = false;
   private quiet = false;
@@ -120,15 +121,27 @@ export class GptLiveConnection {
       this.callbacks.ready();
       return;
     }
+    if (!this.started || this.paused || !this.callbacks.active()) return;
+    if (event.type === 'session.commentary.appended') {
+      if (
+        this.pendingCommentaryId &&
+        event.client_event_id === this.pendingCommentaryId &&
+        Number.isFinite(event.end_ms)
+      ) {
+        this.pendingCommentaryId = undefined;
+        this.outputFromMs = Math.max(this.outputFromMs, event.end_ms);
+        this.inputFromMs = Math.max(this.inputFromMs, event.end_ms);
+      }
+      return;
+    }
+    const user = event.type === 'session.input_transcript.delta';
     if (
-      !this.started ||
-      this.paused ||
-      !this.callbacks.active() ||
-      !event.delta
+      !event.delta ||
+      (!user &&
+        (this.pendingCommentaryId ||
+          event.type !== 'session.output_transcript.delta'))
     )
       return;
-    const user = event.type === 'session.input_transcript.delta';
-    if (!user && event.type !== 'session.output_transcript.delta') return;
     if (event.start_ms < (user ? this.inputFromMs : this.outputFromMs)) return;
     if (user) this.waitForLearner = false;
     if (this.waitForLearner) return;
@@ -206,11 +219,19 @@ export class GptLiveConnection {
   }
 
   sendText(text: string) {
-    return this.append(
-      'session.commentary.append',
-      'question_' + ++this.questionId,
-      commentary(text),
-    );
+    const id = 'question_' + ++this.questionId;
+    if (!this.append('session.commentary.append', id, commentary(text)))
+      return false;
+    // The data channel can still deliver captions from the last exchange.
+    // Match OpenAI's acknowledgement to this command and use its timeline.
+    if (
+      this.question ||
+      this.input.length ||
+      this.output.length ||
+      this.waitForLearner
+    )
+      this.pendingCommentaryId = id;
+    return true;
   }
 
   submitText(text: string, seeded = false) {
@@ -266,6 +287,7 @@ export class GptLiveConnection {
 
   pauseOutput() {
     this.paused = true;
+    this.pendingCommentaryId = undefined;
     if (this.seeded) this.waitForLearner = true;
     this.finish(!this.quiet);
   }

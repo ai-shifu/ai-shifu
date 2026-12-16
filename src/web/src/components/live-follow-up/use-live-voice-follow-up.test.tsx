@@ -3413,9 +3413,16 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       delta = '',
       start_ms = 0,
       end_ms = start_ms + 10,
+      client_event_id?: string,
     ) =>
       channel.onmessage({
-        data: JSON.stringify({ type, delta, start_ms, end_ms }),
+        data: JSON.stringify({
+          type,
+          delta,
+          start_ms,
+          end_ms,
+          client_event_id,
+        }),
       });
     mockCreateSession
       .mockResolvedValueOnce({ operation_status: 'offer_required' })
@@ -3552,6 +3559,61 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       );
     });
 
+    it('waits for the matching typed interruption before accepting new answer captions', async () => {
+      const { event, channel } = setupGptPeer();
+      render(<Harness />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'text' })),
+      );
+      act(() => {
+        event('session.started');
+        event('session.output_transcript.delta', 'The loop ends.', 1000, 1100);
+      });
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'interrupt-text' })),
+      );
+      const first = JSON.parse(channel.send.mock.calls[0][0]);
+      const next = JSON.parse(channel.send.mock.calls[1][0]);
+      act(() => {
+        event('session.commentary.appended', '', 1200, 1200, first.event_id);
+        event(
+          'session.output_transcript.delta',
+          'Old answer in transit.',
+          1300,
+          1400,
+        );
+      });
+      expect(screen.getByTestId('text-pending')).toHaveTextContent('true');
+      act(() => {
+        event('session.commentary.appended', '', 1500, 1500, next.event_id);
+        event(
+          'session.output_transcript.delta',
+          'Late old caption.',
+          1400,
+          1500,
+        );
+        event(
+          'session.output_transcript.delta',
+          'Answer to the next question.',
+          1700,
+          1800,
+        );
+      });
+      await act(async () => jest.advanceTimersByTimeAsync(2100));
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'end' })),
+      );
+      expect(mockCommitTurn).toHaveBeenCalledTimes(2);
+      expect(mockCommitTurn).toHaveBeenLastCalledWith(
+        'gpt-session',
+        expect.objectContaining({
+          turn_index: 2,
+          user_transcript: 'Next question',
+          played_answer_transcript: 'Answer to the next question.',
+        }),
+      );
+    });
+
     it('starts with the entire question once and waits for session start to clear the draft', async () => {
       const { channel, event } = setupGptPeer();
       const result = jest.fn();
@@ -3598,7 +3660,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     it.each(['end', 'pause', 'interrupt-text', 'speech'])(
       'keeps the explanation together across silence up to %s',
       async boundary => {
-        const { event } = setupGptPeer();
+        const { channel, event } = setupGptPeer();
         const saved = jest.fn();
         render(
           <Harness
@@ -3639,6 +3701,18 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         );
         expect(saved).toHaveBeenCalledTimes(1);
         if (boundary === 'interrupt-text' || boundary === 'speech') {
+          if (boundary === 'interrupt-text') {
+            const command = JSON.parse(channel.send.mock.calls[0][0]);
+            act(() =>
+              event(
+                'session.commentary.appended',
+                '',
+                5500,
+                5500,
+                command.event_id,
+              ),
+            );
+          }
           act(() =>
             event('session.output_transcript.delta', 'Second answer', 6000),
           );
