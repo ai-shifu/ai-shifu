@@ -4,6 +4,13 @@ name: Claude Code Review
 # Claude subscription through CLAUDE_CODE_OAUTH_TOKEN (generate it locally with
 # `claude setup-token`) instead of a pay-per-use API key.
 #
+# Dependabot PRs are skipped: GitHub withholds Actions secrets from Dependabot
+# runs and the action rejects bot actors, so the job could only fail.
+#
+# The reviewer is read-only: it can only comment on the PR. Do not add
+# `track_progress` or write tools, because the action feeds public PR comments
+# to the model and those tools could let a commenter steer it into pushing code.
+#
 # Uses the `pull_request` trigger on purpose: pull requests from forks do not
 # receive repository secrets, so they are skipped rather than run with a
 # write-capable token on untrusted code.
@@ -18,10 +25,11 @@ concurrency:
 
 jobs:
   review:
-    # Skip drafts and fork PRs (no access to secrets).
+    # Skip drafts, fork PRs and Dependabot PRs (no access to secrets).
     if: >-
       github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -39,7 +47,6 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          track_progress: true
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
