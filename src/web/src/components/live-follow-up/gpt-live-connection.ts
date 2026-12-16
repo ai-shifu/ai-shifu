@@ -47,6 +47,7 @@ export class GptLiveConnection {
   private startedAt = Date.now();
   private seeded = false;
   private playing = false;
+  private playedInExchange = false;
   private lastCaptionAt = 0;
   private question = '';
   private input: Fragment[] = [];
@@ -66,6 +67,7 @@ export class GptLiveConnection {
     this.disconnect = audio.connectPeer(this.peer, active => {
       if (this.closed || this.paused || !callbacks.active()) return;
       this.playing = active;
+      if (active) this.playedInExchange = true;
       if (!this.started) return;
       callbacks.playback(active);
       if (this.output.length) {
@@ -284,6 +286,7 @@ export class GptLiveConnection {
   }
 
   private finish(interrupted = this.playing || !this.output.length) {
+    this.playedInExchange = false;
     const userTranscript = this.question || this.text(this.input);
     const answer = this.text(this.output);
     if (!userTranscript && !answer) return;
@@ -310,6 +313,7 @@ export class GptLiveConnection {
     this.paused = true;
     this.pendingCommentaryId = undefined;
     if (
+      this.playedInExchange ||
       this.question ||
       this.input.length ||
       this.output.length ||

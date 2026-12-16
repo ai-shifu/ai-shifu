@@ -4157,6 +4157,59 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       expect(mockCreateSession).toHaveBeenCalledTimes(2);
     });
 
+    it.each(['playing', 'quiet'])(
+      'keeps uncaptioned GPT playback discarded across a pause while %s',
+      async state => {
+        const { event, playback } = setupGptPeer();
+        render(<Harness />);
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'microphone' })),
+        );
+        act(() => {
+          event('session.started');
+          playback(true);
+          if (state === 'quiet') playback(false);
+        });
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'pause' })),
+        );
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'start' })),
+        );
+
+        act(() =>
+          event('session.output_transcript.delta', 'Old audio.', 400, 500),
+        );
+        expect(screen.getByTestId('transcripts')).not.toHaveTextContent(
+          'Old audio.',
+        );
+        expect(mockAudio.setPeerOutputMuted.mock.calls).toEqual([[true]]);
+        act(() =>
+          event('session.input_transcript.delta', 'New question?', 700, 800),
+        );
+        expect(mockAudio.setPeerOutputMuted.mock.calls).toEqual([[true]]);
+
+        act(() =>
+          event('session.output_transcript.delta', 'New answer.', 900, 1000),
+        );
+        expect(mockAudio.setPeerOutputMuted.mock.calls).toEqual([
+          [true],
+          [false],
+        ]);
+        await act(async () =>
+          fireEvent.click(screen.getByRole('button', { name: 'end' })),
+        );
+        expect(mockCommitTurn).toHaveBeenCalledTimes(1);
+        expect(mockCommitTurn).toHaveBeenCalledWith(
+          'gpt-session',
+          expect.objectContaining({
+            user_transcript: 'New question?',
+            played_answer_transcript: 'New answer.',
+          }),
+        );
+      },
+    );
+
     it('does not treat a generic WebRTC answer as confirmation of the initial question', async () => {
       const { channel, event } = setupGptPeer();
       mockCreateSession

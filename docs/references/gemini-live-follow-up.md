@@ -41,8 +41,9 @@ interruption the browser matches OpenAI's commentary acknowledgement to the
 submitted question and excludes captions from before that timeline boundary.
 Submitting a typed question during playback mutes the peer until a caption
 passes that boundary. When pausing discards an answer, the peer's playback
-stays muted across resume until a caption belongs to fresh input. The WebRTC
-audio track carries no answer identifiers.
+stays muted across resume until a caption belongs to fresh input, even when
+playback started before any caption arrived. The WebRTC audio track carries no
+answer identifiers.
 
 ### Long typed questions in GPT-Live
 
