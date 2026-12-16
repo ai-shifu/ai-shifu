@@ -2019,6 +2019,7 @@ def test_gpt_only_negotiates_after_access_without_persisting_sdp_or_keys(
         "session.commentary.append",
         "session.close",
     }
+    assert {"type": "session.commentary.appended"} in channel["allowed_server_events"]
     assert {"type": "session.thinking.appended"} not in channel["allowed_server_events"]
 
 

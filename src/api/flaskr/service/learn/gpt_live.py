@@ -89,6 +89,7 @@ def create_gpt_live_session(
                         "error",
                         "session.input_transcript.delta",
                         "session.output_transcript.delta",
+                        "session.commentary.appended",
                     )
                 ],
             }
