@@ -1413,8 +1413,19 @@ export const useLiveVoiceFollowUp = ({
           pending.gptDelivery ??= (await needsGptRestart(pending.text))
             ? 'initial'
             : 'commentary';
-          if (pendingTextRef.current !== pending)
+          if (pendingTextRef.current !== pending) {
+            // Pause drops an unsent draft without ending the attempt. A
+            // commentary-sized question can start without that draft; a
+            // question the new session must carry still cancels startup.
+            if (
+              pendingTextRef.current === null &&
+              attemptRef.current?.generation === generation &&
+              !restartGpt &&
+              pending.gptDelivery !== 'initial'
+            )
+              return { webrtc_offer };
             throw new DOMException('Cancelled', 'AbortError');
+          }
           if (pending.gptDelivery === 'initial')
             return { webrtc_offer, initial_question: pending.text };
         }

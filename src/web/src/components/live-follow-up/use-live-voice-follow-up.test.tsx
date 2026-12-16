@@ -3613,6 +3613,48 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       expect(screen.getByTestId('state')).toHaveTextContent('listening');
     });
 
+    it('continues startup when pause cancels only the unsent draft during tokenizer load', async () => {
+      const gate = createDeferred<boolean>();
+      mockNeedsGptRestart.mockReturnValueOnce(gate.promise);
+      setupGptPeer();
+      render(<Harness question={'Explain the loop. '.repeat(40)} />);
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      expect(mockCreateSession).toHaveBeenCalledTimes(1);
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => true,
+      });
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => gate.resolve(false));
+      expect(mockCreateSession).toHaveBeenCalledTimes(2);
+      expect(mockCreateSession.mock.calls[1][2]).not.toHaveProperty(
+        'initial_question',
+      );
+      expect(screen.getByTestId('error')).toBeEmptyDOMElement();
+      expect(screen.getByTestId('state')).not.toHaveTextContent('ended');
+    });
+
+    it('aborts startup when pause cancels a question the new GPT session must carry', async () => {
+      const gate = createDeferred<boolean>();
+      mockNeedsGptRestart.mockReturnValueOnce(gate.promise);
+      setupGptPeer();
+      render(<Harness question={'Explain the loop. '.repeat(40)} />);
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => true,
+      });
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => gate.resolve(true));
+      expect(mockCreateSession).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('state')).toHaveTextContent('ended');
+      expect(screen.getByTestId('error')).toHaveTextContent(
+        'session_create_failed',
+      );
+    });
+
     it.each(['typed', 'spoken'])(
       'saves a complete short %s exchange after a gap between captions',
       async input => {
