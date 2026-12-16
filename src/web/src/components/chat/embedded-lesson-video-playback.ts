@@ -1,8 +1,13 @@
 const VIDEO_FRAME_SELECTOR = 'iframe[data-tag="video"]';
-const SUSPENDED_SRC_ATTR = 'data-suspended-video-src';
-const SUSPENDED_HEIGHT_ATTR = 'data-suspended-video-height';
+const BLANK_FRAME_SRC = 'about:blank';
 const YOUTUBE_EMBED = /youtube(?:-nocookie)?\.com\/embed\//i;
 const YOUTUBE_PAUSE_API = /[?&]enablejsapi=1(?:&|$)/;
+
+type LessonMedia = HTMLVideoElement | HTMLIFrameElement;
+
+// Lesson markup must not be able to supply or overwrite suspension state.
+const suspendedSources = new WeakMap<LessonMedia, string | null>();
+const lockedFrameHeights = new WeakMap<HTMLIFrameElement, string>();
 
 type PausablePlayer = {
   pause?: () => void;
@@ -46,10 +51,33 @@ const pauseMedia = (video: HTMLVideoElement): boolean =>
     typeof video.pause === 'function' ? () => video.pause() : undefined,
   );
 
-const suspendMediaElement = (video: HTMLVideoElement): void => {
-  if (!video.hasAttribute(SUSPENDED_SRC_ATTR)) {
-    video.setAttribute(SUSPENDED_SRC_ATTR, video.getAttribute('src') ?? '');
+const restoreSource = (
+  media: LessonMedia,
+  placeholder: string | null,
+): void => {
+  const src = suspendedSources.get(media);
+  if (src === undefined) return;
+  suspendedSources.delete(media);
+  if (media.getAttribute('src') !== placeholder) return;
+  if (!src) {
+    media.removeAttribute('src');
+    return;
   }
+
+  try {
+    const { protocol } = new URL(src, media.baseURI);
+    if (protocol === 'https:' || protocol === 'http:') {
+      media.src = src;
+    }
+  } catch {
+    // Keep malformed sources detached.
+  }
+};
+
+const suspendMediaElement = (video: HTMLVideoElement): void => {
+  const src = video.getAttribute('src');
+  if (src === null && suspendedSources.has(video)) return;
+  suspendedSources.set(video, src);
   video.removeAttribute('src');
   if (typeof video.load === 'function') {
     try {
@@ -61,10 +89,7 @@ const suspendMediaElement = (video: HTMLVideoElement): void => {
 };
 
 const restoreMediaElement = (video: HTMLVideoElement): void => {
-  if (!video.hasAttribute(SUSPENDED_SRC_ATTR)) return;
-  const suspended = video.getAttribute(SUSPENDED_SRC_ATTR) ?? '';
-  video.removeAttribute(SUSPENDED_SRC_ATTR);
-  if (suspended) video.setAttribute('src', suspended);
+  restoreSource(video, null);
 };
 
 const stopMediaElement = (video: HTMLVideoElement): void => {
@@ -73,33 +98,27 @@ const stopMediaElement = (video: HTMLVideoElement): void => {
 };
 
 const lockFrameHeight = (iframe: HTMLIFrameElement): void => {
-  if (iframe.style.height || iframe.hasAttribute(SUSPENDED_HEIGHT_ATTR)) return;
+  if (iframe.style.height) return;
   const height = iframe.getBoundingClientRect().height;
   if (height <= 0) return;
   iframe.style.height = `${height}px`;
-  iframe.setAttribute(SUSPENDED_HEIGHT_ATTR, String(height));
+  lockedFrameHeights.set(iframe, iframe.style.height);
 };
 
 const suspendFrame = (iframe: HTMLIFrameElement): void => {
-  if (!iframe.hasAttribute(SUSPENDED_SRC_ATTR)) {
-    iframe.setAttribute(SUSPENDED_SRC_ATTR, iframe.getAttribute('src') ?? '');
-    lockFrameHeight(iframe);
-  }
-  if (iframe.getAttribute('src') !== 'about:blank') {
-    iframe.setAttribute('src', 'about:blank');
-  }
+  const src = iframe.getAttribute('src');
+  if (src === BLANK_FRAME_SRC) return;
+  suspendedSources.set(iframe, src);
+  lockFrameHeight(iframe);
+  iframe.src = BLANK_FRAME_SRC;
 };
 
 const restoreFrame = (iframe: HTMLIFrameElement): void => {
-  if (!iframe.hasAttribute(SUSPENDED_SRC_ATTR)) return;
-  const suspended = iframe.getAttribute(SUSPENDED_SRC_ATTR) ?? '';
-  iframe.removeAttribute(SUSPENDED_SRC_ATTR);
-  if (suspended) iframe.setAttribute('src', suspended);
-  else iframe.removeAttribute('src');
-  if (iframe.hasAttribute(SUSPENDED_HEIGHT_ATTR)) {
-    iframe.style.height = '';
-    iframe.removeAttribute(SUSPENDED_HEIGHT_ATTR);
-  }
+  restoreSource(iframe, BLANK_FRAME_SRC);
+  const lockedHeight = lockedFrameHeights.get(iframe);
+  if (lockedHeight === undefined) return;
+  lockedFrameHeights.delete(iframe);
+  if (iframe.style.height === lockedHeight) iframe.style.height = '';
 };
 
 const framePlayer = (iframe: HTMLIFrameElement): PausablePlayer | undefined => {
