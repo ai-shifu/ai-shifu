@@ -1603,6 +1603,8 @@ test('GPT Send during setup uses the original call once and accepts speech befor
     'Say "why"?',
     'Here is why.',
   ]);
+  await expect(end).toHaveCount(0);
+  await page.getByRole('textbox').clear();
   await end.click();
   expect(account.sessions).toBe(1);
 });
@@ -1615,6 +1617,7 @@ test('GPT editing leaves the muted call playing until Send and a rejection prese
   await mute.click();
   const draft = page.getByRole('textbox');
   await draft.fill('Ask instead');
+  await expect(end).toHaveCount(0);
   expect((await audio()).rms).toBeGreaterThan(0.08);
   await expect(unmute).toBeEnabled();
   await page
@@ -1648,6 +1651,8 @@ test('GPT editing leaves the muted call playing until Send and a rejection prese
     typedEvent('text_delivery', { outcome: 'rejected' }),
     typedEvent('text_reply', { outcome: 'rejected' }),
   ]);
+  await expect(end).toHaveCount(0);
+  await page.getByRole('textbox').clear();
   await end.click();
   await expect.poll(() => account.saved.length).toBe(2);
   await reopen(page, account);
@@ -1891,6 +1896,8 @@ test('GPT local Send failure leaves the old answer playing and the draft editabl
     'First step.',
   ]);
   expect(await typedEvents(page)).toEqual([]);
+  await expect(end).toHaveCount(0);
+  await page.getByRole('textbox').clear();
   await end.click();
 });
 
@@ -1946,6 +1953,8 @@ test('GPT freezes the visible dialogue and both tracks while replacement is unce
   await expect(mute).toBeEnabled();
   await expect.poll(async () => (await peer()).received).toBeGreaterThan(0.02);
   await expect(page.getByRole('textbox')).toHaveValue(longQuestion);
+  await expect(end).toHaveCount(0);
+  await page.getByRole('textbox').clear();
   await end.click();
 });
 

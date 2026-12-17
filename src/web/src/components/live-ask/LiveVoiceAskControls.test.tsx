@@ -357,6 +357,46 @@ it('does not show pause state belonging to another input anchor', () => {
   ).not.toBeInTheDocument();
 });
 
+it.each(['live', 'muted'] as const)(
+  'shows only the %s microphone and Send while drafting in GPT Live',
+  microphoneMode => {
+    const controller = mockLiveVoiceController({
+      liveProvider: 'openai',
+      anchorElementBid: 'anchor',
+      open: true,
+      state: 'listening',
+      microphoneMode,
+    });
+    const composer = (value: string, textPending = false) => (
+      <LiveVoiceFollowUpInput
+        {...inputProps}
+        target={target}
+        controller={{ ...controller, textPending }}
+        value={value}
+      />
+    );
+    const { rerender } = render(composer('Can you show me?'));
+    const mic = screen.getByRole('button', {
+      name:
+        microphoneMode === 'live'
+          ? 'module.chat.liveVoiceMute'
+          : 'module.chat.liveVoiceUnmute',
+    });
+    const action = screen.getByRole('button', {
+      name: 'module.chat.liveVoiceSend',
+    });
+    expect(screen.getAllByRole('button')).toEqual([mic, action]);
+    rerender(composer('Can you show me?', true));
+    expect(action).toHaveAccessibleName('module.chat.liveVoiceEnd');
+    repeatEnter(action);
+    expect(controller.end).not.toHaveBeenCalled();
+    rerender(composer(''));
+    expect(action).toHaveAccessibleName('module.chat.liveVoiceEnd');
+    fireEvent.click(action);
+    expect(controller.end).toHaveBeenCalledTimes(1);
+  },
+);
+
 it('keeps the same X and teacher ring while toggling only the microphone', () => {
   const controller = mockLiveVoiceController({
     anchorElementBid: 'anchor',
