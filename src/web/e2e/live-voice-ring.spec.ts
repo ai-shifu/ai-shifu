@@ -14,9 +14,13 @@ for (const width of [390, 1200]) {
     await page.setContent(`
       <style>
         button { --primary: #0f63ee; border: 0; padding: 0; background: none; }
-        main { display: inline-flex; background: white; }
+        * { box-sizing: border-box; }
+        main.composer { width: 260px; border-color: white; box-shadow: none; }
       </style>
-      <main><button class="action voiceActive"></button></main>
+      <main class="composer">
+        <textarea class="draft" rows="1"></textarea>
+        <button class="action voiceActive"></button>
+      </main>
     `);
     await page.addStyleTag({ content: css });
 
@@ -47,9 +51,15 @@ for (const width of [390, 1200]) {
     const loudSpeech = await measure(1, 0);
     const rest = await measure(0, 1);
     const inhale = await measure(0.32, 1);
-    expect(box.width).toBe(width === 390 ? 32 : 34);
-    expect(rest.diameter).toBeCloseTo(width === 390 ? 40.118 : 43.232);
-    expect(loudSpeech.diameter).toBeCloseTo(width === 390 ? 43.948 : 48.16);
+    const disc = await button.evaluate(element => {
+      const style = getComputedStyle(element, '::before');
+      return element.getBoundingClientRect().width - 2 * parseFloat(style.left);
+    });
+    expect(box.width).toBe(32);
+    expect(bounds.height).toBe(34);
+    expect(disc).toBe(20);
+    expect(rest.diameter).toBeCloseTo(28.16);
+    expect(loudSpeech.diameter).toBeCloseTo(32);
     expect(rest.diameter).toBeCloseTo(quietSpeech.diameter);
     expect(inhale.diameter - rest.diameter).toBeGreaterThan(1.5);
     expect(inhale.diameter).toBeLessThan(loudSpeech.diameter);
@@ -71,7 +81,7 @@ for (const width of [390, 1200]) {
       const gap = await image
         .clone()
         .extract({
-          left: centerX + box.width / 2,
+          left: centerX + disc / 2,
           top: centerY,
           width: 2,
           height: 1,
@@ -82,8 +92,8 @@ for (const width of [390, 1200]) {
       const { info } = await image
         .trim({ threshold: 15 })
         .toBuffer({ resolveWithObject: true });
-      expect(info.width).toBeGreaterThan(box.width);
-      expect(info.height).toBeGreaterThan(box.height);
+      expect(info.width).toBeGreaterThan(disc);
+      expect(info.height).toBeGreaterThan(disc);
       expect(info.height).toBeLessThan(bounds.height);
       expect(
         -info.trimOffsetLeft! + info.width / 2,

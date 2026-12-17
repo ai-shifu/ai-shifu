@@ -1,3 +1,11 @@
+.inputGroup:global(.input-container) {
+  border-radius: 28px;
+
+  textarea {
+    line-height: 20px;
+  }
+}
+
 .askBlock {
   background: rgba(235, 235, 235, 0.5);
   border-radius: 8px;

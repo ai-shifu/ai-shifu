@@ -15,9 +15,9 @@
   .draft {
     flex: 1;
     min-width: 0;
-    min-height: 54px;
-    padding: 17px 0;
-    padding-inline-start: 18px;
+    min-height: 32px;
+    padding: 6px 0;
+    padding-inline-start: 14px;
     border: 0;
     background: transparent;
     color: #0a0a0a;
@@ -37,10 +37,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  margin-block: 9px;
-  margin-inline-start: 4px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   color: #334155;
 
@@ -63,16 +61,16 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
-  margin: 10px;
+  width: 32px;
+  height: 32px;
+  margin-inline: 3px;
   border-radius: 50%;
   color: white;
 
   &::before {
     content: '';
     position: absolute;
-    inset: 0;
+    inset: 4px;
     border-radius: inherit;
     background: var(--primary);
   }
@@ -83,7 +81,7 @@
 
   &:focus-visible {
     outline: 2px solid var(--primary);
-    outline-offset: 3px;
+    outline-offset: -2px;
   }
 
   &:disabled {
@@ -91,8 +89,10 @@
   }
 }
 
-// Reduce the diameter by the same amount at every voice level.
-$ring-trim: 2px;
+// Make room for the ring inside the same 32px target as Send.
+.voiceActive::before {
+  inset: 6px;
+}
 
 .voiceActive::after {
   // The quietest speech and the bottom of a silent breath share a size.
@@ -107,34 +107,13 @@ $ring-trim: 2px;
   content: '';
   position: absolute;
   // Whole-pixel edges keep the ring concentric when the browser snaps to pixels.
-  inset: -5px;
+  inset: 0;
   transform-origin: center;
   border: 2px solid var(--primary);
   border-radius: inherit;
   pointer-events: none;
   opacity: calc(0.25 + 0.4 * var(--voice-level, 0));
-  transform: scale(calc(1 - $ring-trim / 44px + 0.14 * var(--ring-size)));
-}
-
-@media (max-width: 760px) {
-  .composer .draft {
-    min-height: 48px;
-    padding-block: 14px;
-  }
-
-  .microphone {
-    margin-block: 6px;
-  }
-
-  .action {
-    width: 32px;
-    height: 32px;
-    margin: 8px;
-  }
-
-  .voiceActive::after {
-    transform: scale(calc(0.98 - $ring-trim / 42px + 0.114 * var(--ring-size)));
-  }
+  transform: scale(calc(0.85 + 0.15 * var(--ring-size)));
 }
 
 .icon {
@@ -144,11 +123,6 @@ $ring-trim: 2px;
   opacity: 0;
   transform: scale(0.72);
   pointer-events: none;
-}
-
-.stop {
-  width: 20px;
-  height: 20px;
 }
 
 .shown {

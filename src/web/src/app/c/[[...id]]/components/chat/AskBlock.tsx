@@ -954,7 +954,8 @@ export default function AskBlock({
               disabled={isLive}
               locale={markdownFlowLocale}
               lang=''
-              placeholder={t('module.chat.askContent')}
+              placeholder={t('module.chat.liveVoicePlaceholder')}
+              title={t('module.chat.askContent')}
               value={inputValue}
               onChange={handleInputChange}
               onSend={handleSendCustomQuestion}

@@ -200,11 +200,7 @@ export const LiveVoiceFollowUpInput = ({
         <X
           aria-hidden
           strokeWidth={2.5}
-          className={cn(
-            styles.icon,
-            styles.stop,
-            action === 'stop' && styles.shown,
-          )}
+          className={cn(styles.icon, action === 'stop' && styles.shown)}
         />
         {action === 'start' && pending && (
           <Loader2
