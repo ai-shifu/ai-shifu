@@ -86,7 +86,13 @@ export const LiveVoiceFollowUpInput = ({
   const ready =
     controller.readiness === 'ready' ||
     (ownsTarget && controller.state !== 'ended');
-  const hasText = !!value.trim();
+  const blocked =
+    controller.readiness === 'busy' ||
+    (!ownsTarget &&
+      controller.state !== 'ended' &&
+      !!controller.anchorElementBid);
+  const gpt = controller.liveProvider === 'openai';
+  const hasText = !blocked && !!value.trim();
   const inVoice =
     ownsTarget &&
     controller.open &&
@@ -99,6 +105,7 @@ export const LiveVoiceFollowUpInput = ({
   const textPending = ownsTarget && controller.textPending;
   const canStart =
     ready &&
+    !blocked &&
     !pending &&
     !textPending &&
     !(
@@ -107,7 +114,14 @@ export const LiveVoiceFollowUpInput = ({
         controller.state === 'reconnecting')
     );
   const canSend = hasText && ready && !textPending;
-  const action = hasText || !ready ? 'send' : inVoice ? 'stop' : 'start';
+  const gptOpen = gpt && ownsTarget && controller.open && !controller.paused;
+  const action = blocked
+    ? 'start'
+    : hasText || (!ready && !gpt)
+      ? 'send'
+      : inVoice || (gpt && pending)
+        ? 'stop'
+        : 'start';
   const active = action === 'stop' && !pending;
   const ringRef = useVoiceRing(active, controller.readVoiceLevel);
   const busy = action === 'send' ? textPending : pending;
@@ -120,29 +134,38 @@ export const LiveVoiceFollowUpInput = ({
 
   return (
     <div className={styles.composer}>
-      <Textarea
-        minRows={1}
-        disabled={!ready}
-        aria-label={t('module.chat.liveVoicePlaceholder')}
-        placeholder={t('module.chat.liveVoicePlaceholder')}
-        className={styles.draft}
-        value={value}
-        onChange={onChange}
-        onKeyDown={event => {
-          if (
-            mobile ||
-            event.key !== 'Enter' ||
-            event.shiftKey ||
-            event.nativeEvent.isComposing ||
-            event.keyCode === 229
-          )
-            return;
-          event.preventDefault();
-          // Keyboard submission never dispatches the context-sensitive action.
-          if (canSend) onSend('keyboard');
-        }}
-      />
-      {action === 'stop' && (
+      {blocked ? (
+        <span
+          role='status'
+          className='flex-1 self-center ps-4 text-sm text-muted-foreground'
+        >
+          {t('module.chat.liveVoiceBusy')}
+        </span>
+      ) : (
+        <Textarea
+          minRows={1}
+          disabled={!ready}
+          aria-label={t('module.chat.liveVoicePlaceholder')}
+          placeholder={t('module.chat.liveVoicePlaceholder')}
+          className={styles.draft}
+          value={value}
+          onChange={onChange}
+          onKeyDown={event => {
+            if (
+              mobile ||
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229
+            )
+              return;
+            event.preventDefault();
+            // Keyboard submission never dispatches the context-sensitive action.
+            if (canSend) onSend('keyboard');
+          }}
+        />
+      )}
+      {(gpt ? inVoice && !pending : action === 'stop') && (
         <button
           type='button'
           className={styles.microphone}
@@ -161,10 +184,27 @@ export const LiveVoiceFollowUpInput = ({
           />
         </button>
       )}
+      {gptOpen && action !== 'stop' && (
+        <button
+          type='button'
+          className={styles.microphone}
+          aria-label={t('module.chat.liveVoiceEnd')}
+          onClick={controller.end}
+        >
+          <X
+            aria-hidden
+            size={20}
+          />
+        </button>
+      )}
       <button
         type='button'
         ref={ringRef}
-        className={cn(styles.action, active && styles.voiceActive)}
+        className={cn(
+          styles.action,
+          active && styles.voiceActive,
+          blocked && styles.blocked,
+        )}
         aria-label={label}
         aria-busy={busy}
         disabled={
@@ -184,7 +224,7 @@ export const LiveVoiceFollowUpInput = ({
           else controller.startMicrophone(target);
         }}
       >
-        {ready && (
+        {(ready || blocked || gpt) && (
           <AudioLines
             aria-hidden
             className={cn(
@@ -239,7 +279,9 @@ export const LiveVoiceFollowUpControls = ({
           role='alert'
           className='text-destructive'
         >
-          {error ? (
+          {controller.liveProvider === 'openai' && error ? (
+            t(liveVoiceErrorPresentation(error).messageKey)
+          ) : error ? (
             <LiveVoiceErrorMessage
               error={error}
               diagnostic={controller.errorDiagnostic}

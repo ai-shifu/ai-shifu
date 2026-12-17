@@ -154,6 +154,7 @@ export interface OutlineItemUpdate {
 
 export interface LessonStudyRecords {
   elements: StudyRecordItem[];
+  live_provider?: 'openai' | 'google';
   follow_up_mode?: LessonFollowUpMode | null;
   last_progress_updated_at?: string | null;
   has_content_update_for_current_user?: boolean;

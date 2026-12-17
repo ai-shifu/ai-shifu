@@ -707,6 +707,60 @@ describe('Live turn report handoff', () => {
     },
   );
 
+  it('drains the original ordered GPT dialogue once before replacement', async () => {
+    const committed = jest.fn();
+    const writer = new LiveFollowUpTurnWriter(
+      'session-1',
+      committed,
+      jest.fn(),
+    );
+    const exchange = {
+      ...turn(1),
+      messageId: 's1',
+      replies: [
+        { messageId: 't1', text: 'Agreed.' },
+        { messageId: 't2', text: 'Agreed.' },
+      ],
+    };
+    const ack = {
+      ...acknowledgement,
+      message_id: 's1',
+      replies: [
+        { message_id: 't1', element_bid: 'answer-1' },
+        { message_id: 't2', element_bid: 'answer-2' },
+      ],
+    };
+    let complete!: () => void;
+    jest.mocked(commitLiveFollowUpTurn).mockReturnValueOnce(
+      new Promise(resolve => {
+        complete = () => resolve(ack);
+      }),
+    );
+    writer.enqueue([exchange]);
+    writer.enqueue([{ ...exchange, replies: [] }]);
+    const drained = writer.drain();
+    expect(writer.hasPendingTurns).toBe(true);
+    complete();
+    await drained;
+
+    expect(writer.hasPendingTurns).toBe(false);
+    expect(endLiveFollowUpSession).not.toHaveBeenCalled();
+    expect(commitLiveFollowUpTurn).toHaveBeenCalledTimes(1);
+    expect(commitLiveFollowUpTurn).toHaveBeenCalledWith(
+      'session-1',
+      expect.objectContaining({
+        message_id: 's1',
+        played_answer_transcript: '',
+        replies: [
+          { message_id: 't1', text: 'Agreed.' },
+          { message_id: 't2', text: 'Agreed.' },
+        ],
+      }),
+    );
+    expect(committed).toHaveBeenCalledTimes(1);
+    expect(committed).toHaveBeenCalledWith(exchange, ack);
+  });
+
   it('still publishes a final question with an empty interrupted answer', async () => {
     const committed = jest.fn();
     const writer = new LiveFollowUpTurnWriter(
@@ -783,9 +837,7 @@ describe('Live turn report handoff', () => {
   it('retries all retained reports when a failed backlog exceeds the unload budget', async () => {
     jest
       .mocked(commitLiveFollowUpTurn)
-      .mockRejectedValueOnce(new Error('network'))
-      .mockRejectedValueOnce(new Error('predecessor pending'))
-      .mockRejectedValueOnce(new Error('predecessor pending'));
+      .mockRejectedValueOnce(new Error('network'));
     const committed = jest.fn();
     const writer = new LiveFollowUpTurnWriter(
       'session-1',
@@ -803,12 +855,44 @@ describe('Live turn report handoff', () => {
       jest
         .mocked(commitLiveFollowUpTurn)
         .mock.calls.map(([, report]) => report.turn_index),
-    ).toEqual([1, 2, 3, 1, 2, 3]);
+    ).toEqual([1, 1, 2, 3]);
     expect(committed.mock.calls.map(([value]) => value.turnIndex)).toEqual([
       1, 2, 3,
     ]);
     expect(endLiveFollowUpSession).toHaveBeenCalledTimes(1);
     expect(finalizeLiveFollowUpSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps a queued exchange behind an unsuccessful progressive save', async () => {
+    let failFirst!: () => void;
+    jest.mocked(commitLiveFollowUpTurn).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        failFirst = () => reject(new Error('reply lost'));
+      }),
+    );
+    const committed = jest.fn();
+    const onError = jest.fn();
+    const writer = new LiveFollowUpTurnWriter('session-1', committed, onError);
+    writer.enqueue([turn(1)]);
+    writer.enqueue([turn(2)]);
+    failFirst();
+    await expect(writer.drain()).rejects.toThrow('was not saved');
+    expect(commitLiveFollowUpTurn).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(committed).not.toHaveBeenCalled();
+
+    await writer.finish('connection_error');
+    expect(finalizeLiveFollowUpSession).toHaveBeenCalledWith(
+      'session-1',
+      [
+        expect.objectContaining({ turn_index: 1 }),
+        expect.objectContaining({ turn_index: 2 }),
+      ],
+      'connection_error',
+    );
+    expect(committed.mock.calls.map(([report]) => report.turnIndex)).toEqual([
+      1, 2,
+    ]);
   });
 
   it('retains a failed normal report for idempotent finalization instead of discarding it', async () => {
@@ -840,9 +924,6 @@ describe('Live turn report handoff', () => {
       .mocked(commitLiveFollowUpTurn)
       .mockImplementation(async (_, report) => {
         calls += 1;
-        if (calls === 2 || calls === 3) {
-          throw new Error('offline');
-        }
         // The server acknowledges durable indices without another write.
         if (!durable.has(report.turn_index)) {
           expect(report.turn_index).toBe(durable.size + 1);
@@ -872,7 +953,7 @@ describe('Live turn report handoff', () => {
     );
     await writer.finish('connection_error');
     expect(inserted).toEqual([1, 2, 3]);
-    expect(calls).toBe(6);
+    expect(calls).toBe(4);
     expect(committed.mock.calls.map(([value]) => value.turnIndex)).toEqual([
       1, 2, 3,
     ]);

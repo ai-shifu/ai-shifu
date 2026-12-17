@@ -168,10 +168,10 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
 ) -> None:
     from flaskr.api.llm.live_catalog import GEMINI_LIVE_MODEL_ID
 
-    live_availability = {"enabled": True}
+    available_models = {GEMINI_LIVE_MODEL_ID}
     monkeypatch.setattr(
         "flaskr.service.learn.learn_funcs.is_live_follow_up_model_available",
-        lambda model: live_availability["enabled"] and model == GEMINI_LIVE_MODEL_ID,
+        lambda model: model in available_models,
     )
 
     shifu_bid = "shifu-live-follow-up-tree"
@@ -273,10 +273,24 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
     assert result.outline_items[0].children[0].follow_up_mode == "live_voice"
     assert result.outline_items[1].follow_up_mode == "live_voice"
     assert result.outline_items[2].follow_up_mode == "disabled"
+    assert result.outline_items[1].__json__()["live_provider"] == "google"
     assert result.content_language is None
     assert "content_language" not in result.__json__()
 
-    live_availability["enabled"] = False
+    available_models.clear()
+    assert (
+        get_outline_item_tree(app, shifu_bid, "teacher-1", preview_mode=True)
+        .outline_items[1]
+        .follow_up_mode
+        == "disabled"
+    )
+    available_models.add(GEMINI_LIVE_MODEL_ID)
+    with app.app_context():
+        course = DraftShifu.query.filter_by(shifu_bid=shifu_bid).one()
+        course.ask_llm = "gpt-live-1.1"
+        db.session.commit()
+
+    # Gemini is still available, but a saved GPT selection must never fall back.
     unavailable_result = get_outline_item_tree(
         app, shifu_bid, "teacher-1", preview_mode=True
     )
@@ -285,7 +299,12 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
     assert unavailable_result.outline_items[1].follow_up_mode == "disabled"
     assert unavailable_result.outline_items[2].follow_up_mode == "disabled"
 
-    live_availability["enabled"] = True
+    available_models.add("gpt-live-1.1")
+    preview = get_outline_item_tree(app, shifu_bid, "teacher-1", preview_mode=True)
+    assert preview.outline_items[1].follow_up_mode == "live_voice"
+    assert preview.outline_items[1].__json__()["live_provider"] == "openai"
+    assert preview.outline_items[2].follow_up_mode == "disabled"
+
     for unsupported_model in (
         "gemini-3.1-flash-live-preview",
         "gemini-3.8-live-extended-thinking",

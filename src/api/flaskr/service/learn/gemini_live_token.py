@@ -11,7 +11,10 @@ from urllib.parse import urlsplit
 import requests
 from flaskr.util.datetime import now_utc, to_utc_iso
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from .live_follow_up_config import GEMINI_LIVE_MODEL_ID, LIVE_FOLLOW_UP_SESSION_SECONDS
+from .live_transport import LiveHistoryTurn
+
+GeminiLiveHistoryTurn = LiveHistoryTurn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,7 +28,7 @@ GEMINI_LIVE_CONSTRAINED_ENDPOINT = (
     "BidiGenerateContentConstrained"
 )
 GEMINI_LIVE_TOKEN_CONNECT_SECONDS = 30
-GEMINI_LIVE_TOKEN_LIFETIME_SECONDS = 15 * 60
+GEMINI_LIVE_TOKEN_LIFETIME_SECONDS = LIVE_FOLLOW_UP_SESSION_SECONDS
 GEMINI_LIVE_TOKEN_REQUEST_TIMEOUT_SECONDS = 10.0
 _ERROR_INVALID_CONFIGURATION = "invalid_configuration"
 _ERROR_INVALID_RESPONSE = "invalid_token_response"
@@ -108,14 +111,6 @@ def _bounded_token_request(
     if failed.is_set() or not body:
         raise GeminiLiveTokenError(_ERROR_PROVISION_FAILED)
     return body[0]
-
-
-@dataclass(frozen=True)
-class GeminiLiveHistoryTurn:
-    """One user or model turn used to seed a new Live session."""
-
-    role: str
-    text: str
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,4 @@
+import type { LiveTurnCommit } from './live-follow-up-turn-writer';
 import {
   mergeLiveTranscript,
   type GeminiLiveServerEvent,
@@ -21,15 +22,7 @@ export type GeminiLiveTurnIngestResult = {
   terminalTurnIndex: number | null;
 };
 
-export type GeminiLiveTurnCommit = {
-  turnIndex: number;
-  userTranscript: string;
-  playedAnswerTranscript: string;
-  fullAnswerTranscript: string;
-  interrupted: boolean;
-  usageMetadata: Record<string, unknown> | null;
-  latencyMs: number;
-};
+export type GeminiLiveTurnCommit = LiveTurnCommit;
 
 type OutputCheckpoint = {
   byteCount: number;

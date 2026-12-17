@@ -35,12 +35,13 @@ const scripts = Object.fromEntries(
   ]),
 );
 
-test('refresh and another page take over without waiting for old credentials', async ({
+test('refresh replaces a retired owner and a stale revision stops', async ({
   context,
   page,
 }) => {
   let revision: string | null = null;
   let issued = 0;
+  let retired = false;
   let lookups = 0;
   const expires = new Date(Date.now() + 900_000).toISOString();
   await context.route('http://localhost:43127/**', async route => {
@@ -49,7 +50,7 @@ test('refresh and another page take over without waiting for old credentials', a
     if (url.pathname === '/api/learn/live-follow-up/owner') {
       lookups++;
       return respond({
-        operation_status: revision ? 'issued' : 'missing',
+        operation_status: retired ? 'retired' : revision ? 'issued' : 'missing',
         admission_revision: revision,
         rotation_enabled: true,
       });
@@ -73,6 +74,7 @@ test('refresh and another page take over without waiting for old credentials', a
           rotation_enabled: true,
         });
       }
+      retired = false;
       issued++;
       revision = `revision-${issued}`;
       return respond({
@@ -130,6 +132,9 @@ test('refresh and another page take over without waiting for old credentials', a
   await page.getByRole('button', { name: 'Speak' }).click();
   await expect(page.locator('output')).toHaveText('ready');
   expect(issued).toBe(1);
+  // Simulate the server acknowledging the previous page’s end. Its
+  // credentials can remain outstanding even after the owner retires.
+  retired = true;
   await page.reload();
   await expect(page.locator('output')).toHaveText('idle');
   expect(issued).toBe(1);
@@ -138,6 +143,10 @@ test('refresh and another page take over without waiting for old credentials', a
   expect(issued).toBe(2);
   expect(Date.parse(expires)).toBeGreaterThan(Date.now());
 
+  // A replacement after server retirement still fences an old tab whose
+  // heartbeat has not yet detected the loss. An issued owner is tested with
+  // the actual learner controls in live-voice-session.spec.
+  retired = true;
   const other = await context.newPage();
   await other.goto('http://localhost:43127/');
   expect(issued).toBe(2);

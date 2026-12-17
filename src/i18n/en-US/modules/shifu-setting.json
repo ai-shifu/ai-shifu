@@ -128,7 +128,8 @@
   "imageFormatHint": "Used on the course card and learner page. JPG or PNG{hasLimit, select, true {, up to {maxSize}} other {}}, 1:1 recommended",
   "inputKeywords": "Enter a keyword and press Enter",
   "keywords": "Course keywords",
-  "liveVoiceDescription": "Choose a Gemini preset voice for live follow-up conversations.",
+  "liveModelLabel": "Live model",
+  "liveVoiceDescription": "Choose a voice for the selected Live model.",
   "liveVoiceLabel": "Live conversation voice",
   "liveVoicePreviewHint": "Save these settings, then click Ask in the course preview to try the full voice conversation.",
   "liveVoiceStyles": {

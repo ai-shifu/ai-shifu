@@ -303,10 +303,17 @@ def test_save_and_get_shifu_draft_info_roundtrip_ask_provider_config(
     assert detail.ask_provider_config == ask_provider_config
 
 
-def test_save_live_follow_up_defaults_voice_and_persists_provider_contract(
-    app: object, monkeypatch: object
+@pytest.mark.parametrize(
+    ("model", "voice", "saved_voice"),
+    [
+        ("gemini-3.8-live", None, "Kore"),
+        ("gpt-live-1.1", None, "marin"),
+        ("gpt-live-1.1", "willow", "willow"),
+    ],
+)
+def test_save_and_reopen_live_follow_up_preserves_model_and_voice(
+    app: object, monkeypatch: object, model: str, voice: str | None, saved_voice: str
 ) -> None:
-    from flaskr.api.llm.live_catalog import GEMINI_LIVE_MODEL_ID
     from flaskr.service.shifu import shifu_draft_funcs
     from flaskr.service.shifu.models import DraftShifu
 
@@ -328,15 +335,15 @@ def test_save_live_follow_up_defaults_voice_and_persists_provider_contract(
         shifu_price=1.23,
         shifu_system_prompt="",
         base_url="http://localhost:5000",
-        ask_model=GEMINI_LIVE_MODEL_ID,
+        ask_model=model,
         ask_provider_config={
             "provider": "llm",
             "mode": "provider_only",
-            "config": {},
+            "config": {"live_voice": voice} if voice else {},
         },
     )
 
-    assert result.ask_provider_config["config"]["live_voice"] == "Kore"
+    assert result.ask_provider_config["config"]["live_voice"] == saved_voice
     assert result.follow_up_mode == "live_voice"
     with app.app_context():
         latest = (
@@ -347,7 +354,7 @@ def test_save_live_follow_up_defaults_voice_and_persists_provider_contract(
         assert json.loads(latest.ask_provider_config) == {
             "provider": "llm",
             "mode": "provider_only",
-            "config": {"live_voice": "Kore"},
+            "config": {"live_voice": saved_voice},
         }
 
     detail = shifu_draft_funcs.get_shifu_draft_info(
@@ -356,6 +363,9 @@ def test_save_live_follow_up_defaults_voice_and_persists_provider_contract(
         shifu_id=shifu_bid,
         base_url="http://localhost:5000",
     )
+    assert detail.model == result.model == "1"
+    assert detail.ask_model == result.ask_model == model
+    assert detail.ask_provider_config == result.ask_provider_config
     assert detail.follow_up_mode == "live_voice"
     assert detail.__json__()["follow_up_mode"] == "live_voice"
 

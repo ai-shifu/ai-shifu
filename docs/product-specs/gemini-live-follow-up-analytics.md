@@ -1,12 +1,12 @@
 ---
-title: Embedded Gemini Live Follow-Up Analytics
+title: Embedded Live Follow-Up Analytics
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 canonical: true
 ---
 
-# Embedded Gemini Live Follow-Up Analytics
+# Embedded Live Follow-Up Analytics
 
 This is the v2 product contract for Live input in the existing AskBlock. Follow
 [the shared privacy and delivery rules](../references/frontend-product-analytics.md).
@@ -47,6 +47,76 @@ attempt/session ID is collected, so exact conversion joins and attribution of
 an exchange to one input method are not supported. Grouping by course, lesson,
 mode, and surface uses only the IDs/enums below.
 
+## Provider attribution (2026-12-17)
+
+The daily and seven-day reports above compare voice adoption and reliability
+by provider. Group successful `creator_shifu_setting_save` events in Live mode
+and all eligible learner Live events below by the optional field
+`live_provider` (`google` or `openai`). Derive it from the selected model
+at save time or the effective lesson provider. Omit unknown values and treat
+missing historical fields as unattributed. Keep the existing names, payload
+allowlists, deduplication scopes and exclusions including preview and classroom.
+Never collect audio, captions, model responses, SDP, credentials or device IDs.
+
+Count each successful save once. A blocked Start is a readiness exposure
+(`busy`, once per panel opening like other states), outside the connection
+denominator. If the service is ready but the owner lookup fails, Start stays
+disabled. Keep a previously confirmed `busy` state for the same panel.
+Otherwise report `checking` until the next probe.
+Each fresh GPT voice or typed start counts one `user_start` attempt and one
+terminal result, even after retirement of a previous revision.
+An applied mute toggle counts once, including unmute. Explicit resume reuses
+the connection. Count one end per connected session including a paused session.
+Use `timeout` for scheduled expiry and `connection_error` for a dropped peer.
+Only playback with a paired question contributes to exchange share. GPT
+estimates playback from the local audio signal during each caption interval.
+On interruption only the already displayed prefix counts. Caption delivery alone never counts. Delivery failures cannot
+change saving, audio, controls or history.
+
+The historical renewal sections below apply only to Gemini.
+For either provider, a current session now blocks other Start controls even
+where server rotation is enabled. A retired revision can still be replaced.
+Both providers wait for the preceding transcript on a manual restart from the same page.
+
+### GPT typed entry and replacement
+
+Compare typed adoption, delivery, first audible replies and the cost of
+restarts in the same UTC daily and seven-day aggregate report. Use the
+existing guest and member population on read and listen surfaces. Exclude
+classroom, preview, ordinary written follow-ups, passive edits, invalid
+lengths and duplicate clicks. Group by the existing course and outline
+IDs, mode, surface and `live_provider=openai`. Those five fields and the
+bounded fields below form the complete payload. Do not send question text,
+audio, session or event identifiers, token counts or provider diagnostics.
+
+- Count one `learner_voice_follow_up_text_submit` with `submission_method`
+  (keyboard or button) and `interrupted` (boolean) on successful local
+  submission. Startup input requires a connected session and a registered
+  question. A running update requires a successful send and local insertion.
+- Count `learner_voice_follow_up_text_delivery` once per attributable running
+  update outcome with `outcome` (accepted or rejected). Match by peer and
+  outgoing event ID. Missing acknowledgments remain unknown. Report raw
+  counts by outcome because startup input has no append receipt.
+- Count one `learner_voice_follow_up_text_reply` per submitted question with
+  `outcome` (audible, timeout, rejected or cancelled). The first new playback
+  wins even before a receipt. The wait ends after 20 seconds, on rejection,
+  superseding input, pause or End. Compare audible events with all text
+  submits. Captions, receipts, persistence retries and stale audio never count.
+- Count `learner_voice_follow_up_restart_attempt` once on routing a valid
+  long question to replacement. Count one
+  `learner_voice_follow_up_restart_result` with `outcome` (success, refused,
+  failed or cancelled) on registration, pre-handover refusal, failure or
+  cancellation. Divide each outcome by attempts. Neither new sessions nor
+  retries of metadata lookups enter these counts. Replacements retain the
+  original session's start, end and microphone adoption metrics.
+
+The controller keeps per-request receipt and reply state in memory and
+guards each replacement result. Report receipt counts separately from
+spoken replies and saved history. These additive events need no backfill.
+Keep earlier Gemini counts and separate the providers at rollout. Browser
+tests exercise exact payloads, duplicate or absent receipts, failure and
+throwing tracking alongside real WebRTC audio.
+
 ## Population, triggers, and deduplication
 
 ### Shared composer action (2026-12-16)
@@ -54,8 +124,9 @@ mode, and surface uses only the IDs/enums below.
 To measure whether learners use temporary mute while staying in voice chat,
 the adoption report counts `learner_voice_follow_up_mute_change` by `muted`
 in UTC daily and rolling seven-day windows. Emit once per applied user toggle
-on an attached microphone, with only the four common fields and the new
-boolean state. Users can mute during setup or renewal, but can only unmute
+on an attached microphone. Send only `shifu_bid`, `outline_bid`, `learning_mode`,
+`surface`, the optional `live_provider` and the boolean `muted`.
+Users can mute during setup or renewal, but can only unmute
 after setup completes. Include guests and members in read and listen modes. Exclude
 preview, classroom, disabled or inactive controls, and automatic changes during
 editing, reconnect, pause or teardown. This synchronous state change has no
@@ -136,8 +207,10 @@ Live panels, including panels that never start a connection. Each mounted
 AskBlock retains a set of observed states per opening and course/lesson/anchor/
 surface. The first visible state has `initial=true`; each subsequently observed
 state is emitted once with `initial=false`. Polling, repeated states, StrictMode
-effects and rerenders do not inflate counts. Closing, unmounting, or changing
-that scope starts a new exposure unit. Background-only states are not observed;
+effects and rerenders do not inflate counts. Provider attribution reflects what
+the panel knew at the time of each exposure. A provider update alone does
+not count the same state twice. Closing, unmounting, or changing that scope
+starts a new exposure unit. Background-only states are not observed;
 foregrounding can report the current state without resetting deduplication.
 An active same-anchor connection reports `ready` even if a background service
 probe is unready, matching the input's readiness bypass. Other disabling reasons
@@ -152,7 +225,11 @@ with terminal cancellation events: closing before ready cannot prove abandonment
 | `learner_voice_follow_up_attempt`           | Once after discovery classifies accepted input, before minting; an earlier failure emits the attempt before its result | `connection_reason`                     |
 | `learner_voice_follow_up_result`            | Once per attempt: setup and playback ready, pre-connection failure, or cancellation                              | `connection_reason`, `outcome`, `error_code` |
 | `learner_voice_follow_up_session_end`       | Once per connected session after teardown and bounded local turn reconciliation, independent of HTTP persistence | `duration_ms`, `had_exchange`, `end_reason` |
-| `learner_voice_follow_up_text_submit`       | Once per locally accepted explicit text submit, before sending/queueing; not a delivery acknowledgement          | `submission_method`, `interrupted`          |
+| `learner_voice_follow_up_text_submit`       | Once on local acceptance as defined above for GPT and before sending or queueing for Gemini                      | `submission_method`, `interrupted`          |
+| `learner_voice_follow_up_text_delivery`     | Once per matched GPT append receipt or rejection                                                                  | `outcome`                                  |
+| `learner_voice_follow_up_text_reply`        | First audible onset, timeout, rejection or cancellation for the submitted GPT question                           | `outcome`                                  |
+| `learner_voice_follow_up_restart_attempt`   | Once per GPT question routed to replacement                                                                       | none                                       |
+| `learner_voice_follow_up_restart_result`    | Once when that replacement settles                                                                                | `outcome`                                  |
 | `learner_voice_follow_up_microphone_result` | Once when an explicit on/off operation settles; editing/navigation may cancel a pending on operation             | `enabled`, `outcome`, `error_code`          |
 | `learner_voice_follow_up_mute_change`       | Once after each deliberate input-only mute or unmute                                                               | `muted`                                     |
 | `learner_voice_follow_up_pause`             | Once when an already connected session transitions from active to paused and capture/playback are stopped        | `reason`                                    |
@@ -260,20 +337,23 @@ Consumers must split session-end/exchange and pause reports at this revision's
 actual deployment timestamp; renewal events start then, without backfill or
 dual write. This section supersedes earlier no-automatic-rollover wording.
 
-Common fields are exactly `shifu_bid` and `outline_bid` (stable, high-cardinality
+Common fields include optional `live_provider=google|openai` plus `shifu_bid` and `outline_bid` (stable, high-cardinality
 pseudonymous course/lesson IDs for aggregate grouping), `learning_mode=read|listen`,
 and `surface=read_content|listen_player` (low-cardinality non-personal enums).
 All other fields are low-cardinality non-personal scalars:
 
 - `connection_reason=user_start|takeover|expiry|connection_lost` for explicit
   and renewal connection attempt/result events only.
-- `state=checking|warming|unavailable|ready` and boolean `initial` for readiness
+- `state=checking|warming|unavailable|busy|ready` and boolean `initial` for readiness
   only; neither a retry countdown nor internal credential timing is collected.
 - `submission_method=keyboard|button`; `interrupted` is boolean.
 - `enabled` is the requested boolean microphone state.
 - `reason=panel_closed|page_hidden|audio_replaced|microphone_off` for pause events only.
-- `outcome=success|failed|cancelled`.
-- `error_code=none|microphone_denied|microphone_unavailable|microphone_busy|audio_unavailable|session_create_failed|session_expired|capacity_exceeded|origin_rejected|configuration_error|network_error|websocket_failed|server_error|unknown`.
+- `outcome=success|failed|cancelled` for connection and microphone events.
+- GPT delivery uses `outcome=accepted|rejected`, reply uses
+  `outcome=audible|timeout|rejected|cancelled` and replacement uses
+  `outcome=success|refused|failed|cancelled`.
+- `error_code=none|microphone_denied|microphone_unavailable|microphone_busy|audio_unavailable|session_create_failed|session_expired|capacity_exceeded|origin_rejected|configuration_error|network_error|websocket_failed|server_error|reply_timeout|restart_limit|text_failed|unknown`.
 - `duration_ms` is a finite nonnegative integer measured to transport teardown,
   including paused wall-clock time; it is not active-speaking time.
 - `had_exchange` means a finalized turn has a final user input and nonempty

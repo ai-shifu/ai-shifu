@@ -36,7 +36,7 @@ from flaskr.service.learn.learn_dtos import (
     RunMarkdownFlowDTO,
 )
 from flaskr.service.learn.learn_funcs import (
-    available_follow_up_mode,
+    follow_up_presentation,
     get_current_lesson_outline,
     get_learn_record,
     resolve_outline_reconciliation,
@@ -227,9 +227,11 @@ def _require_draft_history_access(
         )
 
 
-def _retained_follow_up_mode(
+def _retained_follow_up(
     app: Flask, shifu_bid: str, outline_bid: str, source: LessonAttemptSource
-) -> Literal["text", "live_voice", "disabled"]:
+) -> tuple[
+    Literal["text", "live_voice", "disabled"], Literal["openai", "google"] | None
+]:
     from flaskr.service.learn.agent.lesson_source import resolve_requested_lesson_source
     from flaskr.service.learn.utils_v2 import get_follow_up_info_v2
     from flaskr.service.shifu.api import HistoryItem, get_shifu_struct
@@ -251,7 +253,7 @@ def _retained_follow_up_mode(
                 id=source.structure_row_id, shifu_bid=shifu_bid
             ).first()
             if row is None:
-                return "disabled"
+                return "disabled", None
             structure = HistoryItem.from_json(row.struct)
         info = get_follow_up_info_v2(
             app,
@@ -264,8 +266,8 @@ def _retained_follow_up_mode(
         )
     except AppError:
         # Missing historical configuration must not hide saved teaching.
-        return "disabled"
-    return available_follow_up_mode(info.ask_mode, info.ask_model)
+        return "disabled", None
+    return follow_up_presentation(info.ask_mode, info.ask_model)
 
 
 def _reconcile_completed_outline(
@@ -361,7 +363,7 @@ def get_listen_element_record(
         ),
     )
     if source is not None:
-        record.follow_up_mode = _retained_follow_up_mode(
+        record.follow_up_mode, record.live_provider = _retained_follow_up(
             app, shifu_bid, outline_bid, source
         )
     if started:

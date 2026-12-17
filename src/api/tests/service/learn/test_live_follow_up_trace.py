@@ -1,10 +1,14 @@
-"""Privacy and payload contracts for Gemini Live Langfuse tracing."""
+"""Privacy and payload contracts for Live Langfuse tracing."""
 
 from __future__ import annotations
 
+import pytest
 from flask import Flask
 from flaskr.service.learn import live_follow_up_trace as trace_module
-from flaskr.service.learn.live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from flaskr.service.learn.live_follow_up_config import (
+    GEMINI_LIVE_MODEL_ID,
+    GPT_LIVE_MODEL_ID,
+)
 from flaskr.service.learn.live_follow_up_persistence import (
     LiveTurnPersistenceInput,
     LiveTurnPersistenceResult,
@@ -46,8 +50,22 @@ def _walk(value: object) -> list[object]:
     return values
 
 
-def test_live_trace_records_only_final_transcripts_ids_latency_and_usage(
-    monkeypatch: object,
+@pytest.mark.parametrize(
+    ("model", "name", "usage_fields"),
+    [
+        (
+            GEMINI_LIVE_MODEL_ID,
+            "gemini_live_follow_up",
+            {"usage": {"input": 11, "output": 7, "total": 18}},
+        ),
+        (GPT_LIVE_MODEL_ID, "openai_live_follow_up", {}),
+    ],
+)
+def test_live_trace_records_only_final_transcripts_ids_latency_and_available_usage(
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    name: str,
+    usage_fields: dict[str, object],
 ) -> None:
     trace = _FakeTrace()
     root = _FakeRoot()
@@ -88,6 +106,7 @@ def test_live_trace_records_only_final_transcripts_ids_latency_and_usage(
         user_bid="user-1",
         shifu_bid="course-1",
         outline_item_bid="outline-1",
+        **({"model": model} if model == GPT_LIVE_MODEL_ID else {}),
     )
     live_trace.record_turn(
         LiveTurnPersistenceInput(
@@ -124,7 +143,7 @@ def test_live_trace_records_only_final_transcripts_ids_latency_and_usage(
             "client": client,
             "trace_payload": {
                 "id": "session-1",
-                "name": "gemini_live_follow_up",
+                "name": name,
                 "user_id": "user-1",
                 "session_id": "session-1",
                 "metadata": {
@@ -134,14 +153,14 @@ def test_live_trace_records_only_final_transcripts_ids_latency_and_usage(
                     "interaction_mode": "live_voice",
                 },
             },
-            "root_span_payload": {"name": "gemini_live_follow_up_session"},
+            "root_span_payload": {"name": f"{name}_session"},
         }
     ]
     assert len(root.generations) == 1
     generation = root.generations[0]
     assert generation.kwargs == {
-        "name": "gemini_live_follow_up_turn",
-        "model": GEMINI_LIVE_MODEL_ID,
+        "name": f"{name}_turn",
+        "model": model,
         "input": "final learner transcript",
         "metadata": {
             "live_turn_index": 3,
@@ -152,12 +171,7 @@ def test_live_trace_records_only_final_transcripts_ids_latency_and_usage(
             "usage_bid": "usage-1",
         },
     }
-    assert generation.end_calls == [
-        {
-            "output": "final played answer",
-            "usage": {"input": 11, "output": 7, "total": 18},
-        }
-    ]
+    assert generation.end_calls == [{"output": "final played answer", **usage_fields}]
     assert finalized == [
         {
             "trace": trace,

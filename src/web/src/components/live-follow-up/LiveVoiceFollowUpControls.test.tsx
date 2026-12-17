@@ -677,3 +677,27 @@ it('uses the same level for either speaker, stops sampling for reduced motion an
     else Reflect.deleteProperty(window, 'matchMedia');
   }
 });
+
+it('keeps a second passage blocked while the first owns a paused session', () => {
+  const controller = mockLiveVoiceController({
+    open: true,
+    paused: true,
+    anchorElementBid: 'other',
+    state: 'listening',
+  });
+  render(
+    <LiveVoiceFollowUpInput
+      {...inputProps}
+      controller={controller}
+      target={target}
+    />,
+  );
+  expect(screen.getByText('module.chat.liveVoiceBusy')).toBeVisible();
+  const start = screen.getByRole('button', {
+    name: 'module.chat.liveVoiceStartMicrophone',
+  });
+  expect(start).toBeDisabled();
+  fireEvent.click(start);
+  expect(controller.startMicrophone).not.toHaveBeenCalled();
+  expect(controller.close).not.toHaveBeenCalled();
+});

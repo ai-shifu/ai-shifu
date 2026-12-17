@@ -582,26 +582,13 @@ export default function ChatPage() {
     return '';
   }, [resolvedLessonId, tree]);
 
-  const currentLessonFollowUpMode = useMemo(() => {
-    if (!tree || !resolvedLessonId) {
-      return 'text' as const;
-    }
-    for (const catalog of tree.catalogs || []) {
-      const lesson = (catalog.lessons || []).find(
-        entry => entry.id === resolvedLessonId,
-      );
-      if (lesson) {
-        if (lesson.follow_up_mode === 'live_voice') {
-          return 'live_voice' as const;
-        }
-        if (lesson.follow_up_mode === 'disabled') {
-          return 'disabled' as const;
-        }
-        return 'text' as const;
-      }
-    }
-    return 'text' as const;
-  }, [resolvedLessonId, tree]);
+  const currentLesson = useMemo(
+    () =>
+      tree?.catalogs
+        ?.flatMap(catalog => catalog.lessons ?? [])
+        .find(lesson => lesson.id === resolvedLessonId),
+    [resolvedLessonId, tree],
+  );
 
   const onLessonSelect = ({ id }) => {
     const selection = applyLessonSelection({
@@ -900,7 +887,8 @@ export default function ChatPage() {
             titleLanguage={tree?.titleLanguage}
             contentLanguage={tree?.contentLanguage}
             lessonStatus={currentLessonStatus}
-            followUpMode={currentLessonFollowUpMode}
+            followUpMode={currentLesson?.follow_up_mode ?? 'text'}
+            liveProvider={currentLesson?.live_provider}
             lessonUpdate={onLessonUpdate}
             onGoChapter={onGoChapter}
             onPurchased={onPurchased}

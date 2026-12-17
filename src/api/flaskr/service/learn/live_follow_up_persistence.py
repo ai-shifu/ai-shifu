@@ -1,21 +1,26 @@
-"""Persist transcript-only Gemini Live turns and non-billable client usage."""
+"""Persist transcript-only Live turns and non-billable client usage."""
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
 import math
+import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
+from flaskr.service.common.models import raise_param_error
 from flaskr.service.learn.agent.lesson_record import claim_for_writing
 from flaskr.service.learn.ask.context import claim_follow_up_anchor
 from flaskr.service.learn.const import ROLE_STUDENT, ROLE_TEACHER
 from flaskr.service.learn.elements.element_types import ELEMENT_TYPE_CODES
-from flaskr.service.learn.elements.payloads import _serialize_payload
+from flaskr.service.learn.elements.payloads import (
+    _deserialize_payload,
+    _serialize_payload,
+)
 from flaskr.service.learn.learn_dtos import ElementPayloadDTO, ElementType
 from flaskr.service.learn.models import LearnGeneratedBlock, LearnGeneratedElement
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
@@ -34,7 +39,11 @@ from flaskr.service.shifu.consts import (
 )
 from sqlalchemy import func, text
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from .live_follow_up_config import (
+    GEMINI_LIVE_MODEL_ID,
+    live_provider,
+    live_usage_provider,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,6 +51,11 @@ if TYPE_CHECKING:
     from flask import Flask
 
 _LIVE_TURN_NAMESPACE = uuid.UUID("53108c61-7df0-5264-8f6c-f1438f13fd2a")
+
+
+# Keep each exchange's run-local event numbers disjoint, even with multiple replies.
+_LIVE_MESSAGE_SEQUENCE_STRIDE = 2048
+_LIVE_MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class LiveFollowUpPersistenceError(RuntimeError):
@@ -74,7 +88,7 @@ def live_follow_up_persistence_lock(
             connection.invalidate()
             raise
         if acquired != 1:
-            message = "Gemini Live persistence is busy"
+            message = "Live persistence is busy"
             raise LiveFollowUpPersistenceError(message)
         try:
             # Do not reuse a request's pre-lock repeatable-read snapshot.
@@ -91,7 +105,7 @@ def live_follow_up_persistence_lock(
                 # Cleanup cannot turn a durable write into a reported failure.
                 with contextlib.suppress(Exception):
                     connection.invalidate()
-                app.logger.warning("Gemini Live persistence lock cleanup failed")
+                app.logger.warning("Live persistence lock cleanup failed")
             except BaseException:
                 connection.invalidate()
                 raise
@@ -122,6 +136,24 @@ class LiveTurnPersistenceContext:
     request_id: str = ""
     trace_id: str = ""
     source_is_draft: bool = False
+    model: str = GEMINI_LIVE_MODEL_ID
+
+
+@dataclass(frozen=True)
+class LiveTurnReply:
+    """A separately displayed teacher message."""
+
+    message_id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class LiveTurnReplyResult:
+    """The persisted location for a teacher message."""
+
+    message_id: str
+    element_bid: str
+    block_bid: str
 
 
 @dataclass(frozen=True)
@@ -134,6 +166,8 @@ class LiveTurnPersistenceInput:
     interrupted: bool
     usage_metadata: dict[str, Any] | None = None
     latency_ms: int = 0
+    message_id: str | None = None
+    replies: tuple[LiveTurnReply, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +180,69 @@ class LiveTurnPersistenceResult:
     answer_element_bid: str = ""
     usage_bid: str = ""
     history_saved: bool = False
+    message_id: str | None = None
+    replies: tuple[LiveTurnReplyResult, ...] = ()
+
+
+def parse_live_turn_messages(
+    payload: dict[str, Any], *, max_transcript_chars: int
+) -> tuple[str | None, tuple[LiveTurnReply, ...] | None]:
+    """Validate the explicit display messages or recognize the legacy pair."""
+    if "message_id" not in payload and "replies" not in payload:
+        return None, None
+    message_id = payload.get("message_id")
+    replies = payload.get("replies")
+    if (
+        not isinstance(message_id, str)
+        or not _LIVE_MESSAGE_ID.fullmatch(message_id)
+        or not isinstance(replies, list)
+        or len(replies) >= _LIVE_MESSAGE_SEQUENCE_STRIDE
+        or not payload["user_transcript"].strip()
+    ):
+        raise_param_error("live_follow_up_turn")
+    message_ids = {message_id}
+    parsed: list[LiveTurnReply] = []
+    for reply in replies:
+        if not isinstance(reply, dict):
+            raise_param_error("live_follow_up_turn")
+        reply_id = reply.get("message_id")
+        text = reply.get("text")
+        if (
+            not isinstance(reply_id, str)
+            or not _LIVE_MESSAGE_ID.fullmatch(reply_id)
+            or reply_id in message_ids
+            or not isinstance(text, str)
+            or len(text) > max_transcript_chars
+            or not text.strip()
+        ):
+            raise_param_error("live_follow_up_turn")
+        message_ids.add(reply_id)
+        parsed.append(LiveTurnReply(reply_id, text))
+    return message_id, tuple(parsed)
+
+
+def live_turn_acknowledgement(
+    session_bid: str, turn_index: int, result: LiveTurnPersistenceResult
+) -> dict[str, object]:
+    """Serialize both legacy element IDs and V2 speaker message identities."""
+    return {
+        "session_bid": session_bid,
+        "turn_index": turn_index,
+        "history_saved": result.history_saved,
+        "ask_element_bid": result.ask_element_bid,
+        "answer_element_bid": result.answer_element_bid,
+        **(
+            {
+                "message_id": result.message_id,
+                "replies": [
+                    {"message_id": reply.message_id, "element_bid": reply.element_bid}
+                    for reply in result.replies
+                ],
+            }
+            if result.message_id is not None
+            else {}
+        ),
+    }
 
 
 def load_persisted_live_follow_up_turn(
@@ -155,25 +252,72 @@ def load_persisted_live_follow_up_turn(
     usage_bid = deterministic_live_turn_bid(session_bid, turn_index, "usage")
     usage = BillUsageRecord.query.filter(BillUsageRecord.usage_bid == usage_bid).first()
     if usage is None:
-        message = "Gemini Live durable turn is unavailable"
+        message = "Live durable turn is unavailable"
         raise LiveFollowUpPersistenceError(message)
     # Usage is written only after the history transaction. Usage-only turns
     # deliberately have no generated block and must stay history-free on retry.
     if not usage.generated_block_bid:
         return LiveTurnPersistenceResult(usage_bid=usage_bid)
+    result = _load_transcript_history(session_bid, turn_index)
+    if result is None:
+        message = "Live durable history is unavailable"
+        raise LiveFollowUpPersistenceError(message)
+    return replace(result, usage_bid=usage_bid)
+
+
+def _load_transcript_history(
+    session_bid: str, turn_index: int
+) -> LiveTurnPersistenceResult | None:
+    ask_element_bid = deterministic_live_turn_bid(
+        session_bid, turn_index, "ask-element"
+    )
+    ask_element = LearnGeneratedElement.query.filter_by(
+        element_bid=ask_element_bid
+    ).first()
+    if ask_element is None:
+        return None
+
+    message_id = _deserialize_payload(ask_element.payload).live_message_id
+    if message_id is None:
+        return LiveTurnPersistenceResult(
+            ask_block_bid=ask_element.generated_block_bid,
+            ask_element_bid=ask_element_bid,
+            answer_block_bid=deterministic_live_turn_bid(
+                session_bid, turn_index, "answer-block"
+            ),
+            answer_element_bid=deterministic_live_turn_bid(
+                session_bid, turn_index, "answer-element"
+            ),
+            history_saved=True,
+        )
+
+    answers = (
+        LearnGeneratedElement.query.filter(
+            LearnGeneratedElement.run_session_bid == session_bid,
+            LearnGeneratedElement.run_event_seq > ask_element.run_event_seq,
+            LearnGeneratedElement.run_event_seq
+            < ask_element.run_event_seq + _LIVE_MESSAGE_SEQUENCE_STRIDE,
+            LearnGeneratedElement.element_type == ElementType.ANSWER.value,
+        )
+        .order_by(LearnGeneratedElement.run_event_seq)
+        .all()
+    )
+    replies = tuple(
+        LiveTurnReplyResult(
+            payload.live_message_id, answer.element_bid, answer.generated_block_bid
+        )
+        for answer in answers
+        if (payload := _deserialize_payload(answer.payload)).live_message_id is not None
+        and payload.ask_element_bid == ask_element_bid
+    )
     return LiveTurnPersistenceResult(
-        ask_block_bid=deterministic_live_turn_bid(session_bid, turn_index, "ask-block"),
-        answer_block_bid=deterministic_live_turn_bid(
-            session_bid, turn_index, "answer-block"
-        ),
-        ask_element_bid=deterministic_live_turn_bid(
-            session_bid, turn_index, "ask-element"
-        ),
-        answer_element_bid=deterministic_live_turn_bid(
-            session_bid, turn_index, "answer-element"
-        ),
-        usage_bid=usage_bid,
+        ask_block_bid=ask_element.generated_block_bid,
+        ask_element_bid=ask_element_bid,
+        answer_block_bid=replies[0].block_bid if replies else "",
+        answer_element_bid=replies[0].element_bid if replies else "",
         history_saved=True,
+        message_id=message_id,
+        replies=replies,
     )
 
 
@@ -182,13 +326,16 @@ def _base_element_payload(
     turn: LiveTurnPersistenceInput,
     *,
     ask_element_bid: str | None = None,
+    message_id: str | None = None,
 ) -> ElementPayloadDTO:
     return ElementPayloadDTO(
         anchor_element_bid=context.anchor_element_bid,
         ask_element_bid=ask_element_bid,
         interaction_mode="live_voice",
+        live_provider=live_provider(context.model),
         live_session_bid=context.session_bid,
         live_turn_index=int(turn.turn_index),
+        live_message_id=message_id,
         interrupted=bool(turn.interrupted),
     )
 
@@ -270,25 +417,42 @@ def _persist_transcript_history(
     app: Flask,
     context: LiveTurnPersistenceContext,
     turn: LiveTurnPersistenceInput,
-) -> tuple[str, str, str, str, bool]:
-    user_text = str(turn.user_transcript or "").strip()
-    if not user_text:
-        return "", "", "", "", False
+) -> LiveTurnPersistenceResult:
+    user_text = turn.user_transcript
+    if not user_text.strip():
+        return LiveTurnPersistenceResult()
 
-    answer_text = str(turn.played_answer_transcript or "").strip()
+    explicit_messages = turn.replies is not None
+    answer_messages = (
+        turn.replies
+        if turn.replies is not None
+        else (LiveTurnReply("", turn.played_answer_transcript.strip()),)
+    )
+    event_base = turn.turn_index * (
+        _LIVE_MESSAGE_SEQUENCE_STRIDE if explicit_messages else 2
+    )
     ask_block_bid = deterministic_live_turn_bid(
         context.session_bid, turn.turn_index, "ask-block"
-    )
-    answer_block_bid = deterministic_live_turn_bid(
-        context.session_bid, turn.turn_index, "answer-block"
     )
     ask_element_bid = deterministic_live_turn_bid(
         context.session_bid, turn.turn_index, "ask-element"
     )
-    answer_element_bid = deterministic_live_turn_bid(
-        context.session_bid, turn.turn_index, "answer-element"
+    answer_ids = tuple(
+        LiveTurnReplyResult(
+            reply.message_id,
+            deterministic_live_turn_bid(
+                context.session_bid,
+                turn.turn_index,
+                "answer-element" if index == 0 else f"answer-element-{index}",
+            ),
+            deterministic_live_turn_bid(
+                context.session_bid,
+                turn.turn_index,
+                "answer-block" if index == 0 else f"answer-block-{index}",
+            ),
+        )
+        for index, reply in enumerate(answer_messages)
     )
-
     with unit_of_work():
         if (
             claim_for_writing(
@@ -299,7 +463,7 @@ def _persist_transcript_history(
             )
             is None
         ):
-            return "", "", "", "", False
+            return LiveTurnPersistenceResult()
         if context.preview_mode or context.source_is_draft:
             require_shifu_preview_permission(app, context.user_bid, context.shifu_bid)
         anchor_element = claim_follow_up_anchor(
@@ -310,23 +474,12 @@ def _persist_transcript_history(
             progress_record_bid=context.progress_record_bid,
         )
         if anchor_element is None:
-            return "", "", "", "", False
-        existing_blocks = {
-            row.generated_block_bid
-            for row in LearnGeneratedBlock.query.filter(
-                LearnGeneratedBlock.generated_block_bid.in_(
-                    [ask_block_bid, answer_block_bid]
-                )
-            ).all()
-        }
-        existing_elements = {
-            row.element_bid
-            for row in LearnGeneratedElement.query.filter(
-                LearnGeneratedElement.element_bid.in_(
-                    [ask_element_bid, answer_element_bid]
-                )
-            ).all()
-        }
+            return LiveTurnPersistenceResult()
+        # The entire exchange is committed together. Its first durable version
+        # also wins if the distinct usage write aborts and a retry changes text.
+        existing = _load_transcript_history(context.session_bid, turn.turn_index)
+        if existing is not None:
+            return existing
         max_block_position = int(
             db.session.query(func.max(LearnGeneratedBlock.position))
             .filter(
@@ -348,69 +501,73 @@ def _persist_transcript_history(
         )
         anchor_element_index = int(anchor_element.element_index or 0)
 
-        if ask_block_bid not in existing_blocks:
-            db.session.add(
-                _new_block(
-                    bid=ask_block_bid,
-                    context=context,
-                    content=user_text,
-                    role=ROLE_STUDENT,
-                    block_type=BLOCK_TYPE_MDASK_VALUE,
-                    position=max_block_position + 1,
-                )
+        db.session.add(
+            _new_block(
+                bid=ask_block_bid,
+                context=context,
+                content=user_text if explicit_messages else user_text.strip(),
+                role=ROLE_STUDENT,
+                block_type=BLOCK_TYPE_MDASK_VALUE,
+                position=max_block_position + 1,
             )
-        if answer_block_bid not in existing_blocks:
+        )
+        db.session.add(
+            _new_element(
+                bid=ask_element_bid,
+                block_bid=ask_block_bid,
+                context=context,
+                content=user_text if explicit_messages else user_text.strip(),
+                role="student",
+                element_type=ElementType.ASK,
+                element_index=anchor_element_index,
+                run_event_seq=event_base + 1,
+                sequence_number=max_sequence_number + 1,
+                payload=_base_element_payload(
+                    context, turn, message_id=turn.message_id
+                ),
+            )
+        )
+        for offset, (reply, identifiers) in enumerate(
+            zip(answer_messages, answer_ids, strict=True), 2
+        ):
             db.session.add(
                 _new_block(
-                    bid=answer_block_bid,
+                    bid=identifiers.block_bid,
                     context=context,
-                    content=answer_text,
+                    content=reply.text,
                     role=ROLE_TEACHER,
                     block_type=BLOCK_TYPE_MDANSWER_VALUE,
-                    position=max_block_position + 2,
+                    position=max_block_position + offset,
                 )
             )
-        if ask_element_bid not in existing_elements:
             db.session.add(
                 _new_element(
-                    bid=ask_element_bid,
-                    block_bid=ask_block_bid,
+                    bid=identifiers.element_bid,
+                    block_bid=identifiers.block_bid,
                     context=context,
-                    content=user_text,
-                    role="student",
-                    element_type=ElementType.ASK,
-                    element_index=anchor_element_index,
-                    run_event_seq=int(turn.turn_index) * 2 + 1,
-                    sequence_number=max_sequence_number + 1,
-                    payload=_base_element_payload(context, turn),
-                )
-            )
-        if answer_element_bid not in existing_elements:
-            db.session.add(
-                _new_element(
-                    bid=answer_element_bid,
-                    block_bid=answer_block_bid,
-                    context=context,
-                    content=answer_text,
+                    content=reply.text,
                     role="teacher",
                     element_type=ElementType.ANSWER,
                     element_index=anchor_element_index,
-                    run_event_seq=int(turn.turn_index) * 2 + 2,
-                    sequence_number=max_sequence_number + 2,
+                    run_event_seq=event_base + offset,
+                    sequence_number=max_sequence_number + offset,
                     payload=_base_element_payload(
                         context,
                         turn,
                         ask_element_bid=ask_element_bid,
+                        message_id=reply.message_id or None,
                     ),
                 )
             )
 
-    return (
-        ask_block_bid,
-        answer_block_bid,
-        ask_element_bid,
-        answer_element_bid,
-        True,
+    return LiveTurnPersistenceResult(
+        ask_block_bid=ask_block_bid,
+        ask_element_bid=ask_element_bid,
+        answer_block_bid=answer_ids[0].block_bid if answer_ids else "",
+        answer_element_bid=answer_ids[0].element_bid if answer_ids else "",
+        history_saved=True,
+        message_id=turn.message_id,
+        replies=answer_ids if explicit_messages else (),
     )
 
 
@@ -500,7 +657,8 @@ def _persist_usage(
     if existing is not None:
         return usage_bid
 
-    usage = _safe_usage_metadata(turn.usage_metadata)
+    provider = live_usage_provider(context.model)
+    usage = _safe_usage_metadata(turn.usage_metadata) if provider == "gemini" else {}
     prompt_tokens = _usage_int(usage, "promptTokenCount", "prompt_token_count")
     output_tokens = _usage_int(
         usage, "responseTokenCount", "response_token_count", "candidatesTokenCount"
@@ -533,8 +691,8 @@ def _persist_usage(
             learning_mode=context.learning_mode,
         ),
         usage_bid=usage_bid,
-        provider="gemini",
-        model=GEMINI_LIVE_MODEL_ID,
+        provider=provider,
+        model=context.model,
         is_stream=True,
         input=prompt_tokens,
         input_cache=cached_tokens,
@@ -542,17 +700,21 @@ def _persist_usage(
         total=total_tokens,
         latency_ms=max(0, int(turn.latency_ms or 0)),
         extra={
-            "usage_source": "gemini_live_follow_up_client_report",
+            "usage_source": f"{provider}_live_follow_up_client_report",
             "usage_attestation": "client_reported_untrusted",
             "interaction_mode": "live_voice",
             "live_session_bid": context.session_bid,
             "live_turn_index": int(turn.turn_index),
-            "gemini_usage": _safe_usage_metadata(usage),
+            **(
+                {"gemini_usage": _safe_usage_metadata(usage)}
+                if provider == "gemini"
+                else {}
+            ),
         },
     )
     if recorded_usage_bid:
         return recorded_usage_bid
-    message = "Gemini Live usage persistence failed"
+    message = "Live usage persistence failed"
     raise LiveFollowUpPersistenceError(message)
 
 
@@ -562,24 +724,20 @@ def persist_live_follow_up_turn(
     turn: LiveTurnPersistenceInput,
 ) -> LiveTurnPersistenceResult:
     """Idempotently persist transcript history, then a non-billable usage row."""
-    (
-        ask_block_bid,
-        answer_block_bid,
-        ask_element_bid,
-        answer_element_bid,
-        history_saved,
-    ) = _persist_transcript_history(app, context, turn)
+    usage_bid = deterministic_live_turn_bid(
+        context.session_bid, turn.turn_index, "usage"
+    )
+    if (
+        BillUsageRecord.query.filter(BillUsageRecord.usage_bid == usage_bid).first()
+        is not None
+    ):
+        return load_persisted_live_follow_up_turn(context.session_bid, turn.turn_index)
+
+    result = _persist_transcript_history(app, context, turn)
     usage_bid = _persist_usage(
         app,
         context,
         turn,
-        generated_block_bid=answer_block_bid,
+        generated_block_bid=result.answer_block_bid or result.ask_block_bid,
     )
-    return LiveTurnPersistenceResult(
-        ask_block_bid=ask_block_bid,
-        answer_block_bid=answer_block_bid,
-        ask_element_bid=ask_element_bid,
-        answer_element_bid=answer_element_bid,
-        usage_bid=usage_bid,
-        history_saved=history_saved,
-    )
+    return replace(result, usage_bid=usage_bid)
