@@ -1551,7 +1551,7 @@ def build_dashboard_course_ask_detail(
             (
                 index
                 for index, group in enumerate(groups)
-                if str(group["ask_block"].generated_block_bid or "").strip()
+                if str(group.ask_block.generated_block_bid or "").strip()
                 == normalized_generated_block_bid
             ),
             -1,
@@ -1573,7 +1573,7 @@ def build_dashboard_course_ask_detail(
 
         timeline: list[DashboardCourseAskTimelineItemDTO] = []
         for index, group in enumerate(groups):
-            current_ask_block = group["ask_block"]
+            current_ask_block = group.ask_block
             is_current = index == selected_group_index
             timeline.append(
                 DashboardCourseAskTimelineItemDTO(
@@ -1585,19 +1585,18 @@ def build_dashboard_course_ask_detail(
                     is_current=is_current,
                 )
             )
-            answer_block = group.get("answer_block")
-            answer_content = resolve_ask_answer_content(answer_block)
-            if answer_content:
-                timeline.append(
-                    DashboardCourseAskTimelineItemDTO(
-                        role="teacher",
-                        content=answer_content,
-                        created_at=getattr(answer_block, "created_at", None),
-                        is_current=is_current,
+            for answer_block in group.answer_blocks:
+                answer_content = resolve_ask_answer_content(answer_block)
+                if answer_content:
+                    timeline.append(
+                        DashboardCourseAskTimelineItemDTO(
+                            role="teacher",
+                            content=answer_content,
+                            created_at=getattr(answer_block, "created_at", None),
+                            is_current=is_current,
+                        )
                     )
-                )
 
-        selected_answer_block = selected_group.get("answer_block")
         return DashboardCourseAskDetailDTO(
             basic_info=DashboardCourseAskDetailBasicInfoDTO(
                 generated_block_bid=normalized_generated_block_bid,
@@ -1615,7 +1614,7 @@ def build_dashboard_course_ask_detail(
                 follow_up_content=str(
                     getattr(ask_block, "generated_content", "") or ""
                 ),
-                answer_content=resolve_ask_answer_content(selected_answer_block),
+                answer_content=selected_group.answer_content,
             ),
             timeline=timeline,
         )

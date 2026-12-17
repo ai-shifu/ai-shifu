@@ -1901,11 +1901,14 @@ test('GPT local Send failure leaves the old answer playing and the draft editabl
   await end.click();
 });
 
-test('GPT typed resume checks ownership and leaves the microphone off', async ({
+test('GPT typed resume checks ownership and restores suspended playback without the microphone', async ({
   page,
 }) => {
-  const { account, end, audio } = await openGpt(page);
+  const { account, end, audio, peer } = await openGpt(page);
   await setHidden(page, true);
+  // Simulate the operating system suspending the app's audio in the background.
+  await page.evaluate(() => window.suspendVoiceAudio());
+  expect((await audio()).context).toBe('suspended');
   await setHidden(page, false);
   const validation = Promise.withResolvers<void>();
   account.validate = validation.promise;
@@ -1917,13 +1920,101 @@ test('GPT typed resume checks ownership and leaves the microphone off', async ({
   await expect(page.getByRole('textbox')).toHaveValue('');
   await page.waitForFunction(() => window.voicePeer.updates().length === 1);
   await speakAnswer(page, 'Welcome back.');
-  expect((await audio()).tracks.every(t => t.readyState === 'ended')).toBe(
-    true,
-  );
+  expect((await audio()).tracks).toMatchObject([{ readyState: 'ended' }]);
+  expect((await peer()).received).toBeLessThan(0.001);
   expect(account.sessions).toBe(1);
   await end.click();
   await expect.poll(() => account.saved.length).toBe(1);
   expect(account.saved[0].turn_index).toBe(1);
+});
+
+test('GPT keeps the draft when playback resume fails and sends only on manual retry', async ({
+  page,
+}) => {
+  const { account, end, audio } = await openGpt(page);
+  const draft = page.getByRole('textbox');
+  const send = page.getByRole('button', {
+    name: chat.liveVoiceSend,
+    exact: true,
+  });
+  await setHidden(page, true);
+  await page.evaluate(() => window.suspendVoiceAudio(true));
+  await setHidden(page, false);
+
+  await draft.fill('What should I do next?');
+  await send.click();
+  await expect(page.getByRole('alert')).toContainText(
+    chat.liveVoiceErrors.textFailed,
+  );
+  await expect(draft).toHaveValue('What should I do next?');
+  expect(await page.evaluate(() => window.voicePeer.updates())).toEqual([]);
+  expect(await typedEvents(page)).toEqual([]);
+  expect((await audio()).context).toBe('suspended');
+
+  await send.click();
+  await expect(draft).toHaveValue('');
+  await page.waitForFunction(() => window.voicePeer.updates().length === 1);
+  await speakAnswer(page, 'Try the next step.');
+  expect(account.sessions).toBe(1);
+  expect(account.ended).toEqual([]);
+  await end.click();
+});
+
+test('GPT typed resume supersedes pending mic permission and allows a later Start', async ({
+  page,
+}) => {
+  const permission = Promise.withResolvers<void>();
+  let requests = 0;
+  await page.exposeFunction('waitForVoiceMicrophonePermission', () => {
+    requests++;
+    return permission.promise;
+  });
+  const { account, start, end, mute, audio, peer } = await prepareGpt(page);
+  const draft = page.getByRole('textbox');
+  await sendTyped(page, 'First question');
+  await expect(draft).toHaveValue('');
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await start.click();
+  await expect.poll(() => requests, { timeout: 3000 }).toBe(1);
+
+  await draft.fill('Another question');
+  await page
+    .getByRole('button', { name: chat.liveVoiceSend, exact: true })
+    .click();
+  await expect(draft).toHaveValue('');
+  await page.waitForFunction(() => window.voicePeer.updates().length === 1);
+
+  permission.resolve();
+  await expect
+    .poll(audio, { timeout: 3000 })
+    .toMatchObject({ tracks: [{ readyState: 'ended' }] });
+  expect((await peer()).received).toBeLessThan(0.001);
+
+  await start.click();
+  await expect(mute).toBeEnabled({ timeout: 3000 });
+  await expect.poll(async () => (await peer()).received).toBeGreaterThan(0.05);
+  expect((await audio()).tracks).toMatchObject([
+    { readyState: 'ended' },
+    { enabled: true, readyState: 'live' },
+  ]);
+  expect(requests).toBe(2);
+  expect(
+    await page.evaluate(() =>
+      window.voiceEvents.filter(e => e.name.endsWith('_microphone_result')),
+    ),
+  ).toEqual(
+    ['cancelled', 'success'].map(outcome =>
+      typedEvent('microphone_result', {
+        enabled: true,
+        error_code: 'none',
+        outcome,
+      }),
+    ),
+  );
+  expect(account.sessions).toBe(1);
+  expect(account.ended).toEqual([]);
+  await end.click();
 });
 
 test('GPT freezes the visible dialogue and both tracks while replacement is uncertain', async ({
