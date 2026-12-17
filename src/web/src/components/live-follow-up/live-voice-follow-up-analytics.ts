@@ -17,6 +17,8 @@ export const LIVE_VOICE_FOLLOW_UP_TEXT_SUBMIT_EVENT =
   'learner_voice_follow_up_text_submit' as const;
 export const LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT =
   'learner_voice_follow_up_microphone_result' as const;
+export const LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT =
+  'learner_voice_follow_up_mute_change' as const;
 export const LIVE_VOICE_FOLLOW_UP_PAUSE_EVENT =
   'learner_voice_follow_up_pause' as const;
 export const LIVE_VOICE_FOLLOW_UP_RESUME_EVENT =
@@ -54,6 +56,14 @@ export const buildLiveVoiceFollowUpTextAnalytics = (
   ...buildLiveVoiceFollowUpAttemptAnalytics(input),
   submission_method: input.submissionMethod,
   interrupted: input.interrupted,
+});
+
+export const buildLiveVoiceFollowUpMuteAnalytics = (
+  input: LiveVoiceFollowUpBaseAnalyticsInput,
+  muted: boolean,
+) => ({
+  ...buildLiveVoiceFollowUpAttemptAnalytics(input),
+  muted,
 });
 
 export const buildLiveVoiceFollowUpMicrophoneAnalytics = (

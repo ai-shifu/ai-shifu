@@ -1,16 +1,8 @@
-.liveInput {
-  position: relative;
+.inputGroup:global(.input-container) {
+  border-radius: 28px;
 
-  // Use MarkdownFlowInput's public textarea class hook to reserve an adornment
-  // beside its existing 24px Send button. No nested DOM mutation is needed.
-  .liveTextarea {
-    padding-inline-end: 40px;
-  }
-
-  .liveMicrophone {
-    position: absolute;
-    inset-inline-end: 40px;
-    bottom: 1px;
+  textarea {
+    line-height: 20px;
   }
 }
 

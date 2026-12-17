@@ -18,6 +18,19 @@
     }
   }
 
+  // Keep MarkdownFlow's authored width for short answers and mixed choices.
+  :global(.custom-variable-container)
+    [data-slot='input-group']:has(
+      textarea[data-slot='input-group-control']:enabled
+    ) {
+    border-radius: 28px;
+    font-family: var(--font-app-sans, sans-serif);
+
+    &:focus-within {
+      border-color: var(--primary);
+    }
+  }
+
   :global(.long-press-overlay) {
     position: absolute;
     top: 0;

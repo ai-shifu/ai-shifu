@@ -153,6 +153,68 @@ describe('LiveVoiceFollowUpAudio', () => {
     };
   };
 
+  it('measures both directions only during authorized capture without another stream', async () => {
+    const { audio, context, gains, getUserMedia } = await createPausableAudio();
+    let amplitude = 0;
+    const meter = {
+      fftSize: 2048,
+      getFloatTimeDomainData: jest.fn((samples: Float32Array) =>
+        samples.fill(amplitude),
+      ),
+    };
+    const createAnalyser = jest.fn(() => meter);
+    Object.assign(context, { createAnalyser });
+    expect(audio.readVoiceLevel()).toBe(0);
+    expect(createAnalyser).not.toHaveBeenCalled();
+    const track = { enabled: true, stop: jest.fn() };
+    audio.attachMicrophone({
+      getTracks: () => [track],
+    } as unknown as MediaStream);
+    expect(audio.readVoiceLevel()).toBe(0);
+    expect(
+      context.createMediaStreamSource.mock.results[0].value.connect,
+    ).toHaveBeenCalledWith(meter);
+    expect(gains[0].connect).toHaveBeenCalledWith(meter);
+    amplitude = 0.05;
+    const quiet = audio.readVoiceLevel();
+    expect(quiet).toBeGreaterThan(0);
+    audio.setMuted(true);
+    expect(track.enabled).toBe(false);
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(gains[0].gain.value).toBe(1);
+    expect(gains[0].disconnect).not.toHaveBeenCalled();
+    amplitude = 0.2;
+    expect(audio.readVoiceLevel()).toBeGreaterThan(quiet);
+    audio.setMuted(false);
+    expect(track.enabled).toBe(true);
+    amplitude = 1;
+    expect(audio.readVoiceLevel()).toBe(1);
+    expect(createAnalyser).toHaveBeenCalledTimes(1);
+    expect(getUserMedia).not.toHaveBeenCalled();
+    audio.setAuthorizationDeadline(0);
+    expect(audio.readVoiceLevel()).toBe(0);
+    audio.stopMicrophone();
+    expect(gains[0].disconnect).toHaveBeenCalledWith(meter);
+    expect(audio.readVoiceLevel()).toBe(0);
+  });
+
+  it('leaves audio usable when the optional volume meter is unavailable', async () => {
+    const { audio, context, trackStop } = await createPausableAudio();
+    const createAnalyser = jest.fn(() => {
+      throw new Error('unsupported');
+    });
+    Object.assign(context, { createAnalyser });
+    audio.attachMicrophone({
+      getTracks: () => [{ stop: trackStop }],
+    } as unknown as MediaStream);
+    expect(audio.readVoiceLevel()).toBe(0);
+    expect(audio.readVoiceLevel()).toBe(0);
+    expect(createAnalyser).toHaveBeenCalledTimes(1);
+    expect(trackStop).not.toHaveBeenCalled();
+    audio.stopMicrophone();
+    expect(trackStop).toHaveBeenCalledTimes(1);
+  });
+
   it('bounds native close after releasing capture and disconnecting output', async () => {
     jest.useFakeTimers();
     const { audio, context, gains, acknowledgeFlush, trackStop } =
