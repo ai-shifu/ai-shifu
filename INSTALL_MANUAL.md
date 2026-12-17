@@ -539,8 +539,10 @@ new LLM rates with LiteLLM provider names.
 
 ## Upgrading: universal verification code
 
-`UNIVERSAL_VERIFICATION_CODE` is now ignored while `ENV` is `production`, which
-is the default. Earlier Docker bundles enabled it with the value `1024`, which
+The API now accepts `UNIVERSAL_VERIFICATION_CODE` only when `ENV` is a
+development or test value such as `development`; the default, `production`,
+ignores it. An API image older than this change accepts the code in every
+environment. Earlier Docker bundles enabled it with the value `1024`, which
 let anyone sign in as any account. If your installation has no SMS provider
 and you only ever signed in by phone with that code, set a password once:
 
@@ -706,7 +708,10 @@ created and no password is printed: sign in with that administrator's account.
   `docker/.env` and run `docker compose up -d` again from the `docker`
   directory; `docker restart` does not read the new value.
 
-`UNIVERSAL_VERIFICATION_CODE` is a development-only shortcut. It is ignored
-while `ENV` is `production` (the default) and must never be enabled on a
-publicly reachable instance, because anyone who knows it can sign in as any
-account.
+`UNIVERSAL_VERIFICATION_CODE` is a development-only shortcut. Leave it empty on
+any instance that other people can reach, because anyone who knows it can sign
+in as any account. The API accepts it only when `ENV` is a development or test
+value such as `development`; an older API image accepts it in every
+environment, as
+[Upgrading: universal verification code](#upgrading-universal-verification-code)
+explains.
