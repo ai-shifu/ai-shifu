@@ -4,7 +4,7 @@ export type LiveVoiceAudioCallbacks = {
   onInputFrame: (frame: ArrayBuffer) => void;
   onPlaybackProgress: (turnIndex: number, playedBytes: number) => void;
   onPlaybackComplete: (turnIndex: number) => void;
-  onPlaybackDiscarded?: (turnIndex: number) => void;
+  onPlaybackDiscarded?: (turnIndex: number, batch?: number) => void;
 };
 
 type AudioContextConstructor = new (
@@ -15,6 +15,7 @@ type PlaybackProgressMessage = {
   type?: unknown;
   turnIndex?: unknown;
   playedBytes?: unknown;
+  batch?: unknown;
   requestId?: unknown;
 };
 
@@ -410,7 +411,7 @@ export class LiveVoiceFollowUpAudio {
     return pending;
   }
 
-  enqueueOutput(buffer: ArrayBuffer, turnIndex: number) {
+  enqueueOutput(buffer: ArrayBuffer, turnIndex: number, batch?: number) {
     if (
       this.outputPaused ||
       this.context.state === 'closed' ||
@@ -418,9 +419,14 @@ export class LiveVoiceFollowUpAudio {
     ) {
       return;
     }
-    this.playback.port.postMessage({ type: 'audio', buffer, turnIndex }, [
-      buffer,
-    ]);
+    const message: {
+      type: 'audio';
+      buffer: ArrayBuffer;
+      turnIndex: number;
+      batch?: number;
+    } = { type: 'audio', buffer, turnIndex };
+    if (Number.isInteger(batch)) message.batch = batch;
+    this.playback.port.postMessage(message, [buffer]);
   }
 
   finishOutput(turnIndex: number) {
@@ -462,7 +468,14 @@ export class LiveVoiceFollowUpAudio {
       data?.type === 'playback_discarded' &&
       Number.isInteger(data.turnIndex)
     ) {
-      callbacks.onPlaybackDiscarded?.(Number(data.turnIndex));
+      if (Number.isInteger(data.batch)) {
+        callbacks.onPlaybackDiscarded?.(
+          Number(data.turnIndex),
+          Number(data.batch),
+        );
+      } else {
+        callbacks.onPlaybackDiscarded?.(Number(data.turnIndex));
+      }
       return;
     }
     if (data?.type === 'flush_complete' && Number.isInteger(data.requestId)) {

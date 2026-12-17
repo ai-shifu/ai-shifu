@@ -1595,7 +1595,11 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       expect(socket.send).toHaveBeenCalledTimes(sent);
       act(() => socket.message(serverEvent({ audioChunks: [chunk] })));
       expect(mockAudio.enqueueOutput).toHaveBeenCalledTimes(2);
-      expect(mockAudio.enqueueOutput).toHaveBeenLastCalledWith(chunk, 1);
+      expect(mockAudio.enqueueOutput).toHaveBeenLastCalledWith(
+        chunk,
+        1,
+        expect.any(Number),
+      );
       expect(screen.getByTestId('state')).toHaveTextContent('speaking');
       clickMute();
       expect(mockAudio.setMuted).toHaveBeenLastCalledWith(false);
@@ -2372,6 +2376,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     expect(mockAudio.enqueueOutput).toHaveBeenLastCalledWith(
       expect.any(ArrayBuffer),
       2,
+      expect.any(Number),
     );
   });
 
@@ -3518,7 +3523,11 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       );
       mockSockets[0].binaryMessage(serverEvent({ interrupted: true }));
     });
-    expect(mockAudio.enqueueOutput).toHaveBeenCalledWith(pcm, 1);
+    expect(mockAudio.enqueueOutput).toHaveBeenCalledWith(
+      pcm,
+      1,
+      expect.any(Number),
+    );
     expect(mockAudio.clearPlayback).toHaveBeenCalledTimes(1);
     expect(mockAudio.enqueueOutput.mock.invocationCallOrder[0]).toBeLessThan(
       mockAudio.clearPlayback.mock.invocationCallOrder[0],
@@ -3722,7 +3731,11 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
 
     expect(screen.getByTestId('transcripts')).toHaveTextContent('Question');
     expect(screen.getByTestId('transcripts')).toHaveTextContent('Answer');
-    expect(mockAudio.enqueueOutput).toHaveBeenCalledWith(audio, 1);
+    expect(mockAudio.enqueueOutput).toHaveBeenCalledWith(
+      audio,
+      1,
+      expect.any(Number),
+    );
     expect(screen.getByTestId('state')).toHaveTextContent('speaking');
 
     act(() => mockSockets[0].message(serverEvent({ interrupted: true })));
@@ -5600,6 +5613,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       expect(mockAudio.enqueueOutput).toHaveBeenLastCalledWith(
         expect.any(ArrayBuffer),
         2,
+        expect.any(Number),
       );
       expect(screen.getByTestId('state')).toHaveTextContent('speaking');
       expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
@@ -5608,15 +5622,21 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       expect(screen.getByTestId('text-pending')).toHaveTextContent('false');
 
       const callbacks = mockActivateAudio.mock.calls[0][0] as {
-        onPlaybackDiscarded: (turnIndex: number) => void;
+        onPlaybackDiscarded: (turnIndex: number, batch?: number) => void;
       };
-      act(() => callbacks.onPlaybackDiscarded(1));
+      const latestOutputBatch = (turnIndex: number) => {
+        const calls = mockAudio.enqueueOutput.mock.calls.filter(
+          call => call[1] === turnIndex,
+        );
+        return calls[calls.length - 1]?.[2] as number | undefined;
+      };
+      act(() => callbacks.onPlaybackDiscarded(1, latestOutputBatch(1)));
       expect(screen.getByTestId('state')).toHaveTextContent('speaking');
       expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
         'true',
       );
 
-      act(() => callbacks.onPlaybackDiscarded(2));
+      act(() => callbacks.onPlaybackDiscarded(2, latestOutputBatch(2)));
       expect(screen.getByTestId('open')).toHaveTextContent('true');
       expect(screen.getByTestId('state')).toHaveTextContent('listening');
       expect(screen.getByTestId('muted')).toHaveTextContent('true');
@@ -5654,6 +5674,96 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       expect(screen.getByTestId('error')).toBeEmptyDOMElement();
       expect(mockCommitTurn).not.toHaveBeenCalled();
       expect(mockEndSession).not.toHaveBeenCalled();
+    });
+
+    it('keeps dictation blocked when a delayed discard follows newer audio of the same turn', async () => {
+      jest.useFakeTimers();
+      enableTakeover();
+      render(<Harness />);
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      act(() => mockSockets[0].open());
+      await makeReady();
+      expect(mockRequestMicrophone).not.toHaveBeenCalled();
+
+      const firstChunk = new ArrayBuffer(4);
+      act(() =>
+        mockSockets[0].message(
+          serverEvent({
+            outputTranscripts: ['Answer'],
+            audioChunks: [firstChunk],
+          }),
+        ),
+      );
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'true',
+      );
+      expect(screen.getByTestId('text-pending')).toHaveTextContent('false');
+
+      const renewals = mockAudio.setAuthorizationDeadline.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(3_000);
+      });
+      expect(
+        mockAudio.setAuthorizationDeadline.mock.calls.length,
+      ).toBeGreaterThan(renewals);
+      expect(
+        mockAudio.setAuthorizationDeadline.mock.lastCall?.[0],
+      ).toBeGreaterThan(0);
+
+      const newerChunk = new ArrayBuffer(6);
+      act(() =>
+        mockSockets[0].message(
+          serverEvent({
+            outputTranscripts: ['Answer continues'],
+            audioChunks: [newerChunk],
+          }),
+        ),
+      );
+      expect(mockAudio.enqueueOutput.mock.calls.map(call => call[1])).toEqual([
+        1, 1,
+      ]);
+      expect(mockAudio.enqueueOutput.mock.calls[0][0]).toBe(firstChunk);
+      expect(mockAudio.enqueueOutput.mock.calls[1][0]).toBe(newerChunk);
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'true',
+      );
+
+      const outputBatch = (callIndex: number) =>
+        mockAudio.enqueueOutput.mock.calls[callIndex]?.[2] as
+          | number
+          | undefined;
+      const callbacks = mockActivateAudio.mock.calls[0][0] as {
+        onPlaybackDiscarded: (turnIndex: number, batch?: number) => void;
+      };
+      act(() => callbacks.onPlaybackDiscarded(1, outputBatch(0)));
+
+      expect(screen.getByTestId('open')).toHaveTextContent('true');
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      expect(screen.getByTestId('muted')).toHaveTextContent('true');
+      expect(screen.getByTestId('microphone-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('text-pending')).toHaveTextContent('false');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'true',
+      );
+
+      act(() => callbacks.onPlaybackDiscarded(1, outputBatch(1)));
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('text-pending')).toHaveTextContent('false');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('error')).toBeEmptyDOMElement();
     });
   });
 

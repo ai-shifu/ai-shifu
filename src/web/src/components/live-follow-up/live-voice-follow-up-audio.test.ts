@@ -318,6 +318,12 @@ describe('LiveVoiceFollowUpAudio', () => {
     );
     expect(onPlaybackDiscarded).toHaveBeenCalledTimes(1);
     expect(onPlaybackDiscarded).toHaveBeenCalledWith(4);
+    port.onmessage?.(
+      new MessageEvent('message', {
+        data: { type: 'playback_discarded', turnIndex: 4, batch: 9 },
+      }),
+    );
+    expect(onPlaybackDiscarded).toHaveBeenLastCalledWith(4, 9);
   });
 
   it('pauses immediately and resumes playback in the click stack without opening the microphone', async () => {

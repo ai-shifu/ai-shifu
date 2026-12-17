@@ -117,6 +117,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
     this.step = OUTPUT_SAMPLE_RATE / sampleRate;
     this.playedBytesByTurn = new Map();
     this.queuedSamplesByTurn = new Map();
+    this.latestBatchByTurn = new Map();
     this.dirtyProgressTurns = new Set();
     this.finishedTurns = new Set();
     this.progressSamplesSincePost = 0;
@@ -135,6 +136,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
         this.position = 0;
         this.playedBytesByTurn.clear();
         this.queuedSamplesByTurn.clear();
+        this.latestBatchByTurn.clear();
         this.finishedTurns.clear();
         this.progressSamplesSincePost = 0;
         if (Number.isInteger(event.data.requestId)) {
@@ -153,6 +155,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
         this.position = 0;
         this.playedBytesByTurn.clear();
         this.queuedSamplesByTurn.clear();
+        this.latestBatchByTurn.clear();
         this.finishedTurns.clear();
         this.progressSamplesSincePost = 0;
         return;
@@ -178,6 +181,12 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
       if (turnIndex >= 0) {
         const queuedSamples = this.queuedSamplesByTurn.get(turnIndex) || 0;
         this.queuedSamplesByTurn.set(turnIndex, queuedSamples + pcm.length);
+        if (Number.isInteger(event.data.batch)) {
+          const previous = this.latestBatchByTurn.get(turnIndex);
+          if (previous === undefined || event.data.batch > previous) {
+            this.latestBatchByTurn.set(turnIndex, event.data.batch);
+          }
+        }
       }
       for (let index = 0; index < pcm.length; index += 1) {
         this.samples.push(pcm[index] / 0x8000);
@@ -270,16 +279,20 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
         continue;
       }
       seen.add(turnIndex);
-      discardedTurns.push(turnIndex);
+      discardedTurns.push({
+        turnIndex,
+        batch: this.latestBatchByTurn.get(turnIndex),
+      });
     }
     // Clear still reports samples already played. The page must also learn
     // that the remainder is gone, or a renewed deadline leaves playback pending.
+    // The batch is the audio this discard removed, so a newer chunk of the
+    // same turn can stay queued after the deadline is renewed.
     this.port.onmessage({ data: { type: 'clear' } });
-    discardedTurns.forEach(turnIndex => {
-      this.port.postMessage({
-        type: 'playback_discarded',
-        turnIndex,
-      });
+    discardedTurns.forEach(({ turnIndex, batch }) => {
+      const message = { type: 'playback_discarded', turnIndex };
+      if (batch !== undefined) message.batch = batch;
+      this.port.postMessage(message);
     });
   }
 

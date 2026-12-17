@@ -143,6 +143,55 @@ describe('Live follow-up AudioWorklet', () => {
     expect(playback.port.postMessage).toHaveBeenCalledTimes(3);
   });
 
+  it('reports the discarded audio batch and keeps audio queued after the deadline is renewed', () => {
+    const playback = new processors['live-follow-up-playback']();
+    playback.port.onmessage?.({
+      data: { type: 'authorization', deadline: 5 },
+    });
+    playback.port.onmessage?.({
+      data: {
+        type: 'audio',
+        turnIndex: 3,
+        batch: 4,
+        buffer: new Int16Array(200).fill(1000).buffer,
+      },
+    });
+    Object.defineProperty(globalThis, 'currentTime', {
+      configurable: true,
+      value: 5,
+    });
+    playback.process([], [[new Float32Array(128)]]);
+
+    expect(playback.port.postMessage).toHaveBeenCalledWith({
+      type: 'playback_discarded',
+      turnIndex: 3,
+      batch: 4,
+    });
+    const reports = playback.port.postMessage.mock.calls.length;
+
+    playback.port.onmessage?.({
+      data: { type: 'authorization', deadline: 20 },
+    });
+    playback.port.onmessage?.({
+      data: {
+        type: 'audio',
+        turnIndex: 3,
+        batch: 8,
+        buffer: new Int16Array(200).fill(1000).buffer,
+      },
+    });
+    Object.defineProperty(globalThis, 'currentTime', {
+      configurable: true,
+      value: 6,
+    });
+    const output = new Float32Array(128).fill(1);
+    playback.process([], [[output]]);
+
+    expect(playback.port.postMessage).toHaveBeenCalledTimes(reports);
+    expect(playback.samples?.length).toBeGreaterThan(0);
+    expect(Array.from(output).some(value => value !== 0)).toBe(true);
+  });
+
   it('does not report a discard when the authorization deadline finds no queued teacher audio', () => {
     const playback = new processors['live-follow-up-playback']();
     playback.port.onmessage?.({

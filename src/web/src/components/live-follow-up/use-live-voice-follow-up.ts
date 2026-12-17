@@ -395,6 +395,7 @@ export const useLiveVoiceFollowUp = ({
   const reconnectingRef = useRef(false);
   const resumptionHandleRef = useRef<string | null>(null);
   const outputTurnIndexRef = useRef<number | null>(null);
+  const outputBatchRef = useRef(0);
   const accumulatorRef = useRef<GeminiLiveTurnAccumulator | null>(null);
   const commitTimerRef = useRef<number | null>(null);
   const turnWriterRef = useRef<LiveFollowUpTurnWriter | null>(null);
@@ -1221,6 +1222,15 @@ export const useLiveVoiceFollowUp = ({
           teacherPlaybackPending: false,
         }));
       };
+      const releaseDiscardedOutputTurn = (
+        turnIndex: number,
+        batch?: number,
+      ) => {
+        // A delayed report still names the turn. Release only the audio batch
+        // it removed, so a newer chunk queued after a renewed deadline stays.
+        if (batch !== outputBatchRef.current) return;
+        releaseRecordedOutputTurn(turnIndex);
+      };
       const audioCallbacks = {
         onInputFrame: (frame: ArrayBuffer) => {
           const currentAttempt = attemptRef.current;
@@ -1270,7 +1280,7 @@ export const useLiveVoiceFollowUp = ({
           flushReadyCommits(generation);
           releaseRecordedOutputTurn(turnIndex);
         },
-        onPlaybackDiscarded: releaseRecordedOutputTurn,
+        onPlaybackDiscarded: releaseDiscardedOutputTurn,
       };
 
       let audioPromise: Promise<LiveVoiceFollowUpAudio>;
@@ -1551,7 +1561,12 @@ export const useLiveVoiceFollowUp = ({
           ) {
             outputTurnIndexRef.current = ingest.audioTurnIndex;
             for (const chunk of ingest.audioChunks) {
-              audioRef.current?.enqueueOutput(chunk, ingest.audioTurnIndex);
+              outputBatchRef.current += 1;
+              audioRef.current?.enqueueOutput(
+                chunk,
+                ingest.audioTurnIndex,
+                outputBatchRef.current,
+              );
             }
             const currentAttempt = attemptRef.current;
             if (currentAttempt?.generation === generation) {
