@@ -17,6 +17,8 @@ export function liveVoiceBlocksDictation(live?: LiveVoiceFollowUpController) {
     (live.microphonePending ||
       live.microphoneMode !== 'off' ||
       live.textPending ||
+      live.reconnectPending ||
+      live.teacherPlaybackPending ||
       (live.open && live.state !== 'ended' && live.state !== 'listening'))
   );
 }

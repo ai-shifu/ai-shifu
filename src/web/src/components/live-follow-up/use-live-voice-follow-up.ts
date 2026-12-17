@@ -186,6 +186,8 @@ export type LiveVoiceFollowUpViewState = {
   microphonePending: boolean;
   microphoneError: LiveVoiceFollowUpErrorCode | null;
   textPending: boolean;
+  reconnectPending: boolean;
+  teacherPlaybackPending: boolean;
   anchorElementBid: string | null;
   warning: boolean;
   errorCode: LiveVoiceFollowUpErrorCode | null;
@@ -262,6 +264,8 @@ const initialState: LiveVoiceFollowUpViewState = {
   microphonePending: false,
   microphoneError: null,
   textPending: false,
+  reconnectPending: false,
+  teacherPlaybackPending: false,
   anchorElementBid: null,
   warning: false,
   errorCode: null,
@@ -921,6 +925,8 @@ export const useLiveVoiceFollowUp = ({
           inputActive: false,
           microphonePending: false,
           textPending: false,
+          reconnectPending: false,
+          teacherPlaybackPending: false,
           warning: false,
           errorCode,
           errorDiagnostic: errorCode ? errorDiagnostic : null,
@@ -1253,6 +1259,8 @@ export const useLiveVoiceFollowUp = ({
               setViewState(previous => ({
                 ...previous,
                 state: 'listening',
+                reconnectPending: reconnectingRef.current,
+                teacherPlaybackPending: false,
               }));
             }
           }
@@ -1521,6 +1529,8 @@ export const useLiveVoiceFollowUp = ({
                 attemptRef.current?.connectedAt === null
                   ? 'connecting'
                   : 'listening',
+              reconnectPending: false,
+              teacherPlaybackPending: outputTurnIndexRef.current !== null,
             }));
           }
 
@@ -1557,6 +1567,8 @@ export const useLiveVoiceFollowUp = ({
               setViewState(previousState => ({
                 ...previousState,
                 state: 'listening',
+                reconnectPending: reconnectingRef.current,
+                teacherPlaybackPending: false,
               }));
             }
           }
@@ -1581,7 +1593,11 @@ export const useLiveVoiceFollowUp = ({
             if (textTimerRef.current !== null)
               window.clearTimeout(textTimerRef.current);
             textTimerRef.current = null;
-            setViewState(previous => ({ ...previous, textPending: false }));
+            setViewState(previous => ({
+              ...previous,
+              textPending: false,
+              teacherPlaybackPending: outputTurnIndexRef.current !== null,
+            }));
           }
 
           if (message.goAway) {
@@ -2280,6 +2296,7 @@ export const useLiveVoiceFollowUp = ({
         microphoneMode: 'off',
         microphonePending: false,
         textPending: textTransitionRef.current,
+        teacherPlaybackPending: false,
       }));
       if (attempt.connectedAt !== null && attempt.analyticsEnabled)
         trackSafely(

@@ -389,6 +389,12 @@ const Harness = ({
         close
       </button>
       <span data-testid='state'>{controller.state}</span>
+      <span data-testid='reconnect-pending'>
+        {String(controller.reconnectPending)}
+      </span>
+      <span data-testid='teacher-playback-pending'>
+        {String(controller.teacherPlaybackPending)}
+      </span>
       <button
         type='button'
         onClick={() => controller.pause()}
@@ -5477,6 +5483,91 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
 
     expect(mockAudio.stop).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('state')).toHaveTextContent('ended');
+  });
+
+  describe('dictation during live reconnect and teacher playback', () => {
+    const queueTeacherAudio = () => {
+      act(() =>
+        mockSockets[0].message(
+          serverEvent({
+            outputTranscripts: ['Answer'],
+            audioChunks: [new ArrayBuffer(4)],
+          }),
+        ),
+      );
+    };
+    const beginResume = () => {
+      act(() =>
+        mockSockets[0].message(
+          serverEvent({ resumptionHandle: 'resume-handle', resumable: true }),
+        ),
+      );
+      act(() => mockSockets[0].message(serverEvent({ goAway: true })));
+      act(() => mockSockets[1].open());
+    };
+    const finishPlayback = () => {
+      act(() => mockActivateAudio.mock.calls[0][0].onPlaybackComplete(1));
+    };
+
+    it('keeps teacher playback pending after resumed setup while state is listening', async () => {
+      render(<Harness />);
+      await startAndOpen();
+      await makeReady();
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+
+      queueTeacherAudio();
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      beginResume();
+      act(() => mockSockets[1].message(serverEvent({ setupComplete: true })));
+
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'true',
+      );
+
+      finishPlayback();
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+    });
+
+    it('keeps reconnection pending when playback ends before setup finishes', async () => {
+      render(<Harness />);
+      await startAndOpen();
+      await makeReady();
+      queueTeacherAudio();
+      beginResume();
+      expect(screen.getByTestId('state')).toHaveTextContent('reconnecting');
+
+      finishPlayback();
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent('true');
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+
+      act(() => mockSockets[1].message(serverEvent({ setupComplete: true })));
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+    });
   });
 
   it('releases a server session that resolves after the attempt was closed', async () => {
