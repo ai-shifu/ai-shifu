@@ -302,6 +302,24 @@ describe('LiveVoiceFollowUpAudio', () => {
     await stopped;
   });
 
+  it('forwards the teacher turn the worklet discarded at the authorization deadline', async () => {
+    const onPlaybackDiscarded = jest.fn();
+    const { audio, port } = await createPausableAudio();
+    audio.setCallbacks({
+      onInputFrame: jest.fn(),
+      onPlaybackProgress: jest.fn(),
+      onPlaybackComplete: jest.fn(),
+      onPlaybackDiscarded,
+    });
+    port.onmessage?.(
+      new MessageEvent('message', {
+        data: { type: 'playback_discarded', turnIndex: 4 },
+      }),
+    );
+    expect(onPlaybackDiscarded).toHaveBeenCalledTimes(1);
+    expect(onPlaybackDiscarded).toHaveBeenCalledWith(4);
+  });
+
   it('pauses immediately and resumes playback in the click stack without opening the microphone', async () => {
     const {
       audio,

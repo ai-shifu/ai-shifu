@@ -5568,6 +5568,93 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
         'false',
       );
     });
+
+    it('lets dictation return after the worklet drops queued teacher audio and a heartbeat renews the deadline', async () => {
+      jest.useFakeTimers();
+      enableTakeover();
+      render(<Harness />);
+      fireEvent.click(screen.getByRole('button', { name: 'text' }));
+      await act(async () => {});
+      act(() => mockSockets[0].open());
+      await makeReady();
+      expect(mockRequestMicrophone).not.toHaveBeenCalled();
+      expect(screen.getByTestId('muted')).toHaveTextContent('true');
+
+      act(() =>
+        mockSockets[0].message(
+          serverEvent({
+            outputTranscripts: ['Answer'],
+            audioChunks: [new ArrayBuffer(4)],
+            turnComplete: true,
+          }),
+        ),
+      );
+      act(() =>
+        mockSockets[0].message(
+          serverEvent({
+            outputTranscripts: ['Next answer'],
+            audioChunks: [new ArrayBuffer(4)],
+          }),
+        ),
+      );
+      expect(mockAudio.enqueueOutput).toHaveBeenLastCalledWith(
+        expect.any(ArrayBuffer),
+        2,
+      );
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'true',
+      );
+      expect(screen.getByTestId('text-pending')).toHaveTextContent('false');
+
+      const callbacks = mockActivateAudio.mock.calls[0][0] as {
+        onPlaybackDiscarded: (turnIndex: number) => void;
+      };
+      act(() => callbacks.onPlaybackDiscarded(1));
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'true',
+      );
+
+      act(() => callbacks.onPlaybackDiscarded(2));
+      expect(screen.getByTestId('open')).toHaveTextContent('true');
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('muted')).toHaveTextContent('true');
+      expect(screen.getByTestId('microphone-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('text-pending')).toHaveTextContent('false');
+      expect(screen.getByTestId('reconnect-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+
+      act(() => mockSockets[0].message(serverEvent({ setupComplete: true })));
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+
+      const renewals = mockAudio.setAuthorizationDeadline.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(3_000);
+      });
+      expect(
+        mockAudio.setAuthorizationDeadline.mock.calls.length,
+      ).toBeGreaterThan(renewals);
+      expect(
+        mockAudio.setAuthorizationDeadline.mock.lastCall?.[0],
+      ).toBeGreaterThan(0);
+      expect(screen.getByTestId('state')).toHaveTextContent('listening');
+      expect(screen.getByTestId('teacher-playback-pending')).toHaveTextContent(
+        'false',
+      );
+      expect(screen.getByTestId('error')).toBeEmptyDOMElement();
+      expect(mockCommitTurn).not.toHaveBeenCalled();
+      expect(mockEndSession).not.toHaveBeenCalled();
+    });
   });
 
   it('releases a server session that resolves after the attempt was closed', async () => {

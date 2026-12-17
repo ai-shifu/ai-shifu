@@ -257,6 +257,32 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
     this.queuedSamplesByTurn.delete(turnIndex);
   }
 
+  discardUnauthorizedPlayback() {
+    const discardedTurns = [];
+    const seen = new Set();
+    for (
+      let index = this.readOffset;
+      index < this.turnIndexes.length;
+      index += 1
+    ) {
+      const turnIndex = this.turnIndexes[index];
+      if (turnIndex < 0 || seen.has(turnIndex)) {
+        continue;
+      }
+      seen.add(turnIndex);
+      discardedTurns.push(turnIndex);
+    }
+    // Clear still reports samples already played. The page must also learn
+    // that the remainder is gone, or a renewed deadline leaves playback pending.
+    this.port.onmessage({ data: { type: 'clear' } });
+    discardedTurns.forEach(turnIndex => {
+      this.port.postMessage({
+        type: 'playback_discarded',
+        turnIndex,
+      });
+    });
+  }
+
   compactPlaybackQueue() {
     if (
       this.readOffset < OUTPUT_SAMPLE_RATE ||
@@ -280,7 +306,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
       this.authorizedUntil !== Infinity &&
       currentTime >= this.authorizedUntil
     ) {
-      this.port.onmessage({ data: { type: 'clear' } });
+      this.discardUnauthorizedPlayback();
       return true;
     }
     const logicalLength = this.samples.length - this.readOffset;

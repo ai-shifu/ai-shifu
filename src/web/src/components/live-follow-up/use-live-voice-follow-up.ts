@@ -1204,6 +1204,23 @@ export const useLiveVoiceFollowUp = ({
 
       const audioActivationAbort = new AbortController();
       audioActivationAbortRef.current = audioActivationAbort;
+      const releaseRecordedOutputTurn = (turnIndex: number) => {
+        if (outputTurnIndexRef.current !== turnIndex) {
+          return;
+        }
+        outputTurnIndexRef.current = null;
+        const currentAttempt = attemptRef.current;
+        if (currentAttempt?.generation !== generation) {
+          return;
+        }
+        currentAttempt.serverVoiceState = 'listening';
+        setViewState(previous => ({
+          ...previous,
+          state: 'listening',
+          reconnectPending: reconnectingRef.current,
+          teacherPlaybackPending: false,
+        }));
+      };
       const audioCallbacks = {
         onInputFrame: (frame: ArrayBuffer) => {
           const currentAttempt = attemptRef.current;
@@ -1251,20 +1268,9 @@ export const useLiveVoiceFollowUp = ({
         onPlaybackComplete: (turnIndex: number) => {
           attemptAccumulator.markPlaybackComplete(turnIndex);
           flushReadyCommits(generation);
-          if (outputTurnIndexRef.current === turnIndex) {
-            outputTurnIndexRef.current = null;
-            const currentAttempt = attemptRef.current;
-            if (currentAttempt?.generation === generation) {
-              currentAttempt.serverVoiceState = 'listening';
-              setViewState(previous => ({
-                ...previous,
-                state: 'listening',
-                reconnectPending: reconnectingRef.current,
-                teacherPlaybackPending: false,
-              }));
-            }
-          }
+          releaseRecordedOutputTurn(turnIndex);
         },
+        onPlaybackDiscarded: releaseRecordedOutputTurn,
       };
 
       let audioPromise: Promise<LiveVoiceFollowUpAudio>;

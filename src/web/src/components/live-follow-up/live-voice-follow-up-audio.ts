@@ -4,6 +4,7 @@ export type LiveVoiceAudioCallbacks = {
   onInputFrame: (frame: ArrayBuffer) => void;
   onPlaybackProgress: (turnIndex: number, playedBytes: number) => void;
   onPlaybackComplete: (turnIndex: number) => void;
+  onPlaybackDiscarded?: (turnIndex: number) => void;
 };
 
 type AudioContextConstructor = new (
@@ -455,6 +456,13 @@ export class LiveVoiceFollowUpAudio {
       Number.isInteger(data.turnIndex)
     ) {
       callbacks.onPlaybackComplete(Number(data.turnIndex));
+      return;
+    }
+    if (
+      data?.type === 'playback_discarded' &&
+      Number.isInteger(data.turnIndex)
+    ) {
+      callbacks.onPlaybackDiscarded?.(Number(data.turnIndex));
       return;
     }
     if (data?.type === 'flush_complete' && Number.isInteger(data.requestId)) {
