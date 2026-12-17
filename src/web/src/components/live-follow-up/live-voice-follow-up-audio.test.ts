@@ -1,8 +1,7 @@
-import { LiveVoiceFollowUpAudio } from './live-voice-follow-up-audio';
-
-jest.mock('@/lib/live-voice-follow-up', () => ({
-  LIVE_FOLLOW_UP_AUDIO_WORKLET_PATH: '/worklets/live-follow-up-audio.js',
-}));
+import {
+  LiveVoiceAudioUnavailableError,
+  LiveVoiceFollowUpAudio,
+} from './live-voice-follow-up-audio';
 
 type MockPort = {
   onmessage: ((event: MessageEvent) => void) | null;
@@ -103,13 +102,16 @@ describe('LiveVoiceFollowUpAudio', () => {
       configurable: true,
       value: construct,
     });
-    const ports = new Map<string, MockPort>();
+    const ports = new Map<string, MockPort & EventTarget>();
     class MockAudioWorkletNode {
-      port: MockPort;
+      port: MockPort & EventTarget;
       connect = jest.fn();
       disconnect = jest.fn();
       constructor(_context: AudioContext, processorName: string) {
-        this.port = { onmessage: null, postMessage: jest.fn() };
+        this.port = Object.assign(new EventTarget(), {
+          onmessage: null,
+          postMessage: jest.fn(),
+        });
         ports.set(processorName, this.port);
       }
     }
@@ -147,11 +149,35 @@ describe('LiveVoiceFollowUpAudio', () => {
       construct,
       port,
       acknowledgeFlush,
+      ports,
       getUserMedia,
       trackStop,
       onPlaybackProgress,
     };
   };
+
+  it('waits for the capture acknowledgement before completing dictation', async () => {
+    const { audio, ports } = await createPausableAudio();
+    audio.attachMicrophone({ getTracks: () => [] } as unknown as MediaStream);
+    const port = ports.get('live-follow-up-capture')!;
+    const finished = audio.finishCapture();
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'finish_capture' });
+    port.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'capture_finished' } }),
+    );
+    await expect(finished).resolves.toBeUndefined();
+  });
+
+  it('rejects a stalled capture instead of uploading a partial question', async () => {
+    jest.useFakeTimers();
+    const { audio } = await createPausableAudio();
+    audio.attachMicrophone({ getTracks: () => [] } as unknown as MediaStream);
+    const rejected = expect(audio.finishCapture()).rejects.toBeInstanceOf(
+      LiveVoiceAudioUnavailableError,
+    );
+    await jest.advanceTimersByTimeAsync(1000);
+    await rejected;
+  });
 
   it('measures both directions only during authorized capture without another stream', async () => {
     const { audio, context, gains, getUserMedia } = await createPausableAudio();

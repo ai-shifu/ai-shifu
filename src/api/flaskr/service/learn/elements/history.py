@@ -908,9 +908,21 @@ def get_listen_element_record(
             valid_navigation_bids = {
                 record.generated_block_bid for record in navigation_records
             }
+            # History can combine attempts. Only saved elements in the active
+            # attempt can anchor dictation, including patches to an existing ID.
+            active_anchor_bids = {
+                bid
+                for row in rows
+                if row.event_type == "element"
+                and row.progress_record_bid
+                and row.progress_record_bid == latest_progress.progress_record_bid
+                for bid in (row.element_bid, row.target_element_bid)
+                if bid
+            }
             has_current_navigation = False
             current_elements: list[ElementDTO] = []
             for element in collected_elements:
+                element.is_dictation_anchor = element.element_bid in active_anchor_bids
                 is_navigation = (
                     element.element_type == ElementType.INTERACTION
                     and CONTEXT_INTERACTION_NEXT in element.content

@@ -118,7 +118,9 @@ import {
 } from './live-follow-up-ask-history';
 import { useLiveVoiceFollowUp } from '@/components/live-follow-up/use-live-voice-follow-up';
 import {
+  hasDictationAnchor,
   hasLiveVoiceFollowUpHistory,
+  liveVoiceBlocksDictation,
   resolveFollowUpPresentationMode,
   resolveLiveVoiceFollowUpAvailability,
 } from './live-voice-follow-up-mode';
@@ -1613,6 +1615,11 @@ export const LessonConversation = ({
                       >
                         <AskBlock
                           isExpanded={item.isAskExpanded}
+                          hasDictationAnchor={hasDictationAnchor(
+                            itemByGeneratedBid.get(
+                              item.parent_element_bid || '',
+                            ),
+                          )}
                           readonlyHistory={
                             isLiveVoiceFollowUpConfigured &&
                             !isLiveVoiceFollowUpSupported
@@ -1820,6 +1827,17 @@ export const LessonConversation = ({
                       */}
                       <ContentBlock
                         learnerImagesEnabled
+                        answerCourseId={shifuBid}
+                        answerLessonId={
+                          isCourseInteraction &&
+                          hasDictationAnchor(
+                            itemByGeneratedBid.get(item.element_bid),
+                          ) &&
+                          !isOutputInProgress &&
+                          !liveVoiceBlocksDictation(liveVoiceFollowUp)
+                            ? resolvedLessonId
+                            : undefined
+                        }
                         previewMode={previewMode}
                         item={item}
                         contentLanguage={contentLanguage}

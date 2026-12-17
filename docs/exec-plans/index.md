@@ -103,6 +103,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Environment-wide MarkdownFlow 2.0](./completed/environment-wide-markdownflow-v2.md)
 - [Preserve the classroom context of anchored follow-ups](./completed/follow-up-classroom-history.md)
 - [Explicit course memory in follow-up prompts](./completed/follow-up-course-memory.md)
+- [Follow-up dictation](./completed/follow-up-dictation.md)
 - [Verify follow-up dispatch through the lesson caller](./completed/follow-up-dispatch-regressions.md)
 - [Frontend structure and file naming](./completed/frontend-structure-naming.md)
 - [Frontend Unused Function Cleanup Stack](./completed/frontend-unused-function-stack.md)

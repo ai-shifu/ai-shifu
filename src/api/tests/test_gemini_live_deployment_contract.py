@@ -1,5 +1,6 @@
 """Protect the deployment contract for browser-direct Gemini Live."""
 
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -27,6 +28,14 @@ def test_live_does_not_require_feature_specific_nginx_host_handling() -> None:
     for relative_path in ("docker/nginx.conf", "docker/nginx.dev.conf"):
         source = _read(relative_path)
         assert "$ai_shifu_request_host" not in source
+
+
+def test_api_gateway_preserves_browser_host_including_nondefault_ports() -> None:
+    for relative_path in ("docker/nginx.conf", "docker/nginx.dev.conf"):
+        source = _read(relative_path)
+        api_location = re.search(r"location\s+/api/\s*\{([^}]*)\}", source)
+        assert api_location is not None
+        assert "proxy_set_header Host $http_host;" in api_location.group(1)
 
 
 def test_direct_transport_uses_only_google_constrained_websocket() -> None:

@@ -3,8 +3,12 @@ import {
   clearPendingRequestLanguage,
   setPendingRequestLanguage,
 } from '@/lib/request-language';
-import { getRunMessage, streamGeneratedBlockAudio } from './learning';
-import { attachSseBusinessResponseFallback } from '@/lib/request';
+import {
+  getRunMessage,
+  streamGeneratedBlockAudio,
+  transcribeFollowUp,
+} from './learning';
+import request, { attachSseBusinessResponseFallback } from '@/lib/request';
 
 jest.mock('sse.js', () => ({
   SSE: jest.fn().mockImplementation(() => ({
@@ -53,6 +57,48 @@ jest.mock('@/store/use-user-store', () => ({
     })),
   },
 }));
+
+it('uploads a single bounded dictation clip with its anchor through the request client', () => {
+  const signal = new AbortController().signal;
+  void transcribeFollowUp(
+    { shifuBid: 's', outlineBid: 'o', elementBid: 'a', preview: true },
+    new Blob(['audio'], { type: 'audio/pcm' }),
+    signal,
+  );
+  expect(request.post).toHaveBeenCalledTimes(1);
+  expect(request.post).toHaveBeenCalledWith(
+    '/api/learn/shifu/s/follow-up/o/transcription',
+    expect.any(FormData),
+    { signal, skipErrorToast: true },
+  );
+  const body = jest.mocked(request.post).mock.calls[0][1] as FormData;
+  expect(Array.from(body.keys())).toEqual([
+    'anchor_element_bid',
+    'preview_mode',
+    'file',
+  ]);
+  expect(body.get('anchor_element_bid')).toBe('a');
+  expect(body.get('preview_mode')).toBe('true');
+  expect((body.get('file') as File).type).toBe('audio/pcm');
+});
+
+it('marks a spoken lesson answer with its interaction anchor', () => {
+  void transcribeFollowUp(
+    {
+      shifuBid: 's',
+      outlineBid: 'o',
+      elementBid: 'nickname',
+      preview: false,
+      inputKind: 'interaction',
+    },
+    new Blob(['audio'], { type: 'audio/pcm' }),
+    new AbortController().signal,
+  );
+  const body = jest.mocked(request.post).mock.calls.at(-1)![1] as FormData;
+  expect(body.get('input_kind')).toBe('interaction');
+  expect(body.get('anchor_element_bid')).toBe('nickname');
+  expect(body.get('preview_mode')).toBe('false');
+});
 
 describe('getRunMessage language snapshot', () => {
   beforeEach(() => {

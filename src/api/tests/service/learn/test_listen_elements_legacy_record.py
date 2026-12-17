@@ -82,7 +82,9 @@ def _replace_persisted_rows(app: Flask, rows: list[object]) -> None:
         dao.db.session.commit()
 
 
-def _persisted_texts(slug: str, texts: list[tuple[str, int]]) -> list[object]:
+def _persisted_texts(
+    slug: str, texts: list[tuple[str, int]]
+) -> list[LearnGeneratedElement]:
     """Build final text rows for ``(content_text, is_speakable)`` in element order."""
     scope = ListenScope(
         f"legacy-{slug}", generated_block_bid=f"generated-legacy-{slug}"
@@ -90,7 +92,7 @@ def _persisted_texts(slug: str, texts: list[tuple[str, int]]) -> list[object]:
     return [
         scope.render(
             element_bid=f"el-legacy-{slug}-{index + 1}",
-            run_event_seq=index + 1,
+            run_event_seq=7 + 4 * index,
             element_index=index,
             element_type="text",
             element_type_code=213,
@@ -175,7 +177,9 @@ def test_binds_audio_positions_to_persisted_speakable_text_rows(
     texts: list[tuple[str, int]],
     expected_audio_bids: list[str | None],
 ) -> None:
-    _replace_persisted_rows(legacy_app, _persisted_texts(slug, texts))
+    rows = _persisted_texts(slug, texts)
+    saved_sequences = [row.run_event_seq for row in rows]
+    _replace_persisted_rows(legacy_app, rows)
 
     result = _build(
         legacy_app,
@@ -189,6 +193,9 @@ def test_binds_audio_positions_to_persisted_speakable_text_rows(
     assert [element.element_type for element in result.elements] == [
         ElementType.TEXT
     ] * len(texts)
+    assert [
+        item["run_event_seq"] for item in result.__json__()["elements"]
+    ] == saved_sequences
     assert [element.content_text for element in result.elements] == [
         text for text, _ in texts
     ]
@@ -310,6 +317,7 @@ def test_keeps_interaction_user_input(legacy_app: Flask) -> None:
     assert element.is_renderable is False
     assert element.payload is not None
     assert element.payload.user_input == "agree"
+    assert "run_event_seq" not in result.__json__()["elements"][0]
 
 
 def test_emits_ask_and_answer_with_anchor_for_follow_up_blocks(

@@ -4,6 +4,9 @@ import useLessonConversation, {
   ChatContentItemType,
 } from './use-lesson-conversation';
 import { SSE_INPUT_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
+import { buildAskListByAnchorElementBid } from './ask-state';
+import { projectListenModeItems } from './chat-ui-mode-projection';
+import { hasDictationAnchor } from './live-voice-follow-up-mode';
 import {
   buildBaseParams,
   createDeferred,
@@ -1482,6 +1485,50 @@ describe('useLessonConversation stream cleanup', () => {
     expect(close).toHaveBeenCalled();
     expect(onStreamSettled).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    [42, true, true],
+    [42, false, false],
+    [0, undefined, true],
+    [undefined, undefined, false],
+  ] as const)(
+    'restores feedback dictation for event %s with anchor eligibility %s',
+    async (sequence, eligible, available) => {
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [
+          {
+            element_type: 'interaction',
+            element_bid: 'exercise',
+            content: '?[A | B]',
+          },
+          {
+            element_type: 'answer',
+            element_bid: 'feedback',
+            run_event_seq: sequence,
+            is_dictation_anchor: eligible,
+            content: 'Review your answer.',
+            payload: { anchor_element_bid: 'exercise' },
+          },
+        ],
+      });
+      const { result } = renderHook(
+        () => useLessonConversation(buildBaseParams()),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const items = result.current.items;
+      const slides = projectListenModeItems({
+        items,
+        askButtonMarkup: '',
+        askListByAnchorElementBid: Object.fromEntries(
+          buildAskListByAnchorElementBid(items),
+        ),
+      });
+      const feedback = slides.find(item => item.element_bid === 'feedback');
+      expect(feedback).toMatchObject({ element_type: 'text', isHistory: true });
+      expect(hasDictationAnchor(feedback)).toBe(available);
+    },
+  );
 
   it('writes listen backfill audio to nested interaction answer feedback', async () => {
     mockGetLessonStudyRecord.mockResolvedValueOnce({
@@ -4396,6 +4443,7 @@ describe('useLessonConversation stream cleanup', () => {
           element_bid: 'feedback-answer-1',
           generated_block_bid: 'feedback-generated-1',
           element_type: 'answer',
+          is_dictation_anchor: false,
           content: '答对了，继续看下一个坑。',
         },
       });
@@ -4412,6 +4460,7 @@ describe('useLessonConversation stream cleanup', () => {
         expect.objectContaining({
           element_bid: 'feedback-answer-1',
           type: 'answer',
+          is_dictation_anchor: false,
           content: '答对了，继续看下一个坑。',
         }),
       ]),

@@ -52,6 +52,40 @@ const mockIsLessonFeedbackInteractionContent = jest.fn(
   (content?: string) => content?.includes('lesson_feedback') ?? false,
 );
 
+jest.mock('@/components/follow-up-dictation/LessonAnswerDictation', () => ({
+  LessonAnswerDictation: () => <button data-testid='answer-mic' />,
+}));
+
+it.each([undefined, 1])(
+  'requires a saved anchor for restored listening answers (event %s)',
+  run_event_seq => {
+    render(
+      <ListenModeSlideRenderer
+        items={[
+          {
+            type: 'interaction',
+            content: '?[...Your nickname]',
+            element_bid: 'answer',
+            isHistory: true,
+            run_event_seq,
+            is_marker: true,
+          },
+        ]}
+        shifuBid='course'
+        lessonId='lesson'
+        mobileStyle={false}
+        chatRef={createChatRef()}
+      />,
+    );
+    const slide = getMockSlide().mock.calls.at(-1)?.[0];
+    act(() => slide.onStepChange(slide.elementList[0], 0));
+    expect(getMockSlide().mock.calls.at(-1)?.[0].showImageInput).toBe(true);
+    expect(Boolean(screen.queryByTestId('answer-mic'))).toBe(
+      run_event_seq != null,
+    );
+  },
+);
+
 it('adds pending images to the active listening answer and blocks sends during upload', () => {
   const url = '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
   mockAttachedImages.push(url);
@@ -2608,6 +2642,47 @@ describe('ListenModeSlideRenderer', () => {
     expect(screen.queryByTestId('ask-block')).not.toBeInTheDocument();
     expect(liveVoice.start).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [0, true],
+    [undefined, false],
+  ] as const)(
+    'opens Ask with dictation only for saved feedback (event %s)',
+    async (sequence, available) => {
+      mockSlideCurrentElement = { blockBid: 'feedback', type: 'text' };
+      render(
+        <ListenModeSlideRenderer
+          items={[
+            {
+              type: 'content',
+              element_type: 'text',
+              content: 'Review your answer.',
+              element_bid: 'feedback',
+              parent_element_bid: 'exercise',
+              isHistory: true,
+              run_event_seq: sequence,
+              is_speakable: true,
+              is_marker: true,
+            },
+          ]}
+          mobileStyle={false}
+          chatRef={createChatRef()}
+        />,
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'module.chat.ask' }),
+      );
+      await waitFor(() =>
+        expect(mockAskBlock).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            element_bid: 'feedback',
+            isExpanded: true,
+            hasDictationAnchor: available,
+          }),
+        ),
+      );
+    },
+  );
 
   it.each([false, true])(
     'opens the original AskBlock for Live without connecting (mobile=%s)',

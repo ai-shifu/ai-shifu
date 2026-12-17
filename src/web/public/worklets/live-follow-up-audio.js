@@ -61,6 +61,11 @@ class LiveFollowUpCaptureProcessor extends AudioWorkletProcessor {
           ? event.data.deadline
           : 0;
       }
+      if (event.data?.type === 'finish_capture') {
+        this.muted = true;
+        if (this.pending.length) this.emitFrame(this.pending.splice(0));
+        this.port.postMessage({ type: 'capture_finished' });
+      }
       if (event.data?.type === 'muted') {
         const muted = Boolean(event.data.muted);
         if (muted && !this.muted) {
@@ -86,15 +91,18 @@ class LiveFollowUpCaptureProcessor extends AudioWorkletProcessor {
 
     this.pending.push(...this.resampler.push(input));
     while (this.pending.length >= INPUT_FRAME_SAMPLES) {
-      const frame = this.pending.splice(0, INPUT_FRAME_SAMPLES);
-      const pcm = new Int16Array(INPUT_FRAME_SAMPLES);
-      for (let index = 0; index < frame.length; index += 1) {
-        const value = Math.max(-1, Math.min(1, frame[index]));
-        pcm[index] = value < 0 ? value * 0x8000 : value * 0x7fff;
-      }
-      this.port.postMessage(pcm.buffer, [pcm.buffer]);
+      this.emitFrame(this.pending.splice(0, INPUT_FRAME_SAMPLES));
     }
     return true;
+  }
+
+  emitFrame(frame) {
+    const pcm = new Int16Array(frame.length);
+    for (let index = 0; index < frame.length; index += 1) {
+      const value = Math.max(-1, Math.min(1, frame[index]));
+      pcm[index] = value < 0 ? value * 0x8000 : value * 0x7fff;
+    }
+    this.port.postMessage(pcm.buffer, [pcm.buffer]);
   }
 }
 

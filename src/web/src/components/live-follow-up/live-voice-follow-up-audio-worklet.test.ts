@@ -209,6 +209,19 @@ describe('Live follow-up AudioWorklet', () => {
     ]);
   });
 
+  it('drains partial dictation audio before acknowledging stop and ignores later frames', () => {
+    const processor = new processors['live-follow-up-capture']();
+    processor.process([[new Float32Array(960).fill(0.25)]], []);
+    processor.port.onmessage?.({ data: { type: 'finish_capture' } });
+    processor.process([[new Float32Array(3000).fill(0.25)]], []);
+    const messages = processor.port.postMessage.mock.calls;
+    expect(messages).toHaveLength(2);
+    expect(new Int16Array(messages[0][0])).toEqual(
+      new Int16Array(320).fill(8191),
+    );
+    expect(messages[1][0]).toEqual({ type: 'capture_finished' });
+  });
+
   it('drops pending capture samples when muted', () => {
     const CaptureProcessor = processors['live-follow-up-capture'];
     const processor = new CaptureProcessor();

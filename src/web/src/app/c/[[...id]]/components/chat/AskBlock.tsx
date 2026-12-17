@@ -44,6 +44,13 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
+import { useEnvStore } from '@/store/env-store';
+import {
+  DictateButton,
+  DictationFrame,
+} from '@/components/follow-up-dictation/DictationBar';
+import { liveVoiceBlocksDictation } from './live-voice-follow-up-mode';
+import { useFollowUpDictation } from '@/components/follow-up-dictation/use-follow-up-dictation';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import {
   LiveVoiceFollowUpControls,
@@ -67,6 +74,7 @@ export interface AskBlockProps {
   className?: string;
   isExpanded?: boolean;
   readonlyHistory?: boolean;
+  hasDictationAnchor?: boolean;
   printMode?: boolean;
   forceDesktopSlidePanel?: boolean;
   shifu_bid: string;
@@ -88,6 +96,7 @@ export default function AskBlock({
   className,
   isExpanded = undefined,
   readonlyHistory = false,
+  hasDictationAnchor = true,
   printMode = false,
   forceDesktopSlidePanel = false,
   shifu_bid,
@@ -295,12 +304,12 @@ export default function AskBlock({
     [element_bid, setAskList],
   );
 
-  const handleSendCustomQuestion = useCallback(async () => {
+  async function submit(draft: string) {
     const submissionMethod = pendingSubmissionMethodRef.current;
     pendingSubmissionMethodRef.current = 'button';
     const question = isLive
-      ? inputValue.trim()
-      : composeLearnerImages(inputValue.trim(), attachedImages);
+      ? draft.trim()
+      : composeLearnerImages(draft.trim(), attachedImages);
     if (imagesUploading) return;
     if (followUpMode === 'disabled') return;
     if (isLive) {
@@ -564,30 +573,8 @@ export default function AskBlock({
     });
 
     sseRef.current = source;
-  }, [
-    shifu_bid,
-    outline_bid,
-    preview_mode,
-    creditInsufficientAudience,
-    element_bid,
-    inputValue,
-    dismissAskInputFocus,
-    showOutputInProgressToast,
-    finalizeStreamingMessage,
-    replaceStreamingAnswerMessage,
-    setAskList,
-    updateStreamingAnswerMessage,
-    t,
-    mobileStyle,
-    trackEvent,
-    followUpMode,
-    isLive,
-    liveVoice,
-    liveVoiceSurface,
-    attachedImages,
-    setAttachedImages,
-    imagesUploading,
-  ]);
+  }
+
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
@@ -914,6 +901,46 @@ export default function AskBlock({
     );
   };
 
+  const dictationEnabled = useEnvStore(state => state.followUpDictationEnabled);
+  const canDictate =
+    dictationEnabled &&
+    hasDictationAnchor &&
+    expanded &&
+    !readonlyHistory &&
+    !printMode &&
+    followUpMode !== 'disabled' &&
+    (!isLive ||
+      (!!liveVoice &&
+        !liveVoiceBlocksDictation(liveVoice) &&
+        (liveVoice.readiness === 'ready' ||
+          (liveVoice.anchorElementBid === element_bid &&
+            liveVoice.state !== 'ended'))));
+  const dictation = useFollowUpDictation({
+    enabled: canDictate,
+    container: inputWrapperRef,
+    mode: followUpMode,
+    target: {
+      shifuBid: shifu_bid,
+      outlineBid: outline_bid,
+      elementBid: element_bid,
+      preview: preview_mode,
+    },
+    value: inputValue,
+    onText: (draft, send) => {
+      setInputValue(draft);
+      pendingSubmissionMethodRef.current = 'button';
+      if (send) void submit(draft);
+    },
+  });
+  const dictateButton = canDictate ? (
+    <DictateButton
+      start={dictation.start}
+      disabled={
+        imagesUploading || isStreamingRef.current || !!liveVoice?.textPending
+      }
+    />
+  ) : null;
+
   const renderInput = (extraClass?: string) => {
     if (
       readonlyHistory ||
@@ -930,16 +957,21 @@ export default function AskBlock({
         ref={inputWrapperRef}
         onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
+        <DictationFrame
+          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
+          dictation={dictation}
+          textInput={!isLive && canDictate}
+        >
           {isLive && liveVoice ? (
             <LiveVoiceFollowUpInput
               controller={liveVoice}
               target={liveTarget}
+              dictateButton={dictateButton}
               value={inputValue}
               onChange={handleInputChange}
               onSend={method => {
                 pendingSubmissionMethodRef.current = method;
-                void handleSendCustomQuestion();
+                void submit(inputValue);
               }}
               mobile={mobileStyle}
             />
@@ -958,7 +990,7 @@ export default function AskBlock({
               title={t('module.chat.askContent')}
               value={inputValue}
               onChange={handleInputChange}
-              onSend={handleSendCustomQuestion}
+              onSend={() => void submit(inputValue)}
               sendShortcut={mobileStyle ? 'none' : 'enter'}
               className={cn(
                 styles.inputGroup,
@@ -966,7 +998,8 @@ export default function AskBlock({
               )}
             />
           )}
-        </div>
+          {!isLive && dictateButton}
+        </DictationFrame>
         {isLive && liveVoice ? (
           <LiveVoiceFollowUpControls
             controller={liveVoice}

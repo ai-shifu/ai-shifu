@@ -12,6 +12,9 @@ export interface AskMessage {
   isStreaming?: boolean;
   element_bid?: string;
   generated_block_bid?: string;
+  isHistory?: boolean;
+  run_event_seq?: number;
+  is_dictation_anchor?: boolean;
   shouldUseTypewriter?: boolean;
   audioUrl?: string;
   audioTracks?: AudioTrack[];
@@ -74,6 +77,9 @@ export const areAskMessageListsEqual = (
       item.interrupted === nextItem?.interrupted &&
       item.element_bid === nextItem?.element_bid &&
       item.generated_block_bid === nextItem?.generated_block_bid &&
+      item.isHistory === nextItem?.isHistory &&
+      item.run_event_seq === nextItem?.run_event_seq &&
+      item.is_dictation_anchor === nextItem?.is_dictation_anchor &&
       item.isStreaming === nextItem?.isStreaming &&
       item.shouldUseTypewriter === nextItem?.shouldUseTypewriter &&
       item.audioUrl === nextItem?.audioUrl &&

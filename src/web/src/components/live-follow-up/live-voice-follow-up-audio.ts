@@ -1,4 +1,4 @@
-import { LIVE_FOLLOW_UP_AUDIO_WORKLET_PATH } from '@/lib/live-voice-follow-up';
+const LIVE_FOLLOW_UP_AUDIO_WORKLET_PATH = '/worklets/live-follow-up-audio.js';
 
 export type LiveVoiceAudioCallbacks = {
   onInputFrame: (frame: ArrayBuffer) => void;
@@ -302,6 +302,19 @@ export class LiveVoiceFollowUpAudio {
       this.meterUnavailable = true;
       return 0;
     }
+  }
+
+  /** Drain dictation's last partial frame before releasing its audio graph. */
+  async finishCapture(): Promise<void> {
+    const port = this.capture?.port;
+    if (!port) throw new LiveVoiceAudioUnavailableError();
+    const finished = new Promise<void>(resolve => {
+      port.addEventListener('message', event => {
+        if (event.data?.type === 'capture_finished') resolve();
+      });
+      port.postMessage({ type: 'finish_capture' });
+    });
+    await waitForAudioState(finished, 1000);
   }
 
   stopMicrophone() {
