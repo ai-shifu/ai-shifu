@@ -123,6 +123,150 @@ function createSilentInput() {
   };
 }
 
+it.each(['rejected', 'still suspended', 'pending'])(
+  'keeps a paused typed peer fenced when audio restoration is %s',
+  async outcome => {
+    jest.useFakeTimers();
+    const { rtc, channel, provider, sender } = createTransport();
+    const silence = createSilentInput();
+    const speaker = { gain: { value: 0 }, connect: jest.fn() };
+    const context = {
+      state: 'running',
+      createGain: () => speaker,
+      resume: jest.fn().mockResolvedValue(undefined),
+      close: async () => {},
+      ...silence.contextMethods,
+    };
+    Object.assign(window, {
+      RTCPeerConnection: jest.fn(() => rtc),
+      AudioContext: jest.fn(() => context),
+    });
+    const failure = jest.fn();
+    const peer = new GptPeer(
+      new GptTranscript(jest.fn(), jest.fn()),
+      jest.fn(),
+      failure,
+    );
+    try {
+      await peer.offer();
+      provider({ type: 'session.started' });
+      peer.pause();
+      context.state = 'suspended';
+      if (outcome === 'rejected')
+        context.resume.mockRejectedValueOnce(new Error('Audio blocked'));
+      if (outcome === 'pending')
+        context.resume.mockReturnValueOnce(new Promise<void>(() => {}));
+
+      const restoration = peer.resumeAudio();
+      if (outcome === 'pending') await jest.runOnlyPendingTimersAsync();
+      await expect(restoration).resolves.toBe(false);
+      expect(speaker.gain.value).toBe(0);
+      expect(() => peer.sendTyped('{}', 'first', 'Question')).toThrow(
+        'Send unavailable',
+      );
+      expect(channel.send).not.toHaveBeenCalled();
+      expect(failure).not.toHaveBeenCalled();
+
+      context.resume.mockImplementationOnce(async () => {
+        context.state = 'running';
+      });
+      await expect(peer.resumeAudio()).resolves.toBe(true);
+      expect(speaker.gain.value).toBe(0);
+      peer.activate(false);
+      peer.sendTyped('{}', 'second', 'Question');
+      expect(sender.track).toBe(silence.track);
+      expect(peer.hasMicrophone).toBe(false);
+      expect(channel.send).toHaveBeenCalledTimes(1);
+    } finally {
+      peer.close();
+      jest.useRealTimers();
+    }
+  },
+);
+
+it.each(['before', 'after'])(
+  'discards a superseded permission result granted %s the next microphone attaches',
+  async grantTiming => {
+    const { rtc, sender, provider } = createTransport();
+    const silence = createSilentInput();
+    Object.assign(window, {
+      RTCPeerConnection: jest.fn(() => rtc),
+      AudioContext: jest.fn(() => ({
+        state: 'running',
+        sampleRate: 48_000,
+        createGain: () => ({ gain: { value: 0 }, connect: jest.fn() }),
+        createAnalyser: () => ({ getFloatTimeDomainData: jest.fn() }),
+        createMediaStreamSource: () => ({
+          connect: jest.fn(),
+          disconnect: jest.fn(),
+        }),
+        resume: async () => {},
+        close: async () => {},
+        ...silence.contextMethods,
+      })),
+    });
+    const old = { ...silence.track, stop: jest.fn() };
+    const next = { ...silence.track, stop: jest.fn() };
+    const stream = (track: typeof old) => ({
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    });
+    let grant!: (value: ReturnType<typeof stream>) => void;
+    const permission = new Promise<ReturnType<typeof stream>>(resolve => {
+      grant = resolve;
+    });
+    const originalMediaDevices = Object.getOwnPropertyDescriptor(
+      navigator,
+      'mediaDevices',
+    );
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: jest
+          .fn()
+          .mockReturnValueOnce(permission)
+          .mockResolvedValueOnce(stream(next)),
+      },
+    });
+    const peer = new GptPeer(
+      new GptTranscript(jest.fn(), jest.fn()),
+      jest.fn(),
+      jest.fn(),
+    );
+    try {
+      await peer.offer();
+      provider({ type: 'session.started' });
+      peer.pause();
+      const obsolete = peer.capture();
+      await peer.releaseMicrophone();
+      peer.activate(false);
+      expect(sender.track).toBe(silence.track);
+      expect(peer.hasMicrophone).toBe(false);
+      if (grantTiming === 'after') await peer.capture();
+
+      grant(stream(old));
+      await expect(obsolete).rejects.toMatchObject({ name: 'NotFoundError' });
+      expect(old.stop).toHaveBeenCalledTimes(1);
+      expect(sender.replaceTrack).not.toHaveBeenCalledWith(old);
+      if (grantTiming === 'before') {
+        expect(sender.track).toBe(silence.track);
+        expect(peer.hasMicrophone).toBe(false);
+        await peer.capture();
+      }
+      expect(sender.track).toBe(next);
+      expect(peer.hasMicrophone).toBe(true);
+      expect(next.stop).not.toHaveBeenCalled();
+      peer.activate();
+      expect(next.enabled).toBe(true);
+    } finally {
+      peer.close();
+      if (originalMediaDevices)
+        Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  },
+);
+
 it('starts and submits typed questions with no microphone and correlates delivery by request', async () => {
   const {
     channel: { send: sent },

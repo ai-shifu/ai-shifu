@@ -752,11 +752,32 @@ export function useGptVoice(
 
   const resume = useCallback(
     async (attempt: Attempt, microphone: boolean) => {
+      if (document.hidden) return false;
       const wasPaused = attempt.paused;
+      const peer = attempt.peer!;
+      let silentInput: Promise<void> | undefined;
+      if (wasPaused && !microphone && attempt.pending) {
+        // Send supersedes Start while a paused call is waiting for permission.
+        // Invalidate that capture before waiting for the new ownership check.
+        silentInput = peer.releaseMicrophone();
+        microphoneResult(attempt, 'cancelled', 'none');
+      }
       const request = Symbol();
       attempt.resuming = request;
       const current = () =>
         live.current === attempt && attempt.resuming === request;
+      const canResume = () => {
+        if (!current()) return false;
+        if (document.hidden) {
+          pause('page_hidden');
+          return false;
+        }
+        if (performance.now() >= attempt.deadline) {
+          finish('timeout', 'session_expired');
+          return false;
+        }
+        return true;
+      };
       attempt.pending = microphone;
       setView(v => ({
         ...v,
@@ -772,32 +793,34 @@ export function useGptVoice(
           if (current()) fail(attempt, error);
           return false;
         }
-        if (!current()) return false;
       }
+      if (!canResume()) return false;
       // Once ownership is verified a denied microphone is a recoverable
       // input error. The same peer can still play replies and accept text.
       let microphoneError: ErrorCode | null = null;
+      let audioReady = true;
       if (microphone) {
         try {
-          await attempt.peer!.capture();
+          await peer.capture();
         } catch (error) {
           microphoneError = failureCode(error);
         }
+      } else {
+        // This peer was unlocked on the original Start or Send. Restore its
+        // context after revalidation with the speaker still at zero gain.
+        [audioReady] = await Promise.all([peer.resumeAudio(), silentInput]);
       }
-      if (!current()) return false;
-      if (document.hidden) {
-        pause('page_hidden');
-        return false;
-      }
-      if (performance.now() >= attempt.deadline) {
-        finish('timeout', 'session_expired');
+      if (!canResume()) return false;
+      if (!audioReady) {
+        pause();
+        setView(v => ({ ...v, errorCode: 'text_failed' }));
         return false;
       }
       attempt.resuming = undefined;
       attempt.paused = false;
       attempt.pending = false;
       const capturing = microphone && !microphoneError;
-      attempt.peer!.activate(capturing);
+      peer.activate(capturing);
       if (microphone)
         microphoneResult(
           attempt,

@@ -35,6 +35,8 @@ const capture = navigator.mediaDevices.getUserMedia.bind(
   navigator.mediaDevices,
 );
 navigator.mediaDevices.getUserMedia = async constraints => {
+  if (window.waitForVoiceMicrophonePermission)
+    await window.waitForVoiceMicrophonePermission();
   const stream = await capture(constraints);
   tracks.push(...stream.getAudioTracks());
   return stream;
@@ -68,17 +70,34 @@ function readAudio() {
   };
 }
 
+async function suspendAudio(rejectNextResume = false) {
+  const context = speaker?.context;
+  if (!(context instanceof AudioContext))
+    throw new Error('Missing composer audio context');
+  await context.suspend();
+  if (rejectNextResume) {
+    const resume = context.resume;
+    context.resume = async () => {
+      context.resume = resume;
+      throw new DOMException('Playback blocked', 'NotAllowedError');
+    };
+  }
+}
+
 type TrackedEvent = { name: string; data: Record<string, unknown> };
 declare global {
   interface Window {
     voiceEvents: TrackedEvent[];
     readVoiceAudio: typeof readAudio;
+    suspendVoiceAudio: typeof suspendAudio;
+    waitForVoiceMicrophonePermission?: () => Promise<void>;
     savedVoiceHistory?: AskMessage[];
     voicePreview?: boolean;
     voiceClassroom?: boolean;
   }
 }
 window.readVoiceAudio = readAudio;
+window.suspendVoiceAudio = suspendAudio;
 
 // Observe the production analytics boundary. Every delivery fails so that
 // audio, controls and saved history also exercise the fail-open path.

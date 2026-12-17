@@ -32,6 +32,7 @@ const FRESH_ONSET_QUIET_MS = 65;
 const MIC_RELEASE_QUIET_MS = 120;
 const CAPTION_ONSET_SLACK_MS = 25;
 const FRESH_INPUT_CAPTION_MS = 160;
+const AUDIO_RESUME_TIMEOUT_MS = 5_000;
 
 /** One offer, one media connection, one server clock. Never replays media. */
 export class GptPeer {
@@ -351,6 +352,27 @@ export class GptPeer {
     }
   }
 
+  async resumeAudio() {
+    if (this.closed) return false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (this.context.state !== 'running') {
+        // A browser interruption can leave resume pending indefinitely.
+        await Promise.race([
+          this.context.resume(),
+          new Promise<void>(resolve => {
+            timeout = setTimeout(resolve, AUDIO_RESUME_TIMEOUT_MS);
+          }),
+        ]);
+      }
+      return !this.closed && this.context.state === 'running';
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   async capture() {
     if (this.hasMicrophone) return;
     const generation = this.microphoneGeneration;
@@ -364,7 +386,12 @@ export class GptPeer {
       audio: { echoCancellation: true, noiseSuppression: true },
     });
     const track = stream.getAudioTracks()[0];
-    if (!(await ready) || !track || this.context.state !== 'running') {
+    if (
+      generation !== this.microphoneGeneration ||
+      !track ||
+      !(await ready) ||
+      this.context.state !== 'running'
+    ) {
       stream.getTracks().forEach(t => t.stop());
       throw new DOMException('Microphone unavailable', 'NotFoundError');
     }
@@ -534,7 +561,7 @@ export class GptPeer {
     this.audible = false;
   }
 
-  private releaseMicrophone() {
+  releaseMicrophone() {
     const mic = this.mic;
     this.mic = undefined;
     this.microphoneGeneration++;
@@ -550,7 +577,9 @@ export class GptPeer {
     this.learnerQuiet.observe(this.elapsed(), undefined);
     if (!this.closed && this.sender) {
       // The peer can resume by typing without acquiring another microphone.
-      void this.sender.replaceTrack(this.silentInputTrack()).catch(this.failed);
+      return this.sender
+        .replaceTrack(this.silentInputTrack())
+        .catch(this.failed);
     }
   }
 

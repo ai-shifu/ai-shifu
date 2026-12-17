@@ -17,6 +17,9 @@ from flaskr.service.learn.models import (
     LearnGeneratedElement,
     LearnProgressRecord,
 )
+from flaskr.service.shifu.admin_operations.courses_follow_ups import (
+    get_operator_course_follow_up_detail,
+)
 from flaskr.service.shifu.consts import (
     BLOCK_TYPE_MDANSWER_VALUE,
     BLOCK_TYPE_MDASK_VALUE,
@@ -301,6 +304,110 @@ def test_follow_up_detail_keeps_current_question_and_answer_paired(
         dashboard.build_dashboard_course_follow_up_detail(
             app, "another-owner", follow_up.bid, follow_up.ask_bid
         )
+
+
+@pytest.mark.parametrize("surface", ["dashboard", "operator"])
+def test_follow_up_detail_preserves_ordered_live_replies(
+    app: object, follow_up: object, surface: str
+) -> None:
+    live_ask = uuid.uuid4().hex
+    unanswered_ask = uuid.uuid4().hex
+    ask_element = uuid.uuid4().hex
+    unanswered_element = uuid.uuid4().hex
+    scope = {
+        "progress_record_bid": follow_up.bid,
+        "shifu_bid": follow_up.bid,
+        "outline_item_bid": follow_up.bid,
+        "user_bid": follow_up.bid,
+    }
+    with app.app_context(), unit_of_work():
+        for position, (
+            fixed_block_bid,
+            element_bid,
+            role,
+            content,
+            linked_ask,
+        ) in enumerate(
+            [
+                (live_ask, ask_element, "student", "What causes this?", None),
+                (None, None, "teacher", "This follows from conservation.", ask_element),
+                (None, None, "teacher", "Unrelated teacher content.", None),
+                (None, None, "teacher", "Let me explain.", ask_element),
+                (
+                    unanswered_ask,
+                    unanswered_element,
+                    "student",
+                    "Another question?",
+                    None,
+                ),
+                (None, None, "teacher", "Unlabeled historical reply.", None),
+                (None, None, "teacher", "An unlinked live reply.", "missing-live-ask"),
+            ],
+            start=4,
+        ):
+            block_bid = fixed_block_bid or uuid.uuid4().hex
+            is_ask = role == "student"
+            created_at = follow_up.stamp + timedelta(seconds=position)
+            db.session.add(
+                make_generated_block(
+                    **scope,
+                    generated_block_bid=block_bid,
+                    type=BLOCK_TYPE_MDASK_VALUE
+                    if is_ask
+                    else BLOCK_TYPE_MDANSWER_VALUE,
+                    role=ROLE_STUDENT if is_ask else ROLE_TEACHER,
+                    generated_content=content,
+                    created_at=created_at,
+                    position=position,
+                    status=1,
+                )
+            )
+            if not (is_ask or linked_ask):
+                continue
+            db.session.add(
+                make_generated_element(
+                    **scope,
+                    generated_block_bid=block_bid,
+                    element_bid=element_bid or uuid.uuid4().hex,
+                    element_type="ask" if is_ask else "answer",
+                    role=role,
+                    # The acknowledgment was played before the answer.
+                    sequence_number={5: 7, 7: 5}.get(position, position),
+                    created_at=created_at,
+                    payload=json.dumps(
+                        {
+                            "anchor_element_bid": follow_up.anchor_bid,
+                            "ask_element_bid": linked_ask,
+                            "interaction_mode": "live_voice",
+                            "live_provider": "openai",
+                        }
+                    ),
+                )
+            )
+
+    if surface == "operator":
+        detail = get_operator_course_follow_up_detail(
+            app, shifu_bid=follow_up.bid, generated_block_bid=live_ask
+        )
+        assert detail.current_record.source_element_bid == follow_up.anchor_bid
+    else:
+        detail = dashboard.build_dashboard_course_follow_up_detail(
+            app, follow_up.owner, follow_up.bid, live_ask
+        )
+
+    assert detail.basic_info.turn_index == 2
+    assert (
+        detail.current_record.answer_content
+        == "Let me explain.\n\nThis follows from conservation."
+    )
+    assert [(item.role, item.content, item.is_current) for item in detail.timeline] == [
+        ("student", "Why this step?", False),
+        ("teacher", "Because of the rule.", False),
+        ("student", "What causes this?", True),
+        ("teacher", "Let me explain.", True),
+        ("teacher", "This follows from conservation.", True),
+        ("student", "Another question?", False),
+    ]
 
 
 @pytest.mark.parametrize(

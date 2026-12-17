@@ -9,6 +9,7 @@ keeps its own permission checks, filters, pagination and DTO mapping.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from flaskr.dao import db
@@ -55,15 +56,18 @@ def extract_anchor_element_bid(raw_payload: str) -> str:
 
     Malformed or non-object payloads yield an empty string.
     """
+    payload = _read_element_payload(raw_payload)
+    return str(payload.get("anchor_element_bid", "") or "").strip()
+
+
+def _read_element_payload(raw_payload: str) -> dict[str, object]:
     if not raw_payload:
-        return ""
+        return {}
     try:
         payload = json.loads(raw_payload)
     except json.JSONDecodeError:
-        return ""
-    if not isinstance(payload, dict):
-        return ""
-    return str(payload.get("anchor_element_bid", "") or "").strip()
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def build_course_follow_up_base_subquery(shifu_bid: str) -> Subquery:
@@ -154,31 +158,6 @@ def resolve_follow_up_matching_outline_bids(
     }
 
 
-def resolve_follow_up_answer_block(
-    blocks: Sequence[LearnGeneratedBlock],
-    index: int,
-) -> LearnGeneratedBlock | None:
-    """Return the answer block that follows the ask at ``index``, if any."""
-    ask_position = int(blocks[index].position or 0)
-    for next_block in blocks[index + 1 :]:
-        next_block_type = int(next_block.type or 0)
-        next_block_role = int(next_block.role or 0)
-        if (
-            next_block_type == BLOCK_TYPE_MDASK_VALUE
-            and next_block_role == ROLE_STUDENT
-        ):
-            return None
-        if next_block_type == BLOCK_TYPE_MDANSWER_VALUE:
-            return next_block
-        if (
-            next_block_type == BLOCK_TYPE_MDCONTENT_VALUE
-            and next_block_role == ROLE_TEACHER
-            and int(next_block.position or 0) == ask_position
-        ):
-            return next_block
-    return None
-
-
 def resolve_follow_up_answer_content(block: LearnGeneratedBlock | None) -> str:
     """Return the rendered answer text of an answer block."""
     if block is None:
@@ -191,53 +170,40 @@ def resolve_follow_up_answer_content(block: LearnGeneratedBlock | None) -> str:
     return str(getattr(block, "block_content_conf", "") or "").strip()
 
 
+@dataclass
+class FollowUpGroup:
+    """An ask and its ordered reply blocks."""
+
+    ask_block: LearnGeneratedBlock
+    answer_blocks: list[LearnGeneratedBlock] = field(default_factory=list)
+
+    @property
+    def first_answer_block(self) -> LearnGeneratedBlock | None:
+        """Return the first answer block for the existing source lookup."""
+        return self.answer_blocks[0] if self.answer_blocks else None
+
+    @property
+    def answer_content(self) -> str:
+        """Render all visible replies in the report's single answer field."""
+        return "\n\n".join(
+            content
+            for block in self.answer_blocks
+            if (content := resolve_follow_up_answer_content(block))
+        )
+
+
 def load_follow_up_groups_for_progress_record(
     progress_record_bid: str,
-) -> list[dict[str, LearnGeneratedBlock | None]]:
+) -> list[FollowUpGroup]:
     """Load ask/answer block groups for one progress record in creation order."""
-    normalized_progress_record_bid = str(progress_record_bid or "").strip()
-    if not normalized_progress_record_bid:
-        return []
-
-    blocks = (
-        LearnGeneratedBlock.query.filter(
-            LearnGeneratedBlock.progress_record_bid == normalized_progress_record_bid,
-            LearnGeneratedBlock.deleted == 0,
-            LearnGeneratedBlock.status == 1,
-            or_(
-                and_(
-                    LearnGeneratedBlock.type == BLOCK_TYPE_MDASK_VALUE,
-                    LearnGeneratedBlock.role == ROLE_STUDENT,
-                ),
-                LearnGeneratedBlock.type == BLOCK_TYPE_MDANSWER_VALUE,
-                and_(
-                    LearnGeneratedBlock.type == BLOCK_TYPE_MDCONTENT_VALUE,
-                    LearnGeneratedBlock.role == ROLE_TEACHER,
-                ),
-            ),
-        )
-        .order_by(LearnGeneratedBlock.created_at.asc(), LearnGeneratedBlock.id.asc())
-        .all()
+    return load_follow_up_groups_for_progress_records([progress_record_bid]).get(
+        str(progress_record_bid or "").strip(), []
     )
-    groups: list[dict[str, LearnGeneratedBlock | None]] = []
-    for index, block in enumerate(blocks):
-        if (
-            int(block.type or 0) != BLOCK_TYPE_MDASK_VALUE
-            or int(block.role or 0) != ROLE_STUDENT
-        ):
-            continue
-        groups.append(
-            {
-                "ask_block": block,
-                "answer_block": resolve_follow_up_answer_block(blocks, index),
-            }
-        )
-    return groups
 
 
 def load_follow_up_groups_for_progress_records(
     progress_record_bids: Sequence[str],
-) -> dict[str, list[dict[str, LearnGeneratedBlock | None]]]:
+) -> dict[str, list[FollowUpGroup]]:
     """Load ask/answer block groups for several progress records at once."""
     normalized_progress_record_bids = sorted(
         {
@@ -249,8 +215,35 @@ def load_follow_up_groups_for_progress_records(
     if not normalized_progress_record_bids:
         return {}
 
-    blocks = (
-        LearnGeneratedBlock.query.filter(
+    rows = (
+        db.session.query(
+            LearnGeneratedBlock,
+            LearnGeneratedElement.element_bid,
+            LearnGeneratedElement.element_type,
+            LearnGeneratedElement.payload,
+            LearnGeneratedElement.sequence_number,
+        )
+        .outerjoin(
+            LearnGeneratedElement,
+            and_(
+                LearnGeneratedElement.generated_block_bid
+                == LearnGeneratedBlock.generated_block_bid,
+                LearnGeneratedElement.progress_record_bid
+                == LearnGeneratedBlock.progress_record_bid,
+                LearnGeneratedElement.shifu_bid == LearnGeneratedBlock.shifu_bid,
+                LearnGeneratedElement.outline_item_bid
+                == LearnGeneratedBlock.outline_item_bid,
+                LearnGeneratedElement.user_bid == LearnGeneratedBlock.user_bid,
+                LearnGeneratedElement.event_type == "element",
+                LearnGeneratedElement.element_type.in_(
+                    [FOLLOW_UP_ELEMENT_TYPE_ASK, FOLLOW_UP_ELEMENT_TYPE_ANSWER]
+                ),
+                LearnGeneratedElement.is_new == 1,
+                LearnGeneratedElement.deleted == 0,
+                LearnGeneratedElement.status == 1,
+            ),
+        )
+        .filter(
             LearnGeneratedBlock.progress_record_bid.in_(
                 normalized_progress_record_bids
             ),
@@ -272,39 +265,80 @@ def load_follow_up_groups_for_progress_records(
             LearnGeneratedBlock.progress_record_bid.asc(),
             LearnGeneratedBlock.created_at.asc(),
             LearnGeneratedBlock.id.asc(),
+            LearnGeneratedElement.id.asc(),
         )
         .all()
     )
-    blocks_by_progress_record: dict[str, list[LearnGeneratedBlock]] = {}
-    for block in blocks:
-        progress_record_bid = str(
-            getattr(block, "progress_record_bid", "") or ""
-        ).strip()
-        if not progress_record_bid:
-            continue
-        blocks_by_progress_record.setdefault(progress_record_bid, []).append(block)
 
-    groups_by_progress_record: dict[
-        str, list[dict[str, LearnGeneratedBlock | None]]
-    ] = {}
-    for progress_record_bid, progress_blocks in blocks_by_progress_record.items():
-        groups: list[dict[str, LearnGeneratedBlock | None]] = []
-        for index, block in enumerate(progress_blocks):
-            if (
-                int(block.type or 0) != BLOCK_TYPE_MDASK_VALUE
-                or int(block.role or 0) != ROLE_STUDENT
-            ):
-                continue
-            groups.append(
-                {
-                    "ask_block": block,
-                    "answer_block": resolve_follow_up_answer_block(
-                        progress_blocks, index
-                    ),
-                }
+    blocks_by_id: dict[int, LearnGeneratedBlock] = {}
+    # Live elements identify their own exchanges. Ordinary follow-ups still
+    # use the first eligible answer before the next ask.
+    live_asks: dict[int, str] = {}
+    live_answers: dict[int, tuple[str, int]] = {}
+    for block, element_bid, element_type, raw_payload, sequence_number in rows:
+        blocks_by_id[block.id] = block
+        payload = _read_element_payload(raw_payload)
+        if payload.get("interaction_mode") != "live_voice":
+            continue
+        if (
+            element_type == FOLLOW_UP_ELEMENT_TYPE_ASK
+            and block.type == BLOCK_TYPE_MDASK_VALUE
+        ):
+            live_asks.setdefault(block.id, element_bid)
+        elif (
+            element_type == FOLLOW_UP_ELEMENT_TYPE_ANSWER
+            and block.type == BLOCK_TYPE_MDANSWER_VALUE
+            and block.role == ROLE_TEACHER
+        ):
+            linked_ask_bid = str(payload.get("ask_element_bid", "") or "").strip()
+            live_answers.setdefault(block.id, (linked_ask_bid, sequence_number))
+
+    groups_by_progress: dict[str, list[FollowUpGroup]] = {}
+    live_groups: dict[tuple[str, str, str, str, str], FollowUpGroup] = {}
+    legacy_group = None
+    for block in blocks_by_id.values():
+        groups = groups_by_progress.setdefault(block.progress_record_bid, [])
+        if block.type == BLOCK_TYPE_MDASK_VALUE:
+            group = FollowUpGroup(ask_block=block)
+            groups.append(group)
+            if block.id in live_asks:
+                live_groups[_live_group_key(block, live_asks[block.id])] = group
+                legacy_group = None
+            else:
+                legacy_group = group
+        elif (
+            legacy_group is not None
+            and legacy_group.ask_block.progress_record_bid == block.progress_record_bid
+            and not legacy_group.answer_blocks
+            and block.id not in live_answers
+            and (
+                block.type == BLOCK_TYPE_MDANSWER_VALUE
+                or block.position == legacy_group.ask_block.position
             )
-        groups_by_progress_record[progress_record_bid] = groups
-    return groups_by_progress_record
+        ):
+            legacy_group.answer_blocks.append(block)
+
+    for block_id, (ask_bid, _) in sorted(
+        live_answers.items(), key=lambda item: item[1][1]
+    ):
+        block = blocks_by_id[block_id]
+        group = live_groups.get(_live_group_key(block, ask_bid))
+        if group is not None:
+            group.answer_blocks.append(block)
+
+    return groups_by_progress
+
+
+def _live_group_key(
+    block: LearnGeneratedBlock, ask_element_bid: str
+) -> tuple[str, str, str, str, str]:
+    return (
+        block.progress_record_bid,
+        block.shifu_bid,
+        block.outline_item_bid,
+        block.user_bid,
+        ask_element_bid,
+    )
 
 
 def resolve_follow_up_source_from_element(
@@ -559,13 +593,12 @@ def build_follow_up_source_status_map(
     answer_block_map: dict[str, LearnGeneratedBlock | None] = {}
     for groups in groups_cache.values():
         for group in groups:
-            group_ask_block = group.get("ask_block")
             group_generated_block_bid = str(
-                getattr(group_ask_block, "generated_block_bid", "") or ""
+                group.ask_block.generated_block_bid or ""
             ).strip()
             if not group_generated_block_bid:
                 continue
-            answer_block_map[group_generated_block_bid] = group.get("answer_block")
+            answer_block_map[group_generated_block_bid] = group.first_answer_block
     source_status_map: dict[str, bool] = {}
 
     for ask_block in ask_blocks:
