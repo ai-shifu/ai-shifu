@@ -538,7 +538,8 @@ and you only ever signed in by phone with that code, set a password once:
    environment, so it is not enough.
 4. Sign in by phone with your temporary code. Use the same phone number as
    before, because a different number opens a different account. Then open the
-   account menu, choose **Set Password**, and confirm it with the same code.
+   account menu and choose **Set Password**, or **Change Password** if the
+   account already has a password, and confirm it with the same code.
 5. Set `ENV="production"` again, clear `UNIVERSAL_VERIFICATION_CODE`, and
    recreate the containers with the same command. From now on, sign in with
    password login.
@@ -556,8 +557,9 @@ not help there. An account that has only an email address signs in with the
 code sent to that address.
 
 The pinned and latest Compose bundles no longer set the code themselves, so a
-value left in `docker/.env` is the only remaining source; clearing it is
-recommended even though production ignores it. The development bundle,
+value left in `docker/.env` is the only remaining source. Remove it on every
+installation, whether or not you followed the steps above: an older API image
+still accepts the code while `ENV` is `production`. The development bundle,
 `docker-compose.dev.yml`, is different: it always runs with `ENV=development`
 and a verification code, whatever `docker/.env` says, so step 5 does not switch
 the code off there. Use it only on your own machine.
