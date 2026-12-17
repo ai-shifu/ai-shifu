@@ -1,4 +1,4 @@
-"""Keep Ask context anchored to the visible classroom conversation."""
+"""Keep follow-up context anchored to the visible classroom conversation."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _seed_classroom(*, sidecars: bool = True) -> LearnGeneratedElement:
         retired = block("Retired explanation", BLOCK_TYPE_MDCONTENT_VALUE)
         retired.status = 0
         block("Unrelated question", BLOCK_TYPE_MDASK_VALUE)
-        block("Unrelated answer", BLOCK_TYPE_MDANSWER_VALUE)
+        block("Unrelated follow-up", BLOCK_TYPE_MDANSWER_VALUE)
         anchor_block = block(
             "Anchor plus later text in the same turn", BLOCK_TYPE_MDCONTENT_VALUE
         )
@@ -140,7 +140,7 @@ def test_anchor_includes_prior_teaching_and_real_answers_only(
 
 
 @pytest.mark.parametrize("identified", [True, False])
-def test_ask_history_includes_sidecars_from_repeated_controls(
+def test_follow_up_history_includes_sidecars_from_repeated_controls(
     app: Flask, identified: bool
 ) -> None:
     """Asking on the reloaded original includes the earlier reply on its alias."""
@@ -416,6 +416,7 @@ def test_live_entry_keeps_preceding_classroom_and_its_voice_boundary(
 ) -> None:
     """The actual Live conversation entry uses scoped history without course instructions."""
     from flaskr.service.learn import live_ask_routes as routes
+    from flaskr.service.learn import live_providers as providers
     from flaskr.service.learn.ask import context
     from flaskr.service.learn.live_ask_session_store import (
         LiveAskSessionBinding,
@@ -441,7 +442,7 @@ def test_live_entry_keeps_preceding_classroom_and_its_voice_boundary(
             progress_record_bid=anchor.progress_record_bid,
             preview_mode=preview_mode,
             origin="https://learn.example.com",
-            model=routes.GEMINI_LIVE_MODEL_ID,
+            model=providers.GEMINI_LIVE_MODEL_ID,
             voice_name="Kore",
             language="en-US",
             learning_mode=learning_mode,
@@ -457,12 +458,12 @@ def test_live_entry_keeps_preceding_classroom_and_its_voice_boundary(
             ("user", "Earlier question"),
             ("assistant", "Earlier reply"),
         ]
-        assert routes.load_prompt_template("live_ask").strip() in instruction
+        assert routes.load_prompt_template("live_follow_up").strip() in instruction
         assert "PRIVATE MODEL PROMPT" not in instruction
 
 
 @pytest.mark.parametrize("late_snapshot", [False, True])
-def test_recent_ask_window_keeps_question_answer_turn_order(
+def test_recent_follow_up_window_keeps_question_answer_turn_order(
     app: Flask,
     late_snapshot: bool,
 ) -> None:
@@ -584,7 +585,9 @@ def test_quote_sources_require_original_sidecar_provenance(
             element_type="answer", content_text="Assistant suggestion", payload=""
         ),
     ]
-    history = build_ask_element_history(anchor, rows, 10, quotation_messages=quotes)
+    history = build_ask_element_history(
+        anchor, rows, 10, quotation_messages=quotes
+    )
     assert quotes == expected
     assert history == [
         {"role": "assistant", "content": "Assistant anchor"},

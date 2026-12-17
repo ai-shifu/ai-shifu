@@ -471,7 +471,7 @@ def test_publish_rejects_system_question_keys_before_retiring_current_version(
         assert LogPublishedStruct.query.filter_by(shifu_bid=shifu_bid).count() == 0
 
 
-def test_publish_preserves_legacy_system_markers_in_prose(
+def test_publish_preserves_system_variable_references(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flaskr.service.shifu import shifu_publish_funcs as module
@@ -515,12 +515,12 @@ def test_publish_preserves_legacy_system_markers_in_prose(
 @pytest.mark.parametrize(
     "primary_model", [GEMINI_LIVE_MODEL_ID, "gemini-3.1-flash-live-preview"]
 )
-@pytest.mark.parametrize("ask_model", ["fast", GEMINI_LIVE_MODEL_ID])
+@pytest.mark.parametrize("follow_up_model", ["fast", GEMINI_LIVE_MODEL_ID])
 def test_publish_preserves_legacy_live_primary_using_effective_text_validation(
     app: object,
     monkeypatch: pytest.MonkeyPatch,
     primary_model: str,
-    ask_model: str,
+    follow_up_model: str,
 ) -> None:
     """Legacy primary IDs fall back for validation without rewriting either field."""
     from flaskr.api.llm import model_selection
@@ -535,7 +535,9 @@ def test_publish_preserves_legacy_live_primary_using_effective_text_validation(
     resolve_model = Mock(side_effect=AssertionError("Publish must not route models"))
     monkeypatch.setattr(model_selection, "resolve_model_slot", resolve_model)
     normalize_config = Mock(wraps=module.normalize_live_ask_course_config)
-    monkeypatch.setattr(module, "normalize_live_ask_course_config", normalize_config)
+    monkeypatch.setattr(
+        module, "normalize_live_ask_course_config", normalize_config
+    )
     monkeypatch.setattr(module, "_run_summary_with_error_handling", lambda *_args: None)
     shifu_bid = uuid4().hex
     with app.app_context():
@@ -543,7 +545,7 @@ def test_publish_preserves_legacy_live_primary_using_effective_text_validation(
             shifu_bid=shifu_bid,
             title="Legacy course",
             llm=primary_model,
-            ask_llm=ask_model,
+            ask_llm=follow_up_model,
             ask_provider_config="{}",
         )
         db.session.add(draft)
@@ -561,26 +563,39 @@ def test_publish_preserves_legacy_live_primary_using_effective_text_validation(
 
     assert result == f"https://example.com/c/{shifu_bid}"
     assert normalize_config.call_args.kwargs["course_model"] == "1"
-    assert normalize_config.call_args.kwargs["course_ask_model"] == (ask_model)
+    assert normalize_config.call_args.kwargs["course_follow_up_model"] == (
+        follow_up_model
+    )
     resolve_model.assert_not_called()
     with app.app_context():
         draft = db.session.get(DraftShifu, draft_id)
         published = PublishedShifu.query.filter_by(shifu_bid=shifu_bid, deleted=0).one()
         assert draft.llm == published.llm == primary_model
-        assert draft.ask_llm == published.ask_llm == ask_model
+        assert draft.ask_llm == published.ask_llm == follow_up_model
         assert draft.updated_at == draft_updated_at
         assert json.loads(published.ask_provider_config)["config"] == (
-            {"live_voice": "Kore"} if ask_model == GEMINI_LIVE_MODEL_ID else {}
+            {"live_voice": "Kore"} if follow_up_model == GEMINI_LIVE_MODEL_ID else {}
         )
 
 
-def test_publish_live_ask_defaults_official_voice(
+@pytest.mark.parametrize(
+    ("model", "config", "voice"),
+    [
+        (GEMINI_LIVE_MODEL_ID, {}, "Kore"),
+        ("gpt-live-1.1", {}, "marin"),
+        ("gpt-live-1.1", {"live_voice": "meridian"}, "meridian"),
+    ],
+)
+def test_publish_live_ask_preserves_model_and_resolves_voice(
     app: object,
     monkeypatch: object,
+    model: str,
+    config: dict[str, str],
+    voice: str,
 ) -> None:
     from flaskr.service.shifu import shifu_publish_funcs as module
 
-    shifu_bid = "publish-live-default-voice"
+    shifu_bid = uuid4().hex
     monkeypatch.setattr(module, "_run_summary_with_error_handling", lambda *_args: None)
     with app.app_context():
         db.session.add_all(
@@ -590,11 +605,11 @@ def test_publish_live_ask_defaults_official_voice(
                     title="Valid Live draft",
                     llm="gpt-main",
                     llm_temperature=Decimal("0.4"),
-                    ask_llm=GEMINI_LIVE_MODEL_ID,
-                    ask_provider_config="{}",
+                    ask_llm=model,
+                    ask_provider_config=json.dumps({"config": config}),
                 ),
                 DraftOutlineItem(
-                    outline_item_bid="publish-live-default-voice-lesson",
+                    outline_item_bid=uuid4().hex,
                     shifu_bid=shifu_bid,
                     title="Lesson",
                     position="1",
@@ -619,10 +634,12 @@ def test_publish_live_ask_defaults_official_voice(
             shifu_bid=shifu_bid,
             deleted=0,
         ).one()
+        assert published.ask_llm == model
+        assert published.llm == "gpt-main"
         assert json.loads(published.ask_provider_config) == {
             "provider": "llm",
             "mode": "provider_only",
-            "config": {"live_voice": "Kore"},
+            "config": {"live_voice": voice},
         }
 
 

@@ -1,4 +1,4 @@
-"""Authenticated browser-direct Gemini Live Ask routes."""
+"""Authenticated browser-direct Live Ask routes."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import math
 import os
 import time
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from itertools import pairwise
 from threading import Lock, Thread
 from typing import TYPE_CHECKING
@@ -17,36 +17,15 @@ from urllib.parse import urlsplit, urlunsplit
 
 from flask import Flask, Response, request
 from flaskr.api.langfuse import get_request_id
-from flaskr.api.llm import is_live_ask_model_available
-from flaskr.common import llm_routing
-from flaskr.common.config import has_explicit_env_override
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.i18n import get_current_language
 from flaskr.service.common import raise_error
 from flaskr.service.common.models import AppError, raise_param_error
-from flaskr.service.config import (
-    config_cache_client,
-    config_overrides,
-    get_cached_config,
-    get_config,
-    has_config_override,
-)
+from flaskr.service.learn import live_providers
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_ask_conversation_context,
-)
-from flaskr.service.learn.gemini_live_token import (
-    GEMINI_LIVE_CONSTRAINED_ENDPOINT,
-    GEMINI_LIVE_TOKEN_CONNECT_SECONDS,
-    GEMINI_LIVE_TOKEN_LIFETIME_SECONDS,
-    GeminiLiveEphemeralToken,
-    GeminiLiveHistoryTurn,
-    GeminiLiveTokenError,
-    GeminiLiveTokenTimeoutError,
-    build_gemini_live_client_setup,
-    build_gemini_live_history_message,
-    mint_gemini_live_ephemeral_token,
 )
 from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
 from flaskr.service.learn.learn_funcs import get_outline_item_tree
@@ -61,8 +40,7 @@ from flaskr.service.learn.live_ask_admission import (
     discover_admission_owner,
     fail_admission,
     legacy_request_bid,
-    live_ask_readiness,
-    live_ask_readiness_client,
+    register_admission,
     request_timestamp_ms,
     retire_admission,
     retirement_receipt,
@@ -71,11 +49,10 @@ from flaskr.service.learn.live_ask_capacity import (
     LiveAskCapacityError,
 )
 from flaskr.service.learn.live_ask_config import (
-    DEFAULT_GEMINI_LIVE_VOICE,
-    GEMINI_LIVE_MODEL_ID,
-    is_gemini_live_enabled,
+    LIVE_ASK_SESSION_MS,
     is_gemini_live_rotation_enabled,
     is_live_ask_model,
+    live_provider,
     normalize_live_ask_provider_config,
 )
 from flaskr.service.learn.live_ask_persistence import (
@@ -84,7 +61,9 @@ from flaskr.service.learn.live_ask_persistence import (
     LiveTurnPersistenceInput,
     LiveTurnPersistenceResult,
     live_ask_persistence_lock,
+    live_turn_acknowledgement,
     load_persisted_live_ask_turn,
+    parse_live_turn_messages,
     persist_live_ask_turn,
 )
 from flaskr.service.learn.live_ask_session_store import (
@@ -104,6 +83,14 @@ from flaskr.service.learn.live_ask_session_store import (
     touch_live_ask_session,
 )
 from flaskr.service.learn.live_ask_trace import LiveAskTrace
+from flaskr.service.learn.live_providers import (
+    prepare_live_ask as _prepare_live_ask,
+)
+from flaskr.service.learn.live_transport import (
+    LiveConnection,
+    LiveHistoryTurn,
+    LiveSetupError,
+)
 from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
 from flaskr.service.learn.utils_v2 import get_ask_info_v2
@@ -117,17 +104,17 @@ from flaskr.util.uuid import generate_id
 from sqlalchemy import or_
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from flaskr.service.learn.agent.lesson_source import ResolvedLessonSource
 
-LIVE_ASK_SESSION_SECONDS = 15 * 60
 _ALLOWED_LEARNING_MODES = frozenset({"read", "listen"})
 _ALLOWED_SURFACES = frozenset({"read_content", "listen_player", "teacher_preview"})
 _MAX_DIRECT_TRANSCRIPT_CHARS = 32_000
 _MAX_DIRECT_USAGE_BYTES = 64 * 1024
 _MAX_DIRECT_TURN_REPORT_BYTES = 60 * 1024
-_ERROR_DEADLINE_MISMATCH = "token_deadline_mismatch"
+_MAX_START_CONTEXT_MESSAGES = 20
+# Covers the bounded visible transcript even when the client JSON-escapes each
+# character, as well as the one question and SDP offer.
+_MAX_DIRECT_SESSION_BYTES = 4 * 1024 * 1024
 
 
 class LiveAskModelUnavailableError(RuntimeError):
@@ -136,17 +123,6 @@ class LiveAskModelUnavailableError(RuntimeError):
 
 def _make_live_response(data: dict[str, object]) -> Response:
     return make_common_response(data)
-
-
-def _validate_token_deadlines(
-    token: GeminiLiveEphemeralToken, issued_at: datetime
-) -> None:
-    if token.expires_at != issued_at + timedelta(
-        seconds=GEMINI_LIVE_TOKEN_LIFETIME_SECONDS
-    ) or token.new_session_expires_at != issued_at + timedelta(
-        seconds=GEMINI_LIVE_TOKEN_CONNECT_SECONDS
-    ):
-        raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
 
 
 def _request_user_bid() -> str:
@@ -267,7 +243,11 @@ def _load_anchor(
         )
         .first()
     )
-    if row is None or not str(row.progress_record_bid or "").strip():
+    if (
+        row is None
+        or row.element_type in {"ask", "answer"}
+        or not str(row.progress_record_bid or "").strip()
+    ):
         raise_param_error("anchor_element_bid")
     return row
 
@@ -295,24 +275,21 @@ def _resolve_live_config(
         **source_options,
     )
     if ask_info.ask_mode == ASK_MODE_DISABLE:
-        raise_param_error("ask")
+        raise_param_error("follow_up")
     if not is_live_ask_model(ask_info.ask_model):
-        raise_param_error("ask_model")
-    if not is_live_ask_model_available(ask_info.ask_model):
+        raise_param_error("follow_up_model")
+    if not live_providers.is_live_ask_model_available(ask_info.ask_model):
         raise LiveAskModelUnavailableError
-    provider_config = get_effective_ask_provider_config(ask_info.ask_provider_config)
+    provider_config = get_effective_ask_provider_config(
+        ask_info.ask_provider_config
+    )
     normalized, invalid_field = normalize_live_ask_provider_config(
         ask_info.ask_model,
         provider_config,
     )
     if invalid_field is not None:
         raise_param_error(invalid_field)
-    config = normalized.get("config")
-    voice = (
-        str(config.get("live_voice") or DEFAULT_GEMINI_LIVE_VOICE)
-        if isinstance(config, dict)
-        else DEFAULT_GEMINI_LIVE_VOICE
-    )
+    voice = normalized["config"]["live_voice"]
     return ask_info, voice
 
 
@@ -321,7 +298,8 @@ def _build_conversation(
     *,
     binding: LiveAskSessionBinding,
     ask_info: object,
-) -> tuple[str, tuple[GeminiLiveHistoryTurn, ...]]:
+    recent_messages: tuple[dict[str, str], ...] = (),
+) -> tuple[str, tuple[LiveHistoryTurn, ...]]:
     user = load_user_aggregate(binding.user_bid)
     if user is None:
         message = "Live user is unavailable"
@@ -340,10 +318,12 @@ def _build_conversation(
         use_learner_language=False,
         runtime_language=binding.language,
         anchor_element_bid=binding.anchor_element_bid,
-        max_history_messages=20,
+        max_history_messages=_MAX_START_CONTEXT_MESSAGES,
+        live_provider=live_provider(binding.model),
+        **({"live_recent_messages": recent_messages} if recent_messages else {}),
     )
     history = tuple(
-        GeminiLiveHistoryTurn(role=item["role"], text=item["content"])
+        LiveHistoryTurn(role=item["role"], text=item["content"])
         for item in conversation.llm_messages
         if item.get("role") in {"user", "assistant"}
         and str(item.get("content") or "").strip()
@@ -424,7 +404,7 @@ def _validate_turn_payload(payload: object) -> LiveTurnPersistenceInput:
         or len(answer_transcript) > _MAX_DIRECT_TRANSCRIPT_CHARS
         or type(interrupted) is not bool
         or type(latency_ms) is not int
-        or not 0 <= latency_ms <= LIVE_ASK_SESSION_SECONDS * 1000
+        or not 0 <= latency_ms <= LIVE_ASK_SESSION_MS
         or (usage_metadata is not None and not isinstance(usage_metadata, dict))
     ):
         raise_param_error("live_ask_turn")
@@ -441,24 +421,31 @@ def _validate_turn_payload(payload: object) -> LiveTurnPersistenceInput:
             raise_param_error("live_ask_turn")
         if usage_size > _MAX_DIRECT_USAGE_BYTES:
             raise_param_error("live_ask_turn")
+    message_id, replies = parse_live_turn_messages(
+        payload, max_transcript_chars=_MAX_DIRECT_TRANSCRIPT_CHARS
+    )
     return LiveTurnPersistenceInput(
         turn_index=turn_index,
-        user_transcript=user_transcript.strip(),
+        user_transcript=user_transcript
+        if message_id is not None
+        else user_transcript.strip(),
         played_answer_transcript=answer_transcript.strip(),
         interrupted=interrupted,
         usage_metadata=dict(usage_metadata) if usage_metadata else None,
         latency_ms=latency_ms,
+        message_id=message_id,
+        replies=replies,
     )
 
 
 def _session_response(
     *,
     binding: LiveAskSessionBinding,
-    token: GeminiLiveEphemeralToken,
-    history: tuple[GeminiLiveHistoryTurn, ...],
+    connection: LiveConnection,
     admission: AdmissionResult,
     rotation_enabled: bool,
     expires_in_ms: int,
+    registration_required: bool = False,
 ) -> Response:
     return _make_live_response(
         {
@@ -466,23 +453,66 @@ def _session_response(
             "request_bid": admission.data["request_bid"],
             "admission_revision": admission.data["admission_revision"],
             "operation_status": "issued",
+            **({"registration_status": "pending"} if registration_required else {}),
             "rotation_enabled": rotation_enabled,
-            "ephemeral_token": token.token,
-            "websocket_url": GEMINI_LIVE_CONSTRAINED_ENDPOINT,
-            "setup": build_gemini_live_client_setup(
-                model=binding.model,
-                voice_name=binding.voice_name,
-                include_initial_history=bool(history),
-            ),
-            "history": build_gemini_live_history_message(history),
-            "expires_at": to_utc_iso(token.expires_at),
+            "live_provider": live_provider(binding.model),
+            **connection.details,
+            "expires_at": to_utc_iso(connection.expires_at),
             "expires_in_ms": expires_in_ms,
             "ownership_timeout_ms": 10_000,
-            "new_session_expires_at": to_utc_iso(token.new_session_expires_at),
             "heartbeat_interval_ms": (
                 LIVE_ASK_SESSION_HEARTBEAT_INTERVAL_SECONDS * 1000
             ),
         }
+    )
+
+
+def _replacement_history(payload: dict[str, object]) -> tuple[dict[str, str], ...]:
+    if "visible_messages" not in payload:
+        return ()
+    visible = payload["visible_messages"]
+    if (
+        payload.get("operation") != "replace"
+        or not isinstance(visible, list)
+        or len(visible) > _MAX_START_CONTEXT_MESSAGES
+    ):
+        raise_param_error("visible_messages")
+    recent: list[dict[str, str]] = []
+    for item in visible:
+        if not isinstance(item, dict) or item.keys() != {"role", "text"}:
+            raise_param_error("visible_messages")
+        role, value = item["role"], item["text"]
+        if (
+            role not in ("user", "assistant")
+            or not isinstance(value, str)
+            or not value.strip()
+            or len(value) > _MAX_DIRECT_TRANSCRIPT_CHARS
+        ):
+            raise_param_error("visible_messages")
+        recent.append({"role": role, "content": value})
+    return tuple(recent)
+
+
+def _replacement_source_matches(
+    previous: StoredLiveAskSession,
+    binding: LiveAskSessionBinding,
+    operation: AdmissionRequest,
+) -> bool:
+    source = previous.binding
+    return (
+        previous.admission is not None
+        and previous.admission_revision == operation.expected_admission_revision
+        and source.session_bid == operation.replace_session_bid
+        and source.user_bid == binding.user_bid
+        and source.origin == binding.origin
+        and source.model == binding.model
+        and source.shifu_bid == binding.shifu_bid
+        and source.outline_bid == binding.outline_bid
+        and source.anchor_element_bid == binding.anchor_element_bid
+        and source.progress_record_bid == binding.progress_record_bid
+        and source.learning_mode == binding.learning_mode
+        and source.preview_mode == binding.preview_mode
+        and source.source_is_draft == binding.source_is_draft
     )
 
 
@@ -503,6 +533,7 @@ def _admission_request(
     predecessor = str(payload.get("replace_session_bid") or "").strip()
     revision = str(payload.get("expected_admission_revision") or "").strip()
     takeover = payload.get("operation") == "takeover"
+    typed_replacement = payload.get("operation") == "replace"
     if (
         not anchor
         or len(anchor) > 64
@@ -514,6 +545,7 @@ def _admission_request(
         or len(predecessor) > 64
         or len(revision) > 128
         or (not takeover and bool(predecessor) != bool(revision))
+        or (typed_replacement and not predecessor)
         or (takeover and (predecessor or "expected_admission_revision" not in payload))
     ):
         raise_param_error("live_ask")
@@ -534,17 +566,38 @@ def _admission_request(
         replace_session_bid=predecessor,
         expected_admission_revision=revision,
         takeover=takeover,
+        gpt_replace=typed_replacement,
     )
 
 
-def _admission_failure(request_bid: str, *, rotation_enabled: bool) -> Response:
+def _admission_failure(
+    request_bid: str,
+    *,
+    rotation_enabled: bool,
+    error_code: str = "admission_unavailable",
+) -> Response:
     return _make_live_response(
         {
             "request_bid": request_bid,
             "operation_status": "rejected",
-            "error_code": "admission_unavailable",
+            "error_code": error_code,
             "rotation_enabled": rotation_enabled,
         }
+    )
+
+
+def _replacement_rejection(
+    app: Flask, operation: AdmissionRequest, *, rotation_enabled: bool
+) -> Response:
+    # A delayed duplicate may find the predecessor already finalized. Its own
+    # operation can still be reconciled without creating a second connection.
+    status = admission_status(app, operation, rotation_enabled=rotation_enabled)
+    if status.get("operation_status") != "missing":
+        return _make_live_response(status)
+    return _admission_failure(
+        operation.request_bid,
+        rotation_enabled=rotation_enabled,
+        error_code="ownership_conflict",
     )
 
 
@@ -576,6 +629,16 @@ def _status_response(
         return _admission_failure(operation.request_bid, rotation_enabled=rotation)
 
 
+def _turn_acknowledgement(
+    session_bid: str,
+    turn_index: int,
+    result: LiveTurnPersistenceResult | None = None,
+) -> dict[str, object]:
+    if result is None:
+        result = load_persisted_live_ask_turn(session_bid, turn_index)
+    return live_turn_acknowledgement(session_bid, turn_index, result)
+
+
 def _retire_session_admission(app: Flask, session: StoredLiveAskSession) -> None:
     if session.admission and session.admission_revision:
         retire_admission(
@@ -593,6 +656,8 @@ def _complete_session_admission(
     operation: AdmissionRequest,
     result: AdmissionResult,
     session: StoredLiveAskSession,
+    *,
+    undisclosed: bool,
 ) -> None:
     if not complete_admission(
         app,
@@ -600,7 +665,7 @@ def _complete_session_admission(
         result,
         session_payload=serialize_live_ask_session(session),
     ):
-        raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
+        raise LiveSetupError(undisclosed=undisclosed)
 
 
 def _failed_operation_response(
@@ -624,48 +689,6 @@ def _failed_operation_response(
         }:
             return _make_live_response(status)
     return raise_param_error("live_ask")
-
-
-@contextlib.contextmanager
-def _bounded_live_config() -> Iterator[None]:
-    key = "GEMINI_LIVE_ENABLED"
-    if has_explicit_env_override(key) or has_config_override(key):
-        yield
-    else:
-        with (
-            live_ask_readiness_client() as client,
-            config_cache_client(client, cache_absence=True),
-        ):
-            yield
-
-
-def _cached_live_enabled() -> bool:
-    with _bounded_live_config():
-        value = get_cached_config("GEMINI_LIVE_ENABLED", default=False)
-    with config_overrides({"GEMINI_LIVE_ENABLED": value}):
-        return is_gemini_live_enabled()
-
-
-def _prepare_live_ask(app: Flask) -> bool:
-    """Return whether preparation is done or Live is explicitly disabled."""
-    try:
-        with app.app_context(), _bounded_live_config():
-            enabled = is_gemini_live_enabled()
-            if not enabled and has_explicit_env_override("GEMINI_LIVE_ENABLED"):
-                return True
-            if not enabled:
-                # Only a confirmed cached value/DB absence can settle disabled;
-                # a transient DB failure fallback has neither and keeps retrying.
-                value = get_cached_config("GEMINI_LIVE_ENABLED", default=False)
-                with config_overrides({"GEMINI_LIVE_ENABLED": value}):
-                    enabled = is_gemini_live_enabled()
-                if not enabled:
-                    return True
-            status = live_ask_readiness(app, enabled=enabled)["status"]
-            # A warming marker is already initialized; no need to wait for its deadline.
-            return status in {"ready", "warming"}
-    except Exception:
-        return False
 
 
 @dataclass
@@ -737,15 +760,9 @@ def register_live_ask_routes(
     @app.route(path_prefix + "/live-ask/readiness", methods=["GET"])
     def live_ask_readiness_api() -> Response:
         try:
-            enabled = _cached_live_enabled()
-            # Reuse the resolved flag so the capability check cannot re-enter
-            # the shared unbounded config cache or its DB fallback.
-            with config_overrides({"GEMINI_LIVE_ENABLED": enabled}):
-                readiness = live_ask_readiness(app, enabled=enabled)
-                if readiness["status"] in {"ready", "warming"} and not (
-                    is_live_ask_model_available(GEMINI_LIVE_MODEL_ID)
-                ):
-                    readiness = {"status": "unavailable", "retry_after_ms": 30_000}
+            readiness = live_providers.provider_readiness(
+                app, request.args.get("provider")
+            )
         except LookupError:
             # Expired DB-backed flags need repopulation even after successful
             # startup. This schedules at most one rate-limited background task.
@@ -763,7 +780,7 @@ def register_live_ask_routes(
         path_prefix + "/shifu/<shifu_bid>/live-ask/<outline_bid>/session",
         methods=["POST"],
     )
-    @sensitive_body(max_bytes=_MAX_DIRECT_TURN_REPORT_BYTES)
+    @sensitive_body(max_bytes=_MAX_DIRECT_SESSION_BYTES)
     def create_live_ask_session_api(
         shifu_bid: str,
         outline_bid: str,
@@ -776,7 +793,7 @@ def register_live_ask_routes(
             return _status_response(
                 app, payload=payload, shifu_bid=shifu_bid, outline_bid=outline_bid
             )
-        if operation_kind not in {"create", "takeover"}:
+        if operation_kind not in ("create", "replace", "takeover"):
             raise_param_error("live_ask")
         return create_session_with_course_context(shifu_bid, outline_bid, payload)
 
@@ -811,10 +828,7 @@ def register_live_ask_routes(
     ) -> Response:
         # Non-minting status recovery deliberately bypasses this course-context
         # resolver: an old course's later removal cannot strand owned metadata.
-        if not is_gemini_live_enabled():
-            raise_param_error("live_ask")
-        if not is_live_ask_model_available(GEMINI_LIVE_MODEL_ID):
-            raise_param_error("ask_model")
+        live_providers.preflight_live_request(payload)
         user_bid = _request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
@@ -856,26 +870,22 @@ def register_live_ask_routes(
         )
         if anchor.progress_record_bid != source.progress_record_bid:
             raise_param_error("anchor_element_bid")
-        ask_info, voice = _resolve_live_config(
-            app,
-            shifu_bid=shifu_bid,
-            outline_bid=outline_bid,
-            progress_record_bid=anchor.progress_record_bid,
-            preview_mode=preview_mode,
-            source=source,
+        try:
+            ask_info, voice = _resolve_live_config(
+                app,
+                shifu_bid=shifu_bid,
+                outline_bid=outline_bid,
+                progress_record_bid=anchor.progress_record_bid,
+                preview_mode=preview_mode,
+                source=source,
+            )
+        except LiveAskModelUnavailableError:
+            raise_param_error("follow_up_model")
+        start = live_providers.resolve_live_transport(ask_info.ask_model, payload)
+        can_release_before_disclosure = (
+            start.admission_mode.can_release_before_disclosure
         )
-        # Same key names as Live availability in flaskr.api.llm.
-        api_key = next(
-            (
-                value
-                for name in llm_routing.GEMINI_API_KEY_ENVS
-                if (value := str(get_config(name, "") or "").strip())
-            ),
-            "",
-        )
-        if not api_key:
-            raise_param_error("live_ask")
-
+        recent_messages = _replacement_history(payload)
         session_bid = generate_id(app)
         language = str(get_current_language() or "en-US").strip() or "en-US"
         provisional_binding = _new_session_binding(
@@ -894,12 +904,6 @@ def register_live_ask_routes(
             expires_at_epoch=0,
             source_is_draft=source.source.preview_mode and not preview_mode,
         )
-        system_instruction, history = _build_conversation(
-            app,
-            binding=provisional_binding,
-            ask_info=ask_info,
-        )
-
         legacy = "request_bid" not in payload
         rotation = is_gemini_live_rotation_enabled()
         admission: AdmissionResult | None = None
@@ -918,12 +922,38 @@ def register_live_ask_routes(
                 shifu_bid=shifu_bid,
                 outline_bid=outline_bid,
             )
+            start.validate_operation(admission_request, legacy=legacy)
+            if payload.get("operation") == "replace":
+                try:
+                    previous = load_live_ask_session(
+                        app,
+                        session_bid=admission_request.replace_session_bid,
+                    )
+                except LiveAskSessionRejectedError:
+                    return _replacement_rejection(
+                        app, admission_request, rotation_enabled=rotation
+                    )
+                if not _replacement_source_matches(
+                    previous, provisional_binding, admission_request
+                ):
+                    return _replacement_rejection(
+                        app, admission_request, rotation_enabled=rotation
+                    )
+
+            system_instruction, history = _build_conversation(
+                app,
+                binding=provisional_binding,
+                ask_info=ask_info,
+                **({"recent_messages": recent_messages} if recent_messages else {}),
+            )
             admission = begin_admission(
                 app,
                 admission_request,
                 session_bid=session_bid,
                 rotation_enabled=rotation,
                 legacy=legacy,
+                admission_mode=start.admission_mode,
+                register_on_connect=start.registration_required,
             )
             if admission.lease is None:
                 if legacy:
@@ -936,33 +966,14 @@ def register_live_ask_routes(
                 return _make_live_response(admission.data)
             # The atomic Redis TIME epoch bounds token and every capacity scope.
             issued_at = datetime.fromtimestamp(admission.issued_at_ms / 1000, tz=UTC)
-            token = mint_gemini_live_ephemeral_token(
-                api_key=api_key,
-                api_base_url=llm_routing.config_value(
-                    "GEMINI_API_BASE", lambda name: get_config(name, "")
-                ),
-                model=provisional_binding.model,
-                voice_name=voice,
-                system_instruction=system_instruction,
-                include_initial_history=bool(history),
-                current_time=issued_at,
+            connection = start.transport.connect(
+                voice=voice,
+                instruction=system_instruction,
+                history=history,
+                issued_at=issued_at,
             )
-            _validate_token_deadlines(token, issued_at)
-            binding = _new_session_binding(
-                session_bid=session_bid,
-                user_bid=user_bid,
-                shifu_bid=shifu_bid,
-                outline_bid=outline_bid,
-                anchor_element_bid=anchor_element_bid,
-                progress_record_bid=anchor.progress_record_bid,
-                preview_mode=preview_mode,
-                origin=origin,
-                model=provisional_binding.model,
-                voice_name=voice,
-                language=language,
-                learning_mode=learning_mode,
-                expires_at_epoch=token.expires_at.timestamp(),
-                source_is_draft=source.source.preview_mode and not preview_mode,
+            binding = replace(
+                provisional_binding, expires_at_epoch=connection.expires_at.timestamp()
             )
             session = StoredLiveAskSession(
                 binding=binding,
@@ -970,33 +981,49 @@ def register_live_ask_routes(
                 admission=admission_request,
                 admission_revision=str(admission.data["admission_revision"]),
             )
-            _complete_session_admission(app, admission_request, admission, session)
+            _complete_session_admission(
+                app,
+                admission_request,
+                admission,
+                session,
+                undisclosed=can_release_before_disclosure,
+            )
             # Use the same Redis clock as credential issuance and risk leases,
             # not the HTTP worker's or learner device's wall clock.
             expires_in_ms = max(
-                0, math.ceil((token.expires_at.timestamp() - admission_time()) * 1000)
+                0,
+                math.ceil(
+                    (connection.expires_at.timestamp() - admission_time()) * 1000
+                ),
             )
         except (LiveAskCapacityError, LiveAskSessionStoreError):
-            if admission is not None and admission_request is not None:
-                with contextlib.suppress(Exception):
-                    fail_admission(app, admission_request, admission)
-            if not legacy:
-                return _failed_operation_response(
-                    app, admission_request, rotation_enabled=rotation
-                )
-            raise_param_error("live_ask")
-        except GeminiLiveTokenError as exc:
             if admission is not None and admission_request is not None:
                 with contextlib.suppress(Exception):
                     fail_admission(
                         app,
                         admission_request,
                         admission,
-                        undisclosed=not isinstance(exc, GeminiLiveTokenTimeoutError),
+                        undisclosed=can_release_before_disclosure,
+                    )
+            if not legacy:
+                return _failed_operation_response(
+                    app, admission_request, rotation_enabled=rotation
+                )
+            raise_param_error("live_ask")
+        except LiveSetupError as exc:
+            if admission is not None and admission_request is not None:
+                with contextlib.suppress(Exception):
+                    fail_admission(
+                        app,
+                        admission_request,
+                        admission,
+                        undisclosed=exc.undisclosed,
                     )
             app.logger.error(  # noqa: TRY400 - never log provider response details
-                "Gemini Live token provisioning failed session=%s",
+                "Live session provisioning failed session=%s status=%s error=%s",
                 session_bid,
+                exc.status_code,
+                exc.error_type,
             )
             if not legacy:
                 return _failed_operation_response(
@@ -1005,11 +1032,11 @@ def register_live_ask_routes(
             raise_param_error("live_ask")
         return _session_response(
             binding=binding,
-            token=token,
-            history=history,
+            connection=connection,
             admission=admission,
             rotation_enabled=rotation,
             expires_in_ms=expires_in_ms,
+            registration_required=start.registration_required,
         )
 
     def require_direct_session(
@@ -1060,6 +1087,51 @@ def register_live_ask_routes(
             )
         except LiveAskCapacityError:
             raise_param_error("live_ask_session")
+
+    @app.route(
+        path_prefix + "/live-follow-up/session/<session_bid>/register",
+        methods=["POST"],
+    )
+    @app.route(
+        path_prefix + "/live-ask/session/<session_bid>/register",
+        methods=["POST"],
+    )
+    @sensitive_body(max_bytes=_MAX_DIRECT_TURN_REPORT_BYTES)
+    def register_live_ask_session_api(session_bid: str) -> Response:
+        session = require_direct_session(session_bid)
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise_param_error("live_ask_session")
+        request_bid = payload.get("request_bid")
+        revision = payload.get("admission_revision")
+        rotation = is_gemini_live_rotation_enabled()
+        if (
+            not live_providers.supports_live_registration(session.binding.model)
+            or not session.admission
+            or request_bid != session.admission.request_bid
+            or revision != session.admission_revision
+        ):
+            return _make_live_response(
+                {
+                    "operation_status": "rejected",
+                    "error_code": "ownership_conflict",
+                    "rotation_enabled": rotation,
+                }
+            )
+        try:
+            return _make_live_response(
+                register_admission(
+                    app,
+                    session.admission,
+                    session_bid=session_bid,
+                    admission_revision=session.admission_revision,
+                    rotation_enabled=rotation,
+                )
+            )
+        except LiveAskCapacityError:
+            return _admission_failure(
+                session.admission.request_bid, rotation_enabled=rotation
+            )
 
     @app.route(
         path_prefix + "/live-follow-up/session/<session_bid>/heartbeat",
@@ -1120,6 +1192,7 @@ def register_live_ask_routes(
             trace = LiveAskTrace(
                 app,
                 session_bid=binding.session_bid,
+                model=binding.model,
                 user_bid=binding.user_bid,
                 shifu_bid=binding.shifu_bid,
                 outline_item_bid=binding.outline_bid,
@@ -1138,6 +1211,7 @@ def register_live_ask_routes(
                     learning_mode=binding.learning_mode,
                     request_id=get_request_id(),
                     trace_id=trace.trace_id,
+                    model=binding.model,
                 ),
                 turn,
             )
@@ -1154,7 +1228,7 @@ def register_live_ask_routes(
                     reservation=reservation,
                 )
             app.logger.error(  # noqa: TRY400 - never log transcript values
-                "Gemini Live direct turn persistence failed session=%s turn=%s",
+                "Live direct turn persistence failed session=%s turn=%s",
                 session_bid,
                 turn.turn_index,
             )
@@ -1184,22 +1258,19 @@ def register_live_ask_routes(
                 receipt["last_committed_index"]
             ):
                 raise
-            result = load_persisted_live_ask_turn(session_bid, turn.turn_index)
             return _make_live_response(
-                {
-                    "session_bid": session_bid,
-                    "turn_index": turn.turn_index,
-                    "history_saved": result.history_saved,
-                    "ask_element_bid": result.ask_element_bid,
-                    "answer_element_bid": result.answer_element_bid,
-                }
+                _turn_acknowledgement(session_bid, turn.turn_index)
             )
         touch_direct_session(session, finalizing=True)
         try:
-            with live_ask_persistence_lock(app, session.binding.progress_record_bid):
+            with live_ask_persistence_lock(
+                app, session.binding.progress_record_bid
+            ):
                 session = require_direct_session(session_bid, allow_finalization=True)
                 if turn.turn_index <= session.turn_state.last_committed_index:
-                    result = load_persisted_live_ask_turn(session_bid, turn.turn_index)
+                    result = load_persisted_live_ask_turn(
+                        session_bid, turn.turn_index
+                    )
                 else:
                     reservation = reserve_live_ask_turn(
                         app,
@@ -1211,13 +1282,7 @@ def register_live_ask_routes(
         except (LiveAskSessionStoreError, LiveAskPersistenceError):
             raise_param_error("live_ask_turn")
         return _make_live_response(
-            {
-                "session_bid": session_bid,
-                "turn_index": turn.turn_index,
-                "history_saved": result.history_saved,
-                "ask_element_bid": result.ask_element_bid,
-                "answer_element_bid": result.answer_element_bid,
-            }
+            _turn_acknowledgement(session_bid, turn.turn_index, result)
         )
 
     @app.route(
@@ -1243,6 +1308,7 @@ def register_live_ask_routes(
             for previous, following in pairwise(turns)
         ):
             raise_param_error("live_ask_turn")
+        acknowledgements: list[dict[str, object]] = []
         try:
             session = require_direct_session(session_bid, allow_finalization=True)
         except AppError:
@@ -1251,11 +1317,17 @@ def register_live_ask_routes(
                 turn.turn_index > int(receipt["last_committed_index"]) for turn in turns
             ):
                 raise
+            acknowledgements = [
+                _turn_acknowledgement(session_bid, turn.turn_index)
+                for turn in turns
+                if turn.message_id is not None
+            ]
             return _make_live_response(
                 {
                     "session_bid": session_bid,
                     "turn_indices": [turn.turn_index for turn in turns],
                     "admission_revision": receipt["admission_revision"],
+                    **({"turns": acknowledgements} if acknowledgements else {}),
                 }
             )
         if session.admission:
@@ -1264,7 +1336,9 @@ def register_live_ask_routes(
         # Retain its binding now, without granting any later request admission.
         touch_direct_session(session, finalizing=True)
         try:
-            with live_ask_persistence_lock(app, session.binding.progress_record_bid):
+            with live_ask_persistence_lock(
+                app, session.binding.progress_record_bid
+            ):
                 # Admission applies to this already-validated, bounded batch.
                 # Reload its cursor under the DB lock using the admission time,
                 # not a new deadline check after each potentially slow write.
@@ -1288,18 +1362,22 @@ def register_live_ask_routes(
                 ):
                     raise LiveAskSessionRejectedError
                 for turn in turns:
-                    if turn.turn_index <= bound_session.turn_state.last_committed_index:
-                        continue
-                    touch_live_ask_session(
-                        app, session_bid=session_bid, finalizing=True
-                    )
-                    reservation = reserve_live_ask_turn(
-                        app,
-                        session_bid=session_bid,
-                        turn_index=turn.turn_index,
-                        recover_pending=True,
-                    )
-                    persist_reserved_turn(bound_session, turn, reservation)
+                    result = None
+                    if turn.turn_index > bound_session.turn_state.last_committed_index:
+                        touch_live_ask_session(
+                            app, session_bid=session_bid, finalizing=True
+                        )
+                        reservation = reserve_live_ask_turn(
+                            app,
+                            session_bid=session_bid,
+                            turn_index=turn.turn_index,
+                            recover_pending=True,
+                        )
+                        result = persist_reserved_turn(bound_session, turn, reservation)
+                    if turn.message_id is not None:
+                        acknowledgements.append(
+                            _turn_acknowledgement(session_bid, turn.turn_index, result)
+                        )
                 latest_session = load_live_ask_session(
                     app,
                     session_bid=session_bid,
@@ -1318,6 +1396,7 @@ def register_live_ask_routes(
             {
                 "session_bid": session_bid,
                 "turn_indices": [turn.turn_index for turn in turns],
+                **({"turns": acknowledgements} if acknowledgements else {}),
             }
         )
 
@@ -1361,7 +1440,9 @@ def register_live_ask_routes(
             admitted_at = admission_time()
             touch_direct_session(session, finalizing=True)
         try:
-            with live_ask_persistence_lock(app, session.binding.progress_record_bid):
+            with live_ask_persistence_lock(
+                app, session.binding.progress_record_bid
+            ):
                 if session.admission:
                     session = load_live_ask_session(
                         app,

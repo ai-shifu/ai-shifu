@@ -36,7 +36,11 @@ def _payload_from_stream_element(
 def _serialize_payload(payload: ElementPayloadDTO | None) -> str:
     if payload is None:
         return ""
-    return json.dumps(payload.__json__(), ensure_ascii=False)
+    data = payload.__json__()
+    if payload.interaction_mode == "live_voice":
+        # Preserve an unknown provider through a rewrite. Only legacy rows omit it.
+        data["live_provider"] = payload.live_provider
+    return json.dumps(data, ensure_ascii=False)
 
 
 def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
@@ -93,12 +97,23 @@ def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
     interaction_mode = payload_dict.get("interaction_mode")
     if interaction_mode not in {"text", "live_voice"}:
         interaction_mode = None
+    # Pre-attribution Live exchanges were exclusively Gemini. Unrecognized
+    # explicit values stay unassigned so they cannot enter either context.
+    provider = payload_dict.get("live_provider", "google")
+    live_provider = (
+        provider
+        if interaction_mode == "live_voice" and provider in ("openai", "google")
+        else None
+    )
     live_session_bid = payload_dict.get("live_session_bid")
     if live_session_bid is not None:
         live_session_bid = str(live_session_bid or "")
     live_turn_index = payload_dict.get("live_turn_index")
     if not isinstance(live_turn_index, int) or isinstance(live_turn_index, bool):
         live_turn_index = None
+    live_message_id = payload_dict.get("live_message_id")
+    if not isinstance(live_message_id, str) or not live_message_id:
+        live_message_id = None
     interrupted = payload_dict.get("interrupted")
     if not isinstance(interrupted, bool):
         interrupted = None
@@ -112,8 +127,10 @@ def _deserialize_payload(raw_payload: str) -> ElementPayloadDTO:
         diff_payload=diff_payload,
         asks=asks,
         interaction_mode=interaction_mode,
+        live_provider=live_provider,
         live_session_bid=live_session_bid,
         live_turn_index=live_turn_index,
+        live_message_id=live_message_id,
         interrupted=interrupted,
     )
 

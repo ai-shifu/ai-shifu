@@ -1,14 +1,20 @@
 import { act, renderHook } from '@testing-library/react';
-import { getLiveAskReadiness } from '@/lib/live-voice-ask';
+import {
+  getLiveAskOwner,
+  getLiveAskReadiness,
+} from '@/lib/live-voice-ask';
 import { useLiveAskReadiness } from './use-live-ask-readiness';
 
 jest.mock('@/lib/live-voice-ask', () => ({
   getLiveAskReadiness: jest.fn(),
+  getLiveAskOwner: jest.fn(),
 }));
 const probe = jest.mocked(getLiveAskReadiness);
+const owner = jest.mocked(getLiveAskOwner);
 beforeEach(() => {
   jest.useFakeTimers();
   probe.mockReset();
+  owner.mockReset();
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -30,6 +36,50 @@ it('probes on prepare once, polls warming, and never renews after ready', async 
   expect(result.current.readiness).toBe('ready');
   await act(async () => jest.advanceTimersByTime(60000));
   expect(probe).toHaveBeenCalledTimes(2);
+});
+
+it.each(['openai', 'google'] as const)(
+  'keeps %s gated while ownership is unknown and rechecks on the next refresh',
+  async provider => {
+    probe.mockResolvedValue({ status: 'ready' });
+    const revision = { admission_revision: 'current', rotation_enabled: true };
+    owner
+      .mockRejectedValueOnce(new Error('owner probe failed'))
+      .mockResolvedValueOnce({ ...revision, operation_status: 'issued' })
+      .mockRejectedValueOnce(new Error('owner refresh failed'))
+      .mockResolvedValueOnce({ ...revision, operation_status: 'rejected' })
+      .mockResolvedValueOnce({ ...revision, operation_status: 'retired' });
+    const { result } = renderHook(() =>
+      useLiveAskReadiness('scope', provider),
+    );
+    await act(async () => result.current.prepare());
+    expect(owner).toHaveBeenCalledTimes(1);
+    expect(result.current.readiness).toBe('checking');
+    await act(async () => jest.advanceTimersByTime(30000));
+    expect(result.current.readiness).toBe('busy');
+    // A failed refresh cannot clear an already confirmed busy waveform.
+    await act(async () => jest.advanceTimersByTime(30000));
+    expect(result.current.readiness).toBe('busy');
+    await act(async () => result.current.refresh());
+    expect(result.current.readiness).toBe('busy');
+    await act(async () => jest.advanceTimersByTime(30000));
+    expect(result.current.readiness).toBe('ready');
+  },
+);
+
+it('does not keep Start enabled after the owner lookup is rejected', async () => {
+  probe.mockResolvedValue({ status: 'ready' });
+  const empty = { admission_revision: null, rotation_enabled: false };
+  owner
+    .mockResolvedValueOnce({ ...empty, operation_status: 'missing' })
+    .mockResolvedValueOnce({ ...empty, operation_status: 'rejected' });
+  const { result } = renderHook(() =>
+    useLiveAskReadiness('scope', 'openai'),
+  );
+  await act(async () => result.current.prepare());
+  expect(result.current.readiness).toBe('ready');
+  await act(async () => jest.advanceTimersByTime(30000));
+  expect(result.current.readiness).toBe('checking');
 });
 
 it('fails closed, recovers, and discards old scope responses', async () => {
@@ -67,7 +117,9 @@ it('aborts stalled requests after a bounded timeout and clears work on unmount',
         signal.addEventListener('abort', () => reject(new Error('aborted')));
       }),
   );
-  const { result, unmount } = renderHook(() => useLiveAskReadiness('scope'));
+  const { result, unmount } = renderHook(() =>
+    useLiveAskReadiness('scope'),
+  );
   await act(async () => result.current.prepare());
   await act(async () => jest.advanceTimersByTime(5000));
   expect(result.current.readiness).toBe('unavailable');
@@ -82,7 +134,9 @@ it('aborts on backgrounding and rechecks on foreground without stale response ra
         signal.addEventListener('abort', () => reject(new Error('aborted')));
       }),
   );
-  const { result, unmount } = renderHook(() => useLiveAskReadiness('scope'));
+  const { result, unmount } = renderHook(() =>
+    useLiveAskReadiness('scope'),
+  );
   await act(async () => result.current.prepare());
   await act(async () => {
     Object.defineProperty(document, 'hidden', {

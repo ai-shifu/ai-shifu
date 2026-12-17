@@ -6,6 +6,7 @@ export type ShifuSettingSaveAnalyticsInput = {
   ttsEnabled: boolean;
   defaultListenModeEnabled: boolean;
   useLearnerLanguage: boolean;
+  liveModel?: string;
   askMode: 'text' | 'live_voice';
   price: number;
   mainModelIndex?: ModelIndex | null;
@@ -25,6 +26,7 @@ export const buildShifuSettingSaveAnalytics = ({
   ttsEnabled,
   defaultListenModeEnabled,
   useLearnerLanguage,
+  liveModel,
   askMode,
   price,
   mainModelIndex,
@@ -37,13 +39,22 @@ export const buildShifuSettingSaveAnalytics = ({
   tts_enabled: ttsEnabled,
   default_listen_mode_enabled: ttsEnabled && defaultListenModeEnabled,
   use_learner_language: useLearnerLanguage,
-  // Preserve the existing Umami payload for saved reports.
   follow_up_mode: askMode,
+  ...(askMode !== 'live_voice'
+    ? {}
+    : liveModel === 'gpt-live-1.1'
+      ? { live_provider: 'openai' }
+      : liveModel === 'gemini-3.8-live'
+        ? { live_provider: 'google' }
+        : {}),
   main_model_index: normalizeIndex(mainModelIndex),
   follow_up_model_index:
-    askMode === 'live_voice' ? 'not_applicable' : normalizeIndex(askModelIndex),
+    askMode === 'live_voice'
+      ? 'not_applicable'
+      : normalizeIndex(askModelIndex),
   main_model_fallback: mainModelFallback,
-  follow_up_model_fallback: askMode === 'live_voice' ? false : askModelFallback,
+  follow_up_model_fallback:
+    askMode === 'live_voice' ? false : askModelFallback,
   price_tier:
     price === 0 ? 'free' : price < 0.5 ? 'micro_paid' : 'standard_paid',
 });

@@ -4,7 +4,7 @@ import {
 } from '@/lib/live-voice-ask';
 
 // Older tabs must still receive session takeover notices.
-const CHANNEL = 'live-follow-up-ownership';
+const CHANNEL = 'live-ask-ownership';
 const INTERVAL_MS = 3_000;
 const AUTHORIZATION_MS = 10_000;
 

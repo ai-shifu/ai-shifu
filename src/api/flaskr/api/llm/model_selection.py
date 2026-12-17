@@ -133,7 +133,7 @@ def resolve_model_slot(index: object) -> str:
         # Provider diagnostics can contain physical identities; keep them internal.
         raise_error("server.llm.modelUnavailable")
     # ``gemini/<live model>`` names a Live-only model even without metadata.
-    if not params or (provider == "gemini" and is_live_ask_model(invoke_model)):
+    if not params or is_live_ask_model(invoke_model):
         raise_error("server.llm.modelUnavailable")
     return model
 

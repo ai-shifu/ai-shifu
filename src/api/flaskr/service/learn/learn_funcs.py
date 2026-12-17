@@ -77,6 +77,7 @@ from flaskr.service.learn.lesson_reset_limit import (
 )
 from flaskr.service.learn.live_ask_config import (
     get_ask_interaction_mode,
+    live_provider,
 )
 from flaskr.service.learn.models import (
     LearnGeneratedBlock,
@@ -343,9 +344,20 @@ def available_ask_mode(
     if ask_mode == ASK_MODE_DISABLE:
         return "disabled"
     interaction_mode = get_ask_interaction_mode(model_id)
-    if interaction_mode == "live_voice" and not is_live_ask_model_available(model_id):
+    if interaction_mode == "live_voice" and not is_live_ask_model_available(
+        model_id
+    ):
         return "disabled"
     return interaction_mode
+
+
+def ask_presentation(
+    ask_mode: int, model_id: str
+) -> tuple[
+    Literal["text", "live_voice", "disabled"], Literal["openai", "google"] | None
+]:
+    """Resolve the visible interaction and provider for a retained lesson."""
+    return available_ask_mode(ask_mode, model_id), live_provider(model_id)
 
 
 def get_outline_item_tree(
@@ -514,6 +526,7 @@ def get_outline_item_tree(
                 is_paid=is_paid,
                 has_content_update_for_current_user=has_content_update_for_current_user,
                 follow_up_mode=resolve_ask_mode(item),
+                live_provider=live_provider(course_ask_model),
                 children=[],
             )
             if item.children:

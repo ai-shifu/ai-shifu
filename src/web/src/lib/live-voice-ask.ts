@@ -6,6 +6,7 @@ export type { LiveAskCapacityScope } from './live-voice-capacity-scopes';
 import request from '@/lib/request';
 
 // Preserve deployed API and worklet URLs for mixed-version sessions.
+
 export const ASK_MODEL_CATALOG_API_PATH =
   '/api/llm/follow-up-model-list' as const;
 export const LIVE_ASK_AUDIO_WORKLET_PATH =
@@ -18,12 +19,19 @@ export type LiveAskReadiness = {
   retry_after_ms?: number;
 };
 
-export const getLiveAskReadiness = (signal: AbortSignal) =>
-  request.get('/api/learn/live-follow-up/readiness', {
-    signal,
-    skipErrorToast: true,
-    credentials: 'include',
-  }) as Promise<LiveAskReadiness>;
+export const getLiveAskReadiness = (
+  signal: AbortSignal,
+  provider?: LiveProvider,
+) =>
+  request.get(
+    '/api/learn/live-follow-up/readiness' +
+      (provider === 'openai' ? '?provider=openai' : ''),
+    {
+      signal,
+      skipErrorToast: true,
+      credentials: 'include',
+    },
+  ) as Promise<LiveAskReadiness>;
 
 const GEMINI_LIVE_WEBSOCKET_ORIGIN =
   'wss://generativelanguage.googleapis.com' as const;
@@ -33,6 +41,8 @@ const GEMINI_LIVE_CONSTRAINED_PATH =
 export type AskInteractionMode = 'text' | 'live_voice';
 export type AskBillingMode = 'billable' | 'free_preview';
 export type AskAllowedRole = 'main' | 'follow_up';
+
+export type LiveProvider = 'google' | 'openai';
 
 export type AskVoice = {
   voice_id: string;
@@ -48,6 +58,7 @@ export type AskModelCatalogItem = {
   interaction_mode: AskInteractionMode;
   allowed_roles: AskAllowedRole[];
   billing_mode: AskBillingMode;
+  live_provider?: LiveProvider;
   voices: AskVoice[];
 };
 
@@ -62,7 +73,10 @@ export type LiveAskSessionRequest = {
   preview_mode: boolean;
   learning_mode: LiveAskLearningMode;
   surface: LiveAskSurface;
-  operation?: 'create' | 'takeover';
+  webrtc_offer?: string;
+  initial_question?: string;
+  visible_messages?: Array<{ role: LiveAskTranscriptRole; text: string }>;
+  operation?: 'create' | 'takeover' | 'replace';
   request_bid?: string;
   replace_session_bid?: string;
   expected_admission_revision?: string;
@@ -75,6 +89,7 @@ export type LiveAskControlReason =
   | 'operation_conflict'
   | 'admission_unavailable'
   | 'pending'
+  | 'restart_limit'
   | 'response_lost';
 
 export class LiveAskControlError extends Error {
@@ -114,6 +129,7 @@ export type LiveAskOperationResult = {
   session_bid?: string;
   admission_revision?: string;
   ownership_current?: boolean;
+  registration_status?: 'pending' | 'registered';
   error_code?: Exclude<LiveAskControlReason, 'response_lost'>;
   capacity_scopes?: LiveAskCapacityScope[];
   retry_after_ms?: number;
@@ -129,13 +145,31 @@ export type LiveAskOwner = {
   capacity_scopes?: LiveAskCapacityScope[];
 };
 
-export const getLiveAskOwner = (): Promise<LiveAskOwner> =>
+export const LIVE_OWNER_CHANNEL = 'live-follow-up-availability';
+
+// Broadcast a cache invalidation only. Every screen must query its own
+// authenticated owner record, including after switching accounts.
+function ownerChanged<T>(response: T): T {
+  try {
+    const channel = new BroadcastChannel(LIVE_OWNER_CHANNEL);
+    channel.postMessage(null);
+    channel.close();
+  } catch {
+    // The next readiness or admission check still consults the server.
+  }
+  return response;
+}
+
+export const getLiveAskOwner = (
+  signal?: AbortSignal,
+): Promise<LiveAskOwner> =>
   request.post(
     '/api/learn/live-follow-up/owner',
     {},
     {
       skipErrorToast: true,
       credentials: 'include',
+      ...(signal && { signal }),
     },
   ) as Promise<LiveAskOwner>;
 
@@ -153,16 +187,24 @@ export type GeminiLiveHistoryMessage = {
   };
 };
 
-export type LiveAskSession = {
-  session_bid: string;
+export type LiveAskSession = LiveSessionMetadata & {
   ephemeral_token: string;
   websocket_url: string;
   setup: GeminiLiveSetupMessage;
   history: GeminiLiveHistoryMessage | null;
+  new_session_expires_at: string;
+};
+
+export type GptLiveSession = LiveSessionMetadata & {
+  webrtc_answer: string;
+  registration_status?: 'pending' | 'registered';
+};
+
+type LiveSessionMetadata = {
+  session_bid: string;
   expires_at: string;
   // Relative to the server response; new servers always provide this field.
   expires_in_ms?: number;
-  new_session_expires_at: string;
   heartbeat_interval_ms: number;
   request_bid?: string;
   admission_revision?: string;
@@ -173,6 +215,8 @@ export type LiveAskSession = {
 };
 
 export type LiveAskTurnReport = {
+  message_id?: string;
+  replies?: Array<{ message_id: string; text: string }>;
   turn_index: number;
   user_transcript: string;
   played_answer_transcript: string;
@@ -213,12 +257,20 @@ export const createLiveAskSession = (
   shifuBid: string,
   outlineBid: string,
   payload: LiveAskSessionRequest,
-): Promise<LiveAskSession | LiveAskOperationResult> => {
+  signal?: AbortSignal,
+): Promise<
+  LiveAskSession | GptLiveSession | LiveAskOperationResult
+> => {
   const sessionPath = `/api/learn/shifu/${encodeURIComponent(shifuBid)}/live-follow-up/${encodeURIComponent(outlineBid)}/session`;
-  return request.post(sessionPath, payload, {
-    skipErrorToast: true,
-    credentials: 'include',
-  }) as Promise<LiveAskSession | LiveAskOperationResult>;
+  return request
+    .post(sessionPath, payload, {
+      skipErrorToast: true,
+      credentials: 'include',
+      signal,
+    })
+    .then(ownerChanged) as Promise<
+    LiveAskSession | GptLiveSession | LiveAskOperationResult
+  >;
 };
 
 export const getLiveAskOperationStatus = (
@@ -226,6 +278,7 @@ export const getLiveAskOperationStatus = (
   outlineBid: string,
   requestBid: string,
   target: LiveAskSessionRequest,
+  signal?: AbortSignal,
 ): Promise<LiveAskOperationResult> =>
   request.post(
     `/api/learn/shifu/${encodeURIComponent(shifuBid)}/live-follow-up/${encodeURIComponent(outlineBid)}/session`,
@@ -235,6 +288,7 @@ export const getLiveAskOperationStatus = (
       // Deliberately invalid as a legacy create: an old server must never mint
       // another credential when recovering a lost response via status lookup.
       target: {
+        ...(target.operation === 'replace' && { operation: 'replace' }),
         ...(target.operation === 'takeover' && {
           operation: 'takeover',
           expected_admission_revision: target.expected_admission_revision ?? '',
@@ -251,6 +305,17 @@ export const getLiveAskOperationStatus = (
         }),
       },
     },
+    { skipErrorToast: true, credentials: 'include', signal },
+  ) as Promise<LiveAskOperationResult>;
+
+export const registerGptLiveSession = (
+  sessionBid: string,
+  requestBid: string,
+  revision: string,
+): Promise<LiveAskOperationResult> =>
+  request.post(
+    liveAskSessionPath(sessionBid, 'register'),
+    { request_bid: requestBid, admission_revision: revision },
     { skipErrorToast: true, credentials: 'include' },
   ) as Promise<LiveAskOperationResult>;
 
@@ -273,6 +338,8 @@ export const heartbeatLiveAskSession = async (
 };
 
 export type LiveAskTurnAcknowledgement = {
+  message_id?: string;
+  replies?: Array<{ message_id: string; element_bid: string }>;
   session_bid: string;
   turn_index: number;
   history_saved: boolean;
@@ -295,24 +362,31 @@ export const finalizeLiveAskSession = (
   sessionBid: string,
   turns: LiveAskTurnReport[],
   reason: string,
-): Promise<unknown> =>
-  request.post(
-    liveAskSessionPath(sessionBid, 'finalize'),
-    { turns, reason },
-    { skipErrorToast: true, credentials: 'include', keepalive: true },
-  );
+): Promise<{ turns?: LiveAskTurnAcknowledgement[] }> =>
+  (
+    request.post(
+      liveAskSessionPath(sessionBid, 'finalize'),
+      { turns, reason },
+      { skipErrorToast: true, credentials: 'include', keepalive: true },
+    ) as Promise<{ turns?: LiveAskTurnAcknowledgement[] }>
+  ).then(ownerChanged);
 
 export const endLiveAskSession = (
   sessionBid: string,
   reason: string,
+  signal?: AbortSignal,
 ): Promise<unknown> =>
-  request.post(
-    liveAskSessionPath(sessionBid, 'end'),
-    { reason },
-    { skipErrorToast: true, credentials: 'include', keepalive: true },
-  );
+  request
+    .post(
+      liveAskSessionPath(sessionBid, 'end'),
+      { reason },
+      { skipErrorToast: true, credentials: 'include', keepalive: true, signal },
+    )
+    .then(ownerChanged);
 
-export const getAskModelCatalog = (): Promise<AskModelCatalogItem[]> =>
+export const getAskModelCatalog = (): Promise<
+  AskModelCatalogItem[]
+> =>
   request.get(ASK_MODEL_CATALOG_API_PATH, {
     skipErrorToast: true,
   }) as Promise<AskModelCatalogItem[]>;

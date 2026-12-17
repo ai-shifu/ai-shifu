@@ -169,7 +169,8 @@ interface Shifu {
 const ASK_MODE_ENABLE = 5103;
 const ASK_PROVIDER_LLM = 'llm';
 const ASK_PROVIDER_MODE_PROVIDER_ONLY = 'provider_only';
-const DEFAULT_LIVE_VOICE = 'Kore';
+const defaultLiveVoice = (model: string) =>
+  model === 'gpt-live-1.1' ? 'marin' : 'Kore';
 const TTS_PREVIEW_CURRENT_TARGET = 'tts-current';
 
 type InitialAskConfiguration = {
@@ -276,13 +277,15 @@ export default function ShifuSettingDialog({
     },
     [],
   );
-  const [askModels, setAskModels] = useState<AskModelCatalogItem[]>([]);
+  const [askModels, setAskModels] = useState<
+    AskModelCatalogItem[]
+  >([]);
   const initialAskConfigurationRef = useRef<InitialAskConfiguration | null>(
     null,
   );
   const askProviderEditedRef = useRef(false);
   const [askProvider, setAskProvider] = useState(ASK_PROVIDER_LLM);
-  const [liveVoiceDraft, setLiveVoiceDraft] = useState(DEFAULT_LIVE_VOICE);
+  const [liveVoiceDraft, setLiveVoiceDraft] = useState(defaultLiveVoice(''));
   const [askProviderConfig, setAskProviderConfig] = useState<
     Record<string, any>
   >({});
@@ -727,7 +730,9 @@ export default function ShifuSettingDialog({
       })),
     [debugAllowed, askModels, savedAskModel],
   );
-  const selectedAskModel = askModels.find(item => item.model === askModel);
+  const selectedAskModel = askModels.find(
+    item => item.model === askModel,
+  );
   const preservedAskConfiguration = initialAskConfigurationRef.current;
   const isUncataloguedExistingAskModel = Boolean(
     // The empty Default alias also needs its saved config while no catalog
@@ -813,7 +818,11 @@ export default function ShifuSettingDialog({
           (selectedModel?.voices || []).map(voice => voice.voice_id),
         );
         setLiveVoiceDraft(previous =>
-          allowedVoiceIds.has(previous) ? previous : DEFAULT_LIVE_VOICE,
+          allowedVoiceIds.has(previous)
+            ? previous
+            : allowedVoiceIds.has(defaultLiveVoice(value))
+              ? defaultLiveVoice(value)
+              : (selectedModel?.voices[0]?.voice_id ?? defaultLiveVoice(value)),
         );
       } else {
         setAskModelIndex(asModelIndex(value) || '1');
@@ -1218,7 +1227,8 @@ export default function ShifuSettingDialog({
         const includeMainModel =
           modelEditSnapshot.main > savedModelEditVersionRef.current.main;
         const includeAskModel =
-          modelEditSnapshot.ask > savedModelEditVersionRef.current.ask;
+          modelEditSnapshot.ask >
+          savedModelEditVersionRef.current.ask;
         // Omit temperatures so hidden settings keep their saved values.
         const payload = {
           description: data.description,
@@ -1232,7 +1242,9 @@ export default function ShifuSettingDialog({
           avatar: uploadedImageUrl,
           system_prompt: data.systemPrompt,
           ask_enabled_status: ASK_MODE_ENABLE,
-          ...(includeAskModel ? { ask_model: modelSelectionSnapshot.ask } : {}),
+          ...(includeAskModel
+            ? { ask_model: modelSelectionSnapshot.ask }
+            : {}),
           ask_system_prompt: '',
           ask_provider_config: {
             provider: shouldPreserveExistingAskConfiguration
@@ -1288,9 +1300,12 @@ export default function ShifuSettingDialog({
             if (savedDetail?.model_display_name)
               setMainModelDisplayName(savedDetail.model_display_name);
           }
-          if (modelEditVersionRef.current.ask === modelEditSnapshot.ask) {
+          if (
+            modelEditVersionRef.current.ask === modelEditSnapshot.ask
+          ) {
             if (!isLiveVoiceAsk) {
-              modelSelectionRef.current.ask = effectiveAskIndex || '1';
+              modelSelectionRef.current.ask =
+                effectiveAskIndex || '1';
               textModelIndexDraftRef.current = effectiveAskIndex || '1';
               setAskModelIndex(effectiveAskIndex || '1');
             }
@@ -1309,6 +1324,7 @@ export default function ShifuSettingDialog({
                 ttsEnabled,
                 defaultListenModeEnabled,
                 useLearnerLanguage,
+                liveModel: modelSelectionSnapshot.ask,
                 askMode: isLiveVoiceAsk ? 'live_voice' : 'text',
                 price: Number(data.price),
                 mainModelIndex: effectiveMainIndex,
@@ -1482,7 +1498,10 @@ export default function ShifuSettingDialog({
         );
         setAskProviderConfig(rawAskProviderInnerConfig);
         setLiveVoiceDraft(
-          String(rawAskProviderInnerConfig.live_voice || DEFAULT_LIVE_VOICE),
+          String(
+            rawAskProviderInnerConfig.live_voice ||
+              defaultLiveVoice(result.ask_model || ''),
+          ),
         );
         setAskProviderObjectInputs({});
         setAskPreviewLoading(false);
@@ -1755,7 +1774,8 @@ export default function ShifuSettingDialog({
       !isDirty &&
       modelEditVersionRef.current.main ===
         savedModelEditVersionRef.current.main &&
-      modelEditVersionRef.current.ask === savedModelEditVersionRef.current.ask
+      modelEditVersionRef.current.ask ===
+        savedModelEditVersionRef.current.ask
     ) {
       return;
     }
@@ -2197,14 +2217,24 @@ export default function ShifuSettingDialog({
                       setAskPreviewResult('');
                       setAskPreviewMeta(null);
                     }}
-                    liveAvailable={askModels.some(
+                    liveModels={askModels.filter(
                       item => item.interaction_mode === 'live_voice',
                     )}
                     onAskModeChange={handleAskModeChange}
                     isLiveVoiceAsk={isLiveVoiceAsk}
                     liveVoices={selectedAskModel?.voices || []}
                     liveVoice={selectedLiveVoice}
-                    onLiveVoiceChange={setLiveVoiceDraft}
+                    onLiveVoiceChange={voice => {
+                      if (
+                        voice === selectedLiveVoice ||
+                        !selectedAskModel?.voices.some(
+                          item => item.voice_id === voice,
+                        )
+                      )
+                        return;
+                      setLiveVoiceDraft(voice);
+                      markModelEdited('ask', askModel);
+                    }}
                     onAskProviderChange={handleAskProviderChange}
                     askProviderFieldEntries={askProviderFieldEntries}
                     askProviderRequiredFields={askProviderRequiredFields}

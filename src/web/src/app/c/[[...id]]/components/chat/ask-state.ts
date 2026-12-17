@@ -6,6 +6,7 @@ export interface AskMessage {
   content: string;
   interaction_mode?: 'text' | 'live_voice';
   live_session_bid?: string;
+  live_message_id?: string;
   live_turn_index?: number;
   interrupted?: boolean;
   payload?: Record<string, unknown>;
@@ -40,6 +41,10 @@ export const normalizeAskMessageList = (askList: AskMessage[] = []) =>
             typeof item.payload.live_session_bid === 'string'
               ? item.payload.live_session_bid
               : undefined,
+          live_message_id:
+            typeof item.payload.live_message_id === 'string'
+              ? item.payload.live_message_id
+              : undefined,
           live_turn_index:
             typeof item.payload.live_turn_index === 'number'
               ? item.payload.live_turn_index
@@ -70,6 +75,7 @@ export const areAskMessageListsEqual = (
       item.content === nextItem?.content &&
       item.interaction_mode === nextItem?.interaction_mode &&
       item.live_session_bid === nextItem?.live_session_bid &&
+      item.live_message_id === nextItem?.live_message_id &&
       item.live_turn_index === nextItem?.live_turn_index &&
       item.interrupted === nextItem?.interrupted &&
       item.element_bid === nextItem?.element_bid &&

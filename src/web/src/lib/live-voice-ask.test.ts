@@ -53,6 +53,7 @@ describe('live voice Ask direct protocol helpers', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockedPost.mockResolvedValue({});
   });
 
   it('uses the stable server capacity business code', () => {

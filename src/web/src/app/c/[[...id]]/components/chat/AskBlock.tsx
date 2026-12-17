@@ -44,6 +44,7 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
+import { LIVE_QUESTION_LIMIT } from '@/components/live-ask/live-voice-controller';
 import { useLiveReadinessAnalytics } from '@/components/live-ask/use-live-readiness-analytics';
 import {
   LiveVoiceAskControls,
@@ -80,7 +81,7 @@ export interface AskBlockProps {
 
 /**
  * AskBlock
- * Ask area component that contains the Q&A list and custom input box with streaming support
+ * Follow-up area component that contains the Q&A list and custom input box with streaming support
  */
 export default function AskBlock({
   askMode = 'text',
@@ -235,10 +236,13 @@ export default function AskBlock({
     outlineBid: outline_bid,
     anchorElementBid: element_bid,
     surface: liveTarget.surface,
+    liveProvider: liveVoice?.liveProvider,
     state:
       liveVoice?.anchorElementBid === element_bid && liveVoice.state !== 'ended'
         ? 'ready'
-        : (liveVoice?.readiness ?? 'checking'),
+        : liveVoice?.anchorElementBid && liveVoice.state !== 'ended'
+          ? 'busy'
+          : (liveVoice?.readiness ?? 'checking'),
   });
   useEffect(() => {
     if (isLive && expanded && !printMode && !readonlyHistory)
@@ -362,8 +366,16 @@ export default function AskBlock({
     if (imagesUploading) return;
     if (askMode === 'disabled') return;
     if (isLive) {
-      if (!question || !liveVoice || liveSubmissionRef.current) return;
-      if (question.length > 8000) {
+      if (
+        !question ||
+        !liveVoice ||
+        liveSubmissionRef.current ||
+        liveVoice.readiness === 'busy' ||
+        (liveVoice.state !== 'ended' &&
+          liveVoice.anchorElementBid !== element_bid)
+      )
+        return;
+      if (question.length > LIVE_QUESTION_LIMIT) {
         toast({
           'data-failure-category': 'input',
           variant: 'destructive',
@@ -383,9 +395,13 @@ export default function AskBlock({
           submissionMethod,
         );
         if (sent) {
-          setInputValue(current =>
-            current.trim() === question ? '' : current,
-          );
+          setInputValue(current => {
+            const sameDraft =
+              liveVoice.liveProvider === 'openai'
+                ? current === inputValue
+                : current.trim() === question;
+            return sameDraft ? '' : current;
+          });
           dismissAskInputFocus();
         }
       } finally {
@@ -623,7 +639,7 @@ export default function AskBlock({
 
     // A transport failure can leave a partial answer in the local store. Roll
     // the incomplete exchange back so it cannot be mistaken for printable
-    // question content.
+    // follow-up content.
     source.addEventListener('error', () => {
       rollbackFailedExchange();
       source.close();
@@ -669,12 +685,17 @@ export default function AskBlock({
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
-      if (isLive) liveVoice?.stopMicrophone();
+      if (
+        isLive &&
+        liveVoice?.liveProvider !== 'openai' &&
+        liveVoice?.anchorElementBid === element_bid
+      )
+        liveVoice.stopMicrophone();
       draftEditRevision.current += 1;
       restoredFailedDraftRef.current = false;
       setInputValue(e.target.value);
     },
-    [isLive, liveVoice],
+    [isLive, liveVoice, element_bid],
   );
   const handleInputKeyDownCapture = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -859,7 +880,7 @@ export default function AskBlock({
   }, []);
 
   const focusAskInput = useCallback(() => {
-    // Auto focus the Ask textarea so the cursor is ready after expanding
+    // Auto focus the follow-up textarea so the cursor is ready after expanding
     // if (!inputWrapperRef.current) {
     //   return null;
     // }
@@ -920,7 +941,9 @@ export default function AskBlock({
         }
       >
         {messages.map((message, index) => {
-          const messageRenderKey = `${message.type}-${message.element_bid || index}`;
+          const messageRenderKey = message.live_message_id
+            ? `${message.live_session_bid}-${message.live_message_id}`
+            : `${message.type}-${message.element_bid || index}`;
           const shouldEnableMessageTypewriter =
             !printMode &&
             !readonlyHistory &&
@@ -995,7 +1018,12 @@ export default function AskBlock({
   };
 
   const renderInput = (extraClass?: string) => {
-    if (readonlyHistory || printMode || !expanded || askMode === 'disabled') {
+    if (
+      readonlyHistory ||
+      printMode ||
+      !expanded ||
+      askMode === 'disabled'
+    ) {
       return null;
     }
 

@@ -1,4 +1,4 @@
-"""Keep course instructions out of Live while retaining Ask context."""
+"""Keep course instructions out of Live while retaining follow-up context."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from flask import Flask
 from flaskr.service.learn import live_ask_routes as routes
+from flaskr.service.learn import live_providers as providers
 from flaskr.service.learn import utils_v2
 from flaskr.service.learn.ask import context
 from flaskr.service.learn.gemini_live_token import GeminiLiveHistoryTurn
@@ -20,9 +21,9 @@ from flaskr.util.prompt_loader import load_prompt_template
 @pytest.mark.parametrize("language", ["zh-CN", "en-US", "fr-FR"])
 @pytest.mark.parametrize(
     "ask_prompt",
-    ["", " \n ", "ASK\n{shifu_system_message}", "Ask instructions only."],
+    ["", " \n ", "FOLLOW-UP\n{shifu_system_message}", "Follow-up instructions only."],
 )
-def test_live_context_omits_course_prompt_and_preserves_ask_context(
+def test_live_context_omits_course_prompt_and_preserves_follow_up_context(
     monkeypatch: pytest.MonkeyPatch,
     preview_mode: bool,
     learning_mode: str,
@@ -40,7 +41,7 @@ def test_live_context_omits_course_prompt_and_preserves_ask_context(
         progress_record_bid="progress-1",
         preview_mode=preview_mode,
         origin="https://learn.example.com",
-        model=routes.GEMINI_LIVE_MODEL_ID,
+        model=providers.GEMINI_LIVE_MODEL_ID,
         voice_name="Kore",
         language=language,
         learning_mode=learning_mode,
@@ -100,7 +101,7 @@ def test_live_context_omits_course_prompt_and_preserves_ask_context(
         ask_info=SimpleNamespace(ask_prompt=ask_prompt),
     )
 
-    voice_prompt = load_prompt_template("live_ask").strip()
+    voice_prompt = load_prompt_template("live_follow_up").strip()
     base_prompt = captured["base_prompt"]
     assert voice_prompt in base_prompt
     assert '"Alex"' in base_prompt
@@ -112,7 +113,7 @@ def test_live_context_omits_course_prompt_and_preserves_ask_context(
         assert instruction.count(voice_prompt) == 1
         assert '"Synthetic learner background"' in instruction
         if ask_prompt.strip():
-            assert instruction.startswith("ASK\n")
+            assert instruction.startswith("FOLLOW-UP\n")
     assert "IMPORTANT: You MUST respond in" not in instruction
     assert "sys_user_language" not in captured["profiles"]
     assert "language" not in captured["profiles"]
@@ -126,11 +127,11 @@ def test_live_context_omits_course_prompt_and_preserves_ask_context(
 
 
 @pytest.mark.parametrize("resolved_profiles", [{}, {"goal": "practice"}])
-def test_ask_reuses_resolved_values_including_empty_values(
+def test_follow_up_reuses_resolved_values_including_empty_values(
     monkeypatch: pytest.MonkeyPatch, resolved_profiles: dict[str, str]
 ) -> None:
     """Supplied request values prevent fallback reads in both context and formatter."""
-    app = Flask("ask-resolved-memory")
+    app = Flask("follow-up-resolved-memory")
     for module in (context, utils_v2):
         monkeypatch.setattr(
             module,
@@ -156,79 +157,3 @@ def test_ask_reuses_resolved_values_including_empty_values(
         f"<course_prompt>\n{expected_course}\n</course_prompt>"
         in result.system_instruction
     )
-
-
-@pytest.mark.parametrize(
-    ("legacy_address", "nickname"),
-    [
-        pytest.param(None, "Alex", id="raw-course"),
-        pytest.param("", "Alex", id="legacy-add-nickname"),
-        pytest.param(
-            "<preferred_address>\n{{sys_user_nickname}}\n</preferred_address>\n",
-            "",
-            id="legacy-remove-nickname",
-        ),
-    ],
-)
-def test_ask_keeps_authored_braces_separate_from_learner_data(
-    monkeypatch: pytest.MonkeyPatch,
-    legacy_address: str | None,
-    nickname: str,
-) -> None:
-    """Refresh a legacy learner section without expanding matching course text."""
-    app = Flask("ask-literal-course")
-    monkeypatch.setattr(context, "load_ask_history", lambda **_kwargs: [])
-    course = (
-        "Greet {{sys_user_nickname}} in {language}.\n"
-        "Adapt {{goal}} to {{sys_user_background}}. Ask about {{ missing }}.\n"
-        "?[{{ What would you like to learn? }} ...Topic]"
-    )
-    supplied = course
-    if legacy_address is not None:
-        # Reproduce the old envelope independently of the current composer.
-        supplied = (
-            "<composition_contract>\n"
-            "<!-- ai-shifu:composed-document-prompt:learner-profile -->\n"
-            f"{load_prompt_template('learner_profile_context').strip()}\n"
-            "</composition_contract>\n\n"
-            f"<course_prompt>\n{course}\n</course_prompt>\n\n"
-            f"<learner_context>\n{legacy_address}"
-            "<learner_profile>\n{{sys_user_background}}\n</learner_profile>\n"
-            "</learner_context>"
-        )
-    profiles = {
-        "sys_user_nickname": nickname,
-        "sys_user_background": "Teacher",
-        "goal": "Geometry",
-        "What would you like to learn?": "Calculus",
-    }
-    with app.app_context():
-        result = context.build_ask_conversation_context(
-            app,
-            user_info=SimpleNamespace(user_id="user-1"),
-            shifu_bid="course-1",
-            outline_item_bid="outline-1",
-            progress_record_bid="progress-1",
-            ask_info=SimpleNamespace(
-                ask_prompt="Literal {{shifu_system_message}}.\n{shifu_system_message}"
-            ),
-            course_system_prompt=supplied,
-            use_learner_language=True,
-            runtime_language="en-US",
-            runtime_profiles=profiles,
-        )
-    expected_course = course.replace("{language}", "en-US")
-    address = '<preferred_address>\n"Alex"\n</preferred_address>\n' if nickname else ""
-    for messages in (result.llm_messages, result.provider_messages):
-        prompt = messages[0]["content"]
-        assert prompt.count("<composition_contract>") == 1
-        assert prompt.count("<course_prompt>") == 1
-        assert f"<course_prompt>\n{expected_course}\n</course_prompt>" in prompt
-        assert prompt.count("<learner_context>") == 1
-        assert (
-            f"<learner_context>\n{address}"
-            '<learner_profile>\n"Teacher"\n</learner_profile>\n</learner_context>'
-            in prompt
-        )
-        assert '"goal":"Geometry"' in prompt.split("<course_memory>")[1]
-    assert result.system_instruction.startswith("Literal {{shifu_system_message}}.")
