@@ -171,11 +171,10 @@ export const LiveVoiceFollowUpInput = ({
           action === 'send' ? !canSend : action === 'start' && !canStart
         }
         onKeyDown={event => {
-          // Prevent the browser from synthesizing a start click from a key.
-          if (
-            action === 'start' &&
-            (event.key === 'Enter' || event.key === ' ')
-          ) {
+          // A held Enter repeats after Send becomes Start and would click
+          // again. Space activates once, on keyup, so a deliberate Enter or
+          // Space can still start voice.
+          if (action === 'start' && event.key === 'Enter' && event.repeat) {
             event.preventDefault();
           }
         }}

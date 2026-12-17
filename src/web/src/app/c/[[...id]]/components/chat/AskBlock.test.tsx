@@ -1,4 +1,5 @@
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import {
   act,
   fireEvent,
@@ -517,8 +518,22 @@ describe('AskBlock', () => {
       const action = screen.getByRole('button');
       const draft = screen.getByRole('textbox');
       fireEvent.keyDown(draft, { key: 'Enter' });
-      expect(fireEvent.keyDown(action, { key: 'Enter' })).toBe(false);
-      expect(fireEvent.keyDown(action, { key: ' ' })).toBe(false);
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+      action.focus();
+      const user = userEvent.setup();
+      await user.keyboard('{Enter}');
+      await user.keyboard(' ');
+      expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
+      expect(liveVoice.startMicrophone).toHaveBeenCalledWith({
+        anchorElementBid: 'element-1',
+        surface: 'read_content',
+      });
+      // A repeated Enter would click again in Chrome unless this keydown is cancelled.
+      if (fireEvent.keyDown(action, { key: 'Enter', repeat: true })) {
+        fireEvent.click(action);
+      }
+      expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
+      liveVoice.startMicrophone.mockClear();
       fireEvent.change(draft, { target: { value: '   ' } });
       fireEvent.keyDown(draft, { key: 'Enter' });
       expect(liveVoice.sendText).not.toHaveBeenCalled();

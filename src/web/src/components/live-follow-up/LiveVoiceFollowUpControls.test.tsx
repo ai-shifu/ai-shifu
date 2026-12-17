@@ -1,6 +1,7 @@
 import { LIVE_FOLLOW_UP_CAPACITY_SCOPES } from '@/lib/live-voice-capacity-scopes';
 import mockEnglishChat from '@i18n/en-US/modules/chat.json';
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
   LiveVoiceFollowUpControls,
@@ -133,6 +134,63 @@ it('offers voice only after Live is ready and keeps an existing call stoppable',
   expect(action).toHaveAccessibleName('module.chat.liveVoiceEnd');
   fireEvent.click(action);
   expect(controller.end).toHaveBeenCalledTimes(1);
+});
+
+// Chrome clicks a button on each Enter keydown, including auto-repeat, unless
+// that keydown is cancelled. Space clicks once, on keyup. jsdom does neither,
+// so a repeated Enter has to apply the same default action. user-event already
+// does that for a normal Enter or Space.
+function repeatEnter(button: HTMLElement) {
+  if (fireEvent.keyDown(button, { key: 'Enter', repeat: true })) {
+    fireEvent.click(button);
+  }
+}
+
+it('starts voice from a deliberate key on the focused start button', async () => {
+  const user = userEvent.setup();
+  const controller = mockLiveVoiceController();
+  const onSend = jest.fn();
+  const composer = (value: string) => (
+    <LiveVoiceFollowUpInput
+      {...inputProps}
+      controller={controller}
+      onSend={onSend}
+      target={target}
+      value={value}
+    />
+  );
+  const { rerender } = render(composer('Question'));
+  const draft = screen.getByRole('textbox');
+  const action = screen.getByRole('button', {
+    name: 'module.chat.liveVoiceSend',
+  });
+
+  action.focus();
+  await user.keyboard('{Enter}');
+  expect(onSend).toHaveBeenCalledTimes(1);
+  expect(onSend).toHaveBeenCalledWith('button');
+  expect(controller.startMicrophone).not.toHaveBeenCalled();
+
+  rerender(composer(''));
+  const start = screen.getByRole('button', {
+    name: 'module.chat.liveVoiceStartMicrophone',
+  });
+  expect(start).toBe(action);
+  start.focus();
+  repeatEnter(start);
+  expect(controller.startMicrophone).not.toHaveBeenCalled();
+
+  await user.keyboard('{Enter}');
+  expect(controller.startMicrophone).toHaveBeenCalledTimes(1);
+  expect(controller.startMicrophone).toHaveBeenCalledWith(target);
+  await user.keyboard(' ');
+  expect(controller.startMicrophone).toHaveBeenCalledTimes(2);
+  expect(controller.startMicrophone).toHaveBeenLastCalledWith(target);
+
+  draft.focus();
+  fireEvent.keyDown(draft, { key: 'Enter' });
+  expect(onSend).toHaveBeenCalledTimes(1);
+  expect(controller.startMicrophone).toHaveBeenCalledTimes(2);
 });
 
 it('renders compact manual controls without opening a dialog or microphone', () => {
