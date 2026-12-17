@@ -61,9 +61,10 @@ function Field({
   locked = false,
   preview = false,
   uploading = false,
+  draft = 'My name',
 } = {}) {
   const root = useRef<HTMLDivElement>(null);
-  const [value, setValue] = useState('My name');
+  const [value, setValue] = useState(draft);
   const confirm = () =>
     submit({
       variableName: 'nickname',
@@ -132,6 +133,44 @@ beforeEach(() => {
   });
 });
 afterEach(() => useEnvStore.setState({ followUpDictationEnabled: false }));
+
+it.each([
+  ['cafe\u0301', 'noir', 'cafe\u0301 noir'],
+  ['café', 'noir', 'café noir'],
+  ['你好', '世界', '你好世界'],
+  ['สวัสดี', 'ครับ', 'สวัสดีครับ'],
+  ['你好\u0301', '世界', '你好\u0301世界'],
+])(
+  'inserts a dictated word at the caret for %j',
+  async (draft, transcript, expected) => {
+    mockTranscribe.mockResolvedValue({ text: transcript });
+    render(<Field draft={draft} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    field.setSelectionRange(draft.length, draft.length);
+    await record();
+    fireEvent.click(screen.getByLabelText(stop));
+    await waitFor(() => expect(field).toHaveValue(expected));
+    expect(field.selectionStart).toBe(expected.length);
+    expect(field.selectionEnd).toBe(expected.length);
+  },
+);
+
+it('keeps the decomposed draft and caret when a word is dictated before the suffix', async () => {
+  const draft = 'cafe\u0301!';
+  mockTranscribe.mockResolvedValue({ text: 'noir' });
+  render(<Field draft={draft} />);
+  const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+  const caret = 'cafe\u0301'.length;
+  field.setSelectionRange(caret, caret);
+  await record();
+  fireEvent.click(screen.getByLabelText(stop));
+  const expected = 'cafe\u0301 noir!';
+  await waitFor(() => expect(field).toHaveValue(expected));
+  expect(field.value).toContain('\u0301');
+  expect(field.selectionStart).toBe('cafe\u0301 noir'.length);
+  expect(field.selectionEnd).toBe(field.selectionStart);
+  expect(field.value.charAt(field.selectionStart ?? 0)).toBe('!');
+});
 
 it('preserves the input, replaces the selection on Stop and leaves submission to the learner', async () => {
   render(<Field />);

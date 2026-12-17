@@ -26,8 +26,9 @@ const MAX_SECONDS = 120;
 const MAX_BYTES = MAX_SECONDS * 16000 * 2;
 
 function joinWords(left: string, right: string) {
+  const boundary = left.match(/(\P{M})\p{M}*$/u)?.[1] ?? '';
   const gap =
-    /[\p{Script=Latin}\p{Script=Arabic}\p{N}.,?!]$/u.test(left) &&
+    /[\p{Script=Latin}\p{Script=Arabic}\p{N}.,?!]/u.test(boundary) &&
     /^[\p{Script=Latin}\p{Script=Arabic}\p{N}]/u.test(right);
   return left + (gap ? ' ' : '') + right;
 }
