@@ -8,6 +8,22 @@ const appendVideoFrame = (src: string, title: string) => {
   return iframe;
 };
 
+const unpausableVideo = (src: string) => {
+  const video = document.createElement('video');
+  video.setAttribute('src', src);
+  Object.defineProperty(video, 'pause', { value: undefined });
+  video.load = jest.fn();
+  return video;
+};
+
+const measuredFrame = (src: string) => {
+  const iframe = appendVideoFrame(src, 'Lesson');
+  Object.defineProperty(iframe, 'getBoundingClientRect', {
+    value: () => ({ height: 180 }),
+  });
+  return iframe;
+};
+
 const frameBody = (iframe: HTMLIFrameElement) => {
   const doc = iframe.contentDocument;
   if (!doc) throw new Error(`missing document for ${iframe.title}`);
@@ -32,6 +48,79 @@ describe('embedded lesson video playback', () => {
   afterEach(() => {
     document.body.replaceChildren();
   });
+
+  test('ignores suspension attributes on nodes it never suspended', () => {
+    const root = document.createElement('div');
+    const iframe = appendVideoFrame('about:blank', 'Blank lesson');
+    iframe.style.height = '120px';
+    iframe.dataset.suspendedVideoHeight = '420px';
+    iframe.dataset.suspendedVideoSrc = '/other-lesson.html';
+    const video = document.createElement('video');
+    video.dataset.suspendedVideoSrc = '/other-clip.mp4';
+    root.append(iframe, video);
+
+    syncEmbeddedLessonVideoPlayback(root, true);
+
+    expect(iframe.getAttribute('src')).toBe('about:blank');
+    expect(iframe.style.height).toBe('120px');
+    expect(video.hasAttribute('src')).toBe(false);
+  });
+
+  test('restores only the original sources and layout across repeated syncs', () => {
+    const root = document.createElement('div');
+    const iframe = measuredFrame('lessons/player.html?part=2');
+    const video = unpausableVideo('https://media.example/clip.mp4');
+    root.append(iframe, video);
+
+    syncEmbeddedLessonVideoPlayback(root, false);
+    syncEmbeddedLessonVideoPlayback(root, false);
+    expect(iframe.getAttribute('src')).toBe('about:blank');
+    expect(iframe.style.height).toBe('180px');
+    expect(video.hasAttribute('src')).toBe(false);
+
+    iframe.dataset.suspendedVideoHeight = '420px';
+    iframe.dataset.suspendedVideoSrc = '/other-lesson.html';
+    video.dataset.suspendedVideoSrc = '/other-clip.mp4';
+    syncEmbeddedLessonVideoPlayback(root, true);
+    syncEmbeddedLessonVideoPlayback(root, true);
+
+    expect(iframe.getAttribute('src')).toBe('lessons/player.html?part=2');
+    expect(iframe.style.height).toBe('');
+    expect(video.getAttribute('src')).toBe('https://media.example/clip.mp4');
+  });
+
+  test('keeps sources and layout updated while the pane was inactive', () => {
+    const root = document.createElement('div');
+    const iframe = measuredFrame('/first.html');
+    const video = unpausableVideo('/first.mp4');
+    root.append(iframe, video);
+
+    syncEmbeddedLessonVideoPlayback(root, false);
+    iframe.src = '/next.html';
+    iframe.style.height = '240px';
+    video.src = '/next.mp4';
+    syncEmbeddedLessonVideoPlayback(root, true);
+
+    expect(iframe.getAttribute('src')).toBe('/next.html');
+    expect(iframe.style.height).toBe('240px');
+    expect(video.getAttribute('src')).toBe('/next.mp4');
+  });
+
+  test.each(['java\tScript:', 'data:text/html,placeholder', 'https://['])(
+    'leaves unsafe sources suspended for %s',
+    src => {
+      const root = document.createElement('div');
+      const iframe = appendVideoFrame(src, 'Lesson');
+      const video = unpausableVideo(src);
+      root.append(iframe, video);
+
+      syncEmbeddedLessonVideoPlayback(root, false);
+      syncEmbeddedLessonVideoPlayback(root, true);
+
+      expect(iframe.getAttribute('src')).toBe('about:blank');
+      expect(video.hasAttribute('src')).toBe(false);
+    },
+  );
 
   test('pauses a playing lesson video and blanks a frame with no pause API', () => {
     const { scroller, transcript, answer } = mountPlaybackRoot();
