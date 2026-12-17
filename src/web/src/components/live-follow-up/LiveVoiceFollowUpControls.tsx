@@ -100,7 +100,6 @@ export const LiveVoiceFollowUpInput = ({
     controller.state !== 'ended' &&
     controller.microphoneMode !== 'off';
   const muted = controller.microphoneMode === 'muted';
-  const MicrophoneIcon = muted ? MicOff : Mic;
   const pending = ownsTarget && controller.microphonePending;
   const textPending = ownsTarget && controller.textPending;
   const canStart =
@@ -115,13 +114,16 @@ export const LiveVoiceFollowUpInput = ({
     );
   const canSend = hasText && ready && !textPending;
   const gptOpen = gpt && ownsTarget && controller.open && !controller.paused;
+  // Send and End share one slot. An in-flight question can still be cancelled.
   const action = blocked
     ? 'start'
-    : hasText || (!ready && !gpt)
+    : (hasText && !(gptOpen && textPending)) || (!ready && !gpt)
       ? 'send'
-      : inVoice || (gpt && pending)
+      : inVoice || gptOpen || (gpt && pending)
         ? 'stop'
         : 'start';
+  const offerMicrophone = gptOpen && !inVoice && !hasText && canStart;
+  const MicrophoneIcon = muted || offerMicrophone ? MicOff : Mic;
   const active = action === 'stop' && !pending;
   const ringRef = useVoiceRing(active, controller.readVoiceLevel);
   const busy = action === 'send' ? textPending : pending;
@@ -165,35 +167,30 @@ export const LiveVoiceFollowUpInput = ({
           }}
         />
       )}
-      {(gpt ? inVoice && !pending : action === 'stop') && (
+      {(gpt ? (inVoice && !pending) || offerMicrophone : action === 'stop') && (
         <button
           type='button'
           className={styles.microphone}
           disabled={pending && muted}
           aria-label={
-            muted
-              ? t('module.chat.liveVoiceUnmute')
-              : t('module.chat.liveVoiceMute')
+            offerMicrophone
+              ? t('module.chat.liveVoiceStartMicrophone')
+              : muted
+                ? t('module.chat.liveVoiceUnmute')
+                : t('module.chat.liveVoiceMute')
           }
-          onClick={controller.toggleMuted}
+          onClick={
+            offerMicrophone
+              ? () => controller.startMicrophone(target)
+              : controller.toggleMuted
+          }
         >
           <MicrophoneIcon
             aria-hidden
-            className={muted ? undefined : styles.microphoneOn}
+            className={
+              muted || offerMicrophone ? undefined : styles.microphoneOn
+            }
             size={22}
-          />
-        </button>
-      )}
-      {gptOpen && action !== 'stop' && (
-        <button
-          type='button'
-          className={styles.microphone}
-          aria-label={t('module.chat.liveVoiceEnd')}
-          onClick={controller.end}
-        >
-          <X
-            aria-hidden
-            size={20}
           />
         </button>
       )}
@@ -211,10 +208,8 @@ export const LiveVoiceFollowUpInput = ({
           action === 'send' ? !canSend : action === 'start' && !canStart
         }
         onKeyDown={event => {
-          // A held Enter repeats after Send becomes Start and would click
-          // again. Space activates once, on keyup, so a deliberate Enter or
-          // Space can still start voice.
-          if (action === 'start' && event.key === 'Enter' && event.repeat) {
+          // Holding Enter to send must not start or end a call on key repeat.
+          if (action !== 'send' && event.key === 'Enter' && event.repeat) {
             event.preventDefault();
           }
         }}
