@@ -619,37 +619,46 @@ describe('AskBlock', () => {
         ...controller,
         anchorElementBid: 'element-1',
         open: true,
-        muted: false,
+        microphoneMode: 'live' as const,
         state: 'listening' as const,
       };
       rerender(panel(active));
       expect(status).toHaveTextContent('module.chat.liveVoiceActive');
       expect(
         screen.getByRole('button', {
-          name: 'module.chat.liveVoiceStopMicrophone',
+          name: 'module.chat.liveVoiceEnd',
         }),
       ).toHaveClass('voiceActive');
       rerender(panel({ ...active, inputActive: true }));
       expect(
         screen.getByRole('button', {
-          name: 'module.chat.liveVoiceStopMicrophone',
+          name: 'module.chat.liveVoiceEnd',
         }),
       ).toHaveClass('voiceActive');
-      rerender(panel({ ...active, state: 'speaking' }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.chat.liveVoiceMute' }),
+      );
+      expect(controller.toggleMuted).toHaveBeenCalledTimes(1);
+      rerender(
+        panel({ ...active, state: 'speaking', microphoneMode: 'muted' }),
+      );
+      expect(
+        screen.getByRole('button', { name: 'module.chat.liveVoiceUnmute' }),
+      ).toBeEnabled();
       expect(
         screen.getByRole('button', {
-          name: 'module.chat.liveVoiceStopMicrophone',
+          name: 'module.chat.liveVoiceEnd',
         }),
       ).toHaveClass('voiceActive');
       fireEvent.click(
         screen.getByRole('button', {
-          name: 'module.chat.liveVoiceStopMicrophone',
+          name: 'module.chat.liveVoiceEnd',
         }),
       );
-      expect(controller.stopMicrophone).toHaveBeenCalledWith(true);
+      expect(controller.end).toHaveBeenCalledTimes(1);
       for (const inactive of [
         { ...active, paused: true },
-        { ...active, muted: true },
+        { ...active, microphoneMode: 'off' as const },
         { ...active, state: 'ended' as const },
         { ...active, anchorElementBid: 'other' },
         controller,

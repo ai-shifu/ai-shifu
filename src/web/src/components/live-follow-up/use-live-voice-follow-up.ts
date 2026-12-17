@@ -33,6 +33,8 @@ import {
   buildLiveVoiceFollowUpSessionEndAnalytics,
   buildLiveVoiceFollowUpTextAnalytics,
   buildLiveVoiceFollowUpMicrophoneAnalytics,
+  buildLiveVoiceFollowUpMuteAnalytics,
+  LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT,
   LIVE_VOICE_FOLLOW_UP_TEXT_SUBMIT_EVENT,
   LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT,
   LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT,
@@ -171,11 +173,15 @@ export type LiveVoiceErrorDiagnostic = {
   websocketCloseCode?: number;
 };
 
+// A muted microphone stays attached for the duration of voice chat.
+// Text-only Live sessions have no microphone, even while the teacher speaks.
+type MicrophoneMode = 'off' | 'muted' | 'live';
+
 export type LiveVoiceFollowUpViewState = {
   open: boolean;
   paused: boolean;
   state: LiveFollowUpState;
-  muted: boolean;
+  microphoneMode: MicrophoneMode;
   inputActive: boolean;
   microphonePending: boolean;
   microphoneError: LiveVoiceFollowUpErrorCode | null;
@@ -195,7 +201,7 @@ export type LiveVoiceFollowUpController = LiveVoiceFollowUpViewState & {
   readVoiceLevel: () => number;
   start: (target: StartTarget) => void;
   startMicrophone: (target: StartTarget) => void;
-  stopMicrophone: (explicit?: boolean) => void;
+  stopMicrophone: () => void;
   sendText: (
     target: StartTarget,
     text: string,
@@ -244,14 +250,14 @@ type RetainedAudio = {
   reason?: 'expiry' | 'connection_lost';
   audio: LiveVoiceFollowUpAudio;
   ready: Promise<void>;
-  muted: boolean;
+  microphoneMode: MicrophoneMode;
 };
 
 const initialState: LiveVoiceFollowUpViewState = {
   open: false,
   paused: false,
   state: 'ended',
-  muted: true,
+  microphoneMode: 'off',
   inputActive: false,
   microphonePending: false,
   microphoneError: null,
@@ -363,7 +369,7 @@ export const useLiveVoiceFollowUp = ({
   const audioReadyRef = useRef<Promise<LiveVoiceFollowUpAudio> | null>(null);
   const microphoneAbortRef = useRef<AbortController | null>(null);
   const microphoneSetupReadyRef = useRef<(() => void) | null>(null);
-  const mutedRef = useRef(true);
+  const microphoneModeRef = useRef<MicrophoneMode>('off');
   const inputActivityRef = useRef({ active: false, quietFrames: 0 });
   const expireSessionRef = useRef<(generation: number) => void>(() => {});
   const pausedRef = useRef(false);
@@ -714,7 +720,7 @@ export const useLiveVoiceFollowUp = ({
   const teardownTransport = useCallback(
     (reason: LiveVoiceFollowUpEndReason, preserveAudio = false) => {
       const endedAt = Date.now();
-      const retainedMuted = mutedRef.current;
+      const microphoneMode = microphoneModeRef.current;
       clearTimers();
       if (textTimerRef.current !== null)
         window.clearTimeout(textTimerRef.current);
@@ -725,7 +731,7 @@ export const useLiveVoiceFollowUp = ({
       pendingTextRef.current = null;
       microphoneAbortRef.current?.abort();
       microphoneAbortRef.current = null;
-      mutedRef.current = true;
+      microphoneModeRef.current = 'off';
       inputActivityRef.current = { active: false, quietFrames: 0 };
       pausedRef.current = false;
       resumeGenerationRef.current += 1;
@@ -870,7 +876,7 @@ export const useLiveVoiceFollowUp = ({
         };
       } else void finalize();
       return preserveAudio && audio
-        ? { audio, ready: stoppedAudio!, muted: retainedMuted }
+        ? { audio, ready: stoppedAudio!, microphoneMode }
         : undefined;
     },
     [
@@ -911,7 +917,7 @@ export const useLiveVoiceFollowUp = ({
           open: keepOpen,
           paused: false,
           state: 'ended',
-          muted: true,
+          microphoneMode: 'off',
           inputActive: false,
           microphonePending: false,
           textPending: false,
@@ -1091,7 +1097,7 @@ export const useLiveVoiceFollowUp = ({
       };
       attemptRef.current = attempt;
       if (!retainedAudio) connectionLossRenewalUsedRef.current = false;
-      mutedRef.current = retainedAudio?.muted ?? true;
+      microphoneModeRef.current = retainedAudio?.microphoneMode ?? 'off';
       pausedRef.current = false;
       setupReadyRef.current = false;
       const attemptAccumulator = new GeminiLiveTurnAccumulator();
@@ -1104,8 +1110,9 @@ export const useLiveVoiceFollowUp = ({
         ...initialState,
         open: true,
         state: 'connecting',
-        muted: mutedRef.current,
-        microphonePending: !!retainedAudio && !mutedRef.current,
+        microphoneMode: microphoneModeRef.current,
+        microphonePending:
+          !!retainedAudio && microphoneModeRef.current !== 'off',
         anchorElementBid: normalizedAnchor,
       });
       requestExclusive(() => {
@@ -1145,8 +1152,10 @@ export const useLiveVoiceFollowUp = ({
           window.clearTimeout(setupTimerRef.current);
           setupTimerRef.current = null;
         }
-        audioRef.current?.setMuted(mutedRef.current || pausedRef.current);
-        if (!mutedRef.current) {
+        audioRef.current?.setMuted(
+          microphoneModeRef.current !== 'live' || pausedRef.current,
+        );
+        if (microphoneModeRef.current !== 'off') {
           setViewState(previous => ({ ...previous, microphonePending: false }));
         }
         microphoneSetupReadyRef.current?.();
@@ -1195,7 +1204,7 @@ export const useLiveVoiceFollowUp = ({
           const websocket = websocketRef.current;
           if (
             currentAttempt?.generation !== generation ||
-            mutedRef.current ||
+            microphoneModeRef.current !== 'live' ||
             pausedRef.current ||
             !setupReadyRef.current ||
             (sessionRef.current?.ownership_timeout_ms &&
@@ -1283,7 +1292,9 @@ export const useLiveVoiceFollowUp = ({
           audioRef.current = audio;
           if (sessionRef.current?.ownership_timeout_ms)
             audio.setAuthorizationDeadline(ownershipDeadlineRef.current);
-          audio.setMuted(mutedRef.current || !setupReadyRef.current);
+          audio.setMuted(
+            microphoneModeRef.current !== 'live' || !setupReadyRef.current,
+          );
           if (pausedRef.current) void audio.pauseOutput();
           attemptRef.current.audioActivated = true;
           markConnectedIfReady();
@@ -1422,7 +1433,8 @@ export const useLiveVoiceFollowUp = ({
         setViewState(previous => ({
           ...previous,
           inputActive: false,
-          microphonePending: previous.microphonePending || !mutedRef.current,
+          microphonePending:
+            previous.microphonePending || microphoneModeRef.current !== 'off',
         }));
         armConnectionTimeout(resumptionHandle !== null);
         const websocket = new WebSocket(
@@ -2007,7 +2019,7 @@ export const useLiveVoiceFollowUp = ({
         ...previous,
         state: 'reconnecting',
         inputActive: false,
-        microphonePending: !mutedRef.current,
+        microphonePending: microphoneModeRef.current !== 'off',
       }));
       if (timeoutTimerRef.current !== null)
         window.clearTimeout(timeoutTimerRef.current);
@@ -2021,7 +2033,7 @@ export const useLiveVoiceFollowUp = ({
     const renew =
       connected &&
       !pausedRef.current &&
-      !mutedRef.current &&
+      microphoneModeRef.current !== 'off' &&
       !document.hidden &&
       !!audioRef.current &&
       readinessRef.current.readiness === 'ready';
@@ -2045,7 +2057,7 @@ export const useLiveVoiceFollowUp = ({
       attempt.connectedAt === null ||
       connectionLossRenewalUsedRef.current ||
       sessionRef.current?.rotation_enabled !== true ||
-      mutedRef.current ||
+      microphoneModeRef.current === 'off' ||
       pausedRef.current ||
       document.hidden ||
       !audioRef.current ||
@@ -2063,42 +2075,28 @@ export const useLiveVoiceFollowUp = ({
     return true;
   };
 
-  const stopMicrophone = useCallback(
-    (explicit = false) => {
-      const wasEnabled = !mutedRef.current;
-      const attempt = attemptRef.current;
-      microphoneAbortRef.current?.abort();
-      microphoneAbortRef.current = null;
-      mutedRef.current = true;
-      inputActivityRef.current = { active: false, quietFrames: 0 };
-      audioRef.current?.stopMicrophone();
-      if (wasEnabled) {
-        sendWebSocketPayload(
-          websocketRef.current,
-          JSON.stringify({ realtimeInput: { audioStreamEnd: true } }),
-        );
-      }
-      setViewState(previous => ({
-        ...previous,
-        muted: true,
-        inputActive: false,
-        microphonePending: false,
-      }));
-      if (explicit && wasEnabled && attempt?.analyticsEnabled) {
-        trackSafely(
-          LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT,
-          buildLiveVoiceFollowUpMicrophoneAnalytics({
-            ...attempt,
-            enabled: false,
-            outcome: 'success',
-            errorCode: 'none',
-          }),
-        );
-      }
-      if (explicit && attempt) pauseRef.current('microphone_off');
-    },
-    [trackSafely],
-  );
+  const endInputStream = useCallback(() => {
+    inputActivityRef.current = { active: false, quietFrames: 0 };
+    sendWebSocketPayload(
+      websocketRef.current,
+      JSON.stringify({ realtimeInput: { audioStreamEnd: true } }),
+    );
+  }, []);
+
+  const stopMicrophone = useCallback(() => {
+    const wasLive = microphoneModeRef.current === 'live';
+    microphoneAbortRef.current?.abort();
+    microphoneAbortRef.current = null;
+    microphoneModeRef.current = 'off';
+    audioRef.current?.stopMicrophone();
+    if (wasLive) endInputStream();
+    setViewState(previous => ({
+      ...previous,
+      microphoneMode: 'off',
+      inputActive: false,
+      microphonePending: false,
+    }));
+  }, [endInputStream]);
 
   const startMicrophone = useCallback(
     (target: StartTarget) => {
@@ -2108,7 +2106,7 @@ export const useLiveVoiceFollowUp = ({
       if (
         (ownsTarget &&
           (microphoneAbortRef.current ||
-            !mutedRef.current ||
+            microphoneModeRef.current !== 'off' ||
             textTransitionRef.current)) ||
         !start(target)
       )
@@ -2160,11 +2158,11 @@ export const useLiveVoiceFollowUp = ({
               throw new DOMException('Microphone cancelled', 'AbortError');
             }
             audio.attachMicrophone(stream);
-            mutedRef.current = false;
+            microphoneModeRef.current = 'live';
             audio.setMuted(!setupReadyRef.current);
             setViewState(previous => ({
               ...previous,
-              muted: false,
+              microphoneMode: 'live',
               microphonePending: !setupReadyRef.current,
             }));
             if (!setupReadyRef.current) {
@@ -2208,7 +2206,7 @@ export const useLiveVoiceFollowUp = ({
           if (attemptRef.current === attempt && !cancelled) {
             setViewState(previous => ({
               ...previous,
-              muted: true,
+              microphoneMode: 'off',
               microphonePending: false,
               microphoneError: errorCode,
             }));
@@ -2226,11 +2224,7 @@ export const useLiveVoiceFollowUp = ({
     (reason: LiveVoiceFollowUpPauseReason = 'panel_closed') => {
       const attempt = attemptRef.current;
       if (!attempt) return;
-      if (pausedRef.current) {
-        if (reason !== 'microphone_off')
-          setViewState(previous => ({ ...previous, open: false }));
-        return;
-      }
+      if (pausedRef.current) return;
       pausedRef.current = true;
       if (ownershipRef.current) {
         ownershipDeadlineRef.current = 0;
@@ -2245,7 +2239,8 @@ export const useLiveVoiceFollowUp = ({
       if (attempt.serverVoiceState === 'speaking')
         attempt.serverVoiceState = 'listening';
       resumeGenerationRef.current += 1;
-      if (!mutedRef.current || microphoneAbortRef.current) stopMicrophone();
+      if (microphoneModeRef.current !== 'off' || microphoneAbortRef.current)
+        stopMicrophone();
       pendingTextRef.current?.resolve(false);
       pendingTextRef.current = null;
       accumulatorRef.current?.pauseOutput();
@@ -2279,10 +2274,10 @@ export const useLiveVoiceFollowUp = ({
       releaseExclusive();
       setViewState(previous => ({
         ...previous,
-        open: reason === 'microphone_off' ? previous.open : false,
+        open: false,
         paused: true,
         state: previous.state === 'speaking' ? 'listening' : previous.state,
-        muted: true,
+        microphoneMode: 'off',
         microphonePending: false,
         textPending: textTransitionRef.current,
       }));
@@ -2425,9 +2420,36 @@ export const useLiveVoiceFollowUp = ({
   }, [viewState.retryAvailableAt]);
 
   const toggleMuted = useCallback(() => {
-    if (!mutedRef.current) stopMicrophone(true);
-    else if (lastTargetRef.current) startMicrophone(lastTargetRef.current);
-  }, [startMicrophone, stopMicrophone]);
+    const attempt = attemptRef.current;
+    const audio = audioRef.current;
+    if (
+      !attempt ||
+      !audio ||
+      pausedRef.current ||
+      microphoneModeRef.current === 'off' ||
+      (!setupReadyRef.current && microphoneModeRef.current === 'muted')
+    )
+      return;
+
+    const muted = microphoneModeRef.current === 'live';
+    const microphoneMode = muted ? 'muted' : 'live';
+    // Gate queued input frames synchronously. The output worklet, meter,
+    // ownership and transport stay live for the teacher's current turn.
+    microphoneModeRef.current = microphoneMode;
+    audio.setMuted(muted);
+    if (muted && setupReadyRef.current) endInputStream();
+    setViewState(previous => ({
+      ...previous,
+      microphoneMode,
+      inputActive: false,
+    }));
+    if (attempt.analyticsEnabled) {
+      trackSafely(
+        LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT,
+        buildLiveVoiceFollowUpMuteAnalytics(attempt, muted),
+      );
+    }
+  }, [endInputStream, trackSafely]);
 
   const end = useCallback(() => {
     finishAttempt({ reason: 'user_end', keepOpen: false });
@@ -2477,7 +2499,7 @@ export const useLiveVoiceFollowUp = ({
     // Failed attempts no longer own a transport, but their retry target and
     // dialog still belong to the old scope. Keep credential admission intact.
     lastTargetRef.current = null;
-    mutedRef.current = true;
+    microphoneModeRef.current = 'off';
     // The listen player consumes this reason to avoid resuming old lesson audio.
     setViewState({ ...initialState, endReason: 'lesson_changed' });
   }, [finishAttempt, sessionScopeKey]);
@@ -2498,7 +2520,11 @@ export const useLiveVoiceFollowUp = ({
   }, []);
 
   const readVoiceLevel = useCallback(() => {
-    if (mutedRef.current || pausedRef.current || !setupReadyRef.current)
+    if (
+      microphoneModeRef.current === 'off' ||
+      pausedRef.current ||
+      !setupReadyRef.current
+    )
       return 0;
     return audioRef.current?.readVoiceLevel() ?? 0;
   }, []);

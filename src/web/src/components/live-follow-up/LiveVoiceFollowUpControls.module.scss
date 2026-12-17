@@ -33,6 +33,31 @@
   }
 }
 
+.microphone {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-block: 9px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  color: #334155;
+
+  &:enabled:hover {
+    background: #f1f5f9;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+}
+
+// Lucide's first Mic path is the capsule. Keep the stand outlined.
+.microphoneOn > path:first-of-type {
+  fill: currentColor;
+}
+
 .action {
   position: relative;
   display: grid;
@@ -66,21 +91,39 @@
   }
 }
 
+// Reduce the diameter by the same amount at every voice level.
+$ring-trim: 2px;
+
 .voiceActive::after {
+  // The quietest speech and the bottom of a silent breath share a size.
+  // Lift the full breath above that floor without brightening the stroke.
+  --ring-min: 0.2;
+  --ring-size: clamp(
+    var(--ring-min),
+    var(--voice-level, 0) + var(--ring-min) * var(--voice-silence, 1),
+    1
+  );
+
   content: '';
   position: absolute;
-  inset: -3.5px;
+  // Whole-pixel edges keep the ring concentric when the browser snaps to pixels.
+  inset: -5px;
+  transform-origin: center;
   border: 2px solid var(--primary);
   border-radius: inherit;
   pointer-events: none;
-  opacity: calc(0.25 + 0.64 * var(--voice-level, 0));
-  transform: scale(calc(1 + 0.24 * var(--voice-level, 0)));
+  opacity: calc(0.25 + 0.4 * var(--voice-level, 0));
+  transform: scale(calc(1 - $ring-trim / 44px + 0.14 * var(--ring-size)));
 }
 
 @media (max-width: 760px) {
   .composer .draft {
     min-height: 48px;
     padding-block: 14px;
+  }
+
+  .microphone {
+    margin-block: 6px;
   }
 
   .action {
@@ -90,7 +133,7 @@
   }
 
   .voiceActive::after {
-    transform: scale(calc(1 + 0.19 * var(--voice-level, 0)));
+    transform: scale(calc(0.98 - $ring-trim / 42px + 0.114 * var(--ring-size)));
   }
 }
 
@@ -104,8 +147,8 @@
 }
 
 .stop {
-  width: 11px;
-  height: 11px;
+  width: 20px;
+  height: 20px;
 }
 
 .shown {

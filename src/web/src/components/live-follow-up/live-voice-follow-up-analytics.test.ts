@@ -1,5 +1,7 @@
 import {
   buildLiveVoiceFollowUpTextAnalytics,
+  buildLiveVoiceFollowUpMuteAnalytics,
+  LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT,
   buildLiveVoiceFollowUpMicrophoneAnalytics,
   buildLiveVoiceFollowUpPauseAnalytics,
   buildLiveVoiceFollowUpResumeAnalytics,
@@ -60,6 +62,18 @@ it('allowlists new typed-input and microphone operation events', () => {
     interrupted: true,
   });
   expectNoProhibitedFields(text);
+  expect(LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT).toBe(
+    'learner_voice_follow_up_mute_change',
+  );
+  const mute = buildLiveVoiceFollowUpMuteAnalytics(extra, true);
+  expect(mute).toEqual({
+    shifu_bid: 'course-1',
+    outline_bid: 'lesson-1',
+    learning_mode: 'listen',
+    surface: 'listen_player',
+    muted: true,
+  });
+  expectNoProhibitedFields(mute);
   for (const outcome of ['success', 'failed', 'cancelled'] as const) {
     const microphone = buildLiveVoiceFollowUpMicrophoneAnalytics({
       ...extra,

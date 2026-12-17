@@ -59,6 +59,7 @@
   },
   "liveVoiceDiagnosticCode": "({code})",
   "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
+  "liveVoiceEnd": "Terminer la conversation vocale",
   "liveVoiceErrorStages": {
     "heartbeat": "Maintien de la session vocale",
     "resume": "Reprise de la session vocale",
@@ -87,11 +88,12 @@
     "websocket_failed": "Impossible d’établir la connexion vocale. Le navigateur n’a fourni aucune cause précise. Vérifiez le réseau et réessayez."
   },
   "liveVoiceMicrophoneOptional": "Microphone indisponible. Vous pouvez écrire et écouter les réponses, ou réessayer de l’activer.",
+  "liveVoiceMute": "Couper le micro",
   "liveVoicePlaceholder": "Poser une autre question",
   "liveVoiceSend": "Envoyer",
   "liveVoiceStartMicrophone": "Activer le microphone",
-  "liveVoiceStopMicrophone": "Désactiver le microphone",
   "liveVoiceTextTooLong": "Votre question est trop longue. Limitez-la à 8000 caractères.",
+  "liveVoiceUnmute": "Réactiver le micro",
   "loading": "Chargement…",
   "markdownFlow": "MarkdownFlow",
   "noMoreLessons": "Vous avez terminé toutes les sections disponibles.",

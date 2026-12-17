@@ -59,6 +59,7 @@
   },
   "liveVoiceDiagnosticCode": "({code})",
   "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
+  "liveVoiceEnd": "End voice chat",
   "liveVoiceErrorStages": {
     "heartbeat": "Maintaining voice session",
     "resume": "Resuming voice session",
@@ -87,11 +88,12 @@
     "websocket_failed": "The voice connection could not be established. The browser provided no specific cause. Check your network and retry."
   },
   "liveVoiceMicrophoneOptional": "Microphone unavailable. You can still type and hear answers, or try turning it on again.",
+  "liveVoiceMute": "Mute microphone",
   "liveVoicePlaceholder": "Ask a follow-up",
   "liveVoiceSend": "Send",
   "liveVoiceStartMicrophone": "Turn on microphone",
-  "liveVoiceStopMicrophone": "Turn off microphone",
   "liveVoiceTextTooLong": "Your question is too long. Please use no more than 8000 characters.",
+  "liveVoiceUnmute": "Unmute microphone",
   "loading": "Loading…",
   "markdownFlow": "MarkdownFlow",
   "noMoreLessons": "You've completed all available sections.",

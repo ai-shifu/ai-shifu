@@ -166,7 +166,10 @@ describe('LiveVoiceFollowUpAudio', () => {
     Object.assign(context, { createAnalyser });
     expect(audio.readVoiceLevel()).toBe(0);
     expect(createAnalyser).not.toHaveBeenCalled();
-    audio.attachMicrophone({ getTracks: () => [] } as unknown as MediaStream);
+    const track = { enabled: true, stop: jest.fn() };
+    audio.attachMicrophone({
+      getTracks: () => [track],
+    } as unknown as MediaStream);
     expect(audio.readVoiceLevel()).toBe(0);
     expect(
       context.createMediaStreamSource.mock.results[0].value.connect,
@@ -175,8 +178,15 @@ describe('LiveVoiceFollowUpAudio', () => {
     amplitude = 0.05;
     const quiet = audio.readVoiceLevel();
     expect(quiet).toBeGreaterThan(0);
+    audio.setMuted(true);
+    expect(track.enabled).toBe(false);
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(gains[0].gain.value).toBe(1);
+    expect(gains[0].disconnect).not.toHaveBeenCalled();
     amplitude = 0.2;
     expect(audio.readVoiceLevel()).toBeGreaterThan(quiet);
+    audio.setMuted(false);
+    expect(track.enabled).toBe(true);
     amplitude = 1;
     expect(audio.readVoiceLevel()).toBe(1);
     expect(createAnalyser).toHaveBeenCalledTimes(1);

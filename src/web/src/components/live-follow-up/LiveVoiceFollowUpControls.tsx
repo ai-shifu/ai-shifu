@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { ArrowUp, AudioLines, Loader2, Square } from 'lucide-react';
+import { ArrowUp, AudioLines, Loader2, Mic, MicOff, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Textarea } from '@/components/ui/Textarea';
 import styles from './LiveVoiceFollowUpControls.module.scss';
@@ -24,6 +24,9 @@ type LiveVoiceInputProps = LiveVoiceControlsProps & {
   mobile: boolean;
 };
 
+const breathAt = (now: number, periodMs: number) =>
+  (1 - Math.cos((now * 2 * Math.PI) / periodMs)) / 2;
+
 // Sample locally without re-rendering the lesson or collecting audio levels.
 function useVoiceRing(active: boolean, readLevel: () => number) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -33,17 +36,26 @@ function useVoiceRing(active: boolean, readLevel: () => number) {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let level = 0;
+    let lastSpeech = -Infinity;
     const draw = (now: number) => {
       const next = readLevel();
       level += (next - level) * (next > level ? 0.38 : 0.12);
-      const breath = 0.075 * (1 - Math.cos((now * 2 * Math.PI) / 3000));
+      // Keep the speech response through gaps between syllables, then
+      // ease into a more visible breath when neither person is talking.
+      if (next > 0) lastSpeech = now;
+      const silence = Math.min(1, Math.max(0, (now - lastSpeech - 200) / 350));
+      const breath =
+        (1 - silence) * 0.15 * breathAt(now, 3000) +
+        silence * 0.32 * breathAt(now, 2500);
       const amount = level + (1 - level) * breath;
       button.style.setProperty('--voice-level', amount.toFixed(3));
+      button.style.setProperty('--voice-silence', silence.toFixed(3));
       frame = window.requestAnimationFrame(draw);
     };
     const stop = () => {
       window.cancelAnimationFrame(frame);
       button.style.removeProperty('--voice-level');
+      button.style.removeProperty('--voice-silence');
     };
     const sync = () => {
       stop();
@@ -75,7 +87,14 @@ export const LiveVoiceFollowUpInput = ({
     controller.readiness === 'ready' ||
     (ownsTarget && controller.state !== 'ended');
   const hasText = !!value.trim();
-  const capturing = ownsTarget && !controller.muted;
+  const inVoice =
+    ownsTarget &&
+    controller.open &&
+    !controller.paused &&
+    controller.state !== 'ended' &&
+    controller.microphoneMode !== 'off';
+  const muted = controller.microphoneMode === 'muted';
+  const MicrophoneIcon = muted ? MicOff : Mic;
   const pending = ownsTarget && controller.microphonePending;
   const textPending = ownsTarget && controller.textPending;
   const canStart =
@@ -87,20 +106,17 @@ export const LiveVoiceFollowUpInput = ({
       (controller.retryAvailableAt !== null ||
         controller.state === 'reconnecting')
     );
-  const action = hasText ? 'send' : capturing ? 'stop' : 'start';
-  const active =
-    action === 'stop' &&
-    !pending &&
-    controller.open &&
-    !controller.paused &&
-    controller.state !== 'ended';
+  const canSend = hasText && ready && !textPending;
+  const action = hasText || !ready ? 'send' : inVoice ? 'stop' : 'start';
+  const active = action === 'stop' && !pending;
   const ringRef = useVoiceRing(active, controller.readVoiceLevel);
-  const busy = hasText ? textPending : pending;
-  const label = hasText
-    ? t('module.chat.liveVoiceSend')
-    : capturing
-      ? t('module.chat.liveVoiceStopMicrophone')
-      : t('module.chat.liveVoiceStartMicrophone');
+  const busy = action === 'send' ? textPending : pending;
+  const label =
+    action === 'send'
+      ? t('module.chat.liveVoiceSend')
+      : action === 'stop'
+        ? t('module.chat.liveVoiceEnd')
+        : t('module.chat.liveVoiceStartMicrophone');
 
   return (
     <div className={styles.composer}>
@@ -123,17 +139,37 @@ export const LiveVoiceFollowUpInput = ({
             return;
           event.preventDefault();
           // Keyboard submission never dispatches the context-sensitive action.
-          if (hasText && ready && !textPending) onSend('keyboard');
+          if (canSend) onSend('keyboard');
         }}
       />
+      {action === 'stop' && (
+        <button
+          type='button'
+          className={styles.microphone}
+          disabled={pending && muted}
+          aria-label={
+            muted
+              ? t('module.chat.liveVoiceUnmute')
+              : t('module.chat.liveVoiceMute')
+          }
+          onClick={controller.toggleMuted}
+        >
+          <MicrophoneIcon
+            aria-hidden
+            className={muted ? undefined : styles.microphoneOn}
+            size={22}
+          />
+        </button>
+      )}
       <button
         type='button'
         ref={ringRef}
         className={cn(styles.action, active && styles.voiceActive)}
         aria-label={label}
-        aria-pressed={hasText ? undefined : capturing}
         aria-busy={busy}
-        disabled={hasText ? !ready || textPending : !capturing && !canStart}
+        disabled={
+          action === 'send' ? !canSend : action === 'start' && !canStart
+        }
         onKeyDown={event => {
           // Prevent the browser from synthesizing a start click from a key.
           if (
@@ -145,31 +181,33 @@ export const LiveVoiceFollowUpInput = ({
         }}
         onClick={() => {
           if (action === 'send') onSend('button');
-          else if (action === 'stop') controller.stopMicrophone(true);
+          else if (action === 'stop') controller.end();
           else controller.startMicrophone(target);
         }}
       >
-        <AudioLines
-          aria-hidden
-          className={cn(
-            styles.icon,
-            action === 'start' && !pending && styles.shown,
-          )}
-        />
+        {ready && (
+          <AudioLines
+            aria-hidden
+            className={cn(
+              styles.icon,
+              action === 'start' && !pending && styles.shown,
+            )}
+          />
+        )}
         <ArrowUp
           aria-hidden
           className={cn(styles.icon, action === 'send' && styles.shown)}
         />
-        <Square
+        <X
           aria-hidden
-          fill='currentColor'
+          strokeWidth={2.5}
           className={cn(
             styles.icon,
             styles.stop,
-            action === 'stop' && !pending && styles.shown,
+            action === 'stop' && styles.shown,
           )}
         />
-        {!hasText && pending && (
+        {action === 'start' && pending && (
           <Loader2
             aria-hidden
             className={cn(styles.icon, styles.shown, styles.pending)}

@@ -9,7 +9,7 @@ export const mockLiveVoiceController = (
   readVoiceLevel: () => 0,
   paused: false,
   state: 'ended',
-  muted: true,
+  microphoneMode: 'off',
   inputActive: false,
   warning: false,
   microphonePending: false,
