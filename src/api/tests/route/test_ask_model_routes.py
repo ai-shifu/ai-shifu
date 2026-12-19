@@ -42,6 +42,7 @@ def test_ask_catalog_keeps_legacy_route_and_roles(
 
 
 def test_public_ask_catalog_keeps_older_imports() -> None:
+    assert llm.is_live_follow_up_model is live_catalog.is_live_ask_model
     assert llm.get_follow_up_models is llm.get_ask_models
     assert llm.is_live_follow_up_model_available is llm.is_live_ask_model_available
     assert live_catalog.FollowUpInteractionMode is live_catalog.AskInteractionMode

@@ -2055,6 +2055,7 @@ def get_ask_models(app: Flask) -> list[dict[str, object]]:
 
 # Keep the original model lookup names available to existing integrations.
 get_follow_up_models = get_ask_models
+is_live_follow_up_model = is_live_ask_model
 is_live_follow_up_model_available = is_live_ask_model_available
 
 

@@ -229,6 +229,23 @@ def test_course_snapshot_is_idempotent_and_keeps_revision(
     assert record.llm == "old/model"
 
 
+@pytest.mark.parametrize("ask_model", ["3", "gemini-3.8-live"])
+def test_model_selection_keeps_legacy_question_keyword(ask_model: str) -> None:
+    record = SimpleNamespace(llm="1", ask_llm=ask_model, id=42)
+    assert model_selection.selection_model(record, follow_up=True) == ask_model
+    assert model_selection.selection_model(record, follow_up=False) == "1"
+    assert model_selection.selection_model(record, ask=False, follow_up=True) == "1"
+    assert model_selection.selection_metadata(record, follow_up=True) == (
+        model_selection.selection_metadata(record, ask=True)
+    )
+    assert model_selection.selection_metadata(record, follow_up=False) == (
+        model_selection.selection_metadata(record)
+    )
+    assert model_selection.selection_metadata(record, ask=False, follow_up=True) == (
+        model_selection.selection_metadata(record)
+    )
+
+
 def test_generic_physical_models_and_live_are_not_course_normalized() -> None:
     """Course fallback cannot replace gateway, internal, or Live model identifiers."""
     assert (

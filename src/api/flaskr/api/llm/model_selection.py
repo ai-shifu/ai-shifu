@@ -64,16 +64,24 @@ def normalize_course_model(model: object, field: str = "model") -> str:
     return str(course_model_selection(model)["index"])
 
 
-def selection_model(record: object, *, ask: bool = False) -> str:
+def selection_model(
+    record: object, *, ask: bool | None = None, follow_up: bool = False
+) -> str:
     """Read the original saved selection without contacting a provider."""
+    if ask is None:
+        ask = follow_up
     field = "ask_llm" if ask else "llm"
     return str(getattr(record, field, "") or "")
 
 
-def selection_metadata(record: object, *, ask: bool = False) -> dict:
+def selection_metadata(
+    record: object, *, ask: bool | None = None, follow_up: bool = False
+) -> dict:
     """Carry original selection and revision identity through usage recording."""
     from flaskr.service.learn.live_ask_config import is_live_ask_model
 
+    if ask is None:
+        ask = follow_up
     field = "ask_llm" if ask else "llm"
     model = selection_model(record, ask=ask)
     values = {
