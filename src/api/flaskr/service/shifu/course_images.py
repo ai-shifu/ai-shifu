@@ -87,16 +87,24 @@ def _verified_row(
     return row
 
 
-def _still_claimed(key: str, token: str) -> bool:
+def _needs_restore(
+    app: Flask, target: CourseImageTarget, token: str, new_digest: str
+) -> bool:
     # After a lost acknowledgement, wait for the finalizing transaction.
     # A snapshot read could still see the old token while COMMIT is in flight.
     with unit_of_work():
-        return (
-            Resource.query.filter_by(resource_id=key, image_write_token=token)
+        row = (
+            Resource.query.filter_by(resource_id=target.object_key)
+            .populate_existing()
             .with_for_update(read=True)
-            .first()
-            is not None
+            .one()
         )
+        if row.image_write_token == token:
+            return True
+        # Losing the commit reply also drops the original on_commit callback.
+        if row.image_write_token is None and row.image_sha256 == new_digest:
+            on_commit(lambda: target.refresh(app))
+        return False
 
 
 def _copy_reached_destination(
@@ -187,7 +195,7 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
                 on_commit(lambda: target.refresh(app))
             resolved = True
         except Exception as error:
-            if published and not _still_claimed(key, token):
+            if published and not _needs_restore(app, target, token, new_digest):
                 # A lost reply can hide a successful metadata commit.
                 resolved = True
                 raise

@@ -794,15 +794,21 @@ def test_lost_claim_reply_releases_only_own_claim_before_writing(
         assert upload(test_client, owner, key, color="green")["data"] == url
 
 
+@pytest.mark.parametrize("provider", ["local", "oss"])
 def test_lost_commit_reply_checks_current_claim_before_restoring(
     app: Flask,
     test_client: FlaskClient,
     owner: Account,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    provider: str,
+    request: pytest.FixtureRequest,
 ) -> None:
+    bucket = request.getfixturevalue("oss") if provider == "oss" else None
     url = upload(test_client, owner)["data"]
     key = url.split("/")[-1]
+    if bucket:
+        bucket.warm.reset_mock()
     commit = Session.commit
     reply_lost = False
     recovery_reads = []
@@ -838,8 +844,13 @@ def test_lost_commit_reply_checks_current_claim_before_restoring(
     assert row["image_write_token"] is None
     assert row["image_sha256"] == hashlib.sha256(png("blue")).hexdigest()
     assert row["name"] == "new.png"
-    assert test_client.get(url).data == png("blue")
-    assert not list((tmp_path / ".course-image-recovery").glob("*"))
+    if bucket:
+        assert bucket.objects == {key: (png("blue"), "image/png")}
+        bucket.warm.assert_called_once()
+        assert bucket.warm.call_args.args[1] == url
+    else:
+        assert test_client.get(url).data == png("blue")
+        assert not list((tmp_path / ".course-image-recovery").glob("*"))
     assert upload(test_client, owner, key, color="green")["data"] == url
 
 
