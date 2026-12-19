@@ -900,33 +900,48 @@ def test_no_other_account_can_inherit_the_record(
     assert test_client.get(url).data == png("red")
 
 
-def test_competing_overwrite_cannot_use_a_stale_snapshot(
+@pytest.mark.parametrize("provider", ["local", "oss"])
+def test_competing_overwrite_cannot_change_a_claimed_snapshot(
     app: Flask,
     test_client: FlaskClient,
     owner: Account,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    provider: str,
 ) -> None:
+    bucket = request.getfixturevalue("oss") if provider == "oss" else None
     url = upload(test_client, owner)["data"]
     key = url.split("/")[-1]
     from flaskr.service.common.storage import CourseImageTarget
 
     snapshot_image = CourseImageTarget.snapshot
+    competing = []
 
     def overlap(target: CourseImageTarget, stream: BinaryIO) -> str:
         mime = snapshot_image(target, stream)
         monkeypatch.setattr(CourseImageTarget, "snapshot", snapshot_image)
-        assert (
-            upload(app.test_client(), owner, key, color="green", name="winner.png")[
-                "code"
-            ]
-            == 0
+        # Identical bytes with a different extension change only the OSS type.
+        color = "red" if bucket else "green"
+        competing.append(
+            upload(app.test_client(), owner, key, color=color, name="other.gif")
         )
         return mime
 
     monkeypatch.setattr(CourseImageTarget, "snapshot", overlap)
-    assert upload(test_client, owner, key, color="blue")["code"] == DENIED
-    assert snapshot(app, key)[0]["name"] == "winner.png"
-    assert test_client.get(url).data == png("green")
+    event.listen(Session, "before_commit", fail_metadata_commit)
+    try:
+        result = upload(test_client, owner, key, color="blue", name="new.png")
+    finally:
+        event.remove(Session, "before_commit", fail_metadata_commit)
+    assert result["code"] != 0
+    assert [entry["code"] for entry in competing] == [DENIED]
+    (row,) = snapshot(app, key)
+    assert row["name"] == "image.png"
+    assert row["image_write_token"] is None
+    if bucket:
+        assert bucket.objects == {key: (png("red"), "image/png")}
+    else:
+        assert test_client.get(url).data == png("red")
 
 
 @pytest.mark.parametrize("provider", ["local", "oss"])

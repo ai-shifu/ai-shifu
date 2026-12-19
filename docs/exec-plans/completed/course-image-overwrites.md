@@ -48,12 +48,13 @@ confers no rights to change the file.
 
 ## Plan of Work
 
-Verify one live row and its destination, read the original into a temporary
-file, verify its checksum, then claim the unchanged row. Save those verified
-bytes privately before replacing the object. Finalize metadata before
-warming the CDN. Local replacements use an atomic rename. Remove the backup
-after a confirmed commit or rollback. If recovery fails, keep the backup
-and block further writes until an operator verifies the object.
+Verify the live row and its destination, then claim the row before reading
+the original. This keeps the bytes and media type from the same revision.
+Verify the checksum and save those bytes privately before replacement.
+Finalize metadata before warming the CDN. Local replacements use an atomic
+rename. Remove the backup after a confirmed commit or rollback. If recovery
+fails, keep the backup and block further writes until an operator verifies
+the object.
 
 ## Concrete Steps
 

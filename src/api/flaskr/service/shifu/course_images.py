@@ -133,33 +133,32 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
     except Exception:
         raise_error("server.shifu.noPermission")
 
-    with unit_of_work():
-        expected = _verified_row(target, user_id).image_sha256
-
-    content_type = get_image_content_type(file.filename)
-    new_digest = image_digest(file.stream)
     with tempfile.TemporaryFile() as original:
-        try:
-            old_type = target.snapshot(original)
-        except Exception:
-            raise_error("server.shifu.noPermission")
-        if image_digest(original) != expected:
-            raise_error("server.shifu.noPermission")
-
         token = uuid.uuid4().hex
         claimed = 0
         discard_backup = None
         resolved = False
         published = False
         try:
-            # A concurrent writer can finish while we are reading the object.
+            # Claim before reading the object. A checksum cannot distinguish
+            # identical bytes uploaded with a different media type.
             with unit_of_work():
                 row = _verified_row(target, user_id)
+                expected = row.image_sha256
                 claimed = Resource.query.filter_by(
                     id=row.id, image_write_token=None, image_sha256=expected
                 ).update({"image_write_token": token}, synchronize_session=False)
                 if claimed != 1:
                     raise_error("server.shifu.noPermission")
+
+            content_type = get_image_content_type(file.filename)
+            new_digest = image_digest(file.stream)
+            try:
+                old_type = target.snapshot(original)
+            except Exception:
+                raise_error("server.shifu.noPermission")
+            if image_digest(original) != expected:
+                raise_error("server.shifu.noPermission")
 
             discard_backup = target.back_up_original(token, original, old_type)
             target.write(app, file.stream, content_type)
