@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.dialects.mysql import TEXT
@@ -135,6 +137,18 @@ def test_fresh_mysql_upgrade_reaches_head() -> None:
             ).scalar_one()
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
+        for table in ("shifu_draft_outline_items", "shifu_published_outline_items"):
+            columns = {column["name"] for column in inspector.get_columns(table)}
+            assert {"content", "ask_llm_system_prompt", "ask_enabled_status"} <= columns
+            assert columns.isdisjoint(
+                {
+                    "llm_system_prompt",
+                    "llm",
+                    "llm_temperature",
+                    "ask_llm",
+                    "ask_llm_temperature",
+                }
+            )
         user_columns = {
             column["name"]: column for column in inspector.get_columns("user_users")
         }
@@ -192,4 +206,51 @@ def test_fresh_mysql_upgrade_reaches_head() -> None:
             "active_scope",
         )
     finally:
+        _drop_temp_database(base_uri, database_name)
+
+
+def test_mysql_outline_prompt_migration_recovers_between_alters() -> None:
+    """A retry must finish when only the published table has the column."""
+    base_uri = _get_base_mysql_uri()
+    scripts = ScriptDirectory(str(API_ROOT / "migrations"))
+    migration = scripts.get_revision("cd0e94cc68b1").module
+    temp_uri, database_name = _create_temp_database(base_uri)
+    engine = create_engine(temp_uri)
+    try:
+        with (
+            engine.begin() as conn,
+            Operations.context(MigrationContext.configure(conn)),
+        ):
+            conn.exec_driver_sql(
+                "CREATE TABLE shifu_draft_outline_items (content TEXT NOT NULL)"
+            )
+            conn.exec_driver_sql(
+                "CREATE TABLE shifu_published_outline_items "
+                "(content TEXT NOT NULL, llm_system_prompt TEXT NOT NULL)"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO shifu_draft_outline_items VALUES ('draft')"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO shifu_published_outline_items VALUES ('published', 'old')"
+            )
+
+            migration.upgrade()
+            assert conn.exec_driver_sql(
+                "SELECT * FROM shifu_published_outline_items"
+            ).one() == ("published",)
+
+            conn.exec_driver_sql(
+                "ALTER TABLE shifu_published_outline_items "
+                "ADD COLUMN llm_system_prompt TEXT NOT NULL"
+            )
+            migration.downgrade()
+            assert conn.exec_driver_sql(
+                "SELECT content, llm_system_prompt FROM shifu_draft_outline_items"
+            ).one() == ("draft", "")
+            assert conn.exec_driver_sql(
+                "SELECT content, llm_system_prompt FROM shifu_published_outline_items"
+            ).one() == ("published", "")
+    finally:
+        engine.dispose()
         _drop_temp_database(base_uri, database_name)
