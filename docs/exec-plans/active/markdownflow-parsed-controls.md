@@ -45,7 +45,9 @@ on asking the question in prose.
 - [x] 2026-12-19 22:36 UTC: Allowed the missing feedback to accompany a
   terminal repair after a successful memory write. Verified a retry cannot
   overwrite that note by replaying the completed call.
-- [ ] 2026-12-19 22:36 UTC: Await review of the revised branch.
+- [x] 2026-12-19 22:39 UTC: Verified that the final permitted streamed
+  repair can show the restored input even if the model stays silent.
+- [ ] 2026-12-19 22:39 UTC: Await review of the revised branch.
 
 ## Surprises & Discoveries
 
@@ -145,6 +147,9 @@ parser.
   A printed copy beside that same real call can be dismissed when it
   matches the answered control. Other printed questions still block
   completion across retries.
+- 2026-12-19: The streamed feedback budget can run out before the tool
+  retry budget. Use whichever ends first to decide when to show a valid
+  repeated input. Keep validation of structured corrections unchanged.
 - 2026-12-19: Follow the syntax parser for text bindings without hints and
   longer preservation fences. Mask variable markers at their original
   offsets so delimiters inside a name cannot end an example early.

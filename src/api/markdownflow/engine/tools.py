@@ -95,7 +95,7 @@ class Deps:
     feedback_repair_memory_targets: dict[int, tuple[str, str]] = field(
         default_factory=dict
     )
-    feedback_repairs: int = 0
+    feedback_repairs_remaining: int | None = None
     feedback_remember_writes: dict[str, tuple[tuple[str, str], ...]] = field(
         default_factory=dict
     )
@@ -1797,7 +1797,11 @@ async def interact(
             )
         ):
             raise ModelRetry(_REPEATED_QUESTION_RETRY)
-    last_attempt = 0 < ctx.max_retries <= ctx.retry
+    # A streamed answer can run out of feedback repairs before the tool
+    # exhausts its own retries, including after an earlier unrelated repair.
+    last_attempt = (
+        0 < ctx.max_retries <= ctx.retry or ctx.deps.feedback_repairs_remaining == 0
+    )
     can_retry_silent_control = (
         not legacy_call
         and direction is None

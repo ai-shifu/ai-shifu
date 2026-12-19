@@ -351,8 +351,12 @@ async def test_an_answered_question_is_not_put_again_with_nothing_said(
 
 
 @pytest.mark.anyio
-async def test_the_last_silent_repeat_can_still_show_the_restored_input() -> None:
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_the_last_silent_repeat_can_still_show_the_restored_input(
+    streaming: bool,
+) -> None:
     calls = 0
+    rule = "If the learner is unsure, give a hint and ask again."
 
     async def model(
         _messages: list[ModelMessage], _info: AgentInfo
@@ -361,21 +365,34 @@ async def test_the_last_silent_repeat_can_still_show_the_restored_input() -> Non
         calls += 1
         if calls == 1:
             yield "Why?"
-        args = SPEC if calls == 1 else {"type": "text", "question": "Why?"}
+        args = dict(SPEC) if calls == 1 else {"type": "text", "question": "Why?"}
+        if calls > 1 and streaming:
+            args["feedback"] = {
+                "answer_id": "why-1",
+                "phase": "authored_help",
+                "submission_quote": "Unsure",
+                "rule_quote": rule,
+                "reason": "The learner is unsure.",
+            }
         yield {
             0: DeltaToolCall(
                 name="interact", json_args=json.dumps(args), tool_call_id=f"why-{calls}"
             )
         }
 
-    engine = Engine(FunctionModel(stream_function=model))
-    session = await engine.new_session(_parsed("Ask.\n?[{{Why?}} ...Explain]"))
+    engine = Engine(
+        FunctionModel(stream_function=model),
+        feedback_contract=streaming,
+        stream_answer_feedback=streaming,
+    )
+    session = await engine.new_session(_parsed(rule + "\n?[{{Why?}} ...Explain]"))
     [e async for e in engine.run_turn(session)]
     events = [
         e
         async for e in engine.run_turn(session, InteractionResponseTurn(text="Unsure"))
     ]
-    assert calls > 2
+    assert calls == (4 if streaming else 5)
+    assert not any(isinstance(e, ErrorEvent) for e in events)
     assert events[-1].reason == "interaction"
     (pending,) = session.pending
     assert pending.spec.placeholder == "Explain"
