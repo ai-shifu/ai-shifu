@@ -351,6 +351,37 @@ async def test_an_answered_question_is_not_put_again_with_nothing_said(
 
 
 @pytest.mark.anyio
+async def test_the_last_silent_repeat_can_still_show_the_restored_input() -> None:
+    calls = 0
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield "Why?"
+        args = SPEC if calls == 1 else {"type": "text", "question": "Why?"}
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(args), tool_call_id=f"why-{calls}"
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(_parsed("Ask.\n?[{{Why?}} ...Explain]"))
+    [e async for e in engine.run_turn(session)]
+    events = [
+        e
+        async for e in engine.run_turn(session, InteractionResponseTurn(text="Unsure"))
+    ]
+    assert calls > 2
+    assert events[-1].reason == "interaction"
+    (pending,) = session.pending
+    assert pending.spec.placeholder == "Explain"
+
+
+@pytest.mark.anyio
 async def test_a_lesson_does_not_open_on_a_control_with_nothing_said() -> None:
     calls = 0
 

@@ -1138,12 +1138,7 @@ def asks_the_answered_question_again(
 
 def asks_the_answered_question_in_silence(
     ctx: RunContext[Deps],
-    kind: str,
-    prompt: str,
-    options: list[Option] | None = None,
-    placeholder: str | None = None,
-    *,
-    generated_control: bool = False,
+    spec: InteractionSpec,
 ) -> bool:
     """Whether this call puts the question just answered again, with nothing said first.
 
@@ -1162,8 +1157,9 @@ def asks_the_answered_question_in_silence(
     if _visible("".join(_text_up_to(messages[start:], ctx.tool_call_id))):
         return False
     written = ctx.deps.script_options
+    # The resolved spec already has its displayed options and any restored input hint.
     question = _question(
-        kind, prompt, None, options, placeholder, {} if generated_control else written
+        spec.type, spec.question, None, spec.options, spec.placeholder, {}
     )
     for index in range(min(start, len(messages)) - 1, -1, -1):
         msg = messages[index]
@@ -1686,34 +1682,6 @@ async def interact(
         for wording in dict.fromkeys((question, sent_question or question))
     ):
         raise ModelRetry(_REPEATED_QUESTION_RETRY)
-    last_attempt = 0 < ctx.max_retries <= ctx.retry
-    if (
-        not legacy_call
-        and direction is None
-        and bool(question)
-        and not last_attempt
-        and asks_the_answered_question_in_silence(
-            ctx,
-            type,
-            question,
-            options,
-            placeholder,
-            generated_control=generated_control,
-        )
-    ):
-        # The retry needs new feedback, even for an ordinary authored hint.
-        # Tool-only repairs would suppress the very prose requested here.
-        ctx.deps.feedback_prose_missing = True
-        msg = (
-            "The learner has just answered this question, and you called it again without "
-            "writing anything -- to the learner the same control reappears with no response to "
-            "their answer. A control is called once, where the lesson reaches it. If their "
-            "answer completes this step, do not ask again: write the feedback the script calls "
-            "for and go on with the next step, or call `finish` if nothing in the script "
-            "remains. If the script has you ask again, first say what about this particular "
-            "answer falls short, then ask."
-        )
-        raise ModelRetry(msg)
     if ctx.deps.script_options and (legacy_call or not generated_control):
         options = [
             _as_the_script_writes_it(o, ctx.deps.script_options) for o in options or []
@@ -1769,11 +1737,29 @@ async def interact(
             )
         ):
             raise ModelRetry(_REPEATED_QUESTION_RETRY)
-    if (
+    last_attempt = 0 < ctx.max_retries <= ctx.retry
+    can_retry_silent_control = (
         not legacy_call
         and direction is None
         and (spec.question or spec.can_store_answer)
         and not last_attempt
+    )
+    if can_retry_silent_control and asks_the_answered_question_in_silence(ctx, spec):
+        # The retry needs new feedback, even for an ordinary authored hint.
+        # Tool-only repairs would suppress the very prose requested here.
+        ctx.deps.feedback_prose_missing = True
+        msg = (
+            "The learner has just answered this question, and you called it again without "
+            "writing anything -- to the learner the same control reappears with no response to "
+            "their answer. A control is called once, where the lesson reaches it. If their "
+            "answer completes this step, do not ask again: write the feedback the script calls "
+            "for and go on with the next step, or call `finish` if nothing in the script "
+            "remains. If the script has you ask again, first say what about this particular "
+            "answer falls short, then ask."
+        )
+        raise ModelRetry(msg)
+    if (
+        can_retry_silent_control
         and ctx.deps.parsed_controls
         and ctx.deps.turn_starts_unasked
         and not ctx.deps.resuming_interaction
