@@ -86,7 +86,7 @@ class Deps:
     feedback_text_pending: bool = False
     feedback_text_delivered: bool = False
     delivered_chunks: list[str] = field(default_factory=list)
-    correction_question_missing: bool = False
+    feedback_prose_missing: bool = False
     stream_answer_feedback: bool = False
     feedback_response_displayed: bool = False
     # None outside repair; an empty tuple allows either next terminal tool.
@@ -1701,6 +1701,9 @@ async def interact(
             generated_control=generated_control,
         )
     ):
+        # The retry needs new feedback, even for an ordinary authored hint.
+        # Tool-only repairs would suppress the very prose requested here.
+        ctx.deps.feedback_prose_missing = True
         msg = (
             "The learner has just answered this question, and you called it again without "
             "writing anything -- to the learner the same control reappears with no response to "
@@ -1871,7 +1874,7 @@ async def interact(
             elif not legacy_call:
                 wording = _correction_wording(spec.question)
                 if not wording or wording not in _correction_wording(prose):
-                    ctx.deps.correction_question_missing = True
+                    ctx.deps.feedback_prose_missing = True
                     problem = "The correction question must match the question asked in visible prose."
         if problem:
             if not ctx.deps.stream_answer_feedback:
