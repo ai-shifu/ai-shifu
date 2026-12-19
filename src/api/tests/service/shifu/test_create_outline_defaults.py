@@ -162,6 +162,9 @@ def test_legacy_prompt_inputs_are_ignored_across_outline_authoring_routes(
     monkeypatch.setattr(shifu_outline_funcs, "save_outline_history", Mock())
     legacy = {
         "system_prompt": "Retired teaching override",
+        "llm_system_prompt": "Retired teaching override",
+        "llm": "retired-model",
+        "ask_llm": "retired-follow-up-model",
         "temperature": 1.9,
         "llm_temperature": 1.8,
         "ask_llm_temperature": 1.7,
@@ -192,13 +195,12 @@ def test_legacy_prompt_inputs_are_ignored_across_outline_authoring_routes(
             .order_by(DraftOutlineItem.id)
             .all()
         )
-        assert [
-            (row.outline_item_bid, row.title, row.llm_system_prompt) for row in versions
-        ] == [
-            (chapter, "Chapter", ""),
-            (lesson, "Lesson", ""),
-            (lesson, "Renamed lesson", ""),
+        assert [(row.outline_item_bid, row.title) for row in versions] == [
+            (chapter, "Chapter"),
+            (lesson, "Lesson"),
+            (lesson, "Renamed lesson"),
         ]
+        assert legacy.keys().isdisjoint(DraftOutlineItem.__table__.columns.keys())
     for bid in (chapter, lesson):
         response = test_client.get(
             f"/api/shifu/shifus/{course}/outlines/{bid}", headers=HEADERS

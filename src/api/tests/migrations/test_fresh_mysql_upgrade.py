@@ -9,8 +9,19 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import (
+    BIGINT,
+    Column,
+    MetaData,
+    Table,
+    create_engine,
+    inspect,
+    select,
+    text,
+)
 from sqlalchemy.dialects.mysql import TEXT
 from sqlalchemy.engine import make_url
 
@@ -133,8 +144,27 @@ def test_fresh_mysql_upgrade_reaches_head() -> None:
             current_head = conn.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
+            outline_prompt_defaults = {
+                table: conn.execute(
+                    text(
+                        "SELECT COLUMN_DEFAULT, EXTRA "
+                        "FROM information_schema.COLUMNS "
+                        "WHERE TABLE_SCHEMA = DATABASE() "
+                        "AND TABLE_NAME = :table "
+                        "AND COLUMN_NAME = 'llm_system_prompt'"
+                    ),
+                    {"table": table},
+                ).one()
+                for table in (
+                    "shifu_draft_outline_items",
+                    "shifu_published_outline_items",
+                )
+            }
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
+        for table, (col_default, col_extra) in outline_prompt_defaults.items():
+            assert col_default is not None, f"{table}.llm_system_prompt missing default"
+            assert "DEFAULT_GENERATED" in (col_extra or "")
         user_columns = {
             column["name"]: column for column in inspector.get_columns("user_users")
         }
@@ -192,4 +222,84 @@ def test_fresh_mysql_upgrade_reaches_head() -> None:
             "active_scope",
         )
     finally:
+        _drop_temp_database(base_uri, database_name)
+
+
+def test_mysql_outline_prompt_default_migration_is_instant_and_strict_safe() -> None:
+    """Stage 1 default allows omitted inserts under STRICT_TRANS_TABLES and retries."""
+    base_uri = _get_base_mysql_uri()
+    scripts = ScriptDirectory(str(API_ROOT / "migrations"))
+    migration = scripts.get_revision("7b3c9e1a4f28").module
+    temp_uri, database_name = _create_temp_database(base_uri)
+    engine = create_engine(temp_uri)
+    try:
+        with (
+            engine.begin() as conn,
+            Operations.context(MigrationContext.configure(conn)),
+        ):
+            conn.exec_driver_sql(
+                "SET SESSION sql_mode = "
+                "'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,"
+                "ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'"
+            )
+            metadata = MetaData()
+            tables = {}
+            for table_name in (
+                "shifu_draft_outline_items",
+                "shifu_published_outline_items",
+            ):
+                tbl = Table(
+                    table_name,
+                    metadata,
+                    Column("id", BIGINT, primary_key=True, autoincrement=True),
+                    Column("content", TEXT, nullable=False),
+                    Column(
+                        "llm_system_prompt",
+                        TEXT,
+                        nullable=False,
+                        comment="LLM system prompt",
+                    ),
+                    mysql_engine="InnoDB",
+                    mysql_charset="utf8mb4",
+                    mysql_collate="utf8mb4_general_ci",
+                )
+                tbl.create(conn)
+                conn.execute(
+                    tbl.insert().values(
+                        content="legacy", llm_system_prompt="old prompt"
+                    )
+                )
+                tables[table_name] = tbl
+
+            migration.upgrade()
+            # Idempotent on retry after a partial failure.
+            migration.upgrade()
+
+            for tbl in tables.values():
+                conn.execute(tbl.insert().values(content="new orm"))
+                conn.execute(
+                    tbl.insert().values(content="old orm", llm_system_prompt="compat")
+                )
+                rows = conn.execute(
+                    select(tbl.c.content, tbl.c.llm_system_prompt).order_by(tbl.c.id)
+                ).all()
+                assert rows == [
+                    ("legacy", "old prompt"),
+                    ("new orm", ""),
+                    ("old orm", "compat"),
+                ]
+
+            migration.downgrade()
+            migration.downgrade()
+            for tbl in tables.values():
+                rows = conn.execute(
+                    select(tbl.c.content, tbl.c.llm_system_prompt).order_by(tbl.c.id)
+                ).all()
+                assert rows == [
+                    ("legacy", "old prompt"),
+                    ("new orm", ""),
+                    ("old orm", "compat"),
+                ]
+    finally:
+        engine.dispose()
         _drop_temp_database(base_uri, database_name)
