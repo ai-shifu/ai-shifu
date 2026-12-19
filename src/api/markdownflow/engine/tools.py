@@ -1153,6 +1153,10 @@ def asks_the_answered_question_in_silence(
     over pre-parsed, 2 of 10 without. `asks_the_answered_question_again` needs text to compare
     and so lets this through. To the learner the control simply reappears.
     """
+    # A host continuation may supply the control for a question already
+    # asked in the preceding turn, after the learner received feedback.
+    if not ctx.deps.resuming_interaction:
+        return False
     messages = ctx.messages
     start = ctx.deps.history_len
     if _visible("".join(_text_up_to(messages[start:], ctx.tool_call_id))):
@@ -1178,7 +1182,7 @@ def asks_the_answered_question_in_silence(
             continue
         return any(
             isinstance(p, ToolReturnPart) and p.tool_call_id in asked
-            for later in messages[index + 1 :]
+            for later in messages[start:]
             if isinstance(later, ModelRequest)
             for p in later.parts
         )
