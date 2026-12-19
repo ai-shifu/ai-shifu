@@ -15,6 +15,7 @@ from flaskr.service.shifu.demo_courses import (
     is_builtin_demo_shifu,
 )
 from flaskr.service.shifu.models import PublishedShifu
+from markdownflow import InteractionParser, MarkdownFlowDocument
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -155,3 +156,33 @@ def test_cn_demo_teaches_answer_references_in_its_literal_examples() -> None:
             and "根据 {{ 你想学习什么？ }}" in example
             for example in examples
         )
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_count", "ending"),
+    [("cn_demo.json", 24, "？"), ("en_demo.json", 5, "?")],
+)
+def test_demo_questions_use_learner_wording_and_references_match(
+    filename: str, expected_count: int, ending: str
+) -> None:
+    """These two demos teach authors to ask full questions and reuse the exact text."""
+    path = Path(__file__).parents[3] / "demo_shifus" / filename
+    demo = json.loads(path.read_text(encoding="utf-8"))
+    texts = [demo["shifu"]["llm_system_prompt"]]
+    texts.extend(item["content"] for item in demo["outline_items"])
+    parser = InteractionParser()
+    questions = []
+    references = set()
+    for text in texts:
+        for block in MarkdownFlowDocument(text).get_all_blocks():
+            if not block.is_interaction:
+                references.update(
+                    MarkdownFlowDocument(block.content).extract_variables()
+                )
+                continue
+            if question := parser.parse(block.content).get("variable"):
+                assert question.endswith(ending), question
+                assert "_" not in question
+                questions.append(question)
+    assert len(questions) == len(set(questions)) == expected_count
+    assert references - {"sys_user_background"} == set(questions)
