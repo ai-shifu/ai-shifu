@@ -6,8 +6,10 @@ from collections.abc import AsyncIterator, Callable
 import pytest
 from markdownflow.engine import (
     Engine,
+    ErrorEvent,
     InteractionRequest,
     InteractionResponseTurn,
+    MemoryUpdated,
     ScriptBundle,
     Session,
 )
@@ -32,8 +34,9 @@ def _engine(model: Callable[[list[ModelMessage], AgentInfo], AsyncIterator]) -> 
     "repeat", ["silent", "copied_tag", "unbound_tag", "omitted_placeholder"]
 )
 @pytest.mark.parametrize("phase", ["accepted", "authored_help"])
+@pytest.mark.parametrize("remember", [False, True])
 async def test_retry_after_silent_repeat_delivers_feedback_once(
-    phase: str, repeat: str
+    phase: str, repeat: str, remember: bool
 ) -> None:
     question = "What causes the seasons?"
     spec = {"type": "text", "question": question, "placeholder": "Explain the cause"}
@@ -74,12 +77,27 @@ async def test_retry_after_silent_repeat_delivers_feedback_once(
                 yield '<control>{"type":"text","placeholder":"Explain the cause"}</control>'
             if repeat == "omitted_placeholder":
                 del duplicate["placeholder"]
-            yield _call({**duplicate, "feedback": feedback}, "duplicate")
+            interaction = _call({**duplicate, "feedback": feedback}, "duplicate")
+            if remember:
+                yield {
+                    0: DeltaToolCall(
+                        name="remember",
+                        tool_call_id="note",
+                        json_args=json.dumps(
+                            {"key": "note", "value": answer, "review": feedback}
+                        ),
+                    ),
+                    1: interaction[0],
+                }
+            else:
+                yield interaction
         else:
             (retry,) = [
                 part for part in messages[-1].parts if isinstance(part, RetryPromptPart)
             ]
             assert "Do not write any prose" not in str(retry.content)
+            if remember:
+                assert "Do not repeat successful tools" in str(retry.content)
             yield teaching
             if accepted:
                 yield {
@@ -103,6 +121,11 @@ async def test_retry_after_silent_repeat_delivers_feedback_once(
     assert calls == 3
     assert _text(events) == teaching
     restored = Session.loads(session.dumps())
+    if remember:
+        assert restored.memory["note"] == answer
+        assert [
+            e.value for e in events if isinstance(e, MemoryUpdated) and e.key == "note"
+        ] == [answer]
     assert (
         "".join(
             part.content
@@ -123,6 +146,67 @@ async def test_retry_after_silent_repeat_delivers_feedback_once(
         (pending,) = restored.pending
         assert request.id == pending.tool_call_id == "try-again"
         assert pending.spec.placeholder == "Explain the cause"
+
+
+async def test_silent_repeat_repair_cannot_replay_a_saved_note() -> None:
+    spec = {"type": "text", "question": "Which planet?", "placeholder": "Planet"}
+    feedback = {
+        "answer_id": "planet",
+        "phase": "accepted",
+        "submission_quote": "Earth",
+        "reason": "Identified Earth.",
+    }
+    calls = 0
+
+    async def model(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield spec["question"]
+            yield _call(spec, "planet")
+            return
+        retry = calls == 3
+        if retry:
+            yield "Correct."
+        yield {
+            0: DeltaToolCall(
+                name="remember",
+                tool_call_id=f"note-{calls}",
+                json_args=json.dumps(
+                    {
+                        "key": "note",
+                        "value": "Mars" if retry else "Earth",
+                        "review": feedback,
+                    }
+                ),
+            ),
+            1: DeltaToolCall(
+                name="finish" if retry else "interact",
+                tool_call_id=f"action-{calls}",
+                json_args=json.dumps(
+                    {**({"summary": "Done"} if retry else spec), "feedback": feedback}
+                ),
+            ),
+        }
+
+    engine = _engine(model)
+    session = await engine.new_session(
+        ScriptBundle(script="?[{{Which planet?}} ...Planet]", parsed_controls=True)
+    )
+    await _collect(engine.run_turn(session))
+    events = [
+        e async for e in engine.run_turn(session, InteractionResponseTurn(text="Earth"))
+    ]
+    assert [e.error_reason for e in events if isinstance(e, ErrorEvent)] == [
+        "repair_wrong_tools"
+    ]
+    assert [
+        e.value for e in events if isinstance(e, MemoryUpdated) and e.key == "note"
+    ] == ["Earth"]
+    restored = Session.loads(session.dumps())
+    assert restored.memory["note"] == "Earth"
+    assert not restored.finished
+    assert not restored.pending
 
 
 @pytest.mark.parametrize("printed", [("new",), ("new", "copy"), ("copy", "new")])

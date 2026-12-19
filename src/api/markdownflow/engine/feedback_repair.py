@@ -150,9 +150,16 @@ class CompleteFeedback(AbstractCapability[Deps]):
             if answer is not None
             else ""
         )
+        # A successful note or lookup does not supply the missing teaching
+        # or decide whether the lesson needs another attempt.
+        retry_silent_interaction = (
+            missing_prose
+            and rejected == ("interact",)
+            and not completed.intersection(_TERMINAL_TOOLS)
+        )
         if (
             len(retries) == 1
-            and not completed
+            and (not completed or retry_silent_interaction)
             and not (set(rejected) & (offered_tools - _TERMINAL_TOOLS))
         ):
             # Only a printed control commits the retry to interact. The rejected
@@ -186,6 +193,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
                     "For a correction, call interact with the question asked in prose. "
                     "Do not skip a required learner action." + current
                 )
+                if completed:
+                    notice += " Do not repeat successful tools."
             else:
                 notice = (
                     f"Send only the actual {action} tool call for the next authored "

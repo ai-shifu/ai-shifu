@@ -42,7 +42,10 @@ on asking the question in prose.
 - [x] 2026-12-19 22:27 UTC: Reproduced the review cases with offline models.
   Fixed silent feedback retries, opening choices, continuation after a hint,
   literal examples and text inputs without hints.
-- [ ] 2026-12-19 22:27 UTC: Await review of the revised branch.
+- [x] 2026-12-19 22:36 UTC: Allowed the missing feedback to accompany a
+  terminal repair after a successful memory write. Verified a retry cannot
+  overwrite that note by replaying the completed call.
+- [ ] 2026-12-19 22:36 UTC: Await review of the revised branch.
 
 ## Surprises & Discoveries
 
@@ -151,11 +154,13 @@ parser.
 The December 19 offline tests exercise both feedback outcomes and reload
 the saved session to verify that the model's feedback appears once. A hint
 followed by a separate continuation now takes three model requests across
-the lesson, down from six. Running the same four test files against
-`7b28d0e8d` reproduced 22 failures. All 248 tests passed after the repairs.
-All 33 offline replays matched their expected
-outcomes, including two deliberate failure cases. The live comparisons
-below predate these fixes.
+the lesson, down from six. The same 257 tests in four files had 30 failures
+at `7b28d0e8d`, eight at `592679adb` and none after the final repair.
+The last eight cases involved a memory write alongside a repeated control.
+The repair now permits exactly one terminal tool while preserving successful
+sibling calls. All 33 offline replays matched their expected outcomes,
+including two deliberate failure cases. The live comparisons below predate
+these fixes.
 
 Before the rebase, on DeepSeek V4.1 Flash at temperature 0.3 with 180
 conversations per arm: missing questions fell from 14 of 199 to 2 of 199,
