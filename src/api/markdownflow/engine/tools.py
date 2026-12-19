@@ -38,8 +38,8 @@ from .direction import (
 from .interaction import InteractionSpec, InteractionType, Option
 from .interaction_markup import (
     INTERACTION_MARKUP_RETRY,
+    InteractionMarkupFilter,
     contains_interaction_markup,
-    text_before_control_tag,
 )
 from .session import answer_fingerprint
 
@@ -114,6 +114,7 @@ class Deps:
     translated_controls: bool = False
     literal_interaction_markup: frozenset[str] = frozenset()
     interaction_markup_pending: bool = False
+    answered_control_copies: list[ModelResponse] = field(default_factory=list)
     # Set when the host's scripts pause only where their notation puts a button and this lesson's
     # script has none: navigation is then answered without asking the learner. See
     # `script_pauses` and `Engine(pauses_from_notation=)`.
@@ -915,19 +916,29 @@ def _as_the_script_writes_it(option: Option, written: dict[str, str]) -> Option:
     )
 
 
-def shown_text_in_turn(ctx: RunContext[Deps]) -> int:
-    """Count this turn's content as `text_in_turn` does, without what the host withheld.
+def _has_prose_before_call(ctx: RunContext[Deps]) -> bool:
+    """Count only learner-visible text before this call, including earlier retries.
 
-    A `<control>` tag written as text is dropped from the stream with the rest of its
-    response, so neither counts as something the learner was told.
+    A buffered host has not released the current response at tool validation
+    time. Apply the stream filter at the same part and response boundaries.
     """
-    shown = 0
+    markup = InteractionMarkupFilter(ctx.deps.literal_interaction_markup)
     for msg in ctx.messages[ctx.deps.history_len :]:
-        if not isinstance(msg, ModelResponse):
+        if (
+            not isinstance(msg, ModelResponse)
+            or id(msg) in ctx.deps.hidden_feedback_responses
+        ):
             continue
-        text = "".join(p.content for p in msg.parts if isinstance(p, TextPart))
-        shown += sum(1 for ch in text_before_control_tag(text) if not ch.isspace())
-    return shown
+        for part in msg.parts:
+            if isinstance(part, ToolCallPart) and part.tool_call_id == ctx.tool_call_id:
+                return False
+            if (
+                isinstance(part, TextPart)
+                and (markup.feed(part.content) + markup.settle()).strip()
+            ):
+                return True
+        markup.flush()
+    return False
 
 
 def text_in_turn(ctx: RunContext[Deps]) -> int:
@@ -1136,6 +1147,49 @@ def asks_the_answered_question_again(
     return False
 
 
+def _copies_only_this_control(
+    response: ModelResponse, spec: InteractionSpec, questions: tuple[_Question, ...]
+) -> bool:
+    """Recognize an exact copy of an answered control beside its real tool call."""
+    if sum(isinstance(p, ToolCallPart) for p in response.parts) != 1:
+        return False
+    text = "".join(p.content for p in response.parts if isinstance(p, TextPart)).strip()
+    if not (text.startswith("<control>") and text.endswith("</control>")):
+        return False
+    try:
+        copied = json.loads(text[len("<control>") : -len("</control>")])
+    except (ValueError, RecursionError):
+        return False
+    shown = spec.model_dump(
+        include={"type", "question", "options", "placeholder"},
+        exclude_none=True,
+        exclude_defaults=True,
+    )
+    if copied == shown:
+        return True
+    # An unbound tag omits the question supplied by the model. Only a
+    # unique authored match can identify it without that wording.
+    shown.pop("question")
+    return copied == shown and [
+        control_arguments(q)
+        for q in questions
+        if _authored_controls_match(q, spec.type, spec.options, spec.placeholder)
+    ] == [copied]
+
+
+def _has_unanswered_markup(ctx: RunContext[Deps]) -> bool:
+    """Keep unrelated printed controls pending across feedback retries."""
+    return any(
+        contains_interaction_markup(
+            "".join(p.content for p in msg.parts if isinstance(p, TextPart)),
+            ctx.deps.literal_interaction_markup,
+        )
+        for msg in ctx.messages[ctx.deps.history_len :]
+        if isinstance(msg, ModelResponse)
+        and not any(msg is copy for copy in ctx.deps.answered_control_copies)
+    )
+
+
 def asks_the_answered_question_in_silence(
     ctx: RunContext[Deps],
     spec: InteractionSpec,
@@ -1154,7 +1208,7 @@ def asks_the_answered_question_in_silence(
         return False
     messages = ctx.messages
     start = ctx.deps.history_len
-    if _visible("".join(_text_up_to(messages[start:], ctx.tool_call_id))):
+    if _has_prose_before_call(ctx):
         return False
     written = ctx.deps.script_options
     # The resolved spec already has its displayed options and any restored input hint.
@@ -1745,6 +1799,13 @@ async def interact(
         and not last_attempt
     )
     if can_retry_silent_control and asks_the_answered_question_in_silence(ctx, spec):
+        # A copy of the control just answered leaves no new question pending.
+        # Any different printed control still requires an actual interaction.
+        if response is not None and _copies_only_this_control(
+            response, spec, ctx.deps.script_questions
+        ):
+            ctx.deps.answered_control_copies.append(response)
+        ctx.deps.interaction_markup_pending = _has_unanswered_markup(ctx)
         # The retry needs new feedback, even for an ordinary authored hint.
         # Tool-only repairs would suppress the very prose requested here.
         ctx.deps.feedback_prose_missing = True
@@ -1764,7 +1825,7 @@ async def interact(
         and ctx.deps.turn_starts_unasked
         and not ctx.deps.resuming_interaction
         and ctx.deps.feedback_repair_tools is None
-        and shown_text_in_turn(ctx) == 0
+        and not _has_prose_before_call(ctx)
     ):
         # Nothing has been shown in this turn, so asking again repeats nothing on screen --
         # unlike a retry over a question missing from prose that was already streamed.
@@ -2227,13 +2288,7 @@ async def finish(
         review = feedback
     if review is not None:
         validate_direction_call(ctx, review=review)
-    current = [
-        m for m in ctx.messages[ctx.deps.history_len :] if isinstance(m, ModelResponse)
-    ]
-    if ctx.deps.interaction_markup_pending or contains_interaction_markup(
-        "".join(p.content for m in current for p in m.parts if isinstance(p, TextPart)),
-        ctx.deps.literal_interaction_markup,
-    ):
+    if ctx.deps.interaction_markup_pending or _has_unanswered_markup(ctx):
         ctx.deps.interaction_markup_pending = True
         raise ModelRetry(INTERACTION_MARKUP_RETRY)
     ctx.deps.finished = summary.strip() or "done"
