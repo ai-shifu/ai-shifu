@@ -80,7 +80,7 @@ def _build_chapter_tree(
     items: object,
     user_map: dict[str, dict[str, str]],
     *,
-    follow_up_count_map: dict[str, int],
+    ask_count_map: dict[str, int],
     rating_count_map: dict[str, int],
     rating_score_map: dict[str, str],
 ) -> list[AdminOperationCourseDetailChapterDTO]:
@@ -103,7 +103,7 @@ def _build_chapter_tree(
             ),
             is_visible=not bool(getattr(item, "hidden", 0)),
             content_status=_resolve_content_status(item),
-            follow_up_count=int(follow_up_count_map.get(bid, 0) or 0),
+            follow_up_count=int(ask_count_map.get(bid, 0) or 0),
             rating_score=rating_score_map.get(bid, ""),
             rating_count=int(rating_count_map.get(bid, 0) or 0),
             modifier_user_bid=modifier_user_bid,
@@ -128,15 +128,15 @@ def _build_chapter_tree(
     def _rollup_learning_stats(
         node: AdminOperationCourseDetailChapterDTO,
     ) -> tuple[int, int]:
-        follow_up_count = int(node.follow_up_count or 0)
+        ask_count = int(node.follow_up_count or 0)
         rating_count = int(node.rating_count or 0)
         for child in node.children:
-            child_follow_up_count, child_rating_count = _rollup_learning_stats(child)
-            follow_up_count += child_follow_up_count
+            child_ask_count, child_rating_count = _rollup_learning_stats(child)
+            ask_count += child_ask_count
             rating_count += child_rating_count
-        node.follow_up_count = follow_up_count
+        node.follow_up_count = ask_count
         node.rating_count = rating_count
-        return follow_up_count, rating_count
+        return ask_count, rating_count
 
     for root in roots:
         _rollup_learning_stats(root)
@@ -155,7 +155,7 @@ def _load_outline_learning_stats(
     if not normalized_outline_item_bids:
         return {}, {}, {}
 
-    follow_up_rows = (
+    ask_rows = (
         db.session.query(
             LearnGeneratedBlock.outline_item_bid,
             db.func.count(LearnGeneratedBlock.id),
@@ -171,9 +171,9 @@ def _load_outline_learning_stats(
         .group_by(LearnGeneratedBlock.outline_item_bid)
         .all()
     )
-    follow_up_count_map = {
+    ask_count_map = {
         str(outline_item_bid or "").strip(): int(count or 0)
-        for outline_item_bid, count in follow_up_rows
+        for outline_item_bid, count in ask_rows
         if str(outline_item_bid or "").strip()
     }
 
@@ -200,7 +200,7 @@ def _load_outline_learning_stats(
         rating_count_map[normalized_outline_item_bid] = int(count or 0)
         rating_score_map[normalized_outline_item_bid] = _format_average_score(score)
 
-    return follow_up_count_map, rating_count_map, rating_score_map
+    return ask_count_map, rating_count_map, rating_score_map
 
 
 def get_operator_course_detail(
@@ -246,7 +246,7 @@ def get_operator_course_detail(
             )
             .first()
         )
-        follow_up_count = (
+        ask_count = (
             db.session.query(db.func.count(LearnGeneratedBlock.id))
             .filter(
                 LearnGeneratedBlock.shifu_bid == normalized_shifu_bid,
@@ -284,7 +284,7 @@ def get_operator_course_detail(
                 for item in outline_items
             ],
         )
-        follow_up_count_map, rating_count_map, rating_score_map = outline_learning_stats
+        ask_count_map, rating_count_map, rating_score_map = outline_learning_stats
         visible_leaf_outline_bids = _resolve_visible_leaf_outline_bids(outline_items)
         credit_metrics = _build_operator_course_credit_metrics(
             normalized_shifu_bid,
@@ -315,7 +315,7 @@ def get_operator_course_detail(
                 order_amount=_format_decimal(
                     Decimal(str(getattr(order_summary, "order_amount", 0) or 0))
                 ),
-                follow_up_count=int(follow_up_count),
+                follow_up_count=int(ask_count),
                 rating_score=_format_average_score(rating_score),
                 credit_consumed_total=credit_metrics["credit_consumed_total"],
                 credit_usage_count=credit_metrics["credit_usage_count"],
@@ -329,7 +329,7 @@ def get_operator_course_detail(
             chapters=_build_chapter_tree(
                 outline_items,
                 detail_user_map,
-                follow_up_count_map=follow_up_count_map,
+                ask_count_map=ask_count_map,
                 rating_count_map=rating_count_map,
                 rating_score_map=rating_score_map,
             ),

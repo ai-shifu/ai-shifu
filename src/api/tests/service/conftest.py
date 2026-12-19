@@ -14,7 +14,7 @@ _LEGACY_TOOL_FIXTURES = frozenset(
         "test_draft_classroom_history",
         "test_draft_classroom_rewind",
         "test_evidence_variable_names",
-        "test_follow_up_agent_history",
+        "test_ask_agent_history",
         "test_history_compaction",
         "test_interaction_identity",
         "test_memory_admission_integration",

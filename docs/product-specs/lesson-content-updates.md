@@ -20,7 +20,7 @@ one learning session, including a teacher preview or a retake.
 Saving changed lesson content advances its revision. CRLF, CR and LF are
 treated as equivalent line endings; other whitespace, case and Markdown edits
 count. Titles, ordering, models, audio settings, course/teaching briefs and
-follow-up configuration do not advance it. Publishing carries the draft
+Ask configuration do not advance it. Publishing carries the draft
 content revision into the published structure;
 republishing unchanged content does not itself count as a content update.
 Changing lesson content and later restoring its original text still advances the
@@ -28,7 +28,7 @@ revision and can keep the retake recommendation visible. The recommendation
 means the lesson was revised since this attempt began, not that its present
 text necessarily differs from the content at the start of learning.
 
-Continuing, asking a follow-up question or reading history never advances the
+Continuing, asking a question or reading history never advances the
 attempt's baseline. Both entry points compare the same active attempt with the
 version selected by the request. Retaking retires that shared attempt; its
 replacement records the selected version's baseline when its first nonempty

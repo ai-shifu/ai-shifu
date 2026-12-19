@@ -116,9 +116,9 @@ import {
   ONBOARDING_TARGET_IDS,
 } from '@/lib/onboarding-targets';
 import {
-  getFollowUpModelCatalog,
-  type FollowUpModelCatalogItem,
-} from '@/lib/live-voice-follow-up';
+  getAskModelCatalog,
+  type AskModelCatalogItem,
+} from '@/lib/live-voice-ask';
 
 const asModelIndex = (model: string | null | undefined): ModelIndex | null =>
   model && /^[1-9]$/.test(model) ? (model as ModelIndex) : null;
@@ -254,31 +254,29 @@ export default function ShifuSettingDialog({
   const [askModel, setAskModel] = useState('');
   const [askModelIndex, setAskModelIndex] = useState<ModelIndex | null>(null);
   const textModelIndexDraftRef = useRef<ModelIndex | null>('1');
-  const followUpModeRequestRef = useRef(0);
+  const askModeRequestRef = useRef(0);
   const [checkingTextMode, setCheckingTextMode] = useState(false);
   const legacyTextModelRef = useRef('');
-  const modelEditVersionRef = useRef({ main: 0, followUp: 0 });
-  const modelSelectionRef = useRef({ main: '1', followUp: '1' });
-  const savedModelEditVersionRef = useRef({ main: 0, followUp: 0 });
+  const modelEditVersionRef = useRef({ main: 0, ask: 0 });
+  const modelSelectionRef = useRef({ main: '1', ask: '1' });
+  const savedModelEditVersionRef = useRef({ main: 0, ask: 0 });
   const settingsSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [modelSelectionRevision, setModelSelectionRevision] = useState(0);
   const [mainModelFallback, setMainModelFallback] = useState(false);
-  const [followUpModelFallback, setFollowUpModelFallback] = useState(false);
+  const [askModelFallback, setAskModelFallback] = useState(false);
   const [mainModelDisplayName, setMainModelDisplayName] = useState('');
-  const [followUpModelDisplayName, setFollowUpModelDisplayName] = useState('');
+  const [askModelDisplayName, setAskModelDisplayName] = useState('');
   const markModelEdited = useCallback(
-    (field: 'main' | 'followUp', value: string) => {
+    (field: 'main' | 'ask', value: string) => {
       modelSelectionRef.current[field] = value;
       modelEditVersionRef.current[field]++;
       setModelSelectionRevision(previous => previous + 1);
       if (field === 'main') setMainModelFallback(false);
-      else setFollowUpModelFallback(false);
+      else setAskModelFallback(false);
     },
     [],
   );
-  const [followUpModels, setFollowUpModels] = useState<
-    FollowUpModelCatalogItem[]
-  >([]);
+  const [askModels, setAskModels] = useState<AskModelCatalogItem[]>([]);
   const initialAskConfigurationRef = useRef<InitialAskConfiguration | null>(
     null,
   );
@@ -327,10 +325,10 @@ export default function ShifuSettingDialog({
   }, []);
 
   useEffect(() => {
-    followUpModeRequestRef.current++;
+    askModeRequestRef.current++;
     setCheckingTextMode(false);
     return () => {
-      followUpModeRequestRef.current++;
+      askModeRequestRef.current++;
     };
   }, [open, shifuId]);
 
@@ -339,17 +337,17 @@ export default function ShifuSettingDialog({
       return;
     }
     let cancelled = false;
-    setFollowUpModels([]);
-    void getFollowUpModelCatalog()
+    setAskModels([]);
+    void getAskModelCatalog()
       .then(items => {
         if (cancelled) {
           return;
         }
-        setFollowUpModels(Array.isArray(items) ? items : []);
+        setAskModels(Array.isArray(items) ? items : []);
       })
       .catch(() => {
         if (!cancelled) {
-          setFollowUpModels([]);
+          setAskModels([]);
         }
       });
     return () => {
@@ -713,10 +711,10 @@ export default function ShifuSettingDialog({
   // disabled flag, so preserve that model as a valid round-trip target too.
   const savedAskModel =
     initialAskConfigurationRef.current?.model ||
-    (followUpModels.find(item => item.is_default) || followUpModels[0])?.model;
-  const followUpModelOptions = useMemo(
+    (askModels.find(item => item.is_default) || askModels[0])?.model;
+  const askModelOptions = useMemo(
     () =>
-      followUpModels.map(item => ({
+      askModels.map(item => ({
         value: item.model,
         label: item.display_name,
         creditMultiplier: item.credit_multiplier ?? null,
@@ -727,27 +725,25 @@ export default function ShifuSettingDialog({
           item.interaction_mode !== 'live_voice' &&
           item.model !== savedAskModel,
       })),
-    [debugAllowed, followUpModels, savedAskModel],
+    [debugAllowed, askModels, savedAskModel],
   );
-  const selectedFollowUpModel = followUpModels.find(
-    item => item.model === askModel,
-  );
+  const selectedAskModel = askModels.find(item => item.model === askModel);
   const preservedAskConfiguration = initialAskConfigurationRef.current;
   const isUncataloguedExistingAskModel = Boolean(
     // The empty Default alias also needs its saved config while no catalog
     // is available; absence of metadata must not erase provider settings.
-    (askModel || !followUpModels.length) &&
+    (askModel || !askModels.length) &&
     preservedAskConfiguration?.model === askModel &&
-    !selectedFollowUpModel,
+    !selectedAskModel,
   );
-  const isLiveVoiceFollowUp =
+  const isLiveVoiceAsk =
     !askModelIndex &&
-    (selectedFollowUpModel?.interaction_mode === 'live_voice' ||
+    (selectedAskModel?.interaction_mode === 'live_voice' ||
       (isUncataloguedExistingAskModel &&
         preservedAskConfiguration?.interactionMode === 'live_voice'));
   const selectedLiveVoice = liveVoiceDraft;
   const resolvedAskProvider = (() => {
-    if (isLiveVoiceFollowUp) {
+    if (isLiveVoiceAsk) {
       return ASK_PROVIDER_LLM;
     }
     const provider = (askProvider || '').trim().toLowerCase();
@@ -768,19 +764,19 @@ export default function ShifuSettingDialog({
     ) || askConfigMeta?.providers?.[0];
   const askProviderFieldEntries = useMemo(
     () =>
-      isLiveVoiceFollowUp
+      isLiveVoiceAsk
         ? []
         : Object.entries(currentAskProviderMeta?.json_schema?.properties || {}),
-    [currentAskProviderMeta, isLiveVoiceFollowUp],
+    [currentAskProviderMeta, isLiveVoiceAsk],
   );
   const askProviderRequiredFields = useMemo(
     () =>
       new Set(
-        isLiveVoiceFollowUp
+        isLiveVoiceAsk
           ? []
           : currentAskProviderMeta?.json_schema?.required || [],
       ),
-    [currentAskProviderMeta, isLiveVoiceFollowUp],
+    [currentAskProviderMeta, isLiveVoiceAsk],
   );
   const getAskProviderDefaultConfig = useCallback(
     (provider: string) => {
@@ -805,12 +801,12 @@ export default function ShifuSettingDialog({
 
   const handleAskModelChange = useCallback(
     (value: string) => {
-      followUpModeRequestRef.current++;
+      askModeRequestRef.current++;
       setCheckingTextMode(false);
       setAskModel(value);
-      const selectedModel = followUpModels.find(item => item.model === value);
+      const selectedModel = askModels.find(item => item.model === value);
       const isLive = selectedModel?.interaction_mode === 'live_voice';
-      markModelEdited('followUp', isLive ? value : asModelIndex(value) || '1');
+      markModelEdited('ask', isLive ? value : asModelIndex(value) || '1');
       if (isLive) {
         setAskModelIndex(null);
         const allowedVoiceIds = new Set(
@@ -825,15 +821,15 @@ export default function ShifuSettingDialog({
       setAskPreviewResult('');
       setAskPreviewMeta(null);
     },
-    [followUpModels, markModelEdited],
+    [askModels, markModelEdited],
   );
 
-  const handleFollowUpModeChange = useCallback(
+  const handleAskModeChange = useCallback(
     async (mode: 'text' | 'live_voice') => {
       if (currentShifu?.readonly) return;
-      const version = ++followUpModeRequestRef.current;
+      const version = ++askModeRequestRef.current;
       if (mode === 'live_voice') {
-        const live = followUpModels.find(
+        const live = askModels.find(
           item => item.interaction_mode === 'live_voice',
         );
         if (live) handleAskModelChange(live.model);
@@ -858,7 +854,7 @@ export default function ShifuSettingDialog({
         } catch {
           // Keep the saved mode when availability cannot be confirmed.
         }
-        if (version !== followUpModeRequestRef.current) return;
+        if (version !== askModeRequestRef.current) return;
         setCheckingTextMode(false);
         if (!available) {
           toast({
@@ -871,13 +867,13 @@ export default function ShifuSettingDialog({
       }
       setAskModel(model);
       setAskModelIndex(modelIndex);
-      markModelEdited('followUp', modelIndex);
+      markModelEdited('ask', modelIndex);
       setAskPreviewResult('');
       setAskPreviewMeta(null);
     },
     [
       currentShifu?.readonly,
-      followUpModels,
+      askModels,
       handleAskModelChange,
       markModelEdited,
       t,
@@ -915,7 +911,7 @@ export default function ShifuSettingDialog({
   }, [askConfigMeta, askProvider, getAskProviderDefaultConfig]);
 
   const buildAskProviderConfigForSubmit = useCallback(() => {
-    if (isLiveVoiceFollowUp) {
+    if (isLiveVoiceAsk) {
       return { live_voice: selectedLiveVoice };
     }
     try {
@@ -972,7 +968,7 @@ export default function ShifuSettingDialog({
     askProviderConfig,
     askProviderObjectInputs,
     currentAskProviderMeta,
-    isLiveVoiceFollowUp,
+    isLiveVoiceAsk,
     selectedLiveVoice,
     t,
   ]);
@@ -1195,7 +1191,7 @@ export default function ShifuSettingDialog({
           // Missing model/provider metadata must not discard a saved provider
           // configuration when the teacher only changes unrelated settings.
           (isUncataloguedExistingAskModel ||
-            (!isLiveVoiceFollowUp &&
+            (!isLiveVoiceAsk &&
               !askConfigMeta?.providers?.some(
                 provider =>
                   provider.provider ===
@@ -1221,9 +1217,8 @@ export default function ShifuSettingDialog({
 
         const includeMainModel =
           modelEditSnapshot.main > savedModelEditVersionRef.current.main;
-        const includeFollowUpModel =
-          modelEditSnapshot.followUp >
-          savedModelEditVersionRef.current.followUp;
+        const includeAskModel =
+          modelEditSnapshot.ask > savedModelEditVersionRef.current.ask;
         // Omit temperatures so hidden settings keep their saved values.
         const payload = {
           description: data.description,
@@ -1237,9 +1232,7 @@ export default function ShifuSettingDialog({
           avatar: uploadedImageUrl,
           system_prompt: data.systemPrompt,
           ask_enabled_status: ASK_MODE_ENABLE,
-          ...(includeFollowUpModel
-            ? { ask_model: modelSelectionSnapshot.followUp }
-            : {}),
+          ...(includeAskModel ? { ask_model: modelSelectionSnapshot.ask } : {}),
           ask_system_prompt: '',
           ask_provider_config: {
             provider: shouldPreserveExistingAskConfiguration
@@ -1267,25 +1260,25 @@ export default function ShifuSettingDialog({
         const savedDetail = await api.saveShifuDetail({ ...payload });
         const effectiveMainIndex =
           asModelIndex(savedDetail?.model) || asModelIndex(data.model) || '1';
-        const effectiveFollowUpIndex =
+        const effectiveAskIndex =
           asModelIndex(savedDetail?.ask_model) ||
-          asModelIndex(modelSelectionSnapshot.followUp);
+          asModelIndex(modelSelectionSnapshot.ask);
         const effectiveMainFallback =
           savedDetail?.model_fallback ??
           (includeMainModel ? false : mainModelFallback);
-        const effectiveFollowUpFallback =
+        const effectiveAskFallback =
           savedDetail?.ask_model_fallback ??
-          (includeFollowUpModel ? false : followUpModelFallback);
+          (includeAskModel ? false : askModelFallback);
         if (settingsRequestSeqRef.current === settingsRequestSnapshot) {
           if (includeMainModel)
             savedModelEditVersionRef.current.main = Math.max(
               savedModelEditVersionRef.current.main,
               modelEditSnapshot.main,
             );
-          if (includeFollowUpModel)
-            savedModelEditVersionRef.current.followUp = Math.max(
-              savedModelEditVersionRef.current.followUp,
-              modelEditSnapshot.followUp,
+          if (includeAskModel)
+            savedModelEditVersionRef.current.ask = Math.max(
+              savedModelEditVersionRef.current.ask,
+              modelEditSnapshot.ask,
             );
           // Do not overwrite selections made while this save was in flight.
           if (modelEditVersionRef.current.main === modelEditSnapshot.main) {
@@ -1295,18 +1288,15 @@ export default function ShifuSettingDialog({
             if (savedDetail?.model_display_name)
               setMainModelDisplayName(savedDetail.model_display_name);
           }
-          if (
-            modelEditVersionRef.current.followUp === modelEditSnapshot.followUp
-          ) {
-            if (!isLiveVoiceFollowUp) {
-              modelSelectionRef.current.followUp =
-                effectiveFollowUpIndex || '1';
-              textModelIndexDraftRef.current = effectiveFollowUpIndex || '1';
-              setAskModelIndex(effectiveFollowUpIndex || '1');
+          if (modelEditVersionRef.current.ask === modelEditSnapshot.ask) {
+            if (!isLiveVoiceAsk) {
+              modelSelectionRef.current.ask = effectiveAskIndex || '1';
+              textModelIndexDraftRef.current = effectiveAskIndex || '1';
+              setAskModelIndex(effectiveAskIndex || '1');
             }
-            setFollowUpModelFallback(effectiveFollowUpFallback);
+            setAskModelFallback(effectiveAskFallback);
             if (savedDetail?.ask_model_display_name)
-              setFollowUpModelDisplayName(savedDetail.ask_model_display_name);
+              setAskModelDisplayName(savedDetail.ask_model_display_name);
           }
         }
         try {
@@ -1319,12 +1309,12 @@ export default function ShifuSettingDialog({
                 ttsEnabled,
                 defaultListenModeEnabled,
                 useLearnerLanguage,
-                followUpMode: isLiveVoiceFollowUp ? 'live_voice' : 'text',
+                askMode: isLiveVoiceAsk ? 'live_voice' : 'text',
                 price: Number(data.price),
                 mainModelIndex: effectiveMainIndex,
-                followUpModelIndex: effectiveFollowUpIndex,
+                askModelIndex: effectiveAskIndex,
                 mainModelFallback: effectiveMainFallback,
-                followUpModelFallback: effectiveFollowUpFallback,
+                askModelFallback: effectiveAskFallback,
               }),
             ),
           ).catch(() => {});
@@ -1338,7 +1328,7 @@ export default function ShifuSettingDialog({
           needClose &&
           settingsRequestSeqRef.current === settingsRequestSnapshot &&
           modelEditVersionRef.current.main === modelEditSnapshot.main &&
-          modelEditVersionRef.current.followUp === modelEditSnapshot.followUp
+          modelEditVersionRef.current.ask === modelEditSnapshot.ask
         ) {
           updateOpen(false);
         }
@@ -1375,12 +1365,12 @@ export default function ShifuSettingDialog({
       speedValue,
       defaultListenModeEnabled,
       useLearnerLanguage,
-      isLiveVoiceFollowUp,
+      isLiveVoiceAsk,
       isUncataloguedExistingAskModel,
       preservedAskConfiguration,
       askConfigMeta,
       mainModelFallback,
-      followUpModelFallback,
+      askModelFallback,
       form,
       buildAskProviderConfigForSubmit,
       resolvedAskProvider,
@@ -1401,8 +1391,8 @@ export default function ShifuSettingDialog({
     ttsProviderToastShownRef.current = false;
     initialAskConfigurationRef.current = null;
     askProviderEditedRef.current = false;
-    modelEditVersionRef.current = { main: 0, followUp: 0 };
-    savedModelEditVersionRef.current = { main: 0, followUp: 0 };
+    modelEditVersionRef.current = { main: 0, ask: 0 };
+    savedModelEditVersionRef.current = { main: 0, ask: 0 };
     setSettingsLoading(true);
     try {
       const result = normalizeShifuDetail(
@@ -1463,12 +1453,12 @@ export default function ShifuSettingDialog({
           },
         };
         setMainModelFallback(result.model_fallback === true);
-        setFollowUpModelFallback(result.ask_model_fallback === true);
+        setAskModelFallback(result.ask_model_fallback === true);
         setMainModelDisplayName(result.model_display_name || '');
-        setFollowUpModelDisplayName(result.ask_model_display_name || '');
+        setAskModelDisplayName(result.ask_model_display_name || '');
         modelSelectionRef.current = {
           main: asModelIndex(result.model) || '1',
-          followUp:
+          ask:
             initialAskConfigurationRef.current.interactionMode === 'live_voice'
               ? result.ask_model || ''
               : asModelIndex(result.ask_model) || '1',
@@ -1765,8 +1755,7 @@ export default function ShifuSettingDialog({
       !isDirty &&
       modelEditVersionRef.current.main ===
         savedModelEditVersionRef.current.main &&
-      modelEditVersionRef.current.followUp ===
-        savedModelEditVersionRef.current.followUp
+      modelEditVersionRef.current.ask === savedModelEditVersionRef.current.ask
     ) {
       return;
     }
@@ -1783,7 +1772,7 @@ export default function ShifuSettingDialog({
         return;
       }
       if (!nextOpen) {
-        followUpModeRequestRef.current++;
+        askModeRequestRef.current++;
         setCheckingTextMode(false);
         submitForm(true, 'manual');
         return;
@@ -1852,8 +1841,8 @@ export default function ShifuSettingDialog({
         {
           shifu_bid: shifuId,
           query,
-          ...(modelEditVersionRef.current.followUp !==
-          savedModelEditVersionRef.current.followUp
+          ...(modelEditVersionRef.current.ask !==
+          savedModelEditVersionRef.current.ask
             ? { ask_model: askModelIndex || askModel }
             : {}),
           ask_system_prompt: '',
@@ -2191,29 +2180,29 @@ export default function ShifuSettingDialog({
                     askProviderLlmValue={ASK_PROVIDER_LLM}
                     askModel={askModel}
                     onAskModelChange={handleAskModelChange}
-                    askModelOptions={followUpModelOptions}
+                    askModelOptions={askModelOptions}
                     askModelIndex={askModelIndex}
-                    modelDisplayName={followUpModelDisplayName}
+                    modelDisplayName={askModelDisplayName}
                     canRestoreText={
                       initialAskConfigurationRef.current?.interactionMode ===
                       'text'
                     }
                     checkingTextMode={checkingTextMode}
                     onAskModelIndexChange={modelIndex => {
-                      followUpModeRequestRef.current++;
+                      askModeRequestRef.current++;
                       setCheckingTextMode(false);
                       setAskModelIndex(modelIndex);
-                      markModelEdited('followUp', modelIndex);
+                      markModelEdited('ask', modelIndex);
                       textModelIndexDraftRef.current = modelIndex;
                       setAskPreviewResult('');
                       setAskPreviewMeta(null);
                     }}
-                    liveAvailable={followUpModels.some(
+                    liveAvailable={askModels.some(
                       item => item.interaction_mode === 'live_voice',
                     )}
-                    onFollowUpModeChange={handleFollowUpModeChange}
-                    isLiveVoiceFollowUp={isLiveVoiceFollowUp}
-                    liveVoices={selectedFollowUpModel?.voices || []}
+                    onAskModeChange={handleAskModeChange}
+                    isLiveVoiceAsk={isLiveVoiceAsk}
+                    liveVoices={selectedAskModel?.voices || []}
                     liveVoice={selectedLiveVoice}
                     onLiveVoiceChange={setLiveVoiceDraft}
                     onAskProviderChange={handleAskProviderChange}

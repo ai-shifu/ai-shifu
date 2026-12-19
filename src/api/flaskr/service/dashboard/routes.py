@@ -6,9 +6,9 @@ from flask import Flask, Response, request
 from flaskr.route.common import make_common_response
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.dashboard.funcs import (
+    build_dashboard_course_ask_detail,
+    build_dashboard_course_asks,
     build_dashboard_course_detail,
-    build_dashboard_course_follow_up_detail,
-    build_dashboard_course_follow_ups,
     build_dashboard_course_learners,
     build_dashboard_course_ratings,
     build_dashboard_entry,
@@ -89,12 +89,14 @@ def register_dashboard_routes(app: Flask, path_prefix: str = "/api/dashboard") -
             )
         )
 
+    # Both URLs use the same access checks and response schema for older clients.
     @app.route(path_prefix + "/shifus/<shifu_bid>/follow-ups", methods=["GET"])
-    def dashboard_course_follow_ups_api(shifu_bid: str) -> Response:
+    @app.route(path_prefix + "/shifus/<shifu_bid>/asks", methods=["GET"])
+    def dashboard_course_asks_api(shifu_bid: str) -> Response:
         user_id = request.user.user_id
         page_index, page_size = _get_pagination_args()
         return make_common_response(
-            build_dashboard_course_follow_ups(
+            build_dashboard_course_asks(
                 app,
                 user_id,
                 shifu_bid,
@@ -135,13 +137,17 @@ def register_dashboard_routes(app: Flask, path_prefix: str = "/api/dashboard") -
         path_prefix + "/shifus/<shifu_bid>/follow-ups/<generated_block_bid>/detail",
         methods=["GET"],
     )
-    def dashboard_course_follow_up_detail_api(
+    @app.route(
+        path_prefix + "/shifus/<shifu_bid>/asks/<generated_block_bid>/detail",
+        methods=["GET"],
+    )
+    def dashboard_course_ask_detail_api(
         shifu_bid: str,
         generated_block_bid: str,
     ) -> Response:
         user_id = request.user.user_id
         return make_common_response(
-            build_dashboard_course_follow_up_detail(
+            build_dashboard_course_ask_detail(
                 app,
                 user_id,
                 shifu_bid,

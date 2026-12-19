@@ -93,11 +93,11 @@ commit or roll back together. Named answers and old snapshots are not truncated.
 
 Ordinary draft preview and published learning use the same admission and
 persistent memory for the signed-in account and course. Each turn uses the
-declarations from the script version it runs, including in free follow-up
+declarations from the script version it runs, including in free-form learner
 questions. A value saved from one version can be recalled by the other, and an
 admitted write to the same key can replace it. A draft-only key can stay in
 memory after the draft changes or is published. Retaking from either classroom
-entry point retires the shared attempt without deleting memory. A follow-up
+entry point retires the shared attempt without deleting memory. An Ask request
 started in a retired attempt cannot persist updates. The editor debug simulator retains independent state.
 
 See [Course Memory Management](course-memory-management.md) for viewing and

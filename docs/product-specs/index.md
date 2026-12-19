@@ -26,7 +26,7 @@ User-facing workflow and page behavior specifications live here.
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-10-08` | Canonical: `true`
 - [Dashboard Entry Page Contract](../product-specs/dashboard-entry-page.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-09-26` | Canonical: `true`
-- [Embedded Gemini Live Follow-Up Analytics](../product-specs/gemini-live-follow-up-analytics.md)
+- [Embedded Gemini Live Ask Analytics](../product-specs/gemini-live-ask-analytics.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-16` | Canonical: `true`
 - [Language Selection Analytics](../product-specs/language-selection-analytics.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-30` | Canonical: `true`
@@ -42,10 +42,10 @@ User-facing workflow and page behavior specifications live here.
   - Status: `proposed` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Notification Management Analytics](../product-specs/notification-management-analytics.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
+- [Operator Course Questions Page](../product-specs/operator-course-ask-page.md)
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-19` | Canonical: `true`
 - [Operator Course Detail Page](../product-specs/operator-course-detail-page.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-09` | Canonical: `true`
-- [Operator Course Follow-Up Page](../product-specs/operator-course-follow-up-page.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Operator Course Users Section](../product-specs/operator-course-users.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Operator Order Management](../product-specs/operator-order-management.md)

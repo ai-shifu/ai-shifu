@@ -1,6 +1,6 @@
 import { useAskStateStore } from './use-ask-state-store';
 
-describe('Live follow-up history lesson scope', () => {
+describe('Live question history lesson scope', () => {
   beforeEach(() => useAskStateStore.getState().clearLessonScope());
 
   it('appends a committed turn to its active lesson', () => {

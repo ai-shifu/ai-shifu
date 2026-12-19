@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
-from flaskr.service.learn.ask import context as follow_up_context
+from flaskr.service.learn.ask import context as ask_context
 
 
 class _OutlineWithoutPrompt:
@@ -31,7 +31,7 @@ class _OutlineWithoutPrompt:
         ("  COURSE RULE\n", "  COURSE RULE\n"),
     ],
 )
-def test_follow_up_reads_only_the_bound_course_prompt(
+def test_ask_reads_only_the_bound_course_prompt(
     monkeypatch: pytest.MonkeyPatch,
     preview_mode: bool,
     course_prompt: str | None,
@@ -48,10 +48,10 @@ def test_follow_up_reads_only_the_bound_course_prompt(
         SimpleNamespace(llm_system_prompt=course_prompt)
     )
     prefix = "Draft" if preview_mode else "Published"
-    monkeypatch.setattr(follow_up_context, f"{prefix}OutlineItem", outline_model)
-    monkeypatch.setattr(follow_up_context, f"{prefix}Shifu", course_model)
+    monkeypatch.setattr(ask_context, f"{prefix}OutlineItem", outline_model)
+    monkeypatch.setattr(ask_context, f"{prefix}Shifu", course_model)
 
-    result = follow_up_context.resolve_course_system_prompt(
+    result = ask_context.resolve_course_system_prompt(
         Flask("course-prompt-inheritance"),
         shifu_bid="course-1",
         outline_item_bid="lesson-1",

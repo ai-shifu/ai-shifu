@@ -14,7 +14,7 @@ values. A lesson no longer overrides its course or inherits instructions from
 an ancestor chapter. An empty course prompt resolves to no authored teaching
 instruction. Engine rules and lesson script content retain their separate roles.
 
-Teaching and follow-up requests use the appropriate draft or published course
+Teaching and Ask requests use the appropriate draft or published course
 version. Existing publication pinning, course boundaries, permissions, and
 outline availability checks remain authoritative. Removing outline instruction
 inheritance must not remove these checks.
@@ -43,10 +43,10 @@ outline field. Course-level prompts still round-trip through backups. Operator
 details show only the course prompt, and cost estimates count only that prompt.
 The detail response has no prompt-source discriminator: there is only one source.
 
-Outline `ask_llm_system_prompt` stores generated follow-up context, including
+Outline `ask_llm_system_prompt` stores generated Ask context, including
 summaries of past and upcoming lessons. Publication, backups and the learning
 runtime retain this context and the `ask_enabled_status` flag. The course
-still supplies the models, temperatures and teaching and follow-up prompts.
+still supplies the models, temperatures and teaching and Ask prompts.
 
 Settings analytics and the retirement of prompt-edit reporting are defined in
 [Web Umami Contract Remediation](web-umami-contract-remediation.md#chapter-and-lesson-settings-save-outcomes-2026-11-04).

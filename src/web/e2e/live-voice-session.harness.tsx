@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import chat from '../../i18n/en-US/modules/chat.json';
-import { LiveVoiceFollowUpInput } from '@/components/live-follow-up/LiveVoiceFollowUpControls';
-import { useLiveVoiceFollowUp } from '@/components/live-follow-up/use-live-voice-follow-up';
+import { LiveVoiceAskInput } from '@/components/live-ask/LiveVoiceAskControls';
+import { useLiveVoiceAsk } from '@/components/live-ask/use-live-voice-ask';
 
 void i18n.use(initReactI18next).init({
   lng: 'en-US',
@@ -54,7 +54,7 @@ declare global {
 window.readVoiceAudio = readAudio;
 
 function Composer() {
-  const controller = useLiveVoiceFollowUp({
+  const controller = useLiveVoiceAsk({
     shifuBid: 'course',
     outlineBid: 'lesson',
     previewMode: false,
@@ -64,7 +64,7 @@ function Composer() {
   const { prepare } = controller;
   useEffect(() => prepare(), [prepare]);
   return (
-    <LiveVoiceFollowUpInput
+    <LiveVoiceAskInput
       controller={controller}
       target={{ anchorElementBid: 'anchor', surface: 'read_content' }}
       value=''

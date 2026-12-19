@@ -23,7 +23,7 @@ const mockSaveShifuDetail = jest.fn();
 const mockTrackEvent = jest.fn();
 const mockUploadFile = jest.fn();
 const mockToast = jest.fn();
-const mockGetFollowUpModelCatalog = jest.fn();
+const mockGetAskModelCatalog = jest.fn();
 const mockGetCourseModelOptions = jest.fn();
 const mockAskSettingsSection = jest.fn();
 const mockMainModelSelector = jest.fn();
@@ -119,9 +119,8 @@ jest.mock('@/hooks/use-exclusive-audio', () => ({
   }),
 }));
 
-jest.mock('@/lib/live-voice-follow-up', () => ({
-  getFollowUpModelCatalog: (...args: unknown[]) =>
-    mockGetFollowUpModelCatalog(...args),
+jest.mock('@/lib/live-voice-ask', () => ({
+  getAskModelCatalog: (...args: unknown[]) => mockGetAskModelCatalog(...args),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -229,7 +228,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     mockAskConfig.mockResolvedValue({ providers: [] });
     mockSaveShifuDetail.mockResolvedValue(undefined);
     mockTrackEvent.mockImplementation(() => undefined);
-    mockGetFollowUpModelCatalog.mockResolvedValue([]);
+    mockGetAskModelCatalog.mockResolvedValue([]);
     mockEnvState.billingEnabled = 'false';
     mockEnvState.courseUploadMaxBytes = 3 * 1024 * 1024;
     mockUserState.userInfo.user_id = 'owner-1';
@@ -490,7 +489,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     'emits the exact allowlist only after the settings API succeeds (catalog pending=%s)',
     async pendingCatalog => {
       if (pendingCatalog) {
-        mockGetFollowUpModelCatalog.mockReturnValue(new Promise(() => {}));
+        mockGetAskModelCatalog.mockReturnValue(new Promise(() => {}));
       }
       const save = createDeferred<void>();
       mockSaveShifuDetail.mockReturnValue(save.promise);
@@ -543,7 +542,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     'emits nothing when the settings API fails (catalog pending=%s)',
     async pendingCatalog => {
       if (pendingCatalog) {
-        mockGetFollowUpModelCatalog.mockReturnValue(new Promise(() => {}));
+        mockGetAskModelCatalog.mockReturnValue(new Promise(() => {}));
       }
       mockSaveShifuDetail.mockRejectedValue(new Error('Private API failure'));
       const { onSave } = renderOpenSettings();
@@ -566,7 +565,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     'completes the successful save flow when analytics throws (catalog pending=%s)',
     async pendingCatalog => {
       if (pendingCatalog) {
-        mockGetFollowUpModelCatalog.mockReturnValue(new Promise(() => {}));
+        mockGetAskModelCatalog.mockReturnValue(new Promise(() => {}));
       }
       mockTrackEvent.mockImplementation(() => {
         throw new Error('analytics unavailable');
@@ -676,7 +675,7 @@ describe('ShifuSettingDialog analytics producer', () => {
 
   it('keeps text debug gated while exposing Live and the saved default model', async () => {
     mockEnvState.billingEnabled = 'true';
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       {
         model: '1',
         display_name: 'Text model',
@@ -750,7 +749,7 @@ describe('ShifuSettingDialog analytics producer', () => {
       if (markedDefault) {
         textModels.reverse();
       }
-      mockGetFollowUpModelCatalog.mockResolvedValue([
+      mockGetAskModelCatalog.mockResolvedValue([
         ...textModels,
         {
           model: 'live-model',
@@ -784,7 +783,7 @@ describe('ShifuSettingDialog analytics producer', () => {
           askModel: string;
           askModelOptions: Array<{ value: string; disabled?: boolean }>;
           onAskModelChange: (model: string) => void;
-          isLiveVoiceFollowUp: boolean;
+          isLiveVoiceAsk: boolean;
           textDebugAllowed: boolean;
         };
       await waitFor(() => expect(latestProps().askModel).toBe(savedModel));
@@ -799,11 +798,11 @@ describe('ShifuSettingDialog analytics producer', () => {
       ];
       expect(latestProps().askModelOptions).toEqual(expectedOptions);
       act(() => latestProps().onAskModelChange('live-model'));
-      expect(latestProps().isLiveVoiceFollowUp).toBe(true);
+      expect(latestProps().isLiveVoiceAsk).toBe(true);
       expect(latestProps().askModelOptions).toEqual(expectedOptions);
       expect(latestProps().textDebugAllowed).toBe(false);
       act(() => latestProps().onAskModelChange(savedModel));
-      expect(latestProps().isLiveVoiceFollowUp).toBe(false);
+      expect(latestProps().isLiveVoiceAsk).toBe(false);
       fireEvent.click(screen.getByLabelText('close-settings'));
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
       expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
@@ -840,7 +839,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     'saves and closes before the catalog resolves (edited=%s)',
     async edited => {
       const catalog = createDeferred<unknown[]>();
-      mockGetFollowUpModelCatalog.mockReturnValue(catalog.promise);
+      mockGetAskModelCatalog.mockReturnValue(catalog.promise);
       const { onSave } = renderOpenSettings();
       const name = await screen.findByDisplayValue('Private course name');
       if (edited) {
@@ -895,13 +894,13 @@ describe('ShifuSettingDialog analytics producer', () => {
     'preserves an existing Live config when the catalog is %s',
     async catalogState => {
       if (catalogState === 'failed') {
-        mockGetFollowUpModelCatalog.mockRejectedValue(
+        mockGetAskModelCatalog.mockRejectedValue(
           new Error('catalog unavailable'),
         );
       } else if (catalogState === 'loading') {
-        mockGetFollowUpModelCatalog.mockReturnValue(new Promise(() => {}));
+        mockGetAskModelCatalog.mockReturnValue(new Promise(() => {}));
       } else {
-        mockGetFollowUpModelCatalog.mockResolvedValue([]);
+        mockGetAskModelCatalog.mockResolvedValue([]);
       }
       mockGetShifuDetail.mockResolvedValue({
         bid: 'course-1',
@@ -927,7 +926,7 @@ describe('ShifuSettingDialog analytics producer', () => {
       await waitFor(() => {
         expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
           expect.objectContaining({
-            isLiveVoiceFollowUp: true,
+            isLiveVoiceAsk: true,
             liveVoice: 'Puck',
           }),
         );
@@ -957,7 +956,7 @@ describe('ShifuSettingDialog analytics producer', () => {
   );
 
   it('lets explicit text mode override a stale persisted Live voice field', async () => {
-    mockGetFollowUpModelCatalog.mockResolvedValue([]);
+    mockGetAskModelCatalog.mockResolvedValue([]);
     mockGetShifuDetail.mockResolvedValue({
       bid: 'course-1',
       name: 'Private course name',
@@ -982,7 +981,7 @@ describe('ShifuSettingDialog analytics producer', () => {
 
     await waitFor(() => {
       expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
-        expect.objectContaining({ isLiveVoiceFollowUp: false }),
+        expect.objectContaining({ isLiveVoiceAsk: false }),
       );
     });
     fireEvent.click(screen.getByLabelText('close-settings'));
@@ -996,7 +995,7 @@ describe('ShifuSettingDialog analytics producer', () => {
   });
 
   it('forces Live to built-in provider-only configuration with the default voice', async () => {
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       {
         model: '1',
         display_name: 'Text model',
@@ -1048,7 +1047,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     await waitFor(() => {
       expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
         expect.objectContaining({
-          isLiveVoiceFollowUp: true,
+          isLiveVoiceAsk: true,
           liveVoice: 'Kore',
           resolvedAskProvider: 'llm',
         }),
@@ -1077,7 +1076,7 @@ describe('ShifuSettingDialog analytics producer', () => {
   });
 
   const configureModelProvider = (modelIndex: string, provider: string) => {
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       { model: modelIndex, interaction_mode: 'text', voices: [] },
     ]);
     mockAskConfig.mockResolvedValue({
@@ -1320,7 +1319,7 @@ describe('ShifuSettingDialog analytics producer', () => {
   );
 
   it('preserves external provider and unsaved fields across a Live round trip', async () => {
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       {
         model: '1',
         display_name: 'Text',
@@ -1416,7 +1415,7 @@ describe('ShifuSettingDialog analytics producer', () => {
   });
 
   it('preserves the selected Live voice across a temporary text-model switch', async () => {
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       {
         model: '1',
         display_name: 'Text model',
@@ -1462,7 +1461,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     await waitFor(() => {
       expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
         expect.objectContaining({
-          isLiveVoiceFollowUp: true,
+          isLiveVoiceAsk: true,
           liveVoice: 'Puck',
         }),
       );
@@ -1473,7 +1472,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     act(() => selectText('1'));
     await waitFor(() => {
       expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
-        expect.objectContaining({ isLiveVoiceFollowUp: false }),
+        expect.objectContaining({ isLiveVoiceAsk: false }),
       );
     });
 
@@ -1483,7 +1482,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     await waitFor(() => {
       expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
         expect.objectContaining({
-          isLiveVoiceFollowUp: true,
+          isLiveVoiceAsk: true,
           liveVoice: 'Puck',
         }),
       );
@@ -1494,7 +1493,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     act(() => selectTextAgain('1'));
     await waitFor(() => {
       expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
-        expect.objectContaining({ isLiveVoiceFollowUp: false }),
+        expect.objectContaining({ isLiveVoiceAsk: false }),
       );
     });
 
@@ -1518,7 +1517,7 @@ describe('ShifuSetting numbered model persistence', () => {
   it('saves a text model index over a retained Live model without exposing or overwriting it', async () => {
     jest.clearAllMocks();
     mockEnvState.billingEnabled = 'false';
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       { model: 'gemini-3.8-live', interaction_mode: 'live_voice', voices: [] },
     ]);
     mockTtsConfig.mockResolvedValue({ providers: [], model_options: [] });
@@ -1544,7 +1543,7 @@ describe('ShifuSetting numbered model persistence', () => {
     await waitFor(() =>
       expect(mockAskSettingsSection.mock.calls.at(-1)?.[0]).toEqual(
         expect.objectContaining({
-          isLiveVoiceFollowUp: false,
+          isLiveVoiceAsk: false,
           askModelIndex: '1',
         }),
       ),
@@ -1597,7 +1596,7 @@ describe('ShifuSetting Live-to-text availability', () => {
   const openLive = async () => {
     renderOpenSettings();
     await screen.findByDisplayValue('Private Live course');
-    await waitFor(() => expect(latest().isLiveVoiceFollowUp).toBe(true));
+    await waitFor(() => expect(latest().isLiveVoiceAsk).toBe(true));
   };
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1608,7 +1607,7 @@ describe('ShifuSetting Live-to-text availability', () => {
     mockSaveShifuDetail.mockResolvedValue(undefined);
     mockTrackEvent.mockImplementation(() => undefined);
     mockGetShifuDetail.mockResolvedValue(liveCourse);
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       { model: 'gemini-3.8-live', interaction_mode: 'live_voice', voices: [] },
     ]);
   });
@@ -1624,10 +1623,10 @@ describe('ShifuSetting Live-to-text availability', () => {
           status === 'missing' ? [] : [{ index: '1', available: false }],
         );
       await openLive();
-      await act(async () => latest().onFollowUpModeChange('text'));
+      await act(async () => latest().onAskModeChange('text'));
       expect(latest()).toEqual(
         expect.objectContaining({
-          isLiveVoiceFollowUp: true,
+          isLiveVoiceAsk: true,
           askModelIndex: null,
           checkingTextMode: false,
         }),
@@ -1667,10 +1666,10 @@ describe('ShifuSetting Live-to-text availability', () => {
           throw new Error('analytics unavailable');
         });
       await openLive();
-      await act(async () => latest().onFollowUpModeChange('text'));
+      await act(async () => latest().onAskModeChange('text'));
       expect(latest()).toEqual(
         expect.objectContaining({
-          isLiveVoiceFollowUp: false,
+          isLiveVoiceAsk: false,
           askModelIndex: '1',
         }),
       );
@@ -1701,10 +1700,10 @@ describe('ShifuSetting Live-to-text availability', () => {
     await openLive();
     let switching!: Promise<void>;
     act(() => {
-      switching = latest().onFollowUpModeChange('text');
+      switching = latest().onAskModeChange('text');
     });
     expect(latest().checkingTextMode).toBe(true);
-    expect(latest().isLiveVoiceFollowUp).toBe(true);
+    expect(latest().isLiveVoiceAsk).toBe(true);
     fireEvent.click(screen.getByLabelText('close-settings'));
     await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
     await act(async () => {
@@ -1714,7 +1713,7 @@ describe('ShifuSetting Live-to-text availability', () => {
     expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
       'ask_model',
     );
-    expect(latest().isLiveVoiceFollowUp).toBe(true);
+    expect(latest().isLiveVoiceAsk).toBe(true);
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
   it('rechecks the remembered model index instead of silently replacing it with the default', async () => {
@@ -1729,10 +1728,10 @@ describe('ShifuSetting Live-to-text availability', () => {
     ]);
     renderOpenSettings();
     await screen.findByDisplayValue('Private Live course');
-    await act(async () => latest().onFollowUpModeChange('live_voice'));
-    expect(latest().isLiveVoiceFollowUp).toBe(true);
-    await act(async () => latest().onFollowUpModeChange('text'));
-    expect(latest().isLiveVoiceFollowUp).toBe(true);
+    await act(async () => latest().onAskModeChange('live_voice'));
+    expect(latest().isLiveVoiceAsk).toBe(true);
+    await act(async () => latest().onAskModeChange('text'));
+    expect(latest().isLiveVoiceAsk).toBe(true);
     expect(mockToast).toHaveBeenCalledTimes(1);
     expect(mockTrackEvent).not.toHaveBeenCalled();
   });
@@ -1740,7 +1739,7 @@ describe('ShifuSetting Live-to-text availability', () => {
 
 describe('ShifuSetting compatibility fallback and explicit selection', () => {
   const main = () => mockMainModelSelector.mock.calls.at(-1)?.[0];
-  const followUp = () => mockAskSettingsSection.mock.calls.at(-1)?.[0];
+  const ask = () => mockAskSettingsSection.mock.calls.at(-1)?.[0];
   const submitSettings = (submission: string) => {
     if (submission === 'close') {
       fireEvent.click(screen.getByLabelText('close-settings'));
@@ -1780,7 +1779,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
     mockTrackEvent.mockImplementation(() => undefined);
     mockGetShifuDetail.mockResolvedValue(detail);
     mockSaveShifuDetail.mockResolvedValue(detail);
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       {
         model: '1',
         interaction_mode: 'text',
@@ -1797,7 +1796,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
         displayName: 'Default label',
       }),
     );
-    expect(followUp()).toEqual(expect.objectContaining({ askModelIndex: '1' }));
+    expect(ask()).toEqual(expect.objectContaining({ askModelIndex: '1' }));
     expect(mockSaveShifuDetail).not.toHaveBeenCalled();
     fireEvent.change(screen.getByDisplayValue('Compatibility course'), {
       target: { value: 'Renamed course' },
@@ -1821,7 +1820,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       /Default label|Renamed course|Compatibility course/,
     );
   });
-  it.each(['main', 'followUp'])(
+  it.each(['main', 'ask'])(
     'writes only the explicitly re-selected default for %s',
     async field => {
       mockSaveShifuDetail.mockResolvedValue({
@@ -1834,7 +1833,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       act(() =>
         field === 'main'
           ? main().onChange('1')
-          : followUp().onAskModelIndexChange('1'),
+          : ask().onAskModelIndexChange('1'),
       );
       fireEvent.click(screen.getByLabelText('close-settings'));
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
@@ -1847,12 +1846,12 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
         'creator_shifu_setting_save',
         expect.objectContaining({
           main_model_fallback: field !== 'main',
-          follow_up_model_fallback: field !== 'followUp',
+          follow_up_model_fallback: field !== 'ask',
         }),
       );
     },
   );
-  it.each(['main', 'followUp'])(
+  it.each(['main', 'ask'])(
     'preserves a newer %s selection while an earlier save completes',
     async field => {
       const saving = createDeferred<typeof detail>();
@@ -1861,7 +1860,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       const choose = (index: string) =>
         field === 'main'
           ? main().onChange(index)
-          : followUp().onAskModelIndexChange(index);
+          : ask().onAskModelIndexChange(index);
       act(() => choose('3'));
       fireEvent.click(screen.getByLabelText('close-settings'));
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
@@ -1875,9 +1874,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
         });
         await saving.promise;
       });
-      expect(field === 'main' ? main().value : followUp().askModelIndex).toBe(
-        '7',
-      );
+      expect(field === 'main' ? main().value : ask().askModelIndex).toBe('7');
       expect(screen.getByLabelText('close-settings')).toBeInTheDocument();
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'creator_shifu_setting_save',
@@ -1932,17 +1929,17 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       ask_model: '3',
       ask_model_fallback: false,
     });
-    mockGetFollowUpModelCatalog.mockResolvedValue([
+    mockGetAskModelCatalog.mockResolvedValue([
       { model: 'gemini-3.8-live', interaction_mode: 'live_voice', voices: [] },
     ]);
     mockGetCourseModelOptions.mockResolvedValue([
       { index: '1', display_name: 'Default label', available: true },
     ]);
     await open();
-    await act(async () => followUp().onFollowUpModeChange('live_voice'));
-    expect(followUp().isLiveVoiceFollowUp).toBe(true);
-    await act(async () => followUp().onFollowUpModeChange('text'));
-    expect(followUp().askModelIndex).toBe('1');
+    await act(async () => ask().onAskModeChange('live_voice'));
+    expect(ask().isLiveVoiceAsk).toBe(true);
+    await act(async () => ask().onAskModeChange('text'));
+    expect(ask().askModelIndex).toBe('1');
     fireEvent.click(screen.getByLabelText('close-settings'));
     await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
     expect(mockSaveShifuDetail.mock.calls[0][0].ask_model).toBe('1');
@@ -1975,7 +1972,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
     }
   });
   it.each([false, true])(
-    'previews the saved raw selection unless the follow-up selection was edited=%s',
+    'previews the saved raw selection unless the Ask selection was edited=%s',
     async edited => {
       mockAskPreview.mockResolvedValue({
         answer: 'Private answer',
@@ -1983,10 +1980,10 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       });
       await open();
       act(() => {
-        followUp().setAskPreviewQuery('Private question');
-        if (edited) followUp().onAskModelIndexChange('3');
+        ask().setAskPreviewQuery('Private question');
+        if (edited) ask().onAskModelIndexChange('3');
       });
-      await act(async () => followUp().handleAskPreview());
+      await act(async () => ask().handleAskPreview());
       expect(mockAskPreview).toHaveBeenCalledTimes(1);
       if (edited) expect(mockAskPreview.mock.calls[0][0].ask_model).toBe('3');
       else
@@ -1995,7 +1992,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       expect(mockTrackEvent).not.toHaveBeenCalled();
     },
   );
-  it.each(['main', 'followUp'])(
+  it.each(['main', 'ask'])(
     'serializes overlapping %s saves so older writes cannot win',
     async field => {
       const firstSave = createDeferred<typeof detail>();
@@ -2007,7 +2004,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       const choose = (index: string) =>
         field === 'main'
           ? main().onChange(index)
-          : followUp().onAskModelIndexChange(index);
+          : ask().onAskModelIndexChange(index);
       act(() => choose('3'));
       fireEvent.click(screen.getByLabelText('close-settings'));
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
@@ -2031,9 +2028,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
           field === 'main' ? 'model' : 'ask_model'
         ],
       ).toBe('7');
-      expect(field === 'main' ? main().value : followUp().askModelIndex).toBe(
-        '7',
-      );
+      expect(field === 'main' ? main().value : ask().askModelIndex).toBe('7');
       await act(async () => {
         secondSave.resolve({
           ...detail,
@@ -2079,9 +2074,9 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
   });
   it.each([
     ['main', 'close'],
-    ['followUp', 'close'],
+    ['ask', 'close'],
     ['main', 'submit'],
-    ['followUp', 'submit'],
+    ['ask', 'submit'],
   ])(
     'captures the latest %s choice when it changes during async %s validation',
     async (field, submission) => {
@@ -2092,7 +2087,7 @@ describe('ShifuSetting compatibility fallback and explicit selection', () => {
       act(() =>
         field === 'main'
           ? main().onChange('3')
-          : followUp().onAskModelIndexChange('3'),
+          : ask().onAskModelIndexChange('3'),
       );
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
       expect(

@@ -107,7 +107,7 @@ def _describe_desynced_connection(result: object, connection: object) -> str:
 class ListenElementRunPersistenceMixin:
     """Provide persistence operations for listen-mode element runs."""
 
-    _deferred_follow_up_rows: list[LearnGeneratedElement] | None = None
+    _deferred_ask_rows: list[LearnGeneratedElement] | None = None
 
     _ACTIVE_ELEMENT_ROW_ID_SQL = text(
         """
@@ -126,20 +126,20 @@ class ListenElementRunPersistenceMixin:
         """
     ).bindparams(bindparam("element_bids", expanding=True))
 
-    def defer_follow_up_persistence(self) -> None:
-        """Keep one follow-up's snapshots in memory until its final write."""
-        self._deferred_follow_up_rows = []
+    def defer_ask_persistence(self) -> None:
+        """Keep one question's snapshots in memory until its final write."""
+        self._deferred_ask_rows = []
 
-    def bind_follow_up_block(self, block: LearnGeneratedBlock) -> None:
-        """Make a follow-up block's metadata available before it is persisted."""
+    def bind_ask_block(self, block: LearnGeneratedBlock) -> None:
+        """Make an Ask block's metadata available before it is persisted."""
         self._block_meta_cache[block.generated_block_bid] = BlockMeta(
             progress_record_bid=block.progress_record_bid,
             role=_role_value_to_name(block.role),
         )
 
-    def stage_follow_up_elements(self) -> None:
-        """Join the caller's final write for the follow-up's history."""
-        db.session.add_all(self._deferred_follow_up_rows or ())
+    def stage_ask_elements(self) -> None:
+        """Join the caller's final write for the question's history."""
+        db.session.add_all(self._deferred_ask_rows or ())
 
     def _next_seq(self) -> int:
         self._run_event_seq += 1
@@ -269,9 +269,9 @@ class ListenElementRunPersistenceMixin:
         generated_block_bid: str,
         element_bids: list[str],
     ) -> None:
-        pending = self._deferred_follow_up_rows
+        pending = self._deferred_ask_rows
         if pending is not None:
-            # Follow-up elements belong to newly generated blocks in this run.
+            # Ask elements belong to newly generated blocks in this run.
             for row in pending:
                 if (
                     row.generated_block_bid == generated_block_bid
@@ -368,8 +368,8 @@ class ListenElementRunPersistenceMixin:
             deleted=0,
             status=1,
         )
-        if self._deferred_follow_up_rows is not None:
-            self._deferred_follow_up_rows.append(row)
+        if self._deferred_ask_rows is not None:
+            self._deferred_ask_rows.append(row)
         else:
             db.session.add(row)
             db.session.flush()

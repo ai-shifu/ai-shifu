@@ -110,18 +110,18 @@ import type {
   LessonUpdateHandler,
   NextLessonIdGetter,
 } from './use-lesson-conversation.types';
-import type { LiveVoiceFollowUpHistoryTurn } from '@/components/live-follow-up/use-live-voice-follow-up';
+import type { LiveVoiceAskHistoryTurn } from '@/components/live-ask/use-live-voice-ask';
 import {
   finalizeLiveAskTurn,
   upsertLiveAskTranscript,
   type LiveAskTranscriptUpdate,
-} from './live-follow-up-ask-history';
-import { useLiveVoiceFollowUp } from '@/components/live-follow-up/use-live-voice-follow-up';
+} from './live-ask-history';
+import { useLiveVoiceAsk } from '@/components/live-ask/use-live-voice-ask';
 import {
-  hasLiveVoiceFollowUpHistory,
-  resolveFollowUpPresentationMode,
-  resolveLiveVoiceFollowUpAvailability,
-} from './live-voice-follow-up-mode';
+  hasLiveVoiceAskHistory,
+  resolveAskPresentationMode,
+  resolveLiveVoiceAskAvailability,
+} from './live-voice-ask-mode';
 
 // Max concurrent listen-mode audio backfill requests. Entering listen mode used
 // to fire TTS synthesis for every missing block at once (Promise.all), which
@@ -139,7 +139,7 @@ interface LessonConversationProps {
   titleLanguage?: string;
   contentLanguage?: string;
   lessonStatus?: string;
-  followUpMode?: 'text' | 'live_voice' | 'disabled';
+  askMode?: 'text' | 'live_voice' | 'disabled';
   onPurchased: () => void;
   chapterUpdate: ChapterUpdateHandler;
   updateSelectedLesson: LessonSelectionUpdater;
@@ -167,7 +167,7 @@ export const LessonConversation = ({
   titleLanguage,
   contentLanguage,
   lessonStatus = '',
-  followUpMode: catalogFollowUpMode = 'text',
+  askMode: catalogAskMode = 'text',
   onPurchased,
   chapterUpdate,
   updateSelectedLesson,
@@ -334,7 +334,7 @@ export const LessonConversation = ({
     state => state.askListByAnchorElementBid,
   );
   const handleLiveTurnCommitted = useCallback(
-    (turn: LiveVoiceFollowUpHistoryTurn) => {
+    (turn: LiveVoiceAskHistoryTurn) => {
       setAskList(
         turn.anchorElementBid,
         previous => finalizeLiveAskTurn(previous, turn),
@@ -372,7 +372,7 @@ export const LessonConversation = ({
     },
     [setAskList],
   );
-  const liveVoiceFollowUp = useLiveVoiceFollowUp({
+  const liveVoiceAsk = useLiveVoiceAsk({
     shifuBid,
     outlineBid: resolvedLessonId,
     previewMode,
@@ -387,8 +387,8 @@ export const LessonConversation = ({
     onTranscript: handleLiveTranscript,
     onSessionFinished: handleLiveSessionFinished,
   });
-  const closeLiveVoiceFollowUp = liveVoiceFollowUp.close;
-  const liveVoiceAnchor = liveVoiceFollowUp.anchorElementBid;
+  const closeLiveVoiceAsk = liveVoiceAsk.close;
+  const liveVoiceAnchor = liveVoiceAsk.anchorElementBid;
   const promptContextKey = `${resolvedLessonId}:${
     isClassroomMode ? 'classroom' : isListenModeActive ? 'listen' : 'read'
   }`;
@@ -477,7 +477,7 @@ export const LessonConversation = ({
 
   const {
     items,
-    attemptFollowUpMode,
+    attemptAskMode,
     isLoading,
     isOutputInProgress,
     hasRunFailed,
@@ -516,20 +516,18 @@ export const LessonConversation = ({
     showOutputInProgressToast,
     onPayModalOpen,
   });
-  const followUpMode = isLoading
-    ? 'disabled'
-    : (attemptFollowUpMode ?? catalogFollowUpMode);
+  const askMode = isLoading ? 'disabled' : (attemptAskMode ?? catalogAskMode);
   const {
-    configured: isLiveVoiceFollowUpConfigured,
-    supported: isLiveVoiceFollowUpSupported,
-  } = resolveLiveVoiceFollowUpAvailability({ followUpMode, isClassroomMode });
-  const isFollowUpUnavailable = followUpMode === 'disabled';
+    configured: isLiveVoiceAskConfigured,
+    supported: isLiveVoiceAskSupported,
+  } = resolveLiveVoiceAskAvailability({ askMode, isClassroomMode });
+  const isAskUnavailable = askMode === 'disabled';
 
   useEffect(() => {
-    if (liveVoiceAnchor && !isLiveVoiceFollowUpSupported) {
-      closeLiveVoiceFollowUp();
+    if (liveVoiceAnchor && !isLiveVoiceAskSupported) {
+      closeLiveVoiceAsk();
     }
-  }, [closeLiveVoiceFollowUp, isLiveVoiceFollowUpSupported, liveVoiceAnchor]);
+  }, [closeLiveVoiceAsk, isLiveVoiceAskSupported, liveVoiceAnchor]);
 
   useEffect(() => {
     onLessonUpdateNoticeVisibilityChange?.(showLessonUpdateNotice);
@@ -639,11 +637,11 @@ export const LessonConversation = ({
         askListByAnchorElementBid: scopedAskListByAnchorElementBid,
         mobileStyle,
         askButtonMarkup,
-        followUpDisabled: isFollowUpUnavailable,
+        askDisabled: isAskUnavailable,
       }),
     [
       askButtonMarkup,
-      isFollowUpUnavailable,
+      isAskUnavailable,
       items,
       mobileStyle,
       scopedAskListByAnchorElementBid,
@@ -717,7 +715,7 @@ export const LessonConversation = ({
         : readModeItems,
     [isDocumentVisible, readModeItems, readModeTypewriterCache],
   );
-  const isFollowUpStreaming = useMemo(
+  const isAskStreaming = useMemo(
     () =>
       Object.values(scopedAskListByAnchorElementBid).some(
         hasStreamingAskMessage,
@@ -841,14 +839,14 @@ export const LessonConversation = ({
       isLessonPdfReady
         ? {
             lessonId: resolvedLessonId,
-            isFollowUpStreaming,
+            isAskStreaming,
             isPreparing: isPreparingLessonPdf,
             onDownload: printLessonPdf,
           }
         : null,
     );
   }, [
-    isFollowUpStreaming,
+    isAskStreaming,
     isLessonPdfReady,
     isPreparingLessonPdf,
     onLessonPdfActionChange,
@@ -1340,18 +1338,18 @@ export const LessonConversation = ({
   // Memoize callbacks to prevent unnecessary re-renders
   const handleClickAskButton = useCallback(
     (blockBid: string) => {
-      if (isLiveVoiceFollowUpConfigured) {
-        if (!isLiveVoiceFollowUpSupported) return;
+      if (isLiveVoiceAskConfigured) {
+        if (!isLiveVoiceAskSupported) return;
         if (liveVoiceAnchor && liveVoiceAnchor !== blockBid)
-          closeLiveVoiceFollowUp();
+          closeLiveVoiceAsk();
       }
       toggleAskExpanded(blockBid);
     },
     [
-      isLiveVoiceFollowUpConfigured,
-      isLiveVoiceFollowUpSupported,
+      isLiveVoiceAskConfigured,
+      isLiveVoiceAskSupported,
       liveVoiceAnchor,
-      closeLiveVoiceFollowUp,
+      closeLiveVoiceAsk,
       toggleAskExpanded,
     ],
   );
@@ -1478,13 +1476,11 @@ export const LessonConversation = ({
               onLessonFeedbackPromptStateChange={setIsListenFeedbackReady}
               pausePlaybackWhen={reGenerateConfirm.open}
               disableInteractionEdits={isOutputInProgress}
-              followUpMode={resolveFollowUpPresentationMode({
-                configured: isLiveVoiceFollowUpConfigured,
-                supported: isLiveVoiceFollowUpSupported,
+              askMode={resolveAskPresentationMode({
+                configured: isLiveVoiceAskConfigured,
+                supported: isLiveVoiceAskSupported,
               })}
-              liveVoice={
-                isLiveVoiceFollowUpSupported ? liveVoiceFollowUp : undefined
-              }
+              liveVoice={isLiveVoiceAskSupported ? liveVoiceAsk : undefined}
               pendingAudioBackfillElementBids={
                 pendingListenAudioBackfillElementBids
               }
@@ -1594,15 +1590,15 @@ export const LessonConversation = ({
                   const parentKey = item.parent_element_bid || baseKey;
                   if (item.type === ChatContentItemType.ASK) {
                     if (
-                      !isLiveVoiceFollowUpSupported &&
-                      isLiveVoiceFollowUpConfigured &&
-                      !hasLiveVoiceFollowUpHistory(item.ask_list)
+                      !isLiveVoiceAskSupported &&
+                      isLiveVoiceAskConfigured &&
+                      !hasLiveVoiceAskHistory(item.ask_list)
                     ) {
                       return null;
                     }
                     return (
                       <div
-                        data-lesson-print-follow-up='true'
+                        data-lesson-print-ask='true'
                         key={`ask-${parentKey}`}
                         style={{
                           position: 'relative',
@@ -1614,14 +1610,11 @@ export const LessonConversation = ({
                         <AskBlock
                           isExpanded={item.isAskExpanded}
                           readonlyHistory={
-                            isLiveVoiceFollowUpConfigured &&
-                            !isLiveVoiceFollowUpSupported
+                            isLiveVoiceAskConfigured && !isLiveVoiceAskSupported
                           }
-                          followUpMode={followUpMode}
+                          askMode={askMode}
                           liveVoice={
-                            isLiveVoiceFollowUpSupported
-                              ? liveVoiceFollowUp
-                              : undefined
+                            isLiveVoiceAskSupported ? liveVoiceAsk : undefined
                           }
                           printMode={isPreparingLessonPdf}
                           shifu_bid={shifuBid}
@@ -1653,11 +1646,11 @@ export const LessonConversation = ({
                     const shouldAutoPlayElement =
                       !isPreparingLessonPdf &&
                       autoPlayTargetBlockBid === parentElementBid;
-                    const isInteractionFollowUp =
+                    const isInteractionAsk =
                       parentContentItem?.type ===
                       ChatContentItemType.INTERACTION;
                     const shouldRenderMobileAskAction =
-                      mobileStyle && isInteractionFollowUp;
+                      mobileStyle && isInteractionAsk;
 
                     if (mobileStyle && !shouldRenderMobileAskAction) {
                       return null;
@@ -1678,13 +1671,13 @@ export const LessonConversation = ({
                           shifu_bid={shifuBid}
                           element_bid={parentElementBid}
                           className={
-                            isInteractionFollowUp
+                            isInteractionAsk
                               ? 'interaction-block--no-padding-top'
                               : undefined
                           }
                           readonly={item.readonly}
                           disableAskButton={
-                            isInteractionFollowUp || isFollowUpUnavailable
+                            isInteractionAsk || isAskUnavailable
                           }
                           onRefresh={onRefresh}
                           onToggleAskExpanded={handleClickAskButton}

@@ -492,7 +492,7 @@ def test_billing_candidates_include_the_canonical_litellm_id(
 def test_prefixed_live_only_model_is_rejected_without_metadata(
     clean_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from flaskr.service.learn.live_follow_up_config import (
+    from flaskr.service.learn.live_ask_config import (
         GEMINI_LIVE_ONLY_MODEL_IDS,
     )
 

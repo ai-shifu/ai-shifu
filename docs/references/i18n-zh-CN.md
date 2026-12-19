@@ -2,7 +2,7 @@
 title: Simplified Chinese product terminology
 status: current
 owner_surface: shared
-last_reviewed: 2026-10-30
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -15,6 +15,13 @@ canonical: true
 - 技术契约保持不变：除非专门的兼容性迁移明确要求，不重命名 key、符号、路由、数据库字段、`creator_bid`、`Creator Bid` 或已有的 `creator*` 标识符。
 
 相关流程见[国际化指南](i18n.md)。
+
+## 追问
+
+学员针对已有教学内容发问，中文统一用“追问”，英文功能名为 `Ask`。
+第一次针对这段内容发问也算追问。文字和实时语音共用这一名称。
+按钮用“追问”，报表用“追问数”“追问列表”“追问详情”。
+老师向学员提问、运营人员跟进账号等其他场景保留原意。
 
 ## 记忆、问题与回答
 

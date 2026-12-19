@@ -5,13 +5,13 @@
 Evergreen repository references and operational guides live here.
 
 - [Architecture Boundaries](../references/architecture-boundaries.md)
+- [Ask Classroom Context](../references/ask-classroom-context.md)
 - [Retired explicit course references](../references/course-memory-references.md)
 - [System and course variable isolation](../references/course-variable-scopes.md)
 - [Production Docker base images](../references/docker-base-images.md)
 - [Docker image publication](../references/docker-image-publication.md)
-- [Follow-up Classroom Context](../references/follow-up-classroom-context.md)
 - [Frontend Product Analytics](../references/frontend-product-analytics.md)
-- [Gemini Live follow-up implementation contract](../references/gemini-live-follow-up.md)
+- [Gemini Live Ask implementation contract](../references/gemini-live-ask.md)
 - [Simplified Chinese product terminology](../references/i18n-zh-CN.md)
 - [Internationalization (i18n) Guide](../references/i18n.md)
 - [Lesson Content Revision Comparison Performance](../references/lesson-content-update-performance.md)

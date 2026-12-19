@@ -83,14 +83,14 @@ export type DashboardCourseDetailResponse = {
 
 export type DashboardCourseLearnersResponse = DashboardCourseDetailLearners;
 
-export type DashboardCourseFollowUpSummary = {
+export type DashboardCourseAskSummary = {
   follow_up_count: number;
   user_count: number;
   lesson_count: number;
   latest_follow_up_at: string;
 };
 
-export type DashboardCourseFollowUpItem = {
+export type DashboardCourseAskItem = {
   generated_block_bid: string;
   progress_record_bid: string;
   user_bid: string;
@@ -105,16 +105,16 @@ export type DashboardCourseFollowUpItem = {
   created_at: string;
 };
 
-export type DashboardCourseFollowUpListResponse = {
-  summary: DashboardCourseFollowUpSummary;
+export type DashboardCourseAskListResponse = {
+  summary: DashboardCourseAskSummary;
   page: number;
   page_count: number;
   page_size: number;
   total: number;
-  items: DashboardCourseFollowUpItem[];
+  items: DashboardCourseAskItem[];
 };
 
-export type DashboardCourseFollowUpDetailBasicInfo = {
+export type DashboardCourseAskDetailBasicInfo = {
   generated_block_bid: string;
   progress_record_bid: string;
   user_bid: string;
@@ -127,22 +127,22 @@ export type DashboardCourseFollowUpDetailBasicInfo = {
   turn_index: number;
 };
 
-export type DashboardCourseFollowUpCurrentRecord = {
+export type DashboardCourseAskCurrentRecord = {
   follow_up_content: string;
   answer_content: string;
 };
 
-export type DashboardCourseFollowUpTimelineItem = {
+export type DashboardCourseAskTimelineItem = {
   role: 'student' | 'teacher' | string;
   content: string;
   created_at: string;
   is_current: boolean;
 };
 
-export type DashboardCourseFollowUpDetailResponse = {
-  basic_info: DashboardCourseFollowUpDetailBasicInfo;
-  current_record: DashboardCourseFollowUpCurrentRecord;
-  timeline: DashboardCourseFollowUpTimelineItem[];
+export type DashboardCourseAskDetailResponse = {
+  basic_info: DashboardCourseAskDetailBasicInfo;
+  current_record: DashboardCourseAskCurrentRecord;
+  timeline: DashboardCourseAskTimelineItem[];
 };
 
 export type DashboardCourseRatingSummary = {

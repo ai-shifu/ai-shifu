@@ -44,7 +44,7 @@ RUN_SCRIPT_STATUS_REFRESH_SECONDS = 30
 # the run status keeps being refreshed while the producer is quiet.
 RUN_SCRIPT_IDLE_WAIT_SECONDS = 1.0
 
-# Default max parallel ask (follow-up) requests per (user, outline).
+# Default max parallel Ask requests per (user, outline).
 # Actual value is read from Flask config (see MAX_PARALLEL_ASK_COUNT in config.py).
 DEFAULT_MAX_PARALLEL_ASK_COUNT = 3
 
@@ -260,7 +260,7 @@ def run_script(
     stream_element_adapter = element_adapter
     completion = RequestCompletion()
     if is_ask:
-        # Ask (follow-up) requests use a counting semaphore instead of the main mutex
+        # Ask requests use a counting semaphore instead of the main mutex
         # so they can run in parallel with the main lesson stream (up to
         # MAX_PARALLEL_ASK_COUNT, configurable via Flask config).
         lock = None
@@ -376,7 +376,7 @@ def run_script(
                         # GeneratorExit into the generator's yield point, and
                         # element_adapter.process runs outside the generator's
                         # own cleanup). Discard the connection; when the
-                        # lesson or follow-up already invalidated and removed
+                        # lesson or question already invalidated and removed
                         # the session this resolves a fresh registry Session
                         # and invalidating it is a harmless no-op.
                         _discard_session_connection(source="run_script producer abort")

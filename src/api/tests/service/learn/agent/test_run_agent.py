@@ -673,7 +673,7 @@ def test_memory_is_staged_before_the_session_that_commits_it(calls: list) -> Non
         ),
         # `remember` defaults to session scope: a turn's working notes are not facts about a
         # learner, and written through the profile they would leak into preview, Ask and
-        # follow-up prompts and outlive the session that made sense of them.
+        # Ask prompts and outlive the session that made sense of them.
         pytest.param(
             [
                 MemoryUpdated(

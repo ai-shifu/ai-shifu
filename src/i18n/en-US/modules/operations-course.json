@@ -31,6 +31,80 @@
     "title": "Course Prompt"
   },
   "detail": {
+    "asks": {
+      "drawer": {
+        "currentRecordHint": "Read the original lesson content, then the learner’s question and the AI’s answer.",
+        "fields": {
+          "askTime": "Time Asked",
+          "chapter": "Chapter / Lesson",
+          "currentAnswer": "Current System Answer",
+          "currentAsk": "Current Question",
+          "lesson": "Lesson",
+          "nickname": "Nickname",
+          "sourceOutput": "Original Output",
+          "turnIndex": "Turn",
+          "user": "User",
+          "userId": "User ID"
+        },
+        "sections": {
+          "basicInfo": "Basic Info",
+          "currentRecord": "Current Question Details",
+          "timeline": "Timeline"
+        },
+        "sourceUnavailable": "Unable to locate the original output for this historical record.",
+        "timeline": {
+          "current": "Current Turn",
+          "student": "Student",
+          "teacher": "System"
+        },
+        "title": "Question Details"
+      },
+      "emptyValue": "--",
+      "filters": {
+        "askTime": "Time Asked",
+        "chapterKeyword": "Chapter / Lesson Search",
+        "chapterKeywordPlaceholder": "Chapter / lesson title",
+        "lessonKeyword": "Lesson Search",
+        "lessonKeywordPlaceholder": "Lesson title",
+        "reset": "Reset",
+        "resultCount": "{count, plural, one {# result} other {# results}}",
+        "search": "Search",
+        "sourceStatus": "Original Output Status",
+        "sourceStatusAll": "All Statuses",
+        "sourceStatusMissing": "Original Output Missing",
+        "sourceStatusResolved": "Original Output Located",
+        "timePlaceholder": "Start time ~ End time",
+        "userKeyword": "User Search",
+        "userKeywordPlaceholder": "Phone / Email / Nickname",
+        "userKeywordPlaceholderEmail": "Email / Nickname",
+        "userKeywordPlaceholderPhone": "Phone / Nickname"
+      },
+      "openMetric": "View Questions",
+      "summary": {
+        "askCount": "Questions Asked",
+        "latestAskAt": "Last Question Asked",
+        "lessonCount": "Lessons",
+        "userCount": "Users"
+      },
+      "table": {
+        "action": "Action",
+        "chapter": "Chapter",
+        "content": "Question",
+        "createdAt": "Time Asked",
+        "detailAction": "View Detail",
+        "empty": "No questions yet",
+        "lesson": "Lesson",
+        "scopeHint": "Review learners’ questions to see where they get stuck and which lessons need improvement.",
+        "sourceMissing": "Original Output Missing",
+        "sourceResolved": "Original Output Located",
+        "title": "Question History",
+        "turnIndex": "Turn",
+        "user": "User"
+      },
+      "title": "Learner Questions",
+      "turnIndex": "Turn {count}",
+      "turnIndexHelp": "Questions are numbered in the order they were asked within each learning record."
+    },
     "basicInfo": "Basic Info",
     "boolean": {
       "no": "No",
@@ -42,12 +116,12 @@
     },
     "chapters": "Chapters",
     "chaptersTable": {
+      "askCount": "Questions Asked",
       "chapterId": "Chapter ID",
       "contentDetail": "Detail",
       "contentStatus": "Content",
       "detailAction": "Detail",
       "empty": "No chapter data",
-      "followUpCount": "Ask",
       "learningPermission": "Access",
       "modifier": "Modifier",
       "name": "Chapter",
@@ -113,7 +187,7 @@
         "variants": "{count} variants"
       },
       "modes": {
-        "ask": "Follow-up",
+        "ask": "Ask",
         "learn": "Read",
         "listen": "Listen",
         "mixed": "Mixed",
@@ -143,7 +217,7 @@
     "estimatedCreditCost": {
       "classroom": "Classroom",
       "creditUnit": "credits",
-      "description": "Estimated from current content, models, and multipliers. Reset, Ask, and regeneration are excluded; actual usage follows credit details.",
+      "description": "This estimate uses the current content, models, and multipliers. It excludes resets, learner questions, and regeneration. See credit details for actual usage.",
       "disabled": "Disabled",
       "listen": "Listen",
       "llm": "LLM",
@@ -160,80 +234,6 @@
       "status": "Status",
       "updatedAt": "Updated At"
     },
-    "followUps": {
-      "drawer": {
-        "currentRecordHint": "Read in order: original output -> current follow-up -> current system answer.",
-        "fields": {
-          "chapter": "Chapter / Lesson",
-          "currentAnswer": "Current System Answer",
-          "currentFollowUp": "Current Follow-up",
-          "followUpTime": "Follow-up Time",
-          "lesson": "Lesson",
-          "nickname": "Nickname",
-          "sourceOutput": "Original Output",
-          "turnIndex": "Turn",
-          "user": "User",
-          "userId": "User ID"
-        },
-        "sections": {
-          "basicInfo": "Basic Info",
-          "currentRecord": "Current Follow-up Detail",
-          "timeline": "Timeline"
-        },
-        "sourceUnavailable": "Unable to locate the original output for this historical record.",
-        "timeline": {
-          "current": "Current Turn",
-          "student": "Student",
-          "teacher": "System"
-        },
-        "title": "Follow-up Detail"
-      },
-      "emptyValue": "--",
-      "filters": {
-        "chapterKeyword": "Chapter / Lesson Search",
-        "chapterKeywordPlaceholder": "Chapter / lesson title",
-        "followUpTime": "Follow-up Time",
-        "lessonKeyword": "Lesson Search",
-        "lessonKeywordPlaceholder": "Lesson title",
-        "reset": "Reset",
-        "resultCount": "{count, plural, one {# result} other {# results}}",
-        "search": "Search",
-        "sourceStatus": "Original Output Status",
-        "sourceStatusAll": "All Statuses",
-        "sourceStatusMissing": "Original Output Missing",
-        "sourceStatusResolved": "Original Output Located",
-        "timePlaceholder": "Start time ~ End time",
-        "userKeyword": "User Search",
-        "userKeywordPlaceholder": "Phone / Email / Nickname",
-        "userKeywordPlaceholderEmail": "Email / Nickname",
-        "userKeywordPlaceholderPhone": "Phone / Nickname"
-      },
-      "openMetric": "Open follow-up data",
-      "summary": {
-        "followUpCount": "Follow-ups",
-        "latestFollowUpAt": "Latest Follow-up",
-        "lessonCount": "Lessons",
-        "userCount": "Users"
-      },
-      "table": {
-        "action": "Action",
-        "chapter": "Chapter",
-        "content": "Follow-up Content",
-        "createdAt": "Follow-up Time",
-        "detailAction": "View Detail",
-        "empty": "No follow-up data",
-        "lesson": "Lesson",
-        "scopeHint": "Review learner follow-ups around course content to identify frequent sticking points and lessons that need improvement.",
-        "sourceMissing": "Original Output Missing",
-        "sourceResolved": "Original Output Located",
-        "title": "Follow-up List",
-        "turnIndex": "Turn",
-        "user": "User"
-      },
-      "title": "Follow-up Data",
-      "turnIndex": "Turn {count}",
-      "turnIndexHelp": "Turn order is based on follow-up time within the same learning record."
-    },
     "learningPermission": {
       "free": "Free",
       "guest": "No Login",
@@ -242,22 +242,22 @@
     },
     "metrics": "Metrics",
     "metricsLabels": {
+      "askCount": "Questions Asked",
       "completedUserAvgCredits": "Avg Credits Consumed per Completed User",
       "creditConsumedTotal": "Total Credits Consumed",
       "creditUsageCount": "Credit Usage Count",
       "creditUserCount": "Credit Usage Users",
-      "followUpCount": "Ask",
       "learnerCount": "Learners",
       "orderAmount": "Order Value (Incl. Coupon Codes)",
       "orderCount": "Orders",
       "ratingScore": "Rating"
     },
     "metricsTooltips": {
+      "askCount": "How many questions learners asked about this course. Open to review them.",
       "completedUserAvgCredits": "Average credits spent by users who finished this course and have recorded billed credit usage.",
-      "creditConsumedTotal": "Total credits spent while using this course, including learning and follow-up questions.",
+      "creditConsumedTotal": "Total credits spent on this course, including lessons and answers to learner questions.",
       "creditUsageCount": "How many times this course triggered a credit deduction, useful for judging usage frequency.",
       "creditUserCount": "How many users actually spent credits in this course.",
-      "followUpCount": "How many follow-up questions users asked about this course. Open it to review them.",
       "learnerCount": "How many users started or joined this course, useful for judging its reach.",
       "orderAmount": "Order value counted by payable amount, including redemption-code and activation orders. This is not the same as cash collected.",
       "orderCount": "Successful orders generated by this course, including paid, redemption-code, and zero-price activation orders.",
@@ -384,14 +384,14 @@
   },
   "messages": {
     "copyCourseFailed": "Failed to copy course. Please try again later.",
+    "loadAskDetailFailed": "Could not load question details. Please try again later.",
+    "loadAsksFailed": "Could not load questions. Please refresh and try again.",
     "loadChapterDetailFailed": "Failed to load chapter detail. Please try again later.",
     "loadCourseDetailFailed": "Failed to load course detail. Please try again later.",
     "loadCourseUsersFailed": "Failed to load course user data. Please try again later.",
     "loadCoursesFailed": "Failed to load course list. Please refresh and try again.",
     "loadCreditUsageDetailsFailed": "Failed to load credit usage details. Please try again later.",
     "loadCreditUsageFailed": "Failed to load credit usage data. Please try again later.",
-    "loadFollowUpDetailFailed": "Failed to load follow-up detail. Please try again later.",
-    "loadFollowUpsFailed": "Failed to load follow-up data. Please refresh and try again.",
     "loadPromptDetailFailed": "Failed to load course prompt. Please try again later.",
     "loadRatingsFailed": "Failed to load rating data. Please refresh and try again.",
     "transferCreatorFailed": "Failed to transfer the course creator. Please try again later."

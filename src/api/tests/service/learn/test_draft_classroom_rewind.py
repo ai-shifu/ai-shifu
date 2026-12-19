@@ -481,9 +481,7 @@ def test_regenerating_first_teaching_uses_empty_original_input(
     assert not elements[1].payload.user_input
 
 
-def test_follow_ups_on_retired_teaching_are_excluded(
-    classroom: tuple, app: Flask
-) -> None:
+def test_asks_on_retired_teaching_are_excluded(classroom: tuple, app: Flask) -> None:
     identity, run, history, _calls = classroom
     run()
     question = history().elements[1].element_bid
