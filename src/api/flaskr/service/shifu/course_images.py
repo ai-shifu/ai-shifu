@@ -146,20 +146,21 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
         if image_digest(original) != expected:
             raise_error("server.shifu.noPermission")
 
-        # A concurrent writer can finish while we are reading the object.
         token = uuid.uuid4().hex
-        with unit_of_work():
-            row = _verified_row(target, user_id)
-            claimed = Resource.query.filter_by(
-                id=row.id, image_write_token=None, image_sha256=expected
-            ).update({"image_write_token": token}, synchronize_session=False)
-            if claimed != 1:
-                raise_error("server.shifu.noPermission")
-
+        claimed = 0
         discard_backup = None
         resolved = False
         published = False
         try:
+            # A concurrent writer can finish while we are reading the object.
+            with unit_of_work():
+                row = _verified_row(target, user_id)
+                claimed = Resource.query.filter_by(
+                    id=row.id, image_write_token=None, image_sha256=expected
+                ).update({"image_write_token": token}, synchronize_session=False)
+                if claimed != 1:
+                    raise_error("server.shifu.noPermission")
+
             discard_backup = target.back_up_original(token, original, old_type)
             target.write(app, file.stream, content_type)
             published = True
@@ -182,7 +183,9 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
             if published or isinstance(error, CourseImageCopyError):
                 original.seek(0)
                 target.write(app, original, old_type)
-            if not isinstance(error, CourseImageWriteUnresolvedError):
+            if claimed == 1 and not isinstance(error, CourseImageWriteUnresolvedError):
+                # The conditional UPDATE also waits for an in-flight claim commit
+                # if its reply was lost. Never release a different writer's token.
                 with unit_of_work():
                     Resource.query.filter_by(
                         resource_id=key, image_write_token=token

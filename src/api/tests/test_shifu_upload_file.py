@@ -727,6 +727,56 @@ def test_unresolved_oss_copy_keeps_original_even_if_restore_returned(
     assert upload(test_client, owner, key, color="green")["code"] == DENIED
 
 
+@pytest.mark.parametrize("outcome", ["committed", "rolled-back", "other-writer"])
+def test_lost_claim_reply_releases_only_own_claim_before_writing(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    oss: Bucket,
+    monkeypatch: pytest.MonkeyPatch,
+    outcome: str,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    other = uuid.uuid4().hex
+    commit = Session.commit
+    interrupted = False
+
+    def lose_claim_reply(session: Session) -> None:
+        nonlocal interrupted
+        if interrupted or not session.scalar(
+            db.select(Resource.image_write_token).where(Resource.resource_id == key)
+        ):
+            commit(session)
+            return
+        interrupted = True
+        if outcome == "committed":
+            commit(session)
+        elif outcome == "other-writer":
+            session.rollback()
+            with db.engine.begin() as connection:
+                connection.execute(
+                    db.update(Resource)
+                    .where(Resource.resource_id == key)
+                    .values(image_write_token=other)
+                )
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "commit", lose_claim_reply)
+        result = upload(test_client, owner, key, color="blue")
+    assert interrupted
+    assert result["code"] != 0
+    assert oss.puts == [key]
+    assert oss.objects[key][0] == png("red")
+    (row,) = snapshot(app, key)
+    if outcome == "other-writer":
+        assert row["image_write_token"] == other
+    else:
+        assert row["image_write_token"] is None
+        assert upload(test_client, owner, key, color="green")["data"] == url
+
+
 def test_lost_commit_reply_checks_current_claim_before_restoring(
     app: Flask,
     test_client: FlaskClient,
