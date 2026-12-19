@@ -1151,7 +1151,13 @@ def _copies_only_this_control(
     response: ModelResponse, spec: InteractionSpec, questions: tuple[_Question, ...]
 ) -> bool:
     """Recognize an exact copy of an answered control beside its real tool call."""
-    if sum(isinstance(p, ToolCallPart) for p in response.parts) != 1:
+    if (
+        sum(
+            isinstance(p, ToolCallPart) and p.tool_name in ("interact", "finish")
+            for p in response.parts
+        )
+        != 1
+    ):
         return False
     text = "".join(p.content for p in response.parts if isinstance(p, TextPart)).strip()
     if not (text.startswith("<control>") and text.endswith("</control>")):
