@@ -117,7 +117,9 @@ class CompleteFeedback(AbstractCapability[Deps]):
         if not isinstance(last, ModelRequest) or not retries:
             deps.feedback_repair_tools = None
             return request_context
-        if deps.feedback_repairs >= MAX_FEEDBACK_REPAIRS:
+        if deps.feedback_repairs_remaining is None:
+            deps.feedback_repairs_remaining = MAX_FEEDBACK_REPAIRS
+        if deps.feedback_repairs_remaining == 0:
             message = (
                 "Answer feedback tool calls remain incomplete after "
                 f"{MAX_FEEDBACK_REPAIRS} repairs"
@@ -225,7 +227,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
                     deps, response, retries, returned
                 )
                 notice += " Keep each rejected remember call's original key and scope."
-        deps.feedback_repairs += 1
+        deps.feedback_repairs_remaining -= 1
         parts = [
             replace(
                 part,
