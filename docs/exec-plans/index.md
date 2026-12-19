@@ -34,6 +34,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Route text models by LiteLLM's rules](./active/litellm-provider-compat.md)
 - [Local storage response safety](./active/local-storage-response-safety.md)
 - [Keep Authored Input Hints Out of Choice Buttons](./active/markdownflow-authored-inputs.md)
+- [Hand Authored Controls to the Model Already Parsed](./active/markdownflow-parsed-controls.md)
 - [Use one question for MarkdownFlow answers](./active/markdownflow-question-interactions.md)
 - [MarkdownFlow total input budget](./active/markdownflow-total-input-budget.md)
 - [MarkdownFlow 2.0: rewind a lesson to an earlier turn](./active/mdf2-agent-lesson-rewind.md)
