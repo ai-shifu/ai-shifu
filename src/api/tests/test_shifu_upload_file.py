@@ -699,25 +699,42 @@ def test_oss_backup_cleanup_failure_does_not_undo_commit(
     assert row["image_sha256"] == hashlib.sha256(png("blue")).hexdigest()
 
 
+@pytest.mark.parametrize("source_read", [False, True])
 def test_unresolved_oss_copy_keeps_original_even_if_restore_returned(
     app: Flask,
     test_client: FlaskClient,
     owner: Account,
     oss: Bucket,
     monkeypatch: pytest.MonkeyPatch,
+    source_read: bool,
 ) -> None:
     url = upload(test_client, owner)["data"]
     key = url.split("/")[-1]
-    oss.defer_copy = True
-    delete = oss.delete_object
+    if source_read:
+        copy = oss.copy_object
 
-    def fail_first_delete(_name: str) -> None:
-        monkeypatch.setattr(oss, "delete_object", delete)
-        raise TimeoutError
+        def publish_late(src: str, staged: str, dest: str, headers: dict) -> None:
+            # The provider has already read the source when the client times out.
+            assert src == "shared"
+            assert headers["x-oss-copy-source-if-match"] == oss.etags[staged]
+            accepted = oss.objects[staged]
+            oss.pending.append(lambda: oss._store(dest, accepted))
+            monkeypatch.setattr(oss, "copy_object", copy)
+            raise TimeoutError
 
-    monkeypatch.setattr(oss, "delete_object", fail_first_delete)
+        monkeypatch.setattr(oss, "copy_object", publish_late)
+    else:
+        oss.defer_copy = True
+        delete = oss.delete_object
+
+        def fail_first_delete(_name: str) -> None:
+            monkeypatch.setattr(oss, "delete_object", delete)
+            raise TimeoutError
+
+        monkeypatch.setattr(oss, "delete_object", fail_first_delete)
     assert upload(test_client, owner, key, color="blue")["code"] != 0
     assert oss.objects[key][0] == png("red")
+    assert upload(test_client, owner, key, color="green")["code"] == DENIED
     oss.release_pending()
     assert oss.objects[key][0] == png("blue")
     (row,) = snapshot(app, key)
@@ -850,8 +867,13 @@ def test_lost_oss_reply_cannot_replace_the_restored_original(
     oss.release_pending()
 
     assert result["code"] != 0
-    assert snapshot(app, key) == before
     assert oss.objects[key] == (png("red"), "image/png")
+    if ordering == "copy-after-restore":
+        # The caller cannot know whether the provider already read the source.
+        assert snapshot(app, key)[0]["image_write_token"]
+        assert upload(test_client, owner, key, color="green")["code"] == DENIED
+        return
+    assert snapshot(app, key) == before
     assert upload(test_client, owner, key, color="green")["data"] == url
     assert oss.objects[key][0] == png("green")
 

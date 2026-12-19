@@ -79,6 +79,11 @@ fails, restore the original while the request still holds the claim.
 Database and storage commits are separate. A worker crash, failed restore
 or unresolved write can leave a claim behind. Recovery is manual.
 
+Deleting a staged OSS source does not settle a timed-out public COPY.
+If the replacement's distinct bytes are already visible under the claim,
+rollback can finish normally. Otherwise keep both the backup and the
+claim even when the restore returns, since the COPY can still arrive.
+
 1. Use the logged provider and resource ID to find the row. Stop writes to
    that resource and wait for outstanding storage operations to finish.
    Verify the origin and the current `image_write_token`.

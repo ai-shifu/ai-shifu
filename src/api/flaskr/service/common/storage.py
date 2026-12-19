@@ -227,10 +227,6 @@ class CourseImageCopyError(Exception):
     """The public copy may have succeeded despite a failed response."""
 
 
-class CourseImageWriteUnresolvedError(CourseImageCopyError):
-    """A public write was sent and can still replace the restored object."""
-
-
 def _delete_stored_object(bucket: object, key: str) -> bool:
     """Remove a staging object and report whether that removal finished."""
     delete = getattr(bucket, "delete_object", None)
@@ -350,10 +346,10 @@ class CourseImageTarget(StorageUploadResult):
                     headers={"x-oss-copy-source-if-match": uploaded.etag},
                 )
             except Exception as error:
-                if not _delete_stored_object(bucket, staging):
-                    raise CourseImageWriteUnresolvedError from error
+                # Removing the source cannot cancel a COPY that already read it.
                 raise CourseImageCopyError from error
-            _delete_stored_object(bucket, staging)
+            finally:
+                _delete_stored_object(bucket, staging)
             return
 
         path = Path(self.location)

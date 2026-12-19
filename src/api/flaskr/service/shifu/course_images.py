@@ -13,7 +13,6 @@ from flaskr.service.common.models import raise_error
 from flaskr.service.common.oss_utils import get_image_content_type
 from flaskr.service.common.storage import (
     CourseImageCopyError,
-    CourseImageWriteUnresolvedError,
     resolve_course_image,
 )
 from flaskr.service.resource.models import Resource
@@ -100,6 +99,21 @@ def _still_claimed(key: str, token: str) -> bool:
         )
 
 
+def _copy_reached_destination(
+    target: CourseImageTarget, prior: str, replacement: str
+) -> bool:
+    # A lost COPY reply is conclusive only if this writer's distinct bytes
+    # reached the public key while it held the exclusive claim.
+    if prior == replacement:
+        return False
+    try:
+        with tempfile.TemporaryFile() as current:
+            target.snapshot(current)
+            return image_digest(current) == replacement
+    except Exception:
+        return False
+
+
 def _finish_backup(
     app: Flask,
     target: CourseImageTarget,
@@ -179,10 +193,14 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
                 raise
             # A failed staging PUT cannot change the public image. Only a
             # completed write or an attempted public copy needs restoration.
-            if published or isinstance(error, CourseImageCopyError):
+            copy_error = isinstance(error, CourseImageCopyError)
+            pending = copy_error and not _copy_reached_destination(
+                target, expected, new_digest
+            )
+            if published or copy_error:
                 original.seek(0)
                 target.write(app, original, old_type)
-            if claimed == 1 and not isinstance(error, CourseImageWriteUnresolvedError):
+            if claimed == 1 and not pending:
                 # The conditional UPDATE also waits for an in-flight claim commit
                 # if its reply was lost. Never release a different writer's token.
                 with unit_of_work():
