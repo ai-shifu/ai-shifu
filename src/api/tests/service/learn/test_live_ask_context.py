@@ -156,3 +156,45 @@ def test_ask_reuses_resolved_values_including_empty_values(
         f"<course_prompt>\n{expected_course}\n</course_prompt>"
         in result.system_instruction
     )
+
+
+def test_ask_keeps_authored_braces_separate_from_learner_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A matching memory entry may supply context but cannot rewrite the course."""
+    app = Flask("ask-literal-course")
+    monkeypatch.setattr(context, "load_ask_history", lambda **_kwargs: [])
+    course = (
+        "Use the topic the learner chose.\n"
+        "Literal {{goal}}, {{ missing }}, {{sys_user_nickname}}, {{sys_user_background}}.\n"
+        "?[{{ What would you like to learn? }} ...Topic]"
+    )
+    profiles = {
+        "sys_user_nickname": "Alex",
+        "sys_user_background": "Teacher",
+        "goal": "Geometry",
+        "What would you like to learn?": "Calculus",
+    }
+    with app.app_context():
+        result = context.build_ask_conversation_context(
+            app,
+            user_info=SimpleNamespace(user_id="user-1"),
+            shifu_bid="course-1",
+            outline_item_bid="outline-1",
+            progress_record_bid="progress-1",
+            ask_info=SimpleNamespace(
+                ask_prompt="Literal {{shifu_system_message}}.\n{shifu_system_message}"
+            ),
+            course_system_prompt=course,
+            use_learner_language=False,
+            runtime_language="en-US",
+            runtime_profiles=profiles,
+        )
+    for messages in (result.llm_messages, result.provider_messages):
+        prompt = messages[0]["content"]
+        assert f"<course_prompt>\n{course}\n</course_prompt>" in prompt
+        assert prompt.count("<course_prompt>") == 1
+        assert '<preferred_address>\n"Alex"\n</preferred_address>' in prompt
+        assert '<learner_profile>\n"Teacher"\n</learner_profile>' in prompt
+        assert '"goal":"Geometry"' in prompt.split("<course_memory>")[1]
+    assert result.system_instruction.startswith("Literal {{shifu_system_message}}.")

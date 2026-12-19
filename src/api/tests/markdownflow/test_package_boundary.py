@@ -31,19 +31,19 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
     assert len(hashes) == 15
     # Record reviewed runtime guidance changes and keep the historical fixture intact.
     hashes["system"] = (
-        "e43550e0201c5f51a111d15df1644f5bed2c72d592e4987d37104a88c6e6ead4"
+        "de4c281838e07c99c7ab1cc7c402772036087ab6e17842570d5d4e0ecf56c1f6"
     )
     hashes["exercise_statistics"] = (
         "a3a239ad85b130d3832a2f26caa9e129e370edc738a615c883cbe5a0e2f5ebce"
     )
     hashes["v1_syntax"] = (
-        "6a0de8d53d1deb70568cab2942109378c561172f303a5e05e3dc3e7156e3c3a6"
+        "cec1a2a7dadf50cc9424a7f11c91a5256b7856d993dc908991b87cdc53f64bc1"
     )
     hashes["memory_policy"] = (
-        "d9ce15b4347eb9f387dbde81f76cc5241b179c82cd6f8beaed136f3d7a4368fe"
+        "9194b965f81deda7cf2fe283fba7e85216aa71dc783497954216c261849140d3"
     )
     hashes["memory_unrestricted"] = (
-        "0cce2b9128a3e996a8d901278bc9bc7893ce5a831fb4eedd2ea21a455f674256"
+        "9047489395bed62898e5325dc69536acc4fe04a1010a88b691335eb594f008ed"
     )
     hashes["answer_review"] = (
         "452257d8753456324563690ab237ad596f5ab736fca83e5999efb21402bf6848"

@@ -47,11 +47,10 @@ class _ReplacementSegment:
 
 
 def extract_variables_from_text(text: str) -> list[str]:
-    """List unique memory keys from question bindings, declarations and references.
+    """Inventory markers for the existing authoring and save paths.
 
-    A leading ``{{question}}`` in a control supplies its question text. In prose
-    the same marker refers to the answer. This inventory includes both uses
-    as well as percent-prefixed markers.
+    Only a leading marker in an interaction supplies its question. The inventory
+    still includes markers in prose for compatibility with saved definitions.
     """
     return sorted(
         {

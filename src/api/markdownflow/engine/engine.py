@@ -112,7 +112,6 @@ from .script import (
     detect_syntax,
     final_preserved_line,
     render_first_prompt,
-    substitute_variables,
     substitution_names,
 )
 from .segmenter import Narration, Segmenter, SegmentPiece
@@ -732,7 +731,7 @@ class Engine:
         whether the learner explicitly asked to remember the proposed value.
 
         `memory_context_limit` bounds the initial memory JSON payload, including legacy
-        histories projected for a resumed request. It never bounds exact script substitution,
+        histories projected for a resumed request. It never bounds the authored script,
         answers or conversation history. None retains portable hosts' previous rendering.
 
         `memory_readonly_prefixes` prevents tools and named answers from overwriting
@@ -1436,16 +1435,6 @@ class Engine:
             else ""
         )
         final_line = final_preserved_line(session.script.script) if carried_on else None
-        if final_line is not None:
-            # Use the prompt's substitution rules, and keep both original and rendered
-            # uniqueness checks: distinct author blocks can render to the same text.
-            final_line = final_preserved_line(
-                substitute_variables(
-                    session.script.script,
-                    session.all_memory(),
-                    collected=collected_names(session.script.script),
-                )
-            )
         final_line_text = (
             "".join(_display_text(final_line).split()) if final_line else ""
         )

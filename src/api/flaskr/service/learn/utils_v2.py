@@ -1,11 +1,10 @@
 """Build prompts, variables, Ask metadata, and generated blocks."""
 
-import re
-
 from flask import Flask
 from flaskr.api.llm.model_selection import selection_metadata, selection_model
 from flaskr.service.common import raise_error
 from flaskr.service.learn.models import LearnGeneratedBlock
+from flaskr.service.learn.prompt_fields import extract_variables, safe_format_template
 from flaskr.service.memory.api import load_memory
 from flaskr.service.shifu.consts import ASK_MODE_DEFAULT, ASK_MODE_DISABLE
 from flaskr.service.shifu.models import (
@@ -63,38 +62,6 @@ class AskInfo:
             "ask_mode": self.ask_mode,
             "ask_provider_config": self.ask_provider_config,
         }
-
-
-def extract_variables(template: str) -> list:
-    # Match all {xxx} or {{xxx}} in the template
-    """Extract variables."""
-    pattern = r"\{{1,2}([^{}]+)\}{1,2}"
-    matches = re.findall(pattern, template)
-    # Retired cross-course aliases and format expressions are not variable names.
-    variables = [
-        m.strip()
-        for m in matches
-        if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]*", m.strip())
-    ]
-    return list(set(variables))
-
-
-def safe_format_template(template: str, variables: dict) -> str:
-    """Safe format template."""
-    # Replace {xxx} or {{xxx}} with values from variables dict, keep original if not found
-    pattern = re.compile(r"(\{{1,2})([^{}]+)(\}{1,2})")
-
-    def replacer(match: re.Match[str]) -> str:
-        _, var, _ = match.groups()
-        var_name = var.strip()
-        if (
-            re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]*", var_name)
-        ) and var_name in variables:
-            return str(variables[var_name])
-        # Otherwise, keep the original
-        return match.group(0)
-
-    return pattern.sub(replacer, template)
 
 
 def init_generated_block(

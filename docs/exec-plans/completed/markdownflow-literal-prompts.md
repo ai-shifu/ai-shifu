@@ -26,7 +26,8 @@ This scope supersedes the broader historical-normalization implementation.
 
 ## Surprises & Discoveries
 
-The model may still interpret references using memory. Keeping the existing Profile
+The later [question wording change](authored-question-wording.md) supersedes
+the former prose lookup and marker priority rules. Keeping the existing Profile
 machine-value validator avoids introducing a second interaction protocol. Existing
 sessions already contain expanded prompt history; the approved scope preserves it.
 The initial simplification still maintained dynamic rebuilding for old expanded

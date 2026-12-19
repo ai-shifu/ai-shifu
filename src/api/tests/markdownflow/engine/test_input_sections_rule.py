@@ -38,8 +38,8 @@ def test_the_first_message_uses_the_section_names_the_rule_gives() -> None:
         assert tag in script_source
 
 
-def test_the_notation_asks_the_authored_question_and_references_its_answer() -> None:
-    """A short question has the same meaning in prose and in the tool call."""
+def test_only_a_leading_control_marker_defines_a_question() -> None:
+    """The question goes in the control. A later instruction describes the answer."""
     notation = (_PROMPTS / "syntax.md").read_text()
     assert "variable name" not in notation
     assert (
@@ -48,7 +48,8 @@ def test_the_notation_asks_the_authored_question_and_references_its_answer() -> 
     )
     assert "Ask it in prose before calling `interact`" in notation
     assert "copy the same text into `interact.question`" in notation
-    assert "`{{question}}` refers to the answer" in notation
+    assert "Recommend a practice task for the topic the learner chose" in notation
+    assert all(part.endswith("?[") for part in notation.split("{{")[:-1])
     assert "?[%" not in notation
     assert "?[Next question]" not in notation
 

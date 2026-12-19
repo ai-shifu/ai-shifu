@@ -158,13 +158,13 @@ Keep PR title/body aligned with the final implementation and verification.
 
 ## Validation and Acceptance
 
-Cover standard and legacy bindings, ordinary references that grant no permission,
+Cover standard and legacy bindings, prose markers that grant no permission,
 old-memory isolation, options and text hints, actual named-answer writes,
 save/restore/replay, Profile validation and existing serialized controls.
 Frontend tests execute the installed public renderer; mock host tests verify
 learning/preview/Profile payloads and navigation. Historical prompt fixtures stay
 unchanged; the prompt hash guard explicitly permits only the three changed
-binding/reference instruction resources.
+interaction instruction resources.
 
 The five-control Session matrix runs in Backend Tests. The installed renderer
 matrix runs in Frontend Checks and covers both binding spellings, exact option

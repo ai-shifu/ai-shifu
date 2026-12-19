@@ -206,7 +206,7 @@ def _evidence(messages: list[dict[str, str]]) -> dict[str, Any]:
 
 def test_full_script_and_native_session_survive_between_questions() -> None:
     calls: list[list[ModelMessage]] = []
-    document = "Collect %{{goal}} and %{{pace}} in two questions, then finish."
+    document = "?[{{goal}}...Your goal]\n?[{{pace}}...Your pace]\nFinish."
 
     async def script(messages: list[ModelMessage], _info: AgentInfo) -> StreamChunks:
         calls.append(messages)
@@ -258,7 +258,7 @@ def test_full_script_and_native_session_survive_between_questions() -> None:
     )
     assert _terminal(final)["done"] is True
     assert _terminal(final)["profile_draft"] == "Private learner profile."
-    assert saved.document in str(calls[0])
+    assert saved.document in calls[0][0].parts[0].content
     assert resumed.store.load(view["session_id"]).engine_session["id"] == engine_id
 
 
@@ -272,8 +272,8 @@ def test_two_browser_sessions_keep_answers_revisions_and_replays_independent() -
             yield {0: _interact()}
 
     _app, runtime, _factories = _runtime(script)
-    first = _start(runtime, "Collect %{{learning_goal}} and finish.")
-    second = _start(runtime, "Collect %{{learning_goal}} and finish.")
+    first = _start(runtime, "?[{{learning_goal}}...Your goal]\nFinish.")
+    second = _start(runtime, "?[{{learning_goal}}...Your goal]\nFinish.")
     _run(runtime, first)
     _run(runtime, second)
     before_second = runtime.store.load(second["session_id"]).to_cache_payload()
@@ -334,7 +334,7 @@ def test_rewind_replaces_a_completed_answer_branch_and_replays_the_result(
             yield _finish()
 
     _app, runtime, factories = _runtime(script)
-    view = _start(runtime, "Collect %{{goal}} and %{{pace}}, then finish.")
+    view = _start(runtime, "?[{{goal}}...Your goal]\n?[{{pace}}...Your pace]\nFinish.")
     _run(runtime, view)
     _run(
         runtime,
@@ -403,7 +403,7 @@ def test_rejected_rewind_preserves_the_finished_profile_and_request_revision() -
             yield {0: _interact()}
 
     _app, runtime, factories = _runtime(script)
-    view = _start(runtime, "Collect %{{learning_goal}} and finish.")
+    view = _start(runtime, "?[{{learning_goal}}...Your goal]\nFinish.")
     _run(runtime, view)
     _run(
         runtime,
@@ -446,7 +446,7 @@ def test_rewind_summary_failure_keeps_the_previous_draft_and_evidence() -> None:
             yield {0: _interact()}
 
     _app, runtime, _factories = _runtime(script)
-    view = _start(runtime, "Collect %{{learning_goal}} and finish.")
+    view = _start(runtime, "?[{{learning_goal}}...Your goal]\nFinish.")
     _run(runtime, view)
     _run(
         runtime,
@@ -636,7 +636,7 @@ def test_native_batch_answers_persist_independently_and_exact_replay_keeps_the_s
             }
 
     app, runtime, factories = _runtime(script)
-    view = _start(runtime, "Collect %{{goal}} and %{{pace}}, then finish.")
+    view = _start(runtime, "?[{{goal}}...Your goal]\n?[{{pace}}...Your pace]\nFinish.")
     opening = _run(runtime, view)
     assert _terminal(opening)["pending_interaction_ids"] == ["goal", "pace"]
     assert [
@@ -747,7 +747,11 @@ def test_model_memory_notes_do_not_become_private_profile_facts() -> None:
 
     _app, runtime, _factories = _runtime(script)
     runtime._provider_factory = lambda *_args: summary
-    view = _start(runtime, "Collect %{{goal}} and allow a working note %{{scratch}}.")
+    # Retain the explicit declaration from a saved questionnaire so the
+    # engine can accept this note without a separate learner request.
+    view = _start(
+        runtime, "Allow a working note %{{scratch}}.\n?[{{goal}}...Your goal]"
+    )
     _run(runtime, view)
     final = _run(
         runtime,
@@ -776,7 +780,7 @@ def test_private_summary_failure_keeps_the_pending_native_answer_retryable() -> 
             yield {0: _interact()}
 
     _app, runtime, _factories = _runtime(script)
-    view = _start(runtime, "Collect %{{learning_goal}} and finish.")
+    view = _start(runtime, "?[{{learning_goal}}...Your goal]\nFinish.")
     _run(runtime, view)
     original = runtime.store.load(view["session_id"]).to_cache_payload()
 

@@ -651,7 +651,7 @@ def storage_scope(app: object) -> object:
         row = PublishedOutlineItem(
             shifu_bid=course,
             outline_item_bid=outline,
-            content="Collect %{{practice_code}}.\n```md\n%{{example}}\n```",
+            content="?[{{practice_code}}...Enter the code]\n```md\n?[{{example}} A | B]\n```",
             title="Lesson",
             position="1",
         )
@@ -697,7 +697,7 @@ def test_policy_uses_retained_course_bound_main_script(
                 PublishedOutlineItem(
                     shifu_bid=scope.course,
                     outline_item_bid=scope.outline,
-                    content="Collect %{{future}}.",
+                    content="?[{{future}}...Your answer]",
                     title="New lesson",
                     position="1",
                 )
@@ -946,7 +946,7 @@ def test_retired_published_script_keeps_its_own_memory_permission(
                 PublishedOutlineItem(
                     shifu_bid=scope.course,
                     outline_item_bid=scope.outline,
-                    content="Collect %{{newly_declared}}.",
+                    content="?[{{newly_declared}}...Your answer]",
                     title="Republished lesson",
                     position="1",
                 )

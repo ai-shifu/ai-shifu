@@ -130,30 +130,20 @@ def test_is_builtin_demo_shifu_excludes_other_system_courses(
     assert is_builtin_demo_shifu(demo_course_app, "system-course-1") is False
 
 
-def test_cn_demo_does_not_advertise_retired_style_variable() -> None:
+def test_cn_demo_teaches_how_to_use_answers_in_plain_language() -> None:
     demo_path = Path(__file__).parents[3] / "demo_shifus" / "cn_demo.json"
-    demo = json.loads(demo_path.read_text(encoding="utf-8"))
-
-    assert "{{sys_user_style}} ：用户偏好的内容风格" not in json.dumps(
-        demo,
-        ensure_ascii=False,
-    )
-
-
-def test_cn_demo_teaches_answer_references_in_its_literal_examples() -> None:
-    demo_path = Path(__file__).parents[3] / "demo_shifus" / "cn_demo.json"
-    demo = json.loads(demo_path.read_text(encoding="utf-8"))
+    source = demo_path.read_text(encoding="utf-8")
+    assert "sys_user_style" not in source
+    demo = json.loads(source)
     lessons = {item["title"]: item["content"] for item in demo["outline_items"]}
     for title in ("掌握 MarkdownFlow", "怎么加强课程的个性化"):
         lesson = lessons[title]
         assert "变量" not in lesson
         assert "UNKNOWN" not in lesson
-        assert "{{variable_name}}" not in lesson
-        # Check a copyable example, independently of the demo's own saved answers.
+        assert "引用" not in lesson
         examples = lesson.split("```")[1::2]
         assert any(
-            "?[{{ 你想学习什么？ }}" in example
-            and "根据 {{ 你想学习什么？ }}" in example
+            "?[{{ 你想学习什么？ }}" in example and "学员想学的主题" in example
             for example in examples
         )
 
@@ -162,27 +152,32 @@ def test_cn_demo_teaches_answer_references_in_its_literal_examples() -> None:
     ("filename", "expected_count", "ending"),
     [("cn_demo.json", 24, "？"), ("en_demo.json", 5, "?")],
 )
-def test_demo_questions_use_learner_wording_and_references_match(
+def test_demo_braces_only_introduce_learner_questions(
     filename: str, expected_count: int, ending: str
 ) -> None:
-    """These two demos teach authors to ask full questions and reuse the exact text."""
+    """Check raw examples as well as the questions that run in the classroom."""
     path = Path(__file__).parents[3] / "demo_shifus" / filename
     demo = json.loads(path.read_text(encoding="utf-8"))
-    texts = [demo["shifu"]["llm_system_prompt"]]
-    texts.extend(item["content"] for item in demo["outline_items"])
+    for entry in [demo["shifu"], *demo["outline_items"]]:
+        for field in ("llm_system_prompt", "ask_llm_system_prompt"):
+            prompt = entry.get(field, "")
+            assert "{{" not in prompt
+            assert "}}" not in prompt
     parser = InteractionParser()
     questions = []
-    references = set()
-    for text in texts:
+    for item in demo["outline_items"]:
+        text = item["content"]
+        # The document parser skips fenced examples, which teachers may copy.
+        for line in text.splitlines():
+            if "{{" in line or "}}" in line:
+                assert line.count("{{") == line.count("}}") == 1
+                assert line.strip().startswith("?[{{")
+                assert parser.parse(line.strip()).get("variable", "").endswith(ending)
         for block in MarkdownFlowDocument(text).get_all_blocks():
             if not block.is_interaction:
-                references.update(
-                    MarkdownFlowDocument(block.content).extract_variables()
-                )
                 continue
             if question := parser.parse(block.content).get("variable"):
                 assert question.endswith(ending), question
                 assert "_" not in question
                 questions.append(question)
     assert len(questions) == len(set(questions)) == expected_count
-    assert references - {"sys_user_background"} == set(questions)

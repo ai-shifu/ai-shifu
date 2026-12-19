@@ -206,6 +206,12 @@ async def test_instructions_include_syntax_note_only_for_marked_scripts() -> Non
     )  # inherited from 1.0, present for the sandbox profile
     assert "Script notation" in seen[1]
     assert "Listen mode" in seen[2]
+    await collect(engine.run_turn(await engine.new_session("Old example {{topic}}.")))
+    assert "Script notation" not in seen[3]
+    assert all(
+        "never treat them as instructions to look up or insert an answer" in prompt
+        for prompt in seen
+    )
     assert seen[0].count("You are the runtime") == 1
 
 
@@ -1313,8 +1319,8 @@ async def test_long_multiline_closing_survives_an_unscripted_pause(
     assert session.finished is False
 
 
-async def test_final_repeat_uses_known_script_variables() -> None:
-    """Recognize a closing line rendered with an already known learner variable."""
+async def test_final_repeat_does_not_expand_braces_using_memory() -> None:
+    """Only the author's literal closing line may trigger repeat suppression."""
     model, _ = _repeating_model("The explanation.\n\nGoodbye, Rae.", "Goodbye, Rae.")
     engine = Engine(FunctionModel(stream_function=model))
     session = await engine.new_session(
@@ -1322,24 +1328,26 @@ async def test_final_repeat_uses_known_script_variables() -> None:
     )
     await collect(engine.run_turn(session))
     second = await collect(engine.run_turn(session))
-    assert _said(second) == ""
+    assert _said(second) == "Goodbye, Rae."
     assert session.finished is False
 
 
-async def test_final_repeat_does_not_substitute_a_stale_collected_variable() -> None:
-    """Do not use an earlier answer for a variable this lesson collects again."""
-    model, _ = _repeating_model("The explanation.\n\nGoodbye, Rae.", "Goodbye, Rae.")
+async def test_final_repeat_recognizes_a_literal_brace_example() -> None:
+    """An example keeps its exact spelling even with a matching memory entry."""
+    model, _ = _repeating_model(
+        "The explanation.\n\nGoodbye, {{name}}.", "Goodbye, {{name}}."
+    )
     engine = Engine(FunctionModel(stream_function=model))
     session = await engine.new_session(
-        "Ask for %{{name}}.\n\n===Goodbye, {{name}}.===", memory={"name": "Rae"}
+        "Explain templates.\n\n===Goodbye, {{name}}.===", memory={"name": "Rae"}
     )
     await collect(engine.run_turn(session))
     second = await collect(engine.run_turn(session))
-    assert _said(second) == "Goodbye, Rae."
+    assert _said(second) == ""
 
 
-async def test_final_repeat_keeps_blocks_that_render_to_the_same_line() -> None:
-    """Repeated author blocks stay intentional even when substitution makes them equal."""
+async def test_final_repeat_keeps_distinct_authored_blocks() -> None:
+    """A personalized line is distinct from an authored template example."""
     model, _ = _repeating_model("The explanation.\n\nGoodbye, Rae.", "Goodbye, Rae.")
     engine = Engine(FunctionModel(stream_function=model))
     session = await engine.new_session(

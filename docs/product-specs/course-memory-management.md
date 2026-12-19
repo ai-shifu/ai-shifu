@@ -2,7 +2,7 @@
 title: Course Memory Management
 status: implemented
 owner_surface: learner
-last_reviewed: 2026-11-08
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -38,10 +38,11 @@ a new request. Regeneration replay cannot restore an old named answer. Writes fr
 started before deletion cannot resurrect it. Course memory deletion and agent
 persistence lock the same course rows, without holding locks during model calls.
 
-On the next turn, deleted keys are removed from session memory and the known
-host-authored initial memory/script sections when the original rendering can be
-recognized safely. Unrecognized legacy sections remain classroom history.
-Conversation messages, original
+On the next turn, deleted keys are removed from session memory and the
+recognizable initial memory block. The
+[saved script and brief](../references/markdownflow-literal-prompts.md)
+stay intact, including any text expanded in historical sessions.
+Unrecognized legacy sections remain classroom history. Conversation messages, original
 answers, progress, and historical tool results remain available as classroom
 history; this is deletion of persistent course memory, not erasure of all past
 conversation. The interface explains this before confirmation. Deleting a
@@ -85,10 +86,6 @@ Account settings and other courses are unaffected. There is no schema migration.
 | course_id | string | current course business ID | high | pseudonymous | course adoption |
 | outcome | string | success / failed; result only | low | non-personal | completion ratio |
 
-New sessions retain the original values used for host script/constraints
-substitutions, including values omitted from the budgeted memory JSON. Deletion
-can therefore refresh those host sections after a value has changed. Legacy
-sessions without this snapshot keep the conservative matching fallback. Both
-1.0 and 2.0 persistence reject updates whose deletion generation changed while
+Both 1.0 and 2.0 persistence reject updates whose deletion generation changed while
 processing. The 1.0 runtime emits variable update events only after persistence
 succeeds.

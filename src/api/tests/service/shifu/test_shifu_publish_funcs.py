@@ -471,7 +471,7 @@ def test_publish_rejects_system_question_keys_before_retiring_current_version(
         assert LogPublishedStruct.query.filter_by(shifu_bid=shifu_bid).count() == 0
 
 
-def test_publish_preserves_system_variable_references(
+def test_publish_preserves_legacy_system_markers_in_prose(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flaskr.service.shifu import shifu_publish_funcs as module

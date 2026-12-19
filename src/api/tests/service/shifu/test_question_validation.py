@@ -47,7 +47,9 @@ def test_reserved_question_names_are_rejected(content: str) -> None:
         "?[{{sys_custom}}",
     ],
 )
-def test_system_references_and_literal_examples_remain_allowed(content: str) -> None:
+def test_legacy_system_markers_and_literal_examples_remain_allowed(
+    content: str,
+) -> None:
     assert_course_question_names_allowed(MarkdownFlowDocument(content))
 
 

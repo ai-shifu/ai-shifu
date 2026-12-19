@@ -78,37 +78,38 @@ when it is a short label. Changing the question
 creates a different entry. Existing stored entries and original answer history
 keep their identities. See [Learner Memory Admission](../product-specs/learner-memory-admission.md).
 
-## Authored memory key names
+## Authored questions and saved answers
 
-In a MarkdownFlow interaction, the leading marker contains the question the
-model asks in prose before showing the controls. In lesson prose, the same
-marker references the answer. Read from `{{` to the first
-literal `}}`, trim the body's leading and trailing Python whitespace, and
+Use double braces only at the start of a MarkdownFlow interaction to define
+the question. The model asks it in prose before showing the controls. When
+later teaching depends on the answer, describe which answer to use and how
+to use it in ordinary language.
+
+```md
+?[{{ What would you like to learn? }}...Share your goal]
+
+Choose an example that helps the learner reach the goal they just described.
+```
+
+The engine stores eligible answers under the exact question text. For example,
+`?[{{ Which topic interests you? }} Art | Science]` records the selection
+under `Which topic interests you?`. Older interactions with a percent prefix,
+such as `?[%{{ Which topic interests you? }} Art | Science]`, work the same way.
+
+### Parsing and compatibility
+
+Read from `{{` to the first literal `}}` in the question marker,
+trim the body's leading and trailing Python whitespace, and
 require a nonempty result without C0/C1 controls or U+2028/U+2029. Preserve
 internal spaces, repeated spaces, punctuation, Unicode, quotes and backslashes
 exactly. There is no expression evaluation, quote decoding, backslash decoding
 or recursive recognition of markers inside a key. A literal `}}` remains a
 reserved sequence and cannot be part of a name.
 
-For example, `?[{{ What is your gender? }} Male | Female | Private]` stores the selected
-answer under `What is your gender?`. `{{ What is your gender? }}` references that same key.
-`user  name` keeps its two internal spaces. Generate markers with padding on
-both sides (`{{ key }}`) to preserve a key ending in a single `}`. FEFF is key
+`user  name` keeps its two internal spaces. Pad the question inside
+both braces to preserve a key ending in a single `}`. FEFF is key
 content, not trim whitespace. The exact trim set and shared conformance cases
 are owned by the [coordinated MarkdownFlow specification change](https://github.com/ai-shifu/markdown-flow/pull/11).
-
-A question can also collect a free-text answer:
-
-```md
-?[{{ What would you like to learn? }}...Share your goal]
-
-Use {{ What would you like to learn? }} to choose a relevant example.
-```
-
-The percent-prefixed form
-`?[%{{ What would you like to learn? }}...Share your goal]` has the same meaning.
-In `?[{{learning_goal}}...Share your goal]`, the question and key are both
-`learning_goal`, and a later `{{learning_goal}}` reads that answer directly.
 
 Names are case-sensitive and are not normalized. Changing a question or its
 punctuation creates a different key; it does not rename an existing answer.
@@ -120,16 +121,17 @@ reserved question bindings in both `?[{{sys_name}} ...]` and
 answers remain in the course. A question such as `sex` does not update an
 account field.
 
-Body references such as `{{sys_user_nickname}}` remain valid and do not create
-course-owned definitions. Code examples, comments, escaped interactions and
-other literal Markdown are not question declarations. Existing stored answers
+Saving a draft still inventories legacy markers for compatibility and can
+create missing course definitions. This does not assign a meaning to those
+markers in the lesson body. System field markers in prose do not create
+course-owned definitions. Code examples, comments, escaped interactions and other literal
+Markdown are not question declarations. Existing stored answers
 and published courses are not migrated or deleted; a historical draft with a
 reserved question must be corrected before it can be saved or published again.
 
 Both frontend editors use the shared `remark-flow` name helper rather than
 independent character whitelists. The Python library and vendored engine run
-the same conformance corpus. Question bindings and references follow the same
-text rules. Option parsing starts after the complete question marker.
+the same conformance corpus. Option parsing starts after the complete question marker.
 A `]`, `|`, `//` or `...` inside that marker is key content, not an interaction
 operator. In MarkdownFlow 2.0, the binding text also supplies the displayed
 question. MarkdownFlow 1.0 authors write the learner-facing question separately.

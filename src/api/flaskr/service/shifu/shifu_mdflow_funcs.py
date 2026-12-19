@@ -288,7 +288,7 @@ def save_shifu_mdflow(
 
                 variables = markdown_flow.extract_variables()
                 for variable in variables:
-                    # System references never declare course-owned questions.
+                    # Legacy system markers never declare course-owned questions.
                     if variable.startswith("sys_"):
                         continue
                     exist_variable = next(
