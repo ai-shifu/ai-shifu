@@ -2,7 +2,7 @@
 title: Hand Authored Controls to the Model Already Parsed
 status: in-progress
 owner_surface: learner
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-19
 canonical: false
 ---
 
@@ -39,9 +39,18 @@ on asking the question in prose.
   agree on.
 - [x] 2026-12-14 07:40 UTC: Rebased on `main` again as one commit and repeated
   the live comparison on the per-session version.
-- [ ] 2026-12-14 07:40 UTC: Await review.
+- [x] 2026-12-19 22:27 UTC: Reproduced the review cases with offline models.
+  Fixed silent feedback retries, opening choices, continuation after a hint,
+  literal examples and text inputs without hints.
+- [ ] 2026-12-19 22:27 UTC: Await review of the revised branch.
 
 ## Surprises & Discoveries
+
+The course streams ordinary answer feedback. When a silent duplicate call
+triggered a retry asking for feedback, the repair hook instructed the model
+to send only a tool call and suppressed the new prose. A passing answer
+could finish without confirmation. An incorrect answer could exhaust the
+repair budget before showing a hint.
 
 Missing questions track model capability far more than prompt wording. With
 the unchanged prompts, three larger OpenAI models asked every question while
@@ -127,8 +136,26 @@ parser.
   stored model responses would change the history several modules read; the
   retry message tells the model what the learner was not shown, and the usual
   withheld text is the tag itself.
+- 2026-12-19: Compare the restored control only on the turn that returns its
+  answer. Check the prose before the call with the stream markup filter.
+  A silent repeat permits new model prose on the next feedback repair.
+  A printed copy beside that same real call can be dismissed when it
+  matches the answered control. Other printed questions still block
+  completion across retries.
+- 2026-12-19: Follow the syntax parser for text bindings without hints and
+  longer preservation fences. Mask variable markers at their original
+  offsets so delimiters inside a name cannot end an example early.
 
 ## Outcomes & Retrospective
+
+The December 19 offline tests exercise both feedback outcomes and reload
+the saved session to verify that the model's feedback appears once. A hint
+followed by a separate continuation now takes three model requests across
+the lesson, down from six. Running the same four test files against
+`7b28d0e8d` reproduced 22 failures. All 248 tests passed after the repairs.
+All 33 offline replays matched their expected
+outcomes, including two deliberate failure cases. The live comparisons
+below predate these fixes.
 
 Before the rebase, on DeepSeek V4.1 Flash at temperature 0.3 with 180
 conversations per arm: missing questions fell from 14 of 199 to 2 of 199,
@@ -191,6 +218,8 @@ none this time; one run does not show that as an improvement.
   the script section of the first message.
 - `src/api/markdownflow/engine/interaction_markup.py`: the stream filter and
   the retry text for a tag written as content.
+- `src/api/markdownflow/engine/feedback_repair.py`: permissions for model
+  prose on the next streamed answer repair.
 - `src/api/markdownflow/engine/prompts/syntax_controls.md`: what the model is
   told in a parsed-controls lesson, in place of `syntax.md`.
 - `src/api/flaskr/service/learn/agent/run_agent.py`: the course runtime asks
@@ -221,7 +250,10 @@ question only, and the interaction is raised through the tool. A model that
 answers a submission with nothing but the same question is asked again and
 goes on with feedback. A model that opens a lesson with the call alone is
 asked to deliver the teaching and the question first; if it never does, the
-control is still shown on the last attempt.
+control is still shown on the last attempt. A choice without a binding
+needs opening prose, while one navigation button can stand alone. A
+question binding without a hint must save its own answer even when the
+next input has a hint.
 
     cd src/api && python -m pytest tests/markdownflow/ -q
     cd src/api && python scripts/evaluate_mdf_interactions.py --suite all
