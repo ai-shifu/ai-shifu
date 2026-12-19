@@ -1,4 +1,4 @@
-"""Course models are authoritative for lessons, preview, and follow-up."""
+"""Course models are authoritative for lessons, preview, and Ask."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 from flaskr.dao import db
 from flaskr.service.learn.agent import lesson_entry
 from flaskr.service.learn.ask.context import resolve_course_system_prompt
-from flaskr.service.learn.utils_v2 import get_follow_up_info_v2
+from flaskr.service.learn.utils_v2 import get_ask_info_v2
 from flaskr.service.shifu.models import (
     DraftOutlineItem,
     DraftShifu,
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 @pytest.mark.parametrize("course_model", ["course-main", "", "   ", " course-main "])
 @pytest.mark.parametrize("ask_model", ["course-ask", ""])
 @pytest.mark.parametrize("outline_ask_mode", [5101, 5102, 5103])
-def test_course_settings_drive_lessons_and_follow_up(
+def test_course_settings_drive_lessons_and_ask(
     app: Flask,
     preview: bool,
     course_model: str,
@@ -48,14 +48,14 @@ def test_course_settings_drive_lessons_and_follow_up(
             llm_temperature=Decimal("0.7"),
             ask_llm=ask_model,
             ask_enabled_status=5103,
-            ask_llm_system_prompt="Course follow-up prompt",
+            ask_llm_system_prompt="Course Ask prompt",
             ask_llm_temperature=Decimal("0.4"),
             llm_system_prompt="Course teaching prompt",
         )
         chapter = outline_type(
             shifu_bid=shifu_bid,
             outline_item_bid=chapter_bid,
-            ask_llm_system_prompt="Chapter follow-up prompt",
+            ask_llm_system_prompt="Chapter Ask prompt",
             ask_enabled_status=5103,
         )
         lesson = outline_type(
@@ -63,7 +63,7 @@ def test_course_settings_drive_lessons_and_follow_up(
             outline_item_bid=lesson_bid,
             parent_bid=chapter_bid,
             content="Teach this lesson.",
-            ask_llm_system_prompt="Lesson follow-up prompt",
+            ask_llm_system_prompt="Lesson Ask prompt",
             ask_enabled_status=outline_ask_mode,
             type=401,
         )
@@ -126,12 +126,10 @@ def test_course_settings_drive_lessons_and_follow_up(
         assert agent_settings.model == expected_model
         assert float(agent_settings.temperature) == expected_temperature
 
-        info = get_follow_up_info_v2(app, shifu_bid, lesson_bid, "", is_preview=preview)
+        info = get_ask_info_v2(app, shifu_bid, lesson_bid, "", is_preview=preview)
         assert info.ask_model == ask_model
         assert info.ask_prompt == (
-            "Chapter follow-up prompt"
-            if outline_ask_mode == 5101
-            else "Lesson follow-up prompt"
+            "Chapter Ask prompt" if outline_ask_mode == 5101 else "Lesson Ask prompt"
         )
         assert info.model_args == {"temperature": Decimal("0.4")}
         assert info.ask_mode == (5103 if outline_ask_mode == 5101 else outline_ask_mode)
@@ -139,9 +137,7 @@ def test_course_settings_drive_lessons_and_follow_up(
         lesson.ask_enabled_status = 5101
         course.ask_enabled_status = 5102
         db.session.commit()
-        disabled = get_follow_up_info_v2(
-            app, shifu_bid, lesson_bid, "", is_preview=preview
-        )
+        disabled = get_ask_info_v2(app, shifu_bid, lesson_bid, "", is_preview=preview)
         assert disabled.ask_mode == 5102
         assert disabled.ask_model == ask_model
         db.session.rollback()

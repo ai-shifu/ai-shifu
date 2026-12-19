@@ -4,7 +4,7 @@ This module owns learner memory: course-scoped variable values and the global
 rows that mirror system profile keys (`course_values.py`), course memory
 listing and deletion (`course_memory.py`), reserved reference prefixes
 (`course_references.py`), the settings-page writer (`settings_writer.py`), and
-the runtime facade and reader the lesson and follow-up paths use
+the runtime facade and reader the lesson and Ask paths use
 (`facade.py`, `reader.py`, `dtos.py`).
 
 Entry files in this directory: `api.py`, `facade.py`, `reader.py`,

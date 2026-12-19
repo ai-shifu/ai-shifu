@@ -44,7 +44,7 @@ it('tracks one attempt and success per accepted upload, without content or reren
 });
 
 it('retains earlier attachments on failure and reports exactly one failed result', async () => {
-  const { result } = renderHook(() => useLearnerImages('lesson', 'follow_up'));
+  const { result } = renderHook(() => useLearnerImages('lesson', 'ask'));
   await act(() => result.current.addFiles([file()]));
   upload.mockRejectedValueOnce(new Error('private raw error'));
   await act(() => result.current.addFiles([file()]));

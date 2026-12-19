@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/Tooltip';
 
 interface LessonPdfDownloadState {
-  isFollowUpStreaming: boolean;
+  isAskStreaming: boolean;
   isPreparing: boolean;
 }
 
@@ -47,7 +47,7 @@ export function useLessonPdfDownloadAction(lessonId?: string) {
     lessonPdfButton: (
       <LessonPdfDownloadButton
         isContentReady={Boolean(current)}
-        isFollowUpStreaming={current?.isFollowUpStreaming ?? false}
+        isAskStreaming={current?.isAskStreaming ?? false}
         isPreparing={current?.isPreparing ?? false}
         onDownload={current ? acceptDownload : undefined}
       />
@@ -57,19 +57,19 @@ export function useLessonPdfDownloadAction(lessonId?: string) {
 
 export default function LessonPdfDownloadButton({
   isContentReady,
-  isFollowUpStreaming,
+  isAskStreaming,
   isPreparing,
   onDownload,
 }: LessonPdfDownloadButtonProps) {
   const { t } = useTranslation();
   const isContentAvailable = isContentReady && Boolean(onDownload);
-  const isDisabled = !isContentAvailable || isFollowUpStreaming || isPreparing;
+  const isDisabled = !isContentAvailable || isAskStreaming || isPreparing;
   const hint = isPreparing
     ? t('module.chat.lessonPdfPreparing')
     : !isContentAvailable
       ? t('module.chat.lessonPdfContentInProgress')
-      : isFollowUpStreaming
-        ? t('module.chat.lessonPdfFollowUpInProgress')
+      : isAskStreaming
+        ? t('module.chat.lessonPdfAskInProgress')
         : t('module.chat.lessonPdfPrintHint');
   const accessibleLabel = isPreparing
     ? t('module.chat.lessonPdfPreparing')

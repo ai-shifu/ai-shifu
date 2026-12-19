@@ -1,4 +1,4 @@
-export const LIVE_FOLLOW_UP_CAPACITY_SCOPES = [
+export const LIVE_ASK_CAPACITY_SCOPES = [
   'global_credentials',
   'worker_credentials',
   'user_credentials',
@@ -7,12 +7,11 @@ export const LIVE_FOLLOW_UP_CAPACITY_SCOPES = [
   'global_mint_rate',
   'legacy_user_credential',
 ] as const;
-export type LiveFollowUpCapacityScope =
-  (typeof LIVE_FOLLOW_UP_CAPACITY_SCOPES)[number];
+export type LiveAskCapacityScope = (typeof LIVE_ASK_CAPACITY_SCOPES)[number];
 
-export const normalizeLiveFollowUpCapacityScopes = (
+export const normalizeLiveAskCapacityScopes = (
   value: unknown,
-): LiveFollowUpCapacityScope[] =>
+): LiveAskCapacityScope[] =>
   Array.isArray(value)
-    ? LIVE_FOLLOW_UP_CAPACITY_SCOPES.filter(scope => value.includes(scope))
+    ? LIVE_ASK_CAPACITY_SCOPES.filter(scope => value.includes(scope))
     : [];

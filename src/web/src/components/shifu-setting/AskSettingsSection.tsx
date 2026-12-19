@@ -18,7 +18,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { FormLabel } from '@/components/ui/Form';
 import { useToast } from '@/hooks/use-toast';
 import type { ModelOption } from '@/types/shifu';
-import type { FollowUpVoice } from '@/lib/live-voice-follow-up';
+import type { AskVoice } from '@/lib/live-voice-ask';
 
 import { getLiveVoiceStyleI18nKey } from './live-voice-style';
 
@@ -47,12 +47,12 @@ type AskSettingsSectionProps = {
   checkingTextMode?: boolean;
   onAskModelIndexChange?: (modelIndex: ModelIndex) => void;
   liveAvailable?: boolean;
-  onFollowUpModeChange?: (mode: 'text' | 'live_voice') => void;
+  onAskModeChange?: (mode: 'text' | 'live_voice') => void;
   askModel: string;
   onAskModelChange: (value: string) => void;
   askModelOptions: ModelOption[];
-  isLiveVoiceFollowUp: boolean;
-  liveVoices: FollowUpVoice[];
+  isLiveVoiceAsk: boolean;
+  liveVoices: AskVoice[];
   liveVoice: string;
   onLiveVoiceChange: (value: string) => void;
   onAskProviderChange: (value: string) => void;
@@ -82,8 +82,8 @@ export default function AskSettingsSection({
   checkingTextMode = false,
   onAskModelIndexChange,
   liveAvailable,
-  onFollowUpModeChange,
-  isLiveVoiceFollowUp,
+  onAskModeChange,
+  isLiveVoiceAsk,
   liveVoices,
   liveVoice,
   onLiveVoiceChange,
@@ -114,7 +114,7 @@ export default function AskSettingsSection({
         <Select
           value={resolvedAskProvider}
           onValueChange={onAskProviderChange}
-          disabled={textConfigurationReadonly || isLiveVoiceFollowUp}
+          disabled={textConfigurationReadonly || isLiveVoiceAsk}
         >
           <SelectTrigger className='h-9'>
             <SelectValue
@@ -134,15 +134,15 @@ export default function AskSettingsSection({
         </Select>
         {(resolvedAskProvider === askProviderLlmValue ||
           !textDebugAllowed ||
-          isLiveVoiceFollowUp) && (
+          isLiveVoiceAsk) && (
           <div className='space-y-2 pt-2'>
             <FormLabel className='text-sm font-medium text-foreground'>
               {t('module.shifuSetting.askModel')}
             </FormLabel>
             <Select
-              value={isLiveVoiceFollowUp ? 'live_voice' : 'text'}
+              value={isLiveVoiceAsk ? 'live_voice' : 'text'}
               onValueChange={value =>
-                onFollowUpModeChange?.(value as 'text' | 'live_voice')
+                onAskModeChange?.(value as 'text' | 'live_voice')
               }
               disabled={readonly}
             >
@@ -154,22 +154,20 @@ export default function AskSettingsSection({
                   value='text'
                   disabled={
                     checkingTextMode ||
-                    (!textDebugAllowed &&
-                      !canRestoreText &&
-                      isLiveVoiceFollowUp)
+                    (!textDebugAllowed && !canRestoreText && isLiveVoiceAsk)
                   }
                 >
                   {t('module.shifuSetting.modelOptions.text')}
                 </SelectItem>
                 <SelectItem
                   value='live_voice'
-                  disabled={!liveAvailable && !isLiveVoiceFollowUp}
+                  disabled={!liveAvailable && !isLiveVoiceAsk}
                 >
                   {t('module.shifuSetting.modelOptions.liveVoice')}
                 </SelectItem>
               </SelectContent>
             </Select>
-            {!isLiveVoiceFollowUp && (
+            {!isLiveVoiceAsk && (
               <CourseModelSelect
                 value={askModelIndex ?? null}
                 displayName={modelDisplayName}
@@ -178,7 +176,7 @@ export default function AskSettingsSection({
               />
             )}
 
-            {isLiveVoiceFollowUp && (
+            {isLiveVoiceAsk && (
               <div className='space-y-2 pt-2'>
                 <FormLabel className='text-sm font-medium text-foreground'>
                   {t('module.shifuSetting.liveVoiceLabel')}
@@ -366,7 +364,7 @@ export default function AskSettingsSection({
         );
       })}
 
-      {isLiveVoiceFollowUp ? (
+      {isLiveVoiceAsk ? (
         <div className='rounded-md border border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground'>
           {t('module.shifuSetting.liveVoicePreviewHint')}
         </div>
@@ -408,7 +406,7 @@ export default function AskSettingsSection({
         </>
       )}
 
-      {!isLiveVoiceFollowUp && askPreviewMeta && (
+      {!isLiveVoiceAsk && askPreviewMeta && (
         <p className='mt-3 text-xs text-muted-foreground'>
           {askPreviewMeta.fallbackUsed
             ? t('module.shifuSetting.askPreviewUsedFallback', {
@@ -420,7 +418,7 @@ export default function AskSettingsSection({
         </p>
       )}
 
-      {!isLiveVoiceFollowUp && askPreviewResult && (
+      {!isLiveVoiceAsk && askPreviewResult && (
         <div className='space-y-2 mt-3'>
           <FormLabel className='text-sm font-medium text-foreground'>
             {t('module.shifuSetting.askPreviewResult')}

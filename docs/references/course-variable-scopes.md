@@ -143,8 +143,8 @@ existing stored memory is not migrated. Machine-only format placeholders in
 `learn/utils_v2.py` have a separate restricted contract and are not teaching
 prompt memory keys.
 
-Author scripts, teaching briefs, follow-up prompts, learner requests and model
-output cannot grant cross-course access. Both runtimes and follow-up context use
+Author scripts, teaching briefs, Ask prompts, learner requests and model
+output cannot grant cross-course access. Both runtimes and Ask context use
 the same scoped profile reader. The current-course supplement can read permitted
 local notes without definitions; it never merges another course or undeclared
 global custom values. Ordinary `remember` remains declared-or-requested within

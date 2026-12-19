@@ -41,7 +41,7 @@ from flaskr.service.learn.learn_funcs import (
     reset_learn_record,
     stream_generated_block_audio,
 )
-from flaskr.service.learn.live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from flaskr.service.learn.live_ask_config import GEMINI_LIVE_MODEL_ID
 from flaskr.service.learn.models import (
     LearnGeneratedBlock,
     LearnProgressRecord,
@@ -341,13 +341,13 @@ def test_published_history_and_audio_check_purchase_before_exposing_draft_teachi
         ).elements
 
 
-def test_legacy_published_history_uses_published_follow_up_mode_in_draft(
+def test_legacy_published_history_uses_published_ask_mode_in_draft(
     app: Flask, classroom: tuple, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     identity, run, history, _calls = classroom
     run()
     monkeypatch.setattr(
-        "flaskr.service.learn.learn_funcs.is_live_follow_up_model_available",
+        "flaskr.service.learn.learn_funcs.is_live_ask_model_available",
         lambda _model: True,
     )
     with app.app_context(), unit_of_work():
@@ -773,7 +773,7 @@ def test_preview_reset_cannot_retire_another_courses_lesson(
     assert history().model_dump() == before
 
 
-def test_draft_follow_ups_restore_at_owned_anchor_and_stay_retired_after_reset(
+def test_draft_asks_restore_at_owned_anchor_and_stay_retired_after_reset(
     app: Flask, classroom: tuple
 ) -> None:
     identity, run, history, _calls = classroom

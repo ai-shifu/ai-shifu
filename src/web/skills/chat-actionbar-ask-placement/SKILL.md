@@ -1,6 +1,6 @@
 ---
 name: chat-actionbar-ask-placement
-description: Use when changing chat action bars, follow-up entry points, or AskBlock anchors. Keep content and actions synchronized and prevent duplicate inputs, empty menus, or misplaced controls.
+description: Use when changing chat action bars, Ask entry points, or AskBlock anchors. Keep content and actions synchronized and prevent duplicate inputs, empty menus, or misplaced controls.
 ---
 
 # 操作栏与追问锚点
@@ -90,9 +90,9 @@ Add focused cases when changing those paths. A stronger freshness guarantee
 needs a separate state contract and regression coverage; these tests do not
 establish one.
 
-## Mounted listen-mode follow-up panels
+## Mounted listen-mode Ask panels
 
-For an existing selected anchor, closing a listen-mode follow-up panel must
+For an existing selected anchor, closing a listen-mode Ask panel must
 keep `AskBlock` mounted and pass the closed state through `isExpanded`. Hide
 the host panel instead of conditionally removing `AskBlock`; this lets its
 collapse cleanup and unfinished streaming answer retain the same lifecycle.

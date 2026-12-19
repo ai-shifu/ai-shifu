@@ -20,7 +20,7 @@ from flaskr.service.common.models import (
     raise_param_error,
 )
 from flaskr.service.learn.api import (
-    normalize_live_follow_up_course_config,
+    normalize_live_ask_course_config,
 )
 from flaskr.service.profile.models import Variable
 from flaskr.service.shifu.admin_operations.courses_shared import (
@@ -643,11 +643,11 @@ def copy_operator_course(
         )
         source_outlines = _load_latest_active_draft_outlines(normalized_shifu_bid)
         normalized_provider_config, live_contract_error = (
-            normalize_live_follow_up_course_config(
+            normalize_live_ask_course_config(
                 course_model=course_model_selection(selection_model(source_draft))[
                     "index"
                 ],
-                course_follow_up_model=selection_model(source_draft, follow_up=True),
+                course_ask_model=selection_model(source_draft, ask=True),
                 provider_config=getattr(source_draft, "ask_provider_config", "{}"),
             )
         )

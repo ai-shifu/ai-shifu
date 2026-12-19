@@ -32,7 +32,7 @@ class _DummySpan:
 
 def test_stream_provider_with_langfuse_links_generation_to_parent_span() -> None:
     app = Flask("ask-provider-langfuse")
-    span = _DummySpan(trace_id="trace-1", span_id="follow-up-span-1")
+    span = _DummySpan(trace_id="trace-1", span_id="ask-span-1")
     provider_stream = [
         types.SimpleNamespace(content="provider-"),
         types.SimpleNamespace(content="answer"),
@@ -55,7 +55,7 @@ def test_stream_provider_with_langfuse_links_generation_to_parent_span() -> None
     assert len(span.generations) == 1
     generation = span.generations[0]
     assert generation.kwargs["trace_id"] == "trace-1"
-    assert generation.kwargs["parent_observation_id"] == "follow-up-span-1"
+    assert generation.kwargs["parent_observation_id"] == "ask-span-1"
     assert generation.end_kwargs["output"] == "provider-answer"
     assert generation.end_kwargs["metadata"]["status"] == "success"
     assert (
@@ -66,7 +66,7 @@ def test_stream_provider_with_langfuse_links_generation_to_parent_span() -> None
 
 def test_stream_provider_with_langfuse_uses_request_trace_id_fallback() -> None:
     app = Flask("ask-provider-langfuse-fallback")
-    span = _DummySpan(trace_id="", span_id="follow-up-span-2")
+    span = _DummySpan(trace_id="", span_id="ask-span-2")
 
     with patch(
         "flaskr.api.langfuse.get_request_trace_id",
@@ -88,4 +88,4 @@ def test_stream_provider_with_langfuse_uses_request_trace_id_fallback() -> None:
     assert len(span.generations) == 1
     generation = span.generations[0]
     assert generation.kwargs["trace_id"] == "request-trace-1"
-    assert generation.kwargs["parent_observation_id"] == "follow-up-span-2"
+    assert generation.kwargs["parent_observation_id"] == "ask-span-2"

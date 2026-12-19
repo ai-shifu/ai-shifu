@@ -10,8 +10,9 @@ def _read(relative_path: str) -> str:
 
 
 def test_live_does_not_require_an_internal_websocket_route() -> None:
-    route_source = _read("src/api/flaskr/service/learn/live_follow_up_routes.py")
+    route_source = _read("src/api/flaskr/service/learn/live_ask_routes.py")
     requirements = _read("src/api/requirements.txt")
+    assert "/live-ask/ws/" not in route_source
     assert "/live-follow-up/ws/" not in route_source
     assert "Flask-Sock" not in requirements
     assert "simple-websocket" not in requirements
@@ -19,6 +20,7 @@ def test_live_does_not_require_an_internal_websocket_route() -> None:
 
     for relative_path in ("docker/nginx.conf", "docker/nginx.dev.conf"):
         source = _read(relative_path)
+        assert "location ^~ /api/learn/live-ask/ws/" not in source
         assert "location ^~ /api/learn/live-follow-up/ws/" not in source
         assert "$ai_shifu_connection_upgrade" not in source
 
@@ -31,7 +33,7 @@ def test_live_does_not_require_feature_specific_nginx_host_handling() -> None:
 
 def test_direct_transport_uses_only_google_constrained_websocket() -> None:
     backend = _read("src/api/flaskr/service/learn/gemini_live_token.py")
-    frontend = _read("src/web/src/lib/live-voice-follow-up.ts")
+    frontend = _read("src/web/src/lib/live-voice-ask.ts")
 
     assert "BidiGenerateContentConstrained" in backend
     assert "BidiGenerateContentConstrained" in frontend

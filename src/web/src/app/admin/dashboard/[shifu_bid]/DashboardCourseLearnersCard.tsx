@@ -53,7 +53,7 @@ type DashboardCourseLearnersCardProps = {
   onSearch: () => void;
   onReset: () => void;
   onPageChange: (page: number) => void;
-  onFollowUpClick: (learner: DashboardCourseDetailLearnerItem) => void;
+  onAskClick: (learner: DashboardCourseDetailLearnerItem) => void;
 };
 
 const formatDateTime = (value: string, emptyValue: string): string => {
@@ -141,7 +141,7 @@ export default function DashboardCourseLearnersCard({
   onSearch,
   onReset,
   onPageChange,
-  onFollowUpClick,
+  onAskClick,
 }: DashboardCourseLearnersCardProps) {
   const { t } = useTranslation();
 
@@ -376,12 +376,12 @@ export default function DashboardCourseLearnersCard({
                               variant='link'
                               className='h-auto px-0 py-0 font-medium tabular-nums'
                               aria-label={t(
-                                'module.dashboard.detail.learners.viewFollowUpsForLearner',
+                                'module.dashboard.detail.learners.viewAsksForLearner',
                                 {
                                   learner: buildLearnerAccessibleLabel(learner),
                                 },
                               )}
-                              onClick={() => onFollowUpClick(learner)}
+                              onClick={() => onAskClick(learner)}
                             >
                               {learner.follow_up_count}
                             </Button>

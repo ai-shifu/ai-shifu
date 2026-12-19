@@ -257,7 +257,7 @@ describe('AskBlock typewriter lifecycle', () => {
     );
   });
 
-  it('keeps typewriter enabled after terminal follow-up streaming ends', async () => {
+  it('keeps typewriter enabled after terminal Ask streaming ends', async () => {
     render(
       <AskBlock
         askList={[]}
@@ -316,7 +316,7 @@ describe('AskBlock typewriter lifecycle', () => {
     );
   });
 
-  it('keeps locally appended follow-up history after collapsing and rehydrating with a shorter ask list', async () => {
+  it('keeps locally appended question history after collapsing and rehydrating with a shorter ask list', async () => {
     const initialAskList = [
       {
         type: 'ask' as any,

@@ -9,7 +9,7 @@ describe('chatUiUtils', () => {
   const buttonMarkup =
     '<custom-button-after-content><span>Ask</span></custom-button-after-content>';
 
-  it('re-appends the follow-up button when read mode restores mobile content', () => {
+  it('re-appends the Ask button when read mode restores mobile content', () => {
     const contentWithoutButton = 'Lesson summary';
 
     expect(
@@ -21,7 +21,7 @@ describe('chatUiUtils', () => {
     ).toBe(appendCustomButtonAfterContent(contentWithoutButton, buttonMarkup));
   });
 
-  it('removes the follow-up button when listen mode content is rendered', () => {
+  it('removes the Ask button when listen mode content is rendered', () => {
     const contentWithButton = appendCustomButtonAfterContent(
       'Lesson summary',
       buttonMarkup,
@@ -36,7 +36,7 @@ describe('chatUiUtils', () => {
     ).toBe('Lesson summary');
   });
 
-  it('detects the follow-up button markup in content', () => {
+  it('detects the Ask button markup in content', () => {
     const contentWithButton = appendCustomButtonAfterContent(
       'Lesson summary',
       buttonMarkup,
@@ -46,7 +46,7 @@ describe('chatUiUtils', () => {
     expect(hasCustomButtonAfterContent('Lesson summary')).toBe(false);
   });
 
-  it('inherits the follow-up button from previous finalized content', () => {
+  it('inherits the Ask button from previous finalized content', () => {
     const previousContent = appendCustomButtonAfterContent(
       'Lesson summary',
       buttonMarkup,

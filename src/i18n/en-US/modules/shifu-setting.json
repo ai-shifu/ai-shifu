@@ -8,25 +8,25 @@
   "archiveSuccess": "Moved to the archive. Find it under “Archive”.",
   "archiveTitle": "Move “{courseName}” to the archive?",
   "archivedCourses": "Archive",
-  "askModel": "Follow-up answer model",
-  "askPreview": "Test follow-up answer",
-  "askPreviewLoading": "Testing...",
-  "askPreviewQuestion": "Learner might ask",
+  "askModel": "Model for learner questions",
+  "askPreview": "Preview answer",
+  "askPreviewLoading": "Generating answer...",
+  "askPreviewQuestion": "Sample learner question",
   "askPreviewQuestionPlaceholder": "Enter a question to check whether the model’s answer meets your expectations",
   "askPreviewQuestionRequired": "Please enter a test question",
-  "askPreviewResult": "Test result",
+  "askPreviewResult": "Answer preview",
   "askPreviewUsedFallback": "{provider} failed, switched to the built-in LLM",
   "askPreviewUsedProvider": "Used this time: {provider}",
   "askProviderConfigInvalidJson": "{field} must be valid JSON object",
   "askProviderConfigOutOfRange": "{field} must be between {min} and {max}",
   "askProviderConfigRequired": "{field} is required",
   "askProviderDescriptions": {
-    "coze": "Use a Coze bot to answer learner follow-up questions.",
-    "coze_workflow": "Use a Coze workflow to answer learner follow-up questions.",
-    "dify": "Use a Dify chat app to answer learner follow-up questions.",
-    "get_biji_knowledge": "Retrieve from a Dedao Brain knowledge base, then let the built-in LLM answer learner follow-up questions.",
-    "llm": "Use the built-in LLM to answer learner follow-up questions.",
-    "volc_knowledge": "Search a Volcengine knowledge base before answering learner follow-up questions."
+    "coze": "Use a Coze bot to answer learner questions.",
+    "coze_workflow": "Use a Coze workflow to answer learner questions.",
+    "dify": "Use a Dify chat app to answer learner questions.",
+    "get_biji_knowledge": "Retrieve from a Dedao Brain knowledge base, then let the built-in LLM answer learner questions.",
+    "llm": "Use the built-in LLM to answer learner questions.",
+    "volc_knowledge": "Search a Volcengine knowledge base before answering learner questions."
   },
   "askProviderFields": {
     "coze": {
@@ -108,8 +108,8 @@
     "llm": "Built-in LLM",
     "volc_knowledge": "Volcengine Knowledge Base"
   },
-  "askProviderSelect": "Choose how follow-up answers are generated",
-  "askTitle": "Knowledge source for follow-up questions",
+  "askProviderSelect": "Choose how to answer learner questions",
+  "askTitle": "Knowledge source for learner questions",
   "courseActionBlocked": {
     "courseAccessRequired": "This action requires access to this course in the admin panel.",
     "ownerRequired": "Only the course owner can use this action.",
@@ -128,7 +128,7 @@
   "imageFormatHint": "Used on the course card and learner page. JPG or PNG{hasLimit, select, true {, up to {maxSize}} other {}}, 1:1 recommended",
   "inputKeywords": "Enter a keyword and press Enter",
   "keywords": "Course keywords",
-  "liveVoiceDescription": "Choose a Gemini preset voice for live follow-up conversations.",
+  "liveVoiceDescription": "Choose a Gemini voice for live conversations with learners.",
   "liveVoiceLabel": "Live conversation voice",
   "liveVoicePreviewHint": "Save these settings, then click Ask in the course preview to try the full voice conversation.",
   "liveVoiceStyles": {

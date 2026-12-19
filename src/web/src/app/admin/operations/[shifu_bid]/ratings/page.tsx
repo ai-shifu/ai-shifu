@@ -148,7 +148,7 @@ const formatCount = (value: number, locale: string): string =>
   formatAdminCount(value, locale);
 
 /**
- * Unlike the follow-up pages, ratings show only the configured login
+ * Unlike the Ask pages, ratings show only the configured login
  * identifier, without falling back to the other identifier or the user id.
  */
 const resolvePrimaryAccount = ({

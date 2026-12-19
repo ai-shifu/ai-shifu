@@ -87,7 +87,7 @@ The backend detail payload should return:
   - keep grouping on the backend so pagination, totals, and ordering remain
     correct
   - use `progress_record_bid + usage_mode` as the primary grouping key so
-    learning, listen, and follow-up rows stay separate
+    learning, listen, and Ask rows stay separate
   - keep rows without `progress_record_bid` as standalone rows instead of
     forcing them into a group
 - Grouped rows should summarize:
