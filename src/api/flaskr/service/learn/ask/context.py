@@ -19,6 +19,7 @@ from flaskr.service.learn.learner_profile_prompt import (
     render_course_prompt_identity_variables,
 )
 from flaskr.service.learn.models import LearnGeneratedBlock, LearnGeneratedElement
+from flaskr.service.learn.prompt_fields import safe_format_template
 from flaskr.service.learn.utils_v2 import AskInfo, get_fmt_prompt
 from flaskr.service.memory.api import load_memory
 from flaskr.service.shifu.api import find_node_with_parents, get_shifu_struct
@@ -34,7 +35,6 @@ from flaskr.service.shifu.models import (
     PublishedOutlineItem,
     PublishedShifu,
 )
-from markdownflow import replace_variables_in_text
 from sqlalchemy import or_
 
 if TYPE_CHECKING:
@@ -466,16 +466,12 @@ def build_ask_conversation_context(
             variable_course_prompt,
             profiles,
         )
-        markdownflow_prompt = replace_variables_in_text(
-            variable_course_prompt or "",
-            profiles,
-        )
         format_course_prompt = format_prompt or get_fmt_prompt
         base_system_prompt = format_course_prompt(
             app,
             user_info.user_id,
             shifu_bid,
-            markdownflow_prompt,
+            variable_course_prompt or "",
             resolved_profiles=profiles,
         )
     else:
@@ -484,11 +480,9 @@ def build_ask_conversation_context(
     ask_prompt = str(ask_info.ask_prompt or "")
     # Blank Ask prompts use the transport's base instruction: inherited
     # course instructions for text, or an explicit voice fallback for Live.
-    system_instruction = (
-        ask_prompt if ask_prompt.strip() else "{shifu_system_message}"
-    ).replace(
-        "{shifu_system_message}",
-        base_system_prompt or "",
+    system_instruction = safe_format_template(
+        ask_prompt if ask_prompt.strip() else "{shifu_system_message}",
+        {"shifu_system_message": base_system_prompt or ""},
     )
     resolved_output_language = output_language or resolve_markdownflow_output_language(
         runtime_language

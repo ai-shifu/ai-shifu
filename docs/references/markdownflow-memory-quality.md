@@ -2,7 +2,7 @@
 title: MarkdownFlow Memory Quality Evaluation
 status: active
 owner_surface: learner
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -148,14 +148,14 @@ child heading or interaction. This keeps a later question's local hint near the
 applicable parent instructions without copying sibling exercises. It does not
 interpret precedence or infer an aspect count. The combined source remains at
 most 8 KiB; no grade is selected and the script does not advance. If ancestor
-context contains substitution syntax or the combined source exceeds this bound,
+context contains opening double braces or the combined source exceeds this bound,
 the reference retains only its answer binding and a full-script notice, with
 null local text and no preambles. A local-only copy must not imply complete scope.
 Ambiguous hints, non-standalone/multiline controls,
-variable-containing sections and oversized sections retain the full script
+sections with additional double braces and oversized sections retain the full script
 without a focused copy. Code/comment examples do not locate an interaction.
 Matching first applies the host's existing interaction normalization to a copy
-of the original tool arguments: unadmitted variable names are ignored only under
+of the original tool arguments: unadmitted memory keys are ignored only under
 the declared-key policy, and exact authored input hints are restored by the same
 normalizer used for displayed controls. The raw call and answer stay unchanged.
 Unrestricted memory hosts and admitted-but-mismatched bindings retain conservative

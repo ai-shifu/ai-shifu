@@ -72,40 +72,31 @@ async def test_interact_accepts_a_question_supplied_only_in_its_arguments() -> N
 @pytest.mark.anyio
 @pytest.mark.parametrize("listen_mode", [False, True])
 @pytest.mark.parametrize("render", ["sandbox", "none"])
-@pytest.mark.parametrize("binding", ["question", "short-label", "none", "mixed"])
+@pytest.mark.parametrize(
+    "binding", ["question", "short-label", "legacy-percent", "none", "mixed"]
+)
 async def test_question_is_shown_before_controls_and_keys_the_answer(
     listen_mode: bool, render: Literal["sandbox", "none"], binding: str
 ) -> None:
     """Keep the model's question prose ahead of the controls and use its key for storage."""
-    learner_question = "Which examples match?"
-    question = "matching_examples" if binding == "short-label" else learner_question
+    question = (
+        "matching_examples" if binding == "short-label" else "Which examples match?"
+    )
     teaching = "Compare the examples."
-    prefix = f"{{{{ {question} }}}} " if binding in ("question", "short-label") else ""
+    prefix = "" if binding in ("none", "mixed") else f"{{{{ {question} }}}} "
+    if binding == "legacy-percent":
+        prefix = "%" + prefix
     options = [{"display": "A", "value": "a"}, {"display": "B", "value": "b"}]
-    calls = 0
+    requests: list[AgentInfo] = []
 
     async def model(
         _messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
-        nonlocal calls
-        calls += 1
-        if calls > 1:
+        requests.append(info)
+        if len(requests) > 1:
             yield "Those examples match."
             return
-        schema = next(
-            tool.parameters_json_schema
-            for tool in info.function_tools
-            if tool.name == "interact"
-        )
-        assert "question" in schema["properties"]
-        assert "question" not in schema.get("required", [])
-        assert not {"prompt", "variable", "display_question"}.intersection(
-            schema["properties"]
-        )
-        assert "MUST ask the question in visible Markdown prose" in (
-            info.instructions or ""
-        )
-        yield f"{teaching}\n\n{learner_question}"
+        yield f"{teaching}\n\n{question}"
         yield {
             0: DeltaToolCall(
                 name="interact",
@@ -126,20 +117,37 @@ async def test_question_is_shown_before_controls_and_keys_the_answer(
         memory_admission=True,
         memory_recall=True,
     )
-    script = f"{teaching}\n{learner_question}\n?[{prefix}A//a || B//b]"
+    lead = teaching if prefix else f"{teaching}\n{question}"
+    script = f"{lead}\n?[{prefix}A//a || B//b]"
     if binding == "mixed":
         script += "\n?[{{extra_examples}} A//a || B//b]"
     session = await engine.new_session(script, listen_mode=listen_mode)
     events = [event async for event in engine.run_turn(session)]
     assert not any(event.type == "error" for event in events)
+    (info,) = requests
+    interact = next(tool for tool in info.function_tools if tool.name == "interact")
+    schema = interact.parameters_json_schema
+    assert "question" in schema["properties"]
+    assert "question" not in schema.get("required", [])
+    assert not {"prompt", "variable", "display_question"}.intersection(
+        schema["properties"]
+    )
+    instructions = info.instructions or ""
+    assert "MUST ask the question in visible Markdown prose" in instructions
+    assert "only an answer key" not in instructions
+    assert "even for a short label" in instructions
+    assert "ask that exact question" in " ".join(interact.description.split())
+    assert "authored question" in schema["properties"]["question"]["description"]
+    assert "%{{" not in schema["properties"]["question"]["description"]
+
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
     before = events[: events.index(interaction)]
     if not listen_mode:
         text = "".join(e.text for e in before if isinstance(e, ContentDelta))
     else:
         text = "".join(e.text for e in before if e.type == "narration.delta")
-    assert text.index(teaching) < text.index(learner_question)
-    assert text.count(learner_question) == 1
+    assert text.index(teaching) < text.index(question)
+    assert text.count(question) == 1
     assert interaction.spec.question == question
     assert interaction.spec.type == "multi"
     assert [option.model_dump() for option in interaction.spec.options] == options
@@ -174,7 +182,7 @@ async def test_bound_control_rewritten_question_keeps_the_original_binding(
     With one matching authored control the binding is adopted at once; with several the
     model is asked to choose.
     """
-    question = "learning_goal"
+    question = "你想学什么？"
     translation = "What would you like to learn?"
     attempts = 0
     asked = 2 if competing_control else 1
@@ -220,9 +228,9 @@ async def test_bound_control_rewritten_question_keeps_the_original_binding(
         buffer_model_responses=True,
         memory_admission=True,
     )
-    lesson = "?[{{ learning_goal }}...请分享学习目标]"
+    lesson = "?[{{ 你想学什么？ }}...请分享学习目标]"
     if competing_control:
-        lesson += "\n?[{{ learning_pace }}...请分享学习目标]"
+        lesson += "\n?[{{ 你想按什么节奏学习？ }}...请分享学习目标]"
     session = await engine.new_session(lesson)
     events = [event async for event in engine.run_turn(session)]
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]

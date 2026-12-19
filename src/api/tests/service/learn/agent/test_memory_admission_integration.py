@@ -77,7 +77,7 @@ def _run(
         run_agent.run_agent_lesson(
             app,
             engine=engine,
-            script="Teach using {{requested_pace}}.",
+            script="Use the teaching pace the learner requested.",
             user_bid=user,
             shifu_bid=course,
             outline_bid=lesson,
@@ -113,7 +113,7 @@ def test_request_without_a_definition_reaches_next_lesson_only_when_admitted(
         assert _memory(seen[0]).get("requested_pace") == (
             "short explanations" if allowed else None
         )
-        assert "Teach using {{requested_pace}}." in seen[0]
+        assert "Use the teaching pace the learner requested." in seen[0]
         with unit_of_work():
             other = uuid4().hex
             create_user_entity(user_bid=other, identify=other, nickname="Other learner")

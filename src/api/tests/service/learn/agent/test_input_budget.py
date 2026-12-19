@@ -222,7 +222,7 @@ async def test_every_input_source_counts_before_gateway_io(
     assert not calls
 
 
-async def test_repeated_references_do_not_expand_and_original_memory_survives(
+async def test_legacy_body_markers_do_not_expand_and_original_memory_survives(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = []

@@ -85,7 +85,7 @@ def _compose(spec: InteractionSpec) -> str:
         format_variable_assignment(spec.variable) if spec.variable is not None else None
     )
     if spec.variable is not None and marker is None:
-        message = "Invalid variable name"
+        message = "Invalid question text"
         raise UnrepresentableInteractionError(message)
     prefix = marker + " " if marker else ""
     return f"?[{prefix}{separator.join(parts)}]"
@@ -113,9 +113,7 @@ def _verify_round_trip(spec: InteractionSpec, rendered: str) -> None:
     if parsed.get("variable") != spec.variable and (
         spec.variable or parsed.get("variable")
     ):
-        message = (
-            f"variable survives as {parsed.get('variable')!r}, not {spec.variable!r}"
-        )
+        message = "MarkdownFlow cannot preserve the exact question text"
         raise UnrepresentableInteractionError(message)
 
     if spec.type in _FREE_TEXT_TYPES:
@@ -135,7 +133,7 @@ def render_interaction(spec: InteractionSpec, *, labels: QuestionLabels) -> str:
     """Rebuild the MarkdownFlow interaction the frontend expects from the engine's typed spec.
 
     Raises `UnrepresentableInteractionError` when the result would ask something other than the spec
-    does. The variable prefix is emitted when the interaction has a binding.
+    does. Bound interactions include their question text in the leading marker.
     """
     if spec.variable is not None and not spec.variable.strip():
         # Preserve pending interactions saved before blank names were validated.

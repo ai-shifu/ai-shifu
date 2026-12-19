@@ -262,12 +262,14 @@ def test_changed_brief_extras_and_initial_learner_message_survive() -> None:
     assert repaired.endswith("\n\nAlex is an example in my question.")
 
 
-def test_closing_repeat_uses_current_nickname(app: Flask) -> None:
-    """Exercise the engine's closing anchor with a stale session nickname shadow."""
+def test_current_nickname_does_not_expand_a_legacy_closing_marker(app: Flask) -> None:
+    """A nickname refresh cannot turn old brace text into an authored closing line."""
+    prompts: list[str] = []
 
     async def model(
-        _messages: list[ModelMessage], _info: AgentInfo
+        messages: list[ModelMessage], _info: AgentInfo
     ) -> AsyncIterator[str]:
+        prompts.append(_prompt(messages))
         yield "Goodbye Sam."
 
     with app.app_context():
@@ -284,7 +286,13 @@ def test_closing_repeat_uses_current_nickname(app: Flask) -> None:
             outline_item_bid=ids[2],
         )
         events = _run(app, Engine(FunctionModel(stream_function=model)), ids)
-        assert not [event for event in events if event.type == GeneratedType.CONTENT]
+        assert _memory(prompts[0])[NAME] == "Sam"
+        assert (
+            "".join(
+                event.content for event in events if event.type == GeneratedType.CONTENT
+            )
+            == "Goodbye Sam."
+        )
 
 
 def test_failed_resume_does_not_persist_prompt_repair(

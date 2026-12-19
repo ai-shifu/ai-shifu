@@ -86,7 +86,7 @@ def test_unrecognized_initial_prompt_is_rebuilt_without_retired_values(
     key = prefix + "a" * 32 + ":goal"
     old = "Source secret " + "é" * 2000
     bundle = ScriptBundle(
-        script="Teach {{goal}}.",
+        script="Teach with the learner's goal in mind.",
         constraints="Previous brief.",
         extras={"guide": "Guide."},
     )

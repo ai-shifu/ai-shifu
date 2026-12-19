@@ -287,7 +287,7 @@ def test_import_rejects_system_declarations_before_risk_checks_or_persistence(
         )
 
 
-def test_import_preserves_system_variable_references(
+def test_import_preserves_legacy_system_markers_in_prose(
     app: object, import_owner: str
 ) -> None:
     payload = _payload()

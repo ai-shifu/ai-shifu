@@ -748,6 +748,9 @@ def test_handle_input_ask_dify_uses_context_without_ask_prompt(
     user_content = captured["messages"][1]["content"]
     assert user_content.endswith("hello")
     assert "plain text or standard Markdown" in user_content
+    assert "?[%" not in user_content
+    assert "?[A | B]" in user_content
+    assert "?[A || B]" in user_content
     provider_generation_input = dummy_trace.last_span.generations[0].kwargs["input"]
     assert learner_profile in provider_generation_input["messages"][0]["content"]
 

@@ -518,11 +518,6 @@ def test_shared_context_composes_profiles_language_prompt_and_history(
     )
     monkeypatch.setattr(
         ask_context_module,
-        "replace_variables_in_text",
-        lambda prompt, _variables: f"{prompt} REPLACED",
-    )
-    monkeypatch.setattr(
-        ask_context_module,
         "get_fmt_prompt",
         lambda *_args, **_kwargs: "FORMATTED COURSE",
     )

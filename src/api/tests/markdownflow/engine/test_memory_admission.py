@@ -133,7 +133,7 @@ def _note_model(notes: list[dict], returns: list[str]) -> FunctionModel:
     ("script", "allowed"),
     [
         ("Collect %{{pace}}.", True),
-        ("Read {{pace}}.", False),
+        ("Literal {{pace}}.", False),
         ("```md\nCollect %{{pace}}.\n```", False),
         ("Teach the lesson.", False),
     ],
@@ -141,7 +141,7 @@ def _note_model(notes: list[dict], returns: list[str]) -> FunctionModel:
 async def test_only_main_script_collection_declarations_grant_permission(
     script: str, allowed: bool
 ) -> None:
-    """References, briefs, substitutions and fenced examples cannot grant write permission."""
+    """Prose markers, briefs and fenced examples cannot grant write permission."""
     check = AsyncMock(return_value=True)
     returns = []
     engine = Engine(
@@ -617,6 +617,12 @@ async def test_model_facing_memory_policy_matches_the_host_capability(
         instructions
     )
     assert (declared_key_rule in instructions) is enabled
+    assert (
+        "Double braces define a question only at the start of a control" in instructions
+    )
+    assert "Refer to the answer later with" not in instructions
+    assert "%{{" not in instructions
+    assert "percent-prefixed" not in instructions
     if enabled:
         assert (
             "exercises without a binding and navigation with a binding" in instructions
@@ -630,6 +636,10 @@ async def test_model_facing_memory_policy_matches_the_host_capability(
     _ = [event async for event in engine.run_turn(session)]
     assert len(seen) == 2
     for description in seen:
+        assert "Refer to the answer later with" not in description
+        assert "%{{" not in description
+        assert "percent-prefixed" not in description
+        assert "variable" not in description
         assert (declared_key_rule in description) is enabled
         assert ("when the learner states a preference" in description) is not enabled
 

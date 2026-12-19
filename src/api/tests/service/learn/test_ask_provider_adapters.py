@@ -1514,6 +1514,27 @@ def test_apply_knowledge_context_keeps_legacy_prompt_without_knowledge() -> None
     assert common.apply_knowledge_context(prompt, "") == prompt
 
 
+@pytest.mark.parametrize("material", ["", "Retrieved {{knowledge_rule}}."])
+def test_knowledge_fields_leave_double_braces_untouched(material: str) -> None:
+    literal = (
+        "Literal {{knowledge_rule}} and {{knowledge_section}}.\n"
+        "?[{{ Is {knowledge_rule} a field? }} Yes | No]"
+    )
+    section = common.render_knowledge_section(material, include_rule=True)
+    if material:
+        assert material in section
+    assert common.apply_knowledge_context(literal, material) == (
+        literal + ("\n\n" + section if material else "")
+    )
+    mixed = literal + "\n{knowledge_rule}\n\n{knowledge_section}\n\nEnd"
+    result = common.apply_knowledge_context(mixed, material)
+    if material:
+        assert result.startswith(literal + "\n" + common.render_knowledge_rule())
+        assert material in result
+    else:
+        assert result == literal + "\nEnd"
+
+
 def test_apply_knowledge_to_messages_updates_first_system_message() -> None:
     messages = [
         {"role": "system", "content": "rules {knowledge_section} end"},

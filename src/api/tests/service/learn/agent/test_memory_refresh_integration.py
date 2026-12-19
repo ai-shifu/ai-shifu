@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 __all__ = ["learner"]
 
-SCRIPT = "Ask %{{goal}}. Then use the learner's goal for examples."
+SCRIPT = "?[{{goal}}...Share your goal]\nUse the learner's goal for examples."
 
 
 def _turn(

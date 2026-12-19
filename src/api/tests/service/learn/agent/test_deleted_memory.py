@@ -133,7 +133,7 @@ def test_actual_host_drops_pre_delete_turn_write_and_allows_a_fresh_request(
         kwargs = {
             "app": app,
             "engine": engine,
-            "script": "Teach at {{pace}} pace.",
+            "script": "Follow the learner's preferred pace.",
             "user_bid": user,
             "shifu_bid": course,
             "outline_bid": lesson,
@@ -152,7 +152,10 @@ def test_actual_host_drops_pre_delete_turn_write_and_allows_a_fresh_request(
         resumed = asyncio.run(factory())
         assert "pace" not in resumed.all_memory()
         assert "old" not in resumed.messages[0].parts[0].content
-        assert "Teach at {{pace}} pace." in resumed.messages[0].parts[0].content
+        assert (
+            "Follow the learner's preferred pace."
+            in resumed.messages[0].parts[0].content
+        )
         kwargs["outline_bid"] = uuid4().hex
         list(run_agent.run_agent_lesson(**kwargs))
         assert (

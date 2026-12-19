@@ -65,11 +65,11 @@ def _committed_course_rows(app: Flask, model: object, shifu_bid: str) -> list[ob
 
 
 @pytest.mark.parametrize("marker_prefix", ["%", ""], ids=["percent-braces", "braces"])
-def test_save_creates_missing_definition_from_either_marker_syntax(
+def test_save_preserves_definition_creation_for_legacy_body_markers(
     app: Flask, draft_course: SimpleNamespace, marker_prefix: str
 ) -> None:
     key = f"answer_{uuid4().hex}"
-    content = f"Remember {marker_prefix}{{{{{key}}}}}."
+    content = f"Legacy document {marker_prefix}{{{{{key}}}}}."
 
     result = mdflow.save_shifu_mdflow(
         app, draft_course.owner, draft_course.bid, draft_course.outline_bid, content
@@ -133,7 +133,7 @@ def test_late_failure_rolls_back_outline_and_automatically_created_definitions(
 ) -> None:
     percent_key = f"percent_{uuid4().hex}"
     braces_key = f"braces_{uuid4().hex}"
-    content = f"Remember %{{{{{percent_key}}}}} and {{{{{braces_key}}}}}."
+    content = f"Legacy document %{{{{{percent_key}}}}} and {{{{{braces_key}}}}}."
     pending_definitions: list[str] = []
 
     def fail_after_definition_creation(*_args: object, **_kwargs: object) -> None:
@@ -202,7 +202,7 @@ def test_save_rejects_new_system_declarations_without_writes_or_moderation(
     ] == [(draft_course.revision, "Original content")]
 
 
-def test_saving_system_references_only_creates_ordinary_course_definitions(
+def test_saving_legacy_system_markers_only_creates_ordinary_course_definitions(
     app: Flask, draft_course: SimpleNamespace
 ) -> None:
     content = (

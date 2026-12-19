@@ -10,9 +10,18 @@ canonical: true
 
 In Ask, learners can use text or Live voice to ask about a selected classroom
 element without advancing the lesson. LLM and external-provider prompts use the shared
-`learn/ask/context.py` builder. Live keeps its independent voice instructions;
-it does not inherit text Course Prompts. Explicit memory authorization remains
-[the course-reference contract](course-memory-references.md).
+`learn/ask/context.py` builder. Live uses its own voice instructions and
+does not inherit the Course Prompt. Both modes follow the
+[course memory scope rules](course-variable-scopes.md).
+
+When Ask inherits the Course Prompt in text mode, double braces in the
+authored text pass through unchanged. The platform does not fill them with
+learner data. Describe the relevant earlier answer in natural language, for
+example, “Use the project the learner described to explain the next step.”
+Platform template fields with single braces, such as `{shifu_system_message}`,
+keep their existing behavior. The host encodes learner profile data separately
+in `<learner_context>` and supplies the bounded `<course_memory>` block
+independently of the Course Prompt.
 
 For a persisted anchor, history consists of recent teaching and learner answers
 before its generated block, the selected element's exact text, and recent

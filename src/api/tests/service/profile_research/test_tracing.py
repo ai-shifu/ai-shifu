@@ -76,7 +76,7 @@ def test_profile_trace_records_context_controls_and_skips_exact_replay(
     observations: InMemorySpanExporter,
 ) -> None:
     _app, runtime, _factories = _runtime(_questionnaire)
-    document = "Collect %{{goal}}, then finish."
+    document = "?[{{goal}}...Your goal]\nFinish."
     view = _start(runtime, document)
     events = _run(runtime, view)
     roots = _roots(observations)
@@ -101,7 +101,7 @@ def test_private_summary_is_a_child_and_success_precedes_terminal_close(
     observations: InMemorySpanExporter,
 ) -> None:
     _app, runtime, _factories = _runtime(_questionnaire)
-    view = _start(runtime, "Collect %{{goal}}, then finish.")
+    view = _start(runtime, "?[{{goal}}...Your goal]\nFinish.")
     _run(runtime, view)
     stream = runtime.stream_session(
         user_bid="v2-learner",
@@ -144,7 +144,7 @@ def test_failed_profile_save_has_no_public_output_or_success(
     observations: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, runtime, _factories = _runtime(_questionnaire)
-    view = _start(runtime, "Collect %{{goal}}, then finish.")
+    view = _start(runtime, "?[{{goal}}...Your goal]\nFinish.")
 
     def fail_save(_session: object) -> None:
         message = "storage unavailable"
@@ -162,7 +162,7 @@ def test_preview_and_cumulative_output_have_stable_scene_and_no_duplicate_text(
     observations: InMemorySpanExporter,
 ) -> None:
     _app, runtime, _factories = _runtime(_questionnaire)
-    view = _start(runtime, "Collect %{{goal}}.")
+    view = _start(runtime, "?[{{goal}}...Your goal]")
     session = runtime.store.load(view["session_id"])
     session.purpose = PROFILE_ONBOARDING_PREVIEW_PURPOSE
     session.awaiting_input = True
@@ -224,7 +224,7 @@ def test_standalone_private_summary_keeps_evidence_in_its_child(
     observations: InMemorySpanExporter,
 ) -> None:
     _app, runtime, _factories = _runtime(_questionnaire)
-    view = _start(runtime, "Collect %{{goal}}.")
+    view = _start(runtime, "?[{{goal}}...Your goal]")
     session = runtime.store.load(view["session_id"])
     messages = [{"role": "user", "content": "Private accepted learner evidence."}]
     with ProfileTrace.summary(session, messages) as summary:
@@ -245,7 +245,7 @@ def test_profile_operations_have_distinct_traces_even_with_the_same_http_id(
     observations: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _app, runtime, _factories = _runtime(_questionnaire)
-    view = _start(runtime, "Collect %{{goal}}.")
+    view = _start(runtime, "?[{{goal}}...Your goal]")
     session = runtime.store.load(view["session_id"])
     monkeypatch.setattr(tracing_module, "get_request_id", lambda: "shared-request")
     with ProfileTrace(session) as trace:

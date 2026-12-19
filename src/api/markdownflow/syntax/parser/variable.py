@@ -47,18 +47,10 @@ class _ReplacementSegment:
 
 
 def extract_variables_from_text(text: str) -> list[str]:
-    """Extract all variable names from text.
+    """Inventory markers for the existing authoring and save paths.
 
-    Recognizes two variable formats:
-    - %{{variable_name}} format (preserved variables)
-    - {{variable_name}} format (replaceable variables)
-
-    Args:
-        text: Text content to analyze
-
-    Returns:
-        Sorted list of unique variable names
-
+    Only a leading marker in an interaction supplies its question. The inventory
+    still includes markers in prose for compatibility with saved definitions.
     """
     return sorted(
         {

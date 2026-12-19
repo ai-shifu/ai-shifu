@@ -9,8 +9,8 @@ last_reviewed: 2026-10-07
 
 ## Purpose / Big Picture
 
-Bound every MarkdownFlow 2.0 gateway request, including instructions, rendered
-script substitutions, memory, history, tool results and offered tool schemas.
+Bound every MarkdownFlow 2.0 gateway request, including instructions, original
+script text, memory, history, tool results and offered tool schemas.
 PR #3029 bounded only the memory JSON section. Preserve complete learning
 records and stop oversized requests before provider I/O or billing.
 The durable contract is [MarkdownFlow Input Budget](../../references/markdownflow-input-budget.md).

@@ -34,13 +34,24 @@ def test_question_only_tool_records_canonical_answers_and_keeps_nickname_private
     batched: bool,
 ) -> None:
     question = "What would you like to learn?"
-    nickname_question = SYS_USER_NICKNAME
+    nickname_question = "How would you like to be addressed?"
+    instructions: list[str] = []
     session = _session(
         f"?[{{{{ {question} }}}}...Share your goal]\n\n"
         f"?[{{{{{SYS_USER_NICKNAME}}}}}...Enter your nickname]"
     )
 
-    async def script(messages: list[ModelMessage], _info: AgentInfo) -> Stream:
+    def ask_nickname(index: int = 0) -> dict[int, DeltaToolCall]:
+        return _text_input(
+            "nickname",
+            SYS_USER_NICKNAME,
+            "Enter your nickname",
+            display_question=nickname_question,
+            index=index,
+        )
+
+    async def script(messages: list[ModelMessage], info: AgentInfo) -> Stream:
+        instructions.append(info.instructions or "")
         answers = _returns(messages)
         if _returns(messages, "finish"):
             yield ""
@@ -49,20 +60,18 @@ def test_question_only_tool_records_canonical_answers_and_keeps_nickname_private
         elif answers:
             assert not batched, "Do not call the model between queued sibling questions"
             yield nickname_question
-            yield _text_input("nickname", nickname_question, "Enter your nickname")
+            yield ask_nickname()
         else:
             yield f"{question}\n\n{nickname_question}" if batched else question
             calls = _text_input("goal", question, "Share your goal")
             if batched:
-                calls.update(
-                    _text_input(
-                        "nickname", nickname_question, "Enter your nickname", index=1
-                    )
-                )
+                calls.update(ask_nickname(index=1))
             yield calls
 
     model = FunctionModel(stream_function=script)
     first = run_profile_turn(session, {}, model)
+    assert "includes the built-in `sys_user_nickname` question" in instructions[0]
+    assert "ask how the learner wants to be addressed" in instructions[0]
     assert first.chunks[-1].interaction_id == "goal"
     assert "".join(chunk.content for chunk in first.chunks[:-1]) == (
         f"{question}\n\n{nickname_question}" if batched else question
@@ -75,9 +84,11 @@ def test_question_only_tool_records_canonical_answers_and_keeps_nickname_private
         "" if batched else nickname_question
     )
     session = type(session).from_cache_payload(session.to_cache_payload())
-    final = run_profile_turn(session, {nickname_question: ["Learner"]}, model)
+    restored = run_profile_turn(session, {}, model)
+    assert restored.chunks[0].content == nickname_question
+    final = run_profile_turn(session, {SYS_USER_NICKNAME: ["Learner"]}, model)
     assert final.input_accepted
-    assert session.variables == {question: "Algebra", nickname_question: "Learner"}
+    assert session.variables == {question: "Algebra", SYS_USER_NICKNAME: "Learner"}
     assert _collected_nickname(session) == "Learner"
     assert profile_answer_evidence(session) == [
         {

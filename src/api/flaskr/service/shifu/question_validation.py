@@ -7,7 +7,7 @@ from markdownflow.syntax.variable_names import read_interaction_variable
 
 
 def assert_course_question_names_allowed(document: MarkdownFlowDocument) -> None:
-    """Reject reserved question bindings while allowing system references."""
+    """Reject reserved question bindings while preserving legacy body text."""
     for block in document.get_all_blocks():
         if not block.is_interaction:
             continue

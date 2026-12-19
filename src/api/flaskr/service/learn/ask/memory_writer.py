@@ -452,7 +452,7 @@ class AskMemoryRun:
                 + _QUOTATION_POLICY
                 + " "
                 "Use remember when this current learner input asks to save a fact, "
-                "or supplies a fact for a main-script-declared variable. Only the "
+                "or supplies a fact for a memory key declared in the main script. Only the "
                 "following main-script keys are declared: "
                 + json.dumps(sorted(self.declared_keys))
                 + ". This is not a complete allowlist: undeclared current-course "
