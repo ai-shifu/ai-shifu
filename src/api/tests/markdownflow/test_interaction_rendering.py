@@ -68,9 +68,9 @@ def test_renderer_rejects_keys_that_cannot_round_trip(variable: str) -> None:
         variable=variable,
         options=[Option(display="A")],
     )
-    with pytest.raises(UnrepresentableInteractionError, match="Invalid variable name"):
+    with pytest.raises(UnrepresentableInteractionError, match="Invalid question text"):
         _RENDERER.render_interaction(spec)
-    assert _RENDERER.unrenderable_reason(spec) == "Invalid variable name"
+    assert _RENDERER.unrenderable_reason(spec) == "Invalid question text"
 
 
 def test_host_labels_stay_explicit_for_opaque_named_text_input() -> None:

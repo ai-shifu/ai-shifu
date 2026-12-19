@@ -47,18 +47,11 @@ class _ReplacementSegment:
 
 
 def extract_variables_from_text(text: str) -> list[str]:
-    """Extract all variable names from text.
+    """List unique memory keys from question bindings, declarations and references.
 
-    Recognizes two variable formats:
-    - %{{variable_name}} format (preserved variables)
-    - {{variable_name}} format (replaceable variables)
-
-    Args:
-        text: Text content to analyze
-
-    Returns:
-        Sorted list of unique variable names
-
+    A leading ``{{question}}`` in a control supplies its question text. In prose
+    the same marker refers to the answer. This inventory includes both uses
+    as well as percent-prefixed markers.
     """
     return sorted(
         {

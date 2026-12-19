@@ -1,7 +1,7 @@
 """Interaction Parser Module.
 
 Provides three-layer interaction parsing for MarkdownFlow ?[] format validation,
-variable detection, and content parsing.
+question binding, and content parsing.
 """
 
 from enum import Enum
@@ -23,16 +23,16 @@ from markdownflow.syntax.variable_names import (
 class InteractionType(Enum):
     """Interaction input type enumeration."""
 
-    TEXT_ONLY = "text_only"  # Text input only: ?[{{var}}...question]
-    BUTTONS_ONLY = "buttons_only"  # Button selection only: ?[{{var}} A|B]
+    TEXT_ONLY = "text_only"  # Text input only: ?[{{question}}...hint]
+    BUTTONS_ONLY = "buttons_only"  # Button selection only: ?[{{question}} A|B]
     BUTTONS_WITH_TEXT = (
-        "buttons_with_text"  # Buttons + text: ?[{{var}} A|B|...question]
+        "buttons_with_text"  # Buttons + text: ?[{{question}} A|B|...hint]
     )
     BUTTONS_MULTI_SELECT = (
-        "buttons_multi_select"  # Multi-select buttons: ?[{{var}} A||B]
+        "buttons_multi_select"  # Multi-select buttons: ?[{{question}} A||B]
     )
     BUTTONS_MULTI_WITH_TEXT = (
-        "buttons_multi_with_text"  # Multi-select + text: ?[{{var}} A||B||...question]
+        "buttons_multi_with_text"  # Multi-select + text: ?[{{question}} A||B||...hint]
     )
     NON_ASSIGNMENT_BUTTON = (
         "non_assignment_button"  # Display buttons: ?[Continue|Cancel]
@@ -42,7 +42,7 @@ class InteractionType(Enum):
 class InteractionParser:
     """Three-layer interaction parser for ?[] blocks.
 
-    It validates the format, detects the variable and parses the content.
+    It validates the format, reads the authored question and parses the content.
     """
 
     def __init__(self) -> None:
@@ -66,8 +66,8 @@ class InteractionParser:
                     f"Invalid interaction format: {content}"
                 )
 
-            # Layer 2: Variable detection. It returns a name exactly when it found a
-            # variable; an invalid name raises instead.
+            # The legacy "variable" field carries the authored question. The
+            # trailing text-input hint uses the legacy "question" field.
             _, variable_name, remaining_content = self._layer2_detect_variable(
                 inner_content
             )
@@ -101,7 +101,7 @@ class InteractionParser:
     def _layer2_detect_variable(
         self, inner_content: str
     ) -> tuple[bool, str | None, str]:
-        """Layer 2: Detect a leading `{{var}}` binding, with or without the legacy `%`.
+        """Layer 2: Detect a leading `{{question}}` binding, with or without the legacy `%`.
 
         Args:
             inner_content: Content extracted from layer 1
@@ -112,21 +112,21 @@ class InteractionParser:
         """
         marker = read_interaction_variable(inner_content)
         if marker is None:
-            # No variable, use entire content for display button parsing
+            # Unbound control, use the entire content for display button parsing
             return False, None, inner_content
         if marker.name is None:
-            msg = "Invalid variable name"
+            msg = "Invalid question text"
             raise ValueError(msg)
         return True, marker.name, inner_content[marker.end :].strip()
 
     def _layer3_parse_variable_interaction(
         self, variable_name: str, content: str
     ) -> dict[str, Any]:
-        """Layer 3: Parse variable interactions (variable assignment type).
+        """Layer 3: Parse a control with an authored question.
 
         Args:
-            variable_name: Variable name
-            content: Content after variable
+            variable_name: Exact question text
+            content: Content following the question marker
 
         Returns:
             Parsing result dictionary
@@ -195,12 +195,10 @@ class InteractionParser:
         }
 
     def _layer3_parse_display_buttons(self, content: str) -> dict[str, Any]:
-        """Layer 3: Parse non-assignment interactions (no variable).
+        """Layer 3: Parse controls without a leading question.
 
-        Mirrors the variable branch: supports button groups (single/multi
-        select) and the `...` text-input suffix. The collected answer is not
-        assigned to a variable; callers feed it back into the conversation
-        context instead.
+        Unbound controls support single and multiple choice and the same
+        trailing `...` input hint as bound controls.
 
         Args:
             content: Content to parse
@@ -222,7 +220,7 @@ class InteractionParser:
             question = unescape_interaction_text(ellipsis[1]).strip()
 
             if before_ellipsis:
-                # Buttons + text input: ?[A | B | ...question]
+                # Buttons + text input: ?[A | B | ...hint]
                 buttons, is_multi_select = self._parse_buttons(before_ellipsis)
                 return {
                     "type": InteractionType.NON_ASSIGNMENT_BUTTON,
@@ -230,7 +228,7 @@ class InteractionParser:
                     "question": question,
                     "is_multi_select": is_multi_select,
                 }
-            # Pure text input: ?[...question]
+            # Pure text input: ?[...hint]
             return {
                 "type": InteractionType.NON_ASSIGNMENT_BUTTON,
                 "buttons": [],

@@ -2,7 +2,7 @@
 title: System and course variable isolation
 status: implemented
 owner_surface: learner
-last_reviewed: 2026-11-08
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -80,7 +80,9 @@ keep their identities. See [Learner Memory Admission](../product-specs/learner-m
 
 ## Authored memory key names
 
-MarkdownFlow variable names are opaque text keys. Read from `{{` to the first
+In a MarkdownFlow interaction, the leading marker contains the question the
+model asks in prose before showing the controls. In lesson prose, the same
+marker references the answer. Read from `{{` to the first
 literal `}}`, trim the body's leading and trailing Python whitespace, and
 require a nonempty result without C0/C1 controls or U+2028/U+2029. Preserve
 internal spaces, repeated spaces, punctuation, Unicode, quotes and backslashes
@@ -95,11 +97,9 @@ both sides (`{{ key }}`) to preserve a key ending in a single `}`. FEFF is key
 content, not trim whitespace. The exact trim set and shared conformance cases
 are owned by the [coordinated MarkdownFlow specification change](https://github.com/ai-shifu/markdown-flow/pull/11).
 
-A complete question can also bind and reference a free-text answer:
+A question can also collect a free-text answer:
 
 ```md
-What would you like to learn?
-
 ?[{{ What would you like to learn? }}...Share your goal]
 
 Use {{ What would you like to learn? }} to choose a relevant example.
@@ -116,9 +116,9 @@ A course question key must not start with the case-sensitive prefix `sys_`.
 That namespace is reserved for the system, including unregistered names.
 Draft saving, parsing, history restoration, import and publication reject
 reserved question bindings in both `?[{{sys_name}} ...]` and
-`?[%{{sys_name}} ...]` syntax after trimming outer whitespace. Ordinary question
-keys remain course variables. Neither this example nor a variable named `sex`
-updates an account field.
+`?[%{{sys_name}} ...]` syntax after trimming outer whitespace. Ordinary
+answers remain in the course. A question such as `sex` does not update an
+account field.
 
 Body references such as `{{sys_user_nickname}}` remain valid and do not create
 course-owned definitions. Code examples, comments, escaped interactions and
@@ -128,8 +128,8 @@ reserved question must be corrected before it can be saved or published again.
 
 Both frontend editors use the shared `remark-flow` name helper rather than
 independent character whitelists. The Python library and vendored engine run
-the same conformance corpus. Assignment and reference markers share name
-recognition; option separators are parsed after the complete assignment marker.
+the same conformance corpus. Question bindings and references follow the same
+text rules. Option parsing starts after the complete question marker.
 A `]`, `|`, `//` or `...` inside that marker is key content, not an interaction
 operator. In MarkdownFlow 2.0, the binding text also supplies the displayed
 question. MarkdownFlow 1.0 authors write the learner-facing question separately.
@@ -137,7 +137,7 @@ question. MarkdownFlow 1.0 authors write the learner-facing question separately.
 The wider rule intentionally recognizes some markers that older parsers
 treated as plain text, including names with internal spaces. Existing ordinary
 identifiers and literal quote/backslash keys retain their identity. Invalid
-markers remain literal text and do not expose nested variables. Automatic
+markers remain literal text and do not expose nested keys. Automatic
 definition creation and browser submissions trim using the same rule, while
 existing stored memory is not migrated. Machine-only format placeholders in
 `learn/utils_v2.py` have a separate restricted contract and are not teaching

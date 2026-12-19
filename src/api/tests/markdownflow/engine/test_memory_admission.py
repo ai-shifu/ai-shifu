@@ -630,6 +630,7 @@ async def test_model_facing_memory_policy_matches_the_host_capability(
     _ = [event async for event in engine.run_turn(session)]
     assert len(seen) == 2
     for description in seen:
+        assert "variable" not in description
         assert (declared_key_rule in description) is enabled
         assert ("when the learner states a preference" in description) is not enabled
 

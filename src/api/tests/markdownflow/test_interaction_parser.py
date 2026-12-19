@@ -132,7 +132,7 @@ def test_the_package_and_syntax_layer_share_one_parser() -> None:
 def test_invalid_names_keep_the_syntax_parser_error(marker: str, name: str) -> None:
     parsed = InteractionParser().parse("?[" + marker + name + "}} A | B]")
     assert parsed["type"] is None
-    assert "Invalid variable name" in parsed["error"]
+    assert "Invalid question text" in parsed["error"]
 
 
 @pytest.mark.parametrize("marker", ["{{goal}}", "%{{goal}}"])

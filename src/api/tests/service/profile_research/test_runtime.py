@@ -210,13 +210,11 @@ def test_validation_uses_markdownflow_public_parser() -> None:
     )
 
 
-def test_validation_rejects_interaction_variable_longer_than_runtime_input_key() -> (
-    None
-):
-    variable_name = "x" * 257
+def test_validation_rejects_a_question_exceeding_the_input_limit() -> None:
+    question = "x" * 257
 
-    with pytest.raises(ProfileResearchValidationError, match="variable name"):
-        validate_profile_research_document(f"?[%{{{{{variable_name}}}}}...请回答]")
+    with pytest.raises(ProfileResearchValidationError, match="question is too long"):
+        validate_profile_research_document(f"?[%{{{{{question}}}}}...请回答]")
 
 
 @pytest.mark.parametrize(
@@ -936,6 +934,9 @@ def test_assistant_import_uses_private_summary_and_preserves_manual_answers() ->
     assert stored.variables == original.variables
     assert stored.context[: len(original.context)] == original.context
     assert len(providers) == 2
+    extraction_prompt = providers[0].messages[0][0]["content"]
+    assert "questions asked in prose or through unbound controls" in extraction_prompt
+    assert "variable assignments" not in extraction_prompt
     extraction_input = json.loads(providers[0].messages[0][1]["content"])
     assert extraction_input["manual_variables"] == original.variables
     assert extraction_input["questionnaire"] == view["assistant_prompt"]

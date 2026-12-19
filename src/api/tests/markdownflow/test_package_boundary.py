@@ -31,16 +31,16 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
     assert len(hashes) == 15
     # Record reviewed runtime guidance changes and keep the historical fixture intact.
     hashes["system"] = (
-        "65da106ac987fcfb1f816c79a113ee4af0eb0bcbc81be8f559f15a4fc66d524e"
+        "e43550e0201c5f51a111d15df1644f5bed2c72d592e4987d37104a88c6e6ead4"
     )
     hashes["exercise_statistics"] = (
         "a3a239ad85b130d3832a2f26caa9e129e370edc738a615c883cbe5a0e2f5ebce"
     )
     hashes["v1_syntax"] = (
-        "86971bb7a96c5e09c96c63b9207a9fdf5c4b71417d47bcda078374ba2fe152b3"
+        "6a0de8d53d1deb70568cab2942109378c561172f303a5e05e3dc3e7156e3c3a6"
     )
     hashes["memory_policy"] = (
-        "5d43ab143d4e0e625dbd1e8e6815fdb9bfbe93299b8959c3a497472b123a8d78"
+        "d9ce15b4347eb9f387dbde81f76cc5241b179c82cd6f8beaed136f3d7a4368fe"
     )
     hashes["memory_unrestricted"] = (
         "0cce2b9128a3e996a8d901278bc9bc7893ce5a831fb4eedd2ea21a455f674256"
@@ -49,7 +49,7 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
         "452257d8753456324563690ab237ad596f5ab736fca83e5999efb21402bf6848"
     )
     hashes["feedback_contract"] = (
-        "b5fd01cdb426a7410c3b522af063f96736c1889445b08c05fd982bfe694eab8f"
+        "c659c5534a9ab9167b4460aae73e339301da95c7c55c946ffc22c9570eb4b87c"
     )
     # Teaching history compaction was removed: its prompts are gone, and recall
     # guidance no longer points at the read_teaching tool.

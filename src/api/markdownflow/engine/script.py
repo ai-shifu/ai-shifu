@@ -41,8 +41,6 @@ def _closes_fence(line: str, opening: str) -> bool:
     return len(stripped) >= len(opening) and stripped == opening[0] * len(stripped)
 
 
-# `%{{name}}` marks a variable this script collects during the lesson, in a question or an
-# instruction to remember something.
 _LITERAL_SPAN_RE = re.compile(r"(!===.*?!===|(?<!!)===(?!=).*?===)")
 _PRESERVED_LINE_RE = re.compile(r"^[ \t]*===(.+?)===[ \t]*$")
 

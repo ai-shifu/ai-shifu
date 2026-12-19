@@ -25,7 +25,7 @@
     "unnamedLesson": "Untitled lesson",
     "unsavedTitle": "Unsaved lesson edits",
     "useSaved": "Use saved draft",
-    "validation": "“{lesson}” uses a reserved variable name. Rename the variable, then retry saving."
+    "validation": "Questions and new memory entries in “{lesson}” cannot start with the reserved prefix sys_. Change the prefix and retry saving."
   },
   "history": {
     "backToDocument": "Back to document",

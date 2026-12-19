@@ -1747,6 +1747,8 @@ async def test_a_question_the_host_cannot_show_is_asked_again_instead() -> None:
     assert [p.spec.options[0].display for p in s.pending] == ["first"]
     assert len(retries) == 1
     assert "an option contains %{{" in retries[0]
+    assert "preserve the exact authored question" in retries[0]
+    assert "variable" not in retries[0]
     assert not any(isinstance(e, ErrorEvent) for e in events)
     assert events[-1].reason == "interaction"
 

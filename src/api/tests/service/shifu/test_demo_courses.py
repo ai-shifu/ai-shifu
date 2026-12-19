@@ -137,3 +137,21 @@ def test_cn_demo_does_not_advertise_retired_style_variable() -> None:
         demo,
         ensure_ascii=False,
     )
+
+
+def test_cn_demo_teaches_answer_references_in_its_literal_examples() -> None:
+    demo_path = Path(__file__).parents[3] / "demo_shifus" / "cn_demo.json"
+    demo = json.loads(demo_path.read_text(encoding="utf-8"))
+    lessons = {item["title"]: item["content"] for item in demo["outline_items"]}
+    for title in ("掌握 MarkdownFlow", "怎么加强课程的个性化"):
+        lesson = lessons[title]
+        assert "变量" not in lesson
+        assert "UNKNOWN" not in lesson
+        assert "{{variable_name}}" not in lesson
+        # Check a copyable example, independently of the demo's own saved answers.
+        examples = lesson.split("```")[1::2]
+        assert any(
+            "?[{{ 你想学习什么？ }}" in example
+            and "根据 {{ 你想学习什么？ }}" in example
+            for example in examples
+        )
