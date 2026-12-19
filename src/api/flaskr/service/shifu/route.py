@@ -1910,7 +1910,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
     @app.route(path_prefix + "/upfile", methods=["POST"])
     @sensitive_body()
     def upfile_api() -> Response:
-        """Upfile to oss.
+        """Upload a new course image. Legacy resource_id values are ignored.
 
         ---
         tags:
@@ -1940,7 +1940,6 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         """
         try:
             file = request.files.get("file")
-            resource_id = request.values.get("resource_id") or ""
         except RequestEntityTooLarge as error:
             error.description = _("server.file.fileTooLarge")
             raise
@@ -1949,9 +1948,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         if file.stream.seek(0, SEEK_END) > course_upload_max_bytes:
             raise RequestEntityTooLarge(description=_("server.file.fileTooLarge"))
         file.stream.seek(0)
-        return make_common_response(
-            upload_file(app, request.user.user_id, resource_id, file)
-        )
+        return make_common_response(upload_file(app, request.user.user_id, file))
 
     @app.route(path_prefix + "/url-upfile", methods=["POST"])
     def upload_url_api() -> Response:

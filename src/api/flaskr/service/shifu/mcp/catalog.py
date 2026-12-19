@@ -412,7 +412,6 @@ def upload_image(
     return upload_file(
         app(),
         user(),
-        "",
         FileStorage(
             BytesIO(raw),
             filename=Path(filename).stem[:128] + "." + extension,

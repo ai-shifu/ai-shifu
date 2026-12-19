@@ -60,14 +60,14 @@ def _outbound_response(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> 
     return client.request
 
 
-def test_upload_creates_resource_then_updates_metadata_without_changing_creator(
+def test_upload_records_the_generated_key_and_creator(
     app: object,
     resource_owner: str,
     storage: Mock,
 ) -> None:
     first_file = FileStorage(stream=BytesIO(b"image"), filename="first.png")
     assert (
-        funcs.upload_file(app, resource_owner, "", first_file)
+        funcs.upload_file(app, resource_owner, first_file)
         == "https://storage.example/resource"
     )
     with app.app_context():
@@ -76,17 +76,8 @@ def test_upload_creates_resource_then_updates_metadata_without_changing_creator(
         assert len(resource_id) == 32
         assert row.name == "first.png"
         assert row.oss_bucket == "course-bucket"
-    updater = uuid.uuid4().hex
-    second_file = FileStorage(stream=BytesIO(b"updated"), filename="replacement.jpg")
-    funcs.upload_file(app, updater, resource_id, second_file)
-    with app.app_context():
-        row = Resource.query.filter_by(resource_id=resource_id).one()
-        assert row.name == "replacement.jpg"
-        assert row.created_by == resource_owner
-        assert row.updated_by == updater
+        assert row.created_by == row.updated_by == resource_owner
         assert row.oss_name == resource_id
-        assert Resource.query.filter_by(resource_id=resource_id).count() == 1
-    assert storage.call_count == 2
     assert storage.call_args.kwargs["object_key"] == resource_id
 
 
@@ -360,16 +351,3 @@ def test_favorite_lifecycle_reuses_one_row_and_is_scoped_to_course(
         ).one()
         assert row.id == first_id
         assert row.status == 1
-
-
-def test_upload_with_unknown_resource_id_persists_requested_identity(
-    app: object, resource_owner: str, storage: Mock
-) -> None:
-    resource_id = uuid.uuid4().hex
-    file = FileStorage(stream=BytesIO(b"image"), filename="new.png")
-    funcs.upload_file(app, resource_owner, resource_id, file)
-    with app.app_context():
-        row = Resource.query.filter_by(resource_id=resource_id).one()
-        assert row.created_by == resource_owner
-        assert row.name == "new.png"
-    assert storage.call_args.kwargs["object_key"] == resource_id

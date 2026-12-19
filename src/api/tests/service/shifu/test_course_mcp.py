@@ -985,7 +985,7 @@ def test_mcp_allows_base64_framing_only_for_course_images(
         client, access, "upload_image", filename="sample.png", image_base64=asset
     )
     assert output(response) == upload.return_value
-    assert upload.call_args.args[3].read() == image
+    assert upload.call_args.args[2].read() == image
     assert rpc(client, access, "find_courses", keyword=asset).json["code"] == 413
 
 
@@ -1072,10 +1072,20 @@ def test_analytics_and_image_upload(
             url=BASE + "/asset/" + kw["object_key"],
         ),
     )
-    uploaded = output(
-        rpc(client, access, "upload_image", filename="sample.png", image_base64=asset)
-    )
-    assert uploaded.startswith(BASE + "/asset/")
+    uploaded = [
+        output(
+            rpc(
+                client,
+                access,
+                "upload_image",
+                filename="sample.png",
+                image_base64=asset,
+            )
+        )
+        for _ in range(2)
+    ]
+    assert uploaded[0] != uploaded[1]
+    assert all(url.startswith(BASE + "/asset/") for url in uploaded)
     assert rpc(
         client, access, "upload_image", filename="broken.png", image_base64="invalid"
     ).json["result"]["isError"]
