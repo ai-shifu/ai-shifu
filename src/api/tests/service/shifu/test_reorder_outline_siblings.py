@@ -52,6 +52,7 @@ def sibling_course(app: object) -> Iterator[SimpleNamespace]:
                 position=position,
                 title=item_bid,
                 content=f"Content for {item_bid}",
+                ask_llm_system_prompt=f"Follow-up context for {item_bid}",
                 hidden=1,
                 type=401,
                 deleted=0,
@@ -122,7 +123,7 @@ def test_two_groups_merge_without_overwriting_order_children_or_content(
         original = course.rows[bid]
         assert row.content == original.content
         assert row.parent_bid == original.parent_bid
-        assert row.llm_system_prompt == original.llm_system_prompt
+        assert row.ask_llm_system_prompt == original.ask_llm_system_prompt
         assert row.hidden == original.hidden
         assert row.type == original.type
     history = get_shifu_history(app, course.bid)
@@ -330,7 +331,7 @@ def test_moved_root_preserves_descendant_ordinal_suffixes(
             row.id,
             row.parent_bid,
             row.content,
-            row.llm_system_prompt,
+            row.ask_llm_system_prompt,
         )
         for row in (child, grandchild)
     }
@@ -351,7 +352,7 @@ def test_moved_root_preserves_descendant_ordinal_suffixes(
     for bid, (old_id, parent, content, prompt) in original.items():
         row = latest[bid]
         assert row.id != old_id
-        assert (row.parent_bid, row.content, row.llm_system_prompt) == (
+        assert (row.parent_bid, row.content, row.ask_llm_system_prompt) == (
             parent,
             content,
             prompt,
