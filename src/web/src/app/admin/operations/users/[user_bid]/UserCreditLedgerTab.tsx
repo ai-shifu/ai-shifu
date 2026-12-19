@@ -1,6 +1,14 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
+import useMeasure from 'react-use/lib/useMeasure';
 import { useTranslation } from 'react-i18next';
 import AdminClearableInput from '@/components/admin/AdminClearableInput';
 import AdminDateRangeFilter from '@/app/admin/components/AdminDateRangeFilter';
@@ -29,12 +37,15 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableEmpty,
   TableHead,
   TableHeader,
   TableRow,
 } from '@/components/ui/Table';
 import { cn } from '@/lib/utils';
+import {
+  CONSUME_LEDGER_COLUMN_MIN_WIDTHS,
+  creditLedgerUsesStackedLayout,
+} from './credit-ledger-layout';
 import type {
   AdminOperationUserCreditFilters,
   AdminOperationUserCreditGrantSourceFilter,
@@ -51,6 +62,7 @@ import {
 import { formatOperatorUtcDateTime } from '../date-time';
 
 type ErrorState = { message: string; code?: number };
+type CreditLedgerItem = AdminOperationUserCreditsResponse['items'][number];
 
 const CREDIT_USAGE_DETAIL_COLUMN_COUNT = {
   read: 5,
@@ -175,14 +187,6 @@ const resolveCreditLedgerLabel = (
   return tOperationsUsers(`detail.${type}.${normalizedCode}`, {
     defaultValue: normalizedCode,
   });
-};
-
-const resolveCreditLedgerNote = (note: string, emptyValue: string): string => {
-  const normalizedNote = note.trim();
-  if (normalizedNote) {
-    return normalizedNote;
-  }
-  return emptyValue;
 };
 
 const formatCreditAmount = (
@@ -820,7 +824,7 @@ export default function UserCreditLedgerTab({
   const isConsumeView = activeCreditType === 'consume';
   const isGrantView = activeCreditType === 'grant';
   const isOtherView = activeCreditType === 'other';
-  const tableColumnCount = isConsumeView ? 9 : 7;
+  const [measureLedger, { width: ledgerWidth }] = useMeasure<HTMLDivElement>();
   const [usageDetailOpen, setUsageDetailOpen] = useState(false);
   const [usageDetailLoading, setUsageDetailLoading] = useState(false);
   const [usageDetailError, setUsageDetailError] = useState<ErrorState | null>(
@@ -832,6 +836,11 @@ export default function UserCreditLedgerTab({
     new Map<string, AdminOperationUserCreditUsageDetailResponse>(),
   );
   const usageDetailRequestSeqRef = useRef(0);
+  const ledgerCardRef = useRef<HTMLDivElement | null>(null);
+  const focusedLedgerActionRef = useRef<{
+    ledgerBid: string;
+    action: string;
+  } | null>(null);
 
   const handleUsageDetailOpen = async (usageBid: string) => {
     const normalizedUsageBid = usageBid.trim();
@@ -886,264 +895,245 @@ export default function UserCreditLedgerTab({
     setUsageDetailOpen(open);
   };
 
-  const renderCreditAmountCell = (
-    amount: string,
-    options?: { absolute?: boolean },
-  ) => (
-    <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
+  const column = (
+    key: string,
+    minWidth: number,
+    render: (item: CreditLedgerItem) => ReactNode,
+    label = tOperationsUsers(`detail.creditLedgerColumns.${key}`),
+  ) => ({ key, minWidth, render, label });
+
+  const renderText = (text?: string, alwaysShowTooltip = false): ReactNode =>
+    stacked ? (
+      text?.trim() || emptyValue
+    ) : (
       <AdminTooltipText
-        text={formatCreditAmount(amount, i18n.language, options)}
+        text={text}
         emptyValue={emptyValue}
+        alwaysShowTooltip={alwaysShowTooltip}
       />
-    </TableCell>
-  );
+    );
 
-  const renderBalanceCell = (balanceAfter: string) =>
-    renderCreditAmountCell(balanceAfter);
-
-  const renderUsageDetailCell = (
-    item: AdminOperationUserCreditsResponse['items'][number],
-  ) => (
-    <TableCell className='whitespace-nowrap text-center'>
-      {item.usage_bid ? (
-        <Button
-          type='button'
-          variant='ghost'
-          className='h-7 px-2 text-primary hover:text-primary'
-          aria-label={tOperationsUsers(
-            'detail.creditUsageDetail.actions.openAriaLabel',
-          )}
-          onClick={() => void handleUsageDetailOpen(item.usage_bid)}
-        >
-          {tOperationsUsers('detail.creditUsageDetail.actions.open')}
-        </Button>
-      ) : (
-        <span className='text-muted-foreground'>{emptyValue}</span>
-      )}
-    </TableCell>
-  );
-
-  const renderCreatedAtCell = (createdAt: string) => (
-    <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-      <AdminTooltipText
-        text={formatOperatorUtcDateTime(createdAt)}
-        emptyValue={emptyValue}
-        alwaysShowTooltip
-      />
-    </TableCell>
-  );
-
-  const renderTypeCell = (
-    item: AdminOperationUserCreditsResponse['items'][number],
-  ) => (
-    <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-      <AdminTooltipText
-        text={resolveCreditLedgerLabel(
-          tOperationsUsers,
-          'creditLedgerTypeLabels',
-          item.display_entry_type,
-          item.entry_type,
-          emptyValue,
+  const renderCourse = (item: CreditLedgerItem) => {
+    const courseBid = String(item.course_bid || '').trim();
+    const displayText = String(item.course_name || '').trim() || courseBid;
+    return courseBid ? (
+      <Button
+        type='button'
+        variant='ghost'
+        className={cn(
+          'h-auto max-w-full text-primary hover:text-primary',
+          stacked ? 'min-w-0 whitespace-normal p-0 text-start' : 'px-1 py-0',
         )}
-        emptyValue={emptyValue}
-      />
-    </TableCell>
-  );
-
-  const renderSourceCell = (
-    item: AdminOperationUserCreditsResponse['items'][number],
-  ) => (
-    <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-      <AdminTooltipText
-        text={resolveCreditLedgerLabel(
-          tOperationsUsers,
-          'creditLedgerSourceLabels',
-          item.display_source_type,
-          item.source_type,
-          emptyValue,
-        )}
-        emptyValue={emptyValue}
-      />
-    </TableCell>
-  );
-
-  const renderNoteCell = (note: string) => (
-    <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-      <AdminTooltipText
-        text={resolveCreditLedgerNote(note, emptyValue)}
-        emptyValue={emptyValue}
-      />
-    </TableCell>
-  );
-
-  const renderUserCell = () => {
-    const userParts = splitUserLabel(userLabel, emptyValue);
-    return (
-      <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-        <div
-          className='min-w-0'
-          title={userParts.tooltip}
-        >
-          <div className='truncate text-sm font-medium text-foreground'>
-            {userParts.primary}
-          </div>
-          {userParts.secondary ? (
-            <div className='truncate text-xs text-muted-foreground'>
-              {userParts.secondary}
-            </div>
-          ) : null}
-        </div>
-      </TableCell>
+        data-ledger-bid={item.ledger_bid}
+        data-ledger-action='course'
+        onClick={() => onCourseOpen(courseBid)}
+      >
+        {renderText(displayText)}
+      </Button>
+    ) : (
+      renderText(displayText)
     );
   };
 
-  const renderCourseCell = (
-    courseBid: string,
-    courseName: string,
-    fallbackText?: string,
-  ) => {
-    const normalizedCourseBid = String(courseBid || '').trim();
-    const displayText =
-      String(courseName || '').trim() ||
-      fallbackText?.trim() ||
-      normalizedCourseBid;
-    return (
-      <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-        {normalizedCourseBid ? (
-          <Button
-            type='button'
-            variant='ghost'
-            className='h-auto max-w-full px-1 py-0 text-primary hover:text-primary'
-            onClick={() => onCourseOpen(normalizedCourseBid)}
-          >
-            <AdminTooltipText
-              text={displayText}
-              emptyValue={emptyValue}
-            />
-          </Button>
-        ) : (
-          <AdminTooltipText
-            text={displayText || ''}
-            emptyValue={emptyValue}
-          />
-        )}
-      </TableCell>
+  const amount = (item: CreditLedgerItem) =>
+    renderText(
+      formatCreditAmount(item.amount, i18n.language, {
+        absolute: isConsumeView || isGrantView,
+      }),
     );
-  };
+  const [
+    createdAtWidth,
+    userWidth,
+    usageSceneWidth,
+    usageModeWidth,
+    consumeCourseWidth,
+    sectionChapterWidth,
+    consumedCreditsWidth,
+    balanceAfterWidth,
+    detailsWidth,
+  ] = CONSUME_LEDGER_COLUMN_MIN_WIDTHS;
+  const balance = column('balanceAfter', balanceAfterWidth, item =>
+    renderText(formatCreditAmount(item.balance_after, i18n.language)),
+  );
 
-  const renderRows = () => {
-    if (loading) {
-      return (
-        <TableEmpty colSpan={tableColumnCount}>
-          {tOperationsUsers('detail.loadingCredits')}
-        </TableEmpty>
-      );
-    }
-
-    if (!items.length) {
-      return (
-        <TableEmpty colSpan={tableColumnCount}>
-          {tOperationsUsers('detail.emptyCredits')}
-        </TableEmpty>
-      );
-    }
-
-    if (isConsumeView) {
-      return items.map(item => (
-        <TableRow key={item.ledger_bid}>
-          {renderCreatedAtCell(item.created_at)}
-          {renderUserCell()}
-          <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-            <AdminTooltipText
-              text={resolveUsageSceneLabel(
+  const columns = [
+    column('createdAt', createdAtWidth, item =>
+      renderText(formatOperatorUtcDateTime(item.created_at), true),
+    ),
+    ...(isConsumeView
+      ? [
+          column('user', userWidth, () => {
+            const { primary, secondary, tooltip } = splitUserLabel(
+              userLabel,
+              emptyValue,
+            );
+            return (
+              <div
+                className='min-w-0'
+                title={tooltip}
+              >
+                <div
+                  className={cn(
+                    'text-sm font-medium text-foreground',
+                    !stacked && 'truncate',
+                  )}
+                >
+                  {primary}
+                </div>
+                {secondary ? (
+                  <div
+                    className={cn(
+                      'text-xs text-muted-foreground',
+                      !stacked && 'truncate',
+                    )}
+                  >
+                    {secondary}
+                  </div>
+                ) : null}
+              </div>
+            );
+          }),
+          column('usageScene', usageSceneWidth, item =>
+            renderText(
+              resolveUsageSceneLabel(
                 tOperationsUsers,
                 item.usage_scene,
                 emptyValue,
-              )}
-              emptyValue={emptyValue}
-            />
-          </TableCell>
-          <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-            <AdminTooltipText
-              text={resolveUsageModeLabel(
+              ),
+            ),
+          ),
+          column('usageMode', usageModeWidth, item =>
+            renderText(
+              resolveUsageModeLabel(
                 tOperationsUsers,
                 item.usage_mode,
                 emptyValue,
-              )}
-              emptyValue={emptyValue}
-            />
-          </TableCell>
-          {renderCourseCell(item.course_bid, item.course_name)}
-          <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-            <AdminTooltipText
-              text={resolveSectionChapterDisplay(
+              ),
+            ),
+          ),
+          column('course', consumeCourseWidth, renderCourse),
+          column('sectionChapter', sectionChapterWidth, item =>
+            renderText(
+              resolveSectionChapterDisplay(
                 item.chapter_title,
                 item.lesson_title,
                 emptyValue,
-              )}
-              emptyValue={emptyValue}
-            />
-          </TableCell>
-          {renderCreditAmountCell(item.amount, { absolute: true })}
-          {renderBalanceCell(item.balance_after)}
-          {renderUsageDetailCell(item)}
-        </TableRow>
-      ));
-    }
-
-    if (isGrantView) {
-      return items.map(item => (
-        <TableRow key={item.ledger_bid}>
-          {renderCreatedAtCell(item.created_at)}
-          {renderTypeCell(item)}
-          {renderSourceCell(item)}
-          {renderCreditAmountCell(item.amount, { absolute: true })}
-          {renderBalanceCell(item.balance_after)}
-          <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-            <AdminTooltipText
-              text={formatOperatorUtcDateTime(item.expires_at)}
-              emptyValue={emptyValue}
-            />
-          </TableCell>
-          {renderNoteCell(item.note)}
-        </TableRow>
-      ));
-    }
-
-    if (isOtherView) {
-      return items.map(item => (
-        <TableRow key={item.ledger_bid}>
-          {renderCreatedAtCell(item.created_at)}
-          {renderTypeCell(item)}
-          {renderSourceCell(item)}
-          {renderCreditAmountCell(item.amount)}
-          {renderBalanceCell(item.balance_after)}
-          <TableCell className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'>
-            <AdminTooltipText
-              text={
-                formatOperatorUtcDateTime(item.expires_at) ||
-                formatOperatorUtcDateTime(item.consumable_from)
-              }
-              emptyValue={emptyValue}
-            />
-          </TableCell>
-          {renderNoteCell(item.note)}
-        </TableRow>
-      ));
-    }
-
-    return items.map(item => (
-      <TableRow key={item.ledger_bid}>
-        {renderCreatedAtCell(item.created_at)}
-        {renderTypeCell(item)}
-        {renderSourceCell(item)}
-        {renderCourseCell(item.course_bid, item.course_name)}
-        {renderCreditAmountCell(item.amount)}
-        {renderBalanceCell(item.balance_after)}
-        {renderNoteCell(item.note)}
-      </TableRow>
-    ));
+              ),
+            ),
+          ),
+          column('consumedCredits', consumedCreditsWidth, amount),
+          balance,
+          column(
+            'details',
+            detailsWidth,
+            item =>
+              item.usage_bid ? (
+                <Button
+                  type='button'
+                  variant='ghost'
+                  className='h-7 px-2 text-primary hover:text-primary'
+                  aria-label={tOperationsUsers(
+                    'detail.creditUsageDetail.actions.openAriaLabel',
+                  )}
+                  data-ledger-bid={item.ledger_bid}
+                  data-ledger-action='usage-detail'
+                  onClick={() => void handleUsageDetailOpen(item.usage_bid)}
+                >
+                  {tOperationsUsers('detail.creditUsageDetail.actions.open')}
+                </Button>
+              ) : (
+                <span className='text-muted-foreground'>{emptyValue}</span>
+              ),
+            tOperationsUsers('detail.creditUsageDetail.actions.open'),
+          ),
+        ]
+      : [
+          column('entryType', 125, item =>
+            renderText(
+              resolveCreditLedgerLabel(
+                tOperationsUsers,
+                'creditLedgerTypeLabels',
+                item.display_entry_type,
+                item.entry_type,
+                emptyValue,
+              ),
+            ),
+          ),
+          column('sourceType', 105, item =>
+            renderText(
+              resolveCreditLedgerLabel(
+                tOperationsUsers,
+                'creditLedgerSourceLabels',
+                item.display_source_type,
+                item.source_type,
+                emptyValue,
+              ),
+            ),
+          ),
+          ...(!isGrantView && !isOtherView
+            ? [column('course', 145, renderCourse)]
+            : []),
+          isGrantView
+            ? column('grantedCredits', 125, amount)
+            : column('amount', 90, amount),
+          balance,
+          ...(isGrantView || isOtherView
+            ? [
+                column('expiresAt', 155, item =>
+                  renderText(
+                    formatOperatorUtcDateTime(item.expires_at) ||
+                      (isOtherView
+                        ? formatOperatorUtcDateTime(item.consumable_from)
+                        : ''),
+                  ),
+                ),
+              ]
+            : []),
+          column('note', 145, item => renderText(item.note)),
+        ]),
+  ];
+  const stacked = creditLedgerUsesStackedLayout(
+    ledgerWidth,
+    columns.map(field => field.minWidth),
+  );
+  const rememberLedgerFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const action = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+      '[data-ledger-action]',
+    );
+    focusedLedgerActionRef.current = action
+      ? {
+          ledgerBid: action.dataset.ledgerBid ?? '',
+          action: action.dataset.ledgerAction ?? '',
+        }
+      : null;
   };
+  useLayoutEffect(() => {
+    const pending = focusedLedgerActionRef.current;
+    if (!pending?.ledgerBid || !pending.action) {
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest('[role="dialog"]')) {
+      return;
+    }
+    if (
+      active?.isConnected &&
+      active !== document.body &&
+      active !== document.documentElement
+    ) {
+      return;
+    }
+    const root = ledgerCardRef.current;
+    if (!root) {
+      return;
+    }
+    root
+      .querySelector<HTMLElement>(
+        `[data-ledger-bid="${CSS.escape(pending.ledgerBid)}"][data-ledger-action="${CSS.escape(pending.action)}"]`,
+      )
+      ?.focus();
+  }, [stacked]);
+  const emptyContent = tOperationsUsers('detail.emptyCredits');
 
   if (error) {
     return (
@@ -1159,10 +1149,15 @@ export default function UserCreditLedgerTab({
 
   return (
     <Card
+      ref={ledgerCardRef}
       className='flex h-fit flex-none flex-col shadow-sm'
       data-testid='admin-operation-user-credit-ledger-card'
+      onFocusCapture={rememberLedgerFocus}
     >
-      <CardContent className='flex flex-none flex-col gap-4 pt-6'>
+      <CardContent
+        ref={measureLedger}
+        className='flex min-w-0 flex-none flex-col gap-4 pt-6'
+      >
         <CreditLedgerFilters
           filtersDraft={filtersDraft}
           loading={loading}
@@ -1174,11 +1169,14 @@ export default function UserCreditLedgerTab({
         <AdminTableShell
           loading={loading}
           isEmpty={!items.length}
-          emptyContent={tOperationsUsers('detail.emptyCredits')}
-          emptyColSpan={tableColumnCount}
+          emptyContent={emptyContent}
+          emptyColSpan={columns.length}
           withTooltipProvider
           containerClassName='h-fit flex-none'
-          tableWrapperClassName='h-fit max-h-[calc(100vh-22rem)] overflow-auto'
+          tableWrapperClassName={cn(
+            'h-fit',
+            !stacked && 'max-h-[calc(100vh-22rem)] overflow-auto',
+          )}
           tableWrapperTestId='admin-operation-user-credit-ledger-scroll'
           loadingClassName='min-h-[220px]'
           pagination={{
@@ -1192,175 +1190,86 @@ export default function UserCreditLedgerTab({
             hideWhenSinglePage: true,
           }}
           footerClassName='mt-0'
-          table={emptyRow => (
-            <Table className='table-fixed'>
-              <colgroup>
-                {isConsumeView ? (
-                  <>
-                    <col className='w-[10%]' />
-                    <col className='w-[16%]' />
-                    <col className='w-[7%]' />
-                    <col className='w-[7%]' />
-                    <col className='w-[18%]' />
-                    <col className='w-[13%]' />
-                    <col className='w-[9%]' />
-                    <col className='w-[11%]' />
-                    <col className='w-[9%]' />
-                  </>
-                ) : isGrantView || isOtherView ? (
-                  <>
-                    <col className='w-[16%]' />
-                    <col className='w-[13%]' />
-                    <col className='w-[12%]' />
-                    <col className='w-[11%]' />
-                    <col className='w-[12%]' />
-                    <col className='w-[14%]' />
-                    <col className='w-[22%]' />
-                  </>
-                ) : (
-                  <>
-                    <col className='w-[16%]' />
-                    <col className='w-[13%]' />
-                    <col className='w-[12%]' />
-                    <col className='w-[17%]' />
-                    <col className='w-[10%]' />
-                    <col className='w-[11%]' />
-                    <col className='w-[21%]' />
-                  </>
-                )}
-              </colgroup>
-              <TableHeader>
-                {isConsumeView ? (
+          table={emptyRow => {
+            if (stacked) {
+              return emptyRow ? (
+                <div className='flex min-h-40 items-center justify-center px-6 text-center text-sm text-muted-foreground'>
+                  {emptyContent}
+                </div>
+              ) : (
+                <ul
+                  role='list'
+                  aria-label={tOperationsUsers('detail.creditLedger')}
+                  className='divide-y divide-border text-sm leading-5'
+                >
+                  {items.map(item => (
+                    <li
+                      key={item.ledger_bid}
+                      className='px-4 py-3'
+                    >
+                      <dl className='space-y-2'>
+                        {columns.map(({ key, label, render }) => (
+                          <div
+                            key={key}
+                            className='grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-baseline gap-x-3 [overflow-wrap:anywhere]'
+                          >
+                            <dt className='font-medium text-muted-foreground'>
+                              {label}
+                            </dt>
+                            <dd className='min-w-0'>{render(item)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </li>
+                  ))}
+                </ul>
+              );
+            }
+            return (
+              <Table
+                className='table-fixed'
+                containerStyle={{ scrollbarGutter: 'stable' }}
+              >
+                <colgroup>
+                  {columns.map(({ key, minWidth }) => (
+                    <col
+                      key={key}
+                      style={{ width: minWidth }}
+                    />
+                  ))}
+                </colgroup>
+                <TableHeader>
                   <TableRow>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.createdAt')}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.user')}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.usageScene',
-                      )}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.usageMode')}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.course')}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.sectionChapter',
-                      )}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.consumedCredits',
-                      )}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.balanceAfter',
-                      )}
-                    </TableHead>
-                    <TableHead className='whitespace-nowrap text-center'>
-                      {tOperationsUsers(
-                        'detail.creditUsageDetail.actions.open',
-                      )}
-                    </TableHead>
+                    {columns.map(({ key, label }) => (
+                      <TableHead
+                        key={key}
+                        scope='col'
+                      >
+                        <span className='whitespace-normal [overflow-wrap:anywhere]'>
+                          {label}
+                        </span>
+                      </TableHead>
+                    ))}
                   </TableRow>
-                ) : isGrantView ? (
-                  <TableRow>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.createdAt')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.entryType')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.sourceType',
-                      )}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.grantedCredits',
-                      )}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.balanceAfter',
-                      )}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.expiresAt')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.note')}
-                    </TableHead>
-                  </TableRow>
-                ) : isOtherView ? (
-                  <TableRow>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.createdAt')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.entryType')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.sourceType',
-                      )}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.amount')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.balanceAfter',
-                      )}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.expiresAt')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.note')}
-                    </TableHead>
-                  </TableRow>
-                ) : (
-                  <TableRow>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.createdAt')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.entryType')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.sourceType',
-                      )}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.course')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.amount')}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers(
-                        'detail.creditLedgerColumns.balanceAfter',
-                      )}
-                    </TableHead>
-                    <TableHead className='text-center'>
-                      {tOperationsUsers('detail.creditLedgerColumns.note')}
-                    </TableHead>
-                  </TableRow>
-                )}
-              </TableHeader>
-              <TableBody>{emptyRow ?? renderRows()}</TableBody>
-            </Table>
-          )}
+                </TableHeader>
+                <TableBody>
+                  {emptyRow ??
+                    items.map(item => (
+                      <TableRow key={item.ledger_bid}>
+                        {columns.map(({ key, render }) => (
+                          <TableCell
+                            key={key}
+                            className='max-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center'
+                          >
+                            {render(item)}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                </TableBody>
+              </Table>
+            );
+          }}
         />
       </CardContent>
       <CreditUsageDetailDialog

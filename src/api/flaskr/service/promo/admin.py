@@ -7,7 +7,7 @@ import json
 import math
 import secrets
 import string
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from flaskr.dao import db
@@ -66,7 +66,7 @@ from flaskr.service.promo.models import (
 from flaskr.service.shifu.models import DraftShifu, PublishedShifu
 from flaskr.service.user.models import AuthCredential
 from flaskr.service.user.models import UserInfo as UserEntity
-from flaskr.util.datetime import now_utc, parse_naive_utc
+from flaskr.util.datetime import now_utc, parse_naive_utc, to_naive_utc
 from flaskr.util.uuid import generate_id
 from sqlalchemy import and_, case, func, not_, or_
 
@@ -127,8 +127,7 @@ def _parse_datetime(value: str, field_name: str, *, is_end: bool = False) -> dat
             return date_only.replace(hour=23, minute=59, second=59)
         return date_only.replace(hour=0, minute=0, second=0)
     # Full datetime: accept any timezone offset (or 'Z'); naive input is treated
-    # as UTC. Stored values are UTC, so convert aware values to UTC and drop the
-    # tzinfo. The frontend may send whichever zone it likes — we normalize here.
+    # as UTC. to_naive_utc() converts an aware value before it is stored.
     candidate = normalized.replace("Z", "+00:00").replace(" ", "T")
     parsed = None
     try:
@@ -142,9 +141,7 @@ def _parse_datetime(value: str, field_name: str, *, is_end: bool = False) -> dat
                 continue
     if parsed is None:
         raise_param_error(field_name)
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-    return parsed
+    return to_naive_utc(parsed)
 
 
 def _parse_decimal_value(value: object, field_name: str) -> decimal.Decimal:

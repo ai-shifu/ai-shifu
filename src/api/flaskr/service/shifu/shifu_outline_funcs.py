@@ -409,6 +409,16 @@ def __insert_outline_locked(
     )
 
 
+def prepare_outline_creation(
+    app: object, user_id: str, outline_name: str
+) -> tuple[str, str]:
+    """Validate a new outline name and reserve an ID before taking its write lock."""
+    normalized_name = __normalize_outline_name(outline_name)
+    outline_bid = generate_id(app)
+    check_text_with_risk_control(app, outline_bid, user_id, normalized_name)
+    return normalized_name, outline_bid
+
+
 def create_outline(
     app: object,
     user_id: str,
@@ -417,6 +427,8 @@ def create_outline(
     outline_name: str,
     outline_type: str | None = None,
     is_hidden: bool = False,
+    *,
+    _prepared_outline: tuple[str, str] | None = None,
 ) -> SimpleOutlineDto:
     """Create outline.
 
@@ -436,9 +448,9 @@ def create_outline(
         now_time = now_utc()
         # Generate the id and run the external risk check BEFORE taking the
         # per-shifu lock, so no network I/O happens while the lock is held.
-        outline_name = __normalize_outline_name(outline_name)
-        outline_bid = generate_id(app)
-        check_text_with_risk_control(app, outline_bid, user_id, outline_name)
+        outline_name, outline_bid = _prepared_outline or prepare_outline_creation(
+            app, user_id, outline_name
+        )
         __lock_shifu_for_outline_write(shifu_id)
         return __insert_outline_locked(
             app,

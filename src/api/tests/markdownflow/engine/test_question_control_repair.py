@@ -132,7 +132,9 @@ async def test_duplicate_hint_cannot_bypass_the_answer_question(
     session = await engine.new_session(f"?[{binding}{authored_choices}...{hint}]")
     events = [event async for event in engine.run_turn(session)]
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
-    assert interaction.id == "attempt-2"
+    # The only matching authored binding is adopted; a blank unbound question is retried.
+    assert interaction.id == ("attempt-1" if bound else "attempt-2")
+    assert interaction.spec.question == question
     assert interaction.spec.type == ("single_or_text" if mixed else "text")
     assert interaction.spec.placeholder == localized_hint
     assert [option.model_dump() for option in interaction.spec.options] == choices
@@ -205,21 +207,12 @@ async def test_shared_hint_keeps_identifiable_bound_and_valid_unbound_questions(
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
         nonlocal calls
         calls += 1
-        if calls == 4:
+        if calls == 3:
             yield "Continue teaching."
             return
-        if calls == 1:
-            question = bound_prose
-        elif calls == 2:
-            assert any(
-                isinstance(part, RetryPromptPart)
-                and part.tool_name == "interact"
-                and binding in str(part.content)
-                for part in messages[-1].parts
-            )
-            question = binding
-        else:
-            question = unbound_wording
+        assert not any(isinstance(part, RetryPromptPart) for part in messages[-1].parts)
+        # The bound control's own prose line identifies its binding without a retry.
+        question = bound_prose if calls == 1 else unbound_wording
         yield question
         yield _input(f"question-{calls}", question, hint)
 
@@ -340,3 +333,74 @@ async def _answer(
         (key, answer)
     ]
     return events
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("text_input", "sent_hint"),
+    [("...Another route", None), ("...", None), ("...Another route", "Otra ruta")],
+    ids=["hint", "empty", "localized_hint"],
+)
+async def test_reworded_mixed_question_is_not_adopted_as_a_choice_only_binding(
+    text_input: str, sent_hint: str | None
+) -> None:
+    """A mixed control that lost its text input competes with a choice-only twin."""
+    options = [
+        {"display": "North", "value": "north"},
+        {"display": "South", "value": "south"},
+    ]
+    attempts = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal attempts
+        if any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
+            yield "Continue teaching."
+            return
+        attempts += 1
+        if attempts == 2:
+            assert any(
+                isinstance(part, RetryPromptPart)
+                and part.tool_name == "interact"
+                and "preferred_route" in str(part.content)
+                for part in messages[-1].parts
+            )
+        wording = "Which way do you prefer?" if attempts == 1 else "preferred_route"
+        # Without an authored hint there is no text to restore, so the retry sends the
+        # mixed control itself.
+        kind = "single_or_text" if attempts == 2 and text_input == "..." else "single"
+        args: dict[str, object] = {
+            "type": kind,
+            "question": wording,
+            "options": options,
+        }
+        if attempts == 1 and sent_hint is not None:
+            # A translated hint must not hide the mixed control from the ambiguity check.
+            args["placeholder"] = sent_hint
+        yield wording
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id=f"attempt-{attempts}",
+                json_args=json.dumps(args),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), buffer_model_responses=True)
+    session = await engine.new_session(
+        f"?[%{{{{preferred_route}}}} North//north | South//south | {text_input}]\n"
+        "?[%{{backup_route}} North//north | South//south]"
+    )
+    events = [event async for event in engine.run_turn(session)]
+    (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert interaction.id == "attempt-2"
+    assert interaction.spec.question == "preferred_route"
+    assert interaction.spec.type == "single_or_text"
+    events = [
+        e
+        async for e in engine.run_turn(
+            session, InteractionResponseTurn(id="attempt-2", values=["north"])
+        )
+    ]
+    assert session.all_memory() == {"preferred_route": "north"}

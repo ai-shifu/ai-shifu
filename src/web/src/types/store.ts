@@ -25,6 +25,7 @@ export interface EnvStoreState {
   umamiScriptSrc: string;
   eruda: string;
   baseURL: string;
+  courseUploadMaxBytes: number | null;
   learnerImageStoragePrefixes: string[];
   logoHorizontal: string;
   logoVertical: string;
@@ -164,6 +165,8 @@ export interface UserStoreState {
   initUser: () => Promise<void>;
   login: (userInfo: any, token: string) => Promise<void>;
   logout: (reload?: boolean) => Promise<void>;
+  // Returns false if another signed-in session has replaced the revoked one.
+  clearRevokedSession: (revokedToken: string) => boolean;
   updateUserInfo: (info: Partial<UserInfo>) => void;
   refreshUserInfo: (options?: { skipErrorToast?: boolean }) => Promise<void>;
   ensureGuestToken: () => Promise<void>;

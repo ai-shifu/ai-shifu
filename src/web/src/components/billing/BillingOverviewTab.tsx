@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import { useRef, useState } from 'react';
 import useSWR, { mutate as mutateSWRCache } from 'swr';
 import { useTranslation } from 'react-i18next';
@@ -447,6 +448,7 @@ export function BillingOverviewTab({
         terminalResultReported = true;
         setStripeRedirect(null);
         toast({
+          'data-failure-category': 'billing',
           title: t('module.billing.checkout.unsupported'),
           variant: 'destructive',
         });
@@ -501,6 +503,7 @@ export function BillingOverviewTab({
         terminalResultReported = true;
         setStripeRedirect(null);
         toast({
+          'data-failure-category': 'billing',
           title: t('module.billing.checkout.unsupported'),
           variant: 'destructive',
         });
@@ -524,6 +527,7 @@ export function BillingOverviewTab({
           );
           setStripeRedirect(null);
           toast({
+            'data-failure-category': 'billing',
             title: t('module.billing.checkout.unsupported'),
             variant: 'destructive',
           });
@@ -570,6 +574,7 @@ export function BillingOverviewTab({
       terminalResultReported = true;
       setStripeRedirect(null);
       toast({
+        'data-failure-category': 'billing',
         title: t('module.billing.checkout.unsupported'),
         variant: 'destructive',
       });
@@ -585,6 +590,10 @@ export function BillingOverviewTab({
       }
       setStripeRedirect(null);
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error?.message ? 'operation' : 'unknown',
+        ),
         title: error?.message || t('common.core.unknownError'),
         variant: 'destructive',
       });
@@ -665,6 +674,7 @@ export function BillingOverviewTab({
       if (!qrCode) {
         reportCheckoutStatus(refreshedAnalyticsBase, 'confirmation_failed');
         toast({
+          'data-failure-category': 'billing',
           title: t('module.billing.checkout.unsupported'),
           variant: 'destructive',
         });
@@ -703,6 +713,10 @@ export function BillingOverviewTab({
         reportCheckoutStatus(qrCheckout.analyticsBase, 'confirmation_failed');
       }
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error?.message ? 'operation' : 'unknown',
+        ),
         title: error?.message || t('common.core.unknownError'),
         variant: 'destructive',
       });
@@ -744,6 +758,10 @@ export function BillingOverviewTab({
       });
     } catch (error: any) {
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error?.message ? 'operation' : 'unknown',
+        ),
         title: error?.message || t('common.core.unknownError'),
         variant: 'destructive',
       });

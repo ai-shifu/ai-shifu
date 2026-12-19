@@ -383,6 +383,7 @@ describe('usePaymentOutcomeHandlers', () => {
       },
     ]);
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'billing',
       title: 'resolved-payment-error',
       variant: 'destructive',
     });

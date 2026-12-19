@@ -2,6 +2,7 @@
   "__namespace__": "server.file",
   "__flat__": {
     "fileDownloadFailed": "ดาวน์โหลดไฟล์ไม่สำเร็จ",
+    "fileTooLarge": "ไฟล์มีขนาดเกินขีดจำกัดที่อนุญาต",
     "fileTypeNotSupport": "ไม่รองรับประเภทไฟล์นี้",
     "fileUploadFailed": "อัปโหลดไฟล์ไม่สำเร็จ",
     "videoBilibiliApiError": "Bilibili API ส่งคืนข้อผิดพลาด",

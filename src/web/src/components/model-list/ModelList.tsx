@@ -9,6 +9,7 @@ import {
 } from '../ui/Select';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
+import { formatModelCreditMultiplier } from '@/lib/model-options';
 import { ModelOption } from '@/types/shifu';
 
 const MODEL_SELECT_ITEM_INDICATOR_CLASS_NAME = 'right-3';
@@ -24,8 +25,12 @@ function ModelOptionLabel({
   creditMultiplier?: number | null;
   creditMultiplierLabel?: string;
 }) {
-  const multiplierLabel =
-    creditMultiplierLabel || (creditMultiplier ? `${creditMultiplier}x` : '');
+  const { t } = useTranslation();
+  const multiplierLabel = formatModelCreditMultiplier(
+    creditMultiplier,
+    creditMultiplierLabel,
+    t('module.operationsConfig.fields.multiplierSuffix'),
+  );
   return (
     <span className='flex w-full min-w-0 items-center'>
       <span className='min-w-0 flex-1 truncate text-left'>{label}</span>

@@ -1,27 +1,82 @@
 """Create and run the Flask application."""
 
 import os
-import subprocess
 import time
-from dataclasses import dataclass
-from pathlib import Path
 
-from dotenv import load_dotenv
-from flasgger import Swagger
-from flask import Flask
-from flask_cors import CORS
-from flask_migrate import Migrate
-from flaskr.framework.plugin.plugin_manager import (
+
+def _reload_windows_crt_time_zone() -> None:
+    """Make the Windows C runtime re-read ``TZ`` now.
+
+    ``time.localtime()`` only initializes the runtime's zone on the first
+    local-time call in the process. Anything that formatted a local time
+    earlier (logging, a test runner, a task that imports this module late)
+    has already used that one chance, so ask the runtime to reload instead.
+    """
+    try:
+        import ctypes
+
+        ctypes.CDLL("ucrtbase")._tzset()
+    except (ImportError, OSError, AttributeError):
+        # Not the universal C runtime: the first-call path below still
+        # applies when nothing has read the local time yet.
+        pass
+
+
+def _pin_windows_crt_local_time_to_utc() -> None:
+    """Make this process's C-runtime local time UTC without touching the OS.
+
+    The old approach ran ``tzutil``, which switched the whole machine's time
+    zone. Instead, give the Windows C runtime a POSIX-style ``TZ`` ("UTC0";
+    it does not parse IANA names), reload its zone, then restore the original
+    ``TZ``. The runtime keeps the zone it loaded, while the application
+    config (which also reads ``TZ`` and hands it to IANA consumers such as
+    Celery) sees the original value.
+
+    Known limits, accepted because backend code computes times in explicit
+    UTC and does not depend on the process-local zone:
+
+    - Only this process is pinned. A child process is pinned when it imports
+      this module, as the Celery workers and the scripts do.
+    - ``time.timezone``, ``time.altzone`` and ``time.tzname`` keep the values
+      Python computed at startup; use ``time.localtime()`` or ``datetime``.
+    - A later ``_tzset()`` call by another library would reload the restored
+      ``TZ`` and drop the pin.
+    """
+    original_tz = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC0"
+    try:
+        _reload_windows_crt_time_zone()
+        # Also spend the runtime's one-time lazy initialization while ``TZ``
+        # is UTC, so the first later local-time call cannot re-read ``TZ``.
+        time.localtime()
+    finally:
+        if original_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = original_tz
+
+
+# Run before the imports below so they cannot read the local zone first. That
+# is why each of them carries an E402 suppression.
+if os.name == "nt":
+    _pin_windows_crt_local_time_to_utc()
+
+from dataclasses import dataclass  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from dotenv import load_dotenv  # noqa: E402
+from flasgger import Swagger  # noqa: E402
+from flask import Flask  # noqa: E402
+from flask_cors import CORS  # noqa: E402
+from flask_migrate import Migrate  # noqa: E402
+from flaskr.framework.plugin.plugin_manager import (  # noqa: E402
     enable_plugin_manager,
     get_plugin_manager,
 )
 
-# set timezone to UTC
-# fix windows platform
-if os.name == "nt":
-    # tzutil ships with Windows and is resolved from PATH.
-    subprocess.run(["tzutil", "/s", "UTC"], check=False)  # noqa: S607
-else:
+# Set the process time zone from config on POSIX platforms (Windows is handled
+# at the top of this module).
+if os.name != "nt":
     # Load environment variables first so we can use get_config
     if not os.getenv("SKIP_LOAD_DOTENV"):
         load_dotenv()

@@ -80,6 +80,9 @@ const RATINGS_SCORE_LABEL_ID = 'ratings-score-label';
 const RATINGS_SCORE_TRIGGER_ID = 'ratings-score-trigger';
 const RATINGS_COMMENT_STATUS_LABEL_ID = 'ratings-comment-status-label';
 const RATINGS_COMMENT_STATUS_TRIGGER_ID = 'ratings-comment-status-trigger';
+const RATING_TEXT_FILTER_ITEM_CLASS =
+  'max-sm:flex-col max-sm:items-stretch max-sm:gap-1';
+
 const EMPTY_RATINGS_RESPONSE: DashboardCourseRatingListResponse = {
   summary: {
     average_score: '',
@@ -377,6 +380,7 @@ export default function AdminDashboardCourseRatingsPage() {
       placeholder: userKeywordPlaceholder,
       clearLabel,
       labelClassName: DASHBOARD_FILTER_LABEL_COMPACT_CLASS,
+      itemClassName: RATING_TEXT_FILTER_ITEM_CLASS,
       contentClassName: DASHBOARD_FILTER_TEXT_CONTENT_BALANCED_CLASS,
       inputClassName: 'min-w-0',
     }),
@@ -395,6 +399,7 @@ export default function AdminDashboardCourseRatingsPage() {
       ),
       clearLabel,
       labelClassName: DASHBOARD_FILTER_LABEL_COMPACT_CLASS,
+      itemClassName: RATING_TEXT_FILTER_ITEM_CLASS,
       contentClassName: DASHBOARD_FILTER_TEXT_CONTENT_BALANCED_CLASS,
       inputClassName: 'min-w-0',
     }),

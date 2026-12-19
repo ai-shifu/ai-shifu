@@ -184,7 +184,6 @@ class TestDashboardRoutes:
                 position=position,
                 hidden=hidden,
                 type=0,
-                llm_system_prompt="",
                 ask_enabled_status=0,
                 ask_llm_system_prompt="",
                 content="",

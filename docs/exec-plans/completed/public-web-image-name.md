@@ -1,11 +1,11 @@
 ---
-title: Publish Web images without the Cook name
+title: Publish images as ai-shifu-web
 status: active
 owner_surface: repository
 last_reviewed: 2026-10-08
 ---
 
-# Publish Web images without the Cook name
+# Publish images as ai-shifu-web
 
 ## Purpose / Big Picture
 

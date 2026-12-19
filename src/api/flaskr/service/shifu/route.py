@@ -35,6 +35,7 @@ import tempfile
 from collections.abc import Callable, Generator
 from enum import Enum
 from functools import wraps
+from os import SEEK_END
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +59,8 @@ from flaskr.api.llm.model_selection import (
     selection_metadata,
     selection_model,
 )
-from flaskr.common.config import get_config
+from flaskr.common.config import get_config, get_course_upload_max_bytes
+from flaskr.common.http import sensitive_body
 from flaskr.common.public_urls import resolve_public_origin
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.i18n import _, get_current_language, set_language
@@ -149,6 +151,7 @@ from flaskr.service.user.repository import (
 from flaskr.service.user.utils import (
     get_user_language,
 )
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from .funcs import (
     get_video_info,
@@ -1493,13 +1496,21 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         return make_common_response(get_shifu_draft_meta(app, shifu_bid, outline_bid))
 
     @app.route(
+        path_prefix + "/shifus/<shifu_bid>/outlines/<outline_bid>/mdflow/recover",
+        endpoint="recover_mdflow_api",
+        defaults={"strict_revision": True},
+        methods=["POST"],
+    )
+    @app.route(
         path_prefix + "/shifus/<shifu_bid>/outlines/<outline_bid>/mdflow",
         methods=["POST"],
     )
     @ShifuTokenValidation(ShifuPermission.EDIT)
     @with_shifu_context()
-    def save_mdflow_api(shifu_bid: str, outline_bid: str) -> Response:
-        """Save mdflow.
+    def save_mdflow_api(
+        shifu_bid: str, outline_bid: str, strict_revision: bool = False
+    ) -> Response:
+        """Save mdflow. The recovery route requires an exact base revision.
 
         ---
         tags:
@@ -1549,13 +1560,17 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
             raise_param_error("json body")
         content = json_data.get("data") or ""
         base_revision = json_data.get("base_revision")
-        if base_revision is not None:
+        if strict_revision:
+            if type(base_revision) is not int or base_revision < 0:
+                raise_param_error("base_revision")
+        elif base_revision is not None:
             try:
                 base_revision = int(base_revision)
             except (TypeError, ValueError):
                 raise_param_error("base_revision")
+        save_options = {"strict_revision": True} if strict_revision else {}
         result = save_shifu_mdflow(
-            app, user_id, shifu_bid, outline_bid, content, base_revision
+            app, user_id, shifu_bid, outline_bid, content, base_revision, **save_options
         )
         if result.get("conflict"):
             body = json.dumps(
@@ -1879,7 +1894,21 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         user_id = request.user.user_id
         return make_common_response(get_outline_tree(app, user_id, shifu_bid))
 
+    course_upload_max_bytes = get_course_upload_max_bytes(app)
+
+    @app.before_request
+    def limit_course_upload_request() -> None:
+        if request.endpoint != upfile_api.__name__:
+            return
+        # Bound the multipart parser while leaving room for framing and fields.
+        body_limit = course_upload_max_bytes + 64 * 1024
+        configured_limit = request.max_content_length
+        if configured_limit is not None:
+            body_limit = min(body_limit, configured_limit)
+        request.max_content_length = body_limit
+
     @app.route(path_prefix + "/upfile", methods=["POST"])
+    @sensitive_body()
     def upfile_api() -> Response:
         """Upfile to oss.
 
@@ -1909,14 +1938,20 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                                     type: string
                                     description: shifu file url
         """
-        file = request.files.get("file", None)
-        resource_id = request.values.get("resource_id", None)
-        if resource_id is None:
-            resource_id = ""
-        user_id = request.user.user_id
+        try:
+            file = request.files.get("file")
+            resource_id = request.values.get("resource_id") or ""
+        except RequestEntityTooLarge as error:
+            error.description = _("server.file.fileTooLarge")
+            raise
         if not file:
             raise_param_error("file")
-        return make_common_response(upload_file(app, user_id, resource_id, file))
+        if file.stream.seek(0, SEEK_END) > course_upload_max_bytes:
+            raise RequestEntityTooLarge(description=_("server.file.fileTooLarge"))
+        file.stream.seek(0)
+        return make_common_response(
+            upload_file(app, request.user.user_id, resource_id, file)
+        )
 
     @app.route(path_prefix + "/url-upfile", methods=["POST"])
     def upload_url_api() -> Response:

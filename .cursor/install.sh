@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Idempotent Cloud Agent install for AI-Shifu.
-# Provisions native MySQL + Redis, the Python backend venv, and the Cook Web
+# Provisions native MySQL + Redis, the Python backend venv, and the Web frontend
 # frontend dependencies, then applies DB migrations and imports the demo course.
 set -euo pipefail
 

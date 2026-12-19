@@ -46,7 +46,7 @@ successful change.
 - Decision: soft-delete old credentials of the selected type and create a new
   verified credential under the same `user_bid`.
 - Decision: require a reason and an exact repeated-contact confirmation in the
-  Cook Web dialog.
+  Web frontend dialog.
 - Decision: do not add an audit table in this release; emit structured security
   logs with masked contact values, operator, target, reason presence, and result.
 - Decision: revoke all target-user sessions after the database change commits.
@@ -131,5 +131,5 @@ clean-success message.
 - Existing `AuthCredential`, `UserInfo`, and `UserToken` models.
 - Existing contact normalization, contact-mode, and user repository helpers.
 - Existing operator guard and common response envelope.
-- Existing Cook Web request client, dialog primitives, i18n inventory, and
+- Existing Web frontend request client, dialog primitives, i18n inventory, and
   `useTracking` analytics path.

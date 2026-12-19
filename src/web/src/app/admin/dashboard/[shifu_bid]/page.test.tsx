@@ -329,10 +329,10 @@ describe('AdminDashboardCourseDetailPage', () => {
     render(<AdminDashboardCourseDetailPage />);
 
     const orderCountButton = await screen.findByRole('button', {
-      name: 'module.dashboard.detail.metrics.orderCount-value',
+      name: 'module.dashboard.detail.metrics.orderCount',
     });
     const orderAmountButton = screen.getByRole('button', {
-      name: 'module.dashboard.detail.metrics.orderAmount-value',
+      name: 'module.dashboard.detail.metrics.orderAmount',
     });
 
     fireEvent.click(orderCountButton);
@@ -362,7 +362,7 @@ describe('AdminDashboardCourseDetailPage', () => {
     render(<AdminDashboardCourseDetailPage />);
 
     const totalFollowUpButton = await screen.findByRole('button', {
-      name: 'module.dashboard.detail.metrics.totalQuestions-value',
+      name: 'module.dashboard.detail.metrics.totalQuestions',
     });
     fireEvent.click(totalFollowUpButton);
 
@@ -394,7 +394,7 @@ describe('AdminDashboardCourseDetailPage', () => {
     render(<AdminDashboardCourseDetailPage />);
 
     const ratingButton = await screen.findByRole('button', {
-      name: 'module.dashboard.detail.metrics.rating-value',
+      name: 'module.dashboard.detail.metrics.rating',
     });
     fireEvent.click(ratingButton);
 

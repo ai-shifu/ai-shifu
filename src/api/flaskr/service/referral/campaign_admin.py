@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from math import ceil
 from typing import TYPE_CHECKING
@@ -17,7 +17,7 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import BillingProduct
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.common.pagination import normalize_pagination
-from flaskr.util.datetime import now_utc, parse_naive_utc, to_utc_iso
+from flaskr.util.datetime import now_utc, parse_naive_utc, to_naive_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 from sqlalchemy import or_
 
@@ -370,9 +370,7 @@ def _parse_datetime(value: object, field_name: str) -> datetime | None:
         parsed = datetime.fromisoformat(normalized)
     except ValueError:
         raise_param_error(field_name)
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC)
-    return parsed.replace(tzinfo=None)
+    return to_naive_utc(parsed)
 
 
 def _parse_bool(value: object, field_name: str) -> bool:

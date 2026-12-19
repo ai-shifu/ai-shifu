@@ -9,6 +9,7 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useBillingOverview } from '@/hooks/use-billing-data';
 import { buildOnboardingTargetProps } from '@/lib/onboarding-targets';
 import { buildAbsoluteUrlWithLessonId } from '@/lib/url-utils';
+import { useCourseDraftConfirmation } from '@/components/shifu-edit/use-course-draft-confirmation';
 import {
   DEBUG_DISABLED_BY_SOFTLIMIT_BUSINESS_CODE,
   resolveCourseCreditInsufficientAudience,
@@ -36,6 +37,7 @@ const PreviewSettingsModal = ({ targetId }: PreviewSettingsModalProps) => {
     isCurrentUserCourseOwner: isCourseOwner,
   });
   const { trackEvent } = useTracking();
+  const draftConfirmation = useCourseDraftConfirmation('preview');
   const [loading, setLoading] = useState(false);
   const billingEnabled = useEnvStore(state => state.billingEnabled === 'true');
   const { data: billingOverview } = useBillingOverview();
@@ -70,8 +72,11 @@ const PreviewSettingsModal = ({ targetId }: PreviewSettingsModalProps) => {
 
     try {
       setLoading(true);
-      if (!currentShifu?.readonly) {
-        await actions.saveMdflow();
+      if (
+        !currentShifu?.readonly &&
+        !(await draftConfirmation.prepare(actions.saveMdflow))
+      ) {
+        return;
       }
       const result = await api.previewShifu(
         {
@@ -118,6 +123,7 @@ const PreviewSettingsModal = ({ targetId }: PreviewSettingsModalProps) => {
       >
         <span className='title'>{t('module.preview.previewAll')}</span>
       </Button>
+      {draftConfirmation.confirmation}
     </div>
   );
 };

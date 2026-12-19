@@ -43,6 +43,7 @@ jest.mock('./use-live-follow-up-readiness', () => ({
 }));
 
 const mockAudio = {
+  readVoiceLevel: jest.fn(() => 0.6),
   setCallbacks: jest.fn(),
   clearPlayback: jest.fn(),
   enqueueOutput: jest.fn(),
@@ -397,7 +398,10 @@ const Harness = ({
       <span data-testid='paused'>{String(controller.paused)}</span>
       <span data-testid='open'>{String(controller.open)}</span>
       <span data-testid='warning'>{String(controller.warning)}</span>
-      <span data-testid='muted'>{String(controller.muted)}</span>
+      <span data-testid='muted'>
+        {String(controller.microphoneMode !== 'live')}
+      </span>
+      <span data-testid='level'>{controller.readVoiceLevel()}</span>
       <span data-testid='input-active'>{String(controller.inputActive)}</span>
       <span data-testid='microphone-pending'>
         {String(controller.microphonePending)}
@@ -1546,40 +1550,83 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     expect(mockRequestMicrophone).not.toHaveBeenCalled();
   });
 
-  it('pauses both directions on explicit microphone-off and resumes only on input', async () => {
-    render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
-    await waitFor(() => expect(mockSockets).toHaveLength(1));
-    act(() => mockSockets[0].open());
-    await makeReady();
-    expect(screen.getByTestId('muted')).toHaveTextContent('false');
-    fireEvent.click(screen.getByRole('button', { name: 'mute' }));
-    expect(mockAudio.pauseOutput).toHaveBeenCalledTimes(1);
-    expect(mockAudio.stopMicrophone).toHaveBeenCalled();
-    expect(mockSockets[0].close).not.toHaveBeenCalled();
-    expect(screen.getByTestId('paused')).toHaveTextContent('true');
-    expect(screen.getByTestId('open')).toHaveTextContent('true');
-    expect(mockTrackEvent).toHaveBeenCalledWith(
-      'learner_voice_follow_up_pause',
-      {
-        shifu_bid: 'course-1',
-        outline_bid: 'lesson-1',
-        learning_mode: 'read',
-        surface: 'read_content',
-        reason: 'microphone_off',
-      },
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'pause' }));
-    expect(screen.getByTestId('open')).toHaveTextContent('false');
-    expect(mockAudio.pauseOutput).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'text' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('paused')).toHaveTextContent('false'),
-    );
-    expect(mockCreateSession).toHaveBeenCalledTimes(1);
-    expect(mockRequestMicrophone).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('muted')).toHaveTextContent('true');
-  });
+  it.each([false, true])(
+    'mutes only learner input during a teacher reply and ends while muted (preview=%s)',
+    async previewMode => {
+      render(<Harness previewMode={previewMode} />);
+      const clickMute = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'mute' }));
+      clickMute();
+      expect(mockRequestMicrophone).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
+      await waitFor(() => expect(mockSockets).toHaveLength(1));
+      act(() => mockSockets[0].open());
+      await makeReady();
+      const socket = mockSockets[0];
+      const { onInputFrame } = mockActivateAudio.mock.calls[0][0];
+      const chunk = new ArrayBuffer(8);
+      act(() =>
+        socket.message(
+          serverEvent({
+            audioChunks: [chunk],
+            outputTranscripts: ['Private reply'],
+          }),
+        ),
+      );
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      mockTrackEvent.mockClear();
+      mockTrackEvent.mockImplementationOnce(() => {
+        throw new Error('Tracking unavailable');
+      });
+      clickMute();
+      expect(mockAudio.setMuted).toHaveBeenLastCalledWith(true);
+      expect(screen.getByTestId('muted')).toHaveTextContent('true');
+      expect(screen.getByTestId('paused')).toHaveTextContent('false');
+      expect(screen.getByTestId('open')).toHaveTextContent('true');
+      expect(screen.getByTestId('level')).toHaveTextContent('0.6');
+      const sent = socket.send.mock.calls.length;
+      act(() => onInputFrame(new ArrayBuffer(1280)));
+      expect(socket.send).toHaveBeenCalledTimes(sent);
+      act(() => socket.message(serverEvent({ audioChunks: [chunk] })));
+      expect(mockAudio.enqueueOutput).toHaveBeenCalledTimes(2);
+      expect(mockAudio.enqueueOutput).toHaveBeenLastCalledWith(chunk, 1);
+      expect(screen.getByTestId('state')).toHaveTextContent('speaking');
+      clickMute();
+      expect(mockAudio.setMuted).toHaveBeenLastCalledWith(false);
+      act(() => onInputFrame(new ArrayBuffer(1280)));
+      expect(socket.send).toHaveBeenCalledTimes(sent + 1);
+      clickMute();
+      expect(mockTrackEvent.mock.calls).toEqual(
+        previewMode
+          ? []
+          : [true, false, true].map(muted => [
+              'learner_voice_follow_up_mute_change',
+              {
+                shifu_bid: 'course-1',
+                outline_bid: 'lesson-1',
+                learning_mode: 'read',
+                surface: 'read_content',
+                muted,
+              },
+            ]),
+      );
+      expect(mockRequestMicrophone).toHaveBeenCalledTimes(1);
+      expect(mockCreateSession).toHaveBeenCalledTimes(1);
+      expect(mockAudio.stopMicrophone).not.toHaveBeenCalled();
+      expect(mockAudio.pauseOutput).not.toHaveBeenCalled();
+      expect(mockAudio.clearPlayback).not.toHaveBeenCalled();
+      expect(mockAudio.interruptPlayback).not.toHaveBeenCalled();
+      expect(mockAudio.stop).not.toHaveBeenCalled();
+      expect(socket.close).not.toHaveBeenCalled();
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'end' })),
+      );
+      expect(mockAudio.stop).toHaveBeenCalledTimes(1);
+      expect(socket.close).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('end-reason')).toHaveTextContent('user_end');
+      expect(screen.getByTestId('open')).toHaveTextContent('false');
+    },
+  );
 
   it.each([false, true])(
     'keeps first microphone input pending until setup is ready (preview=%s)',
@@ -1638,7 +1685,27 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     },
   );
 
-  it.each(['mute', 'pause', 'end'])(
+  it('keeps an early mute across setup, without releasing or re-enabling the microphone', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'microphone' }));
+    await waitFor(() => expect(mockAudio.attachMicrophone).toHaveBeenCalled());
+    act(() => mockSockets[0].open());
+    fireEvent.click(screen.getByRole('button', { name: 'mute' }));
+    fireEvent.click(screen.getByRole('button', { name: 'mute' }));
+    await makeReady();
+    expect(mockAudio.setMuted).not.toHaveBeenCalledWith(false);
+    expect(mockAudio.stopMicrophone).not.toHaveBeenCalled();
+    expect(screen.getByTestId('muted')).toHaveTextContent('true');
+    expect(screen.getByTestId('paused')).toHaveTextContent('false');
+    expect(screen.getByTestId('microphone-pending')).toHaveTextContent('false');
+    expect(
+      mockTrackEvent.mock.calls.filter(
+        ([event]) => event === 'learner_voice_follow_up_mute_change',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it.each(['edit', 'pause', 'end'])(
     'cancels pending microphone readiness on %s without a late success',
     async action => {
       render(<Harness />);
@@ -1883,7 +1950,7 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
     },
   );
 
-  it.each(['pause', 'mute', 'unmount'] as const)(
+  it.each(['pause', 'mute', 'already muted', 'unmount'] as const)(
     'honors %s while automatic renewal is waiting for the old playback flush',
     async action => {
       jest.useFakeTimers();
@@ -1896,6 +1963,8 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       await waitFor(() => expect(mockSockets).toHaveLength(1));
       act(() => mockSockets[0].open());
       await makeReady();
+      if (action === 'already muted')
+        fireEvent.click(screen.getByRole('button', { name: 'mute' }));
       mockAudio.interruptPlayback.mockReturnValueOnce(watermark.promise);
       mockCreateSession.mockResolvedValueOnce({
         ...sessionResponse(),
@@ -1903,7 +1972,8 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
       });
       await act(async () => jest.advanceTimersByTime(1001));
       if (action === 'unmount') unmount();
-      else fireEvent.click(screen.getByRole('button', { name: action }));
+      else if (action !== 'already muted')
+        fireEvent.click(screen.getByRole('button', { name: action }));
       await act(async () => watermark.resolve());
       expect(mockRequestMicrophone).toHaveBeenCalledTimes(1);
       if (action === 'unmount') {
@@ -1922,10 +1992,15 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           },
         );
       } else {
-        expect(mockAudio.stopMicrophone).toHaveBeenCalled();
+        if (action === 'pause')
+          expect(mockAudio.stopMicrophone).toHaveBeenCalled();
+        else expect(mockAudio.stopMicrophone).not.toHaveBeenCalled();
         act(() => mockSockets[1].open());
         await makeReady(mockSockets[1]);
-        expect(screen.getByTestId('paused')).toHaveTextContent('true');
+        expect(screen.getByTestId('paused')).toHaveTextContent(
+          String(action === 'pause'),
+        );
+        expect(mockAudio.setMuted).toHaveBeenLastCalledWith(true);
         expect(screen.getByTestId('muted')).toHaveTextContent('true');
         const before = mockSockets[1].send.mock.calls.length;
         act(() =>
@@ -4232,7 +4307,8 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'mute' }));
 
-    expect(mockAudio.stopMicrophone).toHaveBeenCalledTimes(1);
+    expect(mockAudio.stopMicrophone).not.toHaveBeenCalled();
+    expect(mockAudio.setMuted).toHaveBeenLastCalledWith(true);
     expect(mockSockets[0].send).toHaveBeenCalledWith(
       JSON.stringify({ realtimeInput: { audioStreamEnd: true } }),
     );
@@ -4627,19 +4703,11 @@ describe('useLiveVoiceFollowUp browser-direct transport', () => {
           error_code: 'none',
         },
       ],
-      [
-        'learner_voice_follow_up_microphone_result',
-        {
-          shifu_bid: 'course-1',
-          outline_bid: 'lesson-1',
-          learning_mode: 'read',
-          surface: 'read_content',
-          enabled: false,
-          outcome: 'success',
-          error_code: 'none',
-        },
-      ],
     ]);
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'learner_voice_follow_up_mute_change',
+      expect.objectContaining({ muted: true }),
+    );
     mockSockets[0].send.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     act(() =>

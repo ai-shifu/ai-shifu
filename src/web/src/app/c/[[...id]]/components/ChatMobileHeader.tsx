@@ -15,18 +15,35 @@ import LearnerCourseShareButton from './LearnerCourseShareButton';
 import PreviewHeaderBanner from './PreviewHeaderBanner';
 import LessonUpdateNotice from './LessonUpdateNotice';
 
+type ChatMobileHeaderProps = {
+  className?: string;
+  onSettingClick: () => void;
+  navOpen: boolean;
+  iconPopoverPayload?: React.ComponentProps<
+    typeof MobileHeaderIconPopover
+  >['payload'];
+  lessonUpdateNoticeVisible?: boolean;
+  courseId: string;
+  chapterId: string;
+  lessonId?: string;
+  lessonTitle?: string;
+  titleLanguage?: string;
+  children?: React.ReactNode;
+};
+
 export const ChatMobileHeader = ({
   className,
   onSettingClick,
   navOpen,
   iconPopoverPayload,
   lessonUpdateNoticeVisible = false,
+  children,
   courseId,
   chapterId,
   lessonId,
   lessonTitle,
   titleLanguage,
-}) => {
+}: ChatMobileHeaderProps) => {
   const { t } = useTranslation();
   const { onOpen: onIconPopoverOpen, onClose: onIconPopoverClose } =
     useDisclosure();
@@ -78,6 +95,7 @@ export const ChatMobileHeader = ({
             />
           )}
 
+          {children}
           <button
             type='button'
             aria-label={

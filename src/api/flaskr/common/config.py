@@ -229,6 +229,14 @@ ENV_VARS: dict[str, EnvVar] = {
         description="Filesystem directory used for local storage provider (relative to app working dir if not absolute).",
         group="storage",
     ),
+    "COURSE_UPLOAD_MAX_BYTES": EnvVar(
+        name="COURSE_UPLOAD_MAX_BYTES",
+        default=10 * 1024 * 1024,
+        type=int,
+        description="Maximum bytes per course file uploaded via HTTP, MCP or URL import.",
+        validator=lambda value: int(value) > 0,
+        group="storage",
+    ),
     "ASK_MAX_HISTORY_LEN": EnvVar(
         name="ASK_MAX_HISTORY_LEN",
         default=10,
@@ -293,7 +301,7 @@ ENV_VARS: dict[str, EnvVar] = {
     "CURRENCY_SYMBOL": EnvVar(
         name="CURRENCY_SYMBOL",
         default="\u00a5",
-        description="Currency symbol used in Cook Web (default: ¥)",
+        description="Currency symbol used in the Web frontend (default: ¥)",
         group="frontend",
     ),
     "BILL_CREDIT_PRECISION": EnvVar(
@@ -308,14 +316,14 @@ ENV_VARS: dict[str, EnvVar] = {
         name="BILL_ENABLED",
         default=False,
         type=bool,
-        description="Enable the creator billing runtime surface (Cook Web /admin/billing and /api/billing/*). Leave off until billing is configured for the environment.",
+        description="Enable the creator billing runtime surface (Web frontend /admin/billing and /api/billing/*). Leave off until billing is configured for the environment.",
         group="frontend",
     ),
     "HOME_URL": EnvVar(
         name="HOME_URL",
         default="/admin",
         description=(
-            "Cook Web logo and entry redirect URL. Set /c/<shifu_bid> to use "
+            "Web frontend logo and entry redirect URL. Set /c/<shifu_bid> to use "
             "a course as the landing page (default: /admin)"
         ),
         group="frontend",
@@ -323,7 +331,7 @@ ENV_VARS: dict[str, EnvVar] = {
     "CONTACT_US_URL": EnvVar(
         name="CONTACT_US_URL",
         default="",
-        description="Cook Web floating contact CTA URL (default: empty string to hide the CTA)",
+        description="Web frontend floating contact CTA URL (default: empty string to hide the CTA)",
         group="frontend",
     ),
     "OFFICIAL_SITE_URL": EnvVar(
@@ -463,14 +471,14 @@ Default: "phone".""",
         name="STRIPE_ENABLED",
         default=False,
         type=bool,
-        description="Enable Stripe payment entry points on Cook Web",
+        description="Enable Stripe payment entry points on the Web frontend",
         group="frontend",
     ),
     "UI_ALWAYS_SHOW_LESSON_TREE": EnvVar(
         name="UI_ALWAYS_SHOW_LESSON_TREE",
         default=False,
         type=bool,
-        description="Always show lesson tree in Cook Web",
+        description="Always show lesson tree in the Web frontend",
         group="frontend",
     ),
     "WECHAT_APP_ID": EnvVar(
@@ -1269,6 +1277,30 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         description="Redis connect and read timeout for password sign-in protection",
         group="auth",
         validator=lambda value: int(value) > 0,
+    ),
+    "MCP_ALLOWED_ORIGINS": EnvVar(
+        name="MCP_ALLOWED_ORIGINS",
+        default="",
+        description="Exact HTTPS browser origins permitted to call the course MCP resource, comma separated. Native clients may omit Origin.",
+        group="auth",
+    ),
+    "MCP_OAUTH_REDIRECT_URIS": EnvVar(
+        name="MCP_OAUTH_REDIRECT_URIS",
+        default="",
+        description="Exact approved OAuth callback URIs for course MCP clients, comma separated. Supports HTTPS, HTTP loopback, and WorkBuddy desktop MCP deep links.",
+        group="auth",
+    ),
+    "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS": EnvVar(
+        name="MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS",
+        default="",
+        description="Approved HTTPS WorkBuddy callback hosts for WorkBuddy Connector and CodeBuddy, comma separated. Prefix a domain with *. to match subdomains. An empty value disables this policy.",
+        group="auth",
+    ),
+    "MCP_PUBLIC_ORIGIN": EnvVar(
+        name="MCP_PUBLIC_ORIGIN",
+        default="",
+        description="Canonical HTTPS origin serving both MCP and its consent page. Falls back to HOST_URL.",
+        group="auth",
     ),
     "DEVICE_AUTH_EXPIRE_TIME": EnvVar(
         name="DEVICE_AUTH_EXPIRE_TIME",
@@ -2808,6 +2840,12 @@ def get_config(key: str, default: object = None) -> object:
         # For unknown keys, check environment directly
         return os.environ.get(key, default)
     return Config._instance.get(key, default)
+
+
+def get_course_upload_max_bytes(app: Flask) -> int:
+    """Return the maximum file size in bytes across course upload paths."""
+    key = "COURSE_UPLOAD_MAX_BYTES"
+    return int(app.config.get(key, ENV_VARS[key].default))
 
 
 def has_explicit_env_override(key: str) -> bool:

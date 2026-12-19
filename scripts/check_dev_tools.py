@@ -5,7 +5,7 @@ The repository runs its pre-commit / commit-msg checks through lefthook. Those
 git hooks only fire after ``lefthook install`` has wired them into
 ``.git/hooks``, and even then each hook shells out to tools that must already be
 on ``PATH`` (ruff, commitizen, the pre-commit-hooks console scripts, and the
-Cook Web prettier binary). If lefthook or any of those tools is missing the
+Web frontend prettier binary). If lefthook or any of those tools is missing the
 local checks are silently skipped or fail with a cryptic ``command not found``.
 The repository harness also needs markdown-it-py in the current Python environment.
 
@@ -15,10 +15,10 @@ exactly how to install it::
     python scripts/check_dev_tools.py
 
 Exit status:
-    0  every required tool is present (Cook Web gaps are warnings by default)
+    0  every required tool is present (Web frontend gaps are warnings by default)
     1  a required tool, or the installed git hook, is missing
 
-Pass ``--strict`` to also fail when Cook Web (frontend) tooling is missing.
+Pass ``--strict`` to also fail when Web frontend tooling is missing.
 
 NOTE: the pinned versions in the install hints below mirror ``lefthook.yml``'s
 header (the single source of truth). Keep them in sync when a tool is bumped
@@ -66,7 +66,7 @@ PRE_COMMIT_HOOKS_SCRIPTS = (
     "requirements-txt-fixer",
 )
 
-# Cook Web prettier is installed locally, not on PATH (see lefthook.yml).
+# Web frontend prettier is installed locally, not on PATH (see lefthook.yml).
 WEB_PRETTIER = ROOT / "src" / "web" / "node_modules" / ".bin" / "prettier"
 
 
@@ -179,7 +179,7 @@ def collect_checks() -> tuple[list[Check], list[Check]]:
         Check("node", shutil.which("node") is not None, NODE_INSTALL, required=False),
         Check("npm", shutil.which("npm") is not None, NODE_INSTALL, required=False),
         Check(
-            "Cook Web prettier (node_modules)",
+            "Web frontend prettier (node_modules)",
             WEB_PRETTIER.is_file(),
             NPM_INSTALL,
             required=False,
@@ -210,7 +210,7 @@ def main() -> int:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="treat missing Cook Web (frontend) tooling as a failure too",
+        help="treat missing Web frontend tooling as a failure too",
     )
     args = parser.parse_args()
 
@@ -218,7 +218,7 @@ def main() -> int:
 
     _report("Core lefthook toolchain:", core)
     print()
-    _report("Cook Web (frontend) toolchain:", frontend)
+    _report("Web frontend toolchain:", frontend)
     print()
 
     missing_core = [c for c in core if not c.ok]
@@ -232,10 +232,10 @@ def main() -> int:
 
     if missing_frontend:
         label = (
-            "Missing Cook Web tooling"
+            "Missing Web frontend tooling"
             if args.strict
             else (
-                "Cook Web tooling missing (warning; needed before committing "
+                "Web frontend tooling missing (warning; needed before committing "
                 "frontend changes)"
             )
         )
@@ -250,7 +250,7 @@ def main() -> int:
         return 1
 
     if missing_frontend:
-        print("Core tooling OK (Cook Web gaps reported as warnings).")
+        print("Core tooling OK (Web frontend gaps reported as warnings).")
     else:
         print("All dev tooling present. Local lefthook checks will run.")
     return 0

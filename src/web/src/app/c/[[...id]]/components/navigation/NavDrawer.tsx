@@ -31,7 +31,6 @@ import { useDisclosure } from '@/hooks/use-disclosure';
 import MainMenuModal from './MainMenuModal';
 
 import { useUserStore } from '@/store';
-import { useUiLayoutStore } from '@/store/use-ui-layout-store';
 import type { LessonTree } from '../../hooks/use-lesson-tree';
 /**
  * Navigation display modes
@@ -100,9 +99,7 @@ const NavDrawer = ({
 
   const [bodyScrollTop, setBodyScrollTop] = useState(0);
   const { trackEvent } = useTracking();
-  const { frameLayout } = useUiLayoutStore(state => state);
-
-  const { mobileStyle } = useContext(AppContext);
+  const { frameLayout, mobileStyle } = useContext(AppContext);
   const alwaysShowLessonTree = useEnvStore(state => state.alwaysShowLessonTree);
 
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);

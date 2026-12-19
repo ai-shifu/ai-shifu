@@ -2,7 +2,7 @@
 
 ## Purpose / Big Picture
 
-Upgrade Cook Web to `markdown-flow-ui@0.2.15` and let the library own the
+Upgrade Web frontend to `markdown-flow-ui@0.2.15` and let the library own the
 scroll-to-bottom behavior in the learner read-mode conversation and the
 profile-onboarding conversation. Users should get the same visibility,
 accessibility, reduced-motion, and click-to-bottom behavior in both surfaces
@@ -66,7 +66,7 @@ without duplicate host-side scroll state machines or automatic content follow.
 
 ## Outcomes & Retrospective
 
-- Cook Web now pins `markdown-flow-ui@0.2.15` exactly, with lockfile changes
+- Web frontend now pins `markdown-flow-ui@0.2.15` exactly, with lockfile changes
   limited to the root pin and the package version, tarball, and integrity.
 - Learner read mode and profile onboarding both delegate scroll visibility,
   listeners, accessibility, and reduced-motion behavior to

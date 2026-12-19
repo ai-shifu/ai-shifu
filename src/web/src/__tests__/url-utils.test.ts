@@ -5,17 +5,40 @@ import {
   buildUrlWithLessonId,
   getCourseCreatorUrl,
   getPaymentAgreementUrl,
+  parseLoginReturnPath,
   replaceCurrentUrlWithLessonId,
 } from '../lib/url-utils';
 
 const originalLocation = window.location;
 
+describe('parseLoginReturnPath', () => {
+  it.each([
+    ['/c/lesson?listen=1#outline', '/c/lesson?listen=1#outline'],
+    ['/admin/orders', '/admin/orders'],
+    ['/admin/orders?tab=paid', '/admin/orders?tab=paid'],
+    ['/c/../admin', '/admin'],
+  ])('preserves the local destination for %s', (input, expected) => {
+    expect(parseLoginReturnPath(input)).toBe(expected);
+  });
+
+  it.each([
+    null,
+    'admin',
+    'https://example.invalid/c',
+    '//example.invalid/c',
+    '/\\example.invalid/c',
+    '/courses/..//example.invalid/c',
+  ])('rejects ambiguous or external destinations: %s', input => {
+    expect(parseLoginReturnPath(input)).toBeNull();
+  });
+});
+
 describe('buildLoginRedirectPath', () => {
-  it('removes WeChat OAuth params but keeps other query params', () => {
+  it('removes WeChat OAuth params while keeping the query and fragment', () => {
     const url =
-      'https://example.com/c/123?code=wxcode&state=wxstate&channel=wechat&preview=true';
+      'https://example.com/c/123?code=wxcode&state=wxstate&channel=wechat&preview=true#outline';
     expect(buildLoginRedirectPath(url)).toBe(
-      '/c/123?channel=wechat&preview=true',
+      '/c/123?channel=wechat&preview=true#outline',
     );
   });
 

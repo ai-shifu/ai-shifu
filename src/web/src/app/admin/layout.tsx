@@ -8,8 +8,12 @@ import React, {
   useRef,
 } from 'react';
 import { usePathname } from 'next/navigation';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '@/api';
+import { Button } from '@/components/ui/Button';
+import { useTracking } from '@/hooks/use-tracking';
+import { cn } from '@/lib/utils';
 import { useDisclosure } from '@/hooks/use-disclosure';
 import { useEnvStore } from '@/store';
 import { EnvStoreState } from '@/types/store';
@@ -101,6 +105,59 @@ const MainInterface = ({
     onClose: closeDesktopMenu,
   } = useDisclosure();
 
+  const { trackEvent } = useTracking();
+  const [compact, setCompact] = React.useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = React.useState(true);
+  const sidebarPanel = useRef<HTMLDivElement>(null);
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
+  const foldSidebar = useCallback(() => {
+    if (sidebarPanel.current?.contains(document.activeElement)) {
+      sidebarToggle.current?.focus();
+    }
+    closeDesktopMenu();
+    setSidebarExpanded(false);
+  }, [closeDesktopMenu]);
+
+  React.useLayoutEffect(() => {
+    const media = window.matchMedia('(width < 640px)');
+    const applyDefault = () => {
+      setCompact(media.matches);
+      if (media.matches) foldSidebar();
+      else setSidebarExpanded(true);
+    };
+    const showHistoryDestination = () => {
+      if (media.matches) foldSidebar();
+    };
+    applyDefault();
+    media.addEventListener('change', applyDefault);
+    window.addEventListener('popstate', showHistoryDestination);
+    return () => {
+      media.removeEventListener('change', applyDefault);
+      window.removeEventListener('popstate', showHistoryDestination);
+    };
+  }, [foldSidebar]);
+
+  const toggleSidebar = () => {
+    if (sidebarExpanded) foldSidebar();
+    else setSidebarExpanded(true);
+    if (hasResolvedAdminSession) {
+      try {
+        void Promise.resolve(
+          trackEvent('admin_navigation_toggle', {
+            layout: compact ? 'compact' : 'wide',
+            expanded: !sidebarExpanded,
+          }),
+        ).catch(() => {});
+      } catch {
+        // Navigation remains available when tracking is unavailable.
+      }
+    }
+  };
+
+  const sidebarLabel = sidebarExpanded
+    ? t('component.navigation.foldSidebar')
+    : t('component.navigation.openSidebar');
+
   const onDesktopFooterClick = useCallback(() => {
     toggleDesktopMenu();
   }, [toggleDesktopMenu]);
@@ -114,6 +171,14 @@ const MainInterface = ({
     },
     [closeDesktopMenu],
   );
+
+  const restoreAboutFocus = () => {
+    if (sidebarExpanded) {
+      desktopFooterRef.current?.focus();
+    } else {
+      sidebarToggle.current?.focus({ preventScroll: true });
+    }
+  };
 
   const [showReferralInvite, setShowReferralInvite] = React.useState(false);
 
@@ -222,23 +287,83 @@ const MainInterface = ({
       ) : null}
       <ContactSideRail />
       <div className='flex h-dvh overflow-hidden bg-stone-50'>
-        <div className='w-[280px] shrink-0'>
-          <SidebarContent
-            menuItems={menuItems}
-            loading={!menuReady}
-            footerRef={desktopFooterRef}
-            userMenuOpen={desktopMenuOpen}
-            onFooterClick={onDesktopFooterClick}
-            onUserMenuClose={handleDesktopMenuClose}
-            onPersonalInfoClick={openLearnerProfileSettings}
-            activePath={pathname}
-            showBillingCard={billingEnabled}
-            billingOverview={billingOverview}
-            billingOverviewLoading={billingOverviewLoading}
-          />
-        </div>
+        <aside
+          className={cn(
+            'relative shrink-0 bg-stone-50',
+            // Width uses the same 640px compact query. Tailwind sm is 40rem.
+            sidebarExpanded
+              ? compact
+                ? 'w-full'
+                : 'w-[280px]'
+              : 'w-12 border-e',
+          )}
+          onKeyDown={event => {
+            if (
+              event.key !== 'Escape' ||
+              !compact ||
+              !sidebarExpanded ||
+              event.defaultPrevented ||
+              !event.currentTarget.contains(event.target as Node)
+            ) {
+              return;
+            }
+            event.preventDefault();
+            if (desktopMenuOpen) {
+              closeDesktopMenu();
+              return;
+            }
+            toggleSidebar();
+          }}
+        >
+          <Button
+            ref={sidebarToggle}
+            variant='ghost'
+            size='icon'
+            className='absolute end-1 top-3 z-10 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring'
+            aria-expanded={sidebarExpanded}
+            aria-controls='admin-sidebar-panel'
+            aria-label={sidebarLabel}
+            title={sidebarLabel}
+            onClick={toggleSidebar}
+          >
+            {sidebarExpanded ? (
+              <PanelLeftClose
+                aria-hidden
+                className='rtl:rotate-180'
+              />
+            ) : (
+              <PanelLeftOpen
+                aria-hidden
+                className='rtl:rotate-180'
+              />
+            )}
+          </Button>
+          <div
+            ref={sidebarPanel}
+            id='admin-sidebar-panel'
+            className='h-full'
+            hidden={!sidebarExpanded}
+          >
+            <SidebarContent
+              onNavigate={compact ? foldSidebar : undefined}
+              menuItems={menuItems}
+              loading={!menuReady}
+              footerRef={desktopFooterRef}
+              userMenuOpen={desktopMenuOpen}
+              onFooterClick={onDesktopFooterClick}
+              onUserMenuClose={handleDesktopMenuClose}
+              onAboutCloseAutoFocus={restoreAboutFocus}
+              onPersonalInfoClick={openLearnerProfileSettings}
+              activePath={pathname}
+              showBillingCard={billingEnabled}
+              billingOverview={billingOverview}
+              billingOverviewLoading={billingOverviewLoading}
+            />
+          </div>
+        </aside>
         <div
-          className='flex-1 overflow-y-auto overflow-x-hidden bg-background'
+          hidden={compact && sidebarExpanded}
+          className='min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-background'
           data-testid='admin-layout-content'
         >
           <div className='mx-auto box-border flex h-full min-h-0 max-w-6xl flex-col px-6 py-[22px]'>

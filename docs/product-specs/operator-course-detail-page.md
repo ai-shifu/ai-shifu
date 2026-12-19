@@ -106,4 +106,4 @@ The backend detail payload should return:
 
 - `test_admin_course_detail.py` covers detail resolution, operator access,
   grouped credit usage, and usage details.
-- The adjacent Cook Web `[shifu_bid]/page.test.tsx` covers the course detail UI.
+- The adjacent Web frontend `[shifu_bid]/page.test.tsx` covers the course detail UI.

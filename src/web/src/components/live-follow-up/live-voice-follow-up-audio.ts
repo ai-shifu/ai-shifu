@@ -71,6 +71,9 @@ export class LiveVoiceFollowUpAudio {
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private capture: AudioWorkletNode | null = null;
+  private voiceMeter?: AnalyserNode;
+  private readonly meterSamples = new Float32Array(2048);
+  private meterUnavailable = false;
   private silentGain: GainNode | null = null;
   private outputPaused = false;
   private outputGeneration = 0;
@@ -205,6 +208,11 @@ export class LiveVoiceFollowUpAudio {
   }
 
   setMuted(muted: boolean) {
+    // Silence the local source (including its analyser branch) without
+    // disconnecting the teacher's playback or reacquiring the device.
+    this.stream?.getTracks().forEach(track => {
+      track.enabled = !muted;
+    });
     this.capture?.port.postMessage({ type: 'muted', muted });
   }
 
@@ -264,9 +272,50 @@ export class LiveVoiceFollowUpAudio {
     }
   }
 
+  /** A single unconnected output measures the mix without routing mic audio to speakers. */
+  readVoiceLevel(): number {
+    if (
+      !this.source ||
+      this.meterUnavailable ||
+      this.outputPaused ||
+      this.context.state !== 'running' ||
+      (this.authorizationDeadline !== null &&
+        performance.now() >= this.authorizationDeadline)
+    )
+      return 0;
+    try {
+      if (!this.voiceMeter) {
+        const meter = this.context.createAnalyser();
+        meter.fftSize = this.meterSamples.length;
+        this.source.connect(meter);
+        this.outputGain.connect(meter);
+        this.voiceMeter = meter;
+      }
+      this.voiceMeter.getFloatTimeDomainData(this.meterSamples);
+      let energy = 0;
+      for (const sample of this.meterSamples) energy += sample * sample;
+      const rms = Math.sqrt(energy / this.meterSamples.length);
+      // Ignore background noise and cap loud peaks at the ring's outer edge.
+      return Math.min(1, Math.max(0, (rms - 0.015) / 0.15));
+    } catch {
+      // Optional visual feedback must never interrupt capture or playback.
+      this.meterUnavailable = true;
+      return 0;
+    }
+  }
+
   stopMicrophone() {
     this.stream?.getTracks().forEach(track => track.stop());
     this.source?.disconnect();
+    if (this.voiceMeter) {
+      try {
+        this.outputGain.disconnect(this.voiceMeter);
+      } catch {
+        // An already disconnected meter must not block track cleanup.
+      }
+      this.voiceMeter = undefined;
+      this.meterSamples.fill(0);
+    }
     if (this.capture) {
       this.capture.port.onmessage = null;
       this.capture.disconnect();

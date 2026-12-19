@@ -18,6 +18,7 @@ const api = {
   getCaptcha: 'GET /user/captcha',
   verifyCaptcha: 'POST /user/captcha/verify',
   sendSmsCode: 'POST /user/send_sms_code',
+  sendPasswordSmsCode: 'POST /user/send_password_sms_code',
   sendEmailCode: 'POST /user/send_email_code',
   emailLogin: 'POST /user/login_email',
   smsLogin: 'POST /user/login_sms',
@@ -37,6 +38,7 @@ const api = {
   loginPassword: 'POST /user/login_password',
   setPassword: 'POST /user/set_password',
   changePassword: 'POST /user/change_password',
+  resetPassword: 'POST /user/reset_password',
   // referral api
   getReferralInviteProfile: 'GET /referral/invite-profile',
   getReferralInvitePreview: 'GET /referral/invite-preview',
@@ -67,6 +69,8 @@ const api = {
 
   getMdflow: 'GET /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow',
   saveMdflow: 'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow',
+  recoverMdflow:
+    'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow/recover',
   parseMdflow:
     'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow/parse',
   getMdflowHistory:

@@ -1023,6 +1023,7 @@ describe('GlobalBillingPricing', () => {
     expect(mockOpenBillingCheckoutUrl).not.toHaveBeenCalled();
     expect(mockRememberStripeBillingOrderForAnalytics).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'billing',
       title: 'This payment method is not available right now.',
       variant: 'destructive',
     });
@@ -1227,6 +1228,7 @@ describe('GlobalBillingPricing', () => {
     });
 
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'billing',
       title: 'This payment method is not available right now.',
       variant: 'destructive',
     });

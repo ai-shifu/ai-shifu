@@ -5,6 +5,7 @@ import { VerificationCodeLogin } from '@/components/auth/VerificationCodeLogin';
 import type { ReferralLoginMetadata } from '@/types/referral';
 
 interface PhoneLoginProps {
+  isActive?: boolean;
   onLoginSuccess: (userInfo: UserInfo) => void;
   loginContext?: string;
   courseId?: string;

@@ -20,7 +20,7 @@ and selected the full backend suite. The follow-up fixes the interpreter and CI
 test-tool versions so an exact-parent cache remains reusable.
 
 The observable outcome is that a warm Runtime Harness run restores separate API
-and Cook Web image caches, while a later commit on the same pull request restores
+and Web frontend image caches, while a later commit on the same pull request restores
 the most recently completed testmon state instead of the first cache written for
 that branch.
 
@@ -30,9 +30,9 @@ that branch.
   Actions step timings.
 - [x] 2026-08-20 12:10 CST: Confirmed both runtime image builds use the same
   default GitHub Actions cache scope and import the same cache manifest.
-- [x] 2026-08-20 12:15 CST: Gave the API and Cook Web image builds independent
+- [x] 2026-08-20 12:15 CST: Gave the API and Web frontend image builds independent
   cache scopes.
-- [x] 2026-08-20 12:20 CST: Reordered the Cook Web development image so dependency
+- [x] 2026-08-20 12:20 CST: Reordered the Web frontend development image so dependency
   installation precedes source copying.
 - [x] 2026-08-20 12:25 CST: Made each Backend Tests commit save a new testmon cache
   and restore the newest compatible cache.
@@ -112,7 +112,7 @@ Merged #2536, #2537, #2538 and #2597. The later Progress evidence records succes
 `.github/workflows/runtime-harness.yml` builds `ai-shifu-api-dev` and
 `ai-shifu-cook-web-dev` with `docker/bake-action`. The services are defined in
 `docker/docker-compose.dev.yml`. The API image uses `src/api/Dockerfile`; the
-Cook Web development image uses `src/web/Dockerfile_DEV`.
+Web frontend development image uses `src/web/Dockerfile_DEV`.
 
 `.github/workflows/backend-tests.yml` restores `src/api/.testmondata` and
 `src/api/.pytest_cache`, installs the backend dependencies, and uses
@@ -123,10 +123,10 @@ available to a later run.
 ## Plan of Work
 
 First, replace the wildcard Docker cache settings with target-specific settings
-whose scopes identify the API and Cook Web images. Verify the resolved bake
+whose scopes identify the API and Web frontend images. Verify the resolved bake
 definition contains two different `cache-from` and `cache-to` scopes.
 
-Second, move Cook Web's dependency installation immediately after copying its
+Second, move Web frontend's dependency installation immediately after copying its
 package manifests and use the lockfile-enforcing install command. Verify a
 source-only edit leaves the dependency layer cache key unchanged.
 

@@ -241,6 +241,7 @@ it.each([false, true])(
     expect(screen.queryByPlaceholderText('pace')).not.toBeInTheDocument();
     expect(mockToast).toHaveBeenCalledTimes(1);
     expect(mockToast).toHaveBeenCalledWith({
+      variant: 'destructive',
       title: 'module.profileOnboarding.guided.restartingAfterEditError',
     });
     expect(onRewindRestart).toHaveBeenCalledTimes(1);

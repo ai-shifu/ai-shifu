@@ -5,7 +5,6 @@
   "confirmPassword": "确认密码",
   "confirmPasswordEmpty": "请再次输入密码",
   "currentPassword": "当前密码",
-  "currentPasswordEmpty": "请输入当前密码",
   "email": "邮箱",
   "memoryChanged": "这条记忆已变化，列表已刷新，请核对后再删除。",
   "memoryConfirm": "删除记忆",
@@ -22,8 +21,9 @@
   "memoryTitle": "课程记忆",
   "newPassword": "新密码",
   "noContactMethod": "请先绑定手机号或邮箱",
-  "passwordChangeSuccess": "密码已修改",
   "passwordMismatch": "两次输入的密码不一致",
+  "passwordResetNotice": "修改密码后，所有设备（包括当前设备）都需要重新登录。",
+  "passwordResetSuccess": "密码已修改，请重新登录。",
   "passwordSetSuccess": "密码设置成功",
   "phone": "手机号",
   "resendCountdown": "{count} 秒后重发",
@@ -41,6 +41,8 @@
   "setPassword": "设置密码",
   "verificationCode": "验证码",
   "verificationCodeRequired": "请输入验证码",
+  "verifyByCode": "改用验证码",
   "verifyByEmail": "邮箱验证码",
+  "verifyByPassword": "使用原密码验证",
   "verifyByPhone": "手机验证码"
 }

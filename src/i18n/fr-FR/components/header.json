@@ -15,6 +15,7 @@
   "learningLink": "Lien d'apprentissage",
   "listenModeRequiresTts": "Activez le mode écoute dans les paramètres du cours pour utiliser cette option",
   "minutesAgo": "il y a {count, plural, one {# minute} other {# minutes}}",
+  "profileImageAlt": "Profil",
   "publish": "Publier",
   "publishAndOpenClassroomMode": "Publier et ouvrir le mode classe",
   "publishAndOpenListenMode": "Publier et ouvrir le mode écoute",

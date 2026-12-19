@@ -1,7 +1,18 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import apiService from '@/api';
+import { useToast } from '@/hooks/use-toast';
 import i18n from '@/i18n';
+
+const CAPTCHA_INCORRECT = 1009;
+const CAPTCHA_EXPIRED = 1010;
+
+type CaptchaErrorKey =
+  | 'module.auth.captchaRequired'
+  | 'server.user.checkCodeError'
+  | 'server.user.checkCodeExpired';
 
 type ApiEnvelope<T> = {
   code?: number;
@@ -41,6 +52,8 @@ const unwrapApiPayload = <T>(response: ApiEnvelope<T> | T): T => {
 };
 
 export function useCaptchaTicket(enabled = true) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
   const [captchaId, setCaptchaId] = useState('');
   const [captchaImage, setCaptchaImage] = useState('');
   const [captchaCode, setCaptchaCode] = useState('');
@@ -77,22 +90,67 @@ export function useCaptchaTicket(enabled = true) {
     });
   }, [enabled, refreshCaptcha]);
 
-  const verifyCaptcha = useCallback(async () => {
-    if (!captchaId || !captchaCode.trim()) {
-      const error = new Error(
-        i18n.t('module.auth.captchaRequired'),
-      ) as ApiError;
-      error.code = 1009;
-      throw error;
-    }
-    const response = await apiService.verifyCaptcha({
-      captcha_id: captchaId,
-      captcha_code: captchaCode.trim(),
-      language: i18n.language,
-    });
-    const ticket = unwrapApiPayload<CaptchaTicket>(response);
-    return ticket.captcha_ticket;
-  }, [captchaCode, captchaId]);
+  const verifyCaptcha = useCallback(
+    async (
+      onRejected?: (key: CaptchaErrorKey) => void,
+      onNetworkFailure?: () => void,
+    ): Promise<string | null> => {
+      if (!captchaId || !captchaCode.trim()) {
+        const message = t('module.auth.captchaRequired');
+        toast({
+          'data-failure-category': 'verification',
+          title: message,
+          variant: 'destructive',
+        });
+        onRejected?.('module.auth.captchaRequired');
+        return null;
+      }
+
+      try {
+        const response = await apiService.verifyCaptcha(
+          {
+            captcha_id: captchaId,
+            captcha_code: captchaCode.trim(),
+            language: i18n.language,
+          },
+          { skipErrorToast: true },
+        );
+        return unwrapApiPayload<CaptchaTicket>(response).captcha_ticket;
+      } catch (error) {
+        const code =
+          error instanceof Error && 'code' in error ? error.code : undefined;
+        if (code === CAPTCHA_INCORRECT || code === CAPTCHA_EXPIRED) {
+          const key =
+            code === CAPTCHA_INCORRECT
+              ? 'server.user.checkCodeError'
+              : 'server.user.checkCodeExpired';
+          const message = t(key);
+          toast({
+            'data-failure-category': 'verification',
+            title: message,
+            variant: 'destructive',
+          });
+          onRejected?.(key);
+        } else {
+          const category = requestFailureCategory(
+            error,
+            error instanceof TypeError ? 'network' : 'verification',
+          );
+          if (category === 'network') {
+            onNetworkFailure?.();
+          }
+          toast({
+            'data-failure-category': category,
+            title: t('module.auth.captchaVerifyFailed'),
+            description: error instanceof Error ? error.message : undefined,
+            variant: 'destructive',
+          });
+        }
+        return null;
+      }
+    },
+    [captchaCode, captchaId, t, toast],
+  );
 
   return {
     captchaId,

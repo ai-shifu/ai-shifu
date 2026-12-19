@@ -15,7 +15,7 @@ The admin/operator surfaces currently render backend datetimes through three
 different patterns:
 
 - raw backend strings such as `YYYY-MM-DD HH:mm:ss`
-- operator-user-specific UTC formatter logic in Cook Web
+- operator-user-specific UTC formatter logic in the Web frontend
 - billing/dashboard-specific timezone-aware formatting flows
 
 This causes inconsistent display formats, missing browser-timezone rendering on
@@ -128,7 +128,7 @@ payloads should continue to use the browser-timezone rendering flow.
 
 ## Implementation Plan
 
-1. Add a shared admin datetime helper in Cook Web and move the current
+1. Add a shared admin datetime helper in the Web frontend and move the current
    operator-user formatter logic into it.
 2. Repoint operator/admin pages to the shared helper.
 3. Update backend operator/admin serializers to emit UTC ISO strings instead of

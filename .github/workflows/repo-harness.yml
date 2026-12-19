@@ -100,6 +100,11 @@ jobs:
       - name: Enforce unit-of-work commit-site ratchet
         run: python scripts/check_uow_commit_sites.py
 
+      - name: Reject timezone strips that keep the wall clock
+        run: |
+          python scripts/check_naive_utc.py
+          python -m unittest discover -s scripts -p 'test_check_naive_utc.py'
+
       - name: Verify translation parity
         run: python scripts/check_translations.py
 

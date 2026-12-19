@@ -8,13 +8,18 @@ import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { cn } from '@/lib/utils';
 
+import styles from './SignInError.module.css';
+
 interface ImageCaptchaInputProps {
   value: string;
   image: string;
   isLoading?: boolean;
   disabled?: boolean;
   error?: string;
+  highlightError?: boolean;
   id?: string;
+  label?: string;
+  placeholder?: string;
   onChange: (value: string) => void;
   onRefresh: () => void;
 }
@@ -25,28 +30,43 @@ export function ImageCaptchaInput({
   isLoading = false,
   disabled = false,
   error,
+  highlightError = false,
   id = 'captcha',
+  label,
+  placeholder,
   onChange,
   onRefresh,
 }: ImageCaptchaInputProps) {
   const { t } = useTranslation();
   const refreshLabel = t('module.auth.captchaRefresh');
+  const errorId = error ? `${id}-error` : undefined;
+  const showHighlight = Boolean(highlightError && error);
 
   return (
     <div className='space-y-2'>
-      <Label htmlFor={id}>{t('module.auth.captcha')}</Label>
-      <div className='flex gap-2'>
+      <Label
+        htmlFor={id}
+        className={showHighlight ? 'text-red-500' : undefined}
+      >
+        {label ?? t('module.auth.captcha')}
+      </Label>
+      <div className='flex flex-wrap gap-2 max-sm:gap-x-1'>
         <Input
           id={id}
           data-testid='captcha-input'
           value={value}
           onChange={event => onChange(event.target.value)}
-          placeholder={t('module.auth.captchaPlaceholder')}
+          placeholder={placeholder ?? t('module.auth.captchaPlaceholder')}
           autoComplete='off'
           disabled={disabled || isLoading}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={errorId}
           className={cn(
-            'text-base uppercase placeholder:normal-case sm:text-sm',
+            'min-w-0 grow text-base uppercase placeholder:normal-case sm:text-sm',
+            placeholder ? 'basis-56 max-sm:px-2' : 'basis-48',
             error && 'border-red-500',
+            showHighlight && styles.glow,
+            showHighlight && styles.shake,
           )}
         />
         <button
@@ -77,7 +97,15 @@ export function ImageCaptchaInput({
           </span>
         </button>
       </div>
-      {error ? <p className='text-xs text-red-500'>{error}</p> : null}
+      {error ? (
+        <p
+          id={errorId}
+          hidden={showHighlight ? undefined : true}
+          className={showHighlight ? 'sr-only' : undefined}
+        >
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

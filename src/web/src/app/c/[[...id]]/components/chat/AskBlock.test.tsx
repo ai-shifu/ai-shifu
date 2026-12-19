@@ -1,4 +1,5 @@
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import {
   act,
   fireEvent,
@@ -6,6 +7,8 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import englishCore from '@i18n/en-US/common/core.json';
+import chineseCore from '@i18n/zh-CN/common/core.json';
 import AskBlock from './AskBlock';
 import { AppContext } from '../app-context';
 import { BLOCK_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
@@ -18,7 +21,19 @@ let mockLanguage = 'zh-CN';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string) => {
+      const catalog = mockLanguage === 'zh-CN' ? chineseCore : englishCore;
+      switch (key) {
+        case 'common.core.expand':
+          return catalog.expand;
+        case 'common.core.collapse':
+          return catalog.collapse;
+        case 'common.core.close':
+          return catalog.close;
+        default:
+          return key;
+      }
+    },
     i18n: {
       language: mockLanguage,
       resolvedLanguage: mockLanguage,
@@ -225,6 +240,72 @@ class MockRunSource {
 }
 
 describe('AskBlock', () => {
+  it('uses the selected language for both fullscreen states and closes the mobile panel', () => {
+    const onToggleAskExpanded = jest.fn();
+    const mobilePanel = () => (
+      <AppContext.Provider
+        value={{
+          isLoggedIn: false,
+          mobileStyle: true,
+          userInfo: null,
+          theme: 'light',
+          frameLayout: 0,
+        }}
+      >
+        <AskBlock
+          className='listen-slide-ask-block'
+          shifu_bid='course-1'
+          outline_bid='lesson-1'
+          element_bid='element-1'
+          isExpanded
+          onToggleAskExpanded={onToggleAskExpanded}
+        />
+      </AppContext.Provider>
+    );
+    mockLanguage = 'en-US';
+    try {
+      const { rerender } = render(mobilePanel());
+      fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+      expect(
+        screen.getByRole('button', { name: 'Collapse' }),
+      ).toBeInTheDocument();
+      mockLanguage = 'zh-CN';
+      rerender(mobilePanel());
+      fireEvent.click(screen.getByRole('button', { name: '收起' }));
+      expect(screen.getByRole('button', { name: '展开' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+      expect(onToggleAskExpanded).toHaveBeenCalledWith('element-1');
+    } finally {
+      mockLanguage = 'zh-CN';
+    }
+  });
+
+  it('uses the selected language for the desktop panel close control', () => {
+    const onToggleAskExpanded = jest.fn();
+    render(
+      <AppContext.Provider
+        value={{
+          isLoggedIn: false,
+          mobileStyle: false,
+          userInfo: null,
+          theme: 'light',
+          frameLayout: 0,
+        }}
+      >
+        <AskBlock
+          className='listen-slide-ask-block'
+          shifu_bid='course-1'
+          outline_bid='lesson-1'
+          element_bid='element-1'
+          isExpanded
+          onToggleAskExpanded={onToggleAskExpanded}
+        />
+      </AppContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(onToggleAskExpanded).toHaveBeenCalledWith('element-1');
+  });
+
   it('disables unready Live input while retaining its draft and history', () => {
     const controller = mockLiveVoiceController();
     const props = {
@@ -339,7 +420,7 @@ describe('AskBlock', () => {
     },
   );
   it.each(['ar-SA', 'ur-PK'])(
-    'mirrors the in-input microphone with the existing Send action in %s',
+    'mirrors the shared Live action in %s',
     language => {
       mockLanguage = language;
       render(
@@ -352,7 +433,7 @@ describe('AskBlock', () => {
           liveVoice={mockLiveVoiceController()}
         />,
       );
-      const composer = screen.getByTestId('ask-input-wrapper').parentElement;
+      const composer = screen.getByRole('textbox').closest('[dir]');
       expect(composer).toHaveAttribute('dir', 'rtl');
       expect(composer).toContainElement(
         screen.getByRole('button', {
@@ -372,7 +453,9 @@ describe('AskBlock', () => {
       />,
     );
     expect(screen.getAllByRole('textbox')).toHaveLength(1);
-    expect(screen.getByRole('textbox')).not.toHaveClass('liveTextarea');
+    expect(screen.getByTestId('ask-input-wrapper')).toContainElement(
+      screen.getByRole('textbox'),
+    );
     expect(
       screen.queryByRole('button', {
         name: 'module.chat.liveVoiceStartMicrophone',
@@ -405,7 +488,7 @@ describe('AskBlock', () => {
   });
 
   it.each([false, true])(
-    'uses the original input for Live without opening the microphone (mobile=%s)',
+    'switches one Live action between voice and text without opening the microphone (mobile=%s)',
     async mobileStyle => {
       const liveVoice = mockLiveVoiceController();
       render(
@@ -425,23 +508,55 @@ describe('AskBlock', () => {
       expect(liveVoice.start).not.toHaveBeenCalled();
       expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
       expect(liveVoice.prepare).toHaveBeenCalledTimes(1);
-      const composer = screen.getByTestId('ask-input-wrapper').parentElement;
-      expect(composer).toHaveClass('liveInput');
+      const composer = screen.getByRole('textbox').closest('[dir]');
+      expect(composer).toHaveAttribute('dir', 'ltr');
       expect(composer).toContainElement(
         screen.getByRole('button', {
           name: 'module.chat.liveVoiceStartMicrophone',
         }),
       );
-      expect(composer).toContainElement(
-        screen.getByRole('button', { name: 'send' }),
+      const action = screen.getByRole('button');
+      const draft = screen.getByRole('textbox');
+      fireEvent.keyDown(draft, { key: 'Enter' });
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+      action.focus();
+      const user = userEvent.setup();
+      await user.keyboard('{Enter}');
+      await user.keyboard(' ');
+      expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
+      expect(liveVoice.startMicrophone).toHaveBeenCalledWith({
+        anchorElementBid: 'element-1',
+        surface: 'read_content',
+      });
+      // A repeated Enter would click again in Chrome unless this keydown is cancelled.
+      if (fireEvent.keyDown(action, { key: 'Enter', repeat: true })) {
+        fireEvent.click(action);
+      }
+      expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
+      liveVoice.startMicrophone.mockClear();
+      fireEvent.change(draft, { target: { value: '   ' } });
+      fireEvent.keyDown(draft, { key: 'Enter' });
+      expect(liveVoice.sendText).not.toHaveBeenCalled();
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+      expect(action).toHaveAccessibleName(
+        'module.chat.liveVoiceStartMicrophone',
       );
-      expect(screen.getByRole('textbox')).toHaveClass('liveTextarea');
+      fireEvent.change(draft, { target: { value: 'Draft' } });
+      expect(action).toHaveAccessibleName('module.chat.liveVoiceSend');
+      fireEvent.keyDown(draft, { key: 'Enter', shiftKey: true });
+      fireEvent.keyDown(draft, { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(draft, { key: 'Enter', keyCode: 229 });
+      if (mobileStyle) fireEvent.keyDown(draft, { key: 'Enter' });
+      expect(liveVoice.sendText).not.toHaveBeenCalled();
+      fireEvent.change(draft, { target: { value: '' } });
+      expect(action).toHaveAccessibleName(
+        'module.chat.liveVoiceStartMicrophone',
+      );
       fireEvent.change(screen.getByRole('textbox'), {
         target: { value: 'Typed question' },
       });
       expect(liveVoice.stopMicrophone).toHaveBeenCalled();
-      if (mobileStyle)
-        fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      if (mobileStyle) fireEvent.click(action);
       else
         fireEvent.keyDown(screen.getByRole('textbox'), {
           key: 'Enter',
@@ -468,6 +583,106 @@ describe('AskBlock', () => {
         },
       );
       await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+      expect(screen.getByRole('button')).toBe(action);
+      expect(action).toHaveAccessibleName(
+        'module.chat.liveVoiceStartMicrophone',
+      );
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { mobileStyle: false, slide: false },
+    { mobileStyle: true, slide: false },
+    { mobileStyle: false, slide: true },
+    { mobileStyle: true, slide: true },
+  ])(
+    'indicates only this active voice session through speech and silence (%j)',
+    ({ mobileStyle, slide }) => {
+      const controller = mockLiveVoiceController();
+      const surface = slide ? 'listen_player' : 'read_content';
+      const panel = (voice: typeof controller) => (
+        <AppContext.Provider value={{ mobileStyle } as any}>
+          <AskBlock
+            shifu_bid='course-1'
+            outline_bid='lesson-1'
+            element_bid='element-1'
+            className={slide ? 'listen-slide-ask-block' : undefined}
+            isExpanded
+            askList={[{ type: BLOCK_TYPE.ANSWER, content: 'Earlier reply' }]}
+            followUpMode='live_voice'
+            liveVoiceSurface={surface}
+            liveVoice={voice}
+          />
+        </AppContext.Provider>
+      );
+      const { rerender } = render(panel(controller));
+      const status = screen.getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+      expect(status).toHaveClass('sr-only');
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceStartMicrophone',
+        }),
+      );
+      expect(controller.startMicrophone).toHaveBeenCalledTimes(1);
+      expect(controller.startMicrophone).toHaveBeenCalledWith({
+        anchorElementBid: 'element-1',
+        surface,
+      });
+      const active = {
+        ...controller,
+        anchorElementBid: 'element-1',
+        open: true,
+        microphoneMode: 'live' as const,
+        state: 'listening' as const,
+      };
+      rerender(panel(active));
+      expect(status).toHaveTextContent('module.chat.liveVoiceActive');
+      expect(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      ).toHaveClass('voiceActive');
+      rerender(panel({ ...active, inputActive: true }));
+      expect(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      ).toHaveClass('voiceActive');
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.chat.liveVoiceMute' }),
+      );
+      expect(controller.toggleMuted).toHaveBeenCalledTimes(1);
+      rerender(
+        panel({ ...active, state: 'speaking', microphoneMode: 'muted' }),
+      );
+      expect(
+        screen.getByRole('button', { name: 'module.chat.liveVoiceUnmute' }),
+      ).toBeEnabled();
+      expect(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      ).toHaveClass('voiceActive');
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      );
+      expect(controller.end).toHaveBeenCalledTimes(1);
+      for (const inactive of [
+        { ...active, paused: true },
+        { ...active, microphoneMode: 'off' as const },
+        { ...active, state: 'ended' as const },
+        { ...active, anchorElementBid: 'other' },
+        controller,
+      ]) {
+        rerender(panel(inactive));
+        expect(status).toBeEmptyDOMElement();
+        expect(status.parentElement?.querySelector('.voiceActive')).toBeNull();
+      }
+      expect(controller.startMicrophone).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -489,7 +704,9 @@ describe('AskBlock', () => {
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Keep this draft' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+    );
     await waitFor(() => expect(liveVoice.sendText).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('textbox')).toHaveValue('Keep this draft');
     expect(mockGetRunMessage).not.toHaveBeenCalled();
@@ -737,7 +954,7 @@ describe('AskBlock', () => {
     expect(screen.getByText('Transcribed answer')).toBeInTheDocument();
     expect(screen.queryByLabelText('ask-input')).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Close' }),
+      screen.queryByRole('button', { name: '关闭' }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Transcribed question'));
     expect(onToggleAskExpanded).not.toHaveBeenCalled();
@@ -1505,6 +1722,8 @@ describe('AskBlock', () => {
       );
 
       expect(toast).toHaveBeenCalledWith({
+        'data-failure-category': 'operation',
+        variant: 'destructive',
         title: 'Content is still generating. Please wait before retrying.',
       });
       expect(activeRun?.source.close).toHaveBeenCalled();
@@ -1537,6 +1756,8 @@ describe('AskBlock', () => {
       );
 
       expect(toast).toHaveBeenCalledWith({
+        'data-failure-category': 'pending',
+        variant: 'destructive',
         title: 'module.chat.outputInProgress',
       });
       expect(
@@ -1571,7 +1792,6 @@ describe('AskBlock', () => {
           dedupeKey: 'ai-service-unavailable',
           title: 'module.chat.contentGenerationUnavailable',
           variant: 'destructive',
-          duration: 8000,
         }),
       );
     });

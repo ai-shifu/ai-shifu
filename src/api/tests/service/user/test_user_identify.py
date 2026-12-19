@@ -1132,6 +1132,7 @@ def test_phone_flow_accepts_prefixed_pending_db_code(
 
 def test_consume_verification_code_accepts_prefixed_pending_cache_key(
     app: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flaskr.dao import db
     from flaskr.service.user import verification_codes
@@ -1142,8 +1143,7 @@ def test_consume_verification_code_accepts_prefixed_pending_cache_key(
         code = "1234"
         prefix = app.config["REDIS_KEY_PREFIX_PHONE_CODE"]
         fake_redis = _FakeRedis({f"{prefix}+86{phone}": code})
-        verification_codes.redis = fake_redis
-        verification_codes.distributed_lock_cache = fake_redis
+        _use_verification_cache(monkeypatch, fake_redis)
 
         record = UserVerifyCode(
             phone=f"+86{phone}",

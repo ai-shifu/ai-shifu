@@ -21,3 +21,37 @@
 .archived {
   @extend .statusBadge;
 }
+
+@media (width < 48rem) {
+  .actions {
+    flex-wrap: wrap;
+    max-inline-size: calc(100vw - 7rem);
+    gap: 2px;
+
+    > div {
+      height: 44px;
+      margin-inline-start: 0;
+    }
+
+    button {
+      gap: 4px;
+      min-width: 0;
+      padding-inline: 6px;
+    }
+
+    > * {
+      flex-shrink: 0;
+    }
+
+    button > span:global(.flex) {
+      margin-inline: 0;
+    }
+  }
+}
+
+@media (width < 420px) {
+  .actions :global(.lucide-eye),
+  .actions :global(.lucide-share2) {
+    display: none;
+  }
+}

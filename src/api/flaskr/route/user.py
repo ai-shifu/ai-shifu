@@ -68,6 +68,7 @@ from flaskr.service.user.onboarding import (
     build_onboarding_status,
     complete_onboarding_scene,
 )
+from flaskr.service.user.password_sms import send_password_sms_code
 from flaskr.service.user.password_utils import validate_password_strength
 from flaskr.service.user.post_auth import PostAuthContext, run_post_auth_extensions
 from flaskr.service.user.repository import (
@@ -640,6 +641,35 @@ def register_user_handler(app: Flask, path_prefix: str) -> Flask:
             ),
         )
         return make_common_response({"expire_in": challenge.expire_in})
+
+    @app.route(path_prefix + "/send_password_sms_code", methods=["POST"])
+    @sensitive_body(max_bytes=_AUTH_SENSITIVE_BODY_MAX_BYTES)
+    def send_password_sms_code_api() -> Response:
+        """Request an SMS for an authenticated password change."""
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise_param_error("body")
+        _apply_request_language(payload)
+        expected_user_id = payload.get("expected_user_id")
+        expected_mobile = payload.get("expected_mobile")
+        ticket = payload.get("captcha_ticket")
+        if not isinstance(expected_user_id, str) or not expected_user_id.strip():
+            raise_param_error("expected_user_id")
+        if expected_user_id != request.user.user_id:
+            raise_error("server.user.sessionNotFound")
+        if not isinstance(expected_mobile, str) or not expected_mobile.strip():
+            raise_param_error("expected_mobile")
+        if ticket is not None and (not isinstance(ticket, str) or not ticket.strip()):
+            raise_param_error("captcha_ticket")
+        return make_common_response(
+            send_password_sms_code(
+                app,
+                user_bid=request.user.user_id,
+                expected_mobile=expected_mobile,
+                captcha_ticket=ticket,
+                ip=resolve_client_ip(),
+            )
+        )
 
     @app.route(path_prefix + "/console_send_sms_code", methods=["POST"])
     @bypass_token_validation
@@ -1389,8 +1419,14 @@ def register_user_handler(app: Flask, path_prefix: str) -> Flask:
         tags:
             - user
         """
-        old_password = request.get_json().get("old_password", None)
-        new_password = request.get_json().get("new_password", None)
+        payload = request.get_json()
+        if (
+            "expected_user_id" in payload
+            and payload["expected_user_id"] != request.user.user_id
+        ):
+            raise_error("server.user.sessionNotFound")
+        old_password = payload.get("old_password")
+        new_password = payload.get("new_password")
         if not old_password:
             raise_param_error("old_password")
         if not new_password:
@@ -1416,9 +1452,11 @@ def register_user_handler(app: Flask, path_prefix: str) -> Flask:
         tags:
             - user
         """
-        identifier = request.get_json().get("identifier", None)
-        code = request.get_json().get("code", None)
-        new_password = request.get_json().get("new_password", None)
+        payload = request.get_json()
+        _apply_request_language(payload)
+        identifier = payload.get("identifier")
+        code = payload.get("code")
+        new_password = payload.get("new_password")
         if not identifier:
             raise_param_error("identifier")
         if not code:
@@ -1428,8 +1466,22 @@ def register_user_handler(app: Flask, path_prefix: str) -> Flask:
 
         validate_password_strength(new_password)
 
+        # A menu reset must still target the account whose settings were opened.
+        # Public recovery without this constraint continues to work signed out.
+        expected_user_id = payload.get("expected_user_id")
+        if "expected_user_id" in payload:
+            if not isinstance(expected_user_id, str) or not expected_user_id.strip():
+                raise_param_error("expected_user_id")
+            user = validate_user(app, _extract_request_token() or "")
+            if user.user_id != expected_user_id:
+                raise_error("server.user.sessionNotFound")
+
         password_flow.reset_password(
-            app, identifier=identifier, code=code, new_password=new_password
+            app,
+            identifier=identifier,
+            code=code,
+            new_password=new_password,
+            expected_user_id=expected_user_id,
         )
         return make_common_response({"success": True})
 

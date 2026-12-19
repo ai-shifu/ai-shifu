@@ -1608,6 +1608,7 @@ def test_explicit_temperature_is_preserved_for_strict_provider_validation(
         ("gpt-6-luna", "none", 0.3),
         ("gpt-6-astra", "low", None),
         ("gpt-6.1-sol", "low", None),
+        ("gpt-6.2-sol", "low", None),
     ],
 )
 @pytest.mark.parametrize("course_temperature", ["0.3", None])
@@ -1649,6 +1650,7 @@ def test_openai_gpt_6_exact_request_patches() -> None:
     } == {
         ("openai", "gpt-6-astra"): {"reasoning_effort": "low"},
         ("openai", "gpt-6.1-sol"): {"reasoning_effort": "low"},
+        ("openai", "gpt-6.2-sol"): {"reasoning_effort": "low"},
     }
 
 
@@ -1671,7 +1673,7 @@ def test_openai_responses_route_uses_the_resolved_provider(provider: str) -> Non
         assert prepared is kwargs
 
 
-LITELLM_CONTRACT_VERSION = "1.109.1"
+LITELLM_CONTRACT_VERSION = "1.112.0"
 
 
 def _installed_litellm_version() -> str | None:
@@ -1845,8 +1847,7 @@ def test_litellm_native_adapter_contracts() -> None:
                 kwargs or {},
             )
 
-        def openai_6_1_sol_responses_contract(stream):
-            model = "gpt-6.1-sol"
+        def openai_sol_responses_contract(model, stream):
             requests = []
             tool_item = {
                 "type": "function_call",
@@ -2043,6 +2044,28 @@ def test_litellm_native_adapter_contracts() -> None:
                 "https://dashscope.aliyuncs.com/compatible-mode/v1",
                 prepared("dashscope", "dashscope", "qwen3.8-max-0902"),
             ),
+            "dashscope_qwen4_max": adapter_contract(
+                "dashscope",
+                "qwen4-max",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                prepared("dashscope", "dashscope", "qwen4-max"),
+            ),
+            "dashscope_glm_54": adapter_contract(
+                "dashscope",
+                "glm-5.4",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                prepared("dashscope", "dashscope", "glm-5.4"),
+            ),
+            "dashscope_glm_54_with_overrides": adapter_contract(
+                "dashscope",
+                "GLM-5.4",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                prepared("dashscope", "dashscope", "GLM-5.4", {
+                    "reasoning_effort": "none",
+                    "enable_thinking": False,
+                    "extra_body": {"enable_thinking": False, "top_k": 20},
+                }),
+            ),
             "dashscope_glm_53": adapter_contract(
                 "dashscope",
                 "ZHIPU/GLM-5.3-Flash",
@@ -2219,9 +2242,15 @@ def test_litellm_native_adapter_contracts() -> None:
                 model: native_reasoning_capabilities("openai", model)
                 for model in ("gpt-6-sol", "gpt-6-luna")
             },
-            "openai_6_1_sol": {
-                "chat.completion": openai_6_1_sol_responses_contract(stream=False),
-                "chat.completion.chunk": openai_6_1_sol_responses_contract(stream=True),
+            "gpt_6_2_sol_native_capabilities": native_reasoning_capabilities(
+                "openai", "gpt-6.2-sol"
+            ),
+            "openai_sol": {
+                model: {
+                    "chat.completion": openai_sol_responses_contract(model, stream=False),
+                    "chat.completion.chunk": openai_sol_responses_contract(model, stream=True),
+                }
+                for model in ("gpt-6.1-sol", "gpt-6.2-sol")
             },
             "openai_responses_reasoning_conflict": (
                 openai_responses_reasoning_contract()
@@ -2335,6 +2364,13 @@ def test_litellm_native_adapter_contracts() -> None:
 
     assert contracts["deepseek"]["body"]["thinking"] == {"type": "disabled"}
     assert contracts["dashscope"]["body"]["enable_thinking"] is False
+    assert contracts["dashscope_qwen4_max"]["body"]["enable_thinking"] is False
+    for contract in ("dashscope_glm_54", "dashscope_glm_54_with_overrides"):
+        body = contracts[contract]["body"]
+        assert "enable_thinking" not in body
+        assert body["reasoning_effort"] == "low"
+        assert "thinking" not in body
+    assert contracts["dashscope_glm_54_with_overrides"]["body"]["top_k"] == 20
     assert "enable_thinking" not in contracts["dashscope_glm_53"]["body"]
     assert contracts["dashscope_glm_53"]["body"]["reasoning_effort"] == "low"
     for model_id in (
@@ -2453,21 +2489,25 @@ def test_litellm_native_adapter_contracts() -> None:
         assert refreshed["request"]["body"]["reasoning_effort"] == "none"
         assert refreshed["request"]["body"]["temperature"] == 0.4
         assert refreshed["request"]["content"] == "Hello world"
-    for response_object, sol_contract in contracts["openai_6_1_sol"].items():
-        assert sol_contract["url"] == "https://api.openai.com/v1/responses"
-        body = sol_contract["body"]
-        assert body["model"] == "gpt-6.1-sol"
-        assert body["reasoning"] == {"effort": "low"}
-        assert body["store"] is False
-        assert body["max_output_tokens"] == 128
-        assert "temperature" not in body
-        assert body["tools"][0]["name"] == "finish"
-        assert body["tools"][0].get("strict") is None
-        assert sol_contract["object"] == response_object
-        assert sol_contract["model"] == "gpt-6.1-sol"
-        assert sol_contract["finish_reason"] == "tool_calls"
-        assert sol_contract["tool_call"] == ["call_contract", "finish", "{}"]
-        assert sol_contract["usage"] == [8, 2, 3, 11]
+    sol_capabilities = contracts["gpt_6_2_sol_native_capabilities"]
+    assert sol_capabilities["supports_reasoning_effort"] is True
+    assert sol_capabilities["supports_none"] is False
+    for model, responses in contracts["openai_sol"].items():
+        for response_object, sol_contract in responses.items():
+            assert sol_contract["url"] == "https://api.openai.com/v1/responses"
+            body = sol_contract["body"]
+            assert body["model"] == model
+            assert body["reasoning"] == {"effort": "low"}
+            assert body["store"] is False
+            assert body["max_output_tokens"] == 128
+            assert "temperature" not in body
+            assert body["tools"][0]["name"] == "finish"
+            assert body["tools"][0].get("strict") is None
+            assert sol_contract["object"] == response_object
+            assert sol_contract["model"] == model
+            assert sol_contract["finish_reason"] == "tool_calls"
+            assert sol_contract["tool_call"] == ["call_contract", "finish", "{}"]
+            assert sol_contract["usage"] == [8, 2, 3, 11]
     responses_contract = contracts["openai_responses_reasoning_conflict"]
     assert responses_contract["request"]["reasoning"] == {"effort": "medium"}
     assert responses_contract["optional"]["extra_body"] == {"custom": "keep"}

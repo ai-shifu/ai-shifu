@@ -116,7 +116,7 @@ export default function InteractionBlock({
           >
             <Image
               src={AskIcon.src}
-              alt='ask'
+              alt=''
               width={14}
               height={14}
             />
@@ -126,7 +126,7 @@ export default function InteractionBlock({
         {showGenerateBtn ? (
           <button
             type='button'
-            aria-label='Refresh'
+            aria-label={t('module.chat.regenerate')}
             aria-pressed={false}
             style={refreshBtnStyle}
             disabled={disabled || readonly}

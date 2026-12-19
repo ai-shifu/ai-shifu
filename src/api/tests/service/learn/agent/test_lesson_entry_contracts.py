@@ -729,7 +729,8 @@ def test_a_model_failure_in_a_turn_reaches_the_alert_stream(
             reason=None,
             taught=False,
             error_code="provider_error",
-            error_type="UnexpectedModelBehavior",
+            error_type="FeedbackRepairError",
+            error_reason="repair_exhausted",
         )
 
     runner.side_effect = failed_turn
@@ -750,13 +751,15 @@ def test_a_model_failure_in_a_turn_reaches_the_alert_stream(
     rendered = errors[0][0] % errors[0][1:]
     assert rendered.startswith("lesson turn failed in the engine")
     assert "engine_code=provider_error" in rendered
-    assert "engine_error=UnexpectedModelBehavior" in rendered
+    assert "engine_error=FeedbackRepairError" in rendered
+    assert "engine_reason=repair_exhausted" in rendered
     assert errors[0][1:] == (
         "course",
         "lesson",
         preview_mode,
         "provider_error",
-        "UnexpectedModelBehavior",
+        "FeedbackRepairError",
+        "repair_exhausted",
     )
 
 

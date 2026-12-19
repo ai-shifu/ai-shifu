@@ -1,7 +1,6 @@
 import i18n from 'i18next';
 
 export const AI_SERVICE_ERROR_TOAST_KEY = 'ai-service-unavailable';
-export const AI_SERVICE_ERROR_TOAST_DURATION_MS = 8000;
 export const AI_SERVICE_ERROR_TOAST_DEDUPE_MS = 10000;
 
 const AI_SERVICE_IDENTITY_MARKERS = [

@@ -2,7 +2,7 @@
 
 ## Purpose / Big Picture
 
-Remove the historical `c-` source-directory split from Cook Web. Learner,
+Remove the historical `c-` source-directory split from the Web frontend. Learner,
 teacher, login, preview, and analytics code already share these implementations;
 their location should describe their responsibility. Preserve all runtime,
 request, state, route, styling, asset, and analytics contracts.

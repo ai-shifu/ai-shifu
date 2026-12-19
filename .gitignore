@@ -173,7 +173,7 @@ celerybeat.pid
 dev.sh
 dev.http
 
-# Retired Cook Web directories
+# Retired frontend directories
 cook-web/
 
 # Local dependency-install marker created by external dev launcher (task/start-dev.sh)

@@ -2,7 +2,7 @@
 title: Embedded Gemini Live Follow-Up Analytics
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-09-16
+last_reviewed: 2026-12-16
 canonical: true
 ---
 
@@ -48,6 +48,27 @@ an exchange to one input method are not supported. Grouping by course, lesson,
 mode, and surface uses only the IDs/enums below.
 
 ## Population, triggers, and deduplication
+
+### Shared composer action (2026-12-16)
+
+To measure whether learners use temporary mute while staying in voice chat,
+the adoption report counts `learner_voice_follow_up_mute_change` by `muted`
+in UTC daily and rolling seven-day windows. Emit once per applied user toggle
+on an attached microphone, with only the four common fields and the new
+boolean state. Users can mute during setup or renewal, but can only unmute
+after setup completes. Include guests and members in read and listen modes. Exclude
+preview, classroom, disabled or inactive controls, and automatic changes during
+editing, reconnect, pause or teardown. This synchronous state change has no
+separate attempt event. Tracking failures never affect audio. Never send audio
+levels, transcripts, error details or device identifiers.
+
+The waveform retains the existing microphone-on event. X ends the session
+with `user_end`, including while muted. Mute and unmute do not count as new
+microphone acquisitions, pauses, resumes or session ends. Compare earlier
+explicit microphone-off and `microphone_off` pause counts separately across
+the release boundary. Keep historical data without backfill or dual writes.
+Typed submissions keep their existing keyboard or button method. Empty Enter,
+draft clearing and ring animation emit nothing.
 
 ### Gemini 3.8 Live replacement (2026-09-16)
 
@@ -133,6 +154,7 @@ with terminal cancellation events: closing before ready cannot prove abandonment
 | `learner_voice_follow_up_session_end`       | Once per connected session after teardown and bounded local turn reconciliation, independent of HTTP persistence | `duration_ms`, `had_exchange`, `end_reason` |
 | `learner_voice_follow_up_text_submit`       | Once per locally accepted explicit text submit, before sending/queueing; not a delivery acknowledgement          | `submission_method`, `interrupted`          |
 | `learner_voice_follow_up_microphone_result` | Once when an explicit on/off operation settles; editing/navigation may cancel a pending on operation             | `enabled`, `outcome`, `error_code`          |
+| `learner_voice_follow_up_mute_change`       | Once after each deliberate input-only mute or unmute                                                               | `muted`                                     |
 | `learner_voice_follow_up_pause`             | Once when an already connected session transitions from active to paused and capture/playback are stopped        | `reason`                                    |
 | `learner_voice_follow_up_resume`            | Once when explicit typed input or microphone activation resumes the paused session after its playback is ready   | none                                        |
 
@@ -186,12 +208,10 @@ request IDs, ownership revisions, nor credential counts enter analytics.
 
 ### Minimal controls and continuous voice revision (2026-09-07)
 
-The visible controls are microphone and Send only. A later accepted microphone
-or text action also recovers a failed connection; there is no separate Retry or
-End action. Microphone-off now pauses capture and playback and adds the bounded
-pause reason `microphone_off`. Its one explicit off-result is retained; implicit
-editing/collapse cleanup does not add an off-result. Voice activity animation
-is local visual feedback, not a telemetry stream.
+Before the shared composer revision, explicit microphone-off paused both
+directions and emitted an off-result and a `microphone_off` pause. The shared
+composer replaces this action with separate mute and end controls. A muted
+voice session retains the same renewal rules and stays muted after renewal.
 
 When an enabled microphone's connected session expires while visible and not
 paused, one automatic successor is started after final played history is saved.

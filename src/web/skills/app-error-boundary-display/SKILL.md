@@ -1,6 +1,6 @@
 ---
 name: app-error-boundary-display
-description: Use when changing Next.js App Router global or route error fallbacks in Cook Web. Show the error name, message, digest, cause, URL, and available stack directly instead of only referring users to the console.
+description: Use when changing Next.js App Router global or route error fallbacks in the Web frontend. Show the error name, message, digest, cause, URL, and available stack directly instead of only referring users to the console.
 ---
 
 # 应用错误兜底展示
@@ -12,9 +12,9 @@ description: Use when changing Next.js App Router global or route error fallback
 - 错误信息至少展示 `name`、`message`、`digest`、`cause`、当前 URL；有 `stack` 时可截断后直接展示，便于截图定位。
 - 复制错误信息时需要额外带上当前链接、来源链接和简要浏览器环境；浏览器环境只保留浏览器名称与操作系统，不要复制用户信息、token 或密码等敏感凭证。
 - `global-error.tsx` 需要自己返回 `<html>` 和 `<body>`，不要依赖根布局里的 Provider、i18n 或运行时配置已经初始化。
-- 错误兜底组件不要静态 import `@/store` barrel，避免错误页加载时触发 unrelated store 的模块副作用。
+- 错误兜底组件不要静态 import `@/store` barrel，避免错误页加载时触发无关状态模块的副作用。
 - 兜底页样式优先使用 Tailwind class 和现有主题变量，不要引入硬编码色值；高度使用 `dvh`，不要使用 `vh` 或 `env(safe-area-inset-bottom)`。
-- Minimal static fallback labels follow the narrow exception in `src/components/error/AGENTS.md`; normal business UI still uses shared i18n. Keep useful diagnostics visible in the fallback.
+- 兜底页文案遵循 `src/components/error/AGENTS.md` 中的本地化规则，常规业务界面继续使用共享 i18n。兜底页应保留可用于排查的错误信息。
 
 ## 工作流
 

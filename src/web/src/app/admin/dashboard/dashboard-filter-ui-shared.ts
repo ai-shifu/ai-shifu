@@ -28,6 +28,6 @@ export const DASHBOARD_FILTER_TEXT_CONTENT_BALANCED_CLASS =
 export const DASHBOARD_FILTER_TEXT_CONTENT_LEAD_CLASS = 'min-w-0 flex-[1.35]';
 export const DASHBOARD_FILTER_SELECT_CONTENT_CLASS = 'min-w-0 flex-[1.1]';
 export const DASHBOARD_FILTER_RATINGS_GRID_CLASS =
-  'gap-x-6 md:grid-cols-2 xl:grid-cols-[minmax(0,280px)_minmax(0,280px)_minmax(0,152px)_minmax(0,172px)_minmax(0,286px)]';
+  'gap-x-6 lg:grid-cols-2 xl:grid-cols-3';
 export const DASHBOARD_FILTER_FOLLOW_UPS_GRID_CLASS =
-  'gap-x-5 md:grid-cols-2 xl:grid-cols-[minmax(0,300px)_minmax(0,300px)_minmax(0,200px)_minmax(0,280px)]';
+  'gap-x-5 lg:grid-cols-2 xl:grid-cols-[minmax(0,300px)_minmax(0,300px)_minmax(0,200px)_minmax(0,280px)]';

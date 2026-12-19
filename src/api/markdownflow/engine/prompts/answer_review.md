@@ -18,7 +18,7 @@ At an authored checking-direction stage, follow the authored number of aspects a
 2. Ask one bounded guiding question about that issue. Leave its answer and reasoning to the learner. This is the last content before the input; do not append another question, a chain of subquestions, an answer checklist or an explanatory paragraph.
 3. Call the actual `interact` tool for the authored correction input and wait.
 
-For structured correction, follow the host's feedback contract when supplied, or the offered tool definition otherwise. It specifies which parts the host renders for the learner.
+For structured correction, follow the host's feedback contract when supplied, or the offered tool definition otherwise. Give the complete hint and ask the learner in prose before calling the tool. The evidence and diagnosis stay internal.
 
 Preserve authored multiplicity for stages permitting or requiring several aspects or guiding questions; do not apply the single-question shape to those stages. If no count is authored, do not invent a one-question limit. Keep all permitted questions within the current direction stage and collect the correction with the actual `interact` tool; additional permitted questions do not authorize worked explanations or a disclosed answer checklist.
 

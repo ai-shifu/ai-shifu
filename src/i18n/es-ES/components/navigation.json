@@ -1,4 +1,9 @@
 {
   "__namespace__": "component.navigation",
-  "contactUs": "Contacta con nosotros"
+  "adminSidebarLoading": "Cargando la navegación de administración",
+  "breadcrumb": "Ruta de navegación",
+  "contactUs": "Contacta con nosotros",
+  "foldSidebar": "Contraer la navegación",
+  "openSidebar": "Expandir la navegación",
+  "pagination": "Paginación"
 }

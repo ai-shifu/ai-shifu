@@ -1,4 +1,6 @@
 import React from 'react';
+import i18n from 'i18next';
+import userEvent from '@testing-library/user-event';
 import {
   act,
   fireEvent,
@@ -19,6 +21,7 @@ const mockUserState = { userInfo: { user_id: 'owner-1' } };
 const mockGetShifuDetail = jest.fn();
 const mockSaveShifuDetail = jest.fn();
 const mockTrackEvent = jest.fn();
+const mockUploadFile = jest.fn();
 const mockToast = jest.fn();
 const mockGetFollowUpModelCatalog = jest.fn();
 const mockGetCourseModelOptions = jest.fn();
@@ -32,6 +35,7 @@ const mockCurrentShifu = {
 };
 
 const mockEnvState = {
+  courseUploadMaxBytes: null as number | null,
   currencySymbol: '¥',
   minimumPaidCoursePrice: 0.5,
   billingEnabled: 'false',
@@ -43,6 +47,9 @@ jest.mock('sse.js', () => ({
     stream: jest.fn(),
     close: jest.fn(),
   })),
+}));
+jest.mock('@/lib/file-upload', () => ({
+  uploadFile: (...args: unknown[]) => mockUploadFile(...args),
 }));
 jest.mock('@/lib/request', () => ({
   ...jest.requireActual('@/lib/request'),
@@ -88,9 +95,13 @@ jest.mock('@/store', () => ({
 jest.mock('@/store/use-user-store', () => ({
   useUserStore: { getState: () => ({ getToken: () => '' }) },
 }));
-jest.mock('@/hooks/use-tracking', () => ({
-  useTracking: () => ({ trackEvent: mockTrackEvent }),
-}));
+jest.mock('@/lib/tracking', () => {
+  const actual = jest.requireActual('@/lib/tracking');
+  return {
+    ...actual,
+    tracking: (...args: unknown[]) => mockTrackEvent(...args),
+  };
+});
 
 jest.mock('@/hooks/use-billing-data', () => ({
   useBillingOverview: () => ({ data: mockBillingOverview }),
@@ -115,8 +126,9 @@ jest.mock('@/lib/live-voice-follow-up', () => ({
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
-    i18n: { resolvedLanguage: 'en-US', language: 'en-US' },
+    t: (key: string, options?: { maxSize?: string }) =>
+      options?.maxSize ? `${key} ${options.maxSize}` : key,
+    i18n: jest.requireMock('i18next'),
   }),
 }));
 
@@ -154,21 +166,25 @@ jest.mock('@/components/ui/Sheet', () => ({
     children: React.ReactNode;
     open: boolean;
     onOpenChange: (open: boolean) => void;
-  }) => (
-    <div>
-      {children}
-      {open ? (
-        <button
-          type='button'
-          aria-label='close-settings'
-          onClick={() => onOpenChange(false)}
-        />
-      ) : null}
-    </div>
-  ),
-  SheetTrigger: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  }) => {
+    const { Sheet } = jest.requireActual('@/components/ui/Sheet');
+    return (
+      <Sheet
+        open={open}
+        onOpenChange={onOpenChange}
+      >
+        {children}
+        {open ? (
+          <button
+            type='button'
+            aria-label='close-settings'
+            onClick={() => onOpenChange(false)}
+          />
+        ) : null}
+      </Sheet>
+    );
+  },
+  SheetTrigger: jest.requireActual('@/components/ui/Sheet').SheetTrigger,
   SheetContent: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -204,6 +220,8 @@ const renderOpenSettings = (onSave = jest.fn()) => {
 describe('ShifuSettingDialog analytics producer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    i18n.resolvedLanguage = 'en-US';
+    i18n.language = 'en-US';
     mockAskSettingsSection.mockReset();
     mockTtsConfig.mockResolvedValue({ providers: [], model_options: [] });
     mockListMinimaxTtsVoices.mockResolvedValue({ voices: [] });
@@ -213,6 +231,7 @@ describe('ShifuSettingDialog analytics producer', () => {
     mockTrackEvent.mockImplementation(() => undefined);
     mockGetFollowUpModelCatalog.mockResolvedValue([]);
     mockEnvState.billingEnabled = 'false';
+    mockEnvState.courseUploadMaxBytes = 3 * 1024 * 1024;
     mockUserState.userInfo.user_id = 'owner-1';
     mockAskPreview.mockResolvedValue({ answer: 'Preview answer' });
     mockBillingOverview.debug_allowed = undefined;
@@ -236,6 +255,127 @@ describe('ShifuSettingDialog analytics producer', () => {
       use_learner_language: true,
     });
   });
+
+  it('checks the configured cover limit before upload and permits a retry without analytics', async () => {
+    mockTrackEvent.mockImplementation(() => {
+      throw new Error('Analytics unavailable');
+    });
+    mockUploadFile.mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 0, data: '/api/storage/courses/cover' }),
+    });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    expect(
+      screen.getByText('module.shifuSetting.imageFormatHint 3 MiB'),
+    ).toBeVisible();
+    const input = document.getElementById('imageUpload') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [] } });
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
+    const cover = (bytes: number) =>
+      new File([new Uint8Array(bytes)], 'private.png', { type: 'image/png' });
+    const atLimit = cover(3 * 1024 * 1024);
+    fireEvent.change(input, { target: { files: [cover(atLimit.size + 1)] } });
+    const error = 'module.shifuSetting.fileSizeLimit 3 MiB';
+    expect(screen.getByText(error)).toBeVisible();
+    expect(mockUploadFile).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { files: [atLimit] } });
+    await waitFor(() => expect(screen.queryByText(error)).toBeNull());
+    expect(mockUploadFile).toHaveBeenCalledTimes(1);
+    expect(mockUploadFile.mock.calls[0][0]).toBe(atLimit);
+    expect(mockTrackEvent.mock.calls).toStrictEqual([
+      [
+        'creator_course_image_size_check',
+        { surface: 'cover', result: 'too_large' },
+      ],
+      [
+        'creator_course_image_size_check',
+        { surface: 'cover', result: 'allowed' },
+      ],
+    ]);
+  });
+
+  it('defers an 11 MiB file to the API without reporting a local check when the limit is unknown', async () => {
+    mockEnvState.courseUploadMaxBytes = null;
+    mockUploadFile.mockResolvedValue({
+      ok: true,
+      json: async () => ({ code: 0, data: '/api/storage/courses/cover' }),
+    });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    expect(
+      screen.getByText('module.shifuSetting.imageFormatHint'),
+    ).toBeVisible();
+    const file = new File([new Uint8Array(11 * 1024 * 1024)], 'cover.png', {
+      type: 'image/png',
+    });
+    const input = document.getElementById('imageUpload') as HTMLInputElement;
+    await userEvent.setup().upload(input, file);
+    expect(mockUploadFile.mock.calls[0][0]).toBe(file);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  it('requests the size error in the selected language and allows a retry', async () => {
+    const user = userEvent.setup();
+    i18n.resolvedLanguage = 'fr-FR';
+    i18n.language = 'fr-FR';
+    expect(navigator.language).not.toBe('fr-FR');
+    const message = 'Le fichier dépasse la taille maximale autorisée.';
+    mockUploadFile
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 413, message }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, data: '/api/storage/courses/cover' }),
+      });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    const input = document.getElementById('imageUpload') as HTMLInputElement;
+    const file = new File(['image'], 'cover.png', { type: 'image/png' });
+    await user.upload(input, file);
+    expect(mockUploadFile.mock.calls[0][3]).toEqual({
+      'Accept-Language': 'fr-FR',
+    });
+    expect(await screen.findByText(message)).toBeVisible();
+    await user.upload(input, file);
+    await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+    expect(mockUploadFile).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['pointer', 'keyboard'])(
+    'opens settings by %s with tracking unavailable',
+    async input => {
+      const user = userEvent.setup();
+      mockTrackEvent.mockImplementation(() => {
+        throw new Error('Analytics unavailable');
+      });
+      render(
+        <ShifuSettingDialog
+          shifuId='course-1'
+          onSave={jest.fn()}
+        />,
+      );
+      const trigger = screen.getByRole('button', {
+        name: 'module.shifuSetting.title',
+      });
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      if (input === 'pointer') {
+        await user.click(trigger);
+      } else {
+        trigger.focus();
+        await user.keyboard('{Enter}');
+      }
+      expect(await screen.findByLabelText('close-settings')).toBeVisible();
+      expect(mockTrackEvent.mock.calls).toEqual(
+        input === 'pointer'
+          ? []
+          : [['creator_editor_control_activate', { control: 'settings_open' }]],
+      );
+    },
+  );
 
   it.each([
     ['name', '', 'shifuNameEmpty', 'Valid course name'],
@@ -274,6 +414,33 @@ describe('ShifuSettingDialog analytics producer', () => {
       await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     },
   );
+
+  it('saves AIGC when the catalog and course details are unavailable', async () => {
+    mockGetShifuDetail.mockRejectedValue(
+      new Error('course details unavailable'),
+    );
+    renderOpenSettings();
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'course details unavailable' }),
+      ),
+    );
+
+    const name = screen.getByPlaceholderText(
+      'module.shifuSetting.shifuNamePlaceholder',
+    );
+    const form = name.closest('form')!;
+    fireEvent.change(name, { target: { value: 'Valid course name' } });
+    fireEvent.change(form.querySelector('[name="price"]')!, {
+      target: { value: '1.23' },
+    });
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
+    expect(mockSaveShifuDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ keywords: ['AIGC'] }),
+    );
+  });
 
   it.each(['close', 'submit'])(
     'hides temperature controls and omits them when saving through %s',
@@ -1466,6 +1633,7 @@ describe('ShifuSetting Live-to-text availability', () => {
         }),
       );
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'unavailable',
         title: 'module.shifuSetting.modelOptions.unavailable',
         variant: 'destructive',
       });

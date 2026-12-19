@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import React from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import useSWR from 'swr';
@@ -172,7 +173,14 @@ export default function ShifuPermissionDialog({
       permissionLoadError instanceof Error
         ? permissionLoadError.message
         : t('common.core.unknownError');
-    toast({ title: message, variant: 'destructive' });
+    toast({
+      title: message,
+      'data-failure-category': requestFailureCategory(
+        permissionLoadError,
+        permissionLoadError instanceof Error ? 'operation' : 'unknown',
+      ),
+      variant: 'destructive',
+    });
   }, [open, permissionLoadError, t, toast]);
 
   const identifierLabel =
@@ -298,7 +306,14 @@ export default function ShifuPermissionDialog({
     } catch (error) {
       const message =
         error instanceof Error ? error.message : t('common.core.unknownError');
-      toast({ title: message, variant: 'destructive' });
+      toast({
+        title: message,
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
+        variant: 'destructive',
+      });
     } finally {
       setGrantLoading(false);
     }
@@ -434,6 +449,7 @@ export default function ShifuPermissionDialog({
         setPermissionEdits({});
         setPermissionRemovals(new Set());
         toast({
+          'data-failure-category': 'unknown',
           title: t('common.core.unknownError'),
           description: failed.join(', '),
           variant: 'destructive',
@@ -449,7 +465,14 @@ export default function ShifuPermissionDialog({
     } catch (error) {
       const message =
         error instanceof Error ? error.message : t('common.core.unknownError');
-      toast({ title: message, variant: 'destructive' });
+      toast({
+        title: message,
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
+        variant: 'destructive',
+      });
     } finally {
       setPermissionSaveLoading(false);
     }

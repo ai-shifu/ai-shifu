@@ -1,7 +1,7 @@
 # Interaction evaluation coverage
 
-The bundled catalog has 28 cases, including 17 derived from distinct Langfuse
-sessions and 11 synthetic cases. The 12-case smoke suite covers choice, text,
+The bundled catalog has 30 cases, including 17 derived from distinct Langfuse
+sessions and 13 synthetic cases. The 13-case smoke suite covers choice, text,
 and combined submissions, including one-option navigation. The navigation
 fixtures check the authored option, require an explicit click, and verify that
 fixed choices preserve learner memory. Both observation paths accept any
@@ -27,20 +27,24 @@ The full catalog includes 10 replay-only cases.
 | Ask about the required format, return to the same question, then answer it | `clarify-before-answering` |
 | Receive a targeted hint, revise the answer, then complete the exercise | `lf-feedback-missing-branch` |
 | See evidence-based guidance with the original input hint, then submit a correction | `lf-feedback-checking-placeholder` |
+| Read one follow-up about a sales analysis task and answer it after reload | `synthetic-teleagent-feedback` |
 
 ## Replay regressions
 
 | Failure or boundary | Case |
 | --- | --- |
-| Retired argument, missing question stem, or invalid display question | `lf-retired-prompt-02`, `lf-missing-stem-03`, `lf-wrong-binding-05` |
+| Retired argument, retried; an unusable display question, dropped without a retry | `lf-retired-prompt-02`, `lf-wrong-binding-05` |
+| A missing question field is recovered from the visible authored stem without a retry | `lf-missing-stem-03` |
 | Unauthored pause before a question or at a section divider | `lf-extra-pause-06`, `continue-without-authored-pause` |
 | Wrong answer ID, control-only retry after withheld prose, or missing feedback branch | `lf-feedback-wrong-answer-id`, `lf-feedback-control-only-retry`, `lf-feedback-missing-branch` |
-| Wrong input hint on a checking-direction response | `lf-feedback-checking-placeholder` |
+| Wrong input hint on a checking-direction response is restored without a retry | `lf-feedback-checking-placeholder` |
+| Feedback evidence adds no extra quote or repeated question, and the two answers keep separate memory keys | `synthetic-teleagent-feedback` |
 | Literal markup in a code fence versus a control written into teaching prose | `synthetic-literal-control`, `synthetic-narrated-fallback` |
 | Retry budget exhausted after repeated invalid calls | `synthetic-retry-exhaustion` |
 | Blank submission after reload leaves the question pending | `synthetic-blank-answer-reload` |
 | Two emitted controls are answered in order across reloads | `queued-choice-reload` |
 | Escaped delimiters survive rendering and submission | `escaped-choice-and-input` |
+| A retried fill-in response shows its stem once | `synthetic-fill-stem-retry` |
 
 The fallback and exhaustion cases report a reproduced failure. A successful
 recovery is reported separately. Replay-only cases target scripted malformed
@@ -73,6 +77,13 @@ guidance, with runnable lesson steps and feedback based on the learner response.
 The new teaching paths and corrective responses are authored fixtures. Opaque
 course groups and case tags record structural provenance. The catalog omits
 source identifiers, raw prompts, generated reasoning, and private metadata.
+
+`synthetic-teleagent-feedback` reconstructs a December 13, 2026 draft preview
+issue from the reported short learner answer and follow-up question. The
+lesson, surrounding prose, tool calls and second answer are synthetic. No
+production trace was imported. Replay checks the exact question in the
+model's prose and its matching control binding. Live checks allow the model
+to phrase the follow-up differently and judge its intent and pacing.
 
 When curating a case, identify the behavior that would fail independently of
 the existing cases. A different topic, paraphrased prompt, or one extra option

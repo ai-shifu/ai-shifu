@@ -1,4 +1,4 @@
-"""Validate and render model-selected direction feedback before displaying it.
+"""Validate evidence for model-authored correction feedback.
 
 This binds a model's selected stage and focus to original evidence. It does not
 grade an answer or prove that a free-form question has only one semantic focus.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -22,8 +22,37 @@ if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
 
 
+def source_excerpt(quote: str, source: str) -> str | None:
+    """Return the source text a nonblank quote copies, matching whitespace loosely.
+
+    Models copying a multi-line answer or rule routinely drop or rewrap its line
+    breaks. Provenance is the wording, not the layout: an exact-character check
+    rejected a faithful quote of a two-line answer twice and failed the turn
+    (CN production, 2026-11-29). An exact copy is preferred, so quotes that differ
+    only in spacing stay distinct when the source has both; otherwise the excerpt
+    is the source's own text for comparison.
+    """
+    if not quote.strip():
+        return None
+    if quote in source:
+        return quote
+    compact = "".join(quote.split())
+    positions = [i for i, char in enumerate(source) if not char.isspace()]
+    start = "".join(source[i] for i in positions).find(compact)
+    if start < 0:
+        return None
+    return source[positions[start] : positions[start + len(compact) - 1] + 1]
+
+
+def quoted_in(quote: str, source: str) -> bool:
+    """Whether a nonblank quote copies source text, ignoring only whitespace."""
+    return source_excerpt(quote, source) is not None
+
+
 class DirectionFocus(BaseModel):
     """One model-selected missing or contradicted authored requirement."""
+
+    model_config = ConfigDict(extra="forbid")
 
     criterion_quote: str = Field(
         min_length=1,
@@ -41,13 +70,6 @@ class DirectionFocus(BaseModel):
         description=(
             "Internal issue for this clause alone; never list other gaps or copy an "
             "unmatched sample diagnosis. Cite actual input."
-        ),
-    )
-    guiding_question: str = Field(
-        min_length=1,
-        description=(
-            "One unanswered check of the selected clause only; no subquestions, other "
-            "requirements, worked reasoning or broad completion request."
         ),
     )
 
@@ -82,19 +104,16 @@ class FeedbackReview(BaseModel):
             return (
                 "review.answer_id must name a supported interaction returned this turn"
             )
-        if (
-            not self.submission_quote.strip()
-            or self.submission_quote not in answers[self.answer_id]
-        ):
+        if not quoted_in(self.submission_quote, answers[self.answer_id]):
             return "review.submission_quote must copy actual returned input exactly"
         if not self.reason.strip():
             return "review.reason must explain the chosen feedback branch"
         if (self.phase == "authored_help" or self.rule_quote is not None) and (
             not self.rule_quote
             or not self.rule_quote.strip()
-            or (
-                self.rule_quote not in sections[self.answer_id]
-                and self.rule_quote not in authored
+            or not (
+                quoted_in(self.rule_quote, sections[self.answer_id])
+                or quoted_in(self.rule_quote, authored)
             )
         ):
             return "rule_quote needs exact current author text permitting this feedback"
@@ -120,7 +139,7 @@ class DirectionFeedback(BaseModel):
     accepted_quotes: list[str] = Field(
         description=(
             "Unique exact correct excerpts from this answer; [] if none. Do not also "
-            "use them as contradiction evidence. Shown with a check for authored "
+            "use them as contradiction evidence. Internal evidence only for authored "
             "acknowledgement; never invent learner wording."
         )
     )
@@ -130,19 +149,20 @@ class DirectionFeedback(BaseModel):
         """Check provenance and declared cardinality without interpreting a grade."""
         if self.answer_id not in answers:
             return "direction.answer_id must name an interaction returned in this turn"
-        if not self.rule_quote.strip() or self.rule_quote not in authored:
+        if not quoted_in(self.rule_quote, authored):
             return "direction.rule_quote must copy original author text exactly"
         if len(self.focuses) > self.aspect_limit:
             return "direction.focuses exceeds the declared authored aspect limit"
-        if len(set(self.accepted_quotes)) != len(self.accepted_quotes):
-            return "accepted_quotes must contain unique actual submission excerpts"
-        if any(
-            not quote.strip() or quote not in answers[self.answer_id]
-            for quote in self.accepted_quotes
-        ):
+        answer = answers[self.answer_id]
+        if not all(quoted_in(quote, answer) for quote in self.accepted_quotes):
             return "accepted_quotes must copy actual returned input exactly"
-        if set(self.accepted_quotes).intersection(
-            focus.submission_quote for focus in self.focuses
+        accepted = [source_excerpt(quote, answer) for quote in self.accepted_quotes]
+        if len(set(accepted)) != len(accepted):
+            return "accepted_quotes must contain unique actual submission excerpts"
+        if set(accepted).intersection(
+            source_excerpt(focus.submission_quote, answer)
+            for focus in self.focuses
+            if focus.submission_quote is not None
         ):
             return (
                 "The same exact excerpt cannot be both accepted and contradiction evidence. "
@@ -150,38 +170,15 @@ class DirectionFeedback(BaseModel):
                 "a contradicted claim as correct merely to acknowledge the learner"
             )
         for focus in self.focuses:
-            if (
-                not focus.criterion_quote.strip()
-                or focus.criterion_quote not in authored
-            ):
+            if not quoted_in(focus.criterion_quote, authored):
                 return "each direction criterion must copy original author text exactly"
-            if focus.submission_quote is not None and (
-                not focus.submission_quote.strip()
-                or focus.submission_quote not in answers[self.answer_id]
+            if focus.submission_quote is not None and not quoted_in(
+                focus.submission_quote, answers[self.answer_id]
             ):
                 return "a direction submission quote must occur in the actual returned answer"
-            if not focus.observed_issue.strip() or not focus.guiding_question.strip():
-                return (
-                    "each direction focus needs a nonempty observed issue and question"
-                )
+            if not focus.observed_issue.strip():
+                return "each direction focus needs a nonempty observed issue"
         return None
-
-    def render(self) -> str:
-        """Display actual evidence and unanswered questions, not internal diagnoses.
-
-        Correctness of the selected excerpts remains the model's judgment. The
-        host formats source-bound evidence; it never generates a replacement hint.
-        """
-        quotes = [
-            "> ✓ " + quote.replace("\n", "\n> ") for quote in self.accepted_quotes
-        ]
-        quotes.extend(
-            "> " + focus.submission_quote.replace("\n", "\n> ")
-            for focus in self.focuses
-            if focus.submission_quote is not None
-        )
-        questions = "\n\n".join(focus.guiding_question for focus in self.focuses)
-        return "\n\n".join([*quotes, questions])
 
 
 def feedback_arguments(call: ToolCallPart) -> dict[str, Any]:
@@ -211,54 +208,26 @@ def has_direction(call: ToolCallPart) -> bool:
         return False
 
 
-def direction_history(
+def visible_feedback_history(
     messages: list[ModelMessage],
-    rendered: dict[str, str],
-    hidden: set[int] | None = None,
-    *,
-    displayed_prose: dict[str, str] | None = None,
+    hidden: set[int],
+    filtered: dict[int, str] | None = None,
 ) -> list[ModelMessage]:
-    """Keep the structured response's displayed teaching and original tool evidence.
-
-    A streaming host may already have shown some free prose before seeing a
-    structured call. Store that prose and any rendered hint as the learner saw
-    them, so history, summaries, and reports reflect the delivered teaching.
-    """
-    result = []
+    """Keep delivered model prose and tool evidence, omitting rejected text."""
+    result: list[ModelMessage] = []
     for message in messages:
-        calls = (
-            [
-                p
-                for p in message.parts
-                if isinstance(p, ToolCallPart) and has_direction(p)
-            ]
-            if isinstance(message, ModelResponse)
-            else []
-        )
-        if not calls and (hidden is None or id(message) not in hidden):
-            result.append(message)
-            continue
-        if (
-            hidden is not None
-            and id(message) in hidden
-            and not any(isinstance(part, ToolCallPart) for part in message.parts)
+        visible = (filtered or {}).get(id(message))
+        if not isinstance(message, ModelResponse) or (
+            id(message) not in hidden and visible is None
         ):
-            # A pure-text rejection has no tool evidence to retain. Its retry
-            # remains, but an empty assistant would be invalid provider history.
-            continue
-        parts = [p for p in message.parts if not isinstance(p, TextPart)]
-        shown = [
-            source[p.tool_call_id]
-            for source in (displayed_prose or {}, rendered)
-            for p in calls
-            if p.tool_call_id in source
-        ]
-        result.append(
-            replace(
-                message,
-                parts=[*([TextPart("\n\n".join(shown))] if shown else []), *parts],
-            )
-        )
+            result.append(message)
+        elif any(isinstance(part, ToolCallPart) for part in message.parts):
+            # A rejected text-only response would be empty. Tool calls stay
+            # intact, including the arguments rejected on the first attempt.
+            parts = [p for p in message.parts if not isinstance(p, TextPart)]
+            if visible and id(message) not in hidden:
+                parts.insert(0, TextPart(visible))
+            result.append(replace(message, parts=parts))
     return result
 
 
@@ -313,7 +282,7 @@ def feedback_retry_history(
                 "native tool call and applicable branch in the same response; "
                 "do not send only a replacement control assuming prior prose was shown. "
                 "Use actual tool calls, not textual interaction tags. A checking "
-                "direction still uses direction alone, without free prose. Preserve "
+                "direction needs the unanswered question in visible prose. Preserve "
                 "earlier successfully displayed pages and the author's navigation boundary."
             )
             result.append(

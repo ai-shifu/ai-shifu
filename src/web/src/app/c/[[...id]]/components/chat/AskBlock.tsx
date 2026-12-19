@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import React, {
   useState,
   useRef,
@@ -31,7 +32,6 @@ import { resolveMarkdownFlowLocale } from '@/lib/markdown-flow-locale';
 import { isRtlLocale } from '@/lib/i18n-locales';
 import {
   AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
-  AI_SERVICE_ERROR_TOAST_DURATION_MS,
   AI_SERVICE_ERROR_TOAST_KEY,
   resolveAiServiceErrorToast,
 } from '@/lib/ai-service-error';
@@ -47,7 +47,7 @@ import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
 import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
 import {
   LiveVoiceFollowUpControls,
-  LiveVoiceFollowUpMicrophoneButton,
+  LiveVoiceFollowUpInput,
 } from '@/components/live-follow-up/LiveVoiceFollowUpControls';
 import type {
   LiveVoiceFollowUpController,
@@ -306,7 +306,11 @@ export default function AskBlock({
     if (isLive) {
       if (!question || !liveVoice || liveSubmissionRef.current) return;
       if (question.length > 8000) {
-        toast({ title: t('module.chat.liveVoiceTextTooLong') });
+        toast({
+          'data-failure-category': 'input',
+          variant: 'destructive',
+          title: t('module.chat.liveVoiceTextTooLong'),
+        });
         return;
       }
       liveSubmissionRef.current = true;
@@ -465,14 +469,19 @@ export default function AskBlock({
               });
               if (displayErrorToast.isAiServiceUnavailable) {
                 toastOnce({
+                  'data-failure-category': 'unavailable',
                   dedupeKey: AI_SERVICE_ERROR_TOAST_KEY,
                   dedupeWindowMs: AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
                   title: displayErrorToast.message,
                   variant: 'destructive',
-                  duration: AI_SERVICE_ERROR_TOAST_DURATION_MS,
                 });
               } else {
                 toast({
+                  variant: 'destructive',
+                  'data-failure-category': requestFailureCategory(
+                    { code: businessCode },
+                    backendMessage ? 'operation' : 'pending',
+                  ),
                   title: displayErrorToast.message,
                 });
               }
@@ -919,49 +928,44 @@ export default function AskBlock({
       <div
         className={cn(extraClass)}
         ref={inputWrapperRef}
-        onKeyDownCapture={handleInputKeyDownCapture}
+        onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div
-          className={isLive && liveVoice ? styles.liveInput : undefined}
-          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
-        >
-          <MarkdownFlowInput
-            showImageInput={!isLive}
-            imageInput={
-              !isLive
-                ? { ...imageInput, disabled: isStreamingRef.current }
-                : undefined
-            }
-            disabled={
-              isLive &&
-              liveVoice?.readiness !== 'ready' &&
-              !(
-                liveVoice?.anchorElementBid === element_bid &&
-                liveVoice.state !== 'ended'
-              )
-            }
-            locale={markdownFlowLocale}
-            lang=''
-            placeholder={t('module.chat.askContent')}
-            value={inputValue}
-            onChange={handleInputChange}
-            onSend={handleSendCustomQuestion}
-            sendShortcut={mobileStyle ? 'none' : 'enter'}
-            className={cn(
-              styles.inputGroup,
-              isStreamingRef.current ? styles.isSending : '',
-            )}
-            textareaClassName={
-              isLive && liveVoice ? styles.liveTextarea : undefined
-            }
-          />
+        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
           {isLive && liveVoice ? (
-            <LiveVoiceFollowUpMicrophoneButton
+            <LiveVoiceFollowUpInput
               controller={liveVoice}
               target={liveTarget}
-              className={styles.liveMicrophone}
+              value={inputValue}
+              onChange={handleInputChange}
+              onSend={method => {
+                pendingSubmissionMethodRef.current = method;
+                void handleSendCustomQuestion();
+              }}
+              mobile={mobileStyle}
             />
-          ) : null}
+          ) : (
+            <MarkdownFlowInput
+              showImageInput={!isLive}
+              imageInput={
+                !isLive
+                  ? { ...imageInput, disabled: isStreamingRef.current }
+                  : undefined
+              }
+              disabled={isLive}
+              locale={markdownFlowLocale}
+              lang=''
+              placeholder={t('module.chat.liveVoicePlaceholder')}
+              title={t('module.chat.askContent')}
+              value={inputValue}
+              onChange={handleInputChange}
+              onSend={handleSendCustomQuestion}
+              sendShortcut={mobileStyle ? 'none' : 'enter'}
+              className={cn(
+                styles.inputGroup,
+                isStreamingRef.current ? styles.isSending : '',
+              )}
+            />
+          )}
         </div>
         {isLive && liveVoice ? (
           <LiveVoiceFollowUpControls
@@ -1007,7 +1011,11 @@ export default function AskBlock({
                     type='button'
                     className={styles.mobileActionButton}
                     onClick={handleToggleFullscreen}
-                    aria-label={isFullscreen ? 'Collapse' : 'Expand'}
+                    aria-label={
+                      isFullscreen
+                        ? t('common.core.collapse')
+                        : t('common.core.expand')
+                    }
                   >
                     {isFullscreen ? (
                       <Minimize2 size={18} />
@@ -1019,7 +1027,7 @@ export default function AskBlock({
                     type='button'
                     className={styles.mobileActionButton}
                     onClick={handleClose}
-                    aria-label='Close'
+                    aria-label={t('common.core.close')}
                   >
                     <X size={18} />
                   </button>
@@ -1066,7 +1074,7 @@ export default function AskBlock({
             type='button'
             className={styles.desktopSlideActionButton}
             onClick={handleClose}
-            aria-label='Close'
+            aria-label={t('common.core.close')}
           >
             <X size={18} />
           </button>

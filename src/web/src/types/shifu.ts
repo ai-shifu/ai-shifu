@@ -136,6 +136,13 @@ export interface MdflowHistoryRestoreResult {
   lesson_deleted?: boolean;
 }
 
+export interface FailedLessonSave {
+  shifuId: string;
+  outlineId: string;
+  lessonName: string;
+  reason: 'failed' | 'conflict' | 'validation';
+}
+
 export interface ShifuState {
   currentShifu: Shifu | null;
   chapters: Outline[];
@@ -159,6 +166,7 @@ export interface ShifuState {
   latestDraftMeta: DraftMeta | null;
   hasDraftConflict: boolean;
   autosavePaused: boolean;
+  failedLessonSaves: FailedLessonSave[];
 }
 
 export interface ApiResponse<T> {
@@ -199,6 +207,12 @@ export interface ShifuActions {
       preferredLessonBid?: string;
     },
   ) => Promise<void>;
+  /**
+   * Apply course, outline, and prompt changes written outside this editor
+   * (another tab or the course-creator skill). Cheap when nothing changed, and
+   * skipped while an outline is being edited locally.
+   */
+  syncCourseFromRemote: (shifuId: string) => Promise<void>;
   createChapter: (chapter: Omit<Outline, 'chapter_id'>) => Promise<void>;
   setChapters: (chapters: Outline[]) => void;
   setFocusId: (id: string) => void;
@@ -237,7 +251,16 @@ export interface ShifuActions {
     outlineId: string,
     shifuId: string,
   ) => Promise<boolean> | undefined;
-  saveMdflow: (payload?: SaveMdflowPayload) => Promise<void>;
+  saveMdflow: (
+    payload?: SaveMdflowPayload,
+    acceptedFailures?: readonly FailedLessonSave[],
+  ) => Promise<void>;
+  recoverLessonSave: (
+    failure: FailedLessonSave,
+    action: 'retry' | 'discard',
+  ) => Promise<void>;
+  getRetainedLessonContent: (failure: FailedLessonSave) => string | undefined;
+  hasRetainedLessonSave: (outlineId: string) => boolean;
   loadDraftMeta: (
     shifuId: string,
     outlineId?: string,

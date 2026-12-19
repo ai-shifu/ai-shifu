@@ -52,8 +52,7 @@ governance work can be prioritized mechanically.
   harness and widen it only after the current three paths stay stable. Verify
   the new canonical series and their consumers after production deployment,
   inventory remaining dashboard consumers, and enforce
-  `docs/references/frontend-product-analytics.md` for all new or changed Cook
-  Web Umami events.
+  `docs/references/frontend-product-analytics.md` for all new or changed Web frontend Umami events.
 
 ### runtime harness
 

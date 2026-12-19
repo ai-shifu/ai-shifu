@@ -156,20 +156,14 @@ export const CourseSection = ({
       <div className={classNames(styles.iconWrapper, genIconClassName())}>
         <div className={styles.topLine}></div>
         <div className={styles.icon}>
-          {type === LEARNING_PERMISSION.NORMAL && !is_paid ? (
+          {isNormalNotPaid ||
+          status_value === LESSON_STATUS_VALUE.PREPARE_LEARNING ? (
             <CircleDotDashed
               className={styles.bigIcon}
-              color='rgba(10, 10, 10, 0.1)'
+              color='var(--color-9)'
             />
           ) : (
             <>
-              {status_value === LESSON_STATUS_VALUE.PREPARE_LEARNING && (
-                <CircleDotDashed
-                  className={styles.bigIcon}
-                  color={selected ? '#0A0A0A' : 'rgba(10, 10, 10, 0.1)'}
-                />
-              )}
-
               {status_value === LESSON_STATUS_VALUE.LEARNING && (
                 <CircleDotDashed className={styles.bigIcon} />
               )}

@@ -80,7 +80,7 @@ perfect AI behavior.
 - Keep shared instruction surfaces aligned. When shared rules move, update the
   owning `AGENTS.md` files and any affected navigation links in the same change.
 - Treat product analytics as a completion requirement for every new user-facing
-  Cook Web capability or interaction path. In the same change, define or extend
+  Web frontend capability or interaction path. In the same change, define or extend
   a decision-relevant Umami event family, implement its producer, and add
   focused regression coverage according to
   `docs/references/frontend-product-analytics.md`; the feature is not complete
@@ -89,7 +89,7 @@ perfect AI behavior.
   not require a new event. Any new user-observable action, state transition, or
   invocation path, including one introduced for accessibility, does; changed
   behavior already covered by analytics must update its existing contract.
-- Treat new or changed Cook Web Umami events as versioned product-analytics
+- Treat new or changed Web frontend Umami events as versioned product-analytics
   contracts. Before implementation, define the decision or metric, exact
   trigger, eligible population and exclusions, deduplication scope, stable
   payload schema, and downstream consumer according to
@@ -156,6 +156,9 @@ perfect AI behavior.
   `CURRENT_TIMESTAMP` defaults and naked `datetime.now()` / `datetime.utcnow()`
   for stored times. They depend on the DB session or process time zone and
   reintroduce the UTC-vs-local drift; use `now_utc()` instead.
+- Do not strip a timezone with `replace(tzinfo=None)`. That keeps the wall
+  clock and drops the offset. Convert with `to_naive_utc()` in
+  `src/api/flaskr/util/datetime.py`.
 - Do not bypass the read-side UTC contract: avoid emitting API datetimes with a
   naive `datetime.isoformat()` / `strftime(...)` (no `Z`), do not localize
   display times server-side from a request/browser `?timezone=` param, and do
@@ -217,11 +220,19 @@ Contributors have one place to check the required commit title and body format.
 - `python scripts/check_uow_commit_sites.py` enforces the backend
   unit-of-work ratchet: no new `db.session.commit()` outside `flaskr/dao/`,
   and `--update` shrinks the baseline after a migration removes sites.
+- `python scripts/check_utc_iso_serialization.py` rejects an `isoformat()`
+  or `strftime()` call joined to a `Z` suffix, including across lines and
+  in an f-string, and a replacement of `+00:00` with `Z`, under
+  `src/api/flaskr/`. Use `to_utc_iso()` in
+  `src/api/flaskr/util/datetime.py`.
 - `python scripts/check_ruff_policies.py` checks that `ruff.toml` still flags
   production code for ANN201, D103 and RUF001 and exempts only tests, fixtures
   and migration history, and that reviewed return annotations stay concrete.
 - `python scripts/check_dev_tools.py` verifies lefthook and its underlying
   tools are installed, so the pre-commit hooks are not silently skipped.
+- `python scripts/check_naive_utc.py` rejects `replace(tzinfo=None)` under
+  `src/api/flaskr/` outside `to_naive_utc()`. That call keeps the wall clock
+  and drops the offset.
 - `lefthook run pre-commit --all-files` is the repository-wide verification
   gate before a commit-sized change lands.
 
@@ -265,6 +276,13 @@ enforces this on every PR into `main` and fails on a pre-release/dev pin.
 
 ## The MarkdownFlow 2.0 engine library
 
+Only explicit model text may supply teaching prose. Never add teaching from
+tool arguments, control titles, feedback evidence, memory or application state
+in a host, the engine or a renderer. Filtering, formatting, segmentation and
+faithful replay of delivered model text are allowed. Keep controls, status
+notices and errors separate. Recover missing teaching through bounded model
+retries or a recoverable failure.
+
 `src/api/markdownflow/` holds the application-independent MarkdownFlow 2.0
 engine library. Course and Profile runtimes use the shared application binding in
 `src/api/flaskr/api/markdownflow.py`; gateway integration lives under
@@ -294,6 +312,15 @@ detection, and authored navigation boundaries.
 
 ## Tests
 
+- Derive test expectations independently of the implementation.
+  For changes that affect user data, permissions, or other critical
+  behavior, prefer a fresh-context agent when available. Give it only
+  the requirements and public interfaces. If a separate agent is
+  unavailable, document the expected outcomes from those same sources
+  before implementing the change.
+- For bug fixes and significant behavior changes, verify that the same
+  test passes with correct behavior and fails at the intended assertion
+  with the original bug or a realistic regression.
 - Run the smallest relevant backend, frontend, or script checks first, then
   widen only when the change crosses a shared contract or multiple surfaces.
 - When a task touches only docs or instruction files, at minimum run

@@ -110,12 +110,12 @@ function readChangedWebFiles(repoRoot, base, head) {
 
 function runPrettier(webRoot, files) {
   if (files.length === 0) {
-    console.log('No changed Cook Web files to check.');
+    console.log('No changed Web frontend files to check.');
     return 0;
   }
 
   console.log(
-    `Checking Prettier formatting for ${files.length} changed Cook Web file(s).`,
+    `Checking Prettier formatting for ${files.length} changed Web frontend file(s).`,
   );
   for (const file of files) {
     console.log(`  ${file}`);

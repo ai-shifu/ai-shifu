@@ -76,7 +76,20 @@ jest.mock('@/components/TermsCheckbox', () => ({
 }));
 
 jest.mock('@/components/auth/TermsConfirmDialog', () => ({
-  TermsConfirmDialog: () => null,
+  TermsConfirmDialog: ({
+    open,
+    onConfirm,
+  }: {
+    open: boolean;
+    onConfirm: () => void;
+  }) =>
+    open ? (
+      <button
+        type='button'
+        aria-label='module.auth.agree'
+        onClick={onConfirm}
+      />
+    ) : null,
 }));
 
 const mockEmailLogin = apiService.emailLogin as jest.Mock;
@@ -129,7 +142,7 @@ describe('EmailLogin', () => {
     render(<EmailLogin onLoginSuccess={jest.fn()} />);
 
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     expect(loginButton).toBeVisible();
     expect(loginButton).toBeDisabled();
@@ -155,7 +168,7 @@ describe('EmailLogin', () => {
 
     await submitEmail();
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     const codeInput = screen.getByPlaceholderText(
       'module.auth.verificationCodePlaceholder',
@@ -184,7 +197,7 @@ describe('EmailLogin', () => {
       await submitEmail();
 
       const loginButton = screen.getByRole('button', {
-        name: 'module.auth.login',
+        name: 'module.auth.submitVerificationCode',
       });
       const codeInput = screen.getByPlaceholderText(
         'module.auth.verificationCodePlaceholder',
@@ -243,7 +256,7 @@ describe('EmailLogin', () => {
       'module.auth.verificationCodePlaceholder',
     );
     const loginButton = screen.getByRole('button', {
-      name: 'module.auth.login',
+      name: 'module.auth.submitVerificationCode',
     });
     fireEvent.change(codeInput, { target: { value: '1234' } });
     fireEvent.click(loginButton);
@@ -266,6 +279,23 @@ describe('EmailLogin', () => {
       fireEvent.click(loginButton);
     });
     expect(mockEmailLogin).toHaveBeenCalledTimes(2);
+  });
+
+  test('highlights an expired email code returned as a request error', async () => {
+    mockEmailLogin.mockRejectedValueOnce(
+      Object.assign(new Error('Provider response'), { code: 1013 }),
+    );
+    render(<EmailLogin onLoginSuccess={jest.fn()} />);
+    await submitEmail();
+
+    const codeInput = screen.getByLabelText('module.auth.verificationCode');
+    fireEvent.change(codeInput, { target: { value: '1234' } });
+    await act(async () => {
+      fireEvent.keyDown(codeInput, { key: 'Enter' });
+    });
+    expect(codeInput).toHaveAttribute('aria-invalid', 'true');
+    expect(codeInput).toHaveClass('glow', 'shake');
+    expect(codeInput).toHaveAccessibleDescription('module.auth.otpExpired');
   });
 
   test('cleans up the active countdown when unmounted', async () => {
@@ -359,7 +389,7 @@ describe('EmailLogin', () => {
       expect(codeInput).toBeDisabled();
       expect(codeInput).toHaveValue('');
       const loginButton = screen.getByRole('button', {
-        name: 'module.auth.login',
+        name: 'module.auth.submitVerificationCode',
       });
       expect(loginButton).toBeVisible();
       expect(loginButton).toBeDisabled();
@@ -367,6 +397,54 @@ describe('EmailLogin', () => {
       fireEvent.keyDown(codeInput, { key: 'Enter' });
       expect(mockEmailLogin).not.toHaveBeenCalled();
       expect(mockTrackEvent).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('resumes a pending resend after terms are accepted when the code field is already shown', async () => {
+    jest.useFakeTimers();
+    try {
+      render(<EmailLogin onLoginSuccess={jest.fn()} />);
+      await submitEmail();
+      expect(mockSendEmailCode).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('checkbox'));
+      for (let second = 0; second < 60; second += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+      }
+
+      const resend = screen.getByRole('button', {
+        name: 'module.auth.sendVerificationCode',
+      });
+      expect(resend).toBeEnabled();
+      fireEvent.click(resend);
+      expect(mockSendEmailCode).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByRole('button', { name: 'module.auth.agree' }),
+      ).toBeVisible();
+
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.auth.agree' }),
+        );
+      });
+
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_login_code_resend_resumed', { login_method: 'email' }],
+      ]);
+      expect(mockSendEmailCode).toHaveBeenCalledTimes(2);
+      expect(mockSendEmailCode).toHaveBeenLastCalledWith(
+        {
+          email: 'learner@example.com',
+          language: 'en-US',
+        },
+        { skipErrorToast: true },
+      );
+      expect(screen.getByRole('checkbox')).toBeChecked();
     } finally {
       jest.useRealTimers();
     }

@@ -48,6 +48,7 @@ describe('credit insufficient toast', () => {
 
     expect(mockToastOnce).toHaveBeenCalledWith(
       expect.objectContaining({
+        'data-failure-category': 'balance',
         dedupeKey: 'credit-insufficient:learner:7101',
         dedupeWindowMs: Number.POSITIVE_INFINITY,
         title: '当前课程的积分不足，暂时无法继续生成内容，请联系课程老师。',
@@ -71,6 +72,7 @@ describe('credit insufficient toast', () => {
     expect(options).toEqual(
       expect.objectContaining({
         title,
+        actionPlacement: 'footer',
         duration: 0,
         dismissOnNavigation: true,
         dedupeWindowMs: Number.POSITIVE_INFINITY,

@@ -48,6 +48,12 @@ async def test_feedback_schema_requires_a_branch_only_for_a_supported_reply(
         interact = Draft202012Validator(definitions["interact"].parameters_json_schema)
         finish = Draft202012Validator(definitions["finish"].parameters_json_schema)
         required = enabled and supported and calls == 2
+        description = " ".join((definitions["interact"].description or "").split())
+        assert "the unanswered question in visible prose first" in description
+        assert "These fields are internal evidence only" in description
+        assert "Set `question` to the new question you asked" in description
+        assert ("Send its direction object in `feedback`" in description) is required
+        assert ("Send `direction` in this call" in description) is not required
         assert interact.is_valid(args) is not required
         assert finish.is_valid({"summary": "Done."}) is not required
         assert interact.is_valid({**args, "review": None}) is not required
@@ -76,7 +82,19 @@ async def test_feedback_schema_requires_a_branch_only_for_a_supported_reply(
                 "direction"
                 not in definitions["interact"].parameters_json_schema["properties"]
             )
-            assert "anyOf" not in definitions["interact"].parameters_json_schema
+            schema = definitions["interact"].parameters_json_schema
+            assert "anyOf" not in schema
+            assert set(schema["$defs"]["DirectionFocus"]["properties"]) == {
+                "criterion_quote",
+                "submission_quote",
+                "observed_issue",
+            }
+            instructions = info.instructions or ""
+            assert "Tool arguments never supply teaching prose" in instructions
+            assert "The evidence and diagnosis stay internal" in instructions
+            assert "Write the complete hint and question in prose first" in instructions
+            assert "All fields in the feedback object stay internal" in instructions
+            assert "new correction question from prose" in instructions
             assert interact.is_valid({**args, "feedback": review})
             assert interact.is_valid(
                 {**args, "question": QUESTION, "feedback": _direction()}
@@ -476,13 +494,7 @@ async def test_canonical_direction_preserves_native_boundaries(
                 {"type": "text", "prompt": "", "placeholder": "Answer"}, "original"
             )
             return
-        direction = _direction()
-        payload = {
-            "type": "text",
-            "prompt": "",
-            "placeholder": "Answer",
-            "feedback": direction,
-        }
+        payload = {"type": "text", "question": QUESTION, "feedback": _direction()}
         output = _call(payload, "corrected")
         if calls == 2 and sibling_first is not None:
             sibling = DeltaToolCall(
@@ -496,6 +508,8 @@ async def test_canonical_direction_preserves_native_boundaries(
                 else {0: output[0], 1: sibling}
             )
             yield "Rejected free reasoning."
+        else:
+            yield DISPLAY
         yield output
 
     engine = Engine(
@@ -540,7 +554,7 @@ async def test_canonical_feedback_rejects_mixed_or_ambiguous_declarations(
         calls += 1
         payload = {"type": "text", "prompt": "", "placeholder": "Answer"}
         if calls > 1:
-            payload["feedback"] = _direction()
+            payload = {"type": "text", "question": QUESTION, "feedback": _direction()}
         if calls == 2:
             if bad == "legacy_direction":
                 payload["direction"] = _direction()
@@ -556,6 +570,8 @@ async def test_canonical_feedback_rejects_mixed_or_ambiguous_declarations(
             else:
                 payload["feedback"] = "not an object"
             yield "Rejected ambiguous feedback."
+        elif calls > 2:
+            yield DISPLAY
         yield _call(payload, "original" if calls == 1 else "corrected")
 
     engine = Engine(

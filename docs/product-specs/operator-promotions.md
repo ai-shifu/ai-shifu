@@ -99,7 +99,7 @@ Add operator routes under `/shifu/admin/operations/promotions/...`.
 ## Verification
 
 `test_admin_promotions.py` verifies operator authorization, round trips,
-locked fields, and campaign overlap. The Cook Web operations promotions page
+locked fields, and campaign overlap. The Web frontend operations promotions page
 wires the coupon and course campaign list and mutation endpoints.
 
 - Backend pytest for coupon and campaign operator APIs and validations

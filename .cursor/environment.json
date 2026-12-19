@@ -11,7 +11,7 @@
     {
       "name": "web",
       "command": "bash .cursor/run-web.sh",
-      "description": "Next.js Cook Web dev server on http://localhost:3000; proxies /api/* to the backend"
+      "description": "Next.js Web frontend dev server on http://localhost:3000; proxies /api/* to the backend"
     },
     {
       "name": "celery",

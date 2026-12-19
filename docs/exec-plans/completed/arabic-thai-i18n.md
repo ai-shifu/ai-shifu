@@ -3,7 +3,7 @@
 ## Purpose / Big Picture
 
 Add Arabic (`ar-SA`) and Thai (`th-TH`) as first-class product locales across
-the shared translation source, Cook Web runtime, backend message loader, and
+the shared translation source, Web frontend runtime, backend message loader, and
 user-visible layout behavior. Every translated value will be derived from the
 Chinese source and checked against the code path that renders or formats it,
 while preserving translation keys, ICU placeholders, MarkdownFlow syntax, and
@@ -21,7 +21,7 @@ technical identifiers.
 ## Surprises & Discoveries
 
 - The worktree started at detached `HEAD` on `origin/main`; no user changes were present.
-- The repository already has a shared `src/i18n/` contract consumed by both backend and Cook Web, with locale metadata in `src/i18n/locales.json` and generated frontend key types.
+- The repository already has a shared `src/i18n/` contract consumed by both backend and Web frontend, with locale metadata in `src/i18n/locales.json` and generated frontend key types.
 - The legal-content source currently contains Chinese and English MDX only. Arabic, Thai, and French legal routes therefore use the English reference with an explicit localized notice until separately reviewed legal translations are supplied.
 - The pinned `markdown-flow-ui@0.2.10` renderer exposes only `en-US`, `fr-FR`, and `zh-CN` built-in UI locales. Host-product translations and backend output-language selection can support Arabic and Thai now; the embedded renderer's own chrome needs a later library release and pin update.
 
@@ -37,7 +37,7 @@ technical identifiers.
 ## Outcomes & Retrospective
 
 The product now has first-class `ar-SA` and `th-TH` locale bundles across all
-56 shared JSON files, selectable metadata, backend language handling, Cook Web
+56 shared JSON files, selectable metadata, backend language handling, Web frontend
 loading, native output-language labels, legal URL slots, and document language
 attributes. Arabic sets `dir="rtl"`; Thai remains LTR. All translation values
 were authored from Chinese plus code-context review without an external
@@ -51,7 +51,7 @@ released with Arabic and Thai resources.
 
 - Shared locale source: `src/i18n/`.
 - Locale registration and namespace metadata: `src/i18n/locales.json`.
-- Cook Web i18n singleton and backend bridge: `src/web/src/i18n.ts` and `src/web/src/lib/`.
+- Web frontend i18n singleton and backend bridge: `src/web/src/i18n.ts` and `src/web/src/lib/`.
 - Generated frontend key types: `src/web/src/types/i18n-keys.d.ts`.
 - Validation: `scripts/check_translations.py`, `scripts/check_translation_usage.py`, and the frontend i18n tests.
 - Locale selection and document direction must be traced from the real app route/layout entry points before editing.
@@ -92,13 +92,13 @@ The feature is accepted when:
 
 - Both locales appear in the supported-language metadata and are selectable through the real product language flow.
 - Shared locale files have complete key/file parity and pass ICU placeholder validation.
-- Backend and Cook Web resolve the new locales through the existing shared source and fall back safely for unsupported or missing values.
+- Backend and Web frontend resolve the new locales through the existing shared source and fall back safely for unsupported or missing values.
 - Arabic pages set the correct language/direction semantics without reversing code, URLs, numeric inputs, or embedded course content.
 - Thai and Arabic labels render without obvious clipping or broken action ordering in the touched shared layouts.
 - `python3 scripts/check_translations.py`, `python3 scripts/check_translation_usage.py --fail-on-unused`, generated-key checks, focused tests, and relevant type/lint/build checks pass.
 - `git diff --check`, repository harness checks, and architecture-boundary checks pass. `python3 scripts/check_dev_tools.py` passes except for the environment's missing exact `ruff 0.16.3`; the installed global Ruff is `0.16.4`.
 
-Recorded verification: Cook Web full Jest passed with 166 suites and 1,324
+Recorded verification: Web frontend full Jest passed with 166 suites and 1,324
 tests; `npm run type-check` and `npm run build` passed; the focused backend
 i18n, billing-contract, language-context, and learner-language tests passed;
 translation parity/usage, architecture, harness, JSON, formatting, and

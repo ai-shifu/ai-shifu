@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "Anzahl geschenkter Credits eingeben",
     "campaignPrice": "Preis der Kampagne",
     "campaignPricePlaceholder": "Preis der Kampagne eingeben",
+    "currencyFallback": "CNY",
     "dialogTitle": "Paketkampagne erstellen",
     "editDialogTitle": "Paket-Kampagne bearbeiten",
     "hitOrderCount": "Anzahl der erfassten Bestellungen",

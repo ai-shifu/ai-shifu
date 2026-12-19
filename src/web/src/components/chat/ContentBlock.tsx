@@ -1,4 +1,4 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef } from 'react';
 import { useLongPress } from 'react-use';
 import { ContentRender } from 'markdown-flow-ui/renderer';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import type { OnSendContentParams } from 'markdown-flow-ui/renderer';
 import { cn } from '@/lib/utils';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 import { AudioPlayer } from '@/components/audio/AudioPlayer';
+import { syncEmbeddedLessonVideoPlayback } from './embedded-lesson-video-playback';
 import {
   getAudioTrackByPosition,
   hasAudioContentInTrack,
@@ -49,6 +50,8 @@ interface ContentBlockProps {
   previewMode?: boolean;
   onTypeFinished?: (blockBid: string, content: string) => void;
   enableStreamingTypewriter?: boolean;
+  /** Learning Simulation pane is open. Omitted outside that pane. */
+  playbackActive?: boolean;
 }
 
 const ContentBlock = memo(
@@ -71,6 +74,7 @@ const ContentBlock = memo(
     previewMode = true,
     onTypeFinished,
     enableStreamingTypewriter = false,
+    playbackActive,
   }: ContentBlockProps) => {
     const { t, i18n } = useTranslation();
     const hostLanguage = i18n.resolvedLanguage ?? i18n.language;
@@ -163,6 +167,13 @@ const ContentBlock = memo(
     const handleTypeFinished = useCallback(() => {
       onTypeFinished?.(blockBid, renderedContent);
     }, [blockBid, onTypeFinished, renderedContent]);
+    const mediaRootRef = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+      if (playbackActive === undefined) return;
+      const mediaRoot = mediaRootRef.current;
+      if (!mediaRoot) return;
+      syncEmbeddedLessonVideoPlayback(mediaRoot, playbackActive);
+    });
 
     if (isLessonFeedbackInteraction) {
       return null;
@@ -170,6 +181,7 @@ const ContentBlock = memo(
 
     return (
       <div
+        ref={mediaRootRef}
         className={cn(
           'content-render-theme',
           mobileStyle ? 'mobile' : '',
@@ -269,6 +281,7 @@ const ContentBlock = memo(
       Boolean(prevProps.showAudioAction) ===
         Boolean(nextProps.showAudioAction) &&
       Boolean(prevProps.printMode) === Boolean(nextProps.printMode) &&
+      prevProps.playbackActive === nextProps.playbackActive &&
       prevProps.onSend === nextProps.onSend &&
       prevProps.learnerImagesEnabled === nextProps.learnerImagesEnabled &&
       prevProps.previewMode === nextProps.previewMode &&

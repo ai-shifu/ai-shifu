@@ -27,7 +27,7 @@ hard frontend constraints close to `src/web/`.
   `assets`, `components`, `constants`, `hooks`, `lib`, `store`, and `types`.
   Keep course orchestration helpers in `lib/shifu` and preserve existing
   request, state, and UI compatibility contracts when moving code.
-- Every new user-facing Cook Web capability or interaction path must add or
+- Every new user-facing Web frontend capability or interaction path must add or
   extend its Umami event family contract, producer, and focused tests in the
   same change. At minimum, capture a meaningful feature exposure, accepted use,
   or a meaningful outcome; add an exposure event when the metric needs an

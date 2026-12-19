@@ -154,6 +154,7 @@ describe('useAuth login analytics contract', () => {
       mockTrackEvent.mock.invocationCallOrder[successResultIndex],
     ).toBeLessThan(onSuccess.mock.invocationCallOrder[0]);
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'operation',
       title: 'module.auth.failed',
       description: callbackError.message,
       variant: 'destructive',
@@ -201,6 +202,7 @@ describe('useAuth login analytics contract', () => {
       ['learner_login_result', { login_method: 'sms', outcome: 'success' }],
     ]);
     expect(mockToast).toHaveBeenCalledWith({
+      'data-failure-category': 'operation',
       title: 'module.auth.failed',
       description: cleanupError.message,
       variant: 'destructive',
@@ -334,6 +336,7 @@ describe('useAuth login analytics contract', () => {
       );
       expect(mockToast).toHaveBeenCalledTimes(1);
       expect(mockToast).toHaveBeenCalledWith({
+        'data-failure-category': 'verification',
         title: 'module.auth.failed',
         description: expectedDescription,
         variant: 'destructive',

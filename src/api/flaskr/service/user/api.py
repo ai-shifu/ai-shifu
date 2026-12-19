@@ -17,6 +17,7 @@ from flaskr.service.user.operator_contact_change import change_operator_user_con
 from flaskr.service.user.repository import (
     UserAggregate,
     ensure_user_for_identifier,
+    get_user_entity_by_bid,
     load_user_aggregate,
     load_user_aggregate_by_identifier,
     set_user_state,
@@ -39,6 +40,7 @@ __all__ = [
     "ensure_user_for_identifier",
     "get_account_cancellation_preview",
     "get_account_cancellation_status",
+    "get_user_entity_by_bid",
     "is_allowed_oauth_origin",
     "load_existing_demo_shifu_ids",
     "load_user_aggregate",

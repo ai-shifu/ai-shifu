@@ -53,6 +53,7 @@ import {
  * t('module.referral.creator.rules.inviterReward')
  * t('module.referral.creator.rules.unregistered')
  * t('module.referral.creator.shareMessage')
+ * t('module.referral.creator.shareMessageWithoutTrial')
  * t('module.referral.creator.title')
  * t('module.referral.creator.tooltips.rewarded')
  * t('module.referral.rewardStatus.active')
@@ -99,6 +100,8 @@ export default function AdminReferralPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<ErrorWithCode | null>(null);
   const [copied, setCopied] = React.useState(false);
+  const trialDays = profile?.trial_valid_days;
+  const hasTrial = typeof trialDays === 'number' && trialDays > 0;
 
   const loadProfile = React.useCallback(async () => {
     setLoading(true);
@@ -123,7 +126,12 @@ export default function AdminReferralPage() {
     if (!profile?.invite_url) {
       return;
     }
-    await copyText(t('creator.shareMessage', { url: profile.invite_url }));
+    const url = profile.invite_url;
+    await copyText(
+      hasTrial
+        ? t('creator.shareMessage', { url, days: trialDays })
+        : t('creator.shareMessageWithoutTrial', { url }),
+    );
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
@@ -236,7 +244,17 @@ export default function AdminReferralPage() {
                 })}
               </li>
               <li>{t('creator.rules.defer')}</li>
-              <li>{t('creator.rules.inviteeBenefit')}</li>
+              {hasTrial ? (
+                <li>
+                  {t('creator.rules.inviteeBenefit', {
+                    days: trialDays,
+                    credits: formatCreditAmount(
+                      profile.trial_credit_amount,
+                      locale,
+                    ),
+                  })}
+                </li>
+              ) : null}
             </ul>
           </section>
 

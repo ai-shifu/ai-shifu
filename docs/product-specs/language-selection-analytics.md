@@ -2,7 +2,7 @@
 title: Language Selection Analytics
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-11-09
+last_reviewed: 2026-11-30
 canonical: true
 ---
 
@@ -27,3 +27,24 @@ reporting contract.
 | ----------------- | ------ | -------------------------------------------- | ----------- | ----------------- | ------------------------------------ |
 | `selected_locale` | string | supported codes from `src/i18n/locales.json` | low         | non-personal enum | compare supported languages |
 | `surface`         | string | `login`, `learner_menu`, `admin_menu`        | low         | non-personal enum | compare entry points                 |
+| `opened_by_hover` | boolean | optional, `true` | low | non-personal | identify accepted changes from hover-open menus |
+
+## Account menu hover entry
+
+The weekly language-selection report can measure the share of deliberate
+account-menu changes that started by hovering over Language. For each menu
+surface, divide selections with `opened_by_hover: true` by all selections on
+that surface after rollout. Include guests and learner preview on the same
+terms as other account-menu changes.
+
+Add the optional boolean `opened_by_hover` only to an accepted change made
+during a picker opening initiated by desktop mouse hover. A subsequent click
+on the already open trigger keeps that origin. Closing ends the opening.
+Highlighting an option, opening or dismissing the menu, and choosing the
+current locale produce no selection event. The existing pending-target guard
+and failure handling apply to all entry methods.
+
+This is an additive field. Existing locale-share reports keep their event
+counts and payload keys. Earlier events lack entry-method attribution and are
+excluded from the new post-rollout comparison. The login selector and explicit
+account-menu openings omit the field.

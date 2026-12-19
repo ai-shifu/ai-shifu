@@ -125,7 +125,12 @@ let mockLanguage = 'zh-CN';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { speed: number }) => {
+      if (key === 'module.chat.listenPlaybackSpeedValue') {
+        return `${options?.speed}x`;
+      }
+      return key;
+    },
     i18n: {
       language: mockLanguage,
       resolvedLanguage: mockLanguage,
@@ -1511,6 +1516,30 @@ describe('ListenModeSlideRenderer', () => {
     expect(askOverlay).not.toHaveClass('slide-ask-overlay--standalone');
   });
 
+  it('gives the mobile ask button a single accessible name', () => {
+    render(
+      <ListenModeSlideRenderer
+        items={[
+          {
+            type: 'content',
+            content: 'Hello',
+            element_bid: 'content-1',
+            is_speakable: true,
+          },
+        ]}
+        mobileStyle={true}
+        chatRef={createChatRef()}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', {
+        name: 'module.chat.ask',
+        exact: true,
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('keeps the mobile slide layout reserved when controls hide', () => {
     const onPlayerVisibilityChange = jest.fn();
     const { container } = render(
@@ -2256,6 +2285,105 @@ describe('ListenModeSlideRenderer', () => {
       expect(forwardedKeys).toEqual(['ArrowRight', 'ArrowLeft']);
     } finally {
       document.removeEventListener('keydown', handleForwardedShortcut);
+    }
+  });
+
+  it('lets page keys scroll the compact classroom catalog and restores slide shortcuts after it closes', () => {
+    const observedKeys: string[] = [];
+    const handleKeyDown = (event: KeyboardEvent) => {
+      observedKeys.push(event.key);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+
+    const dispatchPageKey = (key: 'PageUp' | 'PageDown') => {
+      const event = new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key,
+      });
+      document.dispatchEvent(event);
+      return event;
+    };
+    const items = [
+      {
+        type: 'content' as const,
+        content: 'Slide',
+        element_bid: 'content-1',
+        is_speakable: true,
+      },
+    ];
+    const chatRef = createChatRef();
+
+    try {
+      const { rerender } = render(
+        <ListenModeSlideRenderer
+          variant='classroom'
+          items={items}
+          mobileStyle={true}
+          isNavOpen={true}
+          chatRef={chatRef}
+        />,
+      );
+
+      const pageDownWhileOpen = dispatchPageKey('PageDown');
+      const pageUpWhileOpen = dispatchPageKey('PageUp');
+
+      expect({
+        pageDownCanceled: pageDownWhileOpen.defaultPrevented,
+        pageUpCanceled: pageUpWhileOpen.defaultPrevented,
+        observedKeys: [...observedKeys],
+      }).toEqual({
+        pageDownCanceled: false,
+        pageUpCanceled: false,
+        observedKeys: ['PageDown', 'PageUp'],
+      });
+
+      observedKeys.length = 0;
+      rerender(
+        <ListenModeSlideRenderer
+          variant='classroom'
+          items={items}
+          mobileStyle={true}
+          isNavOpen={false}
+          chatRef={chatRef}
+        />,
+      );
+
+      const pageDownAfterClose = dispatchPageKey('PageDown');
+      const pageUpAfterClose = dispatchPageKey('PageUp');
+
+      expect({
+        pageDownCanceled: pageDownAfterClose.defaultPrevented,
+        pageUpCanceled: pageUpAfterClose.defaultPrevented,
+        observedKeys: [...observedKeys],
+      }).toEqual({
+        pageDownCanceled: true,
+        pageUpCanceled: true,
+        observedKeys: ['ArrowRight', 'ArrowLeft'],
+      });
+
+      observedKeys.length = 0;
+      rerender(
+        <ListenModeSlideRenderer
+          variant='classroom'
+          items={items}
+          mobileStyle={false}
+          isNavOpen={true}
+          chatRef={chatRef}
+        />,
+      );
+
+      const desktopPageDown = dispatchPageKey('PageDown');
+
+      expect({
+        canceled: desktopPageDown.defaultPrevented,
+        observedKeys: [...observedKeys],
+      }).toEqual({
+        canceled: true,
+        observedKeys: ['ArrowRight'],
+      });
+    } finally {
+      document.removeEventListener('keydown', handleKeyDown);
     }
   });
 

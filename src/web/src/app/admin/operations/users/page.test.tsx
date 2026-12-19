@@ -575,7 +575,9 @@ describe('AdminOperationUsersPage', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('navigation', { name: 'breadcrumb' }),
+      screen.getByRole('navigation', {
+        name: 'component.navigation.breadcrumb',
+      }),
     ).toHaveTextContent('module.operationsUser.title');
     expect(
       screen.getByText('module.operationsUser.overview.title'),

@@ -24,6 +24,41 @@ def workflow(name: str) -> dict:
 
 
 @pytest.mark.parametrize(
+    ("filename", "frontend", "nginx_config"),
+    [
+        ("docker-compose.dev.yml", "ai-shifu-web-dev", "nginx.dev.conf"),
+        ("docker-compose.runtime-harness.yml", "ai-shifu-web-dev", "nginx.dev.conf"),
+        ("docker-compose.latest.yml", "ai-shifu-web", "nginx.conf"),
+        ("docker-compose.yml", "ai-shifu-web", "nginx.conf"),
+    ],
+)
+def test_nginx_frontend_upstreams_match_the_compose_service(
+    filename: str, frontend: str, nginx_config: str
+) -> None:
+    """Keep all active frontend proxy destinations aligned with Compose."""
+    docker = ROOT / "docker"
+    services = yaml.safe_load((docker / filename).read_text())["services"]
+    assert frontend in services
+
+    mount = f"./{nginx_config}:/etc/nginx/nginx.conf"
+    gateway = next(
+        service
+        for service in services.values()
+        if any(volume.startswith(mount) for volume in service.get("volumes", []))
+    )
+    assert frontend in gateway["depends_on"]
+
+    upstreams = re.findall(
+        r"^\s*proxy_pass http://([^;]+);",
+        (docker / nginx_config).read_text(),
+        re.MULTILINE,
+    )
+    assert {upstream for upstream in upstreams if upstream.endswith(":5000")} == {
+        f"{frontend}:5000"
+    }
+
+
+@pytest.mark.parametrize(
     ("filename", "job_name"),
     [
         ("build-docker-image.yml", "build"),
@@ -255,7 +290,7 @@ def test_docker_dev_script_prepares_revision_before_web_build(
     assert [call["args"][0] for call in calls] == ["build", "build", "compose"]
     assert calls[0]["marker"] == (previous_sha if stale_marker else None)
     assert "ai-shifu-api-dev" in calls[0]["args"]
-    assert "ai-shifu-cook-web-dev" in calls[1]["args"]
+    assert "ai-shifu-web-dev" in calls[1]["args"]
     assert Path(calls[1]["args"][1]).resolve() == checkout / "src/web"
     assert calls[2]["args"][-1] == "up"
     expected_sha = commits[-1] if commits else None
@@ -434,7 +469,7 @@ def test_runtime_build_smoke_and_browser_use_same_production_images() -> None:
     build = builds[0]["with"]
     assert build["load"] is True
     targets = build["targets"].split(",")
-    assert set(targets) == {"ai-shifu-api-dev", "ai-shifu-cook-web-dev"}
+    assert set(targets) == {"ai-shifu-api-dev", "ai-shifu-web-dev"}
 
     commands = [
         shlex.split(line)
@@ -445,7 +480,7 @@ def test_runtime_build_smoke_and_browser_use_same_production_images() -> None:
     assert len(commands) == 2
     for service, target in [
         ("api", "ai-shifu-api-dev"),
-        ("web", "ai-shifu-cook-web-dev"),
+        ("web", "ai-shifu-web-dev"),
     ]:
         final_image = compose[target]
         assert final_image["build"] == {
@@ -466,8 +501,8 @@ def test_runtime_build_smoke_and_browser_use_same_production_images() -> None:
         # Bake's CLI override uses singular "platform", unlike the JSON field.
         assert f"{target}.platform=linux/amd64" in build["set"]
         assert f"scope=ai-shifu-{service}-amd64" in build["set"]
-    assert compose["ai-shifu-cook-web-dev"]["environment"]["I18N_ROOT"] == "/app/i18n"
-    assert str(compose["ai-shifu-cook-web-dev"]["environment"]["PORT"]) == "5000"
+    assert compose["ai-shifu-web-dev"]["environment"]["I18N_ROOT"] == "/app/i18n"
+    assert str(compose["ai-shifu-web-dev"]["environment"]["PORT"]) == "5000"
 
     build_index = steps.index(builds[0])
     smoke_indices = [

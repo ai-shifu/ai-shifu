@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
 interface MarkdownFlowLinkProps {
@@ -18,19 +19,21 @@ interface MarkdownFlowLinkProps {
 export const MarkdownFlowLink: React.FC<MarkdownFlowLinkProps> = ({
   prefix = '',
   suffix = '',
-  linkText = 'MarkdownFlow',
+  linkText,
   className = '',
   linkClassName = '',
   title,
   targetUrl = 'https://markdownflow.ai/',
 }) => {
+  const { t } = useTranslation();
+  const resolvedLinkText = linkText ?? t('module.chat.markdownFlow');
   const defaultLinkClass =
     'underline hover:opacity-80 transition-opacity duration-200';
 
   // Build content parts array and filter out empty elements
   const contentParts: React.ReactNode[] = [
     prefix && <span key='prefix'>{prefix}</span>,
-    linkText && (
+    resolvedLinkText && (
       <a
         key='link'
         href={targetUrl}
@@ -38,7 +41,7 @@ export const MarkdownFlowLink: React.FC<MarkdownFlowLinkProps> = ({
         rel='noopener noreferrer'
         className={cn(defaultLinkClass, linkClassName)}
       >
-        {linkText}
+        {resolvedLinkText}
       </a>
     ),
     suffix && <span key='suffix'>{suffix}</span>,
@@ -57,7 +60,9 @@ export const MarkdownFlowLink: React.FC<MarkdownFlowLinkProps> = ({
   return (
     <span
       className={cn('inline', className)}
-      title={title ?? [prefix, linkText, suffix].filter(Boolean).join(' ')}
+      title={
+        title ?? [prefix, resolvedLinkText, suffix].filter(Boolean).join(' ')
+      }
     >
       {renderedContent}
     </span>

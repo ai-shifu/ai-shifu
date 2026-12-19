@@ -142,6 +142,7 @@
     "bonusCreditAmountPlaceholder": "请输入赠送积分数",
     "campaignPrice": "活动价",
     "campaignPricePlaceholder": "请输入活动价",
+    "currencyFallback": "CNY",
     "dialogTitle": "新建套餐活动",
     "editDialogTitle": "编辑套餐活动",
     "hitOrderCount": "命中订单数",

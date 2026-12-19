@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatModelCreditMultiplier } from '@/lib/model-options';
 import api from '@/api';
 import type { ModelIndex } from '@/types/shifu';
 import {
@@ -73,9 +74,11 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
       onChange(index);
     };
     const optionLabel = (option: ModelIndexOption) => {
-      const multiplier =
-        option.credit_multiplier_label ||
-        (option.credit_multiplier ? `${option.credit_multiplier}x` : '');
+      const multiplier = formatModelCreditMultiplier(
+        option.credit_multiplier,
+        option.credit_multiplier_label,
+        t('module.operationsConfig.fields.multiplierSuffix'),
+      );
       return (
         <span className='flex w-full items-center gap-2'>
           <span>{option.display_name}</span>

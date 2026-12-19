@@ -1,8 +1,8 @@
-# Remediate Cook Web Umami contracts
+# Remediate Web frontend Umami contracts
 
 ## Purpose / Big Picture
 
-Cook Web previously sent several Umami payloads that could contain
+The Web frontend previously sent several Umami payloads that could contain
 user-authored content, provider credentials, complete URLs, or direct identity
 metadata. Important user journeys also had ambiguous click-only event names.
 This remediation makes the shared transport privacy-safe, replaces incorrect
@@ -232,7 +232,7 @@ continues unchanged.
 ## Interfaces and Dependencies
 
 - Umami browser API: centralized `identify` and `track` calls only.
-- Cook Web `useTracking`: feature-facing best-effort event boundary.
+- Web frontend `useTracking`: feature-facing best-effort event boundary.
 - Existing product APIs and state machines remain unchanged.
 - No new backend API, database schema, analytics reader, runtime dependency, or
   course-visit persistence path is introduced.

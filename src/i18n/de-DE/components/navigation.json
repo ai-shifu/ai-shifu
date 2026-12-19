@@ -1,4 +1,9 @@
 {
   "__namespace__": "component.navigation",
-  "contactUs": "Kontaktieren Sie uns"
+  "adminSidebarLoading": "Admin-Navigation wird geladen",
+  "breadcrumb": "Brotkrumennavigation",
+  "contactUs": "Kontaktieren Sie uns",
+  "foldSidebar": "Navigation einklappen",
+  "openSidebar": "Navigation ausklappen",
+  "pagination": "Seitennavigation"
 }

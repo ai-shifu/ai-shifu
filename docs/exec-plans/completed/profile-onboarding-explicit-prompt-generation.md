@@ -121,7 +121,7 @@ locales before atomic publication. Legacy omissions remain accepted only when
 they can preserve the existing prompt contract safely.
 
 Focused backend verification passed 311 tests, and the complete API suite
-passed 3,554 tests with 17 skipped. The complete Cook Web suite passed 186
+passed 3,554 tests with 17 skipped. The complete Web frontend suite passed 186
 suites / 1,702 tests; the focused admin/API set now passes 40 tests. TypeScript,
 frontend lint (with repository-baseline warnings only), translation validation
 and usage, architecture boundaries, repository harness, and developer-tool
@@ -144,9 +144,9 @@ warning baseline; no new warning was introduced in the touched files.
 The Flask operator route owns GET, save, preview, and the new generate endpoint.
 The common profile-onboarding service owns normalized JSON, validation,
 revisioned publication, and the distinction between master generation and
-localization. The Cook Web route controller owns loaded/saved baselines,
+localization. The Web frontend route controller owns loaded/saved baselines,
 request snapshots, dirty state, and UI error state. Shared i18n JSON owns every
-visible string, while Cook Web's shared tracking hook owns Umami delivery.
+visible string, while Web frontend's shared tracking hook owns Umami delivery.
 
 The persisted object remains `enabled`, `markdownflow`, `assistant_prompt`,
 `assistant_prompts`, revision, and update metadata. The application-wide locale

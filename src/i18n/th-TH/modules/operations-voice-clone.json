@@ -24,6 +24,7 @@
     "courseId": "รหัสหลักสูตร",
     "createdAt": "เวลาสร้าง",
     "displayName": "ชื่อของเสียง",
+    "durationSeconds": "{seconds}s",
     "empty": "ยังไม่ได้เลือกบันทึก",
     "failureDetail": "รายละเอียดความล้มเหลว",
     "minimax": "ข้อมูล MiniMax",

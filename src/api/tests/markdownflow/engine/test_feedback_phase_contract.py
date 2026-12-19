@@ -9,6 +9,7 @@ from markdownflow.engine import (
     ContinueTurn,
     Engine,
     ErrorEvent,
+    InteractionRequest,
     InteractionResponseTurn,
     InteractionSpec,
     Session,
@@ -18,6 +19,7 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelResponse,
     RetryPromptPart,
+    TextPart,
     ToolReturnPart,
     UserPromptPart,
 )
@@ -30,6 +32,7 @@ from pydantic_ai.models.function import (
 
 from .test_direction_feedback import (
     DISPLAY,
+    QUESTION,
     RULE,
     SCRIPT,
     WRONG,
@@ -151,13 +154,9 @@ async def test_omitting_phase_cannot_release_worked_prose_or_side_effects(
                     )
                 }
         else:
+            yield DISPLAY
             yield _call(
-                {
-                    "type": "text",
-                    "prompt": "",
-                    "placeholder": "Answer",
-                    "direction": _direction(),
-                },
+                {"type": "text", "question": QUESTION, "feedback": _direction()},
                 "correction",
             )
 
@@ -264,13 +263,9 @@ async def test_invalid_phase_provenance_retries_before_any_body(review: dict) ->
                 "bad",
             )
         else:
+            yield DISPLAY
             yield _call(
-                {
-                    "type": "text",
-                    "prompt": "",
-                    "placeholder": "Answer",
-                    "direction": _direction(),
-                },
+                {"type": "text", "question": QUESTION, "feedback": _direction()},
                 "correction",
             )
 
@@ -356,13 +351,9 @@ async def test_unreviewed_provider_failure_keeps_original_answer_for_recovery(
             message = "provider interrupted before declaring feedback"
             raise RuntimeError(message)
         else:
+            yield DISPLAY
             yield _call(
-                {
-                    "type": "text",
-                    "prompt": "",
-                    "placeholder": "Answer",
-                    "direction": _direction(),
-                },
+                {"type": "text", "question": QUESTION, "feedback": _direction()},
                 "correction",
             )
 
@@ -446,13 +437,9 @@ async def test_rejected_review_neither_displays_nor_commits_its_branch(
                 {"type": "text", "prompt": "", "placeholder": "Answer"}, "undeclared"
             )
         elif retry_branch == "omitted":
+            yield DISPLAY
             yield _call(
-                {
-                    "type": "text",
-                    "prompt": "",
-                    "placeholder": "Answer",
-                    "direction": _direction(),
-                },
+                {"type": "text", "question": QUESTION, "feedback": _direction()},
                 "correction",
             )
         else:
@@ -577,13 +564,9 @@ async def test_schema_rejection_hides_whole_response_and_requires_new_branch(
                 parts.insert(0 if review_first else 1, reviewed)
             yield dict(enumerate(parts))
         else:
+            yield DISPLAY
             yield _call(
-                {
-                    "type": "text",
-                    "prompt": "",
-                    "placeholder": "Answer",
-                    "direction": _direction(),
-                },
+                {"type": "text", "question": QUESTION, "feedback": _direction()},
                 "correction",
             )
 
@@ -681,6 +664,8 @@ async def test_feedback_copies_explicit_returned_id_from_host_reference(
             assert copied != "Answer"
             args = {"type": "text", "prompt": "", "placeholder": "Answer"}
             if branch == "direction":
+                yield DISPLAY
+                args = {"type": "text", "question": QUESTION}
                 args["direction"] = {**_direction(), "answer_id": copied}
             else:
                 yield "Valid clarification."
@@ -743,6 +728,8 @@ async def test_unknown_feedback_id_retry_supplies_exact_supported_id(
                 assert any(answer_id in str(content) for content in retry)
             args = {"type": "text", "prompt": "", "placeholder": "Answer"}
             if branch == "direction":
+                yield "Hidden invalid ID." if calls == 2 else DISPLAY
+                args = {"type": "text", "question": QUESTION}
                 args["direction"] = {**_direction(), "answer_id": selected}
             else:
                 yield "Hidden invalid ID." if calls == 2 else "Valid clarification."
@@ -1262,6 +1249,7 @@ async def test_saved_legacy_direction_can_resume_its_original_answer(
                 {"type": "text", "prompt": "", "placeholder": "Answer"}, "original"
             )
         elif calls == 2:
+            yield DISPLAY
             yield _call(
                 {
                     "type": "text",
@@ -1497,10 +1485,12 @@ async def test_unmatched_conditional_hint_keeps_actual_contradiction_in_current_
             assert actual in ModelMessagesTypeAdapter.dump_json(messages).decode()
             tool = next(t for t in info.function_tools if t.name == "interact")
             assert "exact clause" in json.dumps(tool.parameters_json_schema).lower()
+            question = "Where can the processor fetch its next instruction?"
+            yield f"> {actual}\n\n{question}"
             yield _call(
                 {
                     "type": "text",
-                    "prompt": "",
+                    "question": question,
                     "placeholder": "Answer",
                     "direction": {
                         "answer_id": "original",
@@ -1512,7 +1502,6 @@ async def test_unmatched_conditional_hint_keeps_actual_contradiction_in_current_
                                 "criterion_quote": criterion,
                                 "submission_quote": actual,
                                 "observed_issue": "Denies instruction storage before execution.",
-                                "guiding_question": "Where can the processor fetch its next instruction?",
                             }
                         ],
                     },
@@ -1914,27 +1903,35 @@ async def test_streamed_feedback_protects_session_mirrors_of_successful_writes(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("invalid_tool", [False, True])
+@pytest.mark.parametrize("suppressed_tag", [False, True])
 async def test_streamed_direction_preserves_displayed_prose_in_history(
     invalid_tool: bool,
+    suppressed_tag: bool,
 ) -> None:
     calls = 0
-    teaching = "The learner has already seen this explanation."
-    control = {"type": "text", "prompt": "", "placeholder": "Answer"}
+    teaching = f"Take a closer look.\n\n{QUESTION}" + ("\n" if suppressed_tag else "")
+    control = {"type": "text", "question": QUESTION}
 
     async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
         nonlocal calls
         calls += 1
         if calls == 1:
-            yield _call(control, "original")
+            yield _call(
+                {"type": "text", "question": "Explain it.", "placeholder": "Answer"},
+                "original",
+            )
         elif calls == 2:
             yield teaching
+            if suppressed_tag:
+                yield '<interact type="text" />'
             direction = _direction()
             if invalid_tool:
                 direction["answer_id"] = "wrong-id"
-            yield _call({**control, "direction": direction}, "first-direction")
+            yield _call({**control, "feedback": direction}, "first-direction")
         elif calls == 3:
             assert invalid_tool
-            yield _call({**control, "direction": _direction()}, "correction")
+            yield "Unexpected second explanation."
+            yield _call({**control, "feedback": _direction()}, "correction")
 
     engine = _engine(stream)
     engine.stream_answer_feedback = True
@@ -1945,14 +1942,25 @@ async def test_streamed_direction_preserves_displayed_prose_in_history(
         engine.run_turn(session, InteractionResponseTurn(text=WRONG))
     )
     assert calls == (3 if invalid_tool else 2)
-    assert _text(events) == teaching + ("\n" if invalid_tool else "\n\n") + DISPLAY
+    assert _text(events) == teaching
+    (prepared,) = [
+        e for e in events if isinstance(e, ContentDelta) and e.prepared_content
+    ]
+    assert prepared.text == ""
+    assert prepared.prepared_content == teaching
+    assert "prepared_content" not in prepared.model_dump()
+    assert isinstance(events[events.index(prepared) + 1], InteractionRequest)
     restored = Session.loads(session.dumps())
     assert [p.tool_call_id for p in restored.pending] == [
         "correction" if invalid_tool else "first-direction"
     ]
-    saved = ModelMessagesTypeAdapter.dump_json(restored.messages).decode()
-    assert saved.count(teaching) == 1
-    assert saved.count(DISPLAY.replace("\n", "\\n")) == 1
+    assert restored.pending[0].spec.question == QUESTION
+    assert [
+        part.content
+        for message in restored.messages
+        for part in message.parts
+        if isinstance(part, TextPart)
+    ] == [teaching]
 
 
 @pytest.mark.anyio
@@ -2170,3 +2178,100 @@ async def test_feedback_transport_failure_saves_only_displayed_history(
     assert calls == interrupted_call + 1
     assert restored.finished
     assert teaching not in _text(events)
+
+
+@pytest.mark.anyio
+async def test_streamed_correction_with_misplaced_display_question_needs_no_repair() -> (
+    None
+):
+    """A presentation-only label on a correction cannot spend the single repair."""
+    original_question = "What must happen before a program executes?"
+    calls = 0
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        control = {"type": "text", "placeholder": "Answer"}
+        if calls == 1:
+            yield _call({**control, "question": original_question}, "original")
+        else:
+            yield DISPLAY
+            yield _call(
+                {
+                    **control,
+                    "question": QUESTION,
+                    "display_question": "Translated guiding question",
+                    "feedback": _direction(),
+                },
+                "correction",
+            )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        request_limit=4,
+        feedback_contract=True,
+        legacy_interact_args=False,
+        output_language="en-US",
+    )
+    engine.stream_answer_feedback = True
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == 2
+    (correction,) = Session.loads(session.dumps()).pending
+    assert correction.tool_call_id == "correction"
+    assert correction.spec.display_question is None
+    assert correction.spec.question == QUESTION
+    assert _text(events) == DISPLAY
+
+
+@pytest.mark.anyio
+async def test_streamed_review_with_misplaced_display_question_needs_no_repair() -> (
+    None
+):
+    """Ordinary feedback keeps its label check; a misplaced label is dropped, not retried."""
+    calls = 0
+    teaching = "Authored ordinary feedback."
+
+    async def stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        control = {"type": "text", "placeholder": "Answer"}
+        if calls == 1:
+            yield _call(
+                {**control, "question": "What must happen before a program executes?"},
+                "original",
+            )
+        else:
+            yield teaching
+            yield _call(
+                {
+                    **control,
+                    # Not an authored binding, so a translated label has no place here.
+                    "question": "What will you try next?",
+                    "display_question": "Translated label",
+                    "feedback": _review(),
+                },
+                "next",
+            )
+
+    engine = Engine(
+        FunctionModel(stream_function=stream),
+        request_limit=4,
+        feedback_contract=True,
+        legacy_interact_args=False,
+        output_language="en-US",
+    )
+    engine.stream_answer_feedback = True
+    session = await engine.new_session(SCRIPT)
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(text=WRONG))
+    )
+    assert calls == 2
+    (pending,) = Session.loads(session.dumps()).pending
+    assert pending.tool_call_id == "next"
+    assert pending.spec.display_question is None
+    assert _text(events) == teaching

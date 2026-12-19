@@ -1,4 +1,4 @@
-# Cook Web Domain: components
+# Web Frontend Domain: components
 
 This module owns shared React UI and business components used across learner,
 admin, auth, settings, preview, and chat-oriented experiences.
@@ -15,6 +15,9 @@ the root and `src/web/AGENTS.md`; the constraints below are local.
   moving shared components.
 - Treat chat, preview, and auth components as shared behavior that often needs
   coordinated store and skill updates.
+- Make every new button or clickable control support keyboard activation: keep
+  it reachable with Tab, and make Enter and Space trigger the same action as a
+  click.
 
 ## Avoid
 

@@ -117,7 +117,7 @@ v1.1 再补充下列扩展能力：
 | `created_at` | `DateTime` | `not null, default=now_utc` | 创建时写入 | `Creation timestamp` | 创建时间 |
 | `updated_at` | `DateTime` | `not null, default=now_utc, onupdate=now_utc` | 更新时刷新 | `Last update timestamp` | 更新时间 |
 
-如果某张表会被后台管理端直接维护，可按仓库现有 Cook 规范额外补充：
+如果某张表会被后台管理端直接维护，可按仓库现有后台管理规范额外补充：
 
 | 字段名 | SQL/ORM 类型 | 约束/默认值/索引 | 状态/类型说明 | DB Comment(English) | 说明(中文) |
 | --- | --- | --- | --- | --- | --- |

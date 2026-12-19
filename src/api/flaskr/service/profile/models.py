@@ -4,7 +4,7 @@ from typing import ClassVar
 
 from flaskr.dao import db
 from flaskr.util.datetime import now_utc
-from sqlalchemy import Column, DateTime, SmallInteger, String, Text
+from sqlalchemy import Column, DateTime, Index, SmallInteger, String, Text
 from sqlalchemy.dialects.mysql import BIGINT
 
 PROFILE_TYPE_SYSTEM = 2801
@@ -131,14 +131,21 @@ class VariableValue(db.Model):
     """
 
     __tablename__ = "var_variable_values"
-    __table_args__: ClassVar[dict[str, str]] = {
-        "comment": (
-            "User variable value table for variables. Stores the actual values entered "
-            "during learning for variables defined in var_variables. Each record represents "
-            "a user's value for a variable within a Shifu or global/system scope. Important: "
-            "This table stores user data (values), not variable definitions."
-        )
-    }
+    __table_args__: ClassVar[tuple[object, ...]] = (
+        Index(
+            "ix_var_variable_values_user_bid_shifu_bid",
+            "user_bid",
+            "shifu_bid",
+        ),
+        {
+            "comment": (
+                "User variable value table for variables. Stores the actual values entered "
+                "during learning for variables defined in var_variables. Each record represents "
+                "a user's value for a variable within a Shifu or global/system scope. Important: "
+                "This table stores user data (values), not variable definitions."
+            )
+        },
+    )
 
     id = Column(BIGINT, primary_key=True, autoincrement=True, comment="Unique ID")
     variable_value_bid = Column(

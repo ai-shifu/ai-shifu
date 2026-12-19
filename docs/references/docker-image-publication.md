@@ -237,14 +237,38 @@ docker pull ghcr.io/ai-shifu/ai-shifu-api:latest
 docker pull ghcr.io/ai-shifu/ai-shifu-web:latest
 ```
 
-The latest Compose bundle uses `aishifu/ai-shifu-api:latest` and
-`aishifu/ai-shifu-web:latest`. The pinned release bundle retains its historical
-Web image/tag until Prepare Release PR advances it in a manually merged version
-PR; no historical tag is copied or republished under the new name. Compose service
-and container identifiers stay stable so nginx routing is unaffected.
+### Compose consumers
 
-To use GHCR, supply a local Compose override for the API, both Celery services
-and Web, or tag downloaded images locally under the bundle's image names.
+The latest Compose bundle uses `aishifu/ai-shifu-api:latest` and
+`aishifu/ai-shifu-web:latest`. Prepare Release PR updates the pinned bundle
+when advancing the release version. Historical tags remain available from
+their original repositories.
+
+A local Compose override can switch the API, both Celery roles, and Web to
+GHCR. Use the current frontend service key, `ai-shifu-web`. If an older override
+defines `ai-shifu-cook-web`, rename that key before upgrading. Compose treats a
+key that still appears in an override as part of the project.
+
+This example switches the Web image in the latest bundle. Set a matching release
+tag when overriding the pinned bundle.
+
+```yaml
+services:
+  ai-shifu-web:
+    image: ghcr.io/ai-shifu/ai-shifu-web:latest
+```
+
+Save the override as `compose.ghcr.yaml`, then verify which image Compose
+will use for the serving frontend before applying the configuration.
+
+```bash
+docker compose -f docker-compose.latest.yml -f compose.ghcr.yaml config --format json |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["ai-shifu-web"]["image"])'
+```
+
+Follow the [Compose upgrade instructions](../../INSTALL_MANUAL.md#upgrade-an-existing-compose-installation)
+when applying the renamed service to an existing installation.
+
 For historical releases use the retained `ai-shifu-cook-web` package. Use one
 identical version for all four application services; do not mix release and
 latest images.

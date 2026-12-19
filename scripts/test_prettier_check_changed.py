@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the Cook Web changed-files Prettier helper."""
+"""Tests for the Web frontend changed-files Prettier helper."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ class PrettierCheckChangedTest(unittest.TestCase):
 
         assert result.returncode == 0, result.stderr
         assert not self.args_file.exists()
-        assert "No changed Cook Web files" in result.stdout
+        assert "No changed Web frontend files" in result.stdout
 
 
 if __name__ == "__main__":

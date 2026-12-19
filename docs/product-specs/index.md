@@ -6,6 +6,8 @@ User-facing workflow and page behavior specifications live here.
 
 - [Account Session Analytics](../product-specs/account-session-analytics.md)
   - Status: `implemented` | Owner: `frontend-backend` | Last reviewed: `2026-09-28` | Canonical: `true`
+- [Admin Payment Integration Analytics](../product-specs/admin-payment-integration-analytics.md)
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-09` | Canonical: `true`
 - [Atomic Sibling Reorder](../product-specs/atomic-sibling-reorder.md)
   - Status: `implemented` | Owner: `api` | Last reviewed: `2026-09-28` | Canonical: `true`
 - [积分通知中心需求文档](../product-specs/billing-credit-notifications.md)
@@ -25,9 +27,9 @@ User-facing workflow and page behavior specifications live here.
 - [Dashboard Entry Page Contract](../product-specs/dashboard-entry-page.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-09-26` | Canonical: `true`
 - [Embedded Gemini Live Follow-Up Analytics](../product-specs/gemini-live-follow-up-analytics.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-09-16` | Canonical: `true`
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-16` | Canonical: `true`
 - [Language Selection Analytics](../product-specs/language-selection-analytics.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-30` | Canonical: `true`
 - [Learner Listen Playback and Timeline](../product-specs/learner-listen-playback.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-08` | Canonical: `true`
 - [Learner Memory Admission](../product-specs/learner-memory-admission.md)
@@ -53,7 +55,7 @@ User-facing workflow and page behavior specifications live here.
 - [Operator Role Design](../product-specs/operator-role.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Operator User Management](../product-specs/operator-user-management.md)
-  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-20` | Canonical: `true`
+  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-13` | Canonical: `true`
 - [Operator User Points](../product-specs/operator-user-points-columns.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Operator User Points Grant](../product-specs/operator-user-points-grant.md)
@@ -61,7 +63,7 @@ User-facing workflow and page behavior specifications live here.
 - [Backend-owned outline learning permission default](../product-specs/outline-learning-permission-default.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-10-11` | Canonical: `true`
 - [Password Login Feature Design](../product-specs/password-login-design.md)
-  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-10-31` | Canonical: `true`
+  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-14` | Canonical: `true`
 - [Profile onboarding startup](../product-specs/profile-onboarding-startup.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-07` | Canonical: `true`
 - [Shared Interaction Rewind](../product-specs/shared-interaction-rewind.md)
@@ -69,8 +71,8 @@ User-facing workflow and page behavior specifications live here.
 - [Skill Usage Analytics](../product-specs/skill-usage-analytics.md)
   - Status: `implemented` | Owner: `frontend-backend` | Last reviewed: `2026-10-23` | Canonical: `true`
 - [Teacher Analytics Dashboard (v1)](../product-specs/teacher-analytics-dashboard.md)
-  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-08-16` | Canonical: `true`
+  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-15` | Canonical: `true`
 - [Operator Course Creator Transfer](../product-specs/transfer-course-creator.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-09` | Canonical: `true`
-- [Cook Web Umami Contract Remediation](../product-specs/web-umami-contract-remediation.md)
+- [Web Frontend Umami Contract Remediation](../product-specs/web-umami-contract-remediation.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-03` | Canonical: `true`

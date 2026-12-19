@@ -129,15 +129,15 @@ jobs:
         with:
           source: docker
           files: docker-compose.runtime-harness.yml
-          targets: ai-shifu-api-dev,ai-shifu-cook-web-dev
+          targets: ai-shifu-api-dev,ai-shifu-web-dev
           load: true
           set: |
             ai-shifu-api-dev.platform=linux/amd64
             ai-shifu-api-dev.cache-from=type=gha,scope=ai-shifu-api-amd64
             ai-shifu-api-dev.cache-to=type=gha,scope=ai-shifu-api-amd64,mode=max
-            ai-shifu-cook-web-dev.platform=linux/amd64
-            ai-shifu-cook-web-dev.cache-from=type=gha,scope=ai-shifu-web-amd64
-            ai-shifu-cook-web-dev.cache-to=type=gha,scope=ai-shifu-web-amd64,mode=max
+            ai-shifu-web-dev.platform=linux/amd64
+            ai-shifu-web-dev.cache-from=type=gha,scope=ai-shifu-web-amd64
+            ai-shifu-web-dev.cache-to=type=gha,scope=ai-shifu-web-amd64,mode=max
 
       - name: Record image build outcome
         if: always()
@@ -158,7 +158,7 @@ jobs:
         run: |
           python3 scripts/check_docker_image.py smoke api ai-shifu-api-dev:latest \
             linux/amd64 --record artifacts/runtime-harness/production-api.json
-          python3 scripts/check_docker_image.py smoke web ai-shifu-cook-web-dev:latest \
+          python3 scripts/check_docker_image.py smoke web ai-shifu-web-dev:latest \
             linux/amd64 --record artifacts/runtime-harness/production-web.json
 
       - name: Pull runtime infrastructure images

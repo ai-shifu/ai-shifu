@@ -1,7 +1,7 @@
 """Verify challenge cache/database disagreement and retry safety."""
 
 import uuid
-from datetime import UTC, timedelta
+from datetime import UTC, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
@@ -222,3 +222,17 @@ def test_database_challenge_cannot_be_claimed_after_another_transaction_wins(
 def test_challenge_age_accepts_utc_aware_timestamps_and_rejects_missing_time() -> None:
     assert codes._is_within_seconds(None, seconds=300) is False
     assert codes._is_within_seconds(now_utc().replace(tzinfo=UTC), seconds=300) is True
+
+
+def test_challenge_age_rejects_an_old_code_whose_offset_hides_its_age() -> None:
+    created = (
+        (now_utc() - timedelta(hours=2))
+        .replace(tzinfo=UTC)
+        .astimezone(timezone(timedelta(hours=8)))
+    )
+    assert codes._is_within_seconds(created, seconds=300) is False
+
+
+def test_challenge_age_accepts_a_fresh_code_with_a_negative_offset() -> None:
+    created = now_utc().replace(tzinfo=UTC).astimezone(timezone(timedelta(hours=-8)))
+    assert codes._is_within_seconds(created, seconds=300) is True

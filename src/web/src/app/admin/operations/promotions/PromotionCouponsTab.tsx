@@ -29,7 +29,6 @@ import {
   renderTooltipText,
   resolveCouponScopeLabel,
   resolveCouponUsageTypeLabel,
-  PROMOTION_FILTER_COLLAPSED_GRID_CLASS,
   SectionCard,
   shouldShowCouponStatusToggle,
   TABLE_ACTION_CELL_CLASS,
@@ -42,6 +41,8 @@ import {
 type Translation = (key: string) => string;
 
 const USAGE_PROGRESS_SEPARATOR = '/';
+
+const COUPON_FILTER_GRID_CLASS = 'gap-x-5 xl:grid-cols-[1fr_1fr_0.7fr_1.2fr]';
 
 type PromotionCouponsTabProps = {
   t: Translation;
@@ -122,9 +123,10 @@ export default function PromotionCouponsTab({
           collapsedCount={4}
           className='bg-transparent'
           contentClassName='min-w-0'
-          labelClassName='w-24 text-right'
-          collapsedGridClassName={PROMOTION_FILTER_COLLAPSED_GRID_CLASS}
-          expandedGridClassName='gap-x-5 xl:grid-cols-4'
+          labelClassName='min-w-20 text-right'
+          collapsedActionsInline={false}
+          collapsedGridClassName={COUPON_FILTER_GRID_CLASS}
+          expandedGridClassName={COUPON_FILTER_GRID_CLASS}
           labelColon
         />
       </SectionCard>

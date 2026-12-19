@@ -2,6 +2,7 @@
   "__namespace__": "server.file",
   "__flat__": {
     "fileDownloadFailed": "文件下载失败",
+    "fileTooLarge": "文件大小超出允许的上限。",
     "fileTypeNotSupport": "不支持的文件类型",
     "fileUploadFailed": "文件上传失败",
     "videoBilibiliApiError": "B站API返回错误",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
@@ -61,7 +62,7 @@ from .answer_context import (
     authored_answer_section,
     without_answer_reference,
 )
-from .direction import direction_history, feedback_retry_history, has_direction
+from .direction import feedback_retry_history, has_direction, visible_feedback_history
 from .events import (
     ContentDelta,
     ErrorEvent,
@@ -81,7 +82,11 @@ from .exercise_statistics import (
     exercise_report_notice,
     read_exercise_history,
 )
-from .feedback_repair import CompleteFeedback
+from .feedback_repair import (
+    MAX_FEEDBACK_REPAIRS,
+    CompleteFeedback,
+    FeedbackRepairError,
+)
 from .finish_run import FinishAfterTools
 from .history_context import compact_recall_history, current_recall_notice
 from .interaction import (
@@ -155,6 +160,10 @@ def _free_text_inputs(spec: InteractionSpec, submitted: InteractionAnswer) -> li
 
 
 # -- turn inputs ---------------------------------------------------------------------------
+
+# Tools validated as answer-feedback carriers: the first rejection plus every repair. Fewer, and
+# the SDK's own retry limit ends the turn before `CompleteFeedback` reports `repair_exhausted`.
+FEEDBACK_TOOL_RETRIES = MAX_FEEDBACK_REPAIRS + 1
 
 
 class StartTurn(BaseModel):
@@ -332,6 +341,29 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
     visible = "".join(text.split())
     if visible in said:
         return "" if len(visible) >= _REPEAT_FLOOR_CHARS else text
+    prose_end, protected = _leading_prose(text)
+    cut, seen = 0, ""
+    for i, ch in enumerate(text[:prose_end]):
+        if not ch.isspace():
+            seen += ch
+        if ch in _BREAKS and not protected[i]:
+            # A prefix that was not said cannot become said by growing, so the first one
+            # that was not ends the search.
+            if seen not in said:
+                break
+            cut = i + 1
+    if _visible_length(text[:cut]) < _REPEAT_FLOOR_CHARS:
+        return text
+    return text[cut:]
+
+
+def _leading_prose(text: str) -> tuple[int, bytearray]:
+    """Return where the prose `text` starts with ends, and which of its characters are code.
+
+    Repeat trimming stops before the first non-prose element: shared layout is not repeated
+    teaching, and cutting it breaks the visual. Punctuation inside a URL, tag or inline code
+    is not a sentence break, so those characters are marked protected.
+    """
     classifier = EnvelopeClassifier()
     prose_end = 0
     for line in text.splitlines(keepends=True):
@@ -343,7 +375,6 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
         if not is_text_family(classifier.classify_line(source).type):
             break
         prose_end += len(line)
-    cut, seen = 0, ""
     prose = text[:prose_end]
     protected = bytearray(prose_end)
     if any(marker in prose for marker in ("[", "<", "`", "$")):
@@ -364,18 +395,196 @@ def _after_the_repeat(held: Sequence[str], said: str) -> str:
         # Punctuation inside a URL, tag or inline code is not a sentence break.
         for start, end in (*context.literals, (pending, prose_end)):
             protected[start:end] = b"\1" * (end - start)
-    for i, ch in enumerate(prose):
-        if not ch.isspace():
-            seen += ch
-        if ch in _BREAKS and not protected[i]:
-            # A prefix that was not said cannot become said by growing, so the first one
-            # that was not ends the search.
-            if seen not in said:
-                break
-            cut = i + 1
-    if _visible_length(text[:cut]) < _REPEAT_FLOOR_CHARS:
-        return text
+    return prose_end, protected
+
+
+# A Markdown backslash escape of ASCII punctuation: `\[` reads as `[`.
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+# The opening of a fenced code block: up to three spaces of indent, then its fence.
+_FENCE_OPEN = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
+_INDENTED_CODE = re.compile(r"(?: {0,3}\t| {4})[ \t]*\S")
+
+
+def _indented_code_lines(text: str) -> list[tuple[int, int]]:
+    """Return where each line of an indented code block in `text` starts and ends.
+
+    A line indented by four spaces or a tab is code after a blank line, at the start of the
+    text, or after another such line; elsewhere it continues a paragraph. A line with nothing
+    written after its indent yet is left out until its code arrives. A line ends after its
+    line break: where code breaks a line changes what it says.
+    """
+    spans: list[tuple[int, int]] = []
+    start, after_blank, in_code = 0, True, False
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        if not body.strip():
+            after_blank = True
+        elif (after_blank or in_code) and _INDENTED_CODE.match(body):
+            spans.append((start, start + len(line)))
+            after_blank, in_code = False, True
+        else:
+            after_blank, in_code = False, False
+        start += len(line)
+    return spans
+
+
+def _read_retry_prose(text: str) -> str:
+    r"""Return `text` as a reader compares it: no layout whitespace and no Markdown escapes.
+
+    A model copying `SAR 10H\[DI\]` from a script often writes `SAR 10H[DI]`; both read the same.
+    Whitespace is layout, read as nothing, except between two ASCII letters or digits, where
+    it separates words (`"a b"` is not `"ab"`) and reads as one space; spacing around CJK text
+    varies from copy to copy. Code is compared as written: inside a code span, fenced block or
+    indented code block, spacing, line breaks and backslashes change what the code says. A code
+    span or fence still being streamed reads as code to the end, so the reading of a prefix is
+    a prefix of the reading of the whole. A trailing lone backslash, the start of an escape
+    still being streamed, is left out.
+    """
+    out: list[str] = []
+    indented = dict(_indented_code_lines(text))
+    index, line_start, word_gap = 0, True, False
+    while index < len(text):
+        if (
+            word_gap
+            and not text[index].isspace()
+            and text[index].isascii()
+            and text[index].isalnum()
+        ):
+            out.append(" ")
+        if not text[index].isspace():
+            word_gap = False
+        if line_start and index in indented:
+            end = indented[index]
+            out.append(text[index:end])
+            index, line_start = end, text[end - 1] == "\n"
+            continue
+        fence = _FENCE_OPEN.match(text, index) if line_start else None
+        if fence is not None:
+            marks = fence.group(1)
+            closing = re.compile(
+                r"\n[ \t]{0,3}"
+                + re.escape(marks[0])
+                + "{"
+                + str(len(marks))
+                + r",}[ \t]*(?=\n|$)"
+            ).search(text, fence.end())
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index, line_start = end, False
+            continue
+        ch = text[index]
+        line_start = ch == "\n"
+        if ch == "`":
+            run = len(text) - index - len(text[index:].lstrip("`"))
+            closing = re.compile(r"(?<!`)" + "`" * run + r"(?!`)").search(
+                text, index + run
+            )
+            end = closing.end() if closing else len(text)
+            out.append(text[index:end])
+            index = end
+        elif (escape := _MARKDOWN_ESCAPE.match(text, index)) is not None:
+            out.append(escape.group(1))
+            index = escape.end()
+        elif ch == "\\" and index + 1 == len(text):
+            index += 1
+        else:
+            if not ch.isspace():
+                out.append(ch)
+            elif out and out[-1] and out[-1][-1].isascii() and out[-1][-1].isalnum():
+                word_gap = True
+            index += 1
+    return "".join(out)
+
+
+def _retry_cuts(text: str) -> list[int]:
+    """Return where a repeated start of `text` may be cut: after a whole line or sentence.
+
+    Only its leading prose counts, as in `_after_the_repeat`, so a code block, table or other
+    visual, indented code included, is never cut. Punctuation inside a code span, link or tag
+    ends no sentence, and neither does an ASCII stop followed directly by more text, as in
+    `3.14` or `obj.attr`. Nor is a sentence inside emphasis cut from its opening delimiter.
+    """
+    prose_end, protected = _leading_prose(text)
+    for start, _end in _indented_code_lines(text)[:1]:
+        prose_end = min(prose_end, start)
+    cuts: list[int] = []
+    open_runs = {"*": False, "_": False, "~": False}
+    i = 0
+    while i < prose_end:
+        ch = text[i]
+        if ch in open_runs and not protected[i] and (i == 0 or text[i - 1] != "\\"):
+            end = i
+            while end < len(text) and text[end] == ch:
+                end += 1
+            before = text[i - 1] if i else " "
+            after = text[end] if end < len(text) else " "
+            # A run with space on both sides (a list bullet, `a * b`) delimits nothing; nor
+            # does an underscore or tilde inside a word (`snake_case`, `3~5`), or a fill-in
+            # blank of three or more underscores (`(______)`).
+            if not (
+                (before.isspace() and after.isspace())
+                or (ch in "_~" and before.isalnum() and after.isalnum())
+                or (ch == "_" and end - i >= 3)
+            ):
+                open_runs[ch] = not open_runs[ch]
+            i = end
+            continue
+        if (
+            ch in _BREAKS
+            and not protected[i]
+            and not (ch in ".!?" and i + 1 < len(text) and not text[i + 1].isspace())
+            # Keep closing punctuation with the passage it closes.
+            and not (
+                i + 1 < prose_end and unicodedata.category(text[i + 1]) in ("Pe", "Pf")
+            )
+            and not any(open_runs.values())
+        ):
+            cuts.append(i + 1)
+        i += 1
+    return cuts
+
+
+def _whole_reads(said: Sequence[str]) -> set[str]:
+    """Return each rejected response, as read, up to the end of each of its lines or sentences."""
+    return {
+        _read_retry_prose(rejected[:at])
+        for rejected in said
+        for at in (*_retry_cuts(rejected), len(rejected))
+    }
+
+
+def _after_retried_repeat(text: str, said: Sequence[str]) -> str:
+    """Return `text` from the end of its last whole line or sentence that repeats `said`.
+
+    `said` holds what the learner saw of each rejected response; `text` is the start of the
+    response retried after them. Unlike `_after_the_repeat` there is no length floor: a retry
+    is the same response asked again, so even a short stem written again is the same stem
+    twice. Only lines or sentences that end where one of `said` does are left out, so the new
+    part never starts mid-sentence or inside code, and a sentence cut short is shown.
+    """
+    reads = [_read_retry_prose(rejected) for rejected in said]
+    whole = _whole_reads(said)
+    cut = 0
+    for at in _retry_cuts(text):
+        read = _read_retry_prose(text[:at])
+        if not read:
+            # Whitespace before anything repeated is the response's own layout.
+            continue
+        if not any(rejected.startswith(read) for rejected in reads):
+            break
+        if read in whole:
+            cut = at
     return text[cut:]
+
+
+def _repeats_whole(text: str, said: Sequence[str]) -> bool:
+    """Whether `text` reads as a rejected response up to the end of a line or sentence.
+
+    A retry that stops short of that, such as an instruction cut down to fewer choices, is
+    a correction and is shown.
+    """
+    return _read_retry_prose(text) in _whole_reads(said)
 
 
 def _previous_turn_text(
@@ -546,15 +755,13 @@ class Engine:
         reference-validated arithmetic calculator. Semantic grades and question
         grouping still come from the model; no learner memory is written.
 
-        `feedback_contract` requires a model-declared feedback branch before
-        displaying supported returned text answers. Ordinary feedback uses review
-        on an existing tool; checking directions with an authored positive count
-        use interact.direction. Sources are checked before display, but the model
-        still chooses the grade/stage. Unspecified counts retain ordinary feedback.
-        Off preserves portable hosts' previous optional contract.
+        `feedback_contract` requires the model to declare its feedback branch
+        on the current tool. For an authored positive checking count, the
+        correction carries evidence in interact.feedback. The model supplies
+        the teaching text and chooses the grade and stage.
 
-        `stream_answer_feedback` streams ordinary prose for a uniquely anchored answer,
-        then allows a single request to repair missing or rejected tool calls.
+        `stream_answer_feedback` streams that prose for a uniquely anchored
+        answer and permits bounded repairs for missing or rejected calls.
 
         `buffer_model_responses` withholds each model response's text until its
         tools succeed or defer and discards the text if that response is retried.
@@ -631,7 +838,7 @@ class Engine:
                     interact,
                     # Navigation without a question must be able to omit the field.
                     strict=False,
-                    max_retries=3,
+                    max_retries=max(3, FEEDBACK_TOOL_RETRIES),
                     prepare=prepare_feedback_tool,
                     description=(interact.__doc__ or "")
                     + "\n"
@@ -640,6 +847,7 @@ class Engine:
                 Tool(
                     remember,
                     args_validator=validate_direction_call,
+                    max_retries=FEEDBACK_TOOL_RETRIES,
                     prepare=prepare_memory_tool if memory_admission else None,
                     description=(remember.__doc__ or "")
                     + "\n"
@@ -649,23 +857,32 @@ class Engine:
                     finish,
                     args_validator=validate_direction_call,
                     prepare=prepare_finish_tool,
+                    max_retries=FEEDBACK_TOOL_RETRIES,
                 ),
                 *(
                     [
                         Tool(
                             read_exercise_history,
                             args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
                         ),
                         Tool(
                             calculate_exercise_statistics,
                             args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
                         ),
                     ]
                     if exercise_statistics
                     else []
                 ),
                 *(
-                    [Tool(recall, args_validator=validate_direction_call)]
+                    [
+                        Tool(
+                            recall,
+                            args_validator=validate_direction_call,
+                            max_retries=FEEDBACK_TOOL_RETRIES,
+                        )
+                    ]
                     if memory_recall
                     else []
                 ),
@@ -729,7 +946,9 @@ class Engine:
         self, ctx: RunContext[Deps], messages: list[ModelMessage]
     ) -> list[ModelMessage]:
         if self.buffer_model_responses and not ctx.deps.feedback_contract:
-            return direction_history(messages, {}, ctx.deps.hidden_feedback_responses)
+            return visible_feedback_history(
+                messages, ctx.deps.hidden_feedback_responses
+            )
         if not ctx.deps.feedback_contract or ctx.deps.stream_answer_feedback:
             return messages
         return feedback_retry_history(
@@ -768,6 +987,12 @@ class Engine:
                 "see the prose from that response. Include any withheld teaching "
                 "with the corrected call, and include the complete question if withheld."
             )
+        else:
+            parts.append(
+                "This host shows your prose as you write it. If a tool call is rejected "
+                "and you are asked to correct it, the learner has already seen the prose "
+                "from that response: send the corrected call without writing that prose again."
+            )
         if render == "sandbox":
             parts.append(self.prompts.html_display)
         elif render == "generic":
@@ -804,9 +1029,9 @@ class Engine:
             instructions += "\n\n" + self.feedback_instructions
             if ctx.deps.stream_answer_feedback:
                 instructions += (
-                    "\n\nOrdinary teaching prose is shown as it arrives. In checking-direction "
-                    "correction, use only structured interact.feedback and no free prose. "
-                    "A repair requests only missing or rejected tool calls. Do not repeat teaching."
+                    "\n\nTeaching prose is shown as it arrives. In checking-direction "
+                    "correction, ask the question in prose before interact.feedback. "
+                    "On repair, supply only what is requested. Never repeat delivered teaching."
                 )
         if ctx.deps.authored_answer_reference is not None:
             instructions += answer_reference_instructions(
@@ -874,7 +1099,7 @@ class Engine:
         )
         for pending in session.pending:
             pending.spec = normalize_script_text_input(pending.spec, script_questions)
-            if pending.spec.question_owns_memory:
+            if pending.spec.question_owns_memory or pending.spec.generated_control:
                 session.interaction_specs[pending.tool_call_id] = pending.spec
         deps = Deps(
             authored_text=session.script.all_text(),
@@ -894,6 +1119,7 @@ class Engine:
             script_options=script_options(script_text) if uses_syntax else {},
             script_text_inputs=text_inputs,
             script_questions=script_questions,
+            interaction_specs=session.interaction_specs,
             translated_controls=bool(self.output_language),
             literal_interaction_markup=authored_interaction_markup(script_text),
             # The lesson's own script only: a brief or a reference document may show `?[继续]`
@@ -1239,17 +1465,27 @@ class Engine:
         # all again (general-education course, 2026-09-24). From that answer on, text is held
         # back while it reads as something this turn already said.
         said: list[str] = []
-        shown: list[str] = []
+        shown = deps.delivered_chunks
+        filtered_feedback: dict[int, str] = {}
         response_index = 0
         response_shown_start = 0
         shown_response = 0
+        # What the learner sees of each response whose tool call or output was rejected, as
+        # written and as read, and the retried response's text held back while it reads as
+        # one of them again. See `_retry_output`. `retry_dropped` is the start of the current
+        # response left out as such a repeat: still on screen, so still part of what it says.
+        retry_said: list[str] = []
+        retry_reads: list[str] = []
+        retry_holding = False
+        retry_held: list[str] = []
+        retry_dropped = ""
         after_pause = False
         history_saved = False
         was_interrupted = session.interrupted
         markup = InteractionMarkupFilter(deps.literal_interaction_markup)
         markup_noticed = False
         # Portable hosts may buffer an answer-feedback response. The course host
-        # streams ordinary prose and validates structured hints and actions separately.
+        # streams model prose and validates evidence and actions separately.
         buffer_direction = self.buffer_model_responses or (
             bool(deps.direction_sections) and not deps.stream_answer_feedback
         )
@@ -1346,16 +1582,58 @@ class Engine:
             holding = False
             return _release_held(_held_output(trim_repeat=True))
 
+        def _retry_output(text: str) -> list[Event]:
+            """Leave out what a retried response writes again of the rejected one.
+
+            Streamed prose is already on the learner's screen when a tool call in its
+            response is rejected, and the model asked again often starts over with the
+            same words -- a question stem shown twice, or once per rejection. Text is held
+            while it reads as the start of what was shown; the repeated lines or sentences
+            are dropped when it diverges, and all of it when the response goes on to its
+            tool call without diverging.
+            """
+            nonlocal retry_holding, retry_dropped
+            if not retry_holding:
+                return _display(text)
+            retry_held.append(text)
+            held_raw = "".join(retry_held)
+            read = _read_retry_prose(held_raw)
+            if any(rejected.startswith(read) for rejected in retry_reads):
+                return []
+            retry_holding = False
+            retry_held.clear()
+            remaining = _after_retried_repeat(held_raw, retry_said)
+            retry_dropped = held_raw[: len(held_raw) - len(remaining)]
+            return _display(remaining) if remaining else []
+
+        def _settle_retry() -> list[Event]:
+            """End the hold: drop a whole repeat, and show anything else held."""
+            nonlocal retry_holding, retry_dropped
+            if not retry_holding:
+                return []
+            held_raw = "".join(retry_held)
+            retry_holding = False
+            retry_held.clear()
+            if not held_raw.strip() or _repeats_whole(held_raw, retry_said):
+                retry_dropped = held_raw
+                return []
+            remaining = _after_retried_repeat(held_raw, retry_said)
+            retry_dropped = held_raw[: len(held_raw) - len(remaining)]
+            return _display(remaining) if remaining.strip() else []
+
         def _markup_output(displayed: str) -> list[Event]:
             """Keep the first suppressed question pending across intervening tools."""
             nonlocal markup_noticed
             if markup.invalid and not markup_noticed:
                 deps.interaction_markup_pending = True
                 markup_noticed = True
-            return _display(displayed) if displayed else []
+            return _retry_output(displayed) if displayed else []
 
-        def _text(text: str, *, from_model: bool = False) -> list[Event]:
-            if from_model and deps.feedback_repair_tools is not None:
+        def _model_text(text: str) -> list[Event]:
+            if (
+                deps.feedback_repair_tools is not None
+                and not deps.feedback_repair_prose
+            ):
                 return []
             if buffer_direction:
                 direction_chunks.append(text)
@@ -1363,7 +1641,7 @@ class Engine:
             return _markup_output(markup.feed(text))
 
         def _release_direction_chunks() -> list[Event]:
-            """Release unchanged ordinary text once this response has no direction call."""
+            """Release buffered model text after the response passes validation."""
             released: list[Event] = []
             for chunk in direction_chunks:
                 released.extend(_markup_output(markup.feed(chunk)))
@@ -1376,6 +1654,11 @@ class Engine:
         def _settle_markup() -> list[Event]:
             return _markup_output(markup.settle())
 
+        if deps.stream_answer_feedback and deps.direction_sections:
+            # A streamed feedback response with no terminal tool is retried by the output
+            # validator, whose per-run budget defaults to one: too few for both repairs.
+            # Only answer-feedback turns get more; other output retries stay bounded.
+            kwargs["retries"] = {"output": FEEDBACK_TOOL_RETRIES}
         try:
             async with self.agent.run_stream_events(prompt, **kwargs) as events:
                 async for ev in events:
@@ -1441,6 +1724,39 @@ class Engine:
                         # including one rejected by output validation with no tool event.
                         for e in _flush_markup():
                             yield e
+                        for e in _settle_retry():
+                            yield e
+                        request = next(
+                            (
+                                m
+                                for m in reversed(events.new_messages())
+                                if isinstance(m, ModelRequest)
+                            ),
+                            None,
+                        )
+                        if request is not None and any(
+                            isinstance(part, RetryPromptPart) for part in request.parts
+                        ):
+                            # Asked again after a rejection: what the rejected response
+                            # showed stays on screen, and text it left held back on a continue
+                            # is still to be shown. Each rejection is matched on its own, with
+                            # any start of it left out as a repeat of an earlier one.
+                            rejected = (
+                                retry_dropped
+                                + "".join(shown[response_shown_start:])
+                                + "".join(
+                                    chunk for at, chunk in held if at == response_index
+                                )
+                            )
+                            if rejected.strip():
+                                retry_said.append(rejected)
+                                # Compared as read: a retry may drop or add Markdown escapes.
+                                retry_reads.append(_read_retry_prose(rejected))
+                        else:
+                            retry_said.clear()
+                            retry_reads.clear()
+                        retry_holding = bool(retry_said)
+                        retry_dropped = ""
                         response_index += 1
                         response_shown_start = len(shown)
                     if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
@@ -1449,19 +1765,18 @@ class Engine:
                         for e in _settle_markup():
                             yield e
                         if ev.part.content and not silent:
-                            for e in _text(ev.part.content, from_model=True):
+                            for e in _model_text(ev.part.content):
                                 yield e
                     elif (
                         isinstance(ev, PartDeltaEvent)
                         and isinstance(ev.delta, TextPartDelta)
                         and not silent
                     ):
-                        for e in _text(ev.delta.content_delta, from_model=True):
+                        for e in _model_text(ev.delta.content_delta):
                             yield e
                     elif isinstance(ev, FunctionToolCallEvent):
                         if ev.part.tool_call_id in resumed:
                             continue
-                        direction_call = None
                         if buffer_direction or deps.stream_answer_feedback:
                             response = next(
                                 (
@@ -1476,25 +1791,18 @@ class Engine:
                                 if response is not None
                                 else None
                             )
-                            if response is not None:
-                                direction_call = next(
-                                    (
-                                        p
-                                        for p in response.parts
-                                        if isinstance(p, ToolCallPart)
-                                        and has_direction(p)
-                                    ),
-                                    None,
-                                )
-                            if problem or direction_call is not None:
-                                # Interact validates the structured call separately
-                                # from any prose already streamed by the host.
+                            if problem:
                                 direction_chunks.clear()
-                                if problem and response is not None:
+                                if response is not None:
                                     deps.hide_feedback_response(response)
-                            elif (
-                                deps.feedback_contract or self.buffer_model_responses
-                            ) and response is not None:
+                            elif response is not None and (
+                                deps.feedback_contract
+                                or self.buffer_model_responses
+                                or any(
+                                    isinstance(p, ToolCallPart) and has_direction(p)
+                                    for p in response.parts
+                                )
+                            ):
                                 # Validation is not tool success: later interaction guards
                                 # and argument checks can still request a retry.
                                 if response is not feedback_response:
@@ -1506,14 +1814,19 @@ class Engine:
                                 buffer_direction = False
                         for e in _flush_markup():
                             yield e
+                        for e in _settle_retry():
+                            yield e
                         if (
                             deps.stream_answer_feedback
-                            and direction_call is not None
-                            and deps.feedback_response_displayed
+                            and feedback_response is not None
+                            and (markup.invalid or retry_dropped)
+                            and has_direction(ev.part)
                         ):
-                            deps.displayed_direction_prose[
-                                direction_call.tool_call_id
-                            ] = "".join(shown[response_shown_start:])
+                            # Store only the model text that survived the stream
+                            # filters, including on a subsequent tool retry.
+                            filtered_feedback[id(feedback_response)] = "".join(
+                                shown[response_shown_start:]
+                            )
                         yield ToolCall(
                             id=ev.part.tool_call_id,
                             name=ev.part.tool_name,
@@ -1575,17 +1888,32 @@ class Engine:
                                 content=getattr(ev.part, "content", None),
                             )
                     elif isinstance(ev, AgentRunResultEvent):
+                        result = ev.result
+                        pending = (
+                            [
+                                PendingInteraction(
+                                    call.tool_call_id,
+                                    InteractionSpec.model_validate(
+                                        result.output.metadata.get(
+                                            call.tool_call_id, {}
+                                        )
+                                    ),
+                                )
+                                for call in result.output.calls
+                            ]
+                            if isinstance(result.output, DeferredToolRequests)
+                            else []
+                        )
+                        correction = any(
+                            item.spec.structured_correction for item in pending
+                        )
                         if feedback_response is not None:
                             calls = {
                                 p.tool_call_id
                                 for p in feedback_response.parts
                                 if isinstance(p, ToolCallPart)
                             }
-                            deferred = (
-                                {call.tool_call_id for call in ev.result.output.calls}
-                                if isinstance(ev.result.output, DeferredToolRequests)
-                                else set()
-                            )
+                            deferred = {item.tool_call_id for item in pending}
                             if calls <= feedback_completed | deferred:
                                 _, review = feedback_response_problem(
                                     deps, feedback_response
@@ -1595,10 +1923,8 @@ class Engine:
                                 deps.hide_feedback_response(feedback_response)
                                 direction_chunks.clear()
                             feedback_response = None
-                        if buffer_direction:
-                            if deps.direction_rendered or (
-                                deps.feedback_contract and deps.feedback_review is None
-                            ):
+                        if buffer_direction and not correction:
+                            if deps.feedback_contract and deps.feedback_review is None:
                                 direction_chunks.clear()
                             else:
                                 for e in _release_direction_chunks():
@@ -1606,20 +1932,20 @@ class Engine:
                             buffer_direction = False
                         for e in _flush_markup():
                             yield e
-                        result = ev.result
+                        for e in _settle_retry():
+                            yield e
                         # A resumed request may use a projected copy of an old initial prompt.
                         # Keep its original saved evidence and append only this run's messages.
                         session.messages = (
                             [
                                 *session.messages,
-                                *direction_history(
+                                *visible_feedback_history(
                                     without_answer_reference(
                                         result.new_messages(),
                                         deps.authored_answer_reference,
                                     ),
-                                    deps.direction_rendered,
                                     deps.hidden_feedback_responses,
-                                    displayed_prose=deps.displayed_direction_prose,
+                                    filtered_feedback,
                                 ),
                             ]
                             if session.started
@@ -1634,30 +1960,18 @@ class Engine:
                             session.messages, None
                         )
                         if self.buffer_model_responses:
-                            session.messages = direction_history(
+                            session.messages = visible_feedback_history(
                                 session.messages,
-                                deps.direction_rendered,
                                 deps.hidden_feedback_responses,
-                                displayed_prose=deps.displayed_direction_prose,
                             )
                         history_saved = True
-                        direction_pending: set[str] = set()
-                        if isinstance(result.output, DeferredToolRequests):
-                            for call in result.output.calls:
-                                if call.tool_call_id in deps.direction_rendered:
-                                    spec = InteractionSpec.model_validate(
-                                        result.output.metadata.get(
-                                            call.tool_call_id, {}
-                                        )
-                                    )
-                                    session.pending.append(
-                                        PendingInteraction(call.tool_call_id, spec)
-                                    )
-                                    if spec.question_owns_memory:
-                                        session.interaction_specs[call.tool_call_id] = (
-                                            spec
-                                        )
-                                    direction_pending.add(call.tool_call_id)
+                        session.pending.extend(pending)
+                        for item in pending:
+                            if (
+                                item.spec.question_owns_memory
+                                or item.spec.generated_control
+                            ):
+                                session.interaction_specs[item.tool_call_id] = item.spec
                         repeated = carried_on and _repeats_previous_turn(
                             session.messages,
                             deps.history_len,
@@ -1698,21 +2012,24 @@ class Engine:
                         if not session.interrupted:
                             session.request_inputs = []
                         session.usage = accumulate_usage(session.usage, result.usage)
-                        prepared_events: list[Event] = []
-                        for call_id in direction_pending:
-                            direction = deps.direction_rendered[call_id]
-                            if call_id in deps.displayed_direction_prose:
-                                direction = "\n\n" + direction
-                            prepared_events.extend(_text(direction))
-                        prepared_events.extend(_flush_markup())
-                        prepared_content = "".join(shown)
-                        for event in prepared_events:
-                            if direction_pending and isinstance(event, ContentDelta):
-                                yield event.model_copy(
-                                    update={"prepared_content": prepared_content}
-                                )
-                            else:
-                                yield event
+                        if correction:
+                            # Checkpoint model text and its pending input together. In
+                            # streaming mode the text has already reached the host.
+                            prepared_events = _release_direction_chunks()
+                            prepared_events.extend(_flush_markup())
+                            prepared_events.extend(_settle_retry())
+                            prepared_content = "".join(shown)
+                            if not any(
+                                isinstance(e, ContentDelta) for e in prepared_events
+                            ):
+                                prepared_events.append(ContentDelta(text=""))
+                            for event in prepared_events:
+                                if isinstance(event, ContentDelta):
+                                    yield event.model_copy(
+                                        update={"prepared_content": prepared_content}
+                                    )
+                                else:
+                                    yield event
                         if segmenter:
                             for e in self._segment(
                                 segmenter.finish(), seg_state, session, final=True
@@ -1724,17 +2041,9 @@ class Engine:
                             # in the same response as `finish`, the script's last question is
                             # still the learner's to answer, and the turn that takes the answer
                             # ends the lesson (see `_finished_in`).
-                            for call in result.output.calls:
-                                spec = InteractionSpec.model_validate(
-                                    result.output.metadata.get(call.tool_call_id, {})
-                                )
-                                pending = PendingInteraction(call.tool_call_id, spec)
-                                if call.tool_call_id not in direction_pending:
-                                    session.pending.append(pending)
-                                if spec.question_owns_memory:
-                                    session.interaction_specs[call.tool_call_id] = spec
+                            for item in pending:
                                 yield InteractionRequest(
-                                    id=pending.tool_call_id, spec=spec
+                                    id=item.tool_call_id, spec=item.spec
                                 )
                             yield TurnDone(reason="interaction", usage=session.usage)
                         elif deps.finished is not None:
@@ -1805,13 +2114,12 @@ class Engine:
                     )
                 session.messages = [
                     *session.messages,
-                    *direction_history(
+                    *visible_feedback_history(
                         without_answer_reference(
                             new_messages, deps.authored_answer_reference
                         ),
-                        deps.direction_rendered,
                         deps.hidden_feedback_responses,
-                        displayed_prose=deps.displayed_direction_prose,
+                        filtered_feedback,
                     ),
                 ]
                 session.messages = language_request_history(session.messages, None)
@@ -1837,6 +2145,9 @@ class Engine:
                 retryable=not budget_exceeded,
                 code="input_budget_exceeded" if budget_exceeded else None,
                 error_type=type(exc).__name__,
+                error_reason=(
+                    exc.reason if isinstance(exc, FeedbackRepairError) else None
+                ),
             )
             return
         finally:

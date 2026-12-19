@@ -794,7 +794,9 @@ export default function AdminOperationPromotionsPage() {
       includeCampaignCode: true,
     });
     if (!requestPayload) {
-      showDefaultToast(tPromotion('validation.referralCampaignJsonInvalid'));
+      showErrorToast(tPromotion('validation.referralCampaignJsonInvalid'), {
+        'data-failure-category': 'input',
+      });
       return;
     }
     await api.createAdminOperationPromotionReferralCampaign(requestPayload);
@@ -812,7 +814,9 @@ export default function AdminOperationPromotionsPage() {
       includeCampaignCode: false,
     });
     if (!requestPayload) {
-      showDefaultToast(tPromotion('validation.referralCampaignJsonInvalid'));
+      showErrorToast(tPromotion('validation.referralCampaignJsonInvalid'), {
+        'data-failure-category': 'input',
+      });
       return;
     }
     await api.updateAdminOperationPromotionReferralCampaign({
@@ -850,6 +854,7 @@ export default function AdminOperationPromotionsPage() {
     ) {
       showErrorToast(
         tPromotion('messages.packageCampaignProviderSyncRequired'),
+        { 'data-failure-category': 'billing' },
       );
       return;
     }
@@ -878,6 +883,7 @@ export default function AdminOperationPromotionsPage() {
         showErrorToast(
           actionError.message ||
             tPromotion('messages.packageCampaignProviderAttention'),
+          { 'data-failure-category': 'billing' },
         );
         return;
       }
@@ -1842,7 +1848,10 @@ export default function AdminOperationPromotionsPage() {
         <AdminTitle
           title={tPromotion('title')}
           tabs={
-            <TabsList className='h-9'>
+            <TabsList
+              scrollable
+              className='h-auto min-h-9 [&>[role=tab]]:px-2 sm:[&>[role=tab]]:px-3'
+            >
               <TabsTrigger value='coupons'>
                 {tPromotion('tabs.coupons')}
               </TabsTrigger>

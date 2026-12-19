@@ -60,8 +60,8 @@ services:
       - ai-shifu-mysql
       - ai-shifu-redis
     restart: unless-stopped
-  ai-shifu-cook-web:
-    container_name: ai-shifu-cook-web
+  ai-shifu-web:
+    container_name: ai-shifu-web
     image: aishifu/ai-shifu-web:latest
     env_file:
       - ./.env
@@ -74,13 +74,16 @@ services:
       - ai-shifu-proxy
 
   ai-shifu-nginx:
+    labels:
+      # Recreate the gateway when its statically resolved Web upstream changes.
+      ai-shifu.web-upstream: ai-shifu-web
     container_name: ai-shifu-nginx
     image: nginx:stable
     ports:
       - "8080:8080"
     depends_on:
       - ai-shifu-api
-      - ai-shifu-cook-web
+      - ai-shifu-web
     restart: unless-stopped
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf

@@ -954,6 +954,7 @@ describe('AdminOperationCreditNotificationsPage', () => {
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith({
+        variant: 'destructive',
         title: 'module.operationsCreditNotifications.messages.requeueFailed',
         description: 'queue unavailable',
       });

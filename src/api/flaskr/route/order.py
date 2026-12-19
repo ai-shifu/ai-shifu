@@ -1,6 +1,6 @@
 """Expose order HTTP routes."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 from flask import Flask, Response, request
 
@@ -39,7 +39,7 @@ from flaskr.service.shifu.shifu_draft_funcs import (
     get_shifu_published_list,
 )
 from flaskr.service.shifu.utils import get_shifu_creator_bid
-from flaskr.util.datetime import parse_naive_utc
+from flaskr.util.datetime import parse_naive_utc, to_naive_utc
 
 
 def register_order_handler(app: Flask, path_prefix: str) -> Flask:
@@ -88,9 +88,7 @@ def register_order_handler(app: Flask, path_prefix: str) -> Flask:
             parsed = datetime.fromisoformat(normalized)
         except ValueError:
             raise_param_error(field_name)
-        if parsed.tzinfo is not None:
-            parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-        return parsed
+        return to_naive_utc(parsed)
 
     def _parse_admin_pagination() -> tuple[int, int]:
         page_index = request.args.get("page_index", 1)

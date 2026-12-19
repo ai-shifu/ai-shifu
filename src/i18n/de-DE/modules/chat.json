@@ -9,6 +9,12 @@
   "classroomTitlePlaceholderTips": "Im Unterrichtsmodus werden nur Folien angezeigt. Drücken Sie F für den Vollbildmodus und wechseln Sie mit den Pfeiltasten oder der Leertaste zwischen den Folien.",
   "closeCatalog": "Katalog schließen",
   "contentGenerationUnavailable": "Die Generierung von Inhalten ist vorübergehend nicht verfügbar. Bitte versuchen Sie es später noch einmal.",
+  "debugConsole": {
+    "clear": "Leeren",
+    "empty": "Warten auf Konsolenausgabe…",
+    "entryCount": "{count, plural, one {# Protokolleintrag auf dieser Seite erfasst} other {# Protokolleinträge auf dieser Seite erfasst}}",
+    "title": "Debug-Konsole"
+  },
   "generating": "Illustration wird erstellt …",
   "imageInputInvalid": "Bis zu 4 JPEG-, PNG- oder WebP-Bilder mit jeweils höchstens 5 MB.",
   "imageUploadFailed": "Bild-Upload fehlgeschlagen. Bitte erneut versuchen.",
@@ -40,6 +46,8 @@
   "listenModeTtsDisabled": "Der Hörmodus ist für diesen Kurs nicht aktiviert.",
   "listenPlaybackSpeedAriaLabel": "Wiedergabegeschwindigkeit: {speed}",
   "listenPlaybackSpeedLabel": "Wiedergabegeschwindigkeit",
+  "listenPlaybackSpeedValue": "{speed}x",
+  "liveVoiceActive": "Der Sprachchat ist aktiv.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Das Limit für aktive Sprachsitzungen auf dieser Website wurde erreicht.",
     "global_credentials": "Die Höchstzahl noch gültiger Sprachzugangsdaten für die gesamte Website wurde erreicht.",
@@ -49,6 +57,9 @@
     "user_mint_rate": "Sie starten Sprachsitzungen zu häufig.",
     "worker_credentials": "Die Höchstzahl der Sprachzugangsdaten für diesen Dienstprozess wurde erreicht."
   },
+  "liveVoiceDiagnosticCode": "({code})",
+  "liveVoiceDiagnosticWebSocketCode": "({code}; WebSocket {closeCode})",
+  "liveVoiceEnd": "Sprachchat beenden",
   "liveVoiceErrorStages": {
     "heartbeat": "Aufrechterhaltung der Sprachsitzung",
     "resume": "Wiederaufnahme der Sprachsitzung",
@@ -77,9 +88,12 @@
     "websocket_failed": "Die Sprachverbindung konnte nicht hergestellt werden. Der Browser hat keine genaue Ursache gemeldet. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut."
   },
   "liveVoiceMicrophoneOptional": "Das Mikrofon ist nicht verfügbar. Sie können weiterhin Fragen eintippen und Antworten anhören oder das Mikrofon erneut aktivieren.",
+  "liveVoiceMute": "Mikrofon stummschalten",
+  "liveVoicePlaceholder": "Rückfrage stellen",
+  "liveVoiceSend": "Senden",
   "liveVoiceStartMicrophone": "Mikrofon einschalten",
-  "liveVoiceStopMicrophone": "Mikrofon ausschalten",
   "liveVoiceTextTooLong": "Ihre Frage ist zu lang. Bitte verwenden Sie nicht mehr als 8000 Zeichen.",
+  "liveVoiceUnmute": "Stummschaltung aufheben",
   "loading": "Laden...",
   "markdownFlow": "MarkdownFlow",
   "noMoreLessons": "Sie haben alle Kapitel abgeschlossen.",

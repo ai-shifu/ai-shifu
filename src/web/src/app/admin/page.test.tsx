@@ -1,7 +1,14 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import api from '@/api';
 import { copyText } from '@/lib/text-utils';
+import { useUiLayoutStore } from '@/store/use-ui-layout-store';
 
 import AdminPage from './page';
 
@@ -192,7 +199,7 @@ jest.mock('@/components/ui/AlertDialog', () => ({
     open,
     children,
   }: React.PropsWithChildren<{ open: boolean }>) =>
-    open ? <div>{children}</div> : null,
+    open ? <div role='alertdialog'>{children}</div> : null,
   AlertDialogAction: ({
     children,
     onClick,
@@ -236,11 +243,6 @@ jest.mock('@/components/ErrorDisplay', () => ({
   default: ({ errorMessage }: { errorMessage: string }) => (
     <div>{errorMessage}</div>
   ),
-}));
-
-jest.mock('@/components/MobileUnsupportedDialog', () => ({
-  __esModule: true,
-  default: () => null,
 }));
 
 jest.mock('@/components/shifu-setting/ShifuPermissionDialog', () => ({
@@ -376,6 +378,15 @@ describe('AdminPage', () => {
 
   afterEach(() => {
     consoleInfoSpy.mockRestore();
+    act(() => useUiLayoutStore.setState(useUiLayoutStore.getInitialState()));
+  });
+
+  test('opens the course list on mobile without a warning dialog', async () => {
+    useUiLayoutStore.setState({ inMobile: true });
+    render(<AdminPage />);
+
+    expect(await screen.findByText('Course 1')).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   test('tracks manual course creation attempts and results without free-form course fields', async () => {

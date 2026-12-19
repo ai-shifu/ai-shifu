@@ -369,6 +369,9 @@ export function AdminBillingProviderPricesPanel() {
         const actionFailedValidation =
           action === 'activate' && validationResult?.valid === false;
         toast({
+          'data-failure-category': actionFailedValidation
+            ? 'billing'
+            : undefined,
           title: t(
             `module.billing.admin.providerPrices.toast.${action}${
               actionFailedValidation ? 'Failed' : 'Success'
@@ -380,6 +383,7 @@ export function AdminBillingProviderPricesPanel() {
         await mutate();
       } catch (err) {
         toast({
+          'data-failure-category': 'billing',
           title: t(`module.billing.admin.providerPrices.toast.${action}Failed`),
           description: err instanceof Error ? err.message : undefined,
           variant: 'destructive',
@@ -440,6 +444,8 @@ export function AdminBillingProviderPricesPanel() {
               ? formatIssues(t, validationResult.errors)
               : formatIssues(t, validationResult.warnings);
           toast({
+            'data-failure-category':
+              validationResult?.valid === false ? 'billing' : undefined,
             title: t(
               `module.billing.admin.providerPrices.toast.${
                 validationResult?.valid === false
@@ -453,6 +459,7 @@ export function AdminBillingProviderPricesPanel() {
           });
         } catch (err) {
           toast({
+            'data-failure-category': 'billing',
             title: t(
               'module.billing.admin.providerPrices.toast.validateFailed',
             ),
@@ -469,6 +476,7 @@ export function AdminBillingProviderPricesPanel() {
       await mutate();
     } catch (err) {
       toast({
+        'data-failure-category': 'billing',
         title: t('module.billing.admin.providerPrices.toast.createFailed'),
         description: err instanceof Error ? err.message : undefined,
         variant: 'destructive',

@@ -17,7 +17,7 @@ activity, and observed cohorts. It does not return account identifiers.
 ## Identity and supported schema
 
 The backend sends the authenticated AI-Shifu account's `user_id` as Umami's
-`payload.id`, matching Cook Web's `umami.identify(user_id)`. Umami documents
+`payload.id`, matching Web frontend's `umami.identify(user_id)`. Umami documents
 [Distinct IDs](https://docs.umami.is/docs/distinct-ids) as available since
 2.18.0. Check the deployed collector version and an actual stored event before
 enabling production reporting; acceptance of an HTTP request alone does not
@@ -70,11 +70,11 @@ Set these `psql` variables before running the SQL below:
 
 | Variable | Value |
 | --- | --- |
-| `website_id` | The configured Umami website UUID shared by Cook Web and backend events |
+| `website_id` | The configured Umami website UUID shared by the Web frontend and backend events |
 | `rollout_utc` | UTC timestamp of the beginning of verified, continuous identity and event coverage |
 | `complete_before_utc` | Exclusive UTC cutoff at a completed Asia/Shanghai day boundary, including an appropriate delivery/replication lag allowance |
 | `report_start_day` | First requested reporting date, in `YYYY-MM-DD` Asia/Shanghai calendar form |
-| `web_hosts` | PostgreSQL text array of the exact current Cook Web hostnames for this website, for example `'{host-one.invalid,host-two.invalid}'`; populate from deployment configuration |
+| `web_hosts` | PostgreSQL text array of the exact current Web frontend hostnames for this website, for example `'{host-one.invalid,host-two.invalid}'`; populate from deployment configuration |
 
 Use a credential manager or an existing protected connection configuration for
 the replica connection. Do not put a database password in a report, repository,
@@ -129,7 +129,7 @@ Old creation/publish stage events are not added to these request records.
 Account activity requires at least one valid v1 or v2 request with
 `outcome=success` and a stored account ID on that day. Failures do not create
 active days or cohort entries. Combined activity is the union of successful Skill account-days and
-identified Cook Web pageview/custom-event account-days (`event_type` 1 or 2)
+identified Web frontend pageview/custom-event account-days (`event_type` 1 or 2)
 on the explicit host allowlist. It does not include arbitrary backend events,
 performance telemetry, or every HTTP request. The host allowlist must not
 contain the backend's synthetic `server.ai-shifu` hostname. Web-only rows
@@ -426,7 +426,7 @@ responses do not establish acceptance. Bot filtering may return HTTP 200 with
 `{"beep":"boop"}` without storing anything. Before relying on a report, verify
 one controlled successful Skill request,
 one business failure delivered as HTTP 200, one export response, and one
-identified Cook Web event for the same test account. Confirm that successes
+identified Web frontend event for the same test account. Confirm that successes
 join to the same `distinct_id` while failure-only days do not become active;
 then run the aggregate query without exporting that account identifier.
 Exercise two Agents on the same account-day to check that native Browser is

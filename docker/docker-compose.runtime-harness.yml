@@ -46,11 +46,11 @@ services:
     volumes:
       - ../scripts/harness/interaction_model_stub.py:/harness/interaction_model_stub.py:ro
 
-  ai-shifu-cook-web-dev:
+  ai-shifu-web-dev:
     build:
       context: ..
       dockerfile: src/web/Dockerfile
-    image: ai-shifu-cook-web-dev:latest
+    image: ai-shifu-web-dev:latest
     env_file:
       - ./.env
     environment:
@@ -68,7 +68,7 @@ services:
     ports:
       - "127.0.0.1:${AI_SHIFU_WEB_PORT:-8080}:8080"
     depends_on:
-      - ai-shifu-cook-web-dev
+      - ai-shifu-web-dev
       - ai-shifu-api-dev
     volumes:
       - ./nginx.dev.conf:/etc/nginx/nginx.conf:ro

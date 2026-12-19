@@ -909,6 +909,7 @@ class RuntimeConfigDTO(BillingBaseDTO):
     """Represent the runtime config API payload."""
 
     wechat_app_id: str = Field(alias="wechatAppId")
+    course_upload_max_bytes: int = Field(gt=0, alias="courseUploadMaxBytes")
     learner_image_storage_prefixes: list[str] = Field(
         default_factory=list, alias="learnerImageStoragePrefixes"
     )

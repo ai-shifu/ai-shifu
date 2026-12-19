@@ -31,10 +31,23 @@ describe('aiServiceToast', () => {
         dedupeKey: 'ai-service-unavailable',
         title: 'module.chat.contentGenerationUnavailable',
         variant: 'destructive',
-        duration: 8000,
       }),
     );
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('uses the unknown icon when the preview has no error message', () => {
+    showAiServiceErrorToast({
+      message: '',
+      fallbackMessage: 'Unknown error',
+      fallbackCategory: 'unknown',
+    });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Unknown error',
+        'data-failure-category': 'unknown',
+      }),
+    );
   });
 
   it('keeps non-AI business errors on the regular toast path', () => {

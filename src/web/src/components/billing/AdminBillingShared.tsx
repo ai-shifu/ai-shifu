@@ -44,9 +44,9 @@ export type AdminBillingConfigStatusMap = Record<
 >;
 
 export const ADMIN_BILLING_TABS_LIST_CLASSNAME =
-  'h-auto w-fit justify-start rounded-xl bg-[var(--base-muted,#F5F5F5)] p-1 text-[var(--base-muted-foreground,#737373)]';
+  'h-auto rounded-xl bg-[var(--base-muted,#F5F5F5)] p-1 text-[var(--base-muted-foreground,#737373)]';
 export const ADMIN_BILLING_TABS_TRIGGER_CLASSNAME =
-  'h-auto rounded-lg px-7 py-2 text-sm font-medium text-[var(--base-muted-foreground,#737373)] data-[state=active]:bg-white data-[state=active]:text-[var(--base-foreground,#0A0A0A)] data-[state=active]:shadow-sm';
+  'h-auto rounded-lg px-3 py-2 lg:px-7 text-sm font-medium text-[var(--base-muted-foreground,#737373)] data-[state=active]:bg-white data-[state=active]:text-[var(--base-foreground,#0A0A0A)] data-[state=active]:shadow-sm';
 export const ADMIN_BILLING_CONFIG_STATUS_EVENT =
   'admin-billing-config-status-change';
 

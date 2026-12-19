@@ -5,8 +5,9 @@
 
 """Implement user account and authentication operations."""
 
+import hashlib
+import re
 import uuid
-from urllib.parse import urlsplit
 
 from flask import Flask
 from flaskr.api.wechat import get_wechat_access_token
@@ -21,11 +22,12 @@ from flaskr.service.common.oss_utils import (
     create_oss_bucket,
     get_image_content_type,
     get_oss_config,
-    is_oss_profile_configured,
     warm_up_cdn,
 )
 from flaskr.service.common.storage import (
+    STORAGE_PROVIDER_LOCAL,
     STORAGE_PROVIDER_OSS,
+    StorageUploadResult,
     get_local_storage_path,
     upload_to_storage,
 )
@@ -45,30 +47,6 @@ from .utils import generate_token
 
 # generate temp user for anonymous user
 # written by yfge
-
-
-def _try_delete_local_file_by_url(app: Flask, url: str) -> None:
-    if not url:
-        return
-
-    parsed = urlsplit(url)
-    path = parsed.path or ""
-    marker = "/storage/"
-    idx = path.find(marker)
-    if idx < 0:
-        return
-
-    rest = path[idx + len(marker) :].lstrip("/")
-    if "/" not in rest:
-        return
-
-    profile, object_key = rest.split("/", 1)
-    try:
-        file_path = get_local_storage_path(profile, object_key)
-        if file_path.is_file():
-            file_path.unlink(missing_ok=True)
-    except Exception as exc:
-        app.logger.warning("Failed to delete local storage file: %s", exc)
 
 
 def generate_temp_user(
@@ -233,89 +211,81 @@ def _wechat_identifiers(app_id: str, open_id: str, union_id: str) -> tuple[str, 
     )
 
 
-def _delete_uploaded_avatar(app: Flask, result: object) -> None:
-    """Best-effort removal of an avatar object this request just uploaded."""
-    _try_delete_local_file_by_url(app, getattr(result, "url", ""))
-    if getattr(result, "provider", "") != STORAGE_PROVIDER_OSS:
-        return
+def _previous_avatar_key(old_url: str, uploaded: StorageUploadResult) -> str | None:
+    """Recognize a prior upload in the same account namespace and storage location."""
+    if not old_url or old_url == uploaded.url:
+        return None
+    directory, _, leaf = old_url.rpartition("/")
+    if not re.fullmatch(r"[0-9a-f]{32}", leaf):
+        return None
+    if not uploaded.url.endswith("/" + uploaded.object_key):
+        return None
+    # Both URL builders append the server-selected, owner-scoped object key.
+    # Legacy, external, and other accounts' URLs are display references only.
+    if directory != uploaded.url.rpartition("/")[0]:
+        return None
+    return f"{uploaded.object_key.rpartition('/')[0]}/{leaf}"
+
+
+def _delete_avatar_object(
+    app: Flask, uploaded: StorageUploadResult, object_key: str
+) -> None:
+    """Best-effort deletion from the provider that owns this avatar object."""
     try:
-        config = get_oss_config(OSS_PROFILE_DEFAULT)
-        bucket = create_oss_bucket(config)
-        object_key = getattr(result, "object_key", "")
-        if object_key and bucket.object_exists(object_key):
-            bucket.delete_object(object_key)
+        if uploaded.provider == STORAGE_PROVIDER_LOCAL:
+            get_local_storage_path(OSS_PROFILE_DEFAULT, object_key).unlink(
+                missing_ok=True
+            )
+        elif uploaded.provider == STORAGE_PROVIDER_OSS:
+            config = get_oss_config(OSS_PROFILE_DEFAULT)
+            if config.bucket != uploaded.bucket:
+                return
+            bucket = create_oss_bucket(config)
+            if bucket.object_exists(object_key):
+                bucket.delete_object(object_key)
     except Exception as exc:
-        app.logger.warning("Failed to delete orphaned OSS avatar object: %s", exc)
+        app.logger.warning("Avatar cleanup failed: %s", type(exc).__name__)
 
 
 def upload_user_avatar(app: Flask, user_id: str, avatar: object) -> str:
-    """Upload user avatar."""
-    # Uploading is an external side effect performed inside the transaction.
-    # When that transaction rolls back the account keeps its previous avatar
-    # URL, so the object uploaded here is unreachable and has to go with it.
-    uploaded: list[object] = []
-    try:
-        return _replace_user_avatar(app, user_id, avatar, uploaded=uploaded)
-    except Exception:
-        for orphan in uploaded:
-            _delete_uploaded_avatar(app, orphan)
-        raise
+    """Replace the account's avatar and clean up only its own stored objects."""
+    uow.require_transaction_owner("upload_user_avatar", app)
+    with app_context_scope(app):
+        with unit_of_work():
+            entity = get_user_entity_by_bid(user_id)
+            if not entity:
+                raise_error("USER.USER_NOT_FOUND")
+            owner_id = entity.user_bid
 
-
-def _replace_user_avatar(
-    app: Flask, user_id: str, avatar: object, *, uploaded: list[object]
-) -> str:
-    with app_context_scope(app), unit_of_work():
-        aggregate = load_user_aggregate(user_id)
-        if not aggregate:
-            raise_error("USER.USER_NOT_FOUND")
-
-        entity = get_user_entity_by_bid(user_id, include_deleted=True)
-        if not entity:
-            raise_error("USER.USER_NOT_FOUND")
-
-        file_id = uuid.uuid4().hex
-        old_avatar = aggregate.avatar
-
-        def delete_previous_avatar() -> None:
-            _try_delete_local_file_by_url(app, old_avatar)
-            if is_oss_profile_configured(OSS_PROFILE_DEFAULT):
-                try:
-                    config = get_oss_config(OSS_PROFILE_DEFAULT)
-                    bucket = create_oss_bucket(config)
-                    old_file_id = old_avatar.split("/")[-1]
-                    if old_file_id and bucket.object_exists(old_file_id):
-                        bucket.delete_object(old_file_id)
-                except Exception as exc:
-                    app.logger.warning("Failed to delete OSS avatar object: %s", exc)
-
-        if old_avatar:
-            # Remove the previous object only once the new URL is durable: a
-            # rollback restores the old URL, which must still resolve.
-            uow.on_commit(delete_previous_avatar)
-
+        namespace = hashlib.sha256(owner_id.encode("utf-8")).hexdigest()
         result = upload_to_storage(
             app,
             file_content=avatar,
-            object_key=file_id,
+            object_key=f"avatars/{namespace}/{uuid.uuid4().hex}",
             content_type=get_image_content_type(avatar.filename),
             profile=OSS_PROFILE_DEFAULT,
             warm_up=False,
         )
-        # Remember it before anything else can fail, so the caller can undo it.
-        uploaded.append(result)
-        update_user_entity_fields(entity, avatar=result.url)
+        try:
+            with unit_of_work():
+                # Another upload may have finished while this file was in transit.
+                entity = get_user_entity_by_bid(owner_id, for_update=True)
+                if not entity:
+                    raise_error("USER.USER_NOT_FOUND")
+                old_key = _previous_avatar_key(entity.avatar, result)
+                update_user_entity_fields(entity, avatar=result.url)
+                if old_key:
+                    uow.on_commit(lambda: _delete_avatar_object(app, result, old_key))
+                if result.provider == STORAGE_PROVIDER_OSS:
 
-        if result.provider == STORAGE_PROVIDER_OSS:
+                    def warm_up() -> None:
+                        config = get_oss_config(OSS_PROFILE_DEFAULT)
+                        if not warm_up_cdn(app, result.url, config):
+                            app.logger.warning("Avatar CDN warm-up failed")
 
-            def warm_up() -> None:
-                config = get_oss_config(OSS_PROFILE_DEFAULT)
-                if not warm_up_cdn(app, result.url, config):
-                    app.logger.warning(
-                        "The user avatar URL is inaccessible, but the URL continues to be returned"
-                    )
-
-            # Warm the CDN only once the new avatar URL is durable.
-            uow.on_commit(warm_up)
+                    uow.on_commit(warm_up)
+        except Exception:
+            _delete_avatar_object(app, result, result.object_key)
+            raise
 
         return result.url

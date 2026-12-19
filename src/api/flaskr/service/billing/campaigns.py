@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +17,7 @@ from flaskr.service.common.models import (
 )
 from flaskr.service.common.pagination import normalize_pagination
 from flaskr.service.common.payment_channels import enabled_payment_providers
-from flaskr.util.datetime import now_utc
+from flaskr.util.datetime import now_utc, to_naive_utc
 from flaskr.util.uuid import generate_id
 from sqlalchemy import func
 
@@ -69,6 +68,8 @@ from .serializers import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from flask import Flask
 
 
@@ -757,8 +758,8 @@ def _coerce_required_datetime(
     parsed = coerce_datetime(value)
     if parsed is None and required:
         raise_param_error(parameter_name)
-    if parsed is not None and parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    if parsed is not None:
+        parsed = to_naive_utc(parsed)
     return parsed
 
 
@@ -1014,9 +1015,7 @@ def _assert_campaign_provider_discount_rule_unchanged(
 def _campaign_rule_datetime(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    if value.tzinfo is not None:
-        value = value.astimezone(UTC).replace(tzinfo=None)
-    return value.replace(microsecond=0)
+    return to_naive_utc(value).replace(microsecond=0)
 
 
 def _replace_campaign_products(

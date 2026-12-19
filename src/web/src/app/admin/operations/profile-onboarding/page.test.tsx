@@ -720,7 +720,6 @@ describe('ProfileOnboardingAdminPage', () => {
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'module.profileOnboarding.admin.saveCacheRefreshPending',
-          duration: 8000,
         }),
       ),
     );

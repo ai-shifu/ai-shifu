@@ -29,6 +29,8 @@ class InviteProfileDTO:
     reward_queue: list[dict[str, Any]] = field(default_factory=list)
     rules_copy_i18n_key: str = ""
     available: bool = True
+    trial_valid_days: int | None = None
+    trial_credit_amount: Decimal | None = None
 
     @classmethod
     def unavailable(cls) -> InviteProfileDTO:
@@ -65,6 +67,12 @@ class InviteProfileDTO:
                 else None
             ),
             "reward_credit_validity_days": self.reward_credit_validity_days,
+            "trial_valid_days": self.trial_valid_days,
+            "trial_credit_amount": (
+                str(self.trial_credit_amount)
+                if self.trial_credit_amount is not None
+                else None
+            ),
             "reward_cap_scope": self.reward_cap_scope,
             "reward_cap_count": self.reward_cap_count,
             "reward_granted_count": self.reward_granted_count,
@@ -82,6 +90,7 @@ class InvitePreviewDTO:
     recognized: bool
     invite_code: str = ""
     inviter_mobile_masked: str = ""
+    trial_valid_days: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this value as a dictionary."""
@@ -89,4 +98,5 @@ class InvitePreviewDTO:
             "recognized": self.recognized,
             "invite_code": self.invite_code,
             "inviter_mobile_masked": self.inviter_mobile_masked,
+            "trial_valid_days": self.trial_valid_days,
         }

@@ -284,7 +284,7 @@ export default function OrdersFilterPanel({
       collapsedCount={3}
       contentClassName={contentClassName}
       labelClassName={labelClassName}
-      collapsedGridClassName={ORDER_FILTER_GRID_CLASS}
+      collapsedGridClassName='gap-x-5 xl:grid-cols-3'
       expandedGridClassName={ORDER_FILTER_GRID_CLASS}
     />
   );

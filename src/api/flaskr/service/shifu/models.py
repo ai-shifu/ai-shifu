@@ -464,11 +464,6 @@ class DraftOutlineItem(db.Model):
         default="",
         comment="Prerequisite outline item business identifiers",
     )
-    # Retained only for schema compatibility until the follow-up migration.
-    # Runtime and authoring must not read or write this retired override.
-    llm_system_prompt = Column(
-        Text, nullable=False, default="", comment="LLM system prompt"
-    )
     ask_enabled_status = Column(
         SmallInteger,
         nullable=False,
@@ -796,11 +791,6 @@ class PublishedOutlineItem(db.Model):
         nullable=False,
         default="",
         comment="Prerequisite outline item business identifiers",
-    )
-    # Retained only for schema compatibility until the follow-up migration.
-    # Runtime and authoring must not read or write this retired override.
-    llm_system_prompt = Column(
-        Text, nullable=False, default="", comment="LLM system prompt"
     )
     ask_enabled_status = Column(
         SmallInteger,

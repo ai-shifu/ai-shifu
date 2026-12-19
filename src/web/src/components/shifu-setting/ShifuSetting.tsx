@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import React, {
   useCallback,
   useEffect,
@@ -11,7 +12,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { uploadFile } from '@/lib/file-upload';
-import { type ErrorWithCode } from '@/lib/request';
+import { type ErrorWithCode, getCurrentLanguageHeaders } from '@/lib/request';
 import { onSseJson, openSseStream } from '@/lib/sse-client';
 import { showAiServiceErrorToast } from '@/lib/ai-service-toast';
 import {
@@ -77,6 +78,7 @@ import { useEnvStore } from '@/store';
 import { TITLE_MAX_LENGTH } from '@/constants/ui-constants';
 import { useShifu, useUserStore } from '@/store';
 import { useTracking } from '@/hooks/use-tracking';
+import { useCourseUploadLimit } from '@/hooks/use-course-upload-limit';
 import { useBillingOverview } from '@/hooks/use-billing-data';
 import {
   AskProviderSchemaValidationError,
@@ -120,6 +122,8 @@ import {
 
 const asModelIndex = (model: string | null | undefined): ModelIndex | null =>
   model && /^[1-9]$/.test(model) ? (model as ModelIndex) : null;
+
+const DEFAULT_COURSE_KEYWORD = 'AIGC';
 
 interface Shifu {
   description: string;
@@ -226,13 +230,25 @@ export default function ShifuSettingDialog({
     billingEnabled &&
     billingOverview?.debug_allowed === false;
   const selectModelHint = t('module.shifuSetting.modelOptions.hint');
-  const [keywords, setKeywords] = useState(['AIGC']);
+  const [keywords, setKeywords] = useState([DEFAULT_COURSE_KEYWORD]);
+  const presentKeyword = (keyword: string) => {
+    if (keyword !== DEFAULT_COURSE_KEYWORD) {
+      return keyword;
+    }
+    const translated = t('module.shifuSetting.defaultKeyword', {
+      defaultValue: DEFAULT_COURSE_KEYWORD,
+    });
+    return translated && translated !== 'module.shifuSetting.defaultKeyword'
+      ? translated
+      : DEFAULT_COURSE_KEYWORD;
+  };
   const [shifuImage, setShifuImage] = useState<File | null>(null);
   const [imageError, setImageError] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedImageUrl, setUploadedImageUrl] = useState('');
   const { trackEvent } = useTracking();
+  const { checkFileSize, maxSize } = useCourseUploadLimit('cover');
   const { requestExclusive, releaseExclusive } = useExclusiveAudio();
   // Ask configuration state
   const [askModel, setAskModel] = useState('');
@@ -846,6 +862,7 @@ export default function ShifuSettingDialog({
         setCheckingTextMode(false);
         if (!available) {
           toast({
+            'data-failure-category': 'unavailable',
             title: t('module.shifuSetting.modelOptions.unavailable'),
             variant: 'destructive',
           });
@@ -872,6 +889,7 @@ export default function ShifuSettingDialog({
     const normalizedVoiceId = minimaxManualVoiceId.trim();
     if (!isValidMiniMaxCustomVoiceId(normalizedVoiceId)) {
       toast({
+        'data-failure-category': 'input',
         title: t('module.shifuSetting.minimaxManualVoiceInvalid'),
         variant: 'destructive',
       });
@@ -1081,12 +1099,14 @@ export default function ShifuSettingDialog({
   };
 
   // Handle image upload
-  const handleImageUpload = async e => {
-    const file = e.target.files[0];
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     if (file) {
-      // Validate file size
-      if (file.size > 2 * 1024 * 1024) {
-        setImageError(t('module.shifuSetting.fileSizeLimit'));
+      // Let the teacher retry the same file after a rejected upload.
+      e.target.value = '';
+      const sizeError = checkFileSize(file);
+      if (sizeError) {
+        setImageError(sizeError);
         setShifuImage(null);
         return;
       }
@@ -1106,12 +1126,11 @@ export default function ShifuSettingDialog({
         setIsUploading(true);
         setUploadProgress(0);
 
-        // Use the uploadFile function from file.ts
         const response = await uploadFile(
           file,
           '/api/shifu/upfile',
           undefined,
-          undefined,
+          getCurrentLanguageHeaders(),
           progress => {
             setUploadProgress(progress);
           },
@@ -1122,6 +1141,11 @@ export default function ShifuSettingDialog({
         }
 
         const res = await response.json();
+        if (res.code === 413) {
+          setImageError(res.message || t('module.shifuSetting.uploadFailed'));
+          setShifuImage(null);
+          return;
+        }
         if (res.code !== 0) {
           throw new Error(res.message);
         }
@@ -1185,6 +1209,7 @@ export default function ShifuSettingDialog({
         if (ttsEnabled && !providerForSubmit) {
           if (!ttsProviderToastShownRef.current && saveType === 'manual') {
             toast({
+              'data-failure-category': 'input',
               title: t('module.shifuSetting.ttsProviderRequiredTitle'),
               description: t('module.shifuSetting.ttsProviderRequiredDesc'),
               variant: 'destructive',
@@ -1320,6 +1345,10 @@ export default function ShifuSettingDialog({
       } catch (error) {
         if (!currentShifu?.readonly && error instanceof Error) {
           toast({
+            'data-failure-category': requestFailureCategory(
+              error,
+              error?.message ? 'operation' : 'unknown',
+            ),
             title: error.message || t('common.core.unknownError'),
             variant: 'destructive',
           });
@@ -1495,6 +1524,10 @@ export default function ShifuSettingDialog({
       }
       console.error('Failed to load shifu settings:', error);
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
         title:
           error instanceof Error
             ? error.message
@@ -1782,6 +1815,7 @@ export default function ShifuSettingDialog({
     const query = askPreviewQuery.trim();
     if (!query) {
       toast({
+        'data-failure-category': 'input',
         title: t('module.shifuSetting.askPreviewQuestionRequired'),
         variant: 'destructive',
       });
@@ -1793,6 +1827,10 @@ export default function ShifuSettingDialog({
       askConfigForSubmit = buildAskProviderConfigForSubmit();
     } catch (error) {
       toast({
+        'data-failure-category': requestFailureCategory(
+          error,
+          error instanceof Error ? 'operation' : 'unknown',
+        ),
         title:
           error instanceof Error
             ? error.message
@@ -1851,6 +1889,7 @@ export default function ShifuSettingDialog({
         showAiServiceErrorToast({
           message: error instanceof Error ? error.message : '',
           fallbackMessage: t('common.core.unknownError'),
+          fallbackCategory: 'unknown',
           includeUnknown: true,
           unavailableMessage: t('module.preview.aiDebugUnavailable'),
         });
@@ -1885,14 +1924,23 @@ export default function ShifuSettingDialog({
         onOpenChange={handleOpenChange}
       >
         <SheetTrigger asChild>
-          <div
-            className='flex items-center justify-center rounded-lg cursor-pointer'
+          <button
+            type='button'
+            aria-label={t('module.shifuSetting.title')}
+            className='flex items-center justify-center rounded-lg cursor-pointer max-lg:size-11'
+            onClick={event => {
+              if (event.detail === 0 && shifuId && !open) {
+                void trackEvent('creator_editor_control_activate', {
+                  control: 'settings_open',
+                });
+              }
+            }}
             {...buildOnboardingTargetProps(
               triggerTargetId || ONBOARDING_TARGET_IDS.editorSettingsEntry,
             )}
           >
             <Settings size={16} />
-          </div>
+          </button>
         </SheetTrigger>
         <SheetContent
           side='end'
@@ -1985,7 +2033,10 @@ export default function ShifuSettingDialog({
                     {t('module.shifuSetting.shifuAvatar')}
                   </p>
                   <span className='text-xs text-muted-foreground'>
-                    {t('module.shifuSetting.imageFormatHint')}
+                    {t('module.shifuSetting.imageFormatHint', {
+                      hasLimit: maxSize !== null,
+                      maxSize: maxSize ?? '',
+                    })}
                   </span>
                   <div className='flex flex-col gap-3'>
                     {uploadedImageUrl ? (
@@ -2565,7 +2616,7 @@ export default function ShifuSettingDialog({
                         variant='secondary'
                         className='flex items-center gap-1'
                       >
-                        {keyword}
+                        {presentKeyword(keyword)}
                         <button
                           type='button'
                           disabled={currentShifu?.readonly}

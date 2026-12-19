@@ -1,4 +1,4 @@
-# Cook Web Domain: lib
+# Web Frontend Domain: lib
 
 This module owns shared frontend infrastructure such as request handling,
 generated API wrappers, i18n helpers, normalization, and testable utility

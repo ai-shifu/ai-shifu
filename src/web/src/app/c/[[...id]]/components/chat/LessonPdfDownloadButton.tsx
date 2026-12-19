@@ -1,5 +1,7 @@
+import { useCallback, useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useTracking } from '@/hooks/use-tracking';
 import { Button } from '@/components/ui/Button';
 import {
   Tooltip,
@@ -21,6 +23,36 @@ export interface LessonPdfDownloadButtonProps extends LessonPdfDownloadState {
 export interface LessonPdfDownloadAction extends LessonPdfDownloadState {
   lessonId: string;
   onDownload: () => void;
+}
+
+export function useLessonPdfDownloadAction(lessonId?: string) {
+  const { trackEvent } = useTracking();
+  const [action, setAction] = useState<LessonPdfDownloadAction | null>(null);
+  const current = action?.lessonId === (lessonId || '') ? action : null;
+  const acceptDownload = useCallback(() => {
+    if (!current) {
+      return;
+    }
+    try {
+      void Promise.resolve(trackEvent('learner_lesson_pdf_download', {})).catch(
+        () => {},
+      );
+    } catch {
+      // Analytics delivery does not affect printing.
+    }
+    current.onDownload();
+  }, [current, trackEvent]);
+  return {
+    onLessonPdfActionChange: setAction,
+    lessonPdfButton: (
+      <LessonPdfDownloadButton
+        isContentReady={Boolean(current)}
+        isFollowUpStreaming={current?.isFollowUpStreaming ?? false}
+        isPreparing={current?.isPreparing ?? false}
+        onDownload={current ? acceptDownload : undefined}
+      />
+    ),
+  };
 }
 
 export default function LessonPdfDownloadButton({

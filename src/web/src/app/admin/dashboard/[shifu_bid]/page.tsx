@@ -375,14 +375,14 @@ export default function AdminDashboardCourseDetailPage() {
         value: formatCount(detail.metrics.order_count, emptyValue),
         tooltip: t('module.dashboard.detail.metricsTooltips.orderCount'),
         onClick: orderListUrl ? handleOrderClick : undefined,
-        actionLabel: `${t('module.dashboard.detail.metrics.orderCount')}-value`,
+        actionLabel: t('module.dashboard.detail.metrics.orderCount'),
       },
       {
         label: t('module.dashboard.detail.metrics.orderAmount'),
         value: formatOrderAmount(detail.metrics.order_amount, currencySymbol),
         tooltip: t('module.dashboard.detail.metricsTooltips.orderAmount'),
         onClick: orderListUrl ? handleOrderClick : undefined,
-        actionLabel: `${t('module.dashboard.detail.metrics.orderAmount')}-value`,
+        actionLabel: t('module.dashboard.detail.metrics.orderAmount'),
       },
       {
         label: t('module.dashboard.detail.metrics.learningLearners'),
@@ -404,14 +404,14 @@ export default function AdminDashboardCourseDetailPage() {
         value: formatCount(detail.metrics.total_follow_up_count, emptyValue),
         tooltip: t('module.dashboard.detail.metricsTooltips.totalQuestions'),
         onClick: followUpListUrl ? handleFollowUpClick : undefined,
-        actionLabel: `${t('module.dashboard.detail.metrics.totalQuestions')}-value`,
+        actionLabel: t('module.dashboard.detail.metrics.totalQuestions'),
       },
       {
         label: t('module.dashboard.detail.metrics.rating'),
         value: detail.metrics.rating_score || emptyValue,
         tooltip: t('module.dashboard.detail.metricsTooltips.rating'),
         onClick: ratingsPageUrl ? handleRatingClick : undefined,
-        actionLabel: `${t('module.dashboard.detail.metrics.rating')}-value`,
+        actionLabel: t('module.dashboard.detail.metrics.rating'),
       },
     ],
     [

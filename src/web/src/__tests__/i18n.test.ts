@@ -11,7 +11,7 @@ describe('i18n language normalization', () => {
       locales: {
         'en-US': { label: 'English' },
         'de-DE': { label: 'Deutsch' },
-        'es-ES': { label: 'Español (España)' },
+        'es-ES': { label: 'Español' },
         'zh-CN': { label: '中文' },
         'fr-FR': { label: 'Français' },
         'ar-SA': { label: 'العربية', rtl: true },
@@ -128,6 +128,27 @@ describe('i18n language normalization', () => {
     } finally {
       globalAny.window = prevWindow;
     }
+  });
+
+  test('gives crash screens the saved language before i18next is ready', () => {
+    jest.resetModules();
+    process.env.NEXT_PUBLIC_I18N_META = JSON.stringify({
+      default: 'en-US',
+      locales: {
+        'en-US': { label: 'English' },
+        'ur-PK': { label: 'اردو', rtl: true },
+      },
+    });
+    window.localStorage.setItem('preferred_language', 'ur_IN');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mocked = require('i18next') as { isInitialized: boolean };
+    mocked.isInitialized = true;
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { initialLanguage } = require('../i18n') as typeof import('../i18n');
+
+    expect(initialLanguage).toBe('ur-PK');
+    window.localStorage.removeItem('preferred_language');
   });
 
   test('persists an Urdu preference after a successful switch', async () => {

@@ -1,4 +1,10 @@
 .mainMenuModalWrapper {
+  // Radix disables hit testing outside its list. Keep sibling settings reachable
+  // while the desktop pointer moves between the parent menu and the flyout.
+  &:has(.languageTrigger[data-state='open']) {
+    pointer-events: auto;
+  }
+
   &.mobile {
     --account-menu-top-inset: calc(
       var(--mobile-chat-header-height, 44px) + 12px
@@ -44,18 +50,6 @@
     border-bottom: 1px solid var(--border, #e5e5e5);
   }
 
-  .languageRow {
-    .langDownIcon {
-      font-size: var(--font-size-5, 12px);
-    }
-
-    .languageRowLeft {
-      display: flex;
-      flex-flow: row nowrap;
-      align-items: center;
-    }
-  }
-
   .mainMenuModalRow {
     border: 0;
     background: transparent;
@@ -69,8 +63,35 @@
       background-color: var(--hover-color, rgba(0, 0, 0, 0.06));
     }
 
-    &.languageRowInner {
-      justify-content: space-between;
+    &.languageTrigger {
+      height: auto;
+      text-align: start;
+
+      &[data-state='open'] {
+        background-color: var(--hover-color, rgba(0, 0, 0, 0.06));
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
+      }
+
+      .rowTitle {
+        margin-inline-end: auto;
+      }
+
+      .rowTitle + span {
+        min-width: 0;
+        margin-inline: 8px 4px;
+        overflow: hidden;
+        color: var(--muted-foreground);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      svg {
+        flex-shrink: 0;
+      }
     }
 
     .rowIcon {

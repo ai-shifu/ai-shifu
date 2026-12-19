@@ -1,11 +1,31 @@
 {
   "__namespace__": "module.shifu",
+  "catalog": "Sommaire",
   "creationArea": {
     "descriptionPrefix": "Écrire au format",
     "descriptionSuffix": "pour guider l’enseignement par IA",
     "modeCode": "Pro",
     "modeText": "Simple",
     "title": "Prompts pédagogiques"
+  },
+  "draftRecovery": {
+    "actionFailed": "L’action a échoué. Vos modifications restent disponibles.",
+    "conflict": "« {lesson} » a une version enregistrée plus récente. Copiez vos modifications, puis chargez le brouillon enregistré pour les fusionner.",
+    "copied": "Modifications non enregistrées copiées",
+    "copy": "Copier les modifications",
+    "courseDescription": "Les leçons suivantes contiennent des modifications non enregistrées. Si vous continuez, le brouillon enregistré sera utilisé et vos modifications resteront dans cet éditeur.",
+    "discard": "Abandonner les modifications non enregistrées",
+    "discardDescription": "Abandonner vos modifications non enregistrées de « {lesson} » et utiliser le brouillon enregistré ?",
+    "failed": "Impossible d’enregistrer « {lesson} ». Vos modifications restent disponibles.",
+    "historyBlocked": "Récupérez ou abandonnez les modifications non enregistrées avant d’ouvrir l’historique de la leçon.",
+    "previewSaved": "Prévisualiser le brouillon enregistré",
+    "publishSaved": "Publier le brouillon enregistré",
+    "retry": "Réessayer l’enregistrement",
+    "returnToEditing": "Revenir à la modification",
+    "unnamedLesson": "Leçon sans titre",
+    "unsavedTitle": "Modifications de leçons non enregistrées",
+    "useSaved": "Utiliser le brouillon enregistré",
+    "validation": "« {lesson} » utilise un nom de variable réservé. Renommez la variable, puis réessayez d’enregistrer."
   },
   "history": {
     "backToDocument": "Retour au document",
@@ -30,7 +50,7 @@
     "copyTooltip": "Collez l’extrait à l’endroit voulu dans les prompts pédagogiques. Il s’affichera tel quel pendant la leçon",
     "description": "Découvrez l’expérience apprenant et voyez comment les prompts personnalisent les cours",
     "disabled": "Sélectionnez une leçon avant de déboguer.",
-    "empty": "Saisissez les prompts pédagogiques à gauche, puis cliquez sur « Déboguer » pour tester la simulation d’apprentissage",
+    "empty": "Saisissez les prompts pédagogiques, puis cliquez sur « Déboguer » pour tester la simulation d’apprentissage",
     "loading": "Génération de la simulation d’apprentissage…",
     "open": "Développer la simulation d’apprentissage",
     "personalInfoPlaceholder": "Saisir : {label}",

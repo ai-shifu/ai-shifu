@@ -7,6 +7,7 @@
     "language": "اللغة",
     "openSource": "المشروع مفتوح المصدر",
     "personalInfo": "إعدادات التخصيص",
-    "version": "الإصدار"
+    "version": "الإصدار",
+    "versionNumber": "v{version}"
   }
 }

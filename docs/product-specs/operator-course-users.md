@@ -97,4 +97,4 @@ Recommended response payload:
 
 - `admin_operations/courses_users.py` implements the operator user list.
 - `test_admin_course_detail.py` covers the related-user union, filters, and
-  redemption orders. The Cook Web course-detail suite covers the users tab.
+  redemption orders. The Web frontend course-detail suite covers the users tab.

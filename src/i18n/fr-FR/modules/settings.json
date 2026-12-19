@@ -5,7 +5,6 @@
   "confirmPassword": "Confirmer le mot de passe",
   "confirmPasswordEmpty": "Veuillez confirmer votre mot de passe",
   "currentPassword": "Mot de passe actuel",
-  "currentPasswordEmpty": "Veuillez saisir votre mot de passe actuel",
   "email": "E-mail",
   "memoryChanged": "Cette mémoire a changé. La liste a été actualisée ; vérifiez-la avant de supprimer à nouveau.",
   "memoryConfirm": "Supprimer la mémoire",
@@ -22,8 +21,9 @@
   "memoryTitle": "Mémoire du cours",
   "newPassword": "Nouveau mot de passe",
   "noContactMethod": "Veuillez d’abord lier un numéro de téléphone ou un e-mail",
-  "passwordChangeSuccess": "Mot de passe modifié",
   "passwordMismatch": "Les mots de passe ne correspondent pas",
+  "passwordResetNotice": "Après avoir modifié votre mot de passe, vous devrez vous reconnecter sur tous vos appareils, y compris celui-ci.",
+  "passwordResetSuccess": "Mot de passe modifié. Veuillez vous reconnecter.",
   "passwordSetSuccess": "Mot de passe mis à jour",
   "phone": "Téléphone",
   "resendCountdown": "{count, plural, one {Renvoyer dans # seconde} other {Renvoyer dans # secondes}}",
@@ -41,6 +41,8 @@
   "setPassword": "Définir le mot de passe",
   "verificationCode": "Code de vérification",
   "verificationCodeRequired": "Veuillez saisir le code de vérification",
+  "verifyByCode": "Vérifier avec un code",
   "verifyByEmail": "Code e-mail",
+  "verifyByPassword": "Vérifier avec le mot de passe actuel",
   "verifyByPhone": "Code téléphone"
 }

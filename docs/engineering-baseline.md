@@ -22,7 +22,7 @@ details behind those rules.
 | Check code quality | `lefthook run pre-commit --all-files` | Root directory |
 | Start all services (Docker) | `docker compose -f docker-compose.latest.yml up -d` | `cd docker` |
 | Start Docker dev stack (build local latest) | `./dev_in_docker.sh` | `cd docker` |
-| Build frontend dev image | `docker build ../src/web -t ai-shifu-cook-web-dev -f ../src/web/Dockerfile_DEV` | `cd docker` |
+| Build frontend dev image | `docker build ../src/web -t ai-shifu-web-dev -f ../src/web/Dockerfile_DEV` | `cd docker` |
 
 Before the standalone frontend dev image command, prepare the source revision
 from `docker/`:
@@ -780,6 +780,38 @@ for recovery and human-gate limitations.
 - Keep shared bundles under control
 - Cache API responses through the shared data layer
 - Debounce user input for search and similar flows
+
+### Toast reading time
+
+The Web frontend looks up the display time for a notification using the active locale
+and the visible text of its title, description and action. Whitespace counts as
+one space between words. Length is measured in grapheme clusters on browsers
+with `Intl.Segmenter`, with a Unicode code-point fallback. An explicit duration
+takes precedence, including zero for a persistent notification.
+
+Each locale has two reference messages. At or below the length of the incorrect
+image CAPTCHA message (`server.user.checkCodeError`), a toast stays for 4 seconds.
+At or above the lesson input capacity message
+(`server.learn.agentInputBudgetExceeded`), it stays for 12 seconds.
+
+The offline generator takes the message length’s fractional position between
+those two anchors, clamps it to the interval from zero to one, and calls it
+`t`. It stores `round(4000 + 8000 × t² × (3 − 2t))` milliseconds for each
+integer length. The curve starts and ends with a flat slope. The middle takes
+8 seconds. For English the anchors are 26 and 131 graphemes.
+
+| Position between anchors | Display time |
+| --- | --- |
+| 0% | 4.00 s |
+| 25% | 5.25 s |
+| 50% | 8.00 s |
+| 75% | 10.75 s |
+| 100% | 12.00 s |
+
+Run `node scripts/generate_toast_durations.mjs` after changing an anchor or
+adding a locale. Commit the updated table. The browser imports only the table
+and selects a value by length. Run `node scripts/generate_toast_durations.mjs
+--check` to verify the table against the translation catalogs.
 
 ## Environment Configuration
 

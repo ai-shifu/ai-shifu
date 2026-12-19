@@ -564,12 +564,13 @@ def agent_lesson_events(
                     # of provider details.
                     app.logger.error(
                         "lesson turn failed in the engine: shifu_bid=%s outline_bid=%s "
-                        "preview=%s engine_code=%s engine_error=%s",
+                        "preview=%s engine_code=%s engine_error=%s engine_reason=%s",
                         shifu_bid,
                         outline_bid,
                         preview_mode,
                         outcome.error_code,
                         outcome.error_type,
+                        outcome.error_reason,
                     )
                     raise_error("server.common.unknownError")
                 # A turn that ran out of content with the lesson not over is followed by the next,

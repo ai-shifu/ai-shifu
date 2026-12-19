@@ -1,3 +1,4 @@
+import { requestFailureCategory } from '@/lib/toast-variant';
 import { useUserStore } from '@/store';
 import { getStringEnv } from '@/lib/env-utils';
 import {
@@ -168,6 +169,10 @@ const buildRequestDebugPayload = (
 const handleApiError = (error: ErrorWithCode, showToast = true) => {
   if (showToast) {
     toast({
+      'data-failure-category': requestFailureCategory(
+        error,
+        error instanceof TypeError ? 'unavailable' : 'operation',
+      ),
       title: error.message || getRequestFallbackMessage(error),
       variant: 'destructive',
     });
@@ -381,6 +386,7 @@ export const handleBusinessCode = async (
       response.code === 9002
     ) {
       toast({
+        'data-failure-category': 'access',
         title: i18n.t('common.errors.noPermission'),
         variant: 'destructive',
       });
@@ -575,7 +581,13 @@ export class Request {
         });
       }
 
-      const response = await fetch(fullUrl, mergedConfig);
+      const response = await fetch(fullUrl, mergedConfig).catch(
+        (error: unknown) => {
+          // As with XHR, status 0 means the browser received no HTTP response.
+          if (error instanceof TypeError) Object.assign(error, { status: 0 });
+          throw error;
+        },
+      );
       const responseTraceHeaders = readTraceHeadersFromResponse(response);
       requestId = responseTraceHeaders.requestId || requestId;
       harnessRunId = responseTraceHeaders.harnessRunId || harnessRunId;

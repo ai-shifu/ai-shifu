@@ -299,6 +299,7 @@ export function CreditNotificationRecordsFilter({
       collapsedCount={3}
       surface='card'
       layoutPreset='operations'
+      labelClassName='min-w-28 text-right'
       activeFilter={
         activeOverviewCardKey
           ? {

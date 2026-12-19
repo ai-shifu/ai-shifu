@@ -46,7 +46,7 @@ async function event(
     duplicateProperty = null,
     sessionId = null,
     at = noon(day),
-    host = web ? "cook.test" : "server.ai-shifu",
+    host = web ? "web.test" : "server.ai-shifu",
     website = site,
     sessionWebsite = website,
     name = web || v2
@@ -178,7 +178,7 @@ await event("excluded-session-site", "2026-10-02", {
 });
 await event("excluded-pageview-kind", "2026-10-02", {
   eventType: 1,
-  host: "cook.test",
+  host: "web.test",
 });
 
 // Historical v1 carries six producer fields, including the fixed Skill ID.
@@ -197,7 +197,7 @@ for (const options of [
   { name: "" },
   { eventType: 2 },
   { host: "unlisted.test" },
-  { host: "cook.test" },
+  { host: "web.test" },
   { method: "POST" },
   { agent: "unrecognized-agent" },
   { operation: "freeform-operation" },
@@ -248,7 +248,7 @@ const base = {
   rollout_utc: "2026-09-30T17:00:00Z",
   complete_before_utc: "2026-11-02T16:00:00Z",
   report_start_day: "2026-10-02",
-  web_hosts: "{cook.test}",
+  web_hosts: "{web.test}",
 };
 async function report(overrides = {}) {
   const inputs = { ...base, ...overrides };
@@ -380,7 +380,7 @@ assert.equal(activity("2026-10-08", "all", late).skill_rolling_7, 4);
 for (const overrides of [
   { complete_before_utc: "2026-11-02T15:59:59Z" },
   { complete_before_utc: "2026-09-30T16:00:00Z" },
-  { web_hosts: "{cook.test,server.ai-shifu}" },
+  { web_hosts: "{web.test,server.ai-shifu}" },
   { report_start_day: "2026-12-01" },
 ]) {
   const empty = await report(overrides);

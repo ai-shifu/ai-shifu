@@ -345,6 +345,7 @@ html[dir='rtl'] {
   html.lesson-pdf-print [data-lesson-print-scroll] {
     position: static !important;
     display: block !important;
+    visibility: visible !important;
     width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
@@ -440,6 +441,7 @@ html[dir='rtl'] {
     [data-lesson-print-scroll]
     .content-render-custom-button-after-content,
   html.lesson-pdf-print [data-lesson-print-scroll] .copy-button,
+  html.lesson-pdf-print [data-lesson-print-scroll] .wrap-button,
   html.lesson-pdf-print
     [data-lesson-print-scroll]
     .content-render-iframe-sandbox

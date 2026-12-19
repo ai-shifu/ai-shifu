@@ -74,6 +74,11 @@ jobs:
       - name: Test installation configuration in all Compose modes
         run: python -m pytest scripts/test_prepare_env.py scripts/test_installation_config.py -q
 
+      - name: Smoke-test running Compose upgrades
+        env:
+          TEST_COMPOSE_UPGRADE_RUNTIME: "1"
+        run: python -m pytest scripts/test_installation_config.py -k running_compose_upgrade -q
+
   select-platforms:
     name: Select additional image checks
     runs-on: ubuntu-24.04

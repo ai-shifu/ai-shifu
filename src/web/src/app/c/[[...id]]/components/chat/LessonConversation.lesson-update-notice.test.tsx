@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { AppContext } from '../app-context';
 import { LessonConversation } from './LessonConversation';
 import LessonUpdateNotice from '../LessonUpdateNotice';
+import { extractCustomButtonAfterContentInnerHtml } from '@/lib/custom-button-after-content';
 
 jest.mock('@/hooks/use-lesson-reset-status', () => ({
   LESSON_RESET_LIMIT_REACHED_CODE: 4021,
@@ -1067,6 +1068,40 @@ describe('LessonConversation', () => {
       '扫码进入课程，获得一对一讲解与答疑',
     );
     expect(footer.nextElementSibling).toHaveAttribute('id', 'chat-box-bottom');
+  });
+
+  it('names the lesson ask button once', async () => {
+    mockLearningMode = 'read';
+
+    renderLessonConversation(
+      jest.fn(),
+      jest.fn(),
+      [
+        {
+          content: '课时正文',
+          element_bid: 'content-1',
+          isHistory: true,
+          type: 'content',
+        },
+      ],
+      false,
+      true,
+    );
+
+    const block = await screen.findByTestId('content-block-content-1');
+    const innerHtml = extractCustomButtonAfterContentInnerHtml(
+      block.textContent,
+    );
+    render(
+      <button
+        type='button'
+        dangerouslySetInnerHTML={{ __html: innerHtml }}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', { name: '追问', exact: true }),
+    ).toBeInTheDocument();
   });
 
   it('groups printable lesson sections under the print page width scope', async () => {

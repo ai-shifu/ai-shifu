@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from flaskr.service.billing.primitives import coerce_datetime, normalize_json_object
 
@@ -19,6 +19,9 @@ def test_coerce_datetime_normalizes_offset_iso_to_utc_naive() -> None:
         2025, 12, 31, 16, 0, 0
     )
     assert coerce_datetime("2026-01-01T00:00:00Z") == datetime(2026, 1, 1, 0, 0, 0)
+    aware = datetime(2026, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=8)))
+    assert coerce_datetime(aware) == datetime(2025, 12, 31, 16, 0, 0)
+    assert coerce_datetime(aware).tzinfo is None
 
 
 def test_normalize_json_object_serializes_datetimes_as_utc_z() -> None:

@@ -123,6 +123,7 @@ export function AdminBillingPageClient({
           <AdminTitle
             tabs={
               <TabsList
+                scrollable
                 data-testid='admin-billing-tabs'
                 className={ADMIN_TITLE_HEADLINE_TABS_LIST_CLASSNAME}
               >

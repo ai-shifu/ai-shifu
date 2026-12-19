@@ -37,7 +37,8 @@ jest.mock('@/store', () => ({
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string) =>
+      key === 'module.operationsConfig.fields.multiplierSuffix' ? 'x' : key,
   }),
 }));
 

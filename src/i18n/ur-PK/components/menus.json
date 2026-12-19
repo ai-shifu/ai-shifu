@@ -7,6 +7,7 @@
     "language": "زبان",
     "openSource": "اوپن سورس پروجیکٹ",
     "personalInfo": "ذاتی نوعیت کی ترتیبات",
-    "version": "ورژن"
+    "version": "ورژن",
+    "versionNumber": "v{version}"
   }
 }

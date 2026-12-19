@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ChatUi } from './ChatUi';
+import { useLessonPdfDownloadAction } from './LessonPdfDownloadButton';
 import {
   FRAME_LAYOUT_MOBILE,
   FRAME_LAYOUT_PAD_INTENSIVE,
@@ -38,8 +39,6 @@ jest.mock('@/store', () => ({
       courseAvatar: '',
       courseName: 'Test course',
     }),
-  useUiLayoutStore: (selector: (state: any) => unknown) =>
-    selector({ frameLayout: mockFrameLayout }),
 }));
 
 jest.mock('@/store/use-system-store', () => ({
@@ -129,12 +128,28 @@ const pdfAction = {
   onDownload: jest.fn(),
 };
 
+function ChatUiWithPdf(
+  props: Omit<
+    React.ComponentProps<typeof ChatUi>,
+    'lessonPdfButton' | 'onLessonPdfActionChange'
+  >,
+) {
+  const pdf = useLessonPdfDownloadAction(props.lessonId);
+  return (
+    <ChatUi
+      {...props}
+      {...pdf}
+    />
+  );
+}
+
 const createChatUi = (
   lessonId = 'lesson-1',
   titleLanguage?: string,
   contentLanguage?: string,
 ) => (
-  <ChatUi
+  <ChatUiWithPdf
+    frameLayout={mockFrameLayout}
     courseId='course-1'
     chapterId='chapter-1'
     chapterUpdate={jest.fn()}
@@ -308,6 +323,28 @@ describe('ChatUi lesson PDF action', () => {
     expect(pdfAction.onDownload).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the classroom lesson shell hidden on screen while the catalog is open', () => {
+    mockLearningMode = 'classroom';
+    mockFrameLayout = FRAME_LAYOUT_MOBILE;
+    const { rerender } = render(createChatUi());
+
+    expect(
+      document.querySelector('[data-lesson-print-shell="true"]'),
+    ).not.toHaveClass('invisible');
+
+    rerender(React.cloneElement(createChatUi(), { isNavOpen: true }));
+
+    expect(
+      document.querySelector('[data-lesson-print-shell="true"]'),
+    ).toHaveClass('invisible');
+
+    rerender(React.cloneElement(createChatUi(), { isNavOpen: false }));
+
+    expect(
+      document.querySelector('[data-lesson-print-shell="true"]'),
+    ).not.toHaveClass('invisible');
+  });
+
   it('uses the compact mode switch in narrow desktop layouts', () => {
     mockFrameLayout = FRAME_LAYOUT_PAD_INTENSIVE;
     mockShowLearningModeToggle = true;
@@ -333,7 +370,8 @@ describe('ChatUi runtime gate', () => {
 
   it('keeps the lesson shell visible without mounting the chat runtime', () => {
     render(
-      <ChatUi
+      <ChatUiWithPdf
+        frameLayout={mockFrameLayout}
         courseId='course-1'
         chapterId='chapter-1'
         chapterUpdate={jest.fn()}

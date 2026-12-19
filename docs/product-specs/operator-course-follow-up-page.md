@@ -354,7 +354,7 @@ serializes timestamps as UTC ISO-8601.
 ## Verification
 
 `test_admin_course_detail.py` covers the filtered list, timeline, and answer
-pairing across intervening blocks. The adjacent Cook Web follow-up page suite
+pairing across intervening blocks. The adjacent Web frontend follow-up page suite
 covers rendering and drawer behavior.
 
 - add focused backend tests for:
