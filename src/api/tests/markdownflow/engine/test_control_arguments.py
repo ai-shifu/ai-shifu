@@ -16,6 +16,8 @@ from markdownflow.engine import (
     ErrorEvent,
     InteractionRequest,
     InteractionResponseTurn,
+    InteractionSpec,
+    Option,
     ScriptBundle,
 )
 from markdownflow.engine.engine import Prompts
@@ -26,6 +28,7 @@ from markdownflow.engine.interaction_markup import (
 )
 from markdownflow.engine.script import parsed_script, render_first_prompt
 from markdownflow.engine.tools import (
+    _copies_only_this_control,
     _script_questions,
     control_arguments,
     render_controls_as_arguments,
@@ -34,7 +37,10 @@ from markdownflow.syntax.parser.interaction import InteractionParser
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
+    ModelResponse,
     RetryPromptPart,
+    TextPart,
+    ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
 )
@@ -426,6 +432,20 @@ async def test_a_lesson_does_not_open_on_a_control_with_nothing_said() -> None:
     assert _said(events) == "Paper bends easily when flat.\n\nWhy?"
     assert len([e for e in events if isinstance(e, InteractionRequest)]) == 1
     assert session.pending[0].tool_call_id == "why-2"
+
+
+def test_an_unbound_choice_only_dismisses_its_own_printed_tag() -> None:
+    questions = tuple(_script_questions("?[A | B]\n?[C | D]"))
+    args = control_arguments(questions[0])
+    spec = InteractionSpec(
+        type="single", question="", options=[Option(display="A"), Option(display="B")]
+    )
+    for question, expected in zip(questions, (True, False), strict=True):
+        tag = "<control>" + json.dumps(control_arguments(question)) + "</control>"
+        response = ModelResponse(
+            parts=[TextPart(tag), ToolCallPart("interact", args, "repeat")]
+        )
+        assert _copies_only_this_control(response, spec, questions) is expected
 
 
 @pytest.mark.anyio
