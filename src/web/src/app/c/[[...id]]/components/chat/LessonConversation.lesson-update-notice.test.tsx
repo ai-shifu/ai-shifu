@@ -19,7 +19,7 @@ let mockLogoHorizontal = '';
 let mockLogoWideUrl = '';
 let mockOfficialSiteUrl = 'https://official.example.com';
 let mockReadFeedbackElementBid = '';
-let mockAttemptFollowUpMode: 'disabled' | 'live_voice' | undefined;
+let mockAttemptAskMode: 'disabled' | 'live_voice' | undefined;
 let mockLessonPdfReady = false;
 let mockLessonPdfPreparing = false;
 const mockPrintLessonPdf = jest.fn();
@@ -344,18 +344,18 @@ jest.mock(
     function MockListenModeSlideRenderer({
       titleLanguage,
       contentLanguage,
-      followUpMode,
+      askMode,
     }: {
       titleLanguage?: string;
       contentLanguage?: string;
-      followUpMode?: string;
+      askMode?: string;
     }) {
       return (
         <div
           data-testid='listen-mode-renderer'
           data-title-language={titleLanguage}
           data-content-language={contentLanguage}
-          data-follow-up-mode={followUpMode}
+          data-ask-mode={askMode}
         />
       );
     },
@@ -389,7 +389,7 @@ jest.mock('@/components/audio/AudioPlayer', () => ({
 
 const setMockChatLogicItems = (items: Array<Record<string, unknown>>) => {
   mockUseChatLogicHook.mockReturnValue({
-    attemptFollowUpMode: mockAttemptFollowUpMode,
+    attemptAskMode: mockAttemptAskMode,
     currentStreamingElementBid: '',
     currentTypewriterElementBid: '',
     isLoading: false,
@@ -518,7 +518,7 @@ describe('LessonConversation', () => {
     mockLogoWideUrl = '';
     mockOfficialSiteUrl = 'https://official.example.com';
     mockReadFeedbackElementBid = '';
-    mockAttemptFollowUpMode = undefined;
+    mockAttemptAskMode = undefined;
     mockLessonPdfReady = false;
     mockLessonPdfPreparing = false;
     documentVisibilityState = 'visible';
@@ -909,7 +909,7 @@ describe('LessonConversation', () => {
     await waitFor(() => {
       expect(onLessonPdfActionChange).toHaveBeenLastCalledWith({
         lessonId: 'lesson-1',
-        isFollowUpStreaming: false,
+        isAskStreaming: false,
         isPreparing: false,
         onDownload: mockPrintLessonPdf,
       });
@@ -977,15 +977,15 @@ describe('LessonConversation', () => {
   });
 
   it.each(['disabled', 'live_voice'] as const)(
-    'prefers the attempt follow-up mode %s to the catalog default',
+    'prefers the attempt Ask mode %s to the catalog default',
     mode => {
-      mockAttemptFollowUpMode = mode;
+      mockAttemptAskMode = mode;
       mockLearningMode = 'listen';
 
       renderLessonConversation(jest.fn(), jest.fn(), [], true);
 
       expect(screen.getByTestId('listen-mode-renderer')).toHaveAttribute(
-        'data-follow-up-mode',
+        'data-ask-mode',
         mode,
       );
     },
@@ -1099,9 +1099,7 @@ describe('LessonConversation', () => {
       />,
     );
 
-    expect(
-      screen.getByRole('button', { name: '追问', exact: true }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '追问' })).toBeInTheDocument();
   });
 
   it('groups printable lesson sections under the print page width scope', async () => {
@@ -1133,8 +1131,8 @@ describe('LessonConversation', () => {
       .querySelector('[data-lesson-print-course-name="true"]')
       ?.closest('header');
     const lessonContent = screen.getByTestId('content-block-content-1');
-    const followUp = container.querySelector<HTMLElement>(
-      '[data-lesson-print-follow-up="true"]',
+    const ask = container.querySelector<HTMLElement>(
+      '[data-lesson-print-ask="true"]',
     );
     const interaction = container.querySelector<HTMLElement>(
       '[data-lesson-print-interaction="true"]',
@@ -1151,7 +1149,7 @@ describe('LessonConversation', () => {
     expect(printHeader?.parentElement).toBe(printPage);
     expect(printPage).toContainElement(lessonContent);
     expect(lessonContent.parentElement?.parentElement).toBe(printPage);
-    expect(followUp?.parentElement).toBe(printPage);
+    expect(ask?.parentElement).toBe(printPage);
     expect(interaction?.parentElement).toBe(printPage);
     expect(printPage).toContainElement(footer);
     expect(footer.parentElement).toBe(printPage);

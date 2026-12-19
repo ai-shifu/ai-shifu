@@ -113,10 +113,10 @@ keys, labels, personal information, answers and memory contents are excluded.
 ### Existing authoring events
 
 - Business question: which successful authoring operations and accepted editor
-  actions are used, and which follow-up interaction mode is saved, without
+  actions are used, and which Ask interaction mode is saved, without
   collecting course content or provider configuration?
 - Metric definition: raw successful saves/creates and accepted actions per day,
-  grouped only by the documented enums or stable business IDs. The follow-up
+  grouped only by the documented enums or stable business IDs. The Ask
   adoption view groups successful `creator_shifu_setting_save` rows by
   `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`,
   `main_model_fallback` and `follow_up_model_fallback`. These are usage counts, not exact user
@@ -135,7 +135,7 @@ keys, labels, personal information, answers and memory contents are excluded.
   missing value must be treated as `legacy_unknown`, never inferred as `text`.
 - The numbered-model revision replaces historical fixed-level model
   selections with `main_model_index` and `follow_up_model_index`.
-  Indexes are canonical strings `1` through `9`; Live follow-up uses
+  Indexes are canonical strings `1` through `9`; Live Ask uses
   `not_applicable`. Add `main_model_fallback` and `follow_up_model_fallback`
   booleans (the latter is false for Live). These fields describe the effective
   selections confirmed by the successful save, including unchanged legacy
@@ -303,7 +303,7 @@ contracts.
 
 Chapter and lesson prompts are retired. Settings panels never display
 their editors, read legacy prompt values, or submit prompt fields. Teaching and
-follow-up instruction resolution use the course prompt exclusively;
+Ask instruction resolution use the course prompt exclusively;
 see [Course Prompts](course-prompts.md). Existing chapter and
 lesson settings retain their title, permission, and visibility behavior.
 

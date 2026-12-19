@@ -18,7 +18,7 @@ a course and is refused.
 
 `host.lesson._lesson_events` sends each request one of two ways:
 
-- A follow-up question (`input_type == "ask"`) is answered by `learn.ask`
+- A learner question (`input_type == "ask"`) is answered by `learn.ask`
   beside the lesson, under its own semaphore. It never enters a lesson turn.
 - Everything else, including reading, listening, classroom delivery and
   regeneration of earlier content, is a 2.0 lesson turn

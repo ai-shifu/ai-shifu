@@ -412,7 +412,7 @@ def test_run_script_ask_mode_uses_element_protocol(monkeypatch: object) -> None:
         cache = FakeCacheProvider(lock)
         monkeypatch.setattr(host_run, "cache_provider", cache)
 
-        def fake_follow_up(**_kwargs: object) -> object:
+        def fake_ask(**_kwargs: object) -> object:
             with app.app_context():
                 element_adapter = _kwargs["element_adapter"]
                 yield from element_adapter.process(
@@ -421,7 +421,7 @@ def test_run_script_ask_mode_uses_element_protocol(monkeypatch: object) -> None:
                             outline_bid="outline-1",
                             generated_block_bid="generated-ask",
                             type=GeneratedType.ASK,
-                            content="follow-up question",
+                            content="learner question",
                             anchor_element_bid="element-1",
                         ),
                         RunMarkdownFlowDTO(
@@ -439,7 +439,7 @@ def test_run_script_ask_mode_uses_element_protocol(monkeypatch: object) -> None:
                     ]
                 )
 
-        monkeypatch.setattr(host_lesson, "_follow_up_events", fake_follow_up)
+        monkeypatch.setattr(host_lesson, "_ask_events", fake_ask)
 
         chunks = list(
             host_run.run_script(
@@ -447,7 +447,7 @@ def test_run_script_ask_mode_uses_element_protocol(monkeypatch: object) -> None:
                 shifu_bid="shifu-1",
                 outline_bid="outline-1",
                 user_bid="user-1",
-                user_input="follow-up question",
+                user_input="learner question",
                 input_type="ask",
                 listen=False,
             )
@@ -467,7 +467,7 @@ def test_run_script_ask_mode_ignores_listen_flag(monkeypatch: object) -> None:
         observed: dict[str, object] = {}
         monkeypatch.setattr(host_run, "cache_provider", cache)
 
-        def fake_follow_up(**_kwargs: object) -> object:
+        def fake_ask(**_kwargs: object) -> object:
             observed["listen"] = _kwargs["listen"]
             yield RunMarkdownFlowDTO(
                 outline_bid="outline-1",
@@ -482,7 +482,7 @@ def test_run_script_ask_mode_ignores_listen_flag(monkeypatch: object) -> None:
                 content="",
             )
 
-        monkeypatch.setattr(host_lesson, "_follow_up_events", fake_follow_up)
+        monkeypatch.setattr(host_lesson, "_ask_events", fake_ask)
 
         chunks = list(
             host_run.run_script(
@@ -490,7 +490,7 @@ def test_run_script_ask_mode_ignores_listen_flag(monkeypatch: object) -> None:
                 shifu_bid="shifu-1",
                 outline_bid="outline-1",
                 user_bid="user-1",
-                user_input="follow-up question",
+                user_input="learner question",
                 input_type="ask",
                 listen=True,
             )
@@ -502,10 +502,10 @@ def test_run_script_ask_mode_ignores_listen_flag(monkeypatch: object) -> None:
         assert events[-1]["is_terminal"] is True
 
 
-def test_follow_up_events_route_through_element_adapter_for_final_write(
+def test_ask_events_route_through_element_adapter_for_final_write(
     monkeypatch: object,
 ) -> None:
-    from flaskr.service.learn.ask import follow_up_run as ask
+    from flaskr.service.learn.ask import ask_run as ask
 
     app = Flask(__name__)
     commits = []
@@ -527,13 +527,13 @@ def test_follow_up_events_route_through_element_adapter_for_final_write(
 
     monkeypatch.setattr(host_lesson, "unit_of_work", read_only)
 
-    def fake_follow_up_events(_app: object, **kwargs: object) -> object:
+    def fake_ask_events(_app: object, **kwargs: object) -> object:
         seen.update(kwargs)
         yield RunMarkdownFlowDTO(
             outline_bid="outline-1",
             generated_block_bid="generated-ask",
             type=GeneratedType.ASK,
-            content="follow-up question",
+            content="learner question",
             anchor_element_bid="element-1",
         )
         yield RunMarkdownFlowDTO(
@@ -549,20 +549,20 @@ def test_follow_up_events_route_through_element_adapter_for_final_write(
             content="",
         )
 
-    monkeypatch.setattr(ask, "follow_up_events", fake_follow_up_events)
+    monkeypatch.setattr(ask, "ask_events", fake_ask_events)
 
     class FakeElementAdapter:
         def __init__(self) -> None:
             self.calls = []
             self.deferred = False
 
-        def defer_follow_up_persistence(self) -> None:
+        def defer_ask_persistence(self) -> None:
             self.deferred = True
 
-        def bind_follow_up_block(self, _block: object) -> None:
+        def bind_ask_block(self, _block: object) -> None:
             pass
 
-        def stage_follow_up_elements(self) -> None:
+        def stage_ask_elements(self) -> None:
             pass
 
         def process(self, events: object) -> object:
@@ -574,11 +574,11 @@ def test_follow_up_events_route_through_element_adapter_for_final_write(
     stop_event = threading.Event()
 
     emitted = list(
-        host_lesson._follow_up_events(
+        host_lesson._ask_events(
             app=app,
             user_bid="user-1",
             outline_bid="outline-1",
-            user_input="follow-up question",
+            user_input="learner question",
             reload_generated_block_bid=None,
             reload_element_bid="element-1",
             listen=False,
@@ -598,16 +598,16 @@ def test_follow_up_events_route_through_element_adapter_for_final_write(
     assert seen["reload_element_bid"] == "element-1"
     assert seen["stop_event"] is stop_event
     assert element_adapter.deferred is True
-    assert seen["bind_block"] == element_adapter.bind_follow_up_block
-    assert seen["stage_elements"] == element_adapter.stage_follow_up_elements
+    assert seen["bind_block"] == element_adapter.bind_ask_block
+    assert seen["stage_elements"] == element_adapter.stage_ask_elements
     assert commits == []
-    assert removed == ["follow-up"]
+    assert removed == ["ask"]
 
 
-def test_cancelled_follow_up_discards_the_connection_without_committing(
+def test_cancelled_ask_discards_the_connection_without_committing(
     monkeypatch: object,
 ) -> None:
-    from flaskr.service.learn.ask import follow_up_run as ask
+    from flaskr.service.learn.ask import ask_run as ask
 
     app = Flask(__name__)
     commits = []
@@ -626,19 +626,19 @@ def test_cancelled_follow_up_discards_the_connection_without_committing(
     )
 
     def cancelled(_app: object, **_kwargs: object) -> object:
-        raise ask.FollowUpCancelledError
+        raise ask.AskCancelledError
         yield  # pragma: no cover - makes this a generator
 
-    monkeypatch.setattr(ask, "follow_up_events", cancelled)
+    monkeypatch.setattr(ask, "ask_events", cancelled)
     adapter = SimpleNamespace(
-        defer_follow_up_persistence=lambda: None,
-        bind_follow_up_block=lambda _block: None,
-        stage_follow_up_elements=lambda: None,
+        defer_ask_persistence=lambda: None,
+        bind_ask_block=lambda _block: None,
+        stage_ask_elements=lambda: None,
         process=lambda events: events,
     )
 
     emitted = list(
-        host_lesson._follow_up_events(
+        host_lesson._ask_events(
             app=app,
             user_bid="user-1",
             outline_bid="outline-1",
@@ -655,13 +655,13 @@ def test_cancelled_follow_up_discards_the_connection_without_committing(
 
     assert emitted == []
     assert commits == []
-    assert discarded == ["follow-up cancelled"]
+    assert discarded == ["Ask cancelled"]
 
 
-def test_failed_follow_up_cleans_the_session_through_the_dao(
+def test_failed_ask_cleans_the_session_through_the_dao(
     monkeypatch: object,
 ) -> None:
-    from flaskr.service.learn.ask import follow_up_run as ask
+    from flaskr.service.learn.ask import ask_run as ask
 
     app = Flask(__name__)
     cleaned = []
@@ -680,11 +680,11 @@ def test_failed_follow_up_cleans_the_session_through_the_dao(
         raise failure
         yield  # pragma: no cover - makes this a generator
 
-    monkeypatch.setattr(ask, "follow_up_events", failing)
+    monkeypatch.setattr(ask, "ask_events", failing)
 
     with pytest.raises(RuntimeError) as raised:
         list(
-            host_lesson._follow_up_events(
+            host_lesson._ask_events(
                 app=app,
                 user_bid="user-1",
                 outline_bid="outline-1",
@@ -696,16 +696,16 @@ def test_failed_follow_up_cleans_the_session_through_the_dao(
                 preview_mode=False,
                 stop_event=threading.Event(),
                 element_adapter=SimpleNamespace(
-                    defer_follow_up_persistence=lambda: None,
-                    bind_follow_up_block=lambda _block: None,
-                    stage_follow_up_elements=lambda: None,
+                    defer_ask_persistence=lambda: None,
+                    bind_ask_block=lambda _block: None,
+                    stage_ask_elements=lambda: None,
                     process=lambda events: events,
                 ),
             )
         )
 
     assert raised.value is failure
-    assert cleaned == [(failure, "follow-up stream error")]
+    assert cleaned == [(failure, "Ask stream error")]
 
 
 def test_log_run_script_stream_error_does_not_error_for_app_exception() -> None:

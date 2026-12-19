@@ -6,6 +6,23 @@ describe('course model api definitions', () => {
   });
 });
 
+describe('Ask endpoint compatibility', () => {
+  test('uses list and detail routes supported by older servers', () => {
+    expect(api.getAdminOperationCourseAsks).toBe(
+      'GET /shifu/admin/operations/courses/{shifu_bid}/follow-ups',
+    );
+    expect(api.getAdminOperationCourseAskDetail).toBe(
+      'GET /shifu/admin/operations/courses/{shifu_bid}/follow-ups/{generated_block_bid}/detail',
+    );
+    expect(api.getDashboardCourseAsks).toBe(
+      'GET /dashboard/shifus/{shifu_bid}/follow-ups',
+    );
+    expect(api.getDashboardCourseAskDetail).toBe(
+      'GET /dashboard/shifus/{shifu_bid}/follow-ups/{generated_block_bid}/detail',
+    );
+  });
+});
+
 describe('unused catalog cleanup', () => {
   test('drops unused catalog keys and keeps profile item definitions', () => {
     const unusedCatalogKeys = [

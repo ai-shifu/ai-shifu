@@ -1609,11 +1609,9 @@ def test_dify_transports_shared_course_memory_to_outbound_query(
     dify_app: object, monkeypatch: object
 ) -> None:
     """Verify the actual adapter serializes the shared context, beyond builder-only claims."""
-    from flaskr.service.learn.ask import context as follow_up_context
+    from flaskr.service.learn.ask import context as ask_context
 
-    monkeypatch.setattr(
-        follow_up_context, "load_follow_up_history", lambda **_kwargs: []
-    )
+    monkeypatch.setattr(ask_context, "load_ask_history", lambda **_kwargs: [])
     monkeypatch.setattr(common, "get_config", {"ASK_PROVIDER_TIMEOUT_SECONDS": 20}.get)
     captured = {}
 
@@ -1626,13 +1624,13 @@ def test_dify_transports_shared_course_memory_to_outbound_query(
         )
 
     monkeypatch.setattr(dify_adapter.SafeOutboundClient, "request", request)
-    conversation = follow_up_context.build_follow_up_conversation_context(
+    conversation = ask_context.build_ask_conversation_context(
         dify_app,
         user_info=types.SimpleNamespace(user_id="learner"),
         shifu_bid="course",
         outline_item_bid="lesson",
         progress_record_bid="progress",
-        follow_up_info=types.SimpleNamespace(ask_prompt="Answer the question."),
+        ask_info=types.SimpleNamespace(ask_prompt="Answer the question."),
         course_system_prompt=None,
         use_learner_language=False,
         runtime_language="en-US",
@@ -2007,14 +2005,14 @@ def test_get_biji_knowledge_adapter_searches_with_the_learner_question(
 
 def test_volc_rewrite_context_replaces_the_wrapped_question_once() -> None:
     from flaskr.service.learn.ask.providers.volc_knowledge_adapter import (
-        _with_follow_up_context,
+        _with_ask_context,
     )
 
     history = [
         {"role": "assistant", "content": "Recursion calls itself."},
         {"role": "user", "content": _WRAPPED_QUERY},
     ]
-    result = _with_follow_up_context(
+    result = _with_ask_context(
         None,
         config_value=None,
         path="/api/knowledge/collection/search_knowledge",

@@ -11,7 +11,7 @@ from dataclasses import replace
 from typing import Literal
 
 from flask import Flask, has_request_context, request
-from flaskr.api.llm import is_live_follow_up_model_available
+from flaskr.api.llm import is_live_ask_model_available
 from flaskr.api.llm.model_selection import selection_model
 from flaskr.api.tts import (
     AudioSettings,
@@ -75,8 +75,8 @@ from flaskr.service.learn.lesson_reset_limit import (
     record_lesson_reset,
     require_reset_lesson,
 )
-from flaskr.service.learn.live_follow_up_config import (
-    get_follow_up_interaction_mode,
+from flaskr.service.learn.live_ask_config import (
+    get_ask_interaction_mode,
 )
 from flaskr.service.learn.models import (
     LearnGeneratedBlock,
@@ -336,16 +336,14 @@ def get_current_lesson_outline_id(
     return item.id if item else None
 
 
-def available_follow_up_mode(
+def available_ask_mode(
     ask_mode: int, model_id: str
 ) -> Literal["text", "live_voice", "disabled"]:
-    """Return the available follow-up interaction for a course version."""
+    """Return the available Ask interaction for a course version."""
     if ask_mode == ASK_MODE_DISABLE:
         return "disabled"
-    interaction_mode = get_follow_up_interaction_mode(model_id)
-    if interaction_mode == "live_voice" and not is_live_follow_up_model_available(
-        model_id
-    ):
+    interaction_mode = get_ask_interaction_mode(model_id)
+    if interaction_mode == "live_voice" and not is_live_ask_model_available(model_id):
         return "disabled"
     return interaction_mode
 
@@ -417,11 +415,11 @@ def get_outline_item_tree(
             outline_item_model.deleted == 0,
         ).all()
         outline_items_db_map = {item.id: item for item in outline_items_dbs}
-        course_follow_up_model = selection_model(shifu, follow_up=True) if shifu else ""
+        course_ask_model = selection_model(shifu, ask=True) if shifu else ""
         course_ask_mode = getattr(shifu, "ask_enabled_status", ASK_MODE_DEFAULT)
 
-        def resolve_follow_up_mode(item: HistoryItem) -> str:
-            effective_model = course_follow_up_model
+        def resolve_ask_mode(item: HistoryItem) -> str:
+            effective_model = course_ask_model
             effective_ask_mode = course_ask_mode
             path = find_node_with_parents(struct, item.bid) or []
             for path_item in reversed(path):
@@ -433,7 +431,7 @@ def get_outline_item_tree(
                 if configured_item.ask_enabled_status != ASK_MODE_DEFAULT:
                     effective_ask_mode = configured_item.ask_enabled_status
                     break
-            return available_follow_up_mode(effective_ask_mode, effective_model)
+            return available_ask_mode(effective_ask_mode, effective_model)
 
         candidate_outline_ids = {
             item.bid: item.id
@@ -515,7 +513,7 @@ def get_outline_item_tree(
                 type=outline_type_map.get(outline_item.type, OutlineType.NORMAL),
                 is_paid=is_paid,
                 has_content_update_for_current_user=has_content_update_for_current_user,
-                follow_up_mode=resolve_follow_up_mode(item),
+                follow_up_mode=resolve_ask_mode(item),
                 children=[],
             )
             if item.children:

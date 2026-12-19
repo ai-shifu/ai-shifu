@@ -93,7 +93,7 @@
   "server.profile.profileOnboardingConfigConflict": 4015,
   "server.profile.profileOnboardingConfigNotPersistable": 4016,
   "server.profile.profileOnboardingConfigBusy": 4017,
-  "server.learn.liveFollowUpCapacityExceeded": 4018,
+  "server.learn.liveAskCapacityExceeded": 4018,
   "server.learn.debugSessionExpired": 4019,
   "server.learn.agentInputBudgetExceeded": 4020,
   "server.learn.resetLimitReached": 4021,

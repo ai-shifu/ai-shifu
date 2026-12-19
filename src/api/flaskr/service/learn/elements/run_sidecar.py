@@ -54,7 +54,7 @@ class ListenElementRunSidecarMixin:
     def _resolve_answer_element_bid_for_block(self, generated_block_bid: str) -> str:
         return self._answer_element_bid_by_block_bid.get(generated_block_bid, "")
 
-    def _build_follow_up_payload(
+    def _build_ask_payload(
         self,
         *,
         anchor_element_bid: str,
@@ -100,7 +100,7 @@ class ListenElementRunSidecarMixin:
             is_navigable=0,
             is_final=is_final,
             content_text=content_text,
-            payload=self._build_follow_up_payload(
+            payload=self._build_ask_payload(
                 anchor_element_bid=anchor_element_bid,
                 base_payload=base_payload,
             ),
@@ -138,7 +138,7 @@ class ListenElementRunSidecarMixin:
             is_navigable=0,
             is_final=is_final,
             content_text=content_text,
-            payload=self._build_follow_up_payload(
+            payload=self._build_ask_payload(
                 anchor_element_bid=anchor_element_bid,
                 ask_element_bid=ask_element_bid,
                 base_payload=base_payload,
@@ -173,7 +173,7 @@ class ListenElementRunSidecarMixin:
             base_payload=snapshot.payload,
         )
 
-    def _load_follow_up_snapshot(self, element_bid: str) -> ElementDTO | None:
+    def _load_ask_snapshot(self, element_bid: str) -> ElementDTO | None:
         snapshot = self._load_latest_element_snapshot(element_bid)
         if snapshot is not None:
             return snapshot
@@ -194,7 +194,7 @@ class ListenElementRunSidecarMixin:
         )
         if not ask_element_bid:
             return None
-        ask_snapshot = self._load_follow_up_snapshot(ask_element_bid)
+        ask_snapshot = self._load_ask_snapshot(ask_element_bid)
         if ask_snapshot is None:
             return None
         ask_payload = ask_snapshot.payload or ElementPayloadDTO()
@@ -294,7 +294,7 @@ class ListenElementRunSidecarMixin:
         # this session because of MVCC isolation — the main run commits at the
         # end of its stream. Only synthesize when there is genuinely no anchor
         # to attach to (frontend sent nothing); otherwise trust the bid so
-        # that on reload the follow-up renders against the right element.
+        # that on reload the question renders against the right element.
         synthetic_anchor = False
         element_index = 0
         if anchor_bid:
@@ -306,7 +306,7 @@ class ListenElementRunSidecarMixin:
                     self._block_meta_cache[generated_block_bid] = meta
             else:
                 # Likely the main run has not committed yet. Keep the
-                # frontend-supplied anchor_bid as-is. The follow-up can
+                # frontend-supplied anchor_bid as-is. The question can
                 # commit only if the teaching element is durable by then.
                 self.app.logger.info(
                     "ASK anchor row not yet visible (likely uncommitted main run); "
@@ -316,7 +316,7 @@ class ListenElementRunSidecarMixin:
                 )
         else:
             # Frontend did not provide an anchor. Fall back to the ask's own
-            # block bid so the follow-up chain still persists with the
+            # block bid so the Ask chain still persists with the
             # correct element_type and can be recovered by the legacy builder.
             synthetic_anchor = True
             self.app.logger.warning(

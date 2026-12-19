@@ -1100,20 +1100,18 @@ describe('AdminOperationCourseDetailPage', () => {
     expect(screen.queryByText('1,000 / 2,000')).not.toBeInTheDocument();
   });
 
-  test('navigates to follow-up page from the follow-up metric card', async () => {
+  test('navigates to Ask page from the Ask metric card', async () => {
     render(<AdminOperationCourseDetailPage />);
 
     await screen.findByText('Course One');
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'module.operationsCourse.detail.followUps.openMetric',
+        name: 'module.operationsCourse.detail.asks.openMetric',
       }),
     );
 
-    expect(mockPush).toHaveBeenCalledWith(
-      '/admin/operations/course-1/follow-ups',
-    );
+    expect(mockPush).toHaveBeenCalledWith('/admin/operations/course-1/asks');
   });
 
   test('navigates to order management from the order count metric card', async () => {
@@ -1153,7 +1151,7 @@ describe('AdminOperationCourseDetailPage', () => {
 
     expect(
       screen.getByRole('button', {
-        name: 'module.operationsCourse.detail.followUps.openMetric',
+        name: 'module.operationsCourse.detail.asks.openMetric',
       }),
     ).toBeInTheDocument();
   });

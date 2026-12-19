@@ -1,7 +1,7 @@
-"""Course-level follow-up and learning-progress loaders for reporting views.
+"""Course-level question and learning-progress loaders for reporting views.
 
 The teacher dashboard and the operator admin console both report on the same
-learner follow-up (ask/answer) records and per-learner lesson progress. These
+learner question and answer records and per-learner lesson progress. These
 query helpers are the single implementation both surfaces share; each caller
 keeps its own permission checks, filters, pagination and DTO mapping.
 """
@@ -9,7 +9,7 @@ keeps its own permission checks, filters, pagination and DTO mapping.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from flaskr.dao import db
 from flaskr.service.learn.const import (
@@ -39,8 +39,8 @@ if TYPE_CHECKING:
     from sqlalchemy.sql.elements import ColumnElement
     from sqlalchemy.sql.selectable import Subquery
 
-FOLLOW_UP_ELEMENT_TYPE_ASK = "ask"
-FOLLOW_UP_ELEMENT_TYPE_ANSWER = "answer"
+ELEMENT_TYPE_ASK = "ask"
+ELEMENT_TYPE_ANSWER = "answer"
 
 
 def _normalize_identifier(value: str) -> str:
@@ -66,8 +66,12 @@ def extract_anchor_element_bid(raw_payload: str) -> str:
     return str(payload.get("anchor_element_bid", "") or "").strip()
 
 
-def build_course_follow_up_base_subquery(shifu_bid: str) -> Subquery:
-    """Build the subquery of active learner follow-up asks for one course."""
+def build_course_ask_base_subquery(
+    shifu_bid: str,
+    *,
+    content_label: Literal["ask_content", "follow_up_content"] = "ask_content",
+) -> Subquery:
+    """Build the subquery of active learner questions for one course."""
     return (
         db.session.query(
             LearnGeneratedBlock.id.label("id"),
@@ -75,7 +79,7 @@ def build_course_follow_up_base_subquery(shifu_bid: str) -> Subquery:
             LearnGeneratedBlock.progress_record_bid.label("progress_record_bid"),
             LearnGeneratedBlock.user_bid.label("user_bid"),
             LearnGeneratedBlock.outline_item_bid.label("outline_item_bid"),
-            LearnGeneratedBlock.generated_content.label("follow_up_content"),
+            LearnGeneratedBlock.generated_content.label(content_label),
             LearnGeneratedBlock.created_at.label("created_at"),
             db.func.row_number()
             .over(
@@ -98,7 +102,7 @@ def build_course_follow_up_base_subquery(shifu_bid: str) -> Subquery:
     )
 
 
-def build_follow_up_user_keyword_filter(
+def build_ask_user_keyword_filter(
     user_bid_column: object,
     keyword: str,
 ) -> ColumnElement[bool] | None:
@@ -135,7 +139,7 @@ def build_follow_up_user_keyword_filter(
     return or_(credential_match_exists, user_match_exists)
 
 
-def resolve_follow_up_matching_outline_bids(
+def resolve_ask_matching_outline_bids(
     outline_context_map: dict[str, dict[str, str]],
     chapter_keyword: str,
 ) -> set[str] | None:
@@ -154,7 +158,7 @@ def resolve_follow_up_matching_outline_bids(
     }
 
 
-def resolve_follow_up_answer_block(
+def resolve_ask_answer_block(
     blocks: Sequence[LearnGeneratedBlock],
     index: int,
 ) -> LearnGeneratedBlock | None:
@@ -179,7 +183,7 @@ def resolve_follow_up_answer_block(
     return None
 
 
-def resolve_follow_up_answer_content(block: LearnGeneratedBlock | None) -> str:
+def resolve_ask_answer_content(block: LearnGeneratedBlock | None) -> str:
     """Return the rendered answer text of an answer block."""
     if block is None:
         return ""
@@ -191,7 +195,7 @@ def resolve_follow_up_answer_content(block: LearnGeneratedBlock | None) -> str:
     return str(getattr(block, "block_content_conf", "") or "").strip()
 
 
-def load_follow_up_groups_for_progress_record(
+def load_ask_groups_for_progress_record(
     progress_record_bid: str,
 ) -> list[dict[str, LearnGeneratedBlock | None]]:
     """Load ask/answer block groups for one progress record in creation order."""
@@ -229,13 +233,13 @@ def load_follow_up_groups_for_progress_record(
         groups.append(
             {
                 "ask_block": block,
-                "answer_block": resolve_follow_up_answer_block(blocks, index),
+                "answer_block": resolve_ask_answer_block(blocks, index),
             }
         )
     return groups
 
 
-def load_follow_up_groups_for_progress_records(
+def load_ask_groups_for_progress_records(
     progress_record_bids: Sequence[str],
 ) -> dict[str, list[dict[str, LearnGeneratedBlock | None]]]:
     """Load ask/answer block groups for several progress records at once."""
@@ -298,16 +302,14 @@ def load_follow_up_groups_for_progress_records(
             groups.append(
                 {
                     "ask_block": block,
-                    "answer_block": resolve_follow_up_answer_block(
-                        progress_blocks, index
-                    ),
+                    "answer_block": resolve_ask_answer_block(progress_blocks, index),
                 }
             )
         groups_by_progress_record[progress_record_bid] = groups
     return groups_by_progress_record
 
 
-def resolve_follow_up_source_from_element(
+def resolve_ask_source_from_element(
     *,
     shifu_bid: str,
     user_bid: str,
@@ -317,7 +319,7 @@ def resolve_follow_up_source_from_element(
     ask_created_at: datetime | None,
     anchor_element_bid_extractor: Callable[[str], str] = extract_anchor_element_bid,
 ) -> dict[str, object]:
-    """Resolve the element a follow-up ask was anchored to.
+    """Resolve the element a question was anchored to.
 
     ``anchor_element_bid_extractor`` reads the anchor bid from a raw element
     payload; callers that need stricter payload parsing can supply their own.
@@ -336,7 +338,7 @@ def resolve_follow_up_source_from_element(
     ):
         return {}
 
-    follow_up_elements = (
+    ask_elements = (
         LearnGeneratedElement.query.filter(
             LearnGeneratedElement.generated_block_bid
             == normalized_answer_generated_block_bid,
@@ -345,7 +347,7 @@ def resolve_follow_up_source_from_element(
             LearnGeneratedElement.progress_record_bid == normalized_progress_record_bid,
             LearnGeneratedElement.event_type == "element",
             LearnGeneratedElement.element_type.in_(
-                [FOLLOW_UP_ELEMENT_TYPE_ASK, FOLLOW_UP_ELEMENT_TYPE_ANSWER]
+                [ELEMENT_TYPE_ASK, ELEMENT_TYPE_ANSWER]
             ),
             LearnGeneratedElement.deleted == 0,
             LearnGeneratedElement.status == 1,
@@ -357,11 +359,11 @@ def resolve_follow_up_source_from_element(
         )
         .all()
     )
-    if not follow_up_elements:
+    if not ask_elements:
         return {}
 
     anchor_element_bid = ""
-    for row in follow_up_elements:
+    for row in ask_elements:
         anchor_element_bid = anchor_element_bid_extractor(
             str(getattr(row, "payload", "") or "")
         )
@@ -409,10 +411,10 @@ def resolve_follow_up_source_from_element(
     }
 
 
-def resolve_follow_up_source_from_blocks(
+def resolve_ask_source_from_blocks(
     ask_block: LearnGeneratedBlock,
 ) -> dict[str, object]:
-    """Resolve the teacher block a follow-up ask was raised against."""
+    """Resolve the teacher block a question was raised against."""
     progress_record_bid = str(
         getattr(ask_block, "progress_record_bid", "") or ""
     ).strip()
@@ -478,16 +480,16 @@ def resolve_follow_up_source_from_blocks(
     }
 
 
-def resolve_follow_up_source(
+def resolve_ask_source(
     *,
     ask_block: LearnGeneratedBlock,
     answer_block: LearnGeneratedBlock | None,
     anchor_element_bid_extractor: Callable[[str], str] = extract_anchor_element_bid,
 ) -> dict[str, object]:
-    """Resolve the source output of a follow-up from elements, then blocks."""
+    """Resolve the source output of a question from elements, then blocks."""
     fallback_position = int(getattr(ask_block, "position", 0) or 0)
     if answer_block is not None:
-        source = resolve_follow_up_source_from_element(
+        source = resolve_ask_source_from_element(
             shifu_bid=str(getattr(ask_block, "shifu_bid", "") or ""),
             user_bid=str(getattr(ask_block, "user_bid", "") or ""),
             progress_record_bid=str(
@@ -503,7 +505,7 @@ def resolve_follow_up_source(
         if source:
             return source
 
-    source = resolve_follow_up_source_from_blocks(ask_block)
+    source = resolve_ask_source_from_blocks(ask_block)
     if source:
         return source
 
@@ -516,13 +518,13 @@ def resolve_follow_up_source(
     }
 
 
-def build_follow_up_source_status_map(
+def build_ask_source_status_map(
     *,
     shifu_bid: str,
     generated_block_bids: list[str],
     anchor_element_bid_extractor: Callable[[str], str] = extract_anchor_element_bid,
 ) -> dict[str, bool]:
-    """Map each follow-up ask bid to whether its source output is resolvable."""
+    """Map each Ask block bid to whether its source output is resolvable."""
     normalized_generated_block_bids = sorted(
         {
             str(generated_block_bid or "").strip()
@@ -550,7 +552,7 @@ def build_follow_up_source_status_map(
     if not ask_blocks:
         return {}
 
-    groups_cache = load_follow_up_groups_for_progress_records(
+    groups_cache = load_ask_groups_for_progress_records(
         [
             str(getattr(ask_block, "progress_record_bid", "") or "")
             for ask_block in ask_blocks
@@ -575,7 +577,7 @@ def build_follow_up_source_status_map(
         if not generated_block_bid:
             continue
 
-        source_info = resolve_follow_up_source(
+        source_info = resolve_ask_source(
             ask_block=ask_block,
             answer_block=answer_block_map.get(generated_block_bid),
             anchor_element_bid_extractor=anchor_element_bid_extractor,

@@ -31,6 +31,80 @@
     "title": "Prompt du cours"
   },
   "detail": {
+    "asks": {
+      "drawer": {
+        "currentRecordHint": "Lisez le contenu initial, puis la question de l’apprenant et la réponse du système.",
+        "fields": {
+          "askTime": "Heure de la question",
+          "chapter": "Chapitre / Leçon",
+          "currentAnswer": "Réponse système actuelle",
+          "currentAsk": "Question actuelle",
+          "lesson": "Leçon",
+          "nickname": "Pseudonyme",
+          "sourceOutput": "Sortie d’origine",
+          "turnIndex": "Tour",
+          "user": "Utilisateur",
+          "userId": "ID d’utilisateur"
+        },
+        "sections": {
+          "basicInfo": "Informations de base",
+          "currentRecord": "Détail de la question actuelle",
+          "timeline": "Chronologie"
+        },
+        "sourceUnavailable": "Impossible de localiser la sortie d’origine de cet enregistrement historique.",
+        "timeline": {
+          "current": "Tour actuel",
+          "student": "Apprenant",
+          "teacher": "Système"
+        },
+        "title": "Détail de la question"
+      },
+      "emptyValue": "--",
+      "filters": {
+        "askTime": "Heure de la question",
+        "chapterKeyword": "Rechercher un chapitre / une leçon",
+        "chapterKeywordPlaceholder": "Titre du chapitre / de la leçon",
+        "lessonKeyword": "Rechercher une leçon",
+        "lessonKeywordPlaceholder": "Titre de la leçon",
+        "reset": "Réinitialiser",
+        "resultCount": "{count, plural, one {# résultat} other {# résultats}}",
+        "search": "Rechercher",
+        "sourceStatus": "Statut de la sortie d’origine",
+        "sourceStatusAll": "Tous les statuts",
+        "sourceStatusMissing": "Sortie d’origine introuvable",
+        "sourceStatusResolved": "Sortie d’origine localisée",
+        "timePlaceholder": "Heure de début ~ Heure de fin",
+        "userKeyword": "Rechercher un utilisateur",
+        "userKeywordPlaceholder": "Téléphone / e-mail / pseudonyme",
+        "userKeywordPlaceholderEmail": "E-mail / Pseudonyme",
+        "userKeywordPlaceholderPhone": "Téléphone / pseudonyme"
+      },
+      "openMetric": "Voir les questions",
+      "summary": {
+        "askCount": "Total des questions",
+        "latestAskAt": "Dernière question",
+        "lessonCount": "Leçons",
+        "userCount": "Utilisateurs"
+      },
+      "table": {
+        "action": "Action",
+        "chapter": "Chapitre",
+        "content": "Contenu de la question",
+        "createdAt": "Heure de la question",
+        "detailAction": "Voir le détail",
+        "empty": "Aucune question pour le moment",
+        "lesson": "Leçon",
+        "scopeHint": "Consultez les questions des apprenants sur le contenu du cours pour repérer les blocages fréquents et les leçons à améliorer.",
+        "sourceMissing": "Sortie d’origine introuvable",
+        "sourceResolved": "Sortie d’origine localisée",
+        "title": "Liste des questions",
+        "turnIndex": "Tour",
+        "user": "Utilisateur"
+      },
+      "title": "Questions des apprenants",
+      "turnIndex": "Tour {count}",
+      "turnIndexHelp": "Les questions sont numérotées dans l’ordre où elles ont été posées au cours de la même session."
+    },
     "basicInfo": "Informations de base",
     "boolean": {
       "no": "Non",
@@ -42,12 +116,12 @@
     },
     "chapters": "Chapitres",
     "chaptersTable": {
+      "askCount": "Questions",
       "chapterId": "ID du chapitre",
       "contentDetail": "Détail",
       "contentStatus": "Contenu",
       "detailAction": "Détail",
       "empty": "Aucune donnée de chapitre",
-      "followUpCount": "Questions",
       "learningPermission": "Accès",
       "modifier": "Modificateur",
       "name": "Chapitre",
@@ -113,7 +187,7 @@
         "variants": "{count} variantes"
       },
       "modes": {
-        "ask": "Relance",
+        "ask": "Question",
         "learn": "Lecture",
         "listen": "Écoute",
         "mixed": "Mixte",
@@ -143,7 +217,7 @@
     "estimatedCreditCost": {
       "classroom": "Classe",
       "creditUnit": "crédits",
-      "description": "Estimation basée sur le contenu, les modèles et les multiplicateurs actuels. Les reprises, suivis et régénérations sont exclus ; le détail des crédits fait foi.",
+      "description": "Estimation basée sur le contenu, les modèles et les multiplicateurs actuels. Les reprises, les questions et les régénérations sont exclues. Le détail des crédits fait foi.",
       "disabled": "Non activé",
       "listen": "Écoute",
       "llm": "LLM",
@@ -160,80 +234,6 @@
       "status": "Statut",
       "updatedAt": "Mis à jour le"
     },
-    "followUps": {
-      "drawer": {
-        "currentRecordHint": "Lire dans l’ordre : sortie d’origine -> suivi actuel -> réponse système actuelle.",
-        "fields": {
-          "chapter": "Chapitre / Leçon",
-          "currentAnswer": "Réponse système actuelle",
-          "currentFollowUp": "Suivi actuel",
-          "followUpTime": "Heure de suivi",
-          "lesson": "Leçon",
-          "nickname": "Pseudonyme",
-          "sourceOutput": "Sortie d’origine",
-          "turnIndex": "Tour",
-          "user": "Utilisateur",
-          "userId": "ID d’utilisateur"
-        },
-        "sections": {
-          "basicInfo": "Informations de base",
-          "currentRecord": "Détail du suivi actuel",
-          "timeline": "Chronologie"
-        },
-        "sourceUnavailable": "Impossible de localiser la sortie d’origine de cet enregistrement historique.",
-        "timeline": {
-          "current": "Tour actuel",
-          "student": "Apprenant",
-          "teacher": "Système"
-        },
-        "title": "Détail du suivi"
-      },
-      "emptyValue": "--",
-      "filters": {
-        "chapterKeyword": "Rechercher un chapitre / une leçon",
-        "chapterKeywordPlaceholder": "Titre du chapitre / de la leçon",
-        "followUpTime": "Heure de suivi",
-        "lessonKeyword": "Rechercher une leçon",
-        "lessonKeywordPlaceholder": "Titre de la leçon",
-        "reset": "Réinitialiser",
-        "resultCount": "{count, plural, one {# résultat} other {# résultats}}",
-        "search": "Rechercher",
-        "sourceStatus": "Statut de la sortie d’origine",
-        "sourceStatusAll": "Tous les statuts",
-        "sourceStatusMissing": "Sortie d’origine introuvable",
-        "sourceStatusResolved": "Sortie d’origine localisée",
-        "timePlaceholder": "Heure de début ~ Heure de fin",
-        "userKeyword": "Rechercher un utilisateur",
-        "userKeywordPlaceholder": "Téléphone / e-mail / pseudonyme",
-        "userKeywordPlaceholderEmail": "E-mail / Pseudonyme",
-        "userKeywordPlaceholderPhone": "Téléphone / pseudonyme"
-      },
-      "openMetric": "Ouvrir les données de suivi",
-      "summary": {
-        "followUpCount": "Suivis",
-        "latestFollowUpAt": "Dernier suivi",
-        "lessonCount": "Leçons",
-        "userCount": "Utilisateurs"
-      },
-      "table": {
-        "action": "Action",
-        "chapter": "Chapitre",
-        "content": "Contenu du suivi",
-        "createdAt": "Heure de suivi",
-        "detailAction": "Voir le détail",
-        "empty": "Aucune donnée de suivi",
-        "lesson": "Leçon",
-        "scopeHint": "Consultez les questions de suivi des apprenants sur le contenu du cours pour repérer les blocages fréquents et les leçons à améliorer.",
-        "sourceMissing": "Sortie d’origine introuvable",
-        "sourceResolved": "Sortie d’origine localisée",
-        "title": "Liste des suivis",
-        "turnIndex": "Tour",
-        "user": "Utilisateur"
-      },
-      "title": "Données de suivi",
-      "turnIndex": "Tour {count}",
-      "turnIndexHelp": "L’ordre des tours repose sur l’heure de suivi dans le même enregistrement d’apprentissage."
-    },
     "learningPermission": {
       "free": "Gratuit",
       "guest": "Sans connexion",
@@ -242,22 +242,22 @@
     },
     "metrics": "Métriques",
     "metricsLabels": {
+      "askCount": "Questions",
       "completedUserAvgCredits": "Moy. crédits consommés par utilisateur terminé",
       "creditConsumedTotal": "Crédits consommés",
       "creditUsageCount": "Nombre de consommations de crédits",
       "creditUserCount": "Utilisateurs consommateurs de crédits",
-      "followUpCount": "Questions",
       "learnerCount": "Apprenants",
       "orderAmount": "Valeur des commandes (codes inclus)",
       "orderCount": "Commandes",
       "ratingScore": "Note"
     },
     "metricsTooltips": {
+      "askCount": "Nombre de questions posées sur ce cours. Ouvrez pour les consulter.",
       "completedUserAvgCredits": "Crédits moyens dépensés par les utilisateurs ayant terminé ce cours et ayant une consommation de crédits facturée enregistrée.",
-      "creditConsumedTotal": "Total des crédits dépensés dans ce cours, y compris l’apprentissage et les questions de suivi.",
+      "creditConsumedTotal": "Total des crédits dépensés dans ce cours, y compris l’apprentissage et les questions.",
       "creditUsageCount": "Nombre de déductions de crédits déclenchées par ce cours, utile pour mesurer la fréquence d’usage.",
       "creditUserCount": "Nombre d’utilisateurs ayant réellement dépensé des crédits dans ce cours.",
-      "followUpCount": "Nombre de questions de suivi posées sur ce cours. Ouvrez pour les consulter.",
       "learnerCount": "Nombre d’utilisateurs qui ont commencé ou rejoint ce cours, utile pour estimer sa portée.",
       "orderAmount": "Valeur des commandes calculée sur le montant dû, codes d’échange et activations inclus. Ce montant ne correspond pas aux sommes réellement encaissées.",
       "orderCount": "Commandes réussies générées par ce cours, y compris les commandes payées, avec code d’échange et les activations à 0.",
@@ -384,14 +384,14 @@
   },
   "messages": {
     "copyCourseFailed": "Échec de la copie du cours. Veuillez réessayer plus tard.",
+    "loadAskDetailFailed": "Échec du chargement du détail de la question. Veuillez réessayer plus tard.",
+    "loadAsksFailed": "Échec du chargement des questions. Veuillez actualiser puis réessayer.",
     "loadChapterDetailFailed": "Échec du chargement du détail du chapitre. Veuillez réessayer plus tard.",
     "loadCourseDetailFailed": "Échec du chargement du détail du cours. Veuillez réessayer plus tard.",
     "loadCourseUsersFailed": "Échec du chargement des données utilisateurs du cours. Veuillez réessayer plus tard.",
     "loadCoursesFailed": "Échec du chargement de la liste des cours. Veuillez actualiser puis réessayer.",
     "loadCreditUsageDetailsFailed": "Échec du chargement des détails de consommation de crédits. Veuillez réessayer plus tard.",
     "loadCreditUsageFailed": "Échec du chargement des données de consommation de crédits. Veuillez réessayer plus tard.",
-    "loadFollowUpDetailFailed": "Échec du chargement du détail du suivi. Veuillez réessayer plus tard.",
-    "loadFollowUpsFailed": "Échec du chargement des données de suivi. Veuillez actualiser puis réessayer.",
     "loadPromptDetailFailed": "Échec du chargement du prompt du cours. Veuillez réessayer plus tard.",
     "loadRatingsFailed": "Échec du chargement des données de notation. Veuillez actualiser puis réessayer.",
     "transferCreatorFailed": "Échec du transfert du responsable du cours. Veuillez réessayer plus tard."

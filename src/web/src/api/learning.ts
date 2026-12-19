@@ -143,7 +143,7 @@ export interface StudyRecordItem {
   audio_segments?: AudioSegmentData[];
 }
 
-export type LessonFollowUpMode = 'text' | 'live_voice' | 'disabled';
+export type LessonAskMode = 'text' | 'live_voice' | 'disabled';
 
 export interface OutlineItemUpdate {
   outline_bid: string;
@@ -154,7 +154,7 @@ export interface OutlineItemUpdate {
 
 export interface LessonStudyRecords {
   elements: StudyRecordItem[];
-  follow_up_mode?: LessonFollowUpMode | null;
+  follow_up_mode?: LessonAskMode | null;
   last_progress_updated_at?: string | null;
   has_content_update_for_current_user?: boolean;
   outline_progress_updates?: OutlineItemUpdate[];

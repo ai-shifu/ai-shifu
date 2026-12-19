@@ -162,7 +162,7 @@ The application has two main runtime components:
   in PR #3161 depends on it. See the
   [library design](design-docs/markdownflow-engine-library.md)
 - Gemini Live has a separate credential and browser WebSocket path; see the
-  [Live setup notes](../INSTALL_MANUAL.md#optional-gemini-live-voice-follow-up)
+  [Live setup notes](../INSTALL_MANUAL.md#optional-gemini-live-voice-for-ask)
 - Provider credentials continue to live in `.env` via the existing API-key
   variables
 - Prefer OpenAI-compatible providers so the shared LiteLLM wrapper can own the

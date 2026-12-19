@@ -1,4 +1,4 @@
-"""Exercise a follow-up module that reaches back up into the lesson host."""
+"""Exercise an Ask module that reaches back up into the lesson host."""
 
 from flaskr.service.learn.host.run import run_script
 

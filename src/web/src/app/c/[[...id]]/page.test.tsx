@@ -51,7 +51,7 @@ interface MockChatUiProps {
   onLessonPdfActionChange?: (action: LessonPdfDownloadAction) => void;
   lessonId?: string;
   titleLanguage?: string;
-  followUpMode?: 'text' | 'live_voice' | 'disabled';
+  askMode?: 'text' | 'live_voice' | 'disabled';
   runtimeReady?: boolean;
   frameLayout?: string;
   isNavOpen?: boolean;
@@ -127,7 +127,7 @@ const mockChatMobileHeader = jest.fn(
 const mockChatUi = jest.fn(
   ({
     lessonId,
-    followUpMode,
+    askMode,
     runtimeReady,
     titleLanguage,
     frameLayout,
@@ -144,7 +144,7 @@ const mockChatUi = jest.fn(
         data-testid='chat-ui'
         className={slideHidden ? 'invisible' : undefined}
         data-lesson-id={lessonId}
-        data-follow-up-mode={followUpMode}
+        data-ask-mode={askMode}
         data-runtime-ready={String(runtimeReady)}
         data-title-language={titleLanguage}
       >
@@ -1040,7 +1040,7 @@ describe('ChatPage profile onboarding gate', () => {
       current.onLessonPdfActionChange?.({
         lessonId: current.lessonId!,
         onDownload,
-        isFollowUpStreaming: false,
+        isAskStreaming: false,
         isPreparing: false,
       }),
     );
@@ -1263,7 +1263,7 @@ describe('ChatPage profile onboarding gate', () => {
     );
   });
 
-  test('preserves an unavailable Live follow-up mode without a text fallback', async () => {
+  test('preserves an unavailable Live Ask mode without a text fallback', async () => {
     mockLessonTreeLessons = [
       {
         id: 'lesson-1',
@@ -1276,7 +1276,7 @@ describe('ChatPage profile onboarding gate', () => {
     render(<ChatPage />);
 
     expect(await screen.findByTestId('chat-ui')).toHaveAttribute(
-      'data-follow-up-mode',
+      'data-ask-mode',
       'disabled',
     );
   });

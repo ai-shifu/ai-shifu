@@ -70,7 +70,7 @@ from .live_catalog import (
     GEMINI_LIVE_MODEL_ALLOWLIST,
     get_gemini_live_voice_options,
     is_gemini_live_enabled,
-    is_live_follow_up_model,
+    is_live_ask_model,
 )
 
 logger = logging.getLogger(__name__)
@@ -1996,7 +1996,7 @@ def get_current_models(app: Flask) -> list[dict[str, object]]:
     available_models = [
         model
         for model in dict.fromkeys(litellm_models)
-        if not is_live_follow_up_model(model)
+        if not is_live_ask_model(model)
         and (
             not get_model_generation_methods(model)
             or "generateContent" in get_model_generation_methods(model)
@@ -2005,7 +2005,7 @@ def get_current_models(app: Flask) -> list[dict[str, object]]:
     return _build_model_options(app, available_models)
 
 
-def is_live_follow_up_model_available(model: object) -> bool:
+def is_live_ask_model_available(model: object) -> bool:
     """Return whether an allowlisted Live model was capability-discovered."""
     normalized_model = str(model or "").strip()
     if (
@@ -2022,8 +2022,8 @@ def is_live_follow_up_model_available(model: object) -> bool:
     )
 
 
-def get_follow_up_models(app: Flask) -> list[dict[str, object]]:
-    """Return model options with stable follow-up interaction capabilities."""
+def get_ask_models(app: Flask) -> list[dict[str, object]]:
+    """Return model options with stable Ask interaction capabilities."""
     options = [
         {
             **option,
@@ -2035,7 +2035,7 @@ def get_follow_up_models(app: Flask) -> list[dict[str, object]]:
         for option in get_legacy_course_model_options(app)
     ]
     for model in GEMINI_LIVE_MODEL_ALLOWLIST:
-        if not is_live_follow_up_model_available(model):
+        if not is_live_ask_model_available(model):
             continue
         options.append(
             {
@@ -2051,6 +2051,12 @@ def get_follow_up_models(app: Flask) -> list[dict[str, object]]:
             }
         )
     return options
+
+
+# Keep the original model lookup names available to existing integrations.
+get_follow_up_models = get_ask_models
+is_live_follow_up_model = is_live_ask_model
+is_live_follow_up_model_available = is_live_ask_model_available
 
 
 def get_course_model_options(app: Flask) -> list[dict[str, object]]:

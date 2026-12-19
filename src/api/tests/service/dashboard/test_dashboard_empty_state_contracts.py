@@ -21,67 +21,67 @@ from tests.common.fixtures.model_factories import make_progress_record
 
 from . import test_dashboard_query_contracts as queries
 
-follow_up = queries.follow_up
+ask_history = queries.ask_history
 
 
-@pytest.mark.parametrize("resource", ["follow-ups", "ratings", "learners", "detail"])
+@pytest.mark.parametrize("resource", ["asks", "ratings", "learners", "detail"])
 def test_existing_course_data_cannot_be_read_by_an_unrelated_teacher(
     app: object,
-    follow_up: object,
+    ask_history: object,
     resource: str,
 ) -> None:
     loaders = {
-        "follow-ups": dashboard.build_dashboard_course_follow_ups,
+        "asks": dashboard.build_dashboard_course_asks,
         "ratings": dashboard.build_dashboard_course_ratings,
         "learners": dashboard.build_dashboard_course_learners,
         "detail": dashboard.build_dashboard_course_detail,
     }
     with pytest.raises(AppError) as error:
-        loaders[resource](app, uuid.uuid4().hex, follow_up.bid)
+        loaders[resource](app, uuid.uuid4().hex, ask_history.bid)
     assert error.value.code == ERROR_CODE["server.shifu.shifuNotFound"]
 
 
 @pytest.mark.parametrize("course", ["", " "])
-def test_follow_up_detail_rejects_missing_course_even_when_question_exists(
+def test_ask_detail_rejects_missing_course_even_when_question_exists(
     app: object,
-    follow_up: object,
+    ask_history: object,
     course: str,
 ) -> None:
     with pytest.raises(AppError):
-        dashboard.build_dashboard_course_follow_up_detail(
-            app, follow_up.owner, course, follow_up.ask_bid
+        dashboard.build_dashboard_course_ask_detail(
+            app, ask_history.owner, course, ask_history.ask_bid
         )
 
 
 @pytest.mark.parametrize("missing", ["unknown", "answer", "orphan"])
-def test_follow_up_detail_requires_an_active_question_in_a_valid_progress_group(
+def test_ask_detail_requires_an_active_question_in_a_valid_progress_group(
     app: object,
-    follow_up: object,
+    ask_history: object,
     missing: str,
 ) -> None:
-    bid = follow_up.ask_bid
+    bid = ask_history.ask_bid
     if missing == "orphan":
         with app.app_context(), unit_of_work():
             LearnGeneratedBlock.query.filter_by(generated_block_bid=bid).update(
                 {"progress_record_bid": ""}
             )
     elif missing == "answer":
-        bid = follow_up.answer_bid
+        bid = ask_history.answer_bid
     else:
         bid = uuid.uuid4().hex
     with pytest.raises(AppError):
-        dashboard.build_dashboard_course_follow_up_detail(
-            app, follow_up.owner, follow_up.bid, bid
+        dashboard.build_dashboard_course_ask_detail(
+            app, ask_history.owner, ask_history.bid, bid
         )
 
 
 def test_empty_entry_keeps_pagination_and_zero_totals_without_matching_courses(
     app: object,
-    follow_up: object,
+    ask_history: object,
 ) -> None:
     result = dashboard.build_dashboard_entry(
         app,
-        follow_up.owner,
+        ask_history.owner,
         keyword="absent-course",
         start_date=" ",
         end_date="",
@@ -106,16 +106,16 @@ def test_empty_entry_keeps_pagination_and_zero_totals_without_matching_courses(
 
 def test_rating_filters_preserve_course_summary_after_all_rows_are_filtered_out(
     app: object,
-    follow_up: object,
+    ask_history: object,
 ) -> None:
     with app.app_context(), unit_of_work():
         db.session.add(
             LearnLessonFeedback(
                 bid=uuid.uuid4().hex,
                 lesson_feedback_bid=uuid.uuid4().hex,
-                shifu_bid=follow_up.bid,
-                outline_item_bid=follow_up.bid,
-                user_bid=follow_up.bid,
+                shifu_bid=ask_history.bid,
+                outline_item_bid=ask_history.bid,
+                user_bid=ask_history.bid,
                 score=4,
                 comment="Helpful",
                 deleted=0,
@@ -128,7 +128,7 @@ def test_rating_filters_preserve_course_summary_after_all_rows_are_filtered_out(
             {"score": "1"},
         ):
             result = dashboard.build_dashboard_course_ratings(
-                app, follow_up.owner, follow_up.bid, **filters
+                app, ask_history.owner, ask_history.bid, **filters
             )
             assert result.items == []
             assert result.total == result.page_count == 0
@@ -136,98 +136,100 @@ def test_rating_filters_preserve_course_summary_after_all_rows_are_filtered_out(
             assert str(result.summary.average_score).startswith("4")
     finally:
         with app.app_context(), unit_of_work():
-            LearnLessonFeedback.query.filter_by(shifu_bid=follow_up.bid).delete()
+            LearnLessonFeedback.query.filter_by(shifu_bid=ask_history.bid).delete()
 
 
 def test_legacy_phone_identity_is_used_only_until_a_phone_credential_exists(
     app: object,
-    follow_up: object,
+    ask_history: object,
 ) -> None:
     with app.app_context(), unit_of_work():
-        UserInfo.query.filter_by(user_bid=follow_up.bid).update(
+        UserInfo.query.filter_by(user_bid=ask_history.bid).update(
             {"user_identify": "13800138000"}
         )
     with app.app_context():
         assert (
-            load_user_contact_map([follow_up.bid])[follow_up.bid]["mobile"]
+            load_user_contact_map([ask_history.bid])[ask_history.bid]["mobile"]
             == "13800138000"
         )
         with unit_of_work():
             db.session.add(
                 AuthCredential(
                     credential_bid=uuid.uuid4().hex,
-                    user_bid=follow_up.bid,
+                    user_bid=ask_history.bid,
                     provider_name="phone",
                     identifier="13900139000",
                     deleted=0,
                 )
             )
         assert (
-            load_user_contact_map([follow_up.bid])[follow_up.bid]["mobile"]
+            load_user_contact_map([ask_history.bid])[ask_history.bid]["mobile"]
             == "13900139000"
         )
 
 
 def test_published_only_course_uses_earliest_release_time_and_ignores_deleted_releases_for_status(
     app: object,
-    follow_up: object,
+    ask_history: object,
 ) -> None:
-    earlier = follow_up.stamp - timedelta(days=30)
+    earlier = ask_history.stamp - timedelta(days=30)
     with app.app_context(), unit_of_work():
         db.session.add(
             PublishedShifu(
-                shifu_bid=follow_up.bid,
+                shifu_bid=ask_history.bid,
                 title="Old release",
-                created_user_bid=follow_up.owner,
+                created_user_bid=ask_history.owner,
                 created_at=earlier,
                 deleted=1,
             )
         )
     with app.app_context():
-        assert dashboard._load_dashboard_course_created_at(follow_up.bid) == earlier
-        assert dashboard._resolve_dashboard_course_status(follow_up.bid) == "published"
+        assert dashboard._load_dashboard_course_created_at(ask_history.bid) == earlier
+        assert (
+            dashboard._resolve_dashboard_course_status(ask_history.bid) == "published"
+        )
         with unit_of_work():
-            PublishedShifu.query.filter_by(shifu_bid=follow_up.bid).update(
+            PublishedShifu.query.filter_by(shifu_bid=ask_history.bid).update(
                 {"deleted": 1}
             )
         assert (
-            dashboard._resolve_dashboard_course_status(follow_up.bid) == "unpublished"
+            dashboard._resolve_dashboard_course_status(ask_history.bid) == "unpublished"
         )
 
 
 def test_hidden_only_course_has_no_completed_learners_or_exposed_lesson_details(
     app: object,
-    follow_up: object,
+    ask_history: object,
 ) -> None:
     with app.app_context(), unit_of_work():
         db.session.add(
             make_progress_record(
-                progress_record_bid=follow_up.bid,
-                user_bid=follow_up.bid,
-                shifu_bid=follow_up.bid,
-                outline_item_bid=follow_up.bid,
+                progress_record_bid=ask_history.bid,
+                user_bid=ask_history.bid,
+                shifu_bid=ask_history.bid,
+                outline_item_bid=ask_history.bid,
                 status=LEARN_STATUS_COMPLETED,
             )
         )
     before = dashboard.build_dashboard_course_learners(
-        app, follow_up.owner, follow_up.bid
+        app, ask_history.owner, ask_history.bid
     )
     assert [(item.user_bid, item.learning_status) for item in before.items] == [
-        (follow_up.bid, "completed")
+        (ask_history.bid, "completed")
     ]
     with app.app_context(), unit_of_work():
-        PublishedOutlineItem.query.filter_by(shifu_bid=follow_up.bid).update(
+        PublishedOutlineItem.query.filter_by(shifu_bid=ask_history.bid).update(
             {"hidden": 1}
         )
     result = dashboard.build_dashboard_course_learners(
-        app, follow_up.owner, follow_up.bid
+        app, ask_history.owner, ask_history.bid
     )
     assert [(item.user_bid, item.learning_status) for item in result.items] == [
-        (follow_up.bid, "not_started")
+        (ask_history.bid, "not_started")
     ]
     assert (
         dashboard.build_dashboard_course_learners(
-            app, follow_up.owner, follow_up.bid, learning_status="completed"
+            app, ask_history.owner, ask_history.bid, learning_status="completed"
         ).total
         == 0
     )

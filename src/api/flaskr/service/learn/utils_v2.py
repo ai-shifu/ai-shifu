@@ -1,4 +1,4 @@
-"""Build prompts, variables, follow-up metadata, and generated blocks."""
+"""Build prompts, variables, Ask metadata, and generated blocks."""
 
 import re
 
@@ -20,8 +20,8 @@ from flaskr.service.shifu.struct_utils import find_node_with_parents
 from flaskr.util.uuid import generate_id
 
 
-class FollowUpInfo:
-    """Follow up info."""
+class AskInfo:
+    """Ask settings."""
 
     ask_model: str
     ask_prompt: str
@@ -42,7 +42,7 @@ class FollowUpInfo:
         ask_provider_config: object = None,
         usage_metadata: dict | None = None,
     ) -> None:
-        """Capture follow-up model, prompt, and limit settings."""
+        """Capture Ask model, prompt, and limit settings."""
         self.ask_model = ask_model
         self.ask_prompt = ask_prompt
         self.ask_history_count = ask_history_count
@@ -53,7 +53,7 @@ class FollowUpInfo:
         self.usage_metadata = usage_metadata or {}
 
     def __json__(self) -> dict:
-        """Return the follow-up info as JSON-compatible data."""
+        """Return the Ask settings as JSON-compatible data."""
         return {
             "ask_model": self.ask_model,
             "ask_prompt": self.ask_prompt,
@@ -169,7 +169,7 @@ def get_fmt_prompt(
     return prompt
 
 
-def get_follow_up_info_v2(
+def get_ask_info_v2(
     app: Flask,
     shifu_bid: str,
     outline_item_bid: str,
@@ -178,22 +178,22 @@ def get_follow_up_info_v2(
     *,
     struct: HistoryItem | None = None,
     allow_retired_draft: bool = False,
-) -> FollowUpInfo:
-    """Get follow up info.
+) -> AskInfo:
+    """Get Ask settings.
 
     Args:
         app (Flask): The Flask application instance.
         shifu_bid (str): The shifu business ID.
         outline_item_bid (str): The outline item business ID.
         attend_id (str, optional): Legacy attendance ID, unused for configuration.
-        is_preview (bool, optional): Whether to retrieve the follow up info in preview mode.
+        is_preview (bool, optional): Whether to retrieve the Ask settings in preview mode.
             If True, retrieves data as it would appear in preview (unpublished) state; if False,
             retrieves data as it appears in the published state. Defaults to False.
         struct (HistoryItem, optional): The structure already bound to a learning run.
         allow_retired_draft: The caller authorized and resolved a retained draft source.
 
     Returns:
-        FollowUpInfo: The follow up information for the given parameters.
+        AskInfo: The Ask settings for the given parameters.
 
     """
     _ = attend_id
@@ -204,7 +204,7 @@ def get_follow_up_info_v2(
     if not path:
         if struct is not None:
             raise_error("server.shifu.lessonNotFoundInCourse")
-        return FollowUpInfo(
+        return AskInfo(
             ask_model="",
             ask_prompt="",
             ask_history_count=10,
@@ -234,7 +234,7 @@ def get_follow_up_info_v2(
         ).first():
             raise_error("server.shifu.shifuNotFound")
         # A run retains physical publication rows across block commits.
-        # Republish retires those rows without changing its follow-up settings.
+        # Republish retires those rows without changing its Ask settings.
     else:
         shifu_filters.append(shifu_model.deleted == 0)
     outline_infos: list[PublishedOutlineItem | DraftOutlineItem] = (
@@ -259,14 +259,14 @@ def get_follow_up_info_v2(
     shifu_ask_provider_config = normalize_ask_provider_config(
         getattr(shifu_info, "ask_provider_config", "{}")
     )
-    ask_model = selection_model(shifu_info, follow_up=True)
-    usage_metadata = selection_metadata(shifu_info, follow_up=True)
+    ask_model = selection_model(shifu_info, ask=True)
+    usage_metadata = selection_metadata(shifu_info, ask=True)
 
     for p in path:
         if p.type == "outline":
             outline_info = outline_infos_map.get(p.bid)
             if outline_info.ask_enabled_status != ASK_MODE_DEFAULT:
-                return FollowUpInfo(
+                return AskInfo(
                     ask_model=ask_model,
                     usage_metadata=usage_metadata,
                     ask_prompt=outline_info.ask_llm_system_prompt,
@@ -281,7 +281,7 @@ def get_follow_up_info_v2(
     ask_history_count = 10
     ask_limit_count = 10
     model_args = {"temperature": shifu_info.ask_llm_temperature}
-    return FollowUpInfo(
+    return AskInfo(
         ask_model,
         ask_prompt,
         ask_history_count,

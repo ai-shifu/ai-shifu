@@ -19,7 +19,7 @@ export const buildAdminDashboardCourseDetailUrl = (
   return `/admin/dashboard/${encodeURIComponent(normalizedShifuBid)}`;
 };
 
-export const buildAdminDashboardCourseFollowUpsUrl = (
+export const buildAdminDashboardCourseAsksUrl = (
   shifuBid: string,
   options?: {
     userBid?: string;
@@ -39,7 +39,7 @@ export const buildAdminDashboardCourseFollowUpsUrl = (
   if (normalizedKeyword) {
     params.set('keyword', normalizedKeyword);
   }
-  const basePath = `/admin/dashboard/${encodeURIComponent(normalizedShifuBid)}/follow-ups`;
+  const basePath = `/admin/dashboard/${encodeURIComponent(normalizedShifuBid)}/asks`;
   const query = params.toString();
   return query ? `${basePath}?${query}` : basePath;
 };

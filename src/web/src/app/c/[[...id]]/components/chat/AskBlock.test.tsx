@@ -14,7 +14,7 @@ import { AppContext } from '../app-context';
 import { BLOCK_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import { useAskStateStore } from './use-ask-state-store';
-import { mockLiveVoiceController } from '@/components/live-follow-up/live-voice-follow-up.test-support';
+import { mockLiveVoiceController } from '@/components/live-ask/live-voice-ask.test-support';
 
 const mockTrackEvent = jest.fn();
 let mockLanguage = 'zh-CN';
@@ -71,7 +71,7 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     typingSpeed?: number;
   }) => (
     <div
-      data-testid='follow-up-answer'
+      data-testid='ask-answer'
       data-locale={locale}
       lang={lang}
       data-typewriter={String(Boolean(enableTypewriter))}
@@ -313,7 +313,7 @@ describe('AskBlock', () => {
       outline_bid: 'lesson-1',
       element_bid: 'element-1',
       isExpanded: true,
-      followUpMode: 'live_voice' as const,
+      askMode: 'live_voice' as const,
     };
     const { rerender } = render(
       <AskBlock
@@ -351,7 +351,7 @@ describe('AskBlock', () => {
     { preview_mode: true },
     { isExpanded: false },
     { liveVoice: undefined },
-    { followUpMode: 'disabled' as const },
+    { askMode: 'disabled' as const },
   ])('does not count unexposed or excluded readiness (%j)', overrides => {
     render(
       <AskBlock
@@ -359,7 +359,7 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         liveVoice={mockLiveVoiceController({ readiness: 'warming' })}
         {...overrides}
       />,
@@ -374,7 +374,7 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         liveVoiceSurface='listen_player'
         liveVoice={mockLiveVoiceController({
           readiness: 'warming',
@@ -398,27 +398,24 @@ describe('AskBlock', () => {
   });
 
   it.each([
-    { followUpMode: 'text' as const },
-    { followUpMode: 'live_voice' as const, readonlyHistory: true },
-    { followUpMode: 'live_voice' as const, printMode: true },
-  ])(
-    'does not probe ordinary or readonly follow-up surfaces (%j)',
-    overrides => {
-      const controller = mockLiveVoiceController();
-      render(
-        <AskBlock
-          shifu_bid='course-1'
-          outline_bid='lesson-1'
-          element_bid='element-1'
-          isExpanded
-          liveVoice={controller}
-          {...overrides}
-        />,
-      );
-      expect(controller.prepare).not.toHaveBeenCalled();
-      expect(mockTrackEvent).not.toHaveBeenCalled();
-    },
-  );
+    { askMode: 'text' as const },
+    { askMode: 'live_voice' as const, readonlyHistory: true },
+    { askMode: 'live_voice' as const, printMode: true },
+  ])('does not probe ordinary or readonly Ask surfaces (%j)', overrides => {
+    const controller = mockLiveVoiceController();
+    render(
+      <AskBlock
+        shifu_bid='course-1'
+        outline_bid='lesson-1'
+        element_bid='element-1'
+        isExpanded
+        liveVoice={controller}
+        {...overrides}
+      />,
+    );
+    expect(controller.prepare).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
   it.each(['ar-SA', 'ur-PK'])(
     'mirrors the shared Live action in %s',
     language => {
@@ -429,7 +426,7 @@ describe('AskBlock', () => {
           outline_bid='lesson-1'
           element_bid='element-1'
           isExpanded
-          followUpMode='live_voice'
+          askMode='live_voice'
           liveVoice={mockLiveVoiceController()}
         />,
       );
@@ -463,7 +460,7 @@ describe('AskBlock', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('leaves unknown follow-up language unset with Spanish MarkdownFlow controls', () => {
+  it('leaves unknown Ask language unset with Spanish MarkdownFlow controls', () => {
     mockLanguage = 'es-ES';
     render(
       <AskBlock
@@ -480,11 +477,11 @@ describe('AskBlock', () => {
       'es-ES',
     );
     expect(screen.getByTestId('ask-input-wrapper')).toHaveAttribute('lang', '');
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-locale',
       'es-ES',
     );
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute('lang', '');
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute('lang', '');
   });
 
   it.each([false, true])(
@@ -498,7 +495,7 @@ describe('AskBlock', () => {
             outline_bid='lesson-1'
             element_bid='element-1'
             isExpanded
-            followUpMode='live_voice'
+            askMode='live_voice'
             liveVoice={liveVoice}
           />
         </AppContext.Provider>,
@@ -533,7 +530,7 @@ describe('AskBlock', () => {
         fireEvent.click(action);
       }
       expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
-      liveVoice.startMicrophone.mockClear();
+      jest.mocked(liveVoice.startMicrophone).mockClear();
       fireEvent.change(draft, { target: { value: '   ' } });
       fireEvent.keyDown(draft, { key: 'Enter' });
       expect(liveVoice.sendText).not.toHaveBeenCalled();
@@ -610,7 +607,7 @@ describe('AskBlock', () => {
             className={slide ? 'listen-slide-ask-block' : undefined}
             isExpanded
             askList={[{ type: BLOCK_TYPE.ANSWER, content: 'Earlier reply' }]}
-            followUpMode='live_voice'
+            askMode='live_voice'
             liveVoiceSurface={surface}
             liveVoice={voice}
           />
@@ -697,7 +694,7 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         liveVoice={liveVoice}
       />,
     );
@@ -722,7 +719,7 @@ describe('AskBlock', () => {
       shifu_bid: 'course-1',
       outline_bid: 'lesson-1',
       element_bid: 'element-1',
-      followUpMode: 'live_voice' as const,
+      askMode: 'live_voice' as const,
       liveVoice,
     };
     const { rerender } = render(
@@ -748,7 +745,7 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         readonlyHistory
         askList={[
           {
@@ -768,7 +765,7 @@ describe('AskBlock', () => {
       />,
     );
     expect(screen.getByText('Question')).toBeInTheDocument();
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-typewriter',
       'false',
     );
@@ -962,7 +959,7 @@ describe('AskBlock', () => {
   });
 
   it.each(['read', 'listen'] as const)(
-    'sends follow-up requests without TTS in %s mode',
+    'sends Ask requests without TTS in %s mode',
     async learningMode => {
       mockSystemState.learningMode = learningMode;
 
@@ -987,13 +984,13 @@ describe('AskBlock', () => {
       );
 
       fireEvent.change(screen.getByLabelText('ask-input'), {
-        target: { value: 'follow up question' },
+        target: { value: 'learner question' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
       await waitFor(() => expect(activeRun).toBeDefined());
       expect(mockGetRunMessage.mock.calls[0][3]).toMatchObject({
-        input: 'follow up question',
+        input: 'learner question',
         input_type: 'ask',
         listen: false,
         reload_generated_block_bid: 'block-1',
@@ -1007,7 +1004,7 @@ describe('AskBlock', () => {
         });
       });
 
-      expect(screen.getByText('follow up question')).toBeInTheDocument();
+      expect(screen.getByText('learner question')).toBeInTheDocument();
       expect(screen.getByText('answer chunk')).toBeInTheDocument();
 
       await act(async () => {
@@ -1024,7 +1021,7 @@ describe('AskBlock', () => {
     },
   );
 
-  it('does not start a preview follow-up before ownership is resolved', async () => {
+  it('does not start a preview question before ownership is resolved', async () => {
     mockIsCurrentUserCourseOwner = null;
 
     render(
@@ -1049,7 +1046,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1060,7 +1057,7 @@ describe('AskBlock', () => {
     ).toHaveLength(0);
   });
 
-  it('rolls back a partial follow-up answer when the transport fails', async () => {
+  it('rolls back a partial answer when the transport fails', async () => {
     render(
       <AppContext.Provider
         value={{
@@ -1082,7 +1079,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1108,11 +1105,11 @@ describe('AskBlock', () => {
     expect(screen.queryByText('partial answer')).not.toBeInTheDocument();
     expect(
       (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
-    ).toBe('follow up question');
+    ).toBe('learner question');
     expect(activeRun?.source.close).toHaveBeenCalled();
   });
 
-  it('rolls back and closes the follow-up stream when response handling throws', async () => {
+  it('rolls back and closes the Ask stream when response handling throws', async () => {
     render(
       <AppContext.Provider
         value={{
@@ -1134,7 +1131,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(activeRun).toBeDefined());
@@ -1157,7 +1154,7 @@ describe('AskBlock', () => {
     expect(activeRun?.source.close).toHaveBeenCalled();
     expect(
       (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
-    ).toBe('follow up question');
+    ).toBe('learner question');
   });
 
   it('updates the live answer when the server emits answer element patches', async () => {
@@ -1182,7 +1179,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1222,7 +1219,7 @@ describe('AskBlock', () => {
     await waitFor(() => expect(activeRun?.source.close).toHaveBeenCalled());
   });
 
-  it('keeps typewriter enabled when follow-up done is non-terminal', async () => {
+  it('keeps typewriter enabled when Ask done is non-terminal', async () => {
     render(
       <AppContext.Provider
         value={{
@@ -1244,7 +1241,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1415,7 +1412,7 @@ describe('AskBlock', () => {
     const askList = [
       {
         type: 'ask',
-        content: 'follow up question',
+        content: 'learner question',
       },
       {
         type: 'answer',
@@ -1452,11 +1449,11 @@ describe('AskBlock', () => {
           ?.shouldUseTypewriter,
       ).toBe(true),
     );
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-typewriter-pacing',
       'content-aware',
     );
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-typing-speed',
       '30',
     );
@@ -1493,7 +1490,7 @@ describe('AskBlock', () => {
     const askList = [
       {
         type: 'ask',
-        content: 'follow up question',
+        content: 'learner question',
       },
       {
         type: 'answer',
@@ -1571,7 +1568,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1620,7 +1617,7 @@ describe('AskBlock', () => {
     );
   });
 
-  it('renders every follow-up inline without controls or typewriter in print mode', () => {
+  it('renders every question inline without controls or typewriter in print mode', () => {
     render(
       <AppContext.Provider
         value={{
@@ -1662,7 +1659,7 @@ describe('AskBlock', () => {
     expect(screen.queryByLabelText('ask-input')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     screen
-      .getAllByTestId('follow-up-answer')
+      .getAllByTestId('ask-answer')
       .forEach(answer =>
         expect(answer).toHaveAttribute('data-typewriter', 'false'),
       );
@@ -1695,7 +1692,7 @@ describe('AskBlock', () => {
       renderAskBlock();
 
       fireEvent.change(screen.getByLabelText('ask-input'), {
-        target: { value: 'follow up question' },
+        target: { value: 'learner question' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1729,7 +1726,7 @@ describe('AskBlock', () => {
       expect(activeRun?.source.close).toHaveBeenCalled();
       expect(
         (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
-      ).toBe('follow up question');
+      ).toBe('learner question');
     });
 
     it('falls back to the local i18n message when the error event carries no content', async () => {

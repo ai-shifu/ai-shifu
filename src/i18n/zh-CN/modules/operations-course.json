@@ -31,6 +31,80 @@
     "title": "课程提示词"
   },
   "detail": {
+    "asks": {
+      "drawer": {
+        "currentRecordHint": "按“被追问的原始输出 -> 本次追问 -> 本次系统回答”的顺序阅读",
+        "fields": {
+          "askTime": "追问时间",
+          "chapter": "章节",
+          "currentAnswer": "本次系统回答",
+          "currentAsk": "本次追问",
+          "lesson": "节",
+          "nickname": "昵称",
+          "sourceOutput": "被追问的原始输出",
+          "turnIndex": "追问轮次",
+          "user": "用户",
+          "userId": "用户 ID"
+        },
+        "sections": {
+          "basicInfo": "基础信息",
+          "currentRecord": "本次追问详情",
+          "timeline": "上下文时间线"
+        },
+        "sourceUnavailable": "暂无法定位对应原始输出",
+        "timeline": {
+          "current": "当前轮次",
+          "student": "学员",
+          "teacher": "系统"
+        },
+        "title": "追问详情"
+      },
+      "emptyValue": "--",
+      "filters": {
+        "askTime": "追问时间",
+        "chapterKeyword": "章/节搜索",
+        "chapterKeywordPlaceholder": "章/节标题",
+        "lessonKeyword": "节搜索",
+        "lessonKeywordPlaceholder": "节标题",
+        "reset": "重置",
+        "resultCount": "共 {count} 条",
+        "search": "查询",
+        "sourceStatus": "原始输出定位",
+        "sourceStatusAll": "全部状态",
+        "sourceStatusMissing": "未定位原始输出",
+        "sourceStatusResolved": "已定位原始输出",
+        "timePlaceholder": "开始时间 ~ 结束时间",
+        "userKeyword": "用户搜索",
+        "userKeywordPlaceholder": "手机号 / 邮箱 / 昵称",
+        "userKeywordPlaceholderEmail": "邮箱 / 昵称",
+        "userKeywordPlaceholderPhone": "手机号 / 昵称"
+      },
+      "openMetric": "查看追问数据",
+      "summary": {
+        "askCount": "追问总数",
+        "latestAskAt": "最近追问时间",
+        "lessonCount": "涉及节数",
+        "userCount": "追问用户数"
+      },
+      "table": {
+        "action": "操作",
+        "chapter": "章节",
+        "content": "追问内容",
+        "createdAt": "追问时间",
+        "detailAction": "查看详情",
+        "empty": "暂无追问数据",
+        "lesson": "节",
+        "scopeHint": "查看学员围绕课程内容发起的追问，帮助判断高频卡点与需要优化的节。",
+        "sourceMissing": "未定位原始输出",
+        "sourceResolved": "已定位原始输出",
+        "title": "追问列表",
+        "turnIndex": "追问轮次",
+        "user": "用户"
+      },
+      "title": "追问数据",
+      "turnIndex": "第 {count} 次",
+      "turnIndexHelp": "追问轮次按同一学习记录中的追问时间顺序排序"
+    },
     "basicInfo": "基础信息",
     "boolean": {
       "no": "否",
@@ -42,12 +116,12 @@
     },
     "chapters": "课程章节",
     "chaptersTable": {
+      "askCount": "追问数",
       "chapterId": "章节ID",
       "contentDetail": "内容详情",
       "contentStatus": "内容状态",
       "detailAction": "详情",
       "empty": "暂无章节数据",
-      "followUpCount": "追问数",
       "learningPermission": "学习权限",
       "modifier": "修改者",
       "name": "章节名称",
@@ -160,80 +234,6 @@
       "status": "状态",
       "updatedAt": "更新时间"
     },
-    "followUps": {
-      "drawer": {
-        "currentRecordHint": "按“被追问的原始输出 -> 本次追问 -> 本次系统回答”的顺序阅读",
-        "fields": {
-          "chapter": "章节",
-          "currentAnswer": "本次系统回答",
-          "currentFollowUp": "本次追问",
-          "followUpTime": "追问时间",
-          "lesson": "节",
-          "nickname": "昵称",
-          "sourceOutput": "被追问的原始输出",
-          "turnIndex": "追问轮次",
-          "user": "用户",
-          "userId": "用户 ID"
-        },
-        "sections": {
-          "basicInfo": "基础信息",
-          "currentRecord": "本次追问详情",
-          "timeline": "上下文时间线"
-        },
-        "sourceUnavailable": "暂无法定位对应原始输出",
-        "timeline": {
-          "current": "当前轮次",
-          "student": "学员",
-          "teacher": "系统"
-        },
-        "title": "追问详情"
-      },
-      "emptyValue": "--",
-      "filters": {
-        "chapterKeyword": "章/节搜索",
-        "chapterKeywordPlaceholder": "章/节标题",
-        "followUpTime": "追问时间",
-        "lessonKeyword": "节搜索",
-        "lessonKeywordPlaceholder": "节标题",
-        "reset": "重置",
-        "resultCount": "共 {count} 条",
-        "search": "查询",
-        "sourceStatus": "原始输出定位",
-        "sourceStatusAll": "全部状态",
-        "sourceStatusMissing": "未定位原始输出",
-        "sourceStatusResolved": "已定位原始输出",
-        "timePlaceholder": "开始时间 ~ 结束时间",
-        "userKeyword": "用户搜索",
-        "userKeywordPlaceholder": "手机号 / 邮箱 / 昵称",
-        "userKeywordPlaceholderEmail": "邮箱 / 昵称",
-        "userKeywordPlaceholderPhone": "手机号 / 昵称"
-      },
-      "openMetric": "查看追问数据",
-      "summary": {
-        "followUpCount": "追问总数",
-        "latestFollowUpAt": "最近追问时间",
-        "lessonCount": "涉及节数",
-        "userCount": "追问用户数"
-      },
-      "table": {
-        "action": "操作",
-        "chapter": "章节",
-        "content": "追问内容",
-        "createdAt": "追问时间",
-        "detailAction": "查看详情",
-        "empty": "暂无追问数据",
-        "lesson": "节",
-        "scopeHint": "查看学员围绕课程内容发起的追问，帮助判断高频卡点与需要优化的节。",
-        "sourceMissing": "未定位原始输出",
-        "sourceResolved": "已定位原始输出",
-        "title": "追问列表",
-        "turnIndex": "追问轮次",
-        "user": "用户"
-      },
-      "title": "追问数据",
-      "turnIndex": "第 {count} 次",
-      "turnIndexHelp": "追问轮次按同一学习记录中的追问时间顺序排序"
-    },
     "learningPermission": {
       "free": "免费",
       "guest": "免登录",
@@ -242,22 +242,22 @@
     },
     "metrics": "数据概览",
     "metricsLabels": {
+      "askCount": "追问数",
       "completedUserAvgCredits": "完课用户平均积分消耗",
       "creditConsumedTotal": "总消耗积分",
       "creditUsageCount": "积分消耗次数",
       "creditUserCount": "积分消耗用户数",
-      "followUpCount": "追问数",
       "learnerCount": "学习人数",
       "orderAmount": "订单金额（含优惠码）",
       "orderCount": "订单数",
       "ratingScore": "评分"
     },
     "metricsTooltips": {
+      "askCount": "用户围绕课程内容追问了多少次，点击可查看具体问题。",
       "completedUserAvgCredits": "已学完课程且有计费积分记录的用户，平均每人消耗了多少积分。",
       "creditConsumedTotal": "学习、追问等使用这门课时累计消耗的积分。",
       "creditUsageCount": "这门课触发了多少次积分扣减，用来看使用频次。",
       "creditUserCount": "有多少用户在这门课里实际消耗过积分。",
-      "followUpCount": "用户围绕课程内容追问了多少次，点击可查看具体问题。",
       "learnerCount": "有多少用户开始学或加入过这门课，用来看课程触达规模。",
       "orderAmount": "这门课按应付金额口径统计的订单金额，包含优惠码和激活订单，不等同于现金实收。",
       "orderCount": "这门课产生了多少笔成功订单，包含付费、优惠码和 0 元激活订单。",
@@ -384,14 +384,14 @@
   },
   "messages": {
     "copyCourseFailed": "复制课程失败，请稍后重试",
+    "loadAskDetailFailed": "追问详情加载失败，请稍后重试",
+    "loadAsksFailed": "追问数据加载失败，请刷新后重试",
     "loadChapterDetailFailed": "章节详情加载失败，请稍后重试",
     "loadCourseDetailFailed": "课程详情加载失败，请稍后重试",
     "loadCourseUsersFailed": "课程用户数据加载失败，请稍后重试",
     "loadCoursesFailed": "课程列表加载失败，请刷新后重试",
     "loadCreditUsageDetailsFailed": "积分消耗明细加载失败，请稍后重试",
     "loadCreditUsageFailed": "积分消耗数据加载失败，请稍后重试",
-    "loadFollowUpDetailFailed": "追问详情加载失败，请稍后重试",
-    "loadFollowUpsFailed": "追问数据加载失败，请刷新后重试",
     "loadPromptDetailFailed": "课程提示词加载失败，请稍后重试",
     "loadRatingsFailed": "评分数据加载失败，请刷新后重试",
     "transferCreatorFailed": "转移课程负责人失败，请稍后重试"

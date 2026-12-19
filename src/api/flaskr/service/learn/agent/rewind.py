@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
 _KEY = "agent_turn"
 _VERSION = 1
-# Follow-up questions run beside the lesson on the 1.0 path and are kept, as 1.0 keeps them.
+# Learner questions run beside the lesson on the 1.0 path and are kept, as 1.0 keeps them.
 _KEPT_BLOCK_TYPES = (BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE)
 
 
@@ -417,7 +417,7 @@ def read_turn_record(block: LearnGeneratedBlock) -> dict[str, Any] | None:
 def read_turn_learner_values(block: LearnGeneratedBlock) -> list[str]:
     """Project only submitted learner text from a recognized turn record.
 
-    Follow-up history uses this durable input evidence without reading agent
+    Ask history uses this durable input evidence without reading agent
     sessions or exposing checkpoint memory, pending tools or configuration.
     """
     record = read_turn_record(block)
@@ -769,7 +769,7 @@ def retire_abandoned_turns(
         )
 
 
-def _attached_follow_up_blocks(
+def _attached_ask_blocks(
     *, user_bid: str, outline_bid: str, progress_record_bid: str, retired: list[str]
 ) -> set[str]:
     scope = {
@@ -822,7 +822,7 @@ def stage_retirement(plan: RewindPlan, *, user_bid: str, outline_bid: str) -> No
         if active != plan.source_block_bids:
             raise RewindUnavailableError
         retired.update(
-            _attached_follow_up_blocks(
+            _attached_ask_blocks(
                 user_bid=user_bid,
                 outline_bid=outline_bid,
                 progress_record_bid=plan.progress_record_bid,

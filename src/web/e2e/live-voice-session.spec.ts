@@ -5,7 +5,7 @@ import { expect, test, type WebSocketRoute } from '@playwright/test';
 import { build } from 'esbuild';
 import { compile } from 'sass';
 import chat from '../../i18n/en-US/modules/chat.json';
-import type { LiveFollowUpSession } from '@/lib/live-voice-follow-up';
+import type { LiveAskSession } from '@/lib/live-voice-ask';
 
 test.use({
   launchOptions: async ({ launchOptions }, provide) => {
@@ -99,7 +99,7 @@ for (const endMuted of [true, false]) {
     if (!address || typeof address === 'string')
       throw new Error('Missing test server');
     const origin = 'http://127.0.0.1:' + address.port;
-    const session: LiveFollowUpSession = {
+    const session: LiveAskSession = {
       session_bid: 'session',
       ephemeral_token: 'auth_tokens/test-fixture',
       websocket_url: endpoint,

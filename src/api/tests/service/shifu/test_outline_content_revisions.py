@@ -459,14 +459,14 @@ def test_batch_initialization_validates_each_node_identity_and_preserves_recorde
     assert foreign.children[0].content_revision is None
 
 
-def test_publication_keeps_teaching_instructions_on_the_course_and_preserves_follow_up(
+def test_publication_keeps_teaching_instructions_on_the_course_and_preserves_ask_context(
     app: object, revision_course: tuple[str, str, int]
 ) -> None:
     course, lesson, baseline = revision_course
     draft = DraftShifu.query.filter_by(shifu_bid=course).one()
     draft.llm_system_prompt = "Course teaching instructions"
     outline = DraftOutlineItem.query.filter_by(id=baseline).one()
-    outline.ask_llm_system_prompt = "Generated lesson follow-up context"
+    outline.ask_llm_system_prompt = "Generated lesson Ask context"
     db.session.commit()
 
     assert _publish(app, course, lesson) == baseline
@@ -474,7 +474,7 @@ def test_publication_keeps_teaching_instructions_on_the_course_and_preserves_fol
     published = PublishedOutlineItem.query.filter_by(shifu_bid=course).one()
     published_course = PublishedShifu.query.filter_by(shifu_bid=course).one()
     assert not hasattr(published, "llm_system_prompt")
-    assert published.ask_llm_system_prompt == "Generated lesson follow-up context"
+    assert published.ask_llm_system_prompt == "Generated lesson Ask context"
     assert published_course.llm_system_prompt == "Course teaching instructions"
 
 
@@ -483,13 +483,13 @@ def test_draft_cloning_and_equality_ignore_retired_teaching_override() -> None:
         outline_item_bid="legacy-lesson",
         shifu_bid="legacy-course",
         title="Lesson",
-        ask_llm_system_prompt="Generated follow-up context",
+        ask_llm_system_prompt="Generated Ask context",
     )
     # A stale in-memory attribute must not be copied to a new revision.
     outline.llm_system_prompt = "Retired lesson teaching override"
     clone = outline.clone()
 
     assert not hasattr(clone, "llm_system_prompt")
-    assert clone.ask_llm_system_prompt == "Generated follow-up context"
+    assert clone.ask_llm_system_prompt == "Generated Ask context"
     assert clone.eq(outline)
-    assert outline.get_str_to_check() == "Lesson Generated follow-up context"
+    assert outline.get_str_to_check() == "Lesson Generated Ask context"

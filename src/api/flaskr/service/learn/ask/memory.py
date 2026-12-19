@@ -1,4 +1,4 @@
-"""Render a bounded read-only snapshot for MarkdownFlow 2.0 follow-ups."""
+"""Render a bounded read-only snapshot for MarkdownFlow 2.0 questions."""
 
 import json
 import re
@@ -21,7 +21,7 @@ def _encode(values: Mapping[str, object]) -> str:
     return re.sub(r'"(?:\\.|[^"\\])*"', escape_string, encoded)
 
 
-def render_follow_up_memory(values: Mapping[str, object]) -> str:
+def render_ask_memory(values: Mapping[str, object]) -> str:
     """Include complete values only; an omitted value stays unknown and stored unchanged."""
     selected: dict[str, object] = {}
     for key, value in values.items():

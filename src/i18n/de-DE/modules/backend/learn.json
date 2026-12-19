@@ -20,7 +20,7 @@
     "imageUploadRateLimited": "Das Upload-Limit für Bilder ist erreicht. Bitte versuchen Sie es später erneut.",
     "invalidAction": "Ungültige Maßnahme",
     "lessonFeedbackCommentPlaceholder": "Optional: Lassen Sie Ihr Feedback",
-    "liveFollowUpCapacityExceeded": "Die Kapazität für Sprachsitzungen ist derzeit ausgeschöpft. Bitte versuchen Sie es später erneut.",
+    "liveAskCapacityExceeded": "Die Kapazität für Sprachsitzungen ist derzeit ausgeschöpft. Bitte versuchen Sie es später erneut.",
     "llmStreamInterrupted": "Die Generationsverbindung wurde unterbrochen. Bitte aktualisieren und versuchen Sie es erneut.",
     "nextChapterButton": "Nächste Lektion",
     "outputInProgress": "Es werden noch Inhalte ausgegeben. Bitte warten Sie, bis die Ausgabe abgeschlossen ist, und versuchen Sie es dann erneut.",

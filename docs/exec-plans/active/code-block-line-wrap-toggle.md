@@ -70,7 +70,7 @@ Follow [the canonical analytics rules](../../references/frontend-product-analyti
 - Event: `learner_code_block_wrap_toggled`, emitted after the preference has
   changed in response to a press of the code block wrap button.
 - Population: Eligible guests and members in published course reading,
-  listening and classroom modes, including follow-up answers shown there.
+  listening and classroom modes, including answers to learner questions.
   Course previews are excluded, and so are surfaces outside the learner course
   page such as the authoring editor preview and Profile onboarding. Existing
   centralized analytics account exclusions continue to apply.
