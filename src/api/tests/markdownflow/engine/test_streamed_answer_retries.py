@@ -28,8 +28,11 @@ def _engine(model: Callable[[list[ModelMessage], AgentInfo], AsyncIterator]) -> 
     )
 
 
+@pytest.mark.parametrize("repeat", ["silent", "omitted_placeholder"])
 @pytest.mark.parametrize("phase", ["accepted", "authored_help"])
-async def test_retry_after_silent_repeat_delivers_feedback_once(phase: str) -> None:
+async def test_retry_after_silent_repeat_delivers_feedback_once(
+    phase: str, repeat: str
+) -> None:
     question = "What causes the seasons?"
     spec = {"type": "text", "question": question, "placeholder": "Explain the cause"}
     rule = "If the answer is wrong, give a hint and ask again."
@@ -59,7 +62,10 @@ async def test_retry_after_silent_repeat_delivers_feedback_once(phase: str) -> N
             yield question
             yield _call(spec, "seasons")
         elif calls == 2:
-            yield _call({**spec, "feedback": feedback}, "duplicate")
+            duplicate = dict(spec)
+            if repeat == "omitted_placeholder":
+                del duplicate["placeholder"]
+            yield _call({**duplicate, "feedback": feedback}, "duplicate")
         else:
             (retry,) = [
                 part for part in messages[-1].parts if isinstance(part, RetryPromptPart)
