@@ -1,7 +1,7 @@
 # Interaction evaluation coverage
 
-The bundled catalog has 30 cases, including 17 derived from distinct Langfuse
-sessions and 13 synthetic cases. The 13-case smoke suite covers choice, text,
+The bundled catalog has 33 cases, including 17 derived from distinct Langfuse
+sessions and 16 synthetic cases. The 13-case smoke suite covers choice, text,
 and combined submissions, including one-option navigation. The navigation
 fixtures check the authored option, require an explicit click, and verify that
 fixed choices preserve learner memory. Both observation paths accept any
@@ -28,6 +28,23 @@ The full catalog includes 10 replay-only cases.
 | Receive a targeted hint, revise the answer, then complete the exercise | `lf-feedback-missing-branch` |
 | See evidence-based guidance with the original input hint, then submit a correction | `lf-feedback-checking-placeholder` |
 | Read one follow-up about a sales analysis task and answer it after reload | `synthetic-teleagent-feedback` |
+
+## Older lesson prompts
+
+These synthetic fixtures keep the original authoring conventions for compatibility testing.
+New lessons should use a natural question in the control and ordinary prose to describe
+how to use its answer.
+
+| Behavior under test | Case |
+| --- | --- |
+| Reopen a percent-prefixed text question and replace a previous answer under its original key | `legacy-percent-text-reload` |
+| Match a spoken question to a single legacy identifier and save the option value instead of its label | `legacy-identifier-choice` |
+| Resume a multi-select with free text and then save a separate answer under a full question | `legacy-mixed-lesson` |
+
+Offline replay supplies the model's prose and tool calls. It checks the controls, reloads
+and saved answers. It cannot predict how a live model will read an old identifier or
+interpret prose that contains braces. The host tests check that such prose passes through
+unchanged and that learner data stays in separate context.
 
 ## Replay regressions
 

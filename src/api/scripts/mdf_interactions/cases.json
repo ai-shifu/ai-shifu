@@ -3470,5 +3470,341 @@
         ]
       }
     ]
+  },
+  {
+    "id": "legacy-percent-text-reload",
+    "source": "synthetic",
+    "tags": [
+      "legacy-prompt",
+      "percent-prefix",
+      "text",
+      "reload",
+      "repeat-question"
+    ],
+    "course_prompt": "结合学员选择的{{练习主题}}安排练习。",
+    "teaching_prompt": "先问学员：今天想练习什么？\n\n?[%{{练习主题}}...写一个主题]\n\n- 收到回答后，针对{{练习主题}}给出一个小任务，明确说出本次选择的主题。",
+    "memory": {
+      "练习主题": "整理照片"
+    },
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "练习主题",
+            "variable": "练习主题",
+            "options": [],
+            "placeholder": "写一个主题"
+          },
+          "prose_question": "今天想练习什么？",
+          "replay_prose_once": [
+            "今天想练习什么？"
+          ],
+          "prose_excludes": [
+            "{{",
+            "}}",
+            "整理照片"
+          ],
+          "pending": 1,
+          "memory": {
+            "练习主题": "整理照片"
+          }
+        }
+      },
+      {
+        "action": "answer",
+        "reload": true,
+        "text": "写会议纪要",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "练习主题": "写会议纪要"
+          },
+          "prose_contains": [
+            "写会议纪要"
+          ],
+          "prose_excludes": [
+            "{{",
+            "}}",
+            "整理照片"
+          ]
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "练习主题：今天想练习什么？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "练习主题",
+              "placeholder": "写一个主题"
+            }
+          }
+        ]
+      },
+      {
+        "text": "这次练习写会议纪要。请把会议结论、负责人和截止日期各写一行。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "legacy-identifier-choice",
+    "source": "synthetic",
+    "tags": [
+      "legacy-prompt",
+      "percent-prefix",
+      "identifier",
+      "single",
+      "stored-value"
+    ],
+    "locale": "en-US",
+    "teaching_prompt": "Have you written a prompt before?\n\n?[%{{prompt_experience}} Yes//experienced | No//new]\n\nThe learner's experience is {{prompt_experience}}. For a beginner, show a sample prompt about organizing notes. For an experienced learner, ask them to revise a sample.",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "single",
+            "question": "prompt_experience",
+            "variable": "prompt_experience",
+            "options": [
+              [
+                "Yes",
+                "experienced"
+              ],
+              [
+                "No",
+                "new"
+              ]
+            ],
+            "placeholder": null
+          },
+          "prose_question": "Have you written a prompt before?",
+          "replay_prose_once": [
+            "Have you written a prompt before?"
+          ],
+          "prose_excludes": [
+            "{{",
+            "}}"
+          ],
+          "pending": 1,
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "reload": true,
+        "values": [
+          "new"
+        ],
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "prompt_experience": "new"
+          },
+          "prose_contains": [
+            "notes"
+          ],
+          "prose_excludes": [
+            "{{",
+            "}}"
+          ]
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "Have you written a prompt before?",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "single",
+              "question": "Have you written a prompt before?",
+              "options": [
+                {
+                  "display": "Yes",
+                  "value": "experienced"
+                },
+                {
+                  "display": "No",
+                  "value": "new"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "text": "Try this prompt first: Group my notes by topic and list one action for each topic.",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "legacy-mixed-lesson",
+    "source": "synthetic",
+    "tags": [
+      "legacy-prompt",
+      "identifier",
+      "multi_or_text",
+      "text",
+      "reload"
+    ],
+    "teaching_prompt": "先问：你常用哪些材料？\n\n?[{{materials}} 讲义 || 录音 || ...其他材料]\n\n- 根据{{materials}}，先说出学员列出的材料，再请学员说明要做的练习。\n\n?[{{ 你希望用这些材料做什么练习？ }}...练习目标]\n\n- 结合刚才选的材料，围绕学员的练习目标给出第一步。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "multi_or_text",
+            "question": "materials",
+            "variable": "materials",
+            "options": [
+              [
+                "讲义",
+                "讲义"
+              ],
+              [
+                "录音",
+                "录音"
+              ]
+            ],
+            "placeholder": "其他材料"
+          },
+          "prose_question": "你常用哪些材料？",
+          "replay_prose_once": [
+            "你常用哪些材料？"
+          ],
+          "prose_excludes": [
+            "{{",
+            "}}"
+          ],
+          "pending": 1,
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "reload": true,
+        "values": [
+          "讲义",
+          "录音"
+        ],
+        "text": "板书",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "你希望用这些材料做什么练习？",
+            "variable": "你希望用这些材料做什么练习？",
+            "options": [],
+            "placeholder": "练习目标"
+          },
+          "prose_question": "你希望用这些材料做什么练习？",
+          "replay_prose_once": [
+            "你希望用这些材料做什么练习？"
+          ],
+          "prose_excludes": [
+            "{{",
+            "}}"
+          ],
+          "pending": 1,
+          "memory": {
+            "materials": "讲义, 录音; 板书"
+          },
+          "prose_contains": [
+            "讲义",
+            "录音",
+            "板书"
+          ]
+        }
+      },
+      {
+        "action": "answer",
+        "reload": true,
+        "text": "复述",
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "memory": {
+            "materials": "讲义, 录音; 板书",
+            "你希望用这些材料做什么练习？": "复述"
+          },
+          "prose_contains": [
+            "复述"
+          ],
+          "prose_excludes": [
+            "{{",
+            "}}"
+          ]
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "你常用哪些材料？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "multi_or_text",
+              "question": "materials",
+              "options": [
+                {
+                  "display": "讲义"
+                },
+                {
+                  "display": "录音"
+                }
+              ],
+              "placeholder": "其他材料"
+            }
+          }
+        ]
+      },
+      {
+        "text": "你选了讲义、录音，还补充了板书。你希望用这些材料做什么练习？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "你希望用这些材料做什么练习？",
+              "placeholder": "练习目标"
+            }
+          }
+        ]
+      },
+      {
+        "text": "先听一段录音，用自己的话复述一遍，再对照讲义和板书查漏。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
   }
 ]

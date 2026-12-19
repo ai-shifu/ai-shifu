@@ -158,19 +158,46 @@ def test_ask_reuses_resolved_values_including_empty_values(
     )
 
 
+@pytest.mark.parametrize(
+    ("legacy_address", "nickname"),
+    [
+        pytest.param(None, "Alex", id="raw-course"),
+        pytest.param("", "Alex", id="legacy-add-nickname"),
+        pytest.param(
+            "<preferred_address>\n{{sys_user_nickname}}\n</preferred_address>\n",
+            "",
+            id="legacy-remove-nickname",
+        ),
+    ],
+)
 def test_ask_keeps_authored_braces_separate_from_learner_data(
     monkeypatch: pytest.MonkeyPatch,
+    legacy_address: str | None,
+    nickname: str,
 ) -> None:
-    """A matching memory entry may supply context but cannot rewrite the course."""
+    """Refresh a legacy learner section without expanding matching course text."""
     app = Flask("ask-literal-course")
     monkeypatch.setattr(context, "load_ask_history", lambda **_kwargs: [])
     course = (
-        "Use the topic the learner chose.\n"
-        "Literal {{goal}}, {{ missing }}, {{sys_user_nickname}}, {{sys_user_background}}.\n"
+        "Greet {{sys_user_nickname}} in {language}.\n"
+        "Adapt {{goal}} to {{sys_user_background}}. Ask about {{ missing }}.\n"
         "?[{{ What would you like to learn? }} ...Topic]"
     )
+    supplied = course
+    if legacy_address is not None:
+        # Reproduce the old envelope independently of the current composer.
+        supplied = (
+            "<composition_contract>\n"
+            "<!-- ai-shifu:composed-document-prompt:learner-profile -->\n"
+            f"{load_prompt_template('learner_profile_context').strip()}\n"
+            "</composition_contract>\n\n"
+            f"<course_prompt>\n{course}\n</course_prompt>\n\n"
+            f"<learner_context>\n{legacy_address}"
+            "<learner_profile>\n{{sys_user_background}}\n</learner_profile>\n"
+            "</learner_context>"
+        )
     profiles = {
-        "sys_user_nickname": "Alex",
+        "sys_user_nickname": nickname,
         "sys_user_background": "Teacher",
         "goal": "Geometry",
         "What would you like to learn?": "Calculus",
@@ -185,16 +212,23 @@ def test_ask_keeps_authored_braces_separate_from_learner_data(
             ask_info=SimpleNamespace(
                 ask_prompt="Literal {{shifu_system_message}}.\n{shifu_system_message}"
             ),
-            course_system_prompt=course,
-            use_learner_language=False,
+            course_system_prompt=supplied,
+            use_learner_language=True,
             runtime_language="en-US",
             runtime_profiles=profiles,
         )
+    expected_course = course.replace("{language}", "en-US")
+    address = '<preferred_address>\n"Alex"\n</preferred_address>\n' if nickname else ""
     for messages in (result.llm_messages, result.provider_messages):
         prompt = messages[0]["content"]
-        assert f"<course_prompt>\n{course}\n</course_prompt>" in prompt
+        assert prompt.count("<composition_contract>") == 1
         assert prompt.count("<course_prompt>") == 1
-        assert '<preferred_address>\n"Alex"\n</preferred_address>' in prompt
-        assert '<learner_profile>\n"Teacher"\n</learner_profile>' in prompt
+        assert f"<course_prompt>\n{expected_course}\n</course_prompt>" in prompt
+        assert prompt.count("<learner_context>") == 1
+        assert (
+            f"<learner_context>\n{address}"
+            '<learner_profile>\n"Teacher"\n</learner_profile>\n</learner_context>'
+            in prompt
+        )
         assert '"goal":"Geometry"' in prompt.split("<course_memory>")[1]
     assert result.system_instruction.startswith("Literal {{shifu_system_message}}.")
