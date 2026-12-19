@@ -2,7 +2,7 @@
 title: Course Prompts
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -25,11 +25,11 @@ learner input, and conversation. Changing or clearing only the course prompt
 therefore requires a new or reset session to update that initial message.
 Debug's explicit script-edit rebuild retains its existing behavior.
 
-Saved sessions may still contain historical chapter or lesson instructions.
-Application field retirement does not rewrite this history; a separate reset
-or migration policy is required before the later schema cleanup. The host does
-not record instruction-ownership metadata or infer ownership from matching text
-or XML-like tags.
+The schema migration preserves saved sessions without resetting them or
+rewriting their messages. Historical chapter or lesson instructions can remain
+in the initial message until a learner starts a new session or resets the lesson.
+Matching text or XML-like tags cannot reliably distinguish those instructions
+from a learner's own input.
 
 Chapter and lesson settings expose title, permission, and visibility controls
 as appropriate to the outline type. Their APIs and DTOs omit `system_prompt`.
@@ -43,17 +43,30 @@ outline field. Course-level prompts still round-trip through backups. Operator
 details show only the course prompt, and cost estimates count only that prompt.
 The detail response has no prompt-source discriminator: there is only one source.
 
-This application cleanup retains the existing outline prompt columns and
-their empty defaults until a separate schema migration. Historical database
-rows and saved history are not rewritten. Reverting this stage can still
-restore the old application behavior without a database downgrade.
-
-Outline `ask_llm_system_prompt` is distinct: it stores generated follow-up
-context, including learned and upcoming lesson summaries. Its publication,
-backup, and runtime behavior remain in use, along with outline follow-up
-enablement. Course-level follow-up prompts and internal temperatures also
-remain effective. The outline temperatures were already removed by Alembic
-revision `fde432bceab4`; they require no additional application cleanup here.
+Outline `ask_llm_system_prompt` stores generated follow-up context, including
+summaries of past and upcoming lessons. Publication, backups and the learning
+runtime retain this context and the `ask_enabled_status` flag. The course
+still supplies the models, temperatures and teaching and follow-up prompts.
 
 Settings analytics and the retirement of prompt-edit reporting are defined in
 [Web Umami Contract Remediation](web-umami-contract-remediation.md#chapter-and-lesson-settings-save-outcomes-2026-11-04).
+
+## Schema upgrade and rollback
+
+Alembic revision `fde432bceab4` removed outline model and temperature settings.
+Outline `llm_system_prompt` retirement rolls out in two mixed-version-safe
+instant stages on MySQL 8.0:
+
+1. Revision `7b3c9e1a4f28` adds `DEFAULT ('')` on `llm_system_prompt` using
+   `ALGORITHM=INSTANT` and removes the ORM mappings from `DraftOutlineItem` and
+   `PublishedOutlineItem`. Older processes keep reading and writing the column
+   while newer processes omit it safely even under `STRICT_TRANS_TABLES`.
+2. Revision `cd0e94cc68b1` drops `llm_system_prompt` from all versions in
+   `shifu_draft_outline_items` and `shifu_published_outline_items` using
+   `ALGORITHM=INSTANT` once every deployment sharing the database runs Stage 1
+   or later.
+
+If MySQL commits only the first table change, rerun the migration to finish
+the second. Downgrade restores empty columns with the Stage 1 expression
+default using `ALGORITHM=INSTANT`. Recovering previous values requires a
+database backup.
