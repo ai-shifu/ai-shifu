@@ -94,3 +94,32 @@ def test_offline_mysql_emits_instant_alters_in_each_direction() -> None:
             "TEXT NOT NULL DEFAULT ('') COMMENT 'LLM system prompt', ALGORITHM=INSTANT"
             in sql
         )
+
+
+def test_mysql_pre_8029_falls_back_to_inplace_drop(monkeypatch: object) -> None:
+    migration = _migration()
+    executed: list[str] = []
+
+    class _FakeDialect:
+        name = "mysql"
+        server_version_info = (8, 0, 28)
+
+    class _FakeBind:
+        dialect = _FakeDialect()
+
+    class _FakeContext:
+        dialect = _FakeDialect()
+        as_sql = False
+
+    monkeypatch.setattr(migration.op, "get_context", _FakeContext)
+    monkeypatch.setattr(migration.op, "get_bind", _FakeBind)
+    monkeypatch.setattr(migration, "_has_prompt", lambda _table: True)
+    monkeypatch.setattr(migration.op, "execute", executed.append)
+
+    migration.upgrade()
+    assert executed == [
+        "ALTER TABLE `shifu_draft_outline_items` "
+        "DROP COLUMN `llm_system_prompt`, ALGORITHM=INPLACE, LOCK=NONE",
+        "ALTER TABLE `shifu_published_outline_items` "
+        "DROP COLUMN `llm_system_prompt`, ALGORITHM=INPLACE, LOCK=NONE",
+    ]

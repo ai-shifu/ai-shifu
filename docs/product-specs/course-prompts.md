@@ -67,6 +67,9 @@ instant stages on MySQL 8.0:
    or later.
 
 If MySQL commits only the first table change, rerun the migration to finish
-the second. Downgrade restores empty columns with the Stage 1 expression
-default using `ALGORITHM=INSTANT`. Recovering previous values requires a
-database backup.
+the second. On MySQL 8.0.29+, `DROP COLUMN` uses `ALGORITHM=INSTANT` (older
+MySQL 8.0 servers fall back to `ALGORITHM=INPLACE, LOCK=NONE`). Downgrade
+restores empty columns with the Stage 1 expression default via two
+`ALGORITHM=INSTANT` statements; if interrupted between them, pause outline
+writes and rerun `downgrade` immediately to reinstall the default. Recovering
+previous values requires a database backup.

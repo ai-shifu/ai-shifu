@@ -11,11 +11,16 @@ Apply only after every deployment sharing the database (including ``sim``) runs
 Stage 1 (revision ``7b3c9e1a4f28`` or later), which removed the ORM mappings and
 added ``DEFAULT ('')`` on MySQL.
 
-On MySQL 8.0.29+, both ``DROP COLUMN`` and the two-step ``downgrade()``
-(``ADD COLUMN`` + ``MODIFY COLUMN ... DEFAULT ('')``) run with
-``ALGORITHM=INSTANT`` (metadata-only, no table rebuild). MySQL commits each
-ALTER independently, so retries skip completed tables while offline ``--sql``
-exports emit every statement.
+On MySQL 8.0.29+, ``DROP COLUMN`` runs with ``ALGORITHM=INSTANT`` (metadata-only,
+no table rebuild); older MySQL 8.0 servers (< 8.0.29) fall back to
+``ALGORITHM=INPLACE, LOCK=NONE``. On downgrade, MySQL 8.0 cannot combine
+``ADD COLUMN`` with an expression default under ``ALGORITHM=INSTANT``, so
+MySQL 8.0.29+ splits downgrade into two millisecond instant metadata steps
+(pause outline writes or immediately rerun ``downgrade`` if interrupted between
+them so strict-mode inserts do not see a column without its default).
+
+MySQL commits each ALTER independently, so retries skip completed tables while
+offline ``--sql`` exports emit every statement.
 """
 
 from __future__ import annotations
@@ -29,11 +34,21 @@ branch_labels = None
 depends_on = None
 
 _TABLES = ("shifu_draft_outline_items", "shifu_published_outline_items")
+_MYSQL_INSTANT_DROP_MIN_VERSION = (8, 0, 29)
 
 
 def _has_prompt(table: str) -> bool:
     columns = sa.inspect(op.get_bind()).get_columns(table)
     return any(column["name"] == "llm_system_prompt" for column in columns)
+
+
+def _mysql_supports_instant_drop(context: object) -> bool:
+    if getattr(context, "as_sql", False):
+        return True
+    version_info = getattr(op.get_bind().dialect, "server_version_info", None)
+    if not version_info:
+        return True
+    return tuple(version_info[:3]) >= _MYSQL_INSTANT_DROP_MIN_VERSION
 
 
 def upgrade() -> None:
@@ -43,9 +58,13 @@ def upgrade() -> None:
         if context.dialect.name == "mysql":
             if not context.as_sql and not _has_prompt(table):
                 continue
-            op.execute(
-                f"ALTER TABLE `{table}` DROP COLUMN `llm_system_prompt`, "
+            algorithm = (
                 "ALGORITHM=INSTANT"
+                if _mysql_supports_instant_drop(context)
+                else "ALGORITHM=INPLACE, LOCK=NONE"
+            )
+            op.execute(
+                f"ALTER TABLE `{table}` DROP COLUMN `llm_system_prompt`, {algorithm}"
             )
         else:
             with op.batch_alter_table(table) as batch_op:
