@@ -100,12 +100,19 @@ def test_mysql_pre_8029_falls_back_to_inplace_drop(monkeypatch: object) -> None:
     migration = _migration()
     executed: list[str] = []
 
+    class _FakeResult:
+        def first(self) -> None:
+            return None
+
     class _FakeDialect:
         name = "mysql"
         server_version_info = (8, 0, 28)
 
     class _FakeBind:
         dialect = _FakeDialect()
+
+        def execute(self, _stmt: object) -> _FakeResult:
+            return _FakeResult()
 
     class _FakeContext:
         dialect = _FakeDialect()
@@ -122,4 +129,60 @@ def test_mysql_pre_8029_falls_back_to_inplace_drop(monkeypatch: object) -> None:
         "DROP COLUMN `llm_system_prompt`, ALGORITHM=INPLACE, LOCK=NONE",
         "ALTER TABLE `shifu_published_outline_items` "
         "DROP COLUMN `llm_system_prompt`, ALGORITHM=INPLACE, LOCK=NONE",
+    ]
+
+
+def test_mysql_disabled_instant_ddl_falls_back_to_inplace(
+    monkeypatch: object,
+) -> None:
+    migration = _migration()
+    executed: list[str] = []
+
+    class _FakeResult:
+        def first(self) -> tuple[str, str]:
+            return ("innodb_instant_ddl_enabled", "OFF")
+
+    class _FakeDialect:
+        name = "mysql"
+        server_version_info = (8, 0, 36)
+
+    class _FakeBind:
+        dialect = _FakeDialect()
+
+        def execute(self, _stmt: object) -> _FakeResult:
+            return _FakeResult()
+
+    class _FakeContext:
+        dialect = _FakeDialect()
+        as_sql = False
+
+    monkeypatch.setattr(migration.op, "get_context", _FakeContext)
+    monkeypatch.setattr(migration.op, "get_bind", _FakeBind)
+    monkeypatch.setattr(migration, "_has_prompt", lambda _table: True)
+    monkeypatch.setattr(migration.op, "execute", executed.append)
+
+    migration.upgrade()
+    assert executed == [
+        "ALTER TABLE `shifu_draft_outline_items` "
+        "DROP COLUMN `llm_system_prompt`, ALGORITHM=INPLACE, LOCK=NONE",
+        "ALTER TABLE `shifu_published_outline_items` "
+        "DROP COLUMN `llm_system_prompt`, ALGORITHM=INPLACE, LOCK=NONE",
+    ]
+
+    executed.clear()
+    monkeypatch.setattr(migration, "_has_prompt", lambda _table: False)
+    migration.downgrade()
+    assert executed == [
+        "ALTER TABLE `shifu_published_outline_items` "
+        "ADD COLUMN `llm_system_prompt` TEXT NOT NULL "
+        "COMMENT 'LLM system prompt', ALGORITHM=INPLACE, LOCK=NONE",
+        "ALTER TABLE `shifu_published_outline_items` "
+        "MODIFY COLUMN `llm_system_prompt` TEXT NOT NULL DEFAULT ('') "
+        "COMMENT 'LLM system prompt', ALGORITHM=INSTANT",
+        "ALTER TABLE `shifu_draft_outline_items` "
+        "ADD COLUMN `llm_system_prompt` TEXT NOT NULL "
+        "COMMENT 'LLM system prompt', ALGORITHM=INPLACE, LOCK=NONE",
+        "ALTER TABLE `shifu_draft_outline_items` "
+        "MODIFY COLUMN `llm_system_prompt` TEXT NOT NULL DEFAULT ('') "
+        "COMMENT 'LLM system prompt', ALGORITHM=INSTANT",
     ]

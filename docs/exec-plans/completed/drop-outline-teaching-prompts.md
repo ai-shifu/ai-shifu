@@ -58,7 +58,9 @@ Update fixtures and verify legacy backup inputs and follow-up behavior.
 From `src/api`, apply Stage 1 (`7b3c9e1a4f28`, removing the ORM mappings and
 setting `DEFAULT ('')` with `ALGORITHM=INSTANT`) across all deployments sharing
 the database, then apply Stage 2 (`cd0e94cc68b1`, dropping `llm_system_prompt`
-with `ALGORITHM=INSTANT`).
+with `ALGORITHM=INSTANT` on MySQL 8.0.29+ when instant DDL is enabled, or
+falling back to an online `ALGORITHM=INPLACE, LOCK=NONE` table rebuild on
+MySQL < 8.0.29 or builds with `innodb_instant_ddl_enabled=OFF`).
 Run the migration tests with the [MySQL smoke test settings](../../engineering-baseline.md#database-change-checklist).
 Run `python -m pytest tests/service/shifu tests/service/learn tests/service/dashboard tests/test_mdflow_adapter.py -q`.
 
@@ -70,14 +72,16 @@ Verify old clients and imports cannot restore obsolete fields.
 
 ## Idempotence and Recovery
 
-Roll out in two instant MySQL 8.0 stages: Stage 1 (`7b3c9e1a4f28`) removes the
+Roll out in two MySQL 8.0 stages: Stage 1 (`7b3c9e1a4f28`) removes the
 ORM mappings and sets `DEFAULT ('')` via `ALGORITHM=INSTANT` so old and new
 processes coexist safely across rolling updates and shared-database
 environments (`sim`). Once all deployments run Stage 1 or later, Stage 2
-(`cd0e94cc68b1`) drops the two columns via `ALGORITHM=INSTANT`. Retry
-interrupted MySQL DDL per table. Downgrade restores empty columns with the
-Stage 1 default via `ALGORITHM=INSTANT`; only a database backup can recover
-discarded prompt values.
+(`cd0e94cc68b1`) drops the two columns via `ALGORITHM=INSTANT` on MySQL 8.0.29+
+when instant DDL is enabled, or via an online `ALGORITHM=INPLACE, LOCK=NONE`
+table rebuild on MySQL < 8.0.29 or builds with `innodb_instant_ddl_enabled=OFF`.
+Retry interrupted MySQL DDL per table. Downgrade restores empty columns with the
+Stage 1 default (using the same instant/inplace gate plus instant default);
+only a database backup can recover discarded prompt values.
 
 ## Interfaces and Dependencies
 
