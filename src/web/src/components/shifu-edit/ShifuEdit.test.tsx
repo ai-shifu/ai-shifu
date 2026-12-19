@@ -1669,13 +1669,13 @@ describe('ShifuEdit draft conflict checks', () => {
 
   test.each<[string, boolean]>([
     ['Private lesson content', false],
-    ['?[%{{ learner_name }} A | B]\n?[{{性别_1}} A|B]\n?[{{café}} A|B]', false],
-    ['?[%{{ 你的性别是？ }} 男 | 女 | 秘密]', true],
+    ['?[{{ learner_name }} A | B]\n?[{{性别_1}} A|B]\n?[{{café}} A|B]', false],
+    ['?[{{ 你的性别是？ }} 男 | 女 | 秘密]', true],
     [
       'Private prompt ?[{{ user  name }} ...Name]\n?[{{ learner_name }} A|B]',
       true,
     ],
-    ['?[%{{ Which [path] | level//hint...? }} A | B]', true],
+    ['?[{{ Which [path] | level//hint...? }} A | B]', true],
   ])(
     'tracks an accepted preview of %s before saving with only IDs and a syntax flag',
     async (mdflow, hasTextVariableKeys) => {
@@ -2451,7 +2451,7 @@ describe('ShifuEdit draft conflict checks', () => {
   test('records a keyboard reopen separately from a Debug start', async () => {
     const user = userEvent.setup();
     setLessonNode();
-    const mdflow = '?[%{{ 你的性别是？ }} 男 | 女]';
+    const mdflow = '?[{{ 你的性别是？ }} 男 | 女]';
     mockShifuState.mdflow = mdflow;
     baseActions.getCurrentMdflow.mockReturnValue(mdflow);
     // The shared hook absorbs transport failures; an unavailable tracker must not gate the pane.

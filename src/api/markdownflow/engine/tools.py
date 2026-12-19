@@ -1198,7 +1198,7 @@ async def interact(
     and omit `question`. Give the option a label. Pause only where the script asks you to wait,
     and present any preceding teaching before the button.
     For an ordinary answer interaction, ask the learner-facing question in visible prose first.
-    With a nonempty leading `{{...}}` or `%{{...}}` binding, ask that exact question and set
+    With a nonempty leading `{{...}}` binding, ask that exact question and set
     `question` to the text inside the braces, trimming only outer whitespace.
     Without a binding, use the full question from prose for an answer control and omit
     `question` for other controls. Decide whether the control collects an answer from
@@ -1810,7 +1810,7 @@ async def prepare_feedback_tool(
             "type": "string",
             "description": (
                 "For a checking correction, use the new follow-up question from prose. "
-                "Otherwise, a leading {{...}} or %{{...}} contains the authored question. "
+                "Otherwise, a leading {{...}} contains the authored question. "
                 "Copy it exactly, trimming only outer whitespace. For an unbound answer control, use "
                 "the full learner-facing question from prose. For other unbound controls, "
                 "omit this field. A nonempty value is the storage key for the accepted answer."

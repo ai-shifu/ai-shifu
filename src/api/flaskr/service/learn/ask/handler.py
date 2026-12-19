@@ -339,8 +339,8 @@ def handle_input_ask(
     format_constraint = (
         "IMPORTANT — Reply ONLY in plain text or standard Markdown. "
         "Do NOT emit HTML tags (<button>, <input>, <select>, <form>, <div>, etc.). "
-        "Do NOT emit MarkdownFlow interactive syntax such as `?[%... | ...]`, "
-        "`?[%... || ...]`, `===...===` or `!===...!===` fences. "
+        "Do NOT emit MarkdownFlow controls such as `?[A | B]` or `?[A || B]`, "
+        "or verbatim fences such as `===...===` or `!===...!===`. "
         "Double braces only define questions at the start of lesson controls. "
         "Use the learner responses described in ordinary language. "
         "Do NOT look up or insert answers based on braces in prose. "

@@ -93,8 +93,7 @@ Choose an example that helps the learner reach the goal they just described.
 
 The engine stores eligible answers under the exact question text. For example,
 `?[{{ Which topic interests you? }} Art | Science]` records the selection
-under `Which topic interests you?`. Older interactions with a percent prefix,
-such as `?[%{{ Which topic interests you? }} Art | Science]`, work the same way.
+under `Which topic interests you?`.
 
 ### Parsing and compatibility
 
@@ -116,8 +115,8 @@ punctuation creates a different key; it does not rename an existing answer.
 A course question key must not start with the case-sensitive prefix `sys_`.
 That namespace is reserved for the system, including unregistered names.
 Draft saving, parsing, history restoration, import and publication reject
-reserved question bindings in both `?[{{sys_name}} ...]` and
-`?[%{{sys_name}} ...]` syntax after trimming outer whitespace. Ordinary
+reserved question bindings after trimming outer whitespace. The same checks
+apply to older courses that use the deprecated percent prefix. Ordinary
 answers remain in the course. A question such as `sex` does not update an
 account field.
 

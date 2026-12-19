@@ -73,7 +73,7 @@ async def test_interact_accepts_a_question_supplied_only_in_its_arguments() -> N
 @pytest.mark.parametrize("listen_mode", [False, True])
 @pytest.mark.parametrize("render", ["sandbox", "none"])
 @pytest.mark.parametrize(
-    "binding", ["question", "short-label", "percent", "none", "mixed"]
+    "binding", ["question", "short-label", "legacy-percent", "none", "mixed"]
 )
 async def test_question_is_shown_before_controls_and_keys_the_answer(
     listen_mode: bool, render: Literal["sandbox", "none"], binding: str
@@ -84,7 +84,7 @@ async def test_question_is_shown_before_controls_and_keys_the_answer(
     )
     teaching = "Compare the examples."
     prefix = "" if binding in ("none", "mixed") else f"{{{{ {question} }}}} "
-    if binding == "percent":
+    if binding == "legacy-percent":
         prefix = "%" + prefix
     options = [{"display": "A", "value": "a"}, {"display": "B", "value": "b"}]
     requests: list[AgentInfo] = []
@@ -138,6 +138,7 @@ async def test_question_is_shown_before_controls_and_keys_the_answer(
     assert "even for a short label" in instructions
     assert "ask that exact question" in " ".join(interact.description.split())
     assert "authored question" in schema["properties"]["question"]["description"]
+    assert "%{{" not in schema["properties"]["question"]["description"]
 
     (interaction,) = [e for e in events if isinstance(e, InteractionRequest)]
     before = events[: events.index(interaction)]

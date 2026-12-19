@@ -621,6 +621,8 @@ async def test_model_facing_memory_policy_matches_the_host_capability(
         "Double braces define a question only at the start of a control" in instructions
     )
     assert "Refer to the answer later with" not in instructions
+    assert "%{{" not in instructions
+    assert "percent-prefixed" not in instructions
     if enabled:
         assert (
             "exercises without a binding and navigation with a binding" in instructions
@@ -635,6 +637,8 @@ async def test_model_facing_memory_policy_matches_the_host_capability(
     assert len(seen) == 2
     for description in seen:
         assert "Refer to the answer later with" not in description
+        assert "%{{" not in description
+        assert "percent-prefixed" not in description
         assert "variable" not in description
         assert (declared_key_rule in description) is enabled
         assert ("when the learner states a preference" in description) is not enabled

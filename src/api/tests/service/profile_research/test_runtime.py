@@ -193,14 +193,14 @@ def test_service_uses_the_shared_application_markdownflow_binding() -> None:
 
 def test_validation_uses_markdownflow_public_parser() -> None:
     metadata = validate_profile_research_document(
-        "欢迎。\n\n---\n\n?[%{{arbitrary_identity}}...请介绍你的经历]"
+        "欢迎。\n\n---\n\n?[{{你有哪些相关经历？}}...请介绍你的经历]"
     )
 
     assert metadata == {
         "block_count": 2,
         "interaction_block_count": 1,
         "content_block_count": 1,
-        "variables": ["arbitrary_identity"],
+        "variables": ["你有哪些相关经历？"],
     }
     assert (
         validate_profile_research_document("Only native questionnaire instructions")[
@@ -214,7 +214,7 @@ def test_validation_rejects_a_question_exceeding_the_input_limit() -> None:
     question = "x" * 257
 
     with pytest.raises(ProfileResearchValidationError, match="question is too long"):
-        validate_profile_research_document(f"?[%{{{{{question}}}}}...请回答]")
+        validate_profile_research_document(f"?[{{{{{question}}}}}...请回答]")
 
 
 @pytest.mark.parametrize(
@@ -223,7 +223,7 @@ def test_validation_rejects_a_question_exceeding_the_input_limit() -> None:
         "?[]",
         "?[ | ]",
         "?[...]",
-        "?[%{{learning_goal}}]",
+        "?[{{What is your goal?}}]",
     ],
 )
 def test_validation_rejects_interactions_without_answerable_input(

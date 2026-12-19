@@ -45,7 +45,7 @@ describe('installed MarkdownFlow editor integration', () => {
               const updates = [];
               let editorApi;
               const props = {
-                content: '# Course\n\n?[{{ What is your name? }}...Name]\n\n?[%{{ Which path? }}A|B]',
+                content: '# Course\n\n?[{{ What is your name? }}...Name]\n\n?[{{ Which path? }}A|B]',
                 editMode: 'quickEdit',
                 locale: 'en-US',
                 lang: '',
@@ -60,19 +60,19 @@ describe('installed MarkdownFlow editor integration', () => {
               const editorText = () => container.querySelector('.cm-content')?.textContent;
               assert.ok(container.querySelector('.cm-editor'));
               assert.ok(editorText()?.includes('?[{{ What is your name? }}...Name]'));
-              assert.ok(editorText()?.includes('?[%{{ Which path? }}A|B]'));
+              assert.ok(editorText()?.includes('?[{{ Which path? }}A|B]'));
               assert.equal(getByRole('button', { name: 'Insert image' }).disabled, false);
               assert.equal(getByRole('button', { name: 'Insert video' }).disabled, false);
 
               rerender(React.createElement(MarkdownFlowEditor, {
                 ...props,
-                content: 'Greet the learner by name.\n\n?[%{{ Ready? }}Yes|No]',
+                content: 'Greet the learner by name.\n\n?[{{ Ready? }}Yes|No]',
               }));
               assert.ok(editorText()?.includes('Greet the learner by name.'));
-              assert.ok(editorText()?.includes('?[%{{ Ready? }}Yes|No]'));
+              assert.ok(editorText()?.includes('?[{{ Ready? }}Yes|No]'));
               await waitFor(() => assert.equal(
                 editorApi?.getContent(),
-                'Greet the learner by name.\n\n?[%{{ Ready? }}Yes|No]',
+                'Greet the learner by name.\n\n?[{{ Ready? }}Yes|No]',
               ));
               updates.length = 0;
               await act(async () => {

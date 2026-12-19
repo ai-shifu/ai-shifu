@@ -31,7 +31,7 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
     assert len(hashes) == 15
     # Record reviewed runtime guidance changes and keep the historical fixture intact.
     hashes["system"] = (
-        "de4c281838e07c99c7ab1cc7c402772036087ab6e17842570d5d4e0ecf56c1f6"
+        "e1d4bf6862568dc2d686bd0e81e7b7f0730c72c241b4dc21964175c05062cada"
     )
     hashes["exercise_statistics"] = (
         "a3a239ad85b130d3832a2f26caa9e129e370edc738a615c883cbe5a0e2f5ebce"
@@ -40,7 +40,7 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
         "cec1a2a7dadf50cc9424a7f11c91a5256b7856d993dc908991b87cdc53f64bc1"
     )
     hashes["memory_policy"] = (
-        "9194b965f81deda7cf2fe283fba7e85216aa71dc783497954216c261849140d3"
+        "927fac0152a5d2ffd6cd673ef89462d25f2f0fa9693cae36f44778c43bea7329"
     )
     hashes["memory_unrestricted"] = (
         "9047489395bed62898e5325dc69536acc4fe04a1010a88b691335eb594f008ed"
