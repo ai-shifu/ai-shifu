@@ -649,8 +649,10 @@ def test_rendered_arguments_are_what_the_syntax_parser_reads(source: str) -> Non
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("tag", [TAG, '<interact type="text" />'])
 @pytest.mark.parametrize("tag_then_call_alone", [False, True])
 async def test_a_withheld_tag_is_not_what_the_lesson_opened_with(
+    tag: str,
     tag_then_call_alone: bool,
 ) -> None:
     calls = 0
@@ -661,7 +663,7 @@ async def test_a_withheld_tag_is_not_what_the_lesson_opened_with(
         nonlocal calls
         calls += 1
         if calls == 1:
-            yield TAG
+            yield tag
             if tag_then_call_alone:
                 return
         if calls == 3:

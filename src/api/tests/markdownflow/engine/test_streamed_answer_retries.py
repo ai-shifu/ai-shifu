@@ -28,7 +28,9 @@ def _engine(model: Callable[[list[ModelMessage], AgentInfo], AsyncIterator]) -> 
     )
 
 
-@pytest.mark.parametrize("repeat", ["silent", "omitted_placeholder"])
+@pytest.mark.parametrize(
+    "repeat", ["silent", "copied_tag", "unbound_tag", "omitted_placeholder"]
+)
 @pytest.mark.parametrize("phase", ["accepted", "authored_help"])
 async def test_retry_after_silent_repeat_delivers_feedback_once(
     phase: str, repeat: str
@@ -36,7 +38,10 @@ async def test_retry_after_silent_repeat_delivers_feedback_once(
     question = "What causes the seasons?"
     spec = {"type": "text", "question": question, "placeholder": "Explain the cause"}
     rule = "If the answer is wrong, give a hint and ask again."
-    script = rule + "\n?[{{What causes the seasons?}} ...Explain the cause]"
+    if repeat == "unbound_tag":
+        script = rule + "\nWhat causes the seasons?\n?[...Explain the cause]"
+    else:
+        script = rule + "\n?[{{What causes the seasons?}} ...Explain the cause]"
     accepted = phase == "accepted"
     answer = "Earth's axial tilt." if accepted else "Distance from the Sun."
     teaching = (
@@ -63,6 +68,10 @@ async def test_retry_after_silent_repeat_delivers_feedback_once(
             yield _call(spec, "seasons")
         elif calls == 2:
             duplicate = dict(spec)
+            if repeat == "copied_tag":
+                yield "<control>" + json.dumps(spec) + "</control>"
+            if repeat == "unbound_tag":
+                yield '<control>{"type":"text","placeholder":"Explain the cause"}</control>'
             if repeat == "omitted_placeholder":
                 del duplicate["placeholder"]
             yield _call({**duplicate, "feedback": feedback}, "duplicate")
@@ -114,6 +123,51 @@ async def test_retry_after_silent_repeat_delivers_feedback_once(
         (pending,) = restored.pending
         assert request.id == pending.tool_call_id == "try-again"
         assert pending.spec.placeholder == "Explain the cause"
+
+
+@pytest.mark.parametrize("printed", [("new",), ("new", "copy"), ("copy", "new")])
+async def test_a_different_printed_control_still_requires_its_own_call(
+    printed: tuple[str, ...],
+) -> None:
+    first = {"type": "text", "question": "Which planet?", "placeholder": "Planet"}
+    second = {"type": "text", "question": "Which moon?", "placeholder": "Moon"}
+    feedback = {
+        "answer_id": "planet",
+        "phase": "accepted",
+        "submission_quote": "Earth",
+        "reason": "Identified Earth.",
+    }
+    calls = 0
+
+    async def model(_messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield first["question"]
+            yield _call(first, "planet")
+        elif calls <= len(printed) + 1:
+            control = second if printed[calls - 2] == "new" else first
+            yield "<control>" + json.dumps(control) + "</control>"
+            yield _call({**first, "feedback": feedback}, f"duplicate-{calls}")
+        else:
+            assert "finish" not in {tool.name for tool in info.function_tools}
+            yield "Correct. Which moon?"
+            yield _call({**second, "feedback": feedback}, "moon")
+
+    engine = _engine(model)
+    session = await engine.new_session(
+        ScriptBundle(
+            script="?[{{Which planet?}} ...Planet]\n?[{{Which moon?}} ...Moon]",
+            parsed_controls=True,
+        )
+    )
+    await _collect(engine.run_turn(session))
+    events = await _collect(
+        engine.run_turn(session, InteractionResponseTurn(id="planet", text="Earth"))
+    )
+    assert _text(events) == "Correct. Which moon?"
+    assert [p.tool_call_id for p in session.pending] == ["moon"]
+    assert not session.finished
 
 
 async def test_continue_may_repeat_choice_after_visible_invitation() -> None:
