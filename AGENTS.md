@@ -67,9 +67,9 @@ perfect AI behavior.
 - For git commit message title, body, and classification requirements, use
   [Git Commit Message Requirements](#git-commit-message-requirements); keep
   agent-specific rule files pointing there instead of duplicating the policy.
-- When a branch already has an open PR, keep the PR title and description in
-  sync with the latest code changes so they accurately describe the current
-  implementation and verification state.
+- When a branch already has an open PR, rewrite the PR title and description
+  after each change so they describe the whole branch as it stands now,
+  including the current implementation and verification state.
 - Keep every pull request focused on one clearly defined problem. Include all
   code, tests, docs, migrations, and compatibility work required to solve that
   problem, but move unrelated fixes, cleanup, and follow-up work to separate
