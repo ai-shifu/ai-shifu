@@ -129,7 +129,7 @@ def test_import_remaps_relationships_and_exports_only_the_persisted_history_tree
         assert bid != "original"
         assert first.parent_bid == second.parent_bid == chapter.outline_item_bid
         assert second.prerequisite_item_bids == first.outline_item_bid
-        assert chapter.llm_system_prompt == ""
+        assert not hasattr(chapter, "llm_system_prompt")
         assert course.llm_system_prompt == "Course prompt"
         assert float(course.llm_temperature) == 0.7
         history = get_shifu_history(app, bid)

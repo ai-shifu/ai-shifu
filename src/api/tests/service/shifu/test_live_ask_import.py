@@ -195,7 +195,8 @@ def test_legacy_outline_settings_are_ignored_and_not_exported(
                     "title": "Legacy lesson",
                     "llm": legacy_model,
                     "ask_llm": legacy_model,
-                    "llm_system_prompt": "Keep the teaching prompt",
+                    "llm_system_prompt": "Ignore the legacy teaching prompt",
+                    "llm_temperature": 0.7,
                     "ask_llm_system_prompt": "Keep the Ask prompt",
                     "ask_llm_temperature": 0.4,
                     "ask_enabled_status": 5103,
@@ -210,7 +211,9 @@ def test_legacy_outline_settings_are_ignored_and_not_exported(
         outline = DraftOutlineItem.query.filter_by(shifu_bid=shifu_bid).one()
         assert not hasattr(outline, "llm")
         assert not hasattr(outline, "ask_llm")
-        assert outline.llm_system_prompt == ""
+        assert not hasattr(outline, "llm_system_prompt")
+        assert not hasattr(outline, "llm_temperature")
+        assert not hasattr(outline, "ask_llm_temperature")
         assert outline.clone().eq(outline)
         course = DraftShifu.query.filter_by(shifu_bid=shifu_bid).one()
         assert course.ask_provider_config == "{}"
@@ -226,7 +229,6 @@ def test_legacy_outline_settings_are_ignored_and_not_exported(
     assert "ask_llm_temperature" not in outline_json
     assert "llm_system_prompt" not in outline_json
     assert outline_json["ask_llm_system_prompt"] == "Keep the Ask prompt"
-    assert "ask_llm_temperature" not in outline_json
     assert outline_json["ask_enabled_status"] == 5103
     assert outline_json["content"] == "Keep the lesson content"
 

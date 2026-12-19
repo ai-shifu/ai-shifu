@@ -718,7 +718,7 @@ def _seed_outline(
     updated_at: datetime,
     updated_user_bid: str = "creator-1",
     content: str = "",
-    legacy_prompt: str = "",
+    follow_up_context: str = "",
     deleted: int = 0,
 ) -> None:
     db.session.add(
@@ -730,9 +730,8 @@ def _seed_outline(
             position=position,
             hidden=hidden,
             type=item_type,
-            llm_system_prompt=legacy_prompt,
             ask_enabled_status=0,
-            ask_llm_system_prompt="",
+            ask_llm_system_prompt=follow_up_context,
             content=content,
             deleted=deleted,
             created_at=updated_at,
@@ -1137,7 +1136,7 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
             outline_item_bid="chapter-1",
             title="Chapter",
             position="1",
-            legacy_prompt="Retired chapter teaching instructions",
+            follow_up_context="Chapter summary",
             updated_at=datetime(2026, 4, 1, 10, 0, 0),
         )
         _seed_outline(
@@ -1147,7 +1146,7 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
             position="1.1",
             updated_at=datetime(2026, 4, 1, 10, 0, 0),
             content="abcdefghij",
-            legacy_prompt="Retired first lesson teaching instructions",
+            follow_up_context="First lesson summary",
         )
         _seed_outline(
             outline_item_bid="lesson-2",
@@ -1156,7 +1155,7 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
             position="1.2",
             updated_at=datetime(2026, 4, 1, 10, 0, 0),
             content="abcdefghijklmnopqrst",
-            legacy_prompt="Retired second lesson teaching instructions",
+            follow_up_context="Second lesson summary",
         )
         _seed_outline(
             outline_item_bid="lesson-hidden",
@@ -1245,7 +1244,7 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
 
     payload = get_ok(test_client, f"{COURSE_URL}/detail")
     estimate = payload["data"]["estimated_credit_cost"]
-    # Nonempty retired chapter/lesson overrides must not affect prompt counts.
+    # Generated follow-up context must not affect teaching prompt counts.
     # Each lesson uses the five-character course prompt and rounds independently.
     assert estimate["read"]["min"] == 47
     assert estimate["read"]["max"] == 85
@@ -1387,7 +1386,7 @@ def test_admin_operation_course_chapter_detail_route_returns_course_prompt(
     published: bool,
     expected: str,
 ) -> None:
-    """Legacy chapter/lesson overrides never replace even a blank course prompt."""
+    """Follow-up context never replaces even a blank course prompt."""
     updated_at = datetime(2026, 4, 3, 15, 30, 0)
 
     with app.app_context():
@@ -1399,7 +1398,7 @@ def test_admin_operation_course_chapter_detail_route_returns_course_prompt(
             outline_item_bid="chapter-1",
             title="Chapter 1",
             position="1",
-            legacy_prompt="Retired chapter teaching instructions",
+            follow_up_context="Chapter summary",
             updated_at=updated_at,
         )
         _seed_outline(
@@ -1409,7 +1408,7 @@ def test_admin_operation_course_chapter_detail_route_returns_course_prompt(
             parent_bid="chapter-1",
             updated_at=updated_at,
             content="# Lesson 1 content",
-            legacy_prompt="Retired lesson teaching instructions",
+            follow_up_context="Lesson summary",
         )
         db.session.commit()
 
