@@ -28,6 +28,7 @@ from flaskr.service.config import get_config
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import oss2
     from flask import Flask
 
 STORAGE_PROVIDER_AUTO = "auto"
@@ -227,16 +228,14 @@ class CourseImageCopyError(Exception):
     """The public copy may have succeeded despite a failed response."""
 
 
-def _delete_stored_object(bucket: object, key: str) -> bool:
-    """Remove a staging object and report whether that removal finished."""
-    delete = getattr(bucket, "delete_object", None)
-    if delete is None:
-        return False
-    try:
-        delete(key)
-    except Exception:
-        return False
-    return True
+def _delete_stored_object(
+    bucket: oss2.Bucket, key: str, version_id: str | None
+) -> None:
+    """Delete this upload's bytes even on a versioned bucket."""
+    if version_id:
+        bucket.delete_object(key, params={"versionId": version_id})
+    else:
+        bucket.delete_object(key)
 
 
 @dataclass(frozen=True)
@@ -286,12 +285,7 @@ class CourseImageTarget(StorageUploadResult):
                     "Course image backup PUT unconfirmed for OSS key=%s", key
                 )
                 raise
-            # A plain delete in a versioned bucket would leave the bytes behind.
-            if saved.versionid:
-                return partial(
-                    bucket.delete_object, key, params={"versionId": saved.versionid}
-                )
-            return partial(bucket.delete_object, key)
+            return partial(_delete_stored_object, bucket, key, saved.versionid)
 
         # Keep the recovery directory outside both publicly served profiles.
         directory = Path(self.location).parent.parent / _RECOVERY_DIR
@@ -331,14 +325,11 @@ class CourseImageTarget(StorageUploadResult):
             # and copy only while the staging object matches this attempt.
             bucket = oss_utils.create_oss_bucket(self.config)
             staging = f"{self.object_key}.{uuid.uuid4().hex}"
+            uploaded = None
             try:
                 uploaded = bucket.put_object(
                     staging, stream, headers={"Content-Type": content_type}
                 )
-            except Exception:
-                _delete_stored_object(bucket, staging)
-                raise
-            try:
                 bucket.copy_object(
                     self.bucket,
                     staging,
@@ -346,10 +337,22 @@ class CourseImageTarget(StorageUploadResult):
                     headers={"x-oss-copy-source-if-match": uploaded.etag},
                 )
             except Exception as error:
+                if uploaded is None:
+                    logger.warning(
+                        "Course image staging PUT unconfirmed for OSS key=%s", staging
+                    )
+                    raise
                 # Removing the source cannot cancel a COPY that already read it.
                 raise CourseImageCopyError from error
             finally:
-                _delete_stored_object(bucket, staging)
+                try:
+                    _delete_stored_object(
+                        bucket, staging, getattr(uploaded, "versionid", None)
+                    )
+                except Exception:
+                    logger.warning(
+                        "Course image staging cleanup failed for OSS key=%s", staging
+                    )
             return
 
         path = Path(self.location)

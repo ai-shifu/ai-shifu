@@ -9,7 +9,7 @@ import pytest
 from flask import Flask
 from flaskr.service.common import oss_utils as oss
 from flaskr.service.common.models import AppError
-from flaskr.service.common.storage import CourseImageTarget
+from flaskr.service.common.storage import CourseImageCopyError, CourseImageTarget
 
 
 @pytest.fixture
@@ -125,6 +125,36 @@ def test_course_image_backup_deletes_only_its_private_version(
     discard()
     bucket.delete_object.assert_called_once_with(
         backup, params={"versionId": "saved-version"}
+    )
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_course_image_staging_deletes_only_the_uploaded_version(
+    monkeypatch: pytest.MonkeyPatch, config: oss.OSSConfig, timeout: bool
+) -> None:
+    bucket = Mock()
+    bucket.put_object.return_value = SimpleNamespace(etag="tag", versionid="staged")
+    monkeypatch.setattr(oss, "create_oss_bucket", lambda _: bucket)
+    key = "a" * 32
+    target = CourseImageTarget(
+        "oss",
+        oss.build_oss_url(config, key),
+        config.bucket,
+        key,
+        config.endpoint,
+        config,
+    )
+    app = Flask(__name__)
+    if timeout:
+        bucket.copy_object.side_effect = TimeoutError
+        with pytest.raises(CourseImageCopyError):
+            target.write(app, BytesIO(b"image"), "image/png")
+    else:
+        target.write(app, BytesIO(b"image"), "image/png")
+    staging = bucket.put_object.call_args.args[0]
+    assert staging != key
+    bucket.delete_object.assert_called_once_with(
+        staging, params={"versionId": "staged"}
     )
 
 
