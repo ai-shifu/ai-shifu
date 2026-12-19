@@ -756,7 +756,7 @@ def test_gemini_compatible_proxy_clears_stale_capability_metadata(
         "gemini-3.8-live-extended-thinking",
     ],
 )
-def test_follow_up_model_catalog_keeps_live_out_of_main_picker(
+def test_ask_model_catalog_keeps_live_out_of_main_picker(
     monkeypatch: object,
     other_bidi_only_model: str,
 ) -> None:
@@ -806,20 +806,20 @@ def test_follow_up_model_catalog_keeps_live_out_of_main_picker(
         "gemini-3.7-flash",
         "openai-compatible-without-capabilities",
     ]
-    assert [item["model"] for item in llm.get_follow_up_models(object())] == ["1", "3"]
+    assert [item["model"] for item in llm.get_ask_models(object())] == ["1", "3"]
 
     monkeypatch.setattr(llm, "is_gemini_live_enabled", lambda: True)
-    follow_up_models = llm.get_follow_up_models(object())
-    assert [item["model"] for item in follow_up_models] == ["1", "3", live_model]
-    assert follow_up_models[0]["interaction_mode"] == "text"
-    assert follow_up_models[0]["allowed_roles"] == ["main", "follow_up"]
-    assert follow_up_models[0]["billing_mode"] == "billable"
-    assert follow_up_models[2]["interaction_mode"] == "live_voice"
-    assert follow_up_models[2]["display_name"] == "Gemini Live"
-    assert follow_up_models[2]["allowed_roles"] == ["follow_up"]
-    assert follow_up_models[2]["billing_mode"] == "free_preview"
-    assert len(follow_up_models[2]["voices"]) == 30
-    assert {voice["voice_id"] for voice in follow_up_models[2]["voices"]} >= {
+    ask_models = llm.get_ask_models(object())
+    assert [item["model"] for item in ask_models] == ["1", "3", live_model]
+    assert ask_models[0]["interaction_mode"] == "text"
+    assert ask_models[0]["allowed_roles"] == ["main", "follow_up"]
+    assert ask_models[0]["billing_mode"] == "billable"
+    assert ask_models[2]["interaction_mode"] == "live_voice"
+    assert ask_models[2]["display_name"] == "Gemini Live"
+    assert ask_models[2]["allowed_roles"] == ["follow_up"]
+    assert ask_models[2]["billing_mode"] == "free_preview"
+    assert len(ask_models[2]["voices"]) == 30
+    assert {voice["voice_id"] for voice in ask_models[2]["voices"]} >= {
         "Kore",
         "Puck",
     }
@@ -851,8 +851,8 @@ def test_known_live_only_models_never_enter_text_catalogs(
 
     available = model == "gemini-3.8-live" and capabilities_discovered
     assert llm.get_current_models(object()) == []
-    assert llm.is_live_follow_up_model_available(model) is available
-    assert [item["model"] for item in llm.get_follow_up_models(object())] == (
+    assert llm.is_live_ask_model_available(model) is available
+    assert [item["model"] for item in llm.get_ask_models(object())] == (
         [model] if available else []
     )
 

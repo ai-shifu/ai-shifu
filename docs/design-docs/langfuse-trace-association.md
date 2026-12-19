@@ -31,7 +31,7 @@ canonical: true
 ## Scope
 
 - `src/api/flaskr/service/learn/context_v2.py` (removed with the 1.0 runtime;
-  follow-up traces now open in `src/api/flaskr/service/learn/ask/follow_up_run.py`)
+  Ask traces now open in `src/api/flaskr/service/learn/ask/ask_run.py`)
 - `src/api/flaskr/service/learn/ask/handler.py`
 - `src/api/flaskr/service/shifu/route.py`
 - `src/api/flaskr/service/shifu/shifu_publish_funcs.py`
@@ -103,8 +103,8 @@ Early failures before a session is known retain an error Trace with the captured
 advancement id and request metadata. Finalization records the exception type
 and error outcome at most once per root. SDK failures use no-op trace and
 observation handles carrying that same advancement id, so teaching, moderation
-and usage correlation continue normally. A follow-up question
-(`learn/ask/follow_up_run.py`) follows the same rules: its own advancement trace
+and usage correlation continue normally. A learner question
+(`learn/ask/ask_run.py`) follows the same rules: its own advancement trace
 id at admission, its root created once the learner's progress is resolved, the
 lesson's native 2.0 session id as its Session (none before that session exists),
 the progress record as metadata, no-op handles on SDK failure, and one error

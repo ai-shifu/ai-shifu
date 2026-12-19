@@ -1,4 +1,4 @@
-"""Cover where a lesson request goes: every lesson turn to 2.0, a follow-up to `learn.ask`."""
+"""Cover where a lesson request goes: every lesson turn to 2.0, a question to `learn.ask`."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def test_another_course_also_uses_the_agent_engine() -> None:
     assert _routes_to_agent(shifu_bid=OTHER) is True
 
 
-def test_a_follow_up_question_is_not_a_lesson_turn() -> None:
+def test_an_ask_request_is_not_a_lesson_turn() -> None:
     """Ask runs beside the lesson under its own semaphore, not through the turn loop."""
     assert _routes_to_agent(input_type=INPUT_TYPE_ASK) is False
 
@@ -60,7 +60,7 @@ def test_a_follow_up_question_is_not_a_lesson_turn() -> None:
 @pytest.mark.parametrize("listen", [False, True], ids=["read", "listen"])
 @pytest.mark.parametrize("preview", [False, True], ids=["formal", "preview"])
 @pytest.mark.parametrize("anchored", [False, True], ids=["unanchored", "anchored"])
-def test_follow_up_dispatch_preserves_the_sidecar_request(
+def test_ask_dispatch_preserves_the_sidecar_request(
     monkeypatch: pytest.MonkeyPatch,
     listen: bool,
     preview: bool,
@@ -78,14 +78,14 @@ def test_follow_up_dispatch_preserves_the_sidecar_request(
     seen = []
     response = [object(), object()]
 
-    def follow_up(**kwargs: object) -> Iterator[object]:
+    def ask(**kwargs: object) -> Iterator[object]:
         seen.append(kwargs)
         yield from response
 
     def refuse_agent(*_args: object, **_kwargs: object) -> NoReturn:
-        pytest.fail("A follow-up must not enter the teaching agent turn loop")
+        pytest.fail("A question must not enter the teaching agent turn loop")
 
-    monkeypatch.setattr(host_lesson, "_follow_up_events", follow_up)
+    monkeypatch.setattr(host_lesson, "_ask_events", ask)
     monkeypatch.setattr(lesson_entry, "agent_lesson_events", refuse_agent)
     commits = []
     monkeypatch.setattr(
@@ -137,7 +137,7 @@ def test_follow_up_dispatch_preserves_the_sidecar_request(
 
 @pytest.mark.parametrize("listen", [False, True], ids=["read", "listen"])
 @pytest.mark.parametrize("preview", [False, True], ids=["formal", "preview"])
-def test_follow_up_producer_normalizes_listen_before_sidecar_dispatch(
+def test_ask_producer_normalizes_listen_before_sidecar_dispatch(
     monkeypatch: pytest.MonkeyPatch,
     listen: bool,
     preview: bool,
@@ -170,13 +170,13 @@ def test_follow_up_producer_normalizes_listen_before_sidecar_dispatch(
     monkeypatch.setattr(host_run, "ListenElementRunAdapter", make_adapter)
     seen = []
 
-    def follow_up(**kwargs: object) -> Iterator[RunElementSSEMessageDTO]:
+    def ask(**kwargs: object) -> Iterator[RunElementSSEMessageDTO]:
         seen.append((kwargs, has_app_context()))
         yield RunElementSSEMessageDTO(
             type="element", event_type="element", content="Sidecar answer"
         )
 
-    monkeypatch.setattr(host_lesson, "_follow_up_events", follow_up)
+    monkeypatch.setattr(host_lesson, "_ask_events", ask)
     events = stream_helpers._parse_sse_events(
         list(
             host_run.run_script(

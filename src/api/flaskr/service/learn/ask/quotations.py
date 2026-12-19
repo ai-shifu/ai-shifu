@@ -1,4 +1,4 @@
-"""Read exact learner wording from the already authorized follow-up window."""
+"""Read exact learner wording from the already authorized Ask window."""
 
 from __future__ import annotations
 

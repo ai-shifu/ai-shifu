@@ -58,7 +58,7 @@ def _repeated_anchor_aliases(anchor: LearnGeneratedElement) -> dict[str, str]:
     return aliases_by_progress.get(anchor.progress_record_bid, {})
 
 
-def find_follow_up_element_rows(
+def find_ask_element_rows(
     progress_record_bid: str,
     anchor_element_bid: str,
 ) -> list[LearnGeneratedElement]:

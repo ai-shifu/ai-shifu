@@ -63,7 +63,7 @@ that turn originally had). A lesson whose turns predate this change cannot be re
   after B (the turn that received the old answer, which began with exactly that question pending)
   and runs it with the new values. Regenerating content in block B restores B's own checkpoint and
   replays B's recorded values. `_turn_input` rebuilds the same turn kind from the restored session.
-- Rows are deactivated from the target block onwards (status 0), follow-up (ask/answer) blocks
+- Rows are deactivated from the target block onwards (status 0), Ask (ask/answer) blocks
   excepted, as 1.0 does; this is staged inside the turn's own persist transaction, so it commits
   with the restored session or not at all.
 - A rewind does **not** reopen a lesson already completed (revised after review): reopening only
@@ -102,7 +102,7 @@ that turn originally had). A lesson whose turns predate this change cannot be re
    rewind plan in `_load_or_start`; stage the retirement and record status in `_persist`.
 4. `lesson_entry.agent_lesson_events` accepts the reload identifiers, plans the rewind before the
    turn starts, and raises `server.learn.agentRewindUnavailable` when it cannot.
-5. `host.lesson._teaches_with_agent` routes reloads to 2.0 (follow-up questions stay on 1.0).
+5. `host.lesson._teaches_with_agent` routes reloads to 2.0 (learner questions stay on 1.0).
 6. i18n: `server.learn.agentRewindUnavailable` in every locale.
 
 ## Concrete Steps
@@ -119,7 +119,7 @@ Then push the branch to sim (after merging the latest main) and verify in the br
   rows are gone from history.
 - Regenerating a content element re-runs that turn with its original input.
 - A lesson whose turns carry no checkpoint answers a reload with the "use 重修" message and changes
-  nothing; no reload on an allowlisted course reaches 1.0 (except follow-up questions).
+  nothing; no reload on an allowlisted course reaches 1.0 (except learner questions).
 - Each behaviour has a test that fails with the change reverted.
 
 ## Idempotence and Recovery

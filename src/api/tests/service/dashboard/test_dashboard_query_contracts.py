@@ -1,4 +1,4 @@
-"""Verify follow-up source history and dashboard filtering against persisted rows."""
+"""Verify Ask source history and dashboard filtering against persisted rows."""
 
 import json
 import uuid
@@ -34,7 +34,7 @@ from tests.common.fixtures.model_factories import (
 
 
 @pytest.fixture
-def follow_up(app: object) -> object:
+def ask_history(app: object) -> object:
     bid, owner = uuid.uuid4().hex, uuid.uuid4().hex
     stamp = now_utc()
     ask_bid, answer_bid, anchor_bid = (uuid.uuid4().hex for _ in range(3))
@@ -138,61 +138,59 @@ def follow_up(app: object) -> object:
         UserInfo.query.filter_by(user_bid=bid).delete()
 
 
-def _source(follow_up: object, **overrides: object) -> dict:
+def _source(ask_history: object, **overrides: object) -> dict:
     arguments = {
-        "shifu_bid": follow_up.bid,
-        "user_bid": follow_up.bid,
-        "progress_record_bid": follow_up.bid,
-        "answer_generated_block_bid": follow_up.answer_bid,
+        "shifu_bid": ask_history.bid,
+        "user_bid": ask_history.bid,
+        "progress_record_bid": ask_history.bid,
+        "answer_generated_block_bid": ask_history.answer_bid,
         "fallback_position": 3,
-        "ask_created_at": follow_up.stamp,
+        "ask_created_at": ask_history.stamp,
     }
-    return course_reporting.resolve_follow_up_source_from_element(
-        **(arguments | overrides)
-    )
+    return course_reporting.resolve_ask_source_from_element(**(arguments | overrides))
 
 
-def test_dashboard_follow_up_uses_anchor_snapshot_from_the_time_of_the_question(
-    app: object, follow_up: object
+def test_dashboard_ask_uses_anchor_snapshot_from_the_time_of_the_question(
+    app: object, ask_history: object
 ) -> None:
     with app.app_context(), unit_of_work():
         db.session.add(
             make_generated_element(
                 element_bid=uuid.uuid4().hex,
-                target_element_bid=follow_up.anchor_bid,
+                target_element_bid=ask_history.anchor_bid,
                 generated_block_bid="source-block",
-                progress_record_bid=follow_up.bid,
-                shifu_bid=follow_up.bid,
-                outline_item_bid=follow_up.bid,
-                user_bid=follow_up.bid,
+                progress_record_bid=ask_history.bid,
+                shifu_bid=ask_history.bid,
+                outline_item_bid=ask_history.bid,
+                user_bid=ask_history.bid,
                 element_type="text",
                 content_text="New content after the question",
-                created_at=follow_up.stamp + timedelta(seconds=1),
+                created_at=ask_history.stamp + timedelta(seconds=1),
                 sequence_number=10,
                 run_event_seq=10,
             )
         )
     with app.app_context():
-        assert _source(follow_up) == {
+        assert _source(ask_history) == {
             "source_output_content": "Explanation seen before the question",
             "source_output_type": "element",
             "source_position": 3,
-            "source_element_bid": follow_up.anchor_bid,
+            "source_element_bid": ask_history.anchor_bid,
             "source_element_type": "text",
         }
         assert (
-            _source(follow_up, ask_created_at=None)["source_output_content"]
+            _source(ask_history, ask_created_at=None)["source_output_content"]
             == "New content after the question"
         )
-    listing = dashboard.build_dashboard_course_follow_ups(
-        app, follow_up.owner, follow_up.bid, source_status="resolved"
+    listing = dashboard.build_dashboard_course_asks(
+        app, ask_history.owner, ask_history.bid, source_status="resolved"
     )
     assert listing.total == 1
-    assert listing.items[0].generated_block_bid == follow_up.ask_bid
+    assert listing.items[0].generated_block_bid == ask_history.ask_bid
     assert listing.items[0].has_source_output is True
     assert (
-        dashboard.build_dashboard_course_follow_ups(
-            app, follow_up.owner, follow_up.bid, source_status="missing"
+        dashboard.build_dashboard_course_asks(
+            app, ask_history.owner, ask_history.bid, source_status="missing"
         ).total
         == 0
     )
@@ -203,26 +201,26 @@ def test_dashboard_follow_up_uses_anchor_snapshot_from_the_time_of_the_question(
     ["shifu_bid", "user_bid", "progress_record_bid", "answer_generated_block_bid"],
 )
 def test_source_lookup_cannot_cross_course_learner_or_progress_boundaries(
-    app: object, follow_up: object, scope: str
+    app: object, ask_history: object, scope: str
 ) -> None:
     with app.app_context():
-        assert _source(follow_up, **{scope: "another-scope"}) == {}
-        assert _source(follow_up, **{scope: ""}) == {}
+        assert _source(ask_history, **{scope: "another-scope"}) == {}
+        assert _source(ask_history, **{scope: ""}) == {}
 
 
 def test_deleted_anchor_retains_identity_but_is_reported_as_missing_source(
-    app: object, follow_up: object
+    app: object, ask_history: object
 ) -> None:
     with app.app_context(), unit_of_work():
         LearnGeneratedElement.query.filter_by(
-            element_bid=follow_up.anchor_bid
+            element_bid=ask_history.anchor_bid
         ).one().deleted = 1
     with app.app_context():
-        source = _source(follow_up)
-        assert source["source_element_bid"] == follow_up.anchor_bid
+        source = _source(ask_history)
+        assert source["source_element_bid"] == ask_history.anchor_bid
         assert source["source_output_content"] == ""
-    listing = dashboard.build_dashboard_course_follow_ups(
-        app, follow_up.owner, follow_up.bid, source_status="missing"
+    listing = dashboard.build_dashboard_course_asks(
+        app, ask_history.owner, ask_history.bid, source_status="missing"
     )
     assert listing.total == 1
     assert listing.items[0].has_source_output is False
@@ -230,17 +228,17 @@ def test_deleted_anchor_retains_identity_but_is_reported_as_missing_source(
 
 @pytest.mark.parametrize("payload", ["", "invalid", "null", "[]", "{}"])
 def test_malformed_anchor_payload_leaves_source_unresolved(
-    app: object, follow_up: object, payload: str
+    app: object, ask_history: object, payload: str
 ) -> None:
     with app.app_context(), unit_of_work():
         LearnGeneratedElement.query.filter_by(
-            generated_block_bid=follow_up.answer_bid
+            generated_block_bid=ask_history.answer_bid
         ).one().payload = payload
     with app.app_context():
-        assert _source(follow_up) == {}
+        assert _source(ask_history) == {}
     assert (
-        dashboard.build_dashboard_course_follow_ups(
-            app, follow_up.owner, follow_up.bid, source_status="missing"
+        dashboard.build_dashboard_course_asks(
+            app, ask_history.owner, ask_history.bid, source_status="missing"
         ).total
         == 1
     )
@@ -248,17 +246,17 @@ def test_malformed_anchor_payload_leaves_source_unresolved(
 
 @pytest.mark.parametrize("interaction", [False, True])
 @pytest.mark.parametrize("fallback", [False, True])
-def test_legacy_follow_up_source_uses_pre_question_content_with_prompt_fallback(
-    app: object, follow_up: object, interaction: bool, fallback: bool
+def test_legacy_ask_source_uses_pre_question_content_with_prompt_fallback(
+    app: object, ask_history: object, interaction: bool, fallback: bool
 ) -> None:
     with app.app_context(), unit_of_work():
         db.session.add(
             make_generated_block(
                 generated_block_bid=uuid.uuid4().hex,
-                progress_record_bid=follow_up.bid,
-                shifu_bid=follow_up.bid,
-                outline_item_bid=follow_up.bid,
-                user_bid=follow_up.bid,
+                progress_record_bid=ask_history.bid,
+                shifu_bid=ask_history.bid,
+                outline_item_bid=ask_history.bid,
+                user_bid=ask_history.bid,
                 type=BLOCK_TYPE_MDINTERACTION_VALUE
                 if interaction
                 else BLOCK_TYPE_MDCONTENT_VALUE,
@@ -266,14 +264,14 @@ def test_legacy_follow_up_source_uses_pre_question_content_with_prompt_fallback(
                 position=3,
                 generated_content="Generated source" if interaction == fallback else "",
                 block_content_conf="Prompt source" if interaction != fallback else "",
-                created_at=follow_up.stamp - timedelta(seconds=2),
+                created_at=ask_history.stamp - timedelta(seconds=2),
             )
         )
     with app.app_context():
         ask = LearnGeneratedBlock.query.filter_by(
-            generated_block_bid=follow_up.ask_bid
+            generated_block_bid=ask_history.ask_bid
         ).one()
-        source = course_reporting.resolve_follow_up_source_from_blocks(ask)
+        source = course_reporting.resolve_ask_source_from_blocks(ask)
         assert source["source_output_content"] == (
             "Generated source" if interaction == fallback else "Prompt source"
         )
@@ -283,23 +281,23 @@ def test_legacy_follow_up_source_uses_pre_question_content_with_prompt_fallback(
         assert source["source_position"] == 3
 
 
-def test_follow_up_detail_keeps_current_question_and_answer_paired(
-    app: object, follow_up: object
+def test_ask_detail_keeps_current_question_and_answer_paired(
+    app: object, ask_history: object
 ) -> None:
-    detail = dashboard.build_dashboard_course_follow_up_detail(
-        app, follow_up.owner, follow_up.bid, follow_up.ask_bid
+    detail = dashboard.build_dashboard_course_ask_detail(
+        app, ask_history.owner, ask_history.bid, ask_history.ask_bid
     )
     assert detail.current_record.follow_up_content == "Why this step?"
     assert detail.current_record.answer_content == "Because of the rule."
     assert detail.basic_info.turn_index == 1
-    assert detail.basic_info.email == f"{follow_up.bid}@example.test"
+    assert detail.basic_info.email == f"{ask_history.bid}@example.test"
     assert [(item.role, item.is_current) for item in detail.timeline] == [
         ("student", True),
         ("teacher", True),
     ]
     with pytest.raises(AppError):
-        dashboard.build_dashboard_course_follow_up_detail(
-            app, "another-owner", follow_up.bid, follow_up.ask_bid
+        dashboard.build_dashboard_course_ask_detail(
+            app, "another-owner", ask_history.bid, ask_history.ask_bid
         )
 
 
@@ -312,17 +310,17 @@ def test_follow_up_detail_keeps_current_question_and_answer_paired(
     ],
 )
 def test_entry_rejects_invalid_date_ranges_before_querying_metrics(
-    app: object, follow_up: object, params: dict
+    app: object, ask_history: object, params: dict
 ) -> None:
     with pytest.raises(AppError):
-        dashboard.build_dashboard_entry(app, follow_up.owner, **params)
+        dashboard.build_dashboard_entry(app, ask_history.owner, **params)
 
 
 def test_date_filtered_entry_omits_courses_with_no_activity_in_range(
-    app: object, follow_up: object
+    app: object, ask_history: object
 ) -> None:
     result = dashboard.build_dashboard_entry(
-        app, follow_up.owner, start_date="2000-01-01", end_date="2000-01-02"
+        app, ask_history.owner, start_date="2000-01-01", end_date="2000-01-02"
     )
     assert result.items == []
     assert result.total == 0
@@ -342,14 +340,14 @@ def test_date_filtered_entry_omits_courses_with_no_activity_in_range(
         "missing-user",
     ],
 )
-def test_follow_up_filters_use_persisted_contacts_lesson_and_utc_time(
-    app: object, follow_up: object, filter_kind: str
+def test_ask_filters_use_persisted_contacts_lesson_and_utc_time(
+    app: object, ask_history: object, filter_kind: str
 ) -> None:
     with app.app_context(), unit_of_work():
         db.session.add(
             AuthCredential(
                 credential_bid=uuid.uuid4().hex,
-                user_bid=follow_up.bid,
+                user_bid=ask_history.bid,
                 provider_name="phone",
                 identifier="13800138000",
                 deleted=0,
@@ -357,19 +355,19 @@ def test_follow_up_filters_use_persisted_contacts_lesson_and_utc_time(
         )
     filters = {
         "nickname": {"keyword": "ada"},
-        "email": {"keyword": f"{follow_up.bid}@example.test"},
+        "email": {"keyword": f"{ask_history.bid}@example.test"},
         "phone": {"keyword": "13800138000"},
         "outline": {"chapter_keyword": "history lesson"},
-        "learner": {"user_bid": follow_up.bid},
+        "learner": {"user_bid": ask_history.bid},
         "date": {
-            "start_time": follow_up.stamp.date().isoformat(),
-            "end_time": follow_up.stamp.date().isoformat(),
+            "start_time": ask_history.stamp.date().isoformat(),
+            "end_time": ask_history.stamp.date().isoformat(),
         },
         "missing-outline": {"chapter_keyword": "absent lesson"},
         "missing-user": {"user_bid": "unknown"},
     }[filter_kind]
-    result = dashboard.build_dashboard_course_follow_ups(
-        app, follow_up.owner, follow_up.bid, **filters
+    result = dashboard.build_dashboard_course_asks(
+        app, ask_history.owner, ask_history.bid, **filters
     )
     assert result.total == (0 if filter_kind.startswith("missing-") else 1)
     assert result.summary.follow_up_count == 1
@@ -378,26 +376,26 @@ def test_follow_up_filters_use_persisted_contacts_lesson_and_utc_time(
 
 
 @pytest.mark.parametrize(
-    "resource", ["follow-ups", "ratings", "learners", "detail", "follow-up-detail"]
+    "resource", ["asks", "ratings", "learners", "detail", "ask-detail"]
 )
 def test_dashboard_resources_reject_missing_course_identity(
-    app: object, follow_up: object, resource: str
+    app: object, ask_history: object, resource: str
 ) -> None:
     loaders = {
-        "follow-ups": lambda: dashboard.build_dashboard_course_follow_ups(
-            app, follow_up.owner, ""
+        "asks": lambda: dashboard.build_dashboard_course_asks(
+            app, ask_history.owner, ""
         ),
         "ratings": lambda: dashboard.build_dashboard_course_ratings(
-            app, follow_up.owner, ""
+            app, ask_history.owner, ""
         ),
         "learners": lambda: dashboard.build_dashboard_course_learners(
-            app, follow_up.owner, ""
+            app, ask_history.owner, ""
         ),
         "detail": lambda: dashboard.build_dashboard_course_detail(
-            app, follow_up.owner, ""
+            app, ask_history.owner, ""
         ),
-        "follow-up-detail": lambda: dashboard.build_dashboard_course_follow_up_detail(
-            app, follow_up.owner, follow_up.bid, ""
+        "ask-detail": lambda: dashboard.build_dashboard_course_ask_detail(
+            app, ask_history.owner, ask_history.bid, ""
         ),
     }
     with pytest.raises(AppError):

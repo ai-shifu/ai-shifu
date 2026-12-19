@@ -1,4 +1,7 @@
-"""DTOs for teacher-facing analytics dashboard."""
+"""DTOs for teacher-facing analytics dashboard.
+
+Ask metrics and records retain their original follow_up field names on the wire.
+"""
 
 from __future__ import annotations
 
@@ -81,9 +84,7 @@ class DashboardCourseDetailMetricsDTO(AutoJsonMixin, BaseModel):
     completion_rate: str = Field(
         ..., description="Completion rate percentage with 2 decimals"
     )
-    total_follow_up_count: int = Field(
-        ..., description="Total follow-up question count"
-    )
+    total_follow_up_count: int = Field(..., description="Total questions asked")
     rating_score: str = Field(
         default="",
         description="Average course rating with 1 decimal place",
@@ -103,7 +104,7 @@ class DashboardCourseDetailLearnerItemDTO(AutoJsonMixin, BaseModel):
     )
     total_lesson_count: int = Field(..., description="Total visible lesson count")
     learning_status: str = Field(..., description="Learner progress status")
-    follow_up_count: int = Field(..., description="Follow-up question count")
+    follow_up_count: int = Field(..., description="Number of questions asked")
     last_learning_at: datetime | None = Field(
         default=None,
         description="Last learning timestamp (ISO)",
@@ -160,23 +161,23 @@ class DashboardCourseDetailDTO(AutoJsonMixin, BaseModel):
 
 
 @register_schema_to_swagger
-class DashboardCourseFollowUpSummaryDTO(AutoJsonMixin, BaseModel):
-    """Dashboard follow-up summary metrics for a single course."""
+class DashboardCourseAskSummaryDTO(AutoJsonMixin, BaseModel):
+    """Dashboard Ask summary metrics for a single course."""
 
-    follow_up_count: int = Field(..., description="Follow-up count")
-    user_count: int = Field(..., description="Distinct learner count with follow-ups")
-    lesson_count: int = Field(..., description="Distinct lesson count with follow-ups")
+    follow_up_count: int = Field(..., description="Ask count")
+    user_count: int = Field(..., description="Number of learners who asked questions")
+    lesson_count: int = Field(..., description="Number of lessons with questions")
     latest_follow_up_at: datetime | None = Field(
         default=None,
-        description="Latest follow-up time for direct display",
+        description="Latest Ask time for direct display",
     )
 
 
 @register_schema_to_swagger
-class DashboardCourseFollowUpItemDTO(AutoJsonMixin, BaseModel):
-    """Dashboard follow-up list row for a single course."""
+class DashboardCourseAskItemDTO(AutoJsonMixin, BaseModel):
+    """Dashboard Ask list row for a single course."""
 
-    generated_block_bid: str = Field(..., description="Follow-up business identifier")
+    generated_block_bid: str = Field(..., description="Ask business identifier")
     progress_record_bid: str = Field(
         default="", description="Progress record identifier"
     )
@@ -186,7 +187,7 @@ class DashboardCourseFollowUpItemDTO(AutoJsonMixin, BaseModel):
     nickname: str = Field(default="", description="Learner nickname")
     chapter_title: str = Field(default="", description="Chapter title")
     lesson_title: str = Field(default="", description="Lesson title")
-    follow_up_content: str = Field(default="", description="Follow-up content")
+    follow_up_content: str = Field(default="", description="Ask content")
     has_source_output: bool = Field(
         default=False,
         description="Whether the original output source could be resolved",
@@ -194,31 +195,29 @@ class DashboardCourseFollowUpItemDTO(AutoJsonMixin, BaseModel):
     turn_index: int = Field(default=0, description="Turn index")
     created_at: datetime | None = Field(
         default=None,
-        description="Follow-up created time for direct display",
+        description="Ask created time for direct display",
     )
 
 
 @register_schema_to_swagger
-class DashboardCourseFollowUpListDTO(AutoJsonMixin, BaseModel):
-    """Dashboard follow-up list response payload."""
+class DashboardCourseAskListDTO(AutoJsonMixin, BaseModel):
+    """Dashboard Ask list response payload."""
 
-    summary: DashboardCourseFollowUpSummaryDTO = Field(
-        ..., description="Follow-up summary"
-    )
+    summary: DashboardCourseAskSummaryDTO = Field(..., description="Ask summary")
     page: int = Field(..., description="Current page")
     page_size: int = Field(..., description="Page size")
     page_count: int = Field(..., description="Page count")
-    total: int = Field(..., description="Total follow-up count")
-    items: list[DashboardCourseFollowUpItemDTO] = Field(
-        default_factory=list, description="Follow-up rows"
+    total: int = Field(..., description="Total Ask count")
+    items: list[DashboardCourseAskItemDTO] = Field(
+        default_factory=list, description="Ask rows"
     )
 
 
 @register_schema_to_swagger
-class DashboardCourseFollowUpDetailBasicInfoDTO(AutoJsonMixin, BaseModel):
-    """Dashboard follow-up detail basic information."""
+class DashboardCourseAskDetailBasicInfoDTO(AutoJsonMixin, BaseModel):
+    """Dashboard Ask detail basic information."""
 
-    generated_block_bid: str = Field(..., description="Follow-up business identifier")
+    generated_block_bid: str = Field(..., description="Ask business identifier")
     progress_record_bid: str = Field(
         default="", description="Progress record identifier"
     )
@@ -230,22 +229,22 @@ class DashboardCourseFollowUpDetailBasicInfoDTO(AutoJsonMixin, BaseModel):
     lesson_title: str = Field(default="", description="Lesson title")
     created_at: datetime | None = Field(
         default=None,
-        description="Follow-up created time for direct display",
+        description="Ask created time for direct display",
     )
     turn_index: int = Field(default=0, description="Turn index")
 
 
 @register_schema_to_swagger
-class DashboardCourseFollowUpCurrentRecordDTO(AutoJsonMixin, BaseModel):
-    """Dashboard follow-up current record detail."""
+class DashboardCourseAskCurrentRecordDTO(AutoJsonMixin, BaseModel):
+    """Dashboard Ask current record detail."""
 
-    follow_up_content: str = Field(default="", description="Current follow-up content")
+    follow_up_content: str = Field(default="", description="Current Ask content")
     answer_content: str = Field(default="", description="Current answer content")
 
 
 @register_schema_to_swagger
-class DashboardCourseFollowUpTimelineItemDTO(AutoJsonMixin, BaseModel):
-    """Dashboard follow-up timeline row."""
+class DashboardCourseAskTimelineItemDTO(AutoJsonMixin, BaseModel):
+    """Dashboard Ask timeline row."""
 
     role: str = Field(..., description="Timeline role")
     content: str = Field(default="", description="Timeline content")
@@ -257,17 +256,17 @@ class DashboardCourseFollowUpTimelineItemDTO(AutoJsonMixin, BaseModel):
 
 
 @register_schema_to_swagger
-class DashboardCourseFollowUpDetailDTO(AutoJsonMixin, BaseModel):
-    """Dashboard follow-up detail response payload."""
+class DashboardCourseAskDetailDTO(AutoJsonMixin, BaseModel):
+    """Dashboard Ask detail response payload."""
 
-    basic_info: DashboardCourseFollowUpDetailBasicInfoDTO = Field(
-        ..., description="Follow-up basic information"
+    basic_info: DashboardCourseAskDetailBasicInfoDTO = Field(
+        ..., description="Ask basic information"
     )
-    current_record: DashboardCourseFollowUpCurrentRecordDTO = Field(
-        ..., description="Current follow-up record"
+    current_record: DashboardCourseAskCurrentRecordDTO = Field(
+        ..., description="Current Ask record"
     )
-    timeline: list[DashboardCourseFollowUpTimelineItemDTO] = Field(
-        default_factory=list, description="Follow-up timeline"
+    timeline: list[DashboardCourseAskTimelineItemDTO] = Field(
+        default_factory=list, description="Ask timeline"
     )
 
 

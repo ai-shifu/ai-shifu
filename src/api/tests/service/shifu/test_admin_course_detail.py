@@ -239,7 +239,7 @@ def _seed_progress(
     )
 
 
-def _seed_follow_up_pair(
+def _seed_ask_pair(
     *,
     shifu_bid: str = COURSE_BID,
     outline_item_bid: str = "lesson-1",
@@ -456,7 +456,7 @@ def _seed_generated_element(
     )
 
 
-def _seed_follow_up_anchor_element(
+def _seed_ask_anchor_element(
     *,
     shifu_bid: str = COURSE_BID,
     outline_item_bid: str = "lesson-1",
@@ -1336,6 +1336,8 @@ def test_admin_operation_course_detail_route_sorts_numeric_positions_and_surface
         f"{COURSE_URL}/chapters/lesson-1/detail",
         f"{COURSE_URL}/users?page=1&page_size=20",
         f"{COURSE_URL}/ratings?page=1&page_size=20",
+        f"{COURSE_URL}/asks?page=1&page_size=20",
+        f"{COURSE_URL}/asks/ask-1/detail",
         f"{COURSE_URL}/follow-ups?page=1&page_size=20",
         f"{COURSE_URL}/follow-ups/ask-1/detail",
     ],
@@ -2365,7 +2367,7 @@ def test_admin_operation_course_credit_usages_route_aggregates_split_ledgers(
     assert payload["data"]["items"][0]["consumed_credits"] == 8
 
 
-def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
+def test_admin_operation_course_asks_route_returns_summary_and_filters(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -2403,7 +2405,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
             status=LEARN_STATUS_IN_PROGRESS,
             created_at=datetime(2026, 4, 5, 11, 0, 0),
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-1",
             ask_content="Why is chapter one calculated like this?",
             ask_position=1,
@@ -2419,7 +2421,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
             created_at=datetime(2026, 4, 4, 10, 1, 30),
             block_content_conf="Please describe your understanding before step two.",
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-2",
             ask_content="Can you explain the second step?",
             ask_position=2,
@@ -2428,7 +2430,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
             answer_content="The second step expands the formula.",
             answer_created_at=datetime(2026, 4, 4, 10, 2, 3),
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             outline_item_bid="lesson-2",
             progress_record_bid="progress-student-2-lesson-2-602",
             user_bid="student-2",
@@ -2443,7 +2445,11 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
         )
         db.session.commit()
 
-    payload = get_ok(test_client, f"{COURSE_URL}/follow-ups?page=1&page_size=20")
+    payload = get_ok(test_client, f"{COURSE_URL}/asks?page=1&page_size=20")
+    assert (
+        payload["data"]
+        == get_ok(test_client, f"{COURSE_URL}/follow-ups?page=1&page_size=20")["data"]
+    )
     assert payload["data"]["summary"] == {
         "follow_up_count": 3,
         "user_count": 2,
@@ -2456,6 +2462,9 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
         "ask-2",
         "ask-1",
     ]
+    assert payload["data"]["items"][0]["follow_up_content"] == (
+        "Why is chapter two different?"
+    )
     assert payload["data"]["items"][0]["turn_index"] == 1
     assert payload["data"]["items"][0]["has_source_output"] is False
     assert payload["data"]["items"][1]["turn_index"] == 2
@@ -2464,7 +2473,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
     assert payload["data"]["items"][1]["lesson_title"] == "Lesson 1"
     assert payload["data"]["items"][2]["has_source_output"] is False
 
-    paged_payload = get_ok(test_client, f"{COURSE_URL}/follow-ups?page=2&page_size=1")
+    paged_payload = get_ok(test_client, f"{COURSE_URL}/asks?page=2&page_size=1")
     assert paged_payload["data"]["summary"] == {
         "follow_up_count": 3,
         "user_count": 2,
@@ -2480,7 +2489,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
 
     filtered_payload = get_ok(
         test_client,
-        f"{COURSE_URL}/follow-ups?page=1&page_size=20"
+        f"{COURSE_URL}/asks?page=1&page_size=20"
         "&keyword=student2@example.com&chapter_keyword=Chapter 2"
         "&start_time=2026-04-05&end_time=2026-04-05",
     )
@@ -2495,7 +2504,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
 
     lightweight_filtered_payload = get_ok(
         test_client,
-        f"{COURSE_URL}/follow-ups?page=1&page_size=20"
+        f"{COURSE_URL}/asks?page=1&page_size=20"
         "&keyword=student2@example.com&chapter_keyword=Chapter 2"
         "&start_time=2026-04-05&end_time=2026-04-05&include_summary=false",
     )
@@ -2513,14 +2522,14 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
 
     lesson_filtered_payload = get_ok(
         test_client,
-        f"{COURSE_URL}/follow-ups?page=1&page_size=20&chapter_keyword=Lesson 2",
+        f"{COURSE_URL}/asks?page=1&page_size=20&chapter_keyword=Lesson 2",
     )
     assert lesson_filtered_payload["data"]["total"] == 1
     assert lesson_filtered_payload["data"]["items"][0]["generated_block_bid"] == "ask-3"
 
     resolved_filtered_payload = get_ok(
         test_client,
-        f"{COURSE_URL}/follow-ups?page=1&page_size=20&source_status=resolved",
+        f"{COURSE_URL}/asks?page=1&page_size=20&source_status=resolved",
     )
     assert resolved_filtered_payload["data"]["total"] == 1
     assert resolved_filtered_payload["data"]["items"][0]["generated_block_bid"] == (
@@ -2529,7 +2538,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
 
     missing_filtered_payload = get_ok(
         test_client,
-        f"{COURSE_URL}/follow-ups?page=1&page_size=20&source_status=missing",
+        f"{COURSE_URL}/asks?page=1&page_size=20&source_status=missing",
     )
     assert missing_filtered_payload["data"]["total"] == 2
     assert [
@@ -2541,7 +2550,7 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
     ]
 
     phone_filtered_payload = get_ok(
-        test_client, f"{COURSE_URL}/follow-ups?page=1&page_size=20&keyword=13900001235"
+        test_client, f"{COURSE_URL}/asks?page=1&page_size=20&keyword=13900001235"
     )
     assert phone_filtered_payload["data"]["total"] == 2
     assert [
@@ -2552,12 +2561,12 @@ def test_admin_operation_course_follow_ups_route_returns_summary_and_filters(
     ]
 
     user_bid_filtered_payload = get_ok(
-        test_client, f"{COURSE_URL}/follow-ups?page=1&page_size=20&keyword=student-1"
+        test_client, f"{COURSE_URL}/asks?page=1&page_size=20&keyword=student-1"
     )
     assert user_bid_filtered_payload["data"]["total"] == 0
 
 
-def test_admin_operation_course_follow_ups_route_supports_google_email_credentials(
+def test_admin_operation_course_asks_route_supports_google_email_credentials(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -2590,7 +2599,7 @@ def test_admin_operation_course_follow_ups_route_supports_google_email_credentia
             status=LEARN_STATUS_IN_PROGRESS,
             created_at=datetime(2026, 4, 4, 10, 0, 0),
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             progress_record_bid="progress-google-student-1-lesson-1-602",
             user_bid="google-student-1",
             ask_bid="ask-google-1",
@@ -2605,8 +2614,7 @@ def test_admin_operation_course_follow_ups_route_supports_google_email_credentia
 
     payload = get_ok(
         test_client,
-        f"{COURSE_URL}/follow-ups?page=1&page_size=20"
-        "&keyword=google-student@example.com",
+        f"{COURSE_URL}/asks?page=1&page_size=20&keyword=google-student@example.com",
     )
     assert payload["data"]["total"] == 1
     assert payload["data"]["items"][0]["user_bid"] == "google-student-1"
@@ -2776,7 +2784,7 @@ def test_admin_operation_course_ratings_route_returns_summary_and_filters(
     assert nickname_filtered_payload["data"]["total"] == 3
 
 
-def test_admin_operation_course_follow_up_detail_route_returns_timeline(
+def test_admin_operation_course_ask_detail_route_returns_timeline(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -2784,13 +2792,13 @@ def test_admin_operation_course_follow_up_detail_route_returns_timeline(
 
     with app.app_context():
         _seed_student_lesson(app, created_at=created_at, updated_at=updated_at)
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-1",
-            ask_content="First follow-up question",
+            ask_content="First question",
             ask_position=1,
             ask_created_at=datetime(2026, 4, 4, 10, 1, 0),
             answer_bid="answer-1",
-            answer_content="First follow-up answer",
+            answer_content="First answer",
             answer_created_at=datetime(2026, 4, 4, 10, 1, 3),
         )
         _seed_teacher_output_block(
@@ -2800,19 +2808,23 @@ def test_admin_operation_course_follow_up_detail_route_returns_timeline(
             created_at=datetime(2026, 4, 4, 10, 1, 30),
             generated_content="Please tell me your current understanding.",
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-2",
-            ask_content="Second follow-up question",
+            ask_content="Second question",
             ask_position=2,
             ask_created_at=datetime(2026, 4, 4, 10, 2, 0),
             answer_bid="answer-2",
-            answer_content="Second follow-up answer",
+            answer_content="Second answer",
             answer_created_at=datetime(2026, 4, 4, 10, 2, 2),
             answer_type=BLOCK_TYPE_MDCONTENT_VALUE,
         )
         db.session.commit()
 
-    payload = get_ok(test_client, f"{COURSE_URL}/follow-ups/ask-2/detail")
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-2/detail")
+    assert (
+        payload["data"]
+        == get_ok(test_client, f"{COURSE_URL}/follow-ups/ask-2/detail")["data"]
+    )
     assert payload["data"]["basic_info"]["generated_block_bid"] == "ask-2"
     assert payload["data"]["basic_info"]["turn_index"] == 2
     assert payload["data"]["basic_info"]["chapter_title"] == "Chapter 1"
@@ -2823,38 +2835,38 @@ def test_admin_operation_course_follow_up_detail_route_returns_timeline(
         "source_position": 2,
         "source_element_bid": "",
         "source_element_type": "",
-        "follow_up_content": "Second follow-up question",
-        "answer_content": "Second follow-up answer",
+        "follow_up_content": "Second question",
+        "answer_content": "Second answer",
     }
     assert payload["data"]["timeline"] == [
         {
             "role": "student",
-            "content": "First follow-up question",
+            "content": "First question",
             "created_at": "2026-04-04T10:01:00Z",
             "is_current": False,
         },
         {
             "role": "teacher",
-            "content": "First follow-up answer",
+            "content": "First answer",
             "created_at": "2026-04-04T10:01:03Z",
             "is_current": False,
         },
         {
             "role": "student",
-            "content": "Second follow-up question",
+            "content": "Second question",
             "created_at": "2026-04-04T10:02:00Z",
             "is_current": True,
         },
         {
             "role": "teacher",
-            "content": "Second follow-up answer",
+            "content": "Second answer",
             "created_at": "2026-04-04T10:02:02Z",
             "is_current": True,
         },
     ]
 
 
-def test_admin_operation_course_follow_up_detail_route_skips_intermediate_blocks_when_resolving_answer(
+def test_admin_operation_course_ask_detail_route_skips_intermediate_blocks_when_resolving_answer(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -2902,7 +2914,7 @@ def test_admin_operation_course_follow_up_detail_route_skips_intermediate_blocks
         )
         db.session.commit()
 
-    payload = get_ok(test_client, f"{COURSE_URL}/follow-ups/ask-gap-1/detail")
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-gap-1/detail")
     assert payload["data"]["current_record"]["answer_content"] == (
         "Answer after an intermediate block"
     )
@@ -2922,7 +2934,7 @@ def test_admin_operation_course_follow_up_detail_route_skips_intermediate_blocks
     ]
 
 
-def test_admin_operation_course_follow_up_detail_route_prefers_interaction_source_content(
+def test_admin_operation_course_ask_detail_route_prefers_interaction_source_content(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -2936,7 +2948,7 @@ def test_admin_operation_course_follow_up_detail_route_prefers_interaction_sourc
             created_at=datetime(2026, 4, 4, 10, 1, 0),
             block_content_conf="Please tell me your current understanding of Spring Festival.",
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-3",
             ask_content="I know a little bit.",
             ask_position=3,
@@ -2947,7 +2959,7 @@ def test_admin_operation_course_follow_up_detail_route_prefers_interaction_sourc
         )
         db.session.commit()
 
-    payload = get_ok(test_client, f"{COURSE_URL}/follow-ups/ask-3/detail")
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-3/detail")
     assert payload["data"]["current_record"]["source_output_content"] == (
         "Please tell me your current understanding of Spring Festival."
     )
@@ -2955,7 +2967,7 @@ def test_admin_operation_course_follow_up_detail_route_prefers_interaction_sourc
     assert payload["data"]["current_record"]["source_position"] == 3
 
 
-def test_admin_operation_course_follow_up_detail_route_reads_mdcontent_answer_from_block_content_conf(
+def test_admin_operation_course_ask_detail_route_reads_mdcontent_answer_from_block_content_conf(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -2988,7 +3000,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_mdcontent_answer_fr
         )
         db.session.commit()
 
-    payload = get_ok(test_client, f"{COURSE_URL}/follow-ups/ask-mdcontent-1/detail")
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-mdcontent-1/detail")
     assert payload["data"]["current_record"]["answer_content"] == (
         "The content answer is stored in block_content_conf."
     )
@@ -3008,7 +3020,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_mdcontent_answer_fr
     ]
 
 
-def test_admin_operation_course_follow_up_detail_route_reads_inactive_block_source(
+def test_admin_operation_course_ask_detail_route_reads_inactive_block_source(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -3023,9 +3035,9 @@ def test_admin_operation_course_follow_up_detail_route_reads_inactive_block_sour
             generated_content="Historical prompt that was later superseded.",
             status=0,
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-history-1",
-            ask_content="Follow-up on a superseded prompt",
+            ask_content="Question about a superseded prompt",
             ask_position=5,
             ask_created_at=datetime(2026, 4, 4, 10, 2, 0),
             answer_bid="answer-history-1",
@@ -3035,7 +3047,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_inactive_block_sour
         )
         db.session.commit()
 
-    payload = get_ok(test_client, f"{COURSE_URL}/follow-ups/ask-history-1/detail")
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-history-1/detail")
     assert payload["data"]["current_record"]["source_output_content"] == (
         "Historical prompt that was later superseded."
     )
@@ -3043,14 +3055,14 @@ def test_admin_operation_course_follow_up_detail_route_reads_inactive_block_sour
     assert payload["data"]["current_record"]["source_position"] == 5
 
 
-def test_admin_operation_course_follow_up_detail_route_reads_listen_anchor_source(
+def test_admin_operation_course_ask_detail_route_reads_listen_anchor_source(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
 
     with app.app_context():
         _seed_student_lesson(app, created_at=created_at)
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-listen-1",
             ask_content="Can you explain this image?",
             ask_position=4,
@@ -3059,7 +3071,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_listen_anchor_sourc
             answer_content="This image shows the main Spring Festival decorations.",
             answer_created_at=datetime(2026, 4, 4, 10, 2, 3),
         )
-        _seed_follow_up_anchor_element(
+        _seed_ask_anchor_element(
             answer_generated_block_bid="answer-listen-1",
             anchor_element_bid="anchor-element-1",
             anchor_element_type="img",
@@ -3081,7 +3093,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_listen_anchor_sourc
         )
         db.session.commit()
 
-    payload = get_ok(test_client, f"{COURSE_URL}/follow-ups/ask-listen-1/detail")
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-listen-1/detail")
     assert payload["data"]["current_record"]["source_output_content"] == (
         "Spring Festival poster image"
     )
@@ -3091,7 +3103,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_listen_anchor_sourc
     assert payload["data"]["current_record"]["source_element_type"] == "img"
 
 
-def test_admin_operation_course_follow_up_detail_route_scopes_anchor_source_to_progress_record(
+def test_admin_operation_course_ask_detail_route_scopes_anchor_source_to_progress_record(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
@@ -3109,7 +3121,7 @@ def test_admin_operation_course_follow_up_detail_route_scopes_anchor_source_to_p
                 updated_at=datetime(2026, 4, 4, 10, 5, 0),
             )
         )
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-listen-progress-1",
             ask_content="Can you explain this image from the current attempt?",
             ask_position=4,
@@ -3118,7 +3130,7 @@ def test_admin_operation_course_follow_up_detail_route_scopes_anchor_source_to_p
             answer_content="This image shows the current attempt source.",
             answer_created_at=datetime(2026, 4, 4, 10, 2, 3),
         )
-        _seed_follow_up_anchor_element(
+        _seed_ask_anchor_element(
             answer_generated_block_bid="answer-listen-progress-1",
             anchor_element_bid="shared-anchor-element-1",
             anchor_element_type="img",
@@ -3139,9 +3151,7 @@ def test_admin_operation_course_follow_up_detail_route_scopes_anchor_source_to_p
         )
         db.session.commit()
 
-    payload = get_ok(
-        test_client, f"{COURSE_URL}/follow-ups/ask-listen-progress-1/detail"
-    )
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-listen-progress-1/detail")
     assert payload["data"]["current_record"]["source_output_content"] == (
         "Current progress image description"
     )
@@ -3151,14 +3161,14 @@ def test_admin_operation_course_follow_up_detail_route_scopes_anchor_source_to_p
     assert payload["data"]["current_record"]["source_element_type"] == "img"
 
 
-def test_admin_operation_course_follow_up_detail_route_reads_historical_anchor_snapshot(
+def test_admin_operation_course_ask_detail_route_reads_historical_anchor_snapshot(
     app: object, test_client: object
 ) -> None:
     created_at = datetime(2026, 4, 1, 9, 0, 0)
 
     with app.app_context():
         _seed_student_lesson(app, created_at=created_at)
-        _seed_follow_up_pair(
+        _seed_ask_pair(
             ask_bid="ask-listen-history-1",
             ask_content="Please explain the picture",
             ask_position=6,
@@ -3167,7 +3177,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_historical_anchor_s
             answer_content="This is the old answer",
             answer_created_at=datetime(2026, 4, 4, 10, 2, 3),
         )
-        _seed_follow_up_anchor_element(
+        _seed_ask_anchor_element(
             answer_generated_block_bid="answer-listen-history-1",
             anchor_element_bid="anchor-element-history-1",
             anchor_element_type="img",
@@ -3196,9 +3206,7 @@ def test_admin_operation_course_follow_up_detail_route_reads_historical_anchor_s
         )
         db.session.commit()
 
-    payload = get_ok(
-        test_client, f"{COURSE_URL}/follow-ups/ask-listen-history-1/detail"
-    )
+    payload = get_ok(test_client, f"{COURSE_URL}/asks/ask-listen-history-1/detail")
     assert payload["data"]["current_record"]["source_output_content"] == (
         "Historical image description"
     )
@@ -3351,16 +3359,16 @@ _PAGE = "page=1&page_size=20"
             "credit-usages", f"{_PAGE}&view=invalid_view", "view", id="credit-view"
         ),
         pytest.param(
-            "follow-ups",
+            "asks",
             f"{_PAGE}&start_time=2026-05-02&end_time=2026-05-01",
             "start_time",
-            id="follow-ups-inverted-time-range",
+            id="asks-inverted-time-range",
         ),
         pytest.param(
-            "follow-ups",
+            "asks",
             f"{_PAGE}&source_status=invalid",
             "source_status",
-            id="follow-ups-source-status",
+            id="asks-source-status",
         ),
         pytest.param("ratings", f"{_PAGE}&score=999", "score", id="ratings-score"),
         pytest.param(

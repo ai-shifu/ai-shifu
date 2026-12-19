@@ -14,7 +14,7 @@ values. A lesson no longer overrides its course or inherits instructions from
 an ancestor chapter. An empty course prompt resolves to no authored teaching
 instruction. Engine rules and lesson script content retain their separate roles.
 
-Teaching and follow-up requests use the appropriate draft or published course
+Teaching and Ask requests use the appropriate draft or published course
 version. Existing publication pinning, course boundaries, permissions, and
 outline availability checks remain authoritative. Removing outline instruction
 inheritance must not remove these checks.
@@ -48,10 +48,10 @@ their empty defaults until a separate schema migration. Historical database
 rows and saved history are not rewritten. Reverting this stage can still
 restore the old application behavior without a database downgrade.
 
-Outline `ask_llm_system_prompt` is distinct: it stores generated follow-up
+Outline `ask_llm_system_prompt` is distinct: it stores generated Ask
 context, including learned and upcoming lesson summaries. Its publication,
-backup, and runtime behavior remain in use, along with outline follow-up
-enablement. Course-level follow-up prompts and internal temperatures also
+backup, and runtime behavior remain in use, along with outline Ask
+enablement. Course-level Ask prompts and internal temperatures also
 remain effective. The outline temperatures were already removed by Alembic
 revision `fde432bceab4`; they require no additional application cleanup here.
 

@@ -215,7 +215,7 @@
       "usageMode": "Usage Mode",
       "usageModeOptions": {
         "all": "All",
-        "ask": "Follow-up",
+        "ask": "Ask",
         "learn": "Read",
         "listen": "Listen"
       },

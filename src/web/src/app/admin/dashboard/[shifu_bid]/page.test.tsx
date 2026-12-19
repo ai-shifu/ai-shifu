@@ -12,7 +12,6 @@ import { ErrorWithCode } from '@/lib/request';
 
 import AdminDashboardCourseDetailPage from './page';
 import {
-  buildAdminDashboardCourseFollowUpsUrl,
   buildAdminDashboardCourseRatingsUrl,
   buildAdminOrdersUrl,
 } from '../admin-dashboard-routes';
@@ -343,7 +342,7 @@ describe('AdminDashboardCourseDetailPage', () => {
     expect(mockPush).toHaveBeenNthCalledWith(2, buildAdminOrdersUrl('shifu-1'));
   });
 
-  test('navigates to full and learner-scoped follow-up pages', async () => {
+  test('navigates to full and learner-scoped Ask pages', async () => {
     mockGetDashboardCourseDetail.mockResolvedValue(
       createDetailResponse({
         basic_info: {
@@ -361,27 +360,24 @@ describe('AdminDashboardCourseDetailPage', () => {
 
     render(<AdminDashboardCourseDetailPage />);
 
-    const totalFollowUpButton = await screen.findByRole('button', {
+    const totalAskButton = await screen.findByRole('button', {
       name: 'module.dashboard.detail.metrics.totalQuestions',
     });
-    fireEvent.click(totalFollowUpButton);
+    fireEvent.click(totalAskButton);
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'module.dashboard.detail.learners.viewFollowUpsForLearner',
+        name: 'module.dashboard.detail.learners.viewAsksForLearner',
       }),
     );
 
     expect(mockPush).toHaveBeenNthCalledWith(
       1,
-      buildAdminDashboardCourseFollowUpsUrl('shifu-1'),
+      '/admin/dashboard/shifu-1/asks',
     );
     expect(mockPush).toHaveBeenNthCalledWith(
       2,
-      buildAdminDashboardCourseFollowUpsUrl('shifu-1', {
-        userBid: 'user-1',
-        keyword: '13800138000',
-      }),
+      '/admin/dashboard/shifu-1/asks?user_bid=user-1&keyword=13800138000',
     );
   });
 

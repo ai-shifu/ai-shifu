@@ -144,7 +144,7 @@ Historical tokens repriced at current rates do not simulate a different model.
    603 for every leaf, matching the strict course credit-usage completion helper.
 3. Join usage through those stable `progress_record_bid` values. Include all
    retained successful billable production request-level LLM calls across the
-   full learning process, including follow-up questions. Do not restrict cost
+   full learning process, including learner questions. Do not restrict cost
    to a recent month if the learner started earlier. Exclude speech, preview
    and debugging charges from the reading benchmark.
 4. Exclude learning processes that began before complete metering coverage.
@@ -154,7 +154,7 @@ Historical tokens repriced at current rates do not simulate a different model.
 
 Legacy coverage needs separate interpretation. Metering began in February 2026,
 normal teaching-block linkage was added in May, and learning-mode metadata was
-added in August. Follow-up answers may have progress linkage without block
+added in August. Ask answers may have progress linkage without block
 linkage. Anonymous-to-signed-in account migration preserves progress IDs but
 updates their user IDs without updating old usage user IDs. Therefore a
 current-user-only billing query can omit earlier costs, and a missing block ID

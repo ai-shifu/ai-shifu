@@ -49,7 +49,7 @@ structured prompt after current memory has changed; clear those snapshots too.
 - 2026-10-08: Preserve original answers, later classroom history and existing
   source values; do not rewrite earlier shared writes or delete learner data.
 - 2026-10-08: Diagnostic multi-course storage inventory is not runtime permission;
-  normal lessons and follow-ups use the supported scoped facade only.
+  normal lessons and questions use the supported scoped facade only.
 
 ## Outcomes & Retrospective
 
@@ -81,7 +81,7 @@ initial-prompt refresh helper. Engine defaults and SSE shape are unchanged.
 ## Plan of Work
 
 Verify both runtimes' reads, supplements, settings/profile/memory writes, model
-notes and named answers, follow-ups and template formatting. Cover same-owner
+notes and named answers, questions and template formatting. Cover same-owner
 courses, same-name local values, global-custom absence, canonical system fields,
 saved aliases and old pending answers. Publish, deploy sim and audit AI/CI.
 
@@ -96,7 +96,7 @@ architecture, transaction-site and full pre-commit gates.
 ## Validation and Acceptance
 
 Course B cannot obtain course A's custom value from declarations, same-name keys,
-model tools, supplements or follow-ups. Registered nickname/language and global
+model tools, supplements or questions. Registered nickname/language and global
 system labels still work; ordinary answers/notes still persist within their own
 course. Missing custom values do not fall back globally. Old pending answers
 remain exact without a source or local-alias write. No migration or provider call

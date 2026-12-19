@@ -1,26 +1,13 @@
 {
   "__namespace__": "module.dashboard",
   "detail": {
-    "basicInfo": {
-      "chapterCount": "عدد الفصول",
-      "courseName": "اسم الدورة",
-      "createdAt": "وقت الإنشاء",
-      "learnerCount": "إجمالي المشاركين",
-      "status": "حالة الدورة",
-      "statusLabels": {
-        "published": "منشورة",
-        "unpublished": "غير منشورة"
-      },
-      "title": "المعلومات الأساسية"
-    },
-    "courseIdLabel": "معرّف الدورة",
-    "followUps": {
+    "asks": {
       "drawer": {
         "currentRecordHint": "اعرض سؤال المتابعة الحالي وإجابته المقابلة للمساعدة في تحديد نقاط تعثر المتعلم ووضوح صياغة الدورة.",
         "fields": {
+          "askTime": "وقت سؤال المتابعة",
           "currentAnswer": "الإجابة الحالية",
-          "currentFollowUp": "سؤال المتابعة الحالي",
-          "followUpTime": "وقت سؤال المتابعة",
+          "currentAsk": "سؤال المتابعة الحالي",
           "lesson": "الفصل المرتبط",
           "nickname": "اسم الشهرة",
           "turnIndex": "الجولة",
@@ -39,9 +26,9 @@
         "title": "تفاصيل سؤال المتابعة"
       },
       "filters": {
+        "askTime": "وقت سؤال المتابعة",
         "chapterKeyword": "الفصل",
         "chapterKeywordPlaceholder": "اسم الفصل/الدرس",
-        "followUpTime": "وقت سؤال المتابعة",
         "lessonKeyword": "الدرس الفرعي",
         "lessonKeywordPlaceholder": "اسم الدرس الفرعي",
         "reset": "إعادة ضبط",
@@ -57,8 +44,8 @@
         "userKeywordPlaceholderPhone": "رقم الهاتف / اسم الشهرة"
       },
       "summary": {
-        "followUpCount": "إجمالي أسئلة المتابعة",
-        "latestFollowUpAt": "آخر وقت لسؤال المتابعة",
+        "askCount": "إجمالي أسئلة المتابعة",
+        "latestAskAt": "آخر وقت لسؤال المتابعة",
         "lessonCount": "عدد الدروس المتأثرة",
         "scopeHint": "اعرض أسئلة المتعلمين حول محتوى الدورة للمساعدة في تحديد نقاط التعثر المتكررة والفصول التي تحتاج إلى تحسين.",
         "userCount": "عدد المتعلمين الذين طرحوا أسئلة متابعة"
@@ -81,6 +68,19 @@
       "turnIndex": "الجولة {count}",
       "turnIndexHelp": "ترتّب جولات أسئلة المتابعة حسب ترتيب وقت طرحها ضمن سجل التعلم نفسه"
     },
+    "basicInfo": {
+      "chapterCount": "عدد الفصول",
+      "courseName": "اسم الدورة",
+      "createdAt": "وقت الإنشاء",
+      "learnerCount": "إجمالي المشاركين",
+      "status": "حالة الدورة",
+      "statusLabels": {
+        "published": "منشورة",
+        "unpublished": "غير منشورة"
+      },
+      "title": "المعلومات الأساسية"
+    },
+    "courseIdLabel": "معرّف الدورة",
     "learners": {
       "columns": {
         "joinedAt": "وقت الانضمام",
@@ -107,8 +107,8 @@
       },
       "title": "قائمة المتعلمين",
       "totalCount": "الإجمالي {count} متعلمًا",
-      "viewFollowUps": "عرض أسئلة المتابعة",
-      "viewFollowUpsForLearner": "عرض أسئلة المتابعة الخاصة بـ {learner}"
+      "viewAsks": "عرض أسئلة المتابعة",
+      "viewAsksForLearner": "عرض أسئلة المتابعة الخاصة بـ {learner}"
     },
     "learningModePerformance": {
       "columns": {
@@ -215,10 +215,10 @@
     "reset": "إعادة ضبط"
   },
   "messages": {
+    "loadAskDetailFailed": "فشل تحميل تفاصيل سؤال المتابعة، يرجى المحاولة مرة أخرى لاحقًا",
+    "loadAsksFailed": "فشل تحميل بيانات أسئلة المتابعة، يرجى التحديث والمحاولة مرة أخرى",
     "loadCourseDetailFailed": "فشل تحميل تفاصيل الدورة، يرجى المحاولة مرة أخرى لاحقًا",
     "loadCoursesFailed": "فشل تحميل قائمة الدورات، يرجى التحديث والمحاولة مرة أخرى",
-    "loadFollowUpDetailFailed": "فشل تحميل تفاصيل سؤال المتابعة، يرجى المحاولة مرة أخرى لاحقًا",
-    "loadFollowUpsFailed": "فشل تحميل بيانات أسئلة المتابعة، يرجى التحديث والمحاولة مرة أخرى",
     "loadLearnersFailed": "فشل تحميل قائمة المتعلمين، يرجى المحاولة مرة أخرى لاحقًا",
     "loadRatingsFailed": "فشل تحميل بيانات التقييمات، يرجى التحديث والمحاولة مرة أخرى"
   },

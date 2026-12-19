@@ -6,17 +6,17 @@ from unittest.mock import Mock
 import pytest
 from flask import request
 from flaskr.service.common.models import AppError
-from flaskr.service.learn import live_follow_up_routes as routes
-from flaskr.service.learn.live_follow_up_capacity import (
-    LiveFollowUpCapacityUnavailableError,
+from flaskr.service.learn import live_ask_routes as routes
+from flaskr.service.learn.live_ask_capacity import (
+    LiveAskCapacityUnavailableError,
 )
-from flaskr.service.learn.live_follow_up_persistence import LiveTurnPersistenceResult
-from flaskr.service.learn.live_follow_up_session_store import (
-    LiveFollowUpSessionRejectedError,
-    LiveFollowUpSessionStoreUnavailableError,
+from flaskr.service.learn.live_ask_persistence import LiveTurnPersistenceResult
+from flaskr.service.learn.live_ask_session_store import (
+    LiveAskSessionRejectedError,
+    LiveAskSessionStoreUnavailableError,
 )
 
-from . import test_live_follow_up_routes as existing
+from . import test_live_ask_routes as existing
 
 prevent_background_startup_threads = existing.prevent_background_startup_threads
 
@@ -28,8 +28,8 @@ def test_retirement_receipt_replays_durable_turn_without_authorizing_new_writes(
     app = existing._route_app(monkeypatch)
     monkeypatch.setattr(
         routes,
-        "load_live_follow_up_session",
-        Mock(side_effect=LiveFollowUpSessionRejectedError()),
+        "load_live_ask_session",
+        Mock(side_effect=LiveAskSessionRejectedError()),
     )
     receipt = Mock(return_value={"last_committed_index": 2})
     monkeypatch.setattr(routes, "retirement_receipt", receipt)
@@ -40,11 +40,11 @@ def test_retirement_receipt_replays_durable_turn_without_authorizing_new_writes(
             answer_element_bid="answer-saved",
         )
     )
-    monkeypatch.setattr(routes, "load_persisted_live_follow_up_turn", replay)
+    monkeypatch.setattr(routes, "load_persisted_live_ask_turn", replay)
     persist, touch, reserve = Mock(), Mock(), Mock()
-    monkeypatch.setattr(routes, "persist_live_follow_up_turn", persist)
-    monkeypatch.setattr(routes, "touch_live_follow_up_session", touch)
-    monkeypatch.setattr(routes, "reserve_live_follow_up_turn", reserve)
+    monkeypatch.setattr(routes, "persist_live_ask_turn", persist)
+    monkeypatch.setattr(routes, "touch_live_ask_session", touch)
+    monkeypatch.setattr(routes, "reserve_live_ask_turn", reserve)
     if turn_index > 2:
         with pytest.raises(AppError):
             existing._post_action(app, "turn", existing._turn_report(turn_index))
@@ -75,13 +75,11 @@ def test_heartbeat_admission_outage_reports_unavailable_without_touching_session
 ) -> None:
     app = existing._route_app(monkeypatch)
     session = existing._v2_session()
-    monkeypatch.setattr(
-        routes, "load_live_follow_up_session", Mock(return_value=session)
-    )
-    current = Mock(side_effect=LiveFollowUpCapacityUnavailableError())
+    monkeypatch.setattr(routes, "load_live_ask_session", Mock(return_value=session))
+    current = Mock(side_effect=LiveAskCapacityUnavailableError())
     monkeypatch.setattr(routes, "current_admission", current)
     touch = Mock()
-    monkeypatch.setattr(routes, "touch_live_follow_up_session", touch)
+    monkeypatch.setattr(routes, "touch_live_ask_session", touch)
     assert existing._post_action(app, "heartbeat").get_json()["data"] == {
         "session_bid": "session-1",
         "operation_status": "rejected",
@@ -99,7 +97,7 @@ def test_heartbeat_admission_outage_reports_unavailable_without_touching_session
 @pytest.mark.parametrize("action", ["heartbeat", "turn", "finalize", "end"])
 @pytest.mark.parametrize(
     "error",
-    [LiveFollowUpCapacityUnavailableError, LiveFollowUpSessionStoreUnavailableError],
+    [LiveAskCapacityUnavailableError, LiveAskSessionStoreUnavailableError],
 )
 def test_session_touch_failure_stops_turn_writes_and_retirement(
     monkeypatch: pytest.MonkeyPatch, action: str, error: type[Exception]
@@ -107,18 +105,16 @@ def test_session_touch_failure_stops_turn_writes_and_retirement(
     app = existing._route_app(monkeypatch)
     monkeypatch.setattr(
         routes,
-        "load_live_follow_up_session",
+        "load_live_ask_session",
         Mock(return_value=existing._v2_session()),
     )
-    monkeypatch.setattr(
-        routes, "touch_live_follow_up_session", Mock(side_effect=error())
-    )
+    monkeypatch.setattr(routes, "touch_live_ask_session", Mock(side_effect=error()))
     monkeypatch.setattr(routes, "current_admission", Mock(return_value=True))
     monkeypatch.setattr(routes, "admission_time", lambda: 100)
     persist, consume, reserve = Mock(), Mock(), Mock()
-    monkeypatch.setattr(routes, "persist_live_follow_up_turn", persist)
-    monkeypatch.setattr(routes, "consume_live_follow_up_session", consume)
-    monkeypatch.setattr(routes, "reserve_live_follow_up_turn", reserve)
+    monkeypatch.setattr(routes, "persist_live_ask_turn", persist)
+    monkeypatch.setattr(routes, "consume_live_ask_session", consume)
+    monkeypatch.setattr(routes, "reserve_live_ask_turn", reserve)
     payload = {
         "heartbeat": {},
         "turn": existing._turn_report(1),
@@ -138,7 +134,7 @@ def test_malformed_turn_payload_is_rejected_before_session_lookup(
 ) -> None:
     app = existing._route_app(monkeypatch)
     load = Mock()
-    monkeypatch.setattr(routes, "load_live_follow_up_session", load)
+    monkeypatch.setattr(routes, "load_live_ask_session", load)
     with pytest.raises(AppError):
         app.test_client().post(
             "/api/learn/live-follow-up/session/session-1/turn",
@@ -155,7 +151,7 @@ def test_oversized_usage_metadata_is_rejected_before_session_lookup(
 ) -> None:
     app = existing._route_app(monkeypatch)
     load = Mock()
-    monkeypatch.setattr(routes, "load_live_follow_up_session", load)
+    monkeypatch.setattr(routes, "load_live_ask_session", load)
     payload = existing._turn_report(1)
     # UTF-8 fits the body limit while escaped metadata exceeds its own budget.
     payload["usage_metadata"] = {"extra": "文" * 11000}
@@ -184,7 +180,7 @@ def test_direct_session_requires_authenticated_user_and_bounded_identifier(
             request.user = None
 
     load = Mock()
-    monkeypatch.setattr(routes, "load_live_follow_up_session", load)
+    monkeypatch.setattr(routes, "load_live_ask_session", load)
     session_bid = "x" * 65 if case == "long-session" else "session-1"
     with pytest.raises(AppError):
         app.test_client().post(

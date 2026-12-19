@@ -158,7 +158,7 @@ def _normalize_pre_processing(
     return pre_processing
 
 
-def _with_follow_up_context(
+def _with_ask_context(
     pre_processing: dict[str, object] | None,
     *,
     config_value: object,
@@ -304,7 +304,7 @@ class VolcKnowledgeAskProviderAdapter:
             payload["image_query"] = image_query
 
         pre_processing = _normalize_pre_processing(config.get("pre_processing"), query)
-        pre_processing = _with_follow_up_context(
+        pre_processing = _with_ask_context(
             pre_processing,
             config_value=config.get("pre_processing"),
             path=path,

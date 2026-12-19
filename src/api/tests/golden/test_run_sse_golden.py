@@ -1,4 +1,4 @@
-"""Golden SSE transcript for a follow-up question on the learner ``/run`` endpoint.
+"""Golden SSE transcript for a learner question on the learner ``/run`` endpoint.
 
 The test drives ``PUT /api/learn/shifu/<shifu_bid>/run/<outline_bid>`` with an
 ``ask`` input end-to-end (route -> learn/host semaphore/queue/thread ->

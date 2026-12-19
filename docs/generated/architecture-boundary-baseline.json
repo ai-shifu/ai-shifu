@@ -122,35 +122,35 @@
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
-      "key": "backend.cross_service_import|flaskr/service/learn/ask/follow_up_run.py|flaskr.service.shifu.shifu_history_manager",
+      "key": "backend.cross_service_import|flaskr/service/learn/ask/ask_run.py|flaskr.service.shifu.shifu_history_manager",
       "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/learn/ask/follow_up_run.py",
+      "source": "flaskr/service/learn/ask/ask_run.py",
       "target": "flaskr.service.shifu.shifu_history_manager",
-      "message": "flaskr/service/learn/ask/follow_up_run.py imports cross-service module flaskr.service.shifu.shifu_history_manager outside the shared/common stable entry points.",
+      "message": "flaskr/service/learn/ask/ask_run.py imports cross-service module flaskr.service.shifu.shifu_history_manager outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
-      "key": "backend.cross_service_import|flaskr/service/learn/ask/follow_up_run.py|flaskr.service.shifu.shifu_struct_manager",
+      "key": "backend.cross_service_import|flaskr/service/learn/ask/ask_run.py|flaskr.service.shifu.shifu_struct_manager",
       "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/learn/ask/follow_up_run.py",
+      "source": "flaskr/service/learn/ask/ask_run.py",
       "target": "flaskr.service.shifu.shifu_struct_manager",
-      "message": "flaskr/service/learn/ask/follow_up_run.py imports cross-service module flaskr.service.shifu.shifu_struct_manager outside the shared/common stable entry points.",
+      "message": "flaskr/service/learn/ask/ask_run.py imports cross-service module flaskr.service.shifu.shifu_struct_manager outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
-      "key": "backend.cross_service_import|flaskr/service/learn/ask/follow_up_run.py|flaskr.service.shifu.struct_utils",
+      "key": "backend.cross_service_import|flaskr/service/learn/ask/ask_run.py|flaskr.service.shifu.struct_utils",
       "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/learn/ask/follow_up_run.py",
+      "source": "flaskr/service/learn/ask/ask_run.py",
       "target": "flaskr.service.shifu.struct_utils",
-      "message": "flaskr/service/learn/ask/follow_up_run.py imports cross-service module flaskr.service.shifu.struct_utils outside the shared/common stable entry points.",
+      "message": "flaskr/service/learn/ask/ask_run.py imports cross-service module flaskr.service.shifu.struct_utils outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
-      "key": "backend.cross_service_import|flaskr/service/learn/ask/follow_up_run.py|flaskr.service.user.repository",
+      "key": "backend.cross_service_import|flaskr/service/learn/ask/ask_run.py|flaskr.service.user.repository",
       "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/learn/ask/follow_up_run.py",
+      "source": "flaskr/service/learn/ask/ask_run.py",
       "target": "flaskr.service.user.repository",
-      "message": "flaskr/service/learn/ask/follow_up_run.py imports cross-service module flaskr.service.user.repository outside the shared/common stable entry points.",
+      "message": "flaskr/service/learn/ask/ask_run.py imports cross-service module flaskr.service.user.repository outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
@@ -506,6 +506,22 @@
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
+      "key": "backend.cross_service_import|flaskr/service/shifu/admin_operations/courses_asks.py|flaskr.service.learn.const",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/shifu/admin_operations/courses_asks.py",
+      "target": "flaskr.service.learn.const",
+      "message": "flaskr/service/shifu/admin_operations/courses_asks.py imports cross-service module flaskr.service.learn.const outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
+      "key": "backend.cross_service_import|flaskr/service/shifu/admin_operations/courses_asks.py|flaskr.service.learn.elements.payloads",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/shifu/admin_operations/courses_asks.py",
+      "target": "flaskr.service.learn.elements.payloads",
+      "message": "flaskr/service/shifu/admin_operations/courses_asks.py imports cross-service module flaskr.service.learn.elements.payloads outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
       "key": "backend.cross_service_import|flaskr/service/shifu/admin_operations/courses_credit_usage.py|flaskr.service.billing.primitives",
       "rule_id": "backend.cross_service_import",
       "source": "flaskr/service/shifu/admin_operations/courses_credit_usage.py",
@@ -527,22 +543,6 @@
       "source": "flaskr/service/shifu/admin_operations/courses_detail.py",
       "target": "flaskr.service.learn.const",
       "message": "flaskr/service/shifu/admin_operations/courses_detail.py imports cross-service module flaskr.service.learn.const outside the shared/common stable entry points.",
-      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
-    },
-    {
-      "key": "backend.cross_service_import|flaskr/service/shifu/admin_operations/courses_follow_ups.py|flaskr.service.learn.const",
-      "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/shifu/admin_operations/courses_follow_ups.py",
-      "target": "flaskr.service.learn.const",
-      "message": "flaskr/service/shifu/admin_operations/courses_follow_ups.py imports cross-service module flaskr.service.learn.const outside the shared/common stable entry points.",
-      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
-    },
-    {
-      "key": "backend.cross_service_import|flaskr/service/shifu/admin_operations/courses_follow_ups.py|flaskr.service.learn.elements.payloads",
-      "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/shifu/admin_operations/courses_follow_ups.py",
-      "target": "flaskr.service.learn.elements.payloads",
-      "message": "flaskr/service/shifu/admin_operations/courses_follow_ups.py imports cross-service module flaskr.service.learn.elements.payloads outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {

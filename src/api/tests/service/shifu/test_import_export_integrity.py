@@ -357,7 +357,7 @@ def test_export_rejects_incompatible_live_configuration(
     bid = transfers.import_shifu(app, None, _file(_payload()), import_owner)
     monkeypatch.setattr(
         transfers,
-        "normalize_live_follow_up_course_config",
+        "normalize_live_ask_course_config",
         lambda **_kwargs: ({}, invalid_field),
     )
     target = tmp_path / "invalid.json"

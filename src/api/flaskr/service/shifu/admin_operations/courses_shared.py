@@ -169,8 +169,8 @@ OPERATOR_USER_PRELOADED_AUTH_CREDENTIAL_PROVIDERS = (
 # Single source of truth lives in admin_shared; re-exported here so the
 # courses_* operator modules keep their existing import surface.
 from flaskr.service.shifu.admin_shared import (  # noqa: E402, F401
+    COURSE_ASK_LIST_MAX_PAGE_SIZE,
     COURSE_CREDIT_USAGE_LIST_MAX_PAGE_SIZE,
-    COURSE_FOLLOW_UP_LIST_MAX_PAGE_SIZE,
     COURSE_RATING_LIST_MAX_PAGE_SIZE,
     _normalize_identifier,
 )

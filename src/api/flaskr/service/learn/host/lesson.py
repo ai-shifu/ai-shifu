@@ -1,4 +1,4 @@
-"""Choose and produce the events for one request: a lesson turn or a follow-up answer."""
+"""Dispatch one request to a lesson turn or the Ask handler."""
 
 import contextlib
 import threading
@@ -27,7 +27,7 @@ from flaskr.service.learn.learn_dtos import (
 )
 
 
-def _follow_up_events(
+def _ask_events(
     *,
     app: Flask,
     user_bid: str,
@@ -42,16 +42,16 @@ def _follow_up_events(
     stop_event: threading.Event,
     element_adapter: ListenElementRunAdapter,
 ) -> Generator[RunMarkdownFlowDTO | RunElementSSEMessageDTO, None, None]:
-    """Answer a follow-up question, owning its database session like a lesson step."""
-    from flaskr.service.learn.ask.follow_up_run import (
-        FollowUpCancelledError,
-        follow_up_events,
+    """Answer a learner question, owning its database session like a lesson step."""
+    from flaskr.service.learn.ask.ask_run import (
+        AskCancelledError,
+        ask_events,
     )
 
     try:
         _ensure_healthy_db_connection(app)
-        element_adapter.defer_follow_up_persistence()
-        events = follow_up_events(
+        element_adapter.defer_ask_persistence()
+        events = ask_events(
             app,
             user_bid=user_bid,
             **({} if shifu_bid is None else {"shifu_bid": shifu_bid}),
@@ -63,8 +63,8 @@ def _follow_up_events(
             learning_mode=learning_mode,
             preview_mode=preview_mode,
             stop_event=stop_event,
-            bind_block=element_adapter.bind_follow_up_block,
-            stage_elements=element_adapter.stage_follow_up_elements,
+            bind_block=element_adapter.bind_ask_block,
+            stage_elements=element_adapter.stage_ask_elements,
         )
         with contextlib.closing(events):
             for event in events:
@@ -75,16 +75,16 @@ def _follow_up_events(
                 yield from outgoing
     except BreakError:
         app.logger.info("BreakError")
-    except (FollowUpCancelledError, GeneratorExit):
+    except (AskCancelledError, GeneratorExit):
         # The close lands at an arbitrary point (client disconnect), so the
         # connection's protocol state is unknowable: discard it, never roll back.
-        _discard_session_connection(source="follow-up cancelled")
-        app.logger.info("follow-up stream closed")
+        _discard_session_connection(source="Ask cancelled")
+        app.logger.info("Ask stream closed")
     except Exception as exc:
-        cleanup_session_after(exc, source="follow-up stream error")
+        cleanup_session_after(exc, source="Ask stream error")
         raise
     finally:
-        _remove_db_session_safely(app, source="follow-up")
+        _remove_db_session_safely(app, source="ask")
 
 
 def _lesson_events(
@@ -107,13 +107,13 @@ def _lesson_events(
     """Produce this lesson's events: every lesson is taught by the 2.0 engine.
 
     The lock this runs inside, the element adapter, TTS and the SSE framing are shared with the
-    follow-up path, which `learn.ask` answers beside the lesson.
+    Ask path, which `learn.ask` answers beside the lesson.
 
     A lesson with no script is completed as it stands, the way 1.0 finished a lesson with no
     blocks: the outline moves on and the learner is handed the next lesson.
     """
     if input_type == INPUT_TYPE_ASK:
-        yield from _follow_up_events(
+        yield from _ask_events(
             app=app,
             user_bid=user_bid,
             shifu_bid=shifu_bid,
@@ -263,7 +263,7 @@ def _teaches_with_agent(
 ) -> bool:
     """Whether this request runs a 2.0 lesson turn.
 
-    Every identified course does, except a follow-up question: it runs beside the lesson under
+    Every identified course does, except a learner question: it runs beside the lesson under
     its own semaphore rather than through the lesson's turn loop. Regenerating a past block or
     element is a 2.0 turn too; 2.0 takes its own session back (`agent.rewind`).
     """

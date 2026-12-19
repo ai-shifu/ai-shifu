@@ -93,6 +93,20 @@ describe('tracking transport', () => {
     );
   });
 
+  it.each(['dashboard', 'operations'])(
+    'keeps current and bookmarked %s Ask pages on the same anonymous route',
+    area => {
+      const { normalizeTrackingRoute } = loadTrackingModule();
+      for (const route of ['asks', 'follow-ups']) {
+        expect(
+          normalizeTrackingRoute(
+            `/admin/${area}/private-course/${route}?keyword=private#learner`,
+          ),
+        ).toBe(`/admin/${area}/:dynamic/follow-ups`);
+      }
+    },
+  );
+
   it('exposes an opaque generation that changes with the tracking identity', () => {
     installUmami();
     const { getTrackingIdentityGeneration, identifyUmamiUser } =

@@ -89,7 +89,7 @@ def test_preview_falls_back_without_modifying_original_values(
         assert metadata["model_selection_fallback"] is True
         assert (
             model_selection.resolve_selection(
-                row.ask_llm, model_selection.selection_metadata(row, follow_up=True)
+                row.ask_llm, model_selection.selection_metadata(row, ask=True)
             )[0]
             == "configured-1"
         )
@@ -118,7 +118,7 @@ def test_new_course_persists_independent_numbered_defaults(
         assert row.ask_llm == "1"
 
 
-def test_course_selections_drive_preview_learning_and_follow_up(
+def test_course_selections_drive_preview_learning_and_ask(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flaskr.service.learn import utils_v2
@@ -182,14 +182,12 @@ def test_course_selections_drive_preview_learning_and_follow_up(
             )[0]
             == "configured-1"
         )
-        follow_up = utils_v2.get_follow_up_info_v2(
+        ask = utils_v2.get_ask_info_v2(
             app, bid, leaf.outline_item_bid, "", is_preview=True
         )
-        assert follow_up.ask_mode == ASK_MODE_ENABLE
+        assert ask.ask_mode == ASK_MODE_ENABLE
         assert (
-            model_selection.resolve_selection(
-                follow_up.ask_model, follow_up.usage_metadata
-            )[0]
+            model_selection.resolve_selection(ask.ask_model, ask.usage_metadata)[0]
             == "configured-1"
         )
         with unit_of_work():
@@ -202,13 +200,11 @@ def test_course_selections_drive_preview_learning_and_follow_up(
             )[0]
             == "configured-3"
         )
-        follow_up = utils_v2.get_follow_up_info_v2(
+        ask = utils_v2.get_ask_info_v2(
             app, bid, leaf.outline_item_bid, "", is_preview=True
         )
         assert (
-            model_selection.resolve_selection(
-                follow_up.ask_model, follow_up.usage_metadata
-            )[0]
+            model_selection.resolve_selection(ask.ask_model, ask.usage_metadata)[0]
             == "configured-7"
         )
 

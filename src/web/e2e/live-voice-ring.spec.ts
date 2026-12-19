@@ -3,7 +3,7 @@ import { compile } from 'sass';
 import sharp from 'sharp';
 
 const css = compile(
-  'src/components/live-follow-up/LiveVoiceFollowUpControls.module.scss',
+  'src/components/live-ask/LiveVoiceAskControls.module.scss',
 ).css;
 
 for (const width of [390, 1200]) {

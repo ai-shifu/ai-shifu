@@ -236,7 +236,7 @@ def test_generic_physical_models_and_live_are_not_course_normalized() -> None:
         == "unconfigured/physical"
     )
     record = SimpleNamespace(ask_llm="gemini-3.8-live")
-    metadata = model_selection.selection_metadata(record, follow_up=True)
+    metadata = model_selection.selection_metadata(record, ask=True)
     assert metadata["model_selection_scope"] == "live"
     assert (
         model_selection.resolve_selection(record.ask_llm, metadata)[0] == record.ask_llm

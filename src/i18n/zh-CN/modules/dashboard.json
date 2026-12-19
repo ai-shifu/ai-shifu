@@ -1,26 +1,13 @@
 {
   "__namespace__": "module.dashboard",
   "detail": {
-    "basicInfo": {
-      "chapterCount": "章节数",
-      "courseName": "课程名称",
-      "createdAt": "创建时间",
-      "learnerCount": "参与总人数",
-      "status": "课程状态",
-      "statusLabels": {
-        "published": "已发布",
-        "unpublished": "未发布"
-      },
-      "title": "基础信息"
-    },
-    "courseIdLabel": "课程 ID",
-    "followUps": {
+    "asks": {
       "drawer": {
         "currentRecordHint": "查看当前追问及对应回答，帮助判断学员卡点与课程表达是否清晰。",
         "fields": {
+          "askTime": "追问时间",
           "currentAnswer": "当前回答",
-          "currentFollowUp": "当前追问",
-          "followUpTime": "追问时间",
+          "currentAsk": "当前追问",
           "lesson": "关联章节",
           "nickname": "昵称",
           "turnIndex": "轮次",
@@ -39,9 +26,9 @@
         "title": "追问详情"
       },
       "filters": {
+        "askTime": "追问时间",
         "chapterKeyword": "章节",
         "chapterKeywordPlaceholder": "章/节名称",
-        "followUpTime": "追问时间",
         "lessonKeyword": "小节",
         "lessonKeywordPlaceholder": "小节名称",
         "reset": "重置",
@@ -57,8 +44,8 @@
         "userKeywordPlaceholderPhone": "手机号 / 昵称"
       },
       "summary": {
-        "followUpCount": "累计追问数",
-        "latestFollowUpAt": "最近追问时间",
+        "askCount": "累计追问数",
+        "latestAskAt": "最近追问时间",
         "lessonCount": "涉及小节数",
         "scopeHint": "查看学员围绕课程内容发起的追问，帮助判断高频卡点与需要优化的章节。",
         "userCount": "追问学员数"
@@ -81,6 +68,19 @@
       "turnIndex": "第 {count} 轮",
       "turnIndexHelp": "追问轮次按同一学习记录中的追问时间顺序排序"
     },
+    "basicInfo": {
+      "chapterCount": "章节数",
+      "courseName": "课程名称",
+      "createdAt": "创建时间",
+      "learnerCount": "参与总人数",
+      "status": "课程状态",
+      "statusLabels": {
+        "published": "已发布",
+        "unpublished": "未发布"
+      },
+      "title": "基础信息"
+    },
+    "courseIdLabel": "课程 ID",
     "learners": {
       "columns": {
         "joinedAt": "加入时间",
@@ -107,8 +107,8 @@
       },
       "title": "学员列表",
       "totalCount": "共 {count} 位学员",
-      "viewFollowUps": "查看追问",
-      "viewFollowUpsForLearner": "查看 {learner} 的追问"
+      "viewAsks": "查看追问",
+      "viewAsksForLearner": "查看 {learner} 的追问"
     },
     "learningModePerformance": {
       "columns": {
@@ -215,10 +215,10 @@
     "reset": "重置"
   },
   "messages": {
+    "loadAskDetailFailed": "追问详情加载失败，请稍后重试",
+    "loadAsksFailed": "追问数据加载失败，请刷新后重试",
     "loadCourseDetailFailed": "课程详情加载失败，请稍后重试",
     "loadCoursesFailed": "课程列表加载失败，请刷新后重试",
-    "loadFollowUpDetailFailed": "追问详情加载失败，请稍后重试",
-    "loadFollowUpsFailed": "追问数据加载失败，请刷新后重试",
     "loadLearnersFailed": "学员列表加载失败，请稍后重试",
     "loadRatingsFailed": "评分数据加载失败，请刷新后重试"
   },

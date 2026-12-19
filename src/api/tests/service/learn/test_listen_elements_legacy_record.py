@@ -312,7 +312,7 @@ def test_keeps_interaction_user_input(legacy_app: Flask) -> None:
     assert element.payload.user_input == "agree"
 
 
-def test_emits_ask_and_answer_with_anchor_for_follow_up_blocks(
+def test_emits_ask_and_answer_with_anchor_for_ask_blocks(
     legacy_app: Flask,
 ) -> None:
     _replace_persisted_rows(legacy_app, [])
@@ -344,7 +344,7 @@ def test_emits_ask_and_answer_with_anchor_for_follow_up_blocks(
     assert result.elements[2].payload.anchor_element_bid == anchor_bid
 
 
-def test_drops_follow_up_blocks_without_any_prior_anchor(legacy_app: Flask) -> None:
+def test_drops_ask_blocks_without_any_prior_anchor(legacy_app: Flask) -> None:
     _replace_persisted_rows(legacy_app, [])
 
     result = _build(

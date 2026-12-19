@@ -776,7 +776,7 @@ describe('useLessonConversation stream cleanup', () => {
     { tailType: 'interaction', expectedRuns: 0 },
     { tailType: 'text', expectedRuns: 1 },
   ])(
-    'uses the last teaching element ($tailType) when follow-up replies end the history',
+    'uses the last teaching element ($tailType) when answers end the history',
     async ({ tailType, expectedRuns }) => {
       mockGetLessonStudyRecord.mockResolvedValueOnce({
         mdflow: '',
@@ -820,14 +820,11 @@ describe('useLessonConversation stream cleanup', () => {
       await waitFor(() => expect(result.current.isLoading).toBe(false));
 
       expect(mockGetRunMessage).toHaveBeenCalledTimes(expectedRuns);
-      const followUp = result.current.items.find(
+      const ask = result.current.items.find(
         item => item.type === ChatContentItemType.ASK,
       );
-      expect(followUp?.parent_element_bid).toBe('lesson-element');
-      expect(followUp?.ask_list?.map(item => item.type)).toEqual([
-        'ask',
-        'answer',
-      ]);
+      expect(ask?.parent_element_bid).toBe('lesson-element');
+      expect(ask?.ask_list?.map(item => item.type)).toEqual(['ask', 'answer']);
     },
   );
 
@@ -2831,7 +2828,7 @@ describe('useLessonConversation stream cleanup', () => {
         },
         {
           element_type: 'ask',
-          content: 'follow-up ask',
+          content: 'question',
           generated_block_bid: 'ask-block-1',
           element_bid: 'ask-element-1',
           payload: {
@@ -2840,7 +2837,7 @@ describe('useLessonConversation stream cleanup', () => {
         },
         {
           element_type: 'answer',
-          content: 'follow-up answer',
+          content: 'answer',
           generated_block_bid: 'answer-block-1',
           element_bid: 'answer-element-1',
           payload: {
@@ -2871,7 +2868,7 @@ describe('useLessonConversation stream cleanup', () => {
     expect(askBlock?.isAskExpanded).toBe(false);
   });
 
-  it('keeps canonical history content free of mobile follow-up markup after mode switches', async () => {
+  it('keeps canonical history content free of mobile Ask markup after mode switches', async () => {
     mockGetLessonStudyRecord.mockResolvedValueOnce({
       mdflow: '',
       elements: [
@@ -3672,7 +3669,7 @@ describe('useLessonConversation stream cleanup', () => {
         },
         {
           element_type: 'ask',
-          content: 'follow-up ask',
+          content: 'question',
           generated_block_bid: 'ask-block-1',
           element_bid: 'ask-element-1',
           payload: {
@@ -3681,7 +3678,7 @@ describe('useLessonConversation stream cleanup', () => {
         },
         {
           element_type: 'answer',
-          content: 'follow-up answer',
+          content: 'answer',
           generated_block_bid: 'answer-block-1',
           element_bid: 'answer-element-1',
           payload: {
@@ -4418,7 +4415,7 @@ describe('useLessonConversation stream cleanup', () => {
     );
   });
 
-  it('drops orphan history follow-ups whose anchor element is absent from records', async () => {
+  it('drops orphan history questions whose anchor element is absent from records', async () => {
     mockGetLessonStudyRecord.mockResolvedValueOnce({
       mdflow: '',
       elements: [
@@ -5039,7 +5036,7 @@ describe('useLessonConversation stream cleanup', () => {
           });
         });
         await waitFor(() =>
-          expect(result.current.attemptFollowUpMode).toBe('live_voice'),
+          expect(result.current.attemptAskMode).toBe('live_voice'),
         );
         await act(async () => {
           staleRecord.resolve({
@@ -5050,7 +5047,7 @@ describe('useLessonConversation stream cleanup', () => {
           await staleRecord.promise;
         });
         expect(result.current.showLessonUpdateNotice).toBe(false);
-        expect(result.current.attemptFollowUpMode).toBe('live_voice');
+        expect(result.current.attemptAskMode).toBe('live_voice');
       },
     );
 
@@ -5076,7 +5073,7 @@ describe('useLessonConversation stream cleanup', () => {
         );
         await waitFor(() => {
           expect(result.current.showLessonUpdateNotice).toBe(true);
-          expect(result.current.attemptFollowUpMode).toBe('disabled');
+          expect(result.current.attemptAskMode).toBe('disabled');
         });
         try {
           courseState.resetedLessonId = 'lesson-1';
@@ -5090,7 +5087,7 @@ describe('useLessonConversation stream cleanup', () => {
           rerender();
           await waitFor(() => expect(result.current.isLoading).toBe(false));
           expect(result.current.showLessonUpdateNotice).toBe(false);
-          expect(result.current.attemptFollowUpMode).toBeUndefined();
+          expect(result.current.attemptAskMode).toBeUndefined();
           expect(mockGetShifuDraftMeta).not.toHaveBeenCalled();
         } finally {
           courseState.resetedLessonId = null;

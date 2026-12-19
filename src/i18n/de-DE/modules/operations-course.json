@@ -31,6 +31,80 @@
     "title": "Kurs-Prompt"
   },
   "detail": {
+    "asks": {
+      "drawer": {
+        "currentRecordHint": "Lesen Sie in dieser Reihenfolge: ursprüngliche Ausgabe -> aktuelle Rückfrage -> aktuelle Systemantwort.",
+        "fields": {
+          "askTime": "Zeitpunkt der Rückfrage",
+          "chapter": "Kapitel / Lektion",
+          "currentAnswer": "Aktuelle System-Antwort",
+          "currentAsk": "Aktuelle Rückfrage",
+          "lesson": "Lektion",
+          "nickname": "Nickname",
+          "sourceOutput": "Ursprüngliche Ausgabe",
+          "turnIndex": "Gesprächsrunde",
+          "user": "Benutzer",
+          "userId": "Benutzer-ID"
+        },
+        "sections": {
+          "basicInfo": "Grundlegende Informationen",
+          "currentRecord": "Details zur aktuellen Rückfrage",
+          "timeline": "Zeitleiste"
+        },
+        "sourceUnavailable": "Die ursprüngliche Ausgabe für diesen historischen Datensatz kann nicht gefunden werden.",
+        "timeline": {
+          "current": "Aktuelle Runde",
+          "student": "Schüler",
+          "teacher": "System"
+        },
+        "title": "Details zur Rückfrage"
+      },
+      "emptyValue": "--",
+      "filters": {
+        "askTime": "Zeitpunkt der Rückfrage",
+        "chapterKeyword": "Kapitel / Lektionssuche",
+        "chapterKeywordPlaceholder": "Kapitel / Titel der Lektion",
+        "lessonKeyword": "Lektionssuche",
+        "lessonKeywordPlaceholder": "Titel der Lektion",
+        "reset": "Zurücksetzen",
+        "resultCount": "{count, plural, one {# Ergebnis} other {# Ergebnisse}}",
+        "search": "Suchen",
+        "sourceStatus": "Ursprünglicher Ausgabestatus",
+        "sourceStatusAll": "Alle Zustände",
+        "sourceStatusMissing": "Ursprüngliche Ausgabe fehlt",
+        "sourceStatusResolved": "Ursprüngliche Ausgabe vorhanden",
+        "timePlaceholder": "Startzeit ~ Endzeit",
+        "userKeyword": "Benutzersuche",
+        "userKeywordPlaceholder": "Telefon / E-Mail / Nickname",
+        "userKeywordPlaceholderEmail": "E-Mail / Nickname",
+        "userKeywordPlaceholderPhone": "Telefon / Nickname"
+      },
+      "openMetric": "Rückfragedaten anzeigen",
+      "summary": {
+        "askCount": "Rückfragen insgesamt",
+        "latestAskAt": "Letzte Rückfrage am",
+        "lessonCount": "Betroffene Lektionen",
+        "userCount": "Nutzende mit Rückfragen"
+      },
+      "table": {
+        "action": "Maßnahmen",
+        "chapter": "Kapitel",
+        "content": "Inhalt der Rückfrage",
+        "createdAt": "Zeitpunkt der Rückfrage",
+        "detailAction": "Detail anzeigen",
+        "empty": "Keine Rückfragen vorhanden",
+        "lesson": "Lektion",
+        "scopeHint": "Sehen Sie sich Rückfragen von Lernenden zu Kursinhalten an, um häufige Verständnisprobleme und verbesserungsbedürftige Lektionen zu erkennen.",
+        "sourceMissing": "Ursprüngliche Ausgabe fehlt",
+        "sourceResolved": "Ursprüngliche Ausgabe vorhanden",
+        "title": "Rückfragen",
+        "turnIndex": "Gesprächsrunde",
+        "user": "Benutzer"
+      },
+      "title": "Rückfragedaten",
+      "turnIndex": "Runde {count}",
+      "turnIndexHelp": "Die Reihenfolge der Rückfragen richtet sich nach ihrem Zeitpunkt innerhalb desselben Lernverlaufs."
+    },
     "basicInfo": "Grundlegende Informationen",
     "boolean": {
       "no": "Nein",
@@ -42,12 +116,12 @@
     },
     "chapters": "Kapitel",
     "chaptersTable": {
+      "askCount": "Rückfragen",
       "chapterId": "Kapitel-ID",
       "contentDetail": "Detail",
       "contentStatus": "Inhaltsstatus",
       "detailAction": "Detail",
       "empty": "Keine Kapiteldaten",
-      "followUpCount": "Rückfragen",
       "learningPermission": "Zugang",
       "modifier": "Modifikator",
       "name": "Kapitel",
@@ -160,80 +234,6 @@
       "status": "Status",
       "updatedAt": "Aktualisiert am"
     },
-    "followUps": {
-      "drawer": {
-        "currentRecordHint": "Lesen Sie in dieser Reihenfolge: ursprüngliche Ausgabe -> aktuelle Rückfrage -> aktuelle Systemantwort.",
-        "fields": {
-          "chapter": "Kapitel / Lektion",
-          "currentAnswer": "Aktuelle System-Antwort",
-          "currentFollowUp": "Aktuelle Rückfrage",
-          "followUpTime": "Zeitpunkt der Rückfrage",
-          "lesson": "Lektion",
-          "nickname": "Nickname",
-          "sourceOutput": "Ursprüngliche Ausgabe",
-          "turnIndex": "Gesprächsrunde",
-          "user": "Benutzer",
-          "userId": "Benutzer-ID"
-        },
-        "sections": {
-          "basicInfo": "Grundlegende Informationen",
-          "currentRecord": "Details zur aktuellen Rückfrage",
-          "timeline": "Zeitleiste"
-        },
-        "sourceUnavailable": "Die ursprüngliche Ausgabe für diesen historischen Datensatz kann nicht gefunden werden.",
-        "timeline": {
-          "current": "Aktuelle Runde",
-          "student": "Schüler",
-          "teacher": "System"
-        },
-        "title": "Details zur Rückfrage"
-      },
-      "emptyValue": "--",
-      "filters": {
-        "chapterKeyword": "Kapitel / Lektionssuche",
-        "chapterKeywordPlaceholder": "Kapitel / Titel der Lektion",
-        "followUpTime": "Zeitpunkt der Rückfrage",
-        "lessonKeyword": "Lektionssuche",
-        "lessonKeywordPlaceholder": "Titel der Lektion",
-        "reset": "Zurücksetzen",
-        "resultCount": "{count, plural, one {# Ergebnis} other {# Ergebnisse}}",
-        "search": "Suchen",
-        "sourceStatus": "Ursprünglicher Ausgabestatus",
-        "sourceStatusAll": "Alle Zustände",
-        "sourceStatusMissing": "Ursprüngliche Ausgabe fehlt",
-        "sourceStatusResolved": "Ursprüngliche Ausgabe vorhanden",
-        "timePlaceholder": "Startzeit ~ Endzeit",
-        "userKeyword": "Benutzersuche",
-        "userKeywordPlaceholder": "Telefon / E-Mail / Nickname",
-        "userKeywordPlaceholderEmail": "E-Mail / Nickname",
-        "userKeywordPlaceholderPhone": "Telefon / Nickname"
-      },
-      "openMetric": "Rückfragedaten anzeigen",
-      "summary": {
-        "followUpCount": "Rückfragen insgesamt",
-        "latestFollowUpAt": "Letzte Rückfrage am",
-        "lessonCount": "Betroffene Lektionen",
-        "userCount": "Nutzende mit Rückfragen"
-      },
-      "table": {
-        "action": "Maßnahmen",
-        "chapter": "Kapitel",
-        "content": "Inhalt der Rückfrage",
-        "createdAt": "Zeitpunkt der Rückfrage",
-        "detailAction": "Detail anzeigen",
-        "empty": "Keine Rückfragen vorhanden",
-        "lesson": "Lektion",
-        "scopeHint": "Sehen Sie sich Rückfragen von Lernenden zu Kursinhalten an, um häufige Verständnisprobleme und verbesserungsbedürftige Lektionen zu erkennen.",
-        "sourceMissing": "Ursprüngliche Ausgabe fehlt",
-        "sourceResolved": "Ursprüngliche Ausgabe vorhanden",
-        "title": "Rückfragen",
-        "turnIndex": "Gesprächsrunde",
-        "user": "Benutzer"
-      },
-      "title": "Rückfragedaten",
-      "turnIndex": "Runde {count}",
-      "turnIndexHelp": "Die Reihenfolge der Rückfragen richtet sich nach ihrem Zeitpunkt innerhalb desselben Lernverlaufs."
-    },
     "learningPermission": {
       "free": "Kostenlos",
       "guest": "Kein Login",
@@ -242,22 +242,22 @@
     },
     "metrics": "Metrik",
     "metricsLabels": {
+      "askCount": "Rückfragen",
       "completedUserAvgCredits": "Durchschnittlich verbrauchte Credits pro Nutzer mit Kursabschluss",
       "creditConsumedTotal": "Credits insgesamt verbraucht",
       "creditUsageCount": "Anzahl der Credit-Verbrauchsvorgänge",
       "creditUserCount": "Nutzer mit Credit-Verbrauch",
-      "followUpCount": "Rückfragen",
       "learnerCount": "Lernende",
       "orderAmount": "Bestellwert (einschließlich Gutscheincode-Bestellungen)",
       "orderCount": "Bestellungen",
       "ratingScore": "Bewertung"
     },
     "metricsTooltips": {
+      "askCount": "Anzahl der Rückfragen zu den Kursinhalten. Klicken Sie hier, um die einzelnen Fragen anzusehen.",
       "completedUserAvgCredits": "Durchschnittlicher Creditverbrauch pro Person, die den Kurs abgeschlossen hat und für die Credit-Verbrauch erfasst wurde.",
       "creditConsumedTotal": "Credits, die bei der Nutzung dieses Kurses insgesamt verbraucht wurden, einschließlich Lernen und Rückfragen.",
       "creditUsageCount": "Anzahl der Credit-Abbuchungen für diesen Kurs. So lässt sich die Nutzungshäufigkeit einschätzen.",
       "creditUserCount": "Anzahl der Nutzer, die in diesem Kurs tatsächlich Credits verbraucht haben.",
-      "followUpCount": "Anzahl der Rückfragen zu den Kursinhalten. Klicken Sie hier, um die einzelnen Fragen anzusehen.",
       "learnerCount": "Anzahl der Nutzer, die mit dem Lernen begonnen oder sich für den Kurs angemeldet haben. Dies zeigt die Reichweite des Kurses.",
       "orderAmount": "Bestellwert auf Basis des zu zahlenden Betrags, einschließlich Gutscheincode- und Freischaltungsbestellungen. Er entspricht nicht den tatsächlich eingegangenen Zahlungen.",
       "orderCount": "Anzahl erfolgreicher Bestellungen für diesen Kurs, einschließlich bezahlter Bestellungen, Gutscheincode-Bestellungen und kostenloser Freischaltungen.",
@@ -384,14 +384,14 @@
   },
   "messages": {
     "copyCourseFailed": "Der Kurs konnte nicht kopiert werden. Bitte versuchen Sie es später noch einmal.",
+    "loadAskDetailFailed": "Fehler beim Laden von Details zu Rückfragen. Bitte versuchen Sie es später noch einmal.",
+    "loadAsksFailed": "Fehler beim Laden von Daten zu Rückfragen. Bitte aktualisieren und erneut versuchen.",
     "loadChapterDetailFailed": "Fehler beim Laden von Kapiteldetails. Bitte versuchen Sie es später noch einmal.",
     "loadCourseDetailFailed": "Fehler beim Laden der Kursdetails. Bitte versuchen Sie es später noch einmal.",
     "loadCourseUsersFailed": "Fehler beim Laden der Kurs-Benutzerdaten. Bitte versuchen Sie es später noch einmal.",
     "loadCoursesFailed": "Die Kursliste konnte nicht geladen werden. Bitte aktualisieren und erneut versuchen.",
     "loadCreditUsageDetailsFailed": "Fehler beim Laden von Credit-Nutzungsdetails. Bitte versuchen Sie es später noch einmal.",
     "loadCreditUsageFailed": "Fehler beim Laden von Credit-Nutzungsdaten. Bitte versuchen Sie es später noch einmal.",
-    "loadFollowUpDetailFailed": "Fehler beim Laden von Details zu Rückfragen. Bitte versuchen Sie es später noch einmal.",
-    "loadFollowUpsFailed": "Fehler beim Laden von Daten zu Rückfragen. Bitte aktualisieren und erneut versuchen.",
     "loadPromptDetailFailed": "Der Kurs-Prompt konnte nicht geladen werden. Bitte versuchen Sie es später erneut.",
     "loadRatingsFailed": "Fehler beim Laden von Bewertungsdaten. Bitte aktualisieren und erneut versuchen.",
     "transferCreatorFailed": "Die Kursverantwortung konnte nicht übertragen werden. Bitte versuchen Sie es später erneut."

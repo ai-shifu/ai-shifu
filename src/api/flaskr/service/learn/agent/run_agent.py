@@ -1381,7 +1381,7 @@ def _persist(
             _require_draft_turn_permission(app, user_bid, shifu_bid)
 
         # Session-scoped facts stay in the session, which `save_agent_session` serializes. Writing
-        # them to the profile would leak a turn's working notes into preview, Ask and follow-up
+        # them to the profile would leak a turn's working notes into preview and Ask
         # prompts, and outlive the session that made sense of them. The `remember` tool defaults to
         # session scope, so this is the common case, not the rare one.
         #

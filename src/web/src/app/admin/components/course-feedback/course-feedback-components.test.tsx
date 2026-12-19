@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import CourseFeedbackSummaryCards from './CourseFeedbackSummaryCards';
-import FollowUpSourceStatusBadge from './FollowUpSourceStatusBadge';
+import AskSourceStatusBadge from './AskSourceStatusBadge';
 import StackedTooltipText from './StackedTooltipText';
 
 jest.mock('@/app/admin/components/AdminTooltipText', () => ({
@@ -66,10 +66,10 @@ describe('CourseFeedbackSummaryCards', () => {
   });
 });
 
-describe('FollowUpSourceStatusBadge', () => {
+describe('AskSourceStatusBadge', () => {
   test('switches label and tone by source status', () => {
     const { rerender } = render(
-      <FollowUpSourceStatusBadge
+      <AskSourceStatusBadge
         hasSourceOutput
         resolvedLabel='Resolved'
         missingLabel='Missing'
@@ -78,7 +78,7 @@ describe('FollowUpSourceStatusBadge', () => {
     expect(screen.getByText('Resolved')).toHaveClass('text-emerald-700');
 
     rerender(
-      <FollowUpSourceStatusBadge
+      <AskSourceStatusBadge
         hasSourceOutput={false}
         resolvedLabel='Resolved'
         missingLabel='Missing'
