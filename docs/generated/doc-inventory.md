@@ -131,6 +131,7 @@
 | `docs/exec-plans/completed/direct-jsx-wording.md` | Check direct JSX wording in frontend CI | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/docker-web-dependency-reuse.md` | Reuse production Web Docker dependencies | `exec-plan-completed` | `completed` | `web` | `2026-10-06` | `false` |
 | `docs/exec-plans/completed/domain-based-site-branding.md` | Domain-Based Site Branding | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
+| `docs/exec-plans/completed/drop-outline-teaching-prompts.md` | Drop retired outline teaching prompts | `exec-plan-completed` | `completed` | `backend` | `2026-12-19` | `false` |
 | `docs/exec-plans/completed/editor-debug-cross-lesson-memory.md` | Editor Debug Cross-Lesson Memory | `exec-plan-completed` | `completed` | `backend` | `2026-11-06` | `false` |
 | `docs/exec-plans/completed/editor-preview-language.md` | Keep editor previews in the selected language | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/elevenlabs-tts.md` | ElevenLabs TTS Provider | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
@@ -330,7 +331,7 @@
 | `docs/product-specs/course-action-help.md` | Course action menu help | `product-spec` | `implemented` | `frontend` | `2026-10-26` | `true` |
 | `docs/product-specs/course-activation-import.md` | Course activation import | `product-spec` | `implemented` | `frontend` | `2026-10-27` | `true` |
 | `docs/product-specs/course-memory-management.md` | Course Memory Management | `product-spec` | `implemented` | `learner` | `2026-11-08` | `true` |
-| `docs/product-specs/course-prompts.md` | Course Prompts | `product-spec` | `implemented` | `shared` | `2026-11-04` | `true` |
+| `docs/product-specs/course-prompts.md` | Course Prompts | `product-spec` | `implemented` | `shared` | `2026-12-19` | `true` |
 | `docs/product-specs/course-temperature-settings.md` | Internal Course Temperature Settings | `product-spec` | `implemented` | `shared` | `2026-10-08` | `true` |
 | `docs/product-specs/dashboard-entry-page.md` | Dashboard Entry Page Contract | `product-spec` | `implemented` | `shared` | `2026-09-26` | `true` |
 | `docs/product-specs/gemini-live-ask-analytics.md` | Embedded Gemini Live Ask Analytics | `product-spec` | `implemented` | `frontend` | `2026-12-16` | `true` |

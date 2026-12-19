@@ -98,6 +98,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Check direct JSX wording in frontend CI](./completed/direct-jsx-wording.md)
 - [Reuse production Web Docker dependencies](./completed/docker-web-dependency-reuse.md)
 - [Domain-Based Site Branding](./completed/domain-based-site-branding.md)
+- [Drop retired outline teaching prompts](./completed/drop-outline-teaching-prompts.md)
 - [Editor Debug Cross-Lesson Memory](./completed/editor-debug-cross-lesson-memory.md)
 - [Keep editor previews in the selected language](./completed/editor-preview-language.md)
 - [ElevenLabs TTS Provider](./completed/elevenlabs-tts.md)
