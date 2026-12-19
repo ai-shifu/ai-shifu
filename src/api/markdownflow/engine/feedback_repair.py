@@ -106,8 +106,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
         if not deps.stream_answer_feedback:
             return request_context
         deps.feedback_repair_prose = False
-        missing_question = deps.correction_question_missing
-        deps.correction_question_missing = False
+        missing_prose = deps.feedback_prose_missing
+        deps.feedback_prose_missing = False
         last = request_context.messages[-1]
         retries = (
             [part for part in last.parts if isinstance(part, RetryPromptPart)]
@@ -164,7 +164,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 deps.feedback_repair_tools = ()
                 action = "interact or finish"
             # A streamed acknowledgement alone does not ask the question.
-            deps.feedback_repair_prose = missing_question or (
+            deps.feedback_repair_prose = missing_prose or (
                 not deps.feedback_text_delivered
                 and response is not None
                 and any(
