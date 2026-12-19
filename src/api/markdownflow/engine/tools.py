@@ -335,6 +335,7 @@ def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]
         end = end_exclusive - 1
         raw = text[start + 2 : end]
         variable = read_interaction_variable(raw)
+        name = variable.name if variable is not None else None
         body = raw[variable.end :].lstrip() if variable is not None else raw
         newline = min(
             (
@@ -359,8 +360,9 @@ def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]
                 start,
                 end_exclusive,
                 _Question(
-                    variable=variable.name if variable is not None else None,
-                    text=ellipsis >= 0,
+                    variable=name,
+                    # A binding by itself is a text input with no hint, e.g. ?[{{goal}}].
+                    text=ellipsis >= 0 or (name is not None and not body),
                     choices=choices,
                     placeholder=_unescape(first_line[ellipsis + 3 :].strip())
                     if ellipsis >= 0
