@@ -293,6 +293,7 @@ class LearnOutlineItemInfoDTO(BaseModel):
         default=False,
         description="Whether the current lesson body differs from this user's active teaching baseline",
     )
+    live_provider: Literal["openai", "google"] | None = None
     follow_up_mode: Literal["text", "live_voice", "disabled"] = Field(
         default="text",
         description="Backend-resolved learner follow-up presentation mode",
@@ -309,6 +310,7 @@ class LearnOutlineItemInfoDTO(BaseModel):
         is_paid: bool,
         children: list[LearnOutlineItemInfoDTO],
         has_content_update_for_current_user: bool = False,
+        live_provider: Literal["openai", "google"] | None = None,
         follow_up_mode: Literal["text", "live_voice", "disabled"] = "text",
     ) -> None:
         """Build a learner-facing outline item payload."""
@@ -322,6 +324,7 @@ class LearnOutlineItemInfoDTO(BaseModel):
             is_paid=is_paid,
             has_content_update_for_current_user=has_content_update_for_current_user,
             follow_up_mode=follow_up_mode,
+            live_provider=live_provider,
         )
 
     def __json__(self) -> dict:
@@ -334,6 +337,7 @@ class LearnOutlineItemInfoDTO(BaseModel):
             "is_paid": self.is_paid,
             "has_content_update_for_current_user": self.has_content_update_for_current_user,
             "follow_up_mode": self.follow_up_mode,
+            **({"live_provider": self.live_provider} if self.live_provider else {}),
             "children": self.children,
             "type": self.type.value,
         }
@@ -660,6 +664,7 @@ class ElementPayloadDTO(BaseModel):
         default=None,
         description="Transport used for this follow-up turn",
     )
+    live_provider: Literal["openai", "google"] | None = None
     live_session_bid: str | None = Field(
         default=None,
         description="Stable Live voice session identifier",
@@ -667,6 +672,9 @@ class ElementPayloadDTO(BaseModel):
     live_turn_index: int | None = Field(
         default=None,
         description="Stable turn index within a Live voice session",
+    )
+    live_message_id: str | None = Field(
+        default=None, description="Stable displayed speaker message identifier"
     )
     interrupted: bool | None = Field(
         default=None,
@@ -683,10 +691,12 @@ class ElementPayloadDTO(BaseModel):
         diff_payload: list[dict[str, object]] | None = None,
         asks: list[dict[str, object]] | None = None,
         interaction_mode: Literal["text", "live_voice"] | None = None,
+        live_provider: Literal["openai", "google"] | None = None,
         live_session_bid: str | None = None,
         live_turn_index: int | None = None,
         interrupted: bool | None = None,
         interaction_question: str | None = None,
+        live_message_id: str | None = None,
     ) -> None:
         """Build the composite element payload."""
         super().__init__(
@@ -699,8 +709,10 @@ class ElementPayloadDTO(BaseModel):
             diff_payload=diff_payload,
             asks=asks,
             interaction_mode=interaction_mode,
+            live_provider=live_provider,
             live_session_bid=live_session_bid,
             live_turn_index=live_turn_index,
+            live_message_id=live_message_id,
             interrupted=interrupted,
         )
 
@@ -727,10 +739,14 @@ class ElementPayloadDTO(BaseModel):
             ret["asks"] = self.asks
         if self.interaction_mode is not None:
             ret["interaction_mode"] = self.interaction_mode
+        if self.live_provider:
+            ret["live_provider"] = self.live_provider
         if self.live_session_bid is not None:
             ret["live_session_bid"] = self.live_session_bid
         if self.live_turn_index is not None:
             ret["live_turn_index"] = self.live_turn_index
+        if self.live_message_id is not None:
+            ret["live_message_id"] = self.live_message_id
         if self.interrupted is not None:
             ret["interrupted"] = self.interrupted
         return ret
@@ -1091,6 +1107,7 @@ class LearnElementRecordDTO(BaseModel):
         description="Whether the current lesson body differs from the active teaching baseline",
     )
 
+    live_provider: Literal["openai", "google"] | None = None
     follow_up_mode: Literal["text", "live_voice", "disabled"] | None = Field(
         default=None,
         description="Follow-up mode of the retained teaching attempt when known",
@@ -1106,6 +1123,7 @@ class LearnElementRecordDTO(BaseModel):
         events: list[RunElementSSEMessageDTO] | None = None,
         last_progress_updated_at: str | None = None,
         has_content_update_for_current_user: bool = False,
+        live_provider: Literal["openai", "google"] | None = None,
         follow_up_mode: Literal["text", "live_voice", "disabled"] | None = None,
         outline_progress_updates: list[OutlineItemUpdateDTO] | None = None,
     ) -> None:
@@ -1116,6 +1134,7 @@ class LearnElementRecordDTO(BaseModel):
             last_progress_updated_at=last_progress_updated_at,
             has_content_update_for_current_user=has_content_update_for_current_user,
             follow_up_mode=follow_up_mode,
+            live_provider=live_provider,
             outline_progress_updates=outline_progress_updates or [],
         )
 
@@ -1135,6 +1154,8 @@ class LearnElementRecordDTO(BaseModel):
             ]
         if self.last_progress_updated_at is not None:
             ret["last_progress_updated_at"] = self.last_progress_updated_at
+        if self.live_provider:
+            ret["live_provider"] = self.live_provider
         if self.follow_up_mode is not None:
             ret["follow_up_mode"] = self.follow_up_mode
         if self.outline_progress_updates:

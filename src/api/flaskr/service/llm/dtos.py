@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 class FollowUpVoiceOptionDTO(BaseModel):
     """Describe one provider-owned Live voice option."""
 
-    voice_id: str = Field(..., description="Gemini prebuilt voiceName identifier")
+    voice_id: str = Field(..., description="Live provider voice identifier")
     style: str = Field(..., description="Stable provider voice style")
 
     def __json__(self) -> dict[str, str]:
@@ -33,6 +33,7 @@ class FollowUpModelOptionDTO(BaseModel):
     billing_mode: Literal["billable", "free_preview"] = Field(
         ..., description="Current product billing contract"
     )
+    live_provider: Literal["google", "openai"] | None = None
     voices: list[FollowUpVoiceOptionDTO] = Field(
         default_factory=list, description="Available Live voices"
     )
@@ -49,4 +50,6 @@ class FollowUpModelOptionDTO(BaseModel):
 
     def __json__(self) -> dict[str, object]:
         """Return this follow-up model option as a JSON-ready mapping."""
-        return self.model_dump()
+        return self.model_dump(
+            exclude={"live_provider"} if self.live_provider is None else set()
+        )

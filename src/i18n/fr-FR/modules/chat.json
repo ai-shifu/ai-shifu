@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "Vitesse de lecture",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "La conversation vocale est active.",
+  "liveVoiceBusy": "Une conversation vocale est déjà en cours ailleurs.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "La limite globale des sessions vocales actives est atteinte.",
     "global_credentials": "La limite globale des identifiants vocaux non expirés est atteinte.",
@@ -79,11 +80,14 @@
     "origin_rejected": "L’origine de cette page n’est pas autorisée par le service vocal.",
     "ownership_conflict": "Conflit de contrôle de la session vocale. Reconnectez-vous.",
     "pending": "La demande de session vocale est toujours en cours. Réessayez plus tard.",
+    "replyTimeout": "L’enseignant n’a pas commencé à répondre. Vous pouvez poser une autre question.",
     "response_lost": "Aucun résultat de l’opération vocale reçu. Sa réussite est incertaine. Réessayez plus tard.",
+    "restartLimit": "Vous avez atteint la limite des questions longues. Raccourcissez la question ou continuez à parler.",
     "server_error": "Le service vocal est indisponible. La cause précise est inconnue. Réessayez plus tard.",
     "session_create_failed": "Impossible de créer la session vocale. La cause précise est inconnue. Réessayez.",
     "session_expired": "La session vocale a expiré. Reconnectez-vous.",
     "stale_request": "La demande vocale est périmée. Reconnectez-vous.",
+    "textFailed": "Votre question n’a pas pu être transmise.",
     "unknown": "Une erreur de session vocale est survenue. La cause précise est inconnue. Réessayez.",
     "websocket_failed": "Impossible d’établir la connexion vocale. Le navigateur n’a fourni aucune cause précise. Vérifiez le réseau et réessayez."
   },

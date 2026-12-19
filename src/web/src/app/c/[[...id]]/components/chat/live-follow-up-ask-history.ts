@@ -15,19 +15,24 @@ export const upsertLiveAskTranscript = (
   previous: AskMessage[],
   update: LiveAskTranscriptUpdate,
 ): AskMessage[] => {
-  const elementBid = liveFollowUpMessageId(
-    update.sessionBid,
-    update.turnIndex,
-    update.role,
+  const elementBid =
+    update.messageId ??
+    liveFollowUpMessageId(update.sessionBid, update.turnIndex, update.role);
+  const index = previous.findIndex(message =>
+    update.messageId
+      ? message.live_session_bid === update.sessionBid &&
+        message.live_message_id === update.messageId
+      : message.element_bid === elementBid,
   );
-  const index = previous.findIndex(
-    message => message.element_bid === elementBid,
-  );
+  if (update.messageId && index >= 0 && !previous[index].isStreaming) {
+    return previous;
+  }
   const message: AskMessage = {
     ...previous[index],
     type: update.role === 'user' ? 'ask' : 'answer',
     content: update.text,
-    element_bid: elementBid,
+    element_bid: previous[index]?.element_bid ?? elementBid,
+    ...(update.messageId ? { live_message_id: update.messageId } : {}),
     isStreaming: !update.final,
     shouldUseTypewriter: false,
     interaction_mode: 'live_voice',
@@ -56,6 +61,39 @@ export const finalizeLiveAskTurn = (
   previous: AskMessage[],
   turn: LiveVoiceFollowUpHistoryTurn,
 ): AskMessage[] => {
+  if (turn.messageId && turn.replies) {
+    const exchange = [
+      {
+        messageId: turn.messageId,
+        role: 'user' as const,
+        text: turn.userTranscript,
+        elementBid: turn.askElementBid,
+      },
+      ...turn.replies.map(reply => ({ ...reply, role: 'assistant' as const })),
+    ];
+    let next = previous;
+    for (const entry of exchange) {
+      next = upsertLiveAskTranscript(next, { ...turn, ...entry, final: true });
+    }
+    const byId = new Map(exchange.map(entry => [entry.messageId, entry]));
+    return next.map(message => {
+      if (
+        message.live_session_bid !== turn.sessionBid ||
+        !message.live_message_id
+      ) {
+        return message;
+      }
+      const entry = byId.get(message.live_message_id);
+      return entry
+        ? {
+            ...message,
+            interrupted: turn.interrupted,
+            element_bid: entry.elementBid || message.element_bid,
+          }
+        : message;
+    });
+  }
+
   const userId = liveFollowUpMessageId(turn.sessionBid, turn.turnIndex, 'user');
   const answerId = liveFollowUpMessageId(
     turn.sessionBid,

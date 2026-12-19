@@ -118,7 +118,7 @@ keys, labels, personal information, answers and memory contents are excluded.
 - Metric definition: raw successful saves/creates and accepted actions per day,
   grouped only by the documented enums or stable business IDs. The follow-up
   adoption view groups successful `creator_shifu_setting_save` rows by
-  `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`,
+  `follow_up_mode`, `live_provider` (optional), `price_tier`, `main_model_index`, `follow_up_model_index`,
   `main_model_fallback` and `follow_up_model_fallback`. These are usage counts, not exact user
   funnels.
 - Actor and surface: authenticated teachers in the Web frontend authoring surfaces.
@@ -140,7 +140,11 @@ keys, labels, personal information, answers and memory contents are excluded.
   booleans (the latter is false for Live). These fields describe the effective
   selections confirmed by the successful save, including unchanged legacy
   values resolved to model 1. No raw saved selection, configured display name,
-  physical model ID, provider identity or configuration is collected.
+  physical model ID or provider configuration is collected.
+- From 2026-12-17 the daily adoption query can group successful Live saves
+  by the optional `live_provider` enum. Include it only for a known Live
+  choice. Treat earlier and unattributed Live saves as unknown. Omit it
+  for ordinary text saves. The change preserves save triggers and counts.
 - The decision supported is whether teachers adopt configured model choices and
   how often saved course settings still depend on compatibility fallback. The
   daily consumer groups successful saves by effective index and fallback flag;
@@ -153,11 +157,14 @@ keys, labels, personal information, answers and memory contents are excluded.
   Each successful API save emits once with its submission snapshot; renders,
   option loading and Live-to-text availability checks emit nothing. There is
   no persisted deduplication. Tracking failures never change save behavior.
-- The complete delivered application payload is the table below; transport adds
-  no implicit business fields. Field types are string for course ID (stable,
-  pseudonymous, high cardinality), enums for save/mode/price/index (bounded,
-  non-personal), and booleans for toggles/fallbacks. Fallback booleans support
-  adoption analysis only, never billing or audit decisions. Regression coverage
+- The `creator_shifu_setting_save` row in the
+  [authoring event table](#authoring-event-payloads) lists the complete
+  application payload. The transport adds no implicit business fields.
+  The course ID is a stable, pseudonymous, high-cardinality string.
+  Save type, follow-up mode, optional `live_provider`, price tier and model
+  indexes are bounded, non-personal enums. Toggles and
+  fallback flags are booleans. Fallback flags support adoption analysis only
+  and must never determine billing or audit decisions. Regression coverage
   verifies timing, privacy, exclusions, failure isolation and edits during saves.
 - The 2026-10-23 editor Debug revision adds the boolean
   `has_text_variable_keys` to `creator_lesson_preview_click` for teacher-editor
@@ -283,9 +290,11 @@ are excluded. The chapter values are distinct from the sidebar controls
 pointer and key-repeat exclusions, and continued toggling when tracking fails.
 New control values start at release with no backfill.
 
+### Authoring event payloads
+
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
+| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `live_provider` (optional), `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
 | `creator_outline_setting_save` | After lesson settings save succeeds                                          | `shifu_bid`, `outline_bid`, `save_type`, `variant`, `learning_permission`, `hide_chapter`                                                                                                                                      |
 | `creator_chapter_setting_save` | After chapter settings save succeeds                                         | `shifu_bid`, `outline_bid`, `save_type`                                                                                                                                                                                        |
 | `creator_outline_create`       | After an outline unit is created                                             | `shifu_bid`, `outline_bid`, `parent_bid`                                                                                                                                                                                       |
@@ -293,6 +302,7 @@ New control values start at release with no backfill.
 | `creator_lesson_preview_click` | Eligible Debug start, or keyboard toggle that opens the lesson pane          | `shifu_bid`, `outline_bid`, `has_text_variable_keys`, `activation`                                                                                                                                                             |
 
 Allowed enums are `save_type=auto|manual`, `follow_up_mode=text|live_voice`,
+`live_provider=google|openai`,
 `price_tier=free|micro_paid|standard_paid`,
 `variant=chapter|lesson`, and `learning_permission=normal|trial|guest`, as
 defined by `LEARNING_PERMISSION` in `src/web/src/api/learning.ts`.

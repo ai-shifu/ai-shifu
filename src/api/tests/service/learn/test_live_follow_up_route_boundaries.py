@@ -1,14 +1,17 @@
 """Exercise live follow-up access checks and conversation configuration boundaries."""
 
+import json
 from contextlib import nullcontext
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+import requests
 from flask import Flask
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.learn import live_follow_up_routes as live
+from flaskr.service.learn import live_providers as providers
 from flaskr.service.learn.learn_dtos import OutlineType
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 
@@ -154,7 +157,7 @@ def test_live_access_rejects_absent_lesson_and_stops_at_denied_preview_permissio
 def live_config(monkeypatch: object) -> object:
     info = SimpleNamespace(
         ask_mode=1,
-        ask_model=live.GEMINI_LIVE_MODEL_ID,
+        ask_model=providers.GEMINI_LIVE_MODEL_ID,
         ask_provider_config={"provider": "llm", "mode": "provider_only", "config": {}},
     )
     monkeypatch.setattr(live, "get_follow_up_info_v2", lambda *_: info)
@@ -162,7 +165,7 @@ def live_config(monkeypatch: object) -> object:
         live, "get_effective_ask_provider_config", lambda config: config
     )
     available = Mock(return_value=True)
-    monkeypatch.setattr(live, "is_live_follow_up_model_available", available)
+    monkeypatch.setattr(providers, "is_live_follow_up_model_available", available)
     return SimpleNamespace(info=info, available=available)
 
 
@@ -176,16 +179,26 @@ def _resolve_config() -> object:
     )
 
 
-@pytest.mark.parametrize("voice", [None, "Kore", "Aoede"])
+@pytest.mark.parametrize(
+    ("model", "voice", "resolved"),
+    [
+        (providers.GEMINI_LIVE_MODEL_ID, None, "Kore"),
+        (providers.GEMINI_LIVE_MODEL_ID, "Kore", "Kore"),
+        (providers.GEMINI_LIVE_MODEL_ID, "Aoede", "Aoede"),
+        ("gpt-live-1.1", None, "marin"),
+        ("gpt-live-1.1", "pearl", "pearl"),
+    ],
+)
 def test_live_config_uses_valid_teacher_voice_or_default(
-    live_config: object, voice: str | None
+    live_config: object, model: str, voice: str | None, resolved: str
 ) -> None:
+    live_config.info.ask_model = model
     if voice is not None:
         live_config.info.ask_provider_config["config"]["live_voice"] = voice
     info, resolved_voice = _resolve_config()
     assert info is live_config.info
-    assert resolved_voice == (voice or live.DEFAULT_GEMINI_LIVE_VOICE)
-    live_config.available.assert_called_once_with(live.GEMINI_LIVE_MODEL_ID)
+    assert resolved_voice == resolved
+    live_config.available.assert_called_once_with(model)
 
 
 @pytest.mark.parametrize(
@@ -215,13 +228,20 @@ def test_live_config_rejects_unavailable_or_incompatible_settings(
         live_config.available.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("model", "provider"),
+    [(providers.GEMINI_LIVE_MODEL_ID, "google"), ("gpt-live-1.1", "openai")],
+)
 def test_live_conversation_uses_voice_prompt_and_only_nonempty_dialogue_history(
     monkeypatch: object,
+    model: str,
+    provider: str,
 ) -> None:
     app = Flask(__name__)
     user = object()
     follow_up = object()
     binding = SimpleNamespace(
+        model=model,
         user_bid="user",
         shifu_bid="course",
         outline_bid="lesson",
@@ -264,6 +284,7 @@ def test_live_conversation_uses_voice_prompt_and_only_nonempty_dialogue_history(
         "runtime_language": "fr-FR",
         "anchor_element_bid": "anchor",
         "max_history_messages": 20,
+        "live_provider": provider,
     }
 
 
@@ -282,8 +303,20 @@ def test_live_conversation_rejects_unavailable_learner_before_building_context(
     builder.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("model", "voice", "provider"),
+    [
+        (providers.GEMINI_LIVE_MODEL_ID, "Aoede", "google"),
+        ("gpt-live-1.1", "stone", "openai"),
+    ],
+)
 def test_first_publication_keeps_draft_voice_anchor_and_source(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, runtime_dependencies: object
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    runtime_dependencies: object,
+    model: str,
+    voice: str,
+    provider: str,
 ) -> None:
     """Keep the draft voice context after publication and honor revocation."""
     from uuid import uuid4
@@ -292,6 +325,7 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
     from flaskr.dao.uow import unit_of_work
     from flaskr.service.learn import utils_v2
     from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
+    from flaskr.service.learn.elements.run_adapter import get_listen_element_record
     from flaskr.service.learn.gemini_live_token import GeminiLiveEphemeralToken
     from flaskr.service.learn.live_follow_up_admission import (
         AdmissionRequest,
@@ -324,16 +358,25 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
         "user_bid": learner_bid,
     }
 
+    selection_model = utils_v2.selection_model
+
     def select_draft_model(shifu_info: object, *, follow_up: bool) -> str:
         assert isinstance(shifu_info, DraftShifu)
         assert follow_up
-        return live.GEMINI_LIVE_MODEL_ID
+        return selection_model(shifu_info, follow_up=follow_up)
 
     monkeypatch.setattr(utils_v2, "selection_model", select_draft_model)
-    monkeypatch.setattr(live, "is_live_follow_up_model_available", lambda *_: True)
+    monkeypatch.setattr(providers, "is_live_follow_up_model_available", lambda *_: True)
+    monkeypatch.setattr(
+        "flaskr.service.learn.learn_funcs.is_live_follow_up_model_available",
+        lambda selected: selected == model,
+    )
 
     with app.app_context():
         with unit_of_work():
+            draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
+            draft.ask_llm = model
+            draft.ask_provider_config = json.dumps({"config": {"live_voice": voice}})
             create_user_entity(
                 user_bid=learner_bid, identify=learner_bid, nickname="Learner"
             )
@@ -387,16 +430,23 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
         )
 
     session_payloads = []
-    monkeypatch.setattr(live, "is_gemini_live_enabled", lambda: True)
+    monkeypatch.setattr(providers, "is_gemini_live_enabled", lambda: True)
     monkeypatch.setattr(live, "is_gemini_live_rotation_enabled", lambda: False)
     monkeypatch.setattr(
-        live,
+        providers,
         "get_config",
-        lambda key, default=None: "test-key" if key == "GEMINI_API_KEY" else default,
+        lambda key, default=None: (
+            "test-key" if key in {"GEMINI_API_KEY", "OPENAI_API_KEY"} else default
+        ),
     )
+    sdp = "v=0\r\ns=synthetic\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+    upstream = Mock(status_code=201)
+    upstream.json.return_value = {"transport": {"type": "webrtc", "sdp": sdp}}
+    exchange = Mock(return_value=upstream)
+    monkeypatch.setattr(requests, "post", exchange)
     monkeypatch.setattr(live, "begin_admission", begin_admission)
     monkeypatch.setattr(
-        live,
+        providers,
         "mint_gemini_live_ephemeral_token",
         lambda *, current_time, **_kw: GeminiLiveEphemeralToken(
             token="auth_tokens/test",
@@ -434,19 +484,35 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
                 "preview_mode": preview_mode,
                 "learning_mode": "read",
                 "surface": "teacher_preview" if preview_mode else "read_content",
+                **({"webrtc_offer": sdp} if provider == "openai" else {}),
             },
         )
         assert response["code"] == 0
         data = response["data"]
-        history = data["history"]["clientContent"]["turns"]
-        assert [turn["parts"][0]["text"] for turn in history] == [
-            "A draft classroom example."
-        ]
+        assert data["live_provider"] == provider
+        if provider == "openai":
+            assert data["webrtc_answer"] == sdp
+            history = exchange.call_args.kwargs["json"]["session"]["input"]
+            assert [turn["content"][0]["text"] for turn in history] == [
+                "A draft classroom example."
+            ]
+        else:
+            exchange.assert_not_called()
+            history = data["history"]["clientContent"]["turns"]
+            assert [turn["parts"][0]["text"] for turn in history] == [
+                "A draft classroom example."
+            ]
         session_bid = data["session_bid"]
         stored = _decode_session(session_payloads.pop())
         assert stored.binding.session_bid == session_bid
+        assert stored.binding.model == model
+        assert stored.binding.voice_name == voice
         assert stored.binding.preview_mode is preview_mode
         assert stored.binding.source_is_draft is (not preview_mode)
+        with app.app_context():
+            record = get_listen_element_record(app, **scope, preview_mode=preview_mode)
+            assert record.follow_up_mode == "live_voice"
+            assert record.__json__()["live_provider"] == provider
 
     monkeypatch.setattr(live, "load_live_follow_up_session", lambda *_a, **_kw: stored)
     monkeypatch.setattr(live, "current_admission", lambda *_a, **_kw: True)
@@ -477,6 +543,19 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
     assert accepted["code"] == 0
     assert accepted["data"]["history_saved"] is True
 
+    # Sidecar content is never a lesson passage, even for this same learner.
+    with app.app_context():
+        for kind in ("ask", "answer"):
+            sibling = LearnGeneratedElement.query.filter_by(
+                progress_record_bid=progress_bid, element_type=kind
+            ).one()
+            with pytest.raises(AppError):
+                live._load_anchor(
+                    shifu_bid=course.course_bid,
+                    outline_bid=course.outline_bid,
+                    user_bid=learner_bid,
+                    anchor_element_bid=sibling.element_bid,
+                )
     with app.app_context(), unit_of_work():
         AiCourseAuth.query.filter_by(
             course_id=course.course_bid, user_id=learner_bid
@@ -489,9 +568,12 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
     assert denied["code"] == ERROR_CODE["server.common.paramsError"]
     release.assert_called_once()
     with app.app_context():
-        assert (
-            LearnGeneratedElement.query.filter_by(
-                progress_record_bid=progress_bid
-            ).count()
-            == 3
-        )
+        rows = LearnGeneratedElement.query.filter_by(
+            progress_record_bid=progress_bid
+        ).all()
+        assert len(rows) == 3
+        assert [
+            json.loads(row.payload)["live_provider"]
+            for row in rows
+            if row.element_type in {"ask", "answer"}
+        ] == [provider, provider]

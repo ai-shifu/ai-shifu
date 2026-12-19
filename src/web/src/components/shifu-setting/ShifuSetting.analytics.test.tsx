@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import ShifuSettingDialog from './ShifuSetting';
 import { SSE } from 'sse.js';
+import type { FollowUpModelCatalogItem } from '@/lib/live-voice-follow-up';
 import { TITLE_MAX_LENGTH } from '@/constants/ui-constants';
 
 const mockTtsConfig = jest.fn();
@@ -207,14 +208,14 @@ const createDeferred = <T,>() => {
 };
 
 const renderOpenSettings = (onSave = jest.fn()) => {
-  render(
+  const { unmount } = render(
     <ShifuSettingDialog
       shifuId='course-1'
       openSignal='analytics-test'
       onSave={onSave}
     />,
   );
-  return { onSave };
+  return { onSave, unmount };
 };
 
 describe('ShifuSettingDialog analytics producer', () => {
@@ -953,6 +954,9 @@ describe('ShifuSettingDialog analytics producer', () => {
       });
       expect(screen.queryByLabelText('close-settings')).not.toBeInTheDocument();
       expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+      expect(mockTrackEvent.mock.calls[0][1]).not.toHaveProperty(
+        'live_provider',
+      );
     },
   );
 
@@ -991,6 +995,358 @@ describe('ShifuSettingDialog analytics producer', () => {
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'creator_shifu_setting_save',
         expect.objectContaining({ follow_up_mode: 'text' }),
+      );
+    });
+  });
+
+  describe('Live model selection', () => {
+    const gemini: FollowUpModelCatalogItem = {
+      model: 'gemini-3.8-live',
+      display_name: 'Gemini Live',
+      interaction_mode: 'live_voice',
+      allowed_roles: ['follow_up'],
+      billing_mode: 'free_preview',
+      voices: [
+        { voice_id: 'Kore', style: 'Firm' },
+        { voice_id: 'Puck', style: 'Upbeat' },
+      ],
+    };
+    const gpt: FollowUpModelCatalogItem = {
+      ...gemini,
+      model: 'gpt-live-1.1',
+      display_name: 'GPT Live',
+      voices: ['marin', 'cedar', 'stone', 'willow', 'pearl', 'meridian'].map(
+        voice_id => ({ voice_id, style: '' }),
+      ),
+    };
+    const liveConfig = (voice: string) => ({
+      provider: 'llm',
+      mode: 'provider_only',
+      config: { live_voice: voice },
+    });
+    const course = {
+      bid: 'course-1',
+      name: 'Private voice course',
+      description: 'Private description',
+      system_prompt: 'Private prompt',
+      model: '3',
+      price: 1,
+      follow_up_mode: 'live_voice',
+      ask_model: gemini.model,
+      ask_provider_config: liveConfig('Puck'),
+    };
+    const saveEvent = (provider: string, saveType = 'manual') => [
+      'creator_shifu_setting_save',
+      {
+        shifu_bid: 'course-1',
+        save_type: saveType,
+        tts_enabled: false,
+        default_listen_mode_enabled: false,
+        use_learner_language: false,
+        follow_up_mode: 'live_voice',
+        live_provider: provider,
+        price_tier: 'standard_paid',
+        main_model_index: '3',
+        main_model_fallback: false,
+        follow_up_model_fallback: false,
+        follow_up_model_index: 'not_applicable',
+      },
+    ];
+    const modelPicker = () =>
+      screen.getByRole('combobox', {
+        name: 'module.shifuSetting.liveModelLabel',
+      });
+    const voicePicker = () =>
+      screen.getByRole('combobox', {
+        name: 'module.shifuSetting.liveVoiceLabel',
+      });
+    const openPicker = (picker: HTMLElement) => {
+      fireEvent.keyDown(picker, { key: 'Enter' });
+      return screen.getAllByRole('option');
+    };
+    const choose = (name: RegExp | string) => {
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+
+    afterEach(() => {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+      mockAskSettingsSection.mockReset();
+    });
+
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = jest.fn();
+      const AskSettingsSection = jest.requireActual(
+        './AskSettingsSection',
+      ).default;
+      mockAskSettingsSection.mockImplementation(props => (
+        <AskSettingsSection {...props} />
+      ));
+      mockGetFollowUpModelCatalog.mockResolvedValue([
+        {
+          model: '1',
+          interaction_mode: 'text',
+          display_name: 'Default',
+          voices: [],
+        },
+        gemini,
+        gpt,
+      ]);
+      mockGetShifuDetail.mockResolvedValue(course);
+    });
+
+    it('shows a saved voice missing from the current Live catalog until a replacement is chosen', async () => {
+      mockGetShifuDetail.mockResolvedValue({
+        ...course,
+        ask_model: gpt.model,
+        ask_provider_config: liveConfig('retired-voice'),
+      });
+      renderOpenSettings();
+      await screen.findByDisplayValue(course.name);
+
+      expect(voicePicker()).toHaveTextContent('retired-voice');
+      openPicker(voicePicker());
+      expect(
+        screen.queryByRole('option', { name: 'retired-voice' }),
+      ).toBeNull();
+      choose('cedar');
+      expect(voicePicker()).toHaveTextContent('cedar');
+    });
+
+    it('limits voices to the selected Live model and replaces incompatible selections', async () => {
+      renderOpenSettings();
+      await screen.findByDisplayValue(course.name);
+      expect(modelPicker()).toHaveTextContent('Gemini Live');
+      expect(voicePicker()).toHaveTextContent('Puck');
+      expect(openPicker(modelPicker())).toHaveLength(2);
+      choose(/GPT Live/);
+      expect(voicePicker()).toHaveTextContent('marin');
+      const voices = openPicker(voicePicker());
+      expect(voices.map(option => option.textContent).sort()).toEqual([
+        'cedar',
+        'marin',
+        'meridian',
+        'pearl',
+        'stone',
+        'willow',
+      ]);
+      choose(/cedar/);
+      expect(voicePicker()).toHaveTextContent('cedar');
+
+      openPicker(modelPicker());
+      choose(/Gemini Live/);
+      expect(voicePicker()).toHaveTextContent(/Kore|Puck/);
+      expect(openPicker(voicePicker())).toHaveLength(2);
+      expect(screen.getByRole('option', { name: /Kore/ })).toBeEnabled();
+      choose(/Puck/);
+      expect(voicePicker()).toHaveTextContent('Puck');
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        provider: 'openai',
+        model: gpt,
+        initialVoice: 'marin',
+        voice: 'willow',
+      },
+      {
+        provider: 'google',
+        model: gemini,
+        initialVoice: 'Kore',
+        voice: 'Puck',
+      },
+    ])(
+      'saves and reopens $provider as the only available Live provider even when tracking fails',
+      async ({ provider, model, initialVoice, voice }) => {
+        mockGetFollowUpModelCatalog.mockResolvedValue([model]);
+        mockGetShifuDetail.mockResolvedValue({
+          ...course,
+          follow_up_mode: 'text',
+          ask_model: '1',
+          ask_provider_config: {
+            provider: 'llm',
+            mode: 'provider_only',
+            config: {},
+          },
+        });
+        const save = createDeferred<void>();
+        mockSaveShifuDetail.mockReturnValue(save.promise);
+        if (provider === 'openai') {
+          mockTrackEvent.mockImplementationOnce(() => {
+            throw new Error('Analytics offline');
+          });
+        } else {
+          mockTrackEvent.mockRejectedValueOnce(new Error('Analytics offline'));
+        }
+
+        const { onSave, unmount } = renderOpenSettings();
+        await screen.findByDisplayValue(course.name);
+        expect(
+          screen.queryByRole('combobox', {
+            name: 'module.shifuSetting.liveModelLabel',
+          }),
+        ).toBeNull();
+        const mode = screen.getByRole('combobox', {
+          name: 'module.shifuSetting.askModel',
+        });
+        expect(mode).toHaveTextContent('module.shifuSetting.modelOptions.text');
+        expect(openPicker(mode)).toHaveLength(2);
+        choose('module.shifuSetting.modelOptions.liveVoice');
+        expect(modelPicker()).toHaveTextContent(model.display_name);
+        expect(voicePicker()).toHaveTextContent(initialVoice);
+        openPicker(voicePicker());
+        choose(new RegExp(voice));
+        fireEvent.click(screen.getByLabelText('close-settings'));
+        await waitFor(() =>
+          expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1),
+        );
+        const payload = mockSaveShifuDetail.mock.calls[0][0];
+        expect(payload).toMatchObject({
+          ask_model: model.model,
+          ask_provider_config: liveConfig(voice),
+        });
+        expect(payload).not.toHaveProperty('model');
+        expect(mockTrackEvent).not.toHaveBeenCalled();
+        expect(onSave).not.toHaveBeenCalled();
+        await act(async () => {
+          save.resolve();
+          await save.promise;
+        });
+        expect(onSave).toHaveBeenCalledTimes(1);
+        expect(screen.queryByLabelText('close-settings')).toBeNull();
+        expect(mockTrackEvent.mock.calls).toStrictEqual([saveEvent(provider)]);
+        expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+          /Private|system_prompt|ask_provider_config|willow|Puck|gpt-live|gemini-3.8/,
+        );
+
+        unmount();
+        mockGetShifuDetail.mockResolvedValue({ ...course, ...payload });
+        renderOpenSettings();
+        await screen.findByDisplayValue(course.name);
+        expect(modelPicker()).toHaveTextContent(model.display_name);
+        expect(voicePicker()).toHaveTextContent(voice);
+        expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('autosaves a model switch with its default voice and then a voice-only edit', async () => {
+      const { onSave } = renderOpenSettings();
+      await screen.findByDisplayValue(course.name);
+      const advance = (ms: number) =>
+        act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+      jest.useFakeTimers();
+      try {
+        openPicker(modelPicker());
+        choose('GPT Live');
+        await advance(3000);
+        expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1);
+        expect(mockSaveShifuDetail.mock.calls[0][0]).toMatchObject({
+          ask_model: gpt.model,
+          ask_provider_config: liveConfig('marin'),
+        });
+        openPicker(voicePicker());
+        choose('stone');
+        await advance(1000);
+        openPicker(voicePicker());
+        choose('pearl');
+        await advance(2000);
+        expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1);
+        await advance(1000);
+        expect(mockSaveShifuDetail).toHaveBeenCalledTimes(2);
+        expect(
+          mockSaveShifuDetail.mock.calls[1][0].ask_provider_config,
+        ).toEqual(liveConfig('pearl'));
+        await advance(3000);
+        expect(onSave).toHaveBeenCalledTimes(2);
+        expect(mockTrackEvent.mock.calls).toStrictEqual([
+          saveEvent('openai', 'auto'),
+          saveEvent('openai', 'auto'),
+        ]);
+        for (const [payload] of mockSaveShifuDetail.mock.calls) {
+          expect(payload).not.toHaveProperty('model');
+        }
+        expect(voicePicker()).toHaveTextContent('pearl');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it.each([
+      { provider: 'openai', model: gpt, voice: 'meridian', other: gemini },
+      { provider: 'google', model: gemini, voice: 'Puck', other: gpt },
+    ])(
+      'preserves an unavailable $provider selection on an unrelated edit',
+      async ({ provider, model, voice, other }) => {
+        mockGetShifuDetail.mockResolvedValue({
+          ...course,
+          ask_model: model.model,
+          ask_provider_config: liveConfig(voice),
+        });
+        mockGetFollowUpModelCatalog.mockResolvedValue([other]);
+        const { onSave } = renderOpenSettings();
+        const title = await screen.findByDisplayValue(course.name);
+        expect(modelPicker()).toHaveTextContent(
+          'module.shifuSetting.modelOptions.unavailable',
+        );
+        expect(modelPicker()).not.toHaveTextContent(other.display_name);
+        expect(voicePicker()).toHaveTextContent(voice);
+        expect(voicePicker()).toBeDisabled();
+        fireEvent.change(title, { target: { value: 'Edited title' } });
+        fireEvent.click(screen.getByLabelText('close-settings'));
+        await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+        const payload = mockSaveShifuDetail.mock.calls[0][0];
+        expect(payload).not.toHaveProperty('ask_model');
+        expect(payload).not.toHaveProperty('model');
+        expect(payload.ask_provider_config).toEqual(liveConfig(voice));
+        expect(mockTrackEvent.mock.calls).toStrictEqual([saveEvent(provider)]);
+      },
+    );
+
+    it('locks both Live pickers for a read-only collaborator and closes without saving', async () => {
+      mockCurrentShifu.readonly = true;
+      mockUserState.userInfo.user_id = 'collaborator-1';
+      renderOpenSettings();
+      await screen.findByDisplayValue(course.name);
+      expect(modelPicker()).toBeDisabled();
+      expect(voicePicker()).toBeDisabled();
+      fireEvent.click(screen.getByLabelText('close-settings'));
+      expect(screen.queryByLabelText('close-settings')).toBeNull();
+      expect(mockSaveShifuDetail).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    });
+
+    it('keeps the edited model and voice on a failed save and only counts the retry', async () => {
+      mockSaveShifuDetail.mockRejectedValueOnce(
+        new Error('Private API failure'),
+      );
+      const { onSave } = renderOpenSettings();
+      await screen.findByDisplayValue(course.name);
+      openPicker(modelPicker());
+      choose('GPT Live');
+      openPicker(voicePicker());
+      choose('cedar');
+      fireEvent.click(screen.getByLabelText('close-settings'));
+      await waitFor(() =>
+        expect(mockToast).toHaveBeenCalledWith(
+          expect.objectContaining({ title: 'Private API failure' }),
+        ),
+      );
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      expect(onSave).not.toHaveBeenCalled();
+      expect(modelPicker()).toHaveTextContent('GPT Live');
+      expect(voicePicker()).toHaveTextContent('cedar');
+      fireEvent.click(screen.getByLabelText('close-settings'));
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+      expect(mockSaveShifuDetail.mock.calls[1][0]).toMatchObject({
+        ask_model: gpt.model,
+        ask_provider_config: liveConfig('cedar'),
+      });
+      expect(mockTrackEvent.mock.calls).toStrictEqual([saveEvent('openai')]);
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
+        'Private API failure',
       );
     });
   });

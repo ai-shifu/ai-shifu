@@ -24,6 +24,7 @@ type LessonTreeApiLesson = {
   type: string;
   is_paid: boolean;
   has_content_update_for_current_user?: boolean;
+  live_provider?: 'openai' | 'google';
   follow_up_mode?: 'text' | 'live_voice' | 'disabled';
 };
 
@@ -50,6 +51,7 @@ export type LessonTreeLesson = {
   type: string;
   is_paid: boolean;
   has_content_update_for_current_user?: boolean;
+  live_provider?: 'openai' | 'google';
   follow_up_mode: 'text' | 'live_voice' | 'disabled';
   status_value: string;
   canLearning: boolean;
@@ -320,6 +322,7 @@ export const useLessonTree = (routeCourseId?: string) => {
               is_paid: c.is_paid,
               has_content_update_for_current_user:
                 c.has_content_update_for_current_user,
+              ...(c.live_provider && { live_provider: c.live_provider }),
               follow_up_mode:
                 c.follow_up_mode === 'live_voice' ||
                 c.follow_up_mode === 'disabled'

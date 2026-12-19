@@ -14,7 +14,9 @@ export const useLiveReadinessAnalytics = ({
   anchorElementBid,
   surface,
   state,
+  liveProvider,
 }: {
+  liveProvider?: 'google' | 'openai';
   enabled: boolean;
   previewMode: boolean;
   shifuBid: string;
@@ -59,6 +61,9 @@ export const useLiveReadinessAnalytics = ({
             surface,
             state,
             initial,
+            ...((liveProvider === 'google' || liveProvider === 'openai') && {
+              live_provider: liveProvider,
+            }),
           }),
         ).catch(() => {});
       } catch {}
@@ -74,6 +79,7 @@ export const useLiveReadinessAnalytics = ({
     outlineBid,
     surface,
     state,
+    liveProvider,
     trackEvent,
   ]);
 };

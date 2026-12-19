@@ -284,13 +284,17 @@ def _serialize_session(session: StoredLiveFollowUpSession) -> str:
     if not session.binding.source_is_draft:
         # Keep existing binding records readable by workers on the previous version.
         binding.pop("source_is_draft")
+    admission = asdict(session.admission) if session.admission else None
+    if admission is not None and not admission["gpt_replace"]:
+        # Keep the existing session format for fresh GPT and Gemini calls.
+        admission.pop("gpt_replace")
     return json.dumps(
         {
             "version": _SESSION_RECORD_VERSION,
             "binding": binding,
             "lease": asdict(session.lease),
             "turn_state": asdict(session.turn_state),
-            "admission": asdict(session.admission) if session.admission else None,
+            "admission": admission,
             "admission_revision": session.admission_revision,
         },
         ensure_ascii=True,

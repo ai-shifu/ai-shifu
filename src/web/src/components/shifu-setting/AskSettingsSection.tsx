@@ -18,7 +18,10 @@ import { Textarea } from '@/components/ui/Textarea';
 import { FormLabel } from '@/components/ui/Form';
 import { useToast } from '@/hooks/use-toast';
 import type { ModelOption } from '@/types/shifu';
-import type { FollowUpVoice } from '@/lib/live-voice-follow-up';
+import type {
+  FollowUpModelCatalogItem,
+  FollowUpVoice,
+} from '@/lib/live-voice-follow-up';
 
 import { getLiveVoiceStyleI18nKey } from './live-voice-style';
 
@@ -46,7 +49,7 @@ type AskSettingsSectionProps = {
   canRestoreText?: boolean;
   checkingTextMode?: boolean;
   onAskModelIndexChange?: (modelIndex: ModelIndex) => void;
-  liveAvailable?: boolean;
+  liveModels?: FollowUpModelCatalogItem[];
   onFollowUpModeChange?: (mode: 'text' | 'live_voice') => void;
   askModel: string;
   onAskModelChange: (value: string) => void;
@@ -81,7 +84,9 @@ export default function AskSettingsSection({
   canRestoreText = false,
   checkingTextMode = false,
   onAskModelIndexChange,
-  liveAvailable,
+  liveModels = [],
+  askModel,
+  onAskModelChange,
   onFollowUpModeChange,
   isLiveVoiceFollowUp,
   liveVoices,
@@ -146,7 +151,10 @@ export default function AskSettingsSection({
               }
               disabled={readonly}
             >
-              <SelectTrigger className='h-9'>
+              <SelectTrigger
+                className='h-9'
+                aria-label={t('module.shifuSetting.askModel')}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -163,7 +171,7 @@ export default function AskSettingsSection({
                 </SelectItem>
                 <SelectItem
                   value='live_voice'
-                  disabled={!liveAvailable && !isLiveVoiceFollowUp}
+                  disabled={!liveModels.length && !isLiveVoiceFollowUp}
                 >
                   {t('module.shifuSetting.modelOptions.liveVoice')}
                 </SelectItem>
@@ -181,6 +189,42 @@ export default function AskSettingsSection({
             {isLiveVoiceFollowUp && (
               <div className='space-y-2 pt-2'>
                 <FormLabel className='text-sm font-medium text-foreground'>
+                  {t('module.shifuSetting.liveModelLabel')}
+                </FormLabel>
+                <Select
+                  value={askModel}
+                  onValueChange={onAskModelChange}
+                  disabled={readonly || !liveModels.length}
+                >
+                  <SelectTrigger
+                    className='h-9'
+                    aria-label={t('module.shifuSetting.liveModelLabel')}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!liveModels.some(item => item.model === askModel) &&
+                      askModel && (
+                        <SelectItem
+                          value={askModel}
+                          disabled
+                        >
+                          {askModel}
+                          {VOICE_STYLE_SEPARATOR}
+                          {t('module.shifuSetting.modelOptions.unavailable')}
+                        </SelectItem>
+                      )}
+                    {liveModels.map(item => (
+                      <SelectItem
+                        key={item.model}
+                        value={item.model}
+                      >
+                        {item.display_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormLabel className='text-sm font-medium text-foreground'>
                   {t('module.shifuSetting.liveVoiceLabel')}
                 </FormLabel>
                 <p className='text-xs text-muted-foreground'>
@@ -189,10 +233,17 @@ export default function AskSettingsSection({
                 <Select
                   value={liveVoice}
                   onValueChange={onLiveVoiceChange}
-                  disabled={readonly}
+                  disabled={readonly || !liveVoices.length}
                 >
-                  <SelectTrigger className='h-9'>
-                    <SelectValue />
+                  <SelectTrigger
+                    className='h-9'
+                    aria-label={t('module.shifuSetting.liveVoiceLabel')}
+                  >
+                    <SelectValue>
+                      {liveVoices.some(voice => voice.voice_id === liveVoice)
+                        ? undefined
+                        : liveVoice}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {liveVoices.map(voice => {

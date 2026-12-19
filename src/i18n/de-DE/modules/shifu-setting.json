@@ -128,7 +128,8 @@
   "imageFormatHint": "Verwendung auf der Kurskarte und Lernseite. JPG oder PNG{hasLimit, select, true {, bis {maxSize}} other {}}, 1:1 empfohlen",
   "inputKeywords": "Geben Sie ein Stichwort ein und drücken Sie Enter",
   "keywords": "Kurs-Schlüsselbegriffe",
-  "liveVoiceDescription": "Wählen Sie eine offizielle voreingestellte Gemini-Stimme für Rückfragen per Echtzeit-Sprachdialog.",
+  "liveModelLabel": "Live-Modell",
+  "liveVoiceDescription": "Wählen Sie eine Stimme für das ausgewählte Live-Modell.",
   "liveVoiceLabel": "Live-Gesprächsstimme",
   "liveVoicePreviewHint": "Speichern Sie zuerst die Einstellungen. Klicken Sie dann in der Kursvorschau auf „Nachfragen“, um den vollständigen Sprachdialog auszuprobieren.",
   "liveVoiceStyles": {

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from flask import Flask
 from flaskr.service.learn import live_follow_up_routes as routes
+from flaskr.service.learn import live_providers as providers
 from flaskr.service.learn import utils_v2
 from flaskr.service.learn.ask import context
 from flaskr.service.learn.gemini_live_token import GeminiLiveHistoryTurn
@@ -40,7 +41,7 @@ def test_live_context_omits_course_prompt_and_preserves_follow_up_context(
         progress_record_bid="progress-1",
         preview_mode=preview_mode,
         origin="https://learn.example.com",
-        model=routes.GEMINI_LIVE_MODEL_ID,
+        model=providers.GEMINI_LIVE_MODEL_ID,
         voice_name="Kore",
         language=language,
         learning_mode=learning_mode,

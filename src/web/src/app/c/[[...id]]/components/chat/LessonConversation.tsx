@@ -139,6 +139,7 @@ interface LessonConversationProps {
   titleLanguage?: string;
   contentLanguage?: string;
   lessonStatus?: string;
+  liveProvider?: 'openai' | 'google';
   followUpMode?: 'text' | 'live_voice' | 'disabled';
   onPurchased: () => void;
   chapterUpdate: ChapterUpdateHandler;
@@ -167,6 +168,7 @@ export const LessonConversation = ({
   titleLanguage,
   contentLanguage,
   lessonStatus = '',
+  liveProvider,
   followUpMode: catalogFollowUpMode = 'text',
   onPurchased,
   chapterUpdate,
@@ -372,23 +374,6 @@ export const LessonConversation = ({
     },
     [setAskList],
   );
-  const liveVoiceFollowUp = useLiveVoiceFollowUp({
-    shifuBid,
-    outlineBid: resolvedLessonId,
-    previewMode,
-    learningMode: isListenModeActive ? 'listen' : 'read',
-    sessionScope: isClassroomMode
-      ? 'classroom'
-      : isListenModeActive
-        ? 'listen'
-        : 'read',
-    onTurnCommitted: handleLiveTurnCommitted,
-    onTurnFinalized: handleLiveTurnCommitted,
-    onTranscript: handleLiveTranscript,
-    onSessionFinished: handleLiveSessionFinished,
-  });
-  const closeLiveVoiceFollowUp = liveVoiceFollowUp.close;
-  const liveVoiceAnchor = liveVoiceFollowUp.anchorElementBid;
   const promptContextKey = `${resolvedLessonId}:${
     isClassroomMode ? 'classroom' : isListenModeActive ? 'listen' : 'read'
   }`;
@@ -478,6 +463,7 @@ export const LessonConversation = ({
   const {
     items,
     attemptFollowUpMode,
+    attemptLiveProvider,
     isLoading,
     isOutputInProgress,
     hasRunFailed,
@@ -516,6 +502,24 @@ export const LessonConversation = ({
     showOutputInProgressToast,
     onPayModalOpen,
   });
+  const liveVoiceFollowUp = useLiveVoiceFollowUp({
+    liveProvider: attemptLiveProvider ?? liveProvider,
+    shifuBid,
+    outlineBid: resolvedLessonId,
+    previewMode,
+    learningMode: isListenModeActive ? 'listen' : 'read',
+    sessionScope: isClassroomMode
+      ? 'classroom'
+      : isListenModeActive
+        ? 'listen'
+        : 'read',
+    onTurnCommitted: handleLiveTurnCommitted,
+    onTurnFinalized: handleLiveTurnCommitted,
+    onTranscript: handleLiveTranscript,
+    onSessionFinished: handleLiveSessionFinished,
+  });
+  const closeLiveVoiceFollowUp = liveVoiceFollowUp.close;
+  const liveVoiceAnchor = liveVoiceFollowUp.anchorElementBid;
   const followUpMode = isLoading
     ? 'disabled'
     : (attemptFollowUpMode ?? catalogFollowUpMode);
@@ -1342,16 +1346,12 @@ export const LessonConversation = ({
     (blockBid: string) => {
       if (isLiveVoiceFollowUpConfigured) {
         if (!isLiveVoiceFollowUpSupported) return;
-        if (liveVoiceAnchor && liveVoiceAnchor !== blockBid)
-          closeLiveVoiceFollowUp();
       }
       toggleAskExpanded(blockBid);
     },
     [
       isLiveVoiceFollowUpConfigured,
       isLiveVoiceFollowUpSupported,
-      liveVoiceAnchor,
-      closeLiveVoiceFollowUp,
       toggleAskExpanded,
     ],
   );

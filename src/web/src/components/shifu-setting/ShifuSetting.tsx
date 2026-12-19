@@ -169,7 +169,8 @@ interface Shifu {
 const ASK_MODE_ENABLE = 5103;
 const ASK_PROVIDER_LLM = 'llm';
 const ASK_PROVIDER_MODE_PROVIDER_ONLY = 'provider_only';
-const DEFAULT_LIVE_VOICE = 'Kore';
+const defaultLiveVoice = (model: string) =>
+  model === 'gpt-live-1.1' ? 'marin' : 'Kore';
 const TTS_PREVIEW_CURRENT_TARGET = 'tts-current';
 
 type InitialAskConfiguration = {
@@ -284,7 +285,7 @@ export default function ShifuSettingDialog({
   );
   const askProviderEditedRef = useRef(false);
   const [askProvider, setAskProvider] = useState(ASK_PROVIDER_LLM);
-  const [liveVoiceDraft, setLiveVoiceDraft] = useState(DEFAULT_LIVE_VOICE);
+  const [liveVoiceDraft, setLiveVoiceDraft] = useState(defaultLiveVoice(''));
   const [askProviderConfig, setAskProviderConfig] = useState<
     Record<string, any>
   >({});
@@ -817,7 +818,11 @@ export default function ShifuSettingDialog({
           (selectedModel?.voices || []).map(voice => voice.voice_id),
         );
         setLiveVoiceDraft(previous =>
-          allowedVoiceIds.has(previous) ? previous : DEFAULT_LIVE_VOICE,
+          allowedVoiceIds.has(previous)
+            ? previous
+            : allowedVoiceIds.has(defaultLiveVoice(value))
+              ? defaultLiveVoice(value)
+              : (selectedModel?.voices[0]?.voice_id ?? defaultLiveVoice(value)),
         );
       } else {
         setAskModelIndex(asModelIndex(value) || '1');
@@ -1319,6 +1324,7 @@ export default function ShifuSettingDialog({
                 ttsEnabled,
                 defaultListenModeEnabled,
                 useLearnerLanguage,
+                liveModel: modelSelectionSnapshot.followUp,
                 followUpMode: isLiveVoiceFollowUp ? 'live_voice' : 'text',
                 price: Number(data.price),
                 mainModelIndex: effectiveMainIndex,
@@ -1492,7 +1498,10 @@ export default function ShifuSettingDialog({
         );
         setAskProviderConfig(rawAskProviderInnerConfig);
         setLiveVoiceDraft(
-          String(rawAskProviderInnerConfig.live_voice || DEFAULT_LIVE_VOICE),
+          String(
+            rawAskProviderInnerConfig.live_voice ||
+              defaultLiveVoice(result.ask_model || ''),
+          ),
         );
         setAskProviderObjectInputs({});
         setAskPreviewLoading(false);
@@ -2208,14 +2217,24 @@ export default function ShifuSettingDialog({
                       setAskPreviewResult('');
                       setAskPreviewMeta(null);
                     }}
-                    liveAvailable={followUpModels.some(
+                    liveModels={followUpModels.filter(
                       item => item.interaction_mode === 'live_voice',
                     )}
                     onFollowUpModeChange={handleFollowUpModeChange}
                     isLiveVoiceFollowUp={isLiveVoiceFollowUp}
                     liveVoices={selectedFollowUpModel?.voices || []}
                     liveVoice={selectedLiveVoice}
-                    onLiveVoiceChange={setLiveVoiceDraft}
+                    onLiveVoiceChange={voice => {
+                      if (
+                        voice === selectedLiveVoice ||
+                        !selectedFollowUpModel?.voices.some(
+                          item => item.voice_id === voice,
+                        )
+                      )
+                        return;
+                      setLiveVoiceDraft(voice);
+                      markModelEdited('followUp', askModel);
+                    }}
                     onAskProviderChange={handleAskProviderChange}
                     askProviderFieldEntries={askProviderFieldEntries}
                     askProviderRequiredFields={askProviderRequiredFields}

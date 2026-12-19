@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "Wiedergabegeschwindigkeit",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "Der Sprachchat ist aktiv.",
+  "liveVoiceBusy": "Ein Sprachchat ist bereits an anderer Stelle aktiv.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Das Limit für aktive Sprachsitzungen auf dieser Website wurde erreicht.",
     "global_credentials": "Die Höchstzahl noch gültiger Sprachzugangsdaten für die gesamte Website wurde erreicht.",
@@ -79,11 +80,14 @@
     "origin_rejected": "Diese Website darf den Sprachdienst nicht verwenden.",
     "ownership_conflict": "Diese Sprachsitzung kann nicht Ihrem Konto zugeordnet werden. Bitte verbinden Sie sich erneut.",
     "pending": "Die Anfrage für eine Sprachsitzung wird noch verarbeitet. Bitte versuchen Sie es später erneut.",
+    "replyTimeout": "Die Lehrkraft hat noch nicht geantwortet. Sie können eine weitere Frage stellen.",
     "response_lost": "Das Ergebnis des Sprachvorgangs wurde nicht empfangen. Ob er erfolgreich war, ist unklar. Bitte versuchen Sie es später erneut.",
+    "restartLimit": "Sie haben das Limit für lange Fragen erreicht. Kürzen Sie Ihre Frage oder sprechen Sie weiter.",
     "server_error": "Der Sprachdienst ist nicht verfügbar. Die genaue Ursache ist unbekannt. Bitte versuchen Sie es später erneut.",
     "session_create_failed": "Die Sprachsitzung konnte nicht erstellt werden. Die genaue Ursache ist unbekannt. Bitte versuchen Sie es erneut.",
     "session_expired": "Die Sprachsitzung ist abgelaufen. Bitte verbinden Sie sich erneut.",
     "stale_request": "Die Sprachanfrage ist nicht mehr aktuell. Bitte verbinden Sie sich erneut.",
+    "textFailed": "Ihre Frage konnte nicht übermittelt werden.",
     "unknown": "Bei der Sprachsitzung ist ein Fehler aufgetreten. Die genaue Ursache ist unbekannt. Bitte versuchen Sie es erneut.",
     "websocket_failed": "Die Sprachverbindung konnte nicht hergestellt werden. Der Browser hat keine genaue Ursache gemeldet. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut."
   },

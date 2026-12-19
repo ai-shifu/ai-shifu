@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "Velocidad de reproducción",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "El chat de voz está activo.",
+  "liveVoiceBusy": "Ya hay una conversación de voz activa en otra parte.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "Se ha alcanzado el límite de sesiones de voz activas del sitio.",
     "global_credentials": "Se ha alcanzado el límite de credenciales de voz vigentes del sitio.",
@@ -79,11 +80,14 @@
     "origin_rejected": "El servicio de voz no permite el origen de esta página.",
     "ownership_conflict": "Ha habido un conflicto con la titularidad de la sesión de voz. Vuelve a conectarte.",
     "pending": "La solicitud de sesión de voz sigue procesándose. Inténtalo de nuevo más tarde.",
+    "replyTimeout": "El docente aún no ha empezado a responder. Puedes hacer otra pregunta.",
     "response_lost": "No se ha recibido el resultado de la operación de voz. No sabemos si se ha completado. Inténtalo de nuevo más tarde.",
+    "restartLimit": "Has alcanzado el límite de preguntas largas. Puedes acortar tu pregunta o seguir hablando.",
     "server_error": "El servicio de voz no está disponible. Se desconoce la causa exacta. Inténtalo de nuevo más tarde.",
     "session_create_failed": "No se ha podido crear la sesión de voz. Se desconoce la causa exacta. Inténtalo de nuevo.",
     "session_expired": "La sesión de voz ha caducado. Vuelve a conectarte.",
     "stale_request": "La solicitud de voz ha caducado. Vuelve a conectarte.",
+    "textFailed": "No se pudo entregar tu pregunta.",
     "unknown": "Se ha producido un error en la sesión de voz. Se desconoce la causa exacta. Inténtalo de nuevo.",
     "websocket_failed": "No se ha podido establecer la conexión de voz. El navegador no ha indicado la causa. Comprueba la red e inténtalo de nuevo."
   },

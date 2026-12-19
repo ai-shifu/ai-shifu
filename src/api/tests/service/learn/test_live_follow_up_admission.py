@@ -19,6 +19,7 @@ from flask import Flask
 from flaskr import dao
 from flaskr.service.learn import live_follow_up_admission as admission
 from flaskr.service.learn import live_follow_up_capacity as capacity
+from flaskr.service.learn.live_transport import LiveAdmissionMode
 from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
@@ -458,13 +459,7 @@ def test_retired_worker_ledger_expires_without_another_admission(
     request = _request(client)
     # Shorten only the fixture credential lifetime; exercise real Redis TTL
     # expiration without a 15-minute test or another admission to prune the set.
-    monkeypatch.setattr(
-        admission,
-        "_ADMISSION_SCRIPT",
-        admission._ADMISSION_SCRIPT.replace(
-            "local expiry = now + 900000", "local expiry = now + 100"
-        ),
-    )
+    monkeypatch.setattr(admission, "LIVE_FOLLOW_UP_SESSION_MS", 100)
     result = _begin(ready_app, request, worker="retired-worker")
     assert result.lease is not None
     lease = result.lease
@@ -530,7 +525,11 @@ def test_concurrent_initial_requests_have_one_logical_owner(
     ready_app: Flask,
     real_redis: RedisHarness,
 ) -> None:
-    requests = [_request(real_redis.client) for _ in range(12)]
+    # All courses and providers compete for the same account-wide owner.
+    requests = [
+        _request(real_redis.client, shifu_bid=f"course-{index % 2}")
+        for index in range(12)
+    ]
     with ThreadPoolExecutor(max_workers=12) as workers:
         results = list(
             workers.map(lambda request: _begin(ready_app, request), requests)
@@ -1466,6 +1465,13 @@ def test_expired_risk_and_legacy_guard_allow_fresh_initial_without_old_receipt(
     head["expires_at_ms"] = expired_at
     client.set(keys[3], json.dumps(head), keepttl=True)
     client.pexpireat(keys[8], expired_at)
+    owner = admission.discover_admission_owner(
+        ready_app,
+        user_bid=original.user_bid,
+        origin=original.origin,
+        rotation_enabled=False,
+    )
+    assert owner["operation_status"] == "retired"
     second = _begin(ready_app, _request(client), rotation=False)
     assert second.lease is not None
     assert client.zcard(keys[0]) == 1
@@ -1544,3 +1550,341 @@ def test_invalid_capacity_configuration_keeps_default_bounds(value: object) -> N
     for argument, (name, default) in admission._CAPACITY_LIMITS.items():
         app.config[name] = value
         assert admission._capacity_limits(app)[argument] == default
+
+
+def test_gpt_fresh_start_after_end_keeps_old_risk_but_releases_student(
+    ready_app: Flask,
+    real_redis: RedisHarness,
+) -> None:
+    client = real_redis.client
+    first_request = _request(client)
+    first = admission.begin_admission(
+        ready_app,
+        first_request,
+        session_bid="first",
+        rotation_enabled=False,
+        admission_mode=LiveAdmissionMode.SERVER_SESSION,
+    )
+    _complete(ready_app, first_request, first)
+    other_device = _request(client, origin="https://second.example")
+    app = ready_app
+    assert (
+        admission.begin_admission(
+            app,
+            other_device,
+            session_bid="second",
+            rotation_enabled=False,
+            admission_mode=LiveAdmissionMode.SERVER_SESSION,
+        ).data["error_code"]
+        == "ownership_conflict"
+    )
+
+    _retire(app, first_request, first)
+    assert (
+        admission.discover_admission_owner(
+            app,
+            user_bid=other_device.user_bid,
+            origin=other_device.origin,
+            rotation_enabled=False,
+        )["operation_status"]
+        == "missing"
+    )
+    second = admission.begin_admission(
+        app,
+        other_device,
+        session_bid="second",
+        rotation_enabled=False,
+        admission_mode=LiveAdmissionMode.SERVER_SESSION,
+    )
+    _complete(app, other_device, second)
+    _retire(app, first_request, first)
+
+    assert admission.current_admission(
+        app,
+        other_device,
+        session_bid="second",
+        admission_revision=str(second.data["admission_revision"]),
+    )
+    global_key = _keys(app, first_request)[0]
+    assert client.zscore(global_key, first.lease.lease_id)
+
+
+def test_gpt_replacements_charge_once_at_registration_and_age_individually(
+    ready_app: Flask,
+    real_redis: RedisHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = real_redis.client
+    app = ready_app
+    script = admission._ADMISSION_SCRIPT
+    initial = _request(client)
+    simulated_offset = 0
+
+    def advance_to(minute: int) -> None:
+        nonlocal simulated_offset
+        simulated_offset = minute * 60_000
+        monkeypatch.setattr(
+            admission,
+            "_ADMISSION_SCRIPT",
+            script.replace(
+                "local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)",
+                f"local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000) + {simulated_offset}",
+            ),
+        )
+
+    def create(
+        target: admission.AdmissionRequest,
+    ) -> admission.AdmissionResult:
+        return admission.begin_admission(
+            app,
+            target,
+            session_bid=uuid.uuid4().hex,
+            rotation_enabled=False,
+            register_on_connect=target.gpt_replace,
+            admission_mode=LiveAdmissionMode.SERVER_SESSION,
+            worker_id="gpt-worker",
+        )
+
+    def register(
+        target: admission.AdmissionRequest, result: admission.AdmissionResult
+    ) -> dict[str, object]:
+        return admission.register_admission(
+            app,
+            target,
+            session_bid=str(result.data["session_bid"]),
+            admission_revision=str(result.data["admission_revision"]),
+            rotation_enabled=False,
+        )
+
+    def replace_current(
+        target: admission.AdmissionRequest,
+        result: admission.AdmissionResult,
+    ) -> admission.AdmissionRequest:
+        return replace(
+            target,
+            request_bid=_request_id(_now_ms(client) + simulated_offset),
+            expected_admission_revision=str(result.data["admission_revision"]),
+            replace_session_bid=str(result.data["session_bid"]),
+            gpt_replace=True,
+        )
+
+    current_request = initial
+    current = create(initial)
+    _complete(app, initial, current)
+    for minute in (0, 4, 9):
+        advance_to(minute)
+        attempts = [replace_current(current_request, current) for _ in range(2)]
+        with ThreadPoolExecutor(max_workers=2) as tabs:
+            results = list(tabs.map(create, attempts))
+        [(current_request, current)] = [
+            (target, result)
+            for target, result in zip(attempts, results, strict=True)
+            if result.lease is not None
+        ]
+        assert [
+            result.data["error_code"] for result in results if result.lease is None
+        ] == ["ownership_conflict"]
+        _complete(app, current_request, current)
+        issued = admission.admission_status(
+            app, current_request, rotation_enabled=False
+        )
+        assert issued["registration_status"] == "pending"
+        assert register(current_request, current)["registration_status"] == "registered"
+        assert register(current_request, current)["registration_status"] == "registered"
+        replay = create(current_request)
+        assert replay.lease is None
+        assert replay.data["registration_status"] == "registered"
+    advance_to(14)
+    refused = create(replace_current(current_request, current))
+    assert refused.data["error_code"] == "restart_limit"
+    assert "retry_after_ms" not in refused.data
+    assert admission.current_admission(
+        app,
+        current_request,
+        session_bid=str(current.data["session_bid"]),
+        admission_revision=str(current.data["admission_revision"]),
+    )
+
+    advance_to(15)
+    successor = replace_current(current_request, current)
+    admitted = create(successor)
+    _complete(app, successor, admitted)
+    assert register(successor, admitted)["registration_status"] == "registered"
+    assert (
+        create(replace_current(successor, admitted)).data["error_code"]
+        == "restart_limit"
+    )
+
+
+def test_gpt_and_gemini_cannot_take_over_each_others_current_owner(
+    ready_app: Flask,
+    real_redis: RedisHarness,
+) -> None:
+    app = ready_app
+    client = real_redis.client
+    for first_provider in ("openai", "google"):
+        first = _request(client, user_bid=first_provider)
+        owner = admission.begin_admission(
+            app,
+            first,
+            session_bid=first_provider,
+            rotation_enabled=True,
+            admission_mode=(
+                LiveAdmissionMode.SERVER_SESSION
+                if first_provider == "openai"
+                else LiveAdmissionMode.BROWSER_CREDENTIAL
+            ),
+        )
+        _complete(app, first, owner)
+        takeover = _request(
+            client,
+            user_bid=first_provider,
+            takeover=True,
+            expected_admission_revision=str(owner.data["admission_revision"]),
+        )
+        denied = admission.begin_admission(
+            app,
+            takeover,
+            session_bid=f"{first_provider}-other",
+            rotation_enabled=True,
+            admission_mode=(
+                LiveAdmissionMode.SERVER_SESSION
+                if first_provider == "google"
+                else LiveAdmissionMode.BROWSER_CREDENTIAL
+            ),
+        )
+        assert denied.data["error_code"] == "ownership_conflict"
+        replacement = _successor(
+            client, first, owner, gpt_replace=first_provider == "google"
+        )
+        denied_replacement = admission.begin_admission(
+            app,
+            replacement,
+            session_bid=f"{first_provider}-replacement",
+            rotation_enabled=True,
+            admission_mode=(
+                LiveAdmissionMode.SERVER_SESSION
+                if first_provider == "google"
+                else LiveAdmissionMode.BROWSER_CREDENTIAL
+            ),
+        )
+        assert denied_replacement.data["error_code"] == "ownership_conflict"
+        assert admission.current_admission(
+            app,
+            first,
+            session_bid=first_provider,
+            admission_revision=str(owner.data["admission_revision"]),
+        )
+
+
+def test_gpt_cannot_replace_a_pre_upgrade_owner_without_a_provider_marker(
+    ready_app: Flask,
+    real_redis: RedisHarness,
+) -> None:
+    client = real_redis.client
+    first = _request(client)
+    owner = _begin(ready_app, first)
+    _complete(ready_app, first, owner)
+    head_key = _keys(ready_app, first, owner)[3]
+    head = _read_json(client, head_key)
+    del head["gpt"]
+    client.set(head_key, json.dumps(head), keepttl=True)
+
+    replacement = admission.begin_admission(
+        ready_app,
+        _successor(client, first, owner, gpt_replace=True),
+        session_bid="replacement",
+        rotation_enabled=True,
+        admission_mode=LiveAdmissionMode.SERVER_SESSION,
+    )
+    assert replacement.data["error_code"] == "ownership_conflict"
+    assert _read_json(client, head_key) == head
+
+
+def test_failed_gpt_handover_and_unregistered_connection_leave_restart_allowance(
+    ready_app: Flask,
+    real_redis: RedisHarness,
+) -> None:
+    app = ready_app
+    app.config["GEMINI_LIVE_USER_MINT_RATE_LIMIT"] = 10
+    client = real_redis.client
+
+    def start(target: admission.AdmissionRequest) -> admission.AdmissionResult:
+        return admission.begin_admission(
+            app,
+            target,
+            session_bid=uuid.uuid4().hex,
+            rotation_enabled=True,
+            admission_mode=LiveAdmissionMode.SERVER_SESSION,
+            register_on_connect=target.gpt_replace,
+        )
+
+    initial_request = _request(client)
+    initial = start(initial_request)
+    _complete(app, initial_request, initial)
+    failure_request = _successor(client, initial_request, initial, gpt_replace=True)
+    fail = start(failure_request)
+    assert fail.lease is not None
+    assert not admission.current_admission(
+        app,
+        initial_request,
+        session_bid=str(initial.data["session_bid"]),
+        admission_revision=str(initial.data["admission_revision"]),
+    )
+    admission.fail_admission(app, failure_request, fail, undisclosed=False)
+    assert (
+        admission.admission_status(
+            app,
+            failure_request,
+            rotation_enabled=True,
+        )["operation_status"]
+        == "failed"
+    )
+    assert start(failure_request).lease is None
+
+    next_request = _request(client)
+    next_owner = start(next_request)
+    _complete(app, next_request, next_owner)
+    unregistered = _successor(client, next_request, next_owner, gpt_replace=True)
+    issued = start(unregistered)
+    _complete(app, unregistered, issued)
+    _retire(app, unregistered, issued)
+    assert (
+        admission.register_admission(
+            app,
+            unregistered,
+            session_bid=str(issued.data["session_bid"]),
+            admission_revision=str(issued.data["admission_revision"]),
+            rotation_enabled=True,
+        )["error_code"]
+        == "ownership_conflict"
+    )
+
+    current_request = _request(client)
+    current = start(current_request)
+    _complete(app, current_request, current)
+    for _ in range(3):
+        current_request = _successor(client, current_request, current, gpt_replace=True)
+        current = start(current_request)
+        _complete(app, current_request, current)
+        registered = admission.register_admission(
+            app,
+            current_request,
+            session_bid=str(current.data["session_bid"]),
+            admission_revision=str(current.data["admission_revision"]),
+            rotation_enabled=True,
+        )
+        assert registered["registration_status"] == "registered"
+    assert (
+        start(_successor(client, current_request, current, gpt_replace=True)).data[
+            "error_code"
+        ]
+        == "restart_limit"
+    )
+
+    independent = _request(client, user_bid="independent-student")
+    independent_owner = start(independent)
+    _complete(app, independent, independent_owner)
+    assert start(
+        _successor(client, independent, independent_owner, gpt_replace=True)
+    ).lease

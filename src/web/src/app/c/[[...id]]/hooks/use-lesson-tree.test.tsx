@@ -124,6 +124,29 @@ describe('useLessonTree reload with streamed and recovered progress', () => {
     mockPreviewMode = false;
   });
 
+  it.each(['openai', 'google'])(
+    'carries the %s Live provider only on the lesson that supplied it',
+    async provider => {
+      const catalog = outline('in_progress');
+      Object.assign(catalog.outline_items[0].children[0], {
+        follow_up_mode: 'live_voice',
+        live_provider: provider,
+      });
+      mockGetLessonTree.mockResolvedValueOnce(catalog);
+      const { result } = renderHook(() => useLessonTree('course-1'));
+      await act(async () => {
+        await result.current.loadTree('chapter-1', 'lesson-1');
+      });
+
+      const lessons = result.current.tree?.catalogs[0].lessons;
+      expect(lessons?.[0]).toMatchObject({
+        follow_up_mode: 'live_voice',
+        live_provider: provider,
+      });
+      expect(lessons?.[1]).not.toHaveProperty('live_provider');
+    },
+  );
+
   it('keeps lesson and chapter patches that arrived after a reload started', async () => {
     let finishReload!: (value: ReturnType<typeof outline>) => void;
     mockGetLessonTree.mockResolvedValueOnce(outline('in_progress'));

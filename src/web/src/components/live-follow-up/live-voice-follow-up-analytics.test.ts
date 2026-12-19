@@ -516,6 +516,9 @@ describe('live voice follow-up analytics contract', () => {
       'network_error',
       'websocket_failed',
       'server_error',
+      'reply_timeout',
+      'restart_limit',
+      'text_failed',
       'unknown',
     ]);
     expect(LIVE_VOICE_FOLLOW_UP_END_REASONS).toEqual([

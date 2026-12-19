@@ -1,12 +1,18 @@
-"""Stable Gemini Live follow-up model and voice contracts."""
+"""Stable Live follow-up model and voice contracts."""
 
 from __future__ import annotations
 
 import json
 from typing import Literal
 
-from flaskr.service.config import get_config
+from flaskr.service.config import get_cached_config, get_config
 
+LIVE_FOLLOW_UP_SESSION_SECONDS = 15 * 60
+LIVE_FOLLOW_UP_SESSION_MS = LIVE_FOLLOW_UP_SESSION_SECONDS * 1000
+
+GPT_LIVE_MODEL_ID = "gpt-live-1.1"
+GPT_LIVE_VOICES = ("marin", "cedar", "stone", "willow", "pearl", "meridian")
+DEFAULT_GPT_LIVE_VOICE = GPT_LIVE_VOICES[0]
 GEMINI_LIVE_MODEL_ID = "gemini-3.8-live"
 GEMINI_LIVE_MODEL_ALLOWLIST = frozenset({GEMINI_LIVE_MODEL_ID})
 # Protocol identity is broader than availability: unsupported Live-only models
@@ -65,6 +71,29 @@ def _config_bool(value: object) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def is_gpt_live_enabled(*, cached: bool = False) -> bool:
+    """Enable paid GPT sessions only with an explicit opt-in and a server key."""
+    read = get_cached_config if cached else get_config
+    return _config_bool(read("GPT_LIVE_ENABLED", default=False)) and bool(
+        str(read("OPENAI_API_KEY") or "").strip()
+    )
+
+
+def live_provider(model: object) -> Literal["openai", "google"] | None:
+    """Resolve protocol identity independently of the deployment configuration."""
+    name = str(model or "").strip()
+    if name == GPT_LIVE_MODEL_ID:
+        return "openai"
+    if name in GEMINI_LIVE_ONLY_MODEL_IDS:
+        return "google"
+    return None
+
+
+def live_usage_provider(model: object) -> Literal["openai", "gemini"]:
+    """Keep legacy usage and diagnostic provider labels aligned."""
+    return "openai" if live_provider(model) == "openai" else "gemini"
+
+
 def is_gemini_live_enabled() -> bool:
     """Return whether the global Gemini Live kill switch is enabled."""
     return _config_bool(get_config("GEMINI_LIVE_ENABLED", default=False))
@@ -77,7 +106,7 @@ def is_gemini_live_rotation_enabled() -> bool:
 
 def is_live_follow_up_model(model: object) -> bool:
     """Identify known Live-only models, including unavailable selections."""
-    return str(model or "").strip() in GEMINI_LIVE_ONLY_MODEL_IDS
+    return live_provider(model) is not None
 
 
 def get_follow_up_interaction_mode(model: object) -> FollowUpInteractionMode:
@@ -125,7 +154,13 @@ def normalize_live_follow_up_provider_config(
 
     voice_value = config.get("live_voice")
     normalized_voice = str(voice_value or "").strip()
-    if normalized_voice and normalized_voice not in GEMINI_LIVE_VOICE_IDS:
+    owner = live_provider(model)
+    voices = {
+        "openai": GPT_LIVE_VOICES,
+        "google": GEMINI_LIVE_VOICE_IDS,
+        None: GEMINI_LIVE_VOICE_IDS.union(GPT_LIVE_VOICES),
+    }[owner]
+    if normalized_voice and normalized_voice not in voices:
         return {
             "provider": provider,
             "mode": mode,
@@ -145,7 +180,9 @@ def normalize_live_follow_up_provider_config(
                 "mode": mode,
                 "config": config,
             }, "mode"
-        config["live_voice"] = normalized_voice or DEFAULT_GEMINI_LIVE_VOICE
+        config["live_voice"] = normalized_voice or (
+            DEFAULT_GPT_LIVE_VOICE if owner == "openai" else DEFAULT_GEMINI_LIVE_VOICE
+        )
     elif normalized_voice:
         # Preserve a valid teacher selection when switching temporarily back to
         # a text follow-up model.

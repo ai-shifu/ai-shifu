@@ -147,3 +147,7 @@
     transform: rotate(1turn);
   }
 }
+
+.action.blocked::before {
+  background: #64748b;
+}

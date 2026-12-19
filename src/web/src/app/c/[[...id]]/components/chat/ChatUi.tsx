@@ -45,6 +45,7 @@ interface ChatUiProps {
   onPurchased: () => void;
   lessonTitle?: string;
   lessonStatus?: string;
+  liveProvider?: 'openai' | 'google';
   followUpMode?: 'text' | 'live_voice' | 'disabled';
   runtimeReady?: boolean;
   onRetryOutline?: () => void;
@@ -75,6 +76,7 @@ export const ChatUi = ({
   onPurchased,
   lessonTitle = '',
   lessonStatus = '',
+  liveProvider,
   followUpMode = 'text',
   runtimeReady = true,
   onRetryOutline,
@@ -242,6 +244,7 @@ export const ChatUi = ({
           titleLanguage={titleLanguage}
           contentLanguage={contentLanguage}
           lessonStatus={lessonStatus}
+          liveProvider={liveProvider}
           followUpMode={followUpMode}
           className={styles.chatComponents}
           previewMode={previewMode}

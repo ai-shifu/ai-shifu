@@ -6,6 +6,7 @@ export type ShifuSettingSaveAnalyticsInput = {
   ttsEnabled: boolean;
   defaultListenModeEnabled: boolean;
   useLearnerLanguage: boolean;
+  liveModel?: string;
   followUpMode: 'text' | 'live_voice';
   price: number;
   mainModelIndex?: ModelIndex | null;
@@ -25,6 +26,7 @@ export const buildShifuSettingSaveAnalytics = ({
   ttsEnabled,
   defaultListenModeEnabled,
   useLearnerLanguage,
+  liveModel,
   followUpMode,
   price,
   mainModelIndex,
@@ -38,6 +40,13 @@ export const buildShifuSettingSaveAnalytics = ({
   default_listen_mode_enabled: ttsEnabled && defaultListenModeEnabled,
   use_learner_language: useLearnerLanguage,
   follow_up_mode: followUpMode,
+  ...(followUpMode !== 'live_voice'
+    ? {}
+    : liveModel === 'gpt-live-1.1'
+      ? { live_provider: 'openai' }
+      : liveModel === 'gemini-3.8-live'
+        ? { live_provider: 'google' }
+        : {}),
   main_model_index: normalizeIndex(mainModelIndex),
   follow_up_model_index:
     followUpMode === 'live_voice'

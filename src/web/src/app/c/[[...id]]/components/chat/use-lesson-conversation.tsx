@@ -338,6 +338,7 @@ function useLessonConversation({
   const [attemptFollowUp, setAttemptFollowUp] = useState<{
     scope: string;
     mode: LessonFollowUpMode;
+    provider?: 'openai' | 'google';
   } | null>(null);
   // const [lastInteractionBlock, setLastInteractionBlock] =
   //   useState<ChatContentItem | null>(null);
@@ -1680,7 +1681,11 @@ function useLessonConversation({
       }
       const mode = recordResp?.follow_up_mode;
       if (mode === 'text' || mode === 'live_voice' || mode === 'disabled') {
-        setAttemptFollowUp({ scope: lessonRunContentCacheKey, mode });
+        setAttemptFollowUp({
+          scope: lessonRunContentCacheKey,
+          mode,
+          provider: recordResp.live_provider,
+        });
       }
 
       if (recordResp?.elements?.length > 0) {
@@ -2876,6 +2881,10 @@ function useLessonConversation({
 
   return {
     items,
+    attemptLiveProvider:
+      attemptFollowUp?.scope === lessonRunContentCacheKey
+        ? attemptFollowUp.provider
+        : undefined,
     attemptFollowUpMode:
       attemptFollowUp?.scope === lessonRunContentCacheKey
         ? attemptFollowUp.mode

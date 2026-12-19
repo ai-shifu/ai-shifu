@@ -128,7 +128,8 @@
   "imageFormatHint": "ใช้บนการ์ดหลักสูตรและหน้าผู้เรียน รองรับ JPG หรือ PNG{hasLimit, select, true { สูงสุด {maxSize}} other {}} แนะนำอัตราส่วน 1:1",
   "inputKeywords": "กรอกคีย์เวิร์ดแล้วกด Enter",
   "keywords": "คีย์เวิร์ดหลักสูตร",
-  "liveVoiceDescription": "เลือกเสียงสำเร็จรูปของ Gemini สำหรับการถามต่อแบบเสียงสด",
+  "liveModelLabel": "โมเดลเสียงสด",
+  "liveVoiceDescription": "เลือกเสียงสำหรับโมเดลที่เลือก",
   "liveVoiceLabel": "เสียงสนทนาสด",
   "liveVoicePreviewHint": "บันทึกการตั้งค่านี้ก่อน แล้วคลิกถามต่อในหน้าตัวอย่างหลักสูตรเพื่อทดลองการสนทนาด้วยเสียงแบบเต็มรูปแบบ",
   "liveVoiceStyles": {

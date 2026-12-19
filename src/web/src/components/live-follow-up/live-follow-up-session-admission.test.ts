@@ -1,7 +1,9 @@
 import {
   createLiveFollowUpSession,
+  endLiveFollowUpSession,
   getLiveFollowUpOperationStatus,
   getLiveFollowUpOwner,
+  registerGptLiveSession,
   type LiveFollowUpOperationResult,
   type LiveFollowUpSessionRequest,
 } from '@/lib/live-voice-follow-up';
@@ -14,8 +16,10 @@ import {
 jest.mock('@/lib/live-voice-follow-up', () => ({
   ...jest.requireActual('@/lib/live-voice-follow-up'),
   createLiveFollowUpSession: jest.fn(),
+  endLiveFollowUpSession: jest.fn(),
   getLiveFollowUpOperationStatus: jest.fn(),
   getLiveFollowUpOwner: jest.fn(),
+  registerGptLiveSession: jest.fn(),
 }));
 jest.mock('@/lib/request', () => ({
   __esModule: true,
@@ -77,6 +81,369 @@ describe('Live follow-up controlled admission', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  const gptOffer = { ...target, webrtc_offer: 'sdp' };
+  const startGpt = () =>
+    admission.create('course', 'lesson', gptOffer, current);
+
+  it.each(['issued', 'mismatched', 'replaced', 'failed'])(
+    'retires only its own issued lost GPT offer (%s)',
+    async state => {
+      const end = jest.mocked(endLiveFollowUpSession).mockResolvedValue({});
+      create.mockRejectedValueOnce(new TypeError('connection lost'));
+      status.mockImplementationOnce(async () =>
+        statusResult({
+          ...(state === 'mismatched' ? { request_bid: 'other' } : {}),
+          operation_status: state === 'failed' ? 'failed' : 'issued',
+          ownership_current: state !== 'replaced',
+          rotation_enabled: false,
+        }),
+      );
+
+      await expect(startGpt()).rejects.toHaveProperty(
+        'reason',
+        'response_lost',
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(status).toHaveBeenCalledTimes(1);
+      expect(end.mock.calls).toEqual(
+        state === 'issued'
+          ? [['session-1', 'connection_error', expect.any(AbortSignal)]]
+          : [],
+      );
+    },
+  );
+
+  it('preserves a pending GPT offer and retry hint while retiring it in the background', async () => {
+    jest.useFakeTimers();
+    const end = jest.mocked(endLiveFollowUpSession).mockResolvedValue({});
+    create.mockImplementationOnce(async () =>
+      statusResult({ operation_status: 'pending', retry_after_ms: 350 }),
+    );
+    status.mockImplementationOnce(async () => statusResult());
+    await expect(startGpt()).rejects.toMatchObject({
+      reason: 'pending',
+      retryAfterMs: 350,
+    });
+    await jest.advanceTimersByTimeAsync(349);
+    expect(status).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledWith(
+      'session-1',
+      'connection_error',
+      expect.any(AbortSignal),
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports failure before resolving a missing lost offer and holds manual Send until retirement', async () => {
+    jest.useFakeTimers();
+    let confirmEnd!: () => void;
+    const end = jest.mocked(endLiveFollowUpSession).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          confirmEnd = () => resolve({});
+        }),
+    );
+    create.mockRejectedValueOnce(new TypeError('connection lost'));
+    status
+      .mockImplementationOnce(async () =>
+        statusResult({ operation_status: 'missing', ownership_current: false }),
+      )
+      .mockImplementationOnce(async () =>
+        statusResult({ operation_status: 'pending', retry_after_ms: 100 }),
+      )
+      .mockImplementationOnce(async () => statusResult());
+    const lost = admission.create(
+      'course',
+      'lesson',
+      { ...gptOffer, initial_question: 'retained draft' },
+      current,
+    );
+    await expect(lost).rejects.toHaveProperty('reason', 'response_lost');
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(end).not.toHaveBeenCalled();
+
+    create.mockImplementationOnce(async (_, __, body) => ({
+      session_bid: 'new',
+      webrtc_answer: 'answer',
+      request_bid: body.request_bid,
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+      expires_in_ms: 15000,
+    }));
+    const retry = admission.create(
+      'course',
+      'lesson',
+      {
+        ...gptOffer,
+        webrtc_offer: 'new-sdp',
+        initial_question: 'retained draft',
+      },
+      current,
+    );
+    await jest.advanceTimersByTimeAsync(599);
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(end).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(end).toHaveBeenCalledWith(
+      'session-1',
+      'connection_error',
+      expect.any(AbortSignal),
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(
+      status.mock.calls.map(([, , requestBid, probeTarget]) => ({
+        requestBid,
+        probeTarget,
+      })),
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        requestBid: create.mock.calls[0][2].request_bid,
+        probeTarget: target,
+      })),
+    );
+
+    confirmEnd();
+    await expect(retry).resolves.toMatchObject({ session_bid: 'new' });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][2].request_bid).not.toBe(
+      create.mock.calls[0][2].request_bid,
+    );
+  });
+
+  it('bounds a missing operation and releases a deliberate new attempt', async () => {
+    jest.useFakeTimers();
+    create.mockRejectedValueOnce(new TypeError('connection lost'));
+    status.mockImplementation(async () =>
+      statusResult({ operation_status: 'missing', ownership_current: false }),
+    );
+    await expect(startGpt()).rejects.toHaveProperty('reason', 'response_lost');
+
+    create.mockResolvedValueOnce({
+      session_bid: 'new',
+      webrtc_answer: 'answer',
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+    });
+    const retry = startGpt();
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(create).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(retry).resolves.toHaveProperty('session_bid', 'new');
+    expect(endLiveFollowUpSession).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('aborts a stalled status probe at the recovery deadline', async () => {
+    jest.useFakeTimers();
+    create.mockRejectedValueOnce(new TypeError('connection lost'));
+    status.mockImplementationOnce(
+      (_course, _outline, _request, _target, signal) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
+    await expect(startGpt()).rejects.toHaveProperty('reason', 'response_lost');
+
+    create.mockResolvedValueOnce({
+      session_bid: 'new',
+      webrtc_answer: 'answer',
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+    });
+    const retry = startGpt();
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(status.mock.calls[0][4]?.aborted).toBe(false);
+    expect(create).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(retry).resolves.toHaveProperty('session_bid', 'new');
+    expect(status.mock.calls[0][4]?.aborted).toBe(true);
+    expect(endLiveFollowUpSession).not.toHaveBeenCalled();
+  });
+
+  it('holds a new GPT POST behind a stalled offer and aborts the old request before recovery', async () => {
+    jest.useFakeTimers();
+    create.mockImplementationOnce(
+      (_course, _outline, _body, signal) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
+    status.mockImplementationOnce(async () =>
+      statusResult({ operation_status: 'failed', ownership_current: false }),
+    );
+    const first = expect(startGpt()).rejects.toHaveProperty(
+      'reason',
+      'response_lost',
+    );
+    await jest.advanceTimersByTimeAsync(1);
+    expect(create).toHaveBeenCalledTimes(1);
+
+    create.mockResolvedValueOnce({
+      session_bid: 'new',
+      webrtc_answer: 'answer',
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+    });
+    const retry = startGpt();
+    await jest.advanceTimersByTimeAsync(19_998);
+    expect(create.mock.calls[0][3]?.aborted).toBe(false);
+    expect(create).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await first;
+    await expect(retry).resolves.toHaveProperty('session_bid', 'new');
+    expect(create.mock.calls[0][3]?.aborted).toBe(true);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(endLiveFollowUpSession).not.toHaveBeenCalled();
+  });
+
+  it('does not block the next GPT attempt on a definitively rejected offer', async () => {
+    create.mockImplementationOnce(async (_, __, body) =>
+      statusResult({
+        request_bid: body.request_bid,
+        operation_status: 'rejected',
+        error_code: 'restart_limit',
+      }),
+    );
+    await expect(startGpt()).rejects.toHaveProperty('reason', 'restart_limit');
+    create.mockResolvedValueOnce({
+      session_bid: 'new',
+      webrtc_answer: 'answer',
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+    });
+    await expect(startGpt()).resolves.toHaveProperty('session_bid', 'new');
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it('admits fresh typed GPT starts after End without a credential lookup or retaining the draft', async () => {
+    const payload = {
+      ...target,
+      webrtc_offer: 'sdp',
+      initial_question: 'private text',
+    };
+    create.mockImplementation(async (_, __, body) => ({
+      session_bid: 'gpt',
+      webrtc_answer: 'answer',
+      request_bid: body.request_bid,
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+      expires_in_ms: 15000,
+    }));
+    await admission.create('course', 'lesson', payload, current);
+    expect(create.mock.calls[0][2]).toMatchObject(payload);
+    expect(JSON.stringify(admission)).not.toMatch(/private text|sdp/);
+    jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
+      operation_status: 'retired',
+      admission_revision: 'old',
+      rotation_enabled: true,
+    });
+    const report = jest.fn();
+    await admission.create('course', 'lesson', payload, current, report);
+    expect(report).toHaveBeenCalledWith('user_start');
+    expect(create.mock.calls[1][2].operation).toBe('create');
+    expect(status).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces only the matching GPT owner and reconciles a lost registration without resending input', async () => {
+    const payload = {
+      ...target,
+      webrtc_offer: 'sdp',
+      initial_question: 'private text',
+      visible_messages: [{ role: 'user' as const, text: 'private context' }],
+      operation: 'replace' as const,
+      replace_session_bid: 'prior',
+      expected_admission_revision: 'r1',
+    };
+    jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
+      operation_status: 'issued',
+      admission_revision: 'r1',
+      rotation_enabled: false,
+    });
+    create.mockImplementation(async (_, __, body) => ({
+      session_bid: 'session-1',
+      webrtc_answer: 'answer',
+      request_bid: body.request_bid,
+      admission_revision: 'revision-1',
+      registration_status: 'pending',
+      heartbeat_interval_ms: 3000,
+      expires_at: '',
+      expires_in_ms: 15000,
+    }));
+    const session = await admission.create(
+      'course',
+      'lesson',
+      payload,
+      current,
+    );
+    expect(create.mock.calls[0][2]).toMatchObject(payload);
+    expect(JSON.stringify(admission)).not.toMatch(/private|sdp/);
+    jest
+      .mocked(registerGptLiveSession)
+      .mockRejectedValueOnce(new Error('lost'));
+    status.mockResolvedValueOnce(
+      statusResult({ registration_status: 'registered' }),
+    );
+    await admission.register(session);
+    jest
+      .mocked(registerGptLiveSession)
+      .mockResolvedValueOnce(
+        statusResult({
+          operation_status: 'rejected',
+          error_code: 'admission_unavailable',
+        }),
+      )
+      .mockResolvedValueOnce(
+        statusResult({ registration_status: 'registered' }),
+      );
+    status.mockResolvedValueOnce(
+      statusResult({ registration_status: 'pending' }),
+    );
+    await admission.register(session);
+    expect(registerGptLiveSession).toHaveBeenCalledTimes(3);
+    expect(status.mock.calls[0][3]).toEqual({
+      ...target,
+      operation: 'replace',
+      replace_session_bid: 'prior',
+      expected_admission_revision: 'r1',
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    await expect(
+      admission.create(
+        'course',
+        'lesson',
+        { ...payload, expected_admission_revision: 'wrong' },
+        current,
+      ),
+    ).rejects.toHaveProperty('reason', 'ownership_conflict');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the start of the GPT request as a conservative expiry bound', async () => {
+    const now = jest.spyOn(performance, 'now').mockReturnValue(0);
+    create.mockImplementationOnce(async () => {
+      now.mockReturnValue(4000);
+      return {
+        session_bid: 's',
+        webrtc_answer: 'sdp',
+        expires_at: '',
+        expires_in_ms: 5000,
+        heartbeat_interval_ms: 3000,
+      };
+    });
+    const session = await admission.create(
+      'course',
+      'lesson',
+      { ...target, webrtc_offer: 'sdp' },
+      current,
+    );
+    expect(session.expires_in_ms).toBe(1000);
   });
 
   it('generates a timestamped cryptographically random UUIDv7', () => {
@@ -89,9 +456,9 @@ describe('Live follow-up controlled admission', () => {
     expect(createLiveFollowUpRequestBid(timestamp)).not.toBe(id);
   });
 
-  it('a fresh page takes over with server-discovered revision, never an old token', async () => {
+  it('a fresh page replaces a retired server-discovered revision, never an old token', async () => {
     jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
-      operation_status: 'issued',
+      operation_status: 'retired',
       admission_revision: 'old-revision',
       rotation_enabled: true,
     });
@@ -116,14 +483,37 @@ describe('Live follow-up controlled admission', () => {
     expect(JSON.stringify(admission)).not.toMatch(/secret|prompt|history/);
   });
 
+  it.each([true, false])(
+    'does not displace the active owner with rotation=%s',
+    async rotation_enabled => {
+      jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
+        operation_status: 'issued',
+        admission_revision: 'current',
+        rotation_enabled,
+      });
+      await expect(
+        admission.create('course', 'lesson', target, current),
+      ).rejects.toHaveProperty('reason', 'ownership_conflict');
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
   it('waits only for the original pending issuance and never follows a new owner', async () => {
     jest.useFakeTimers();
     try {
-      jest
-        .mocked(getLiveFollowUpOwner)
+      // The previous request reached the server but its reply was lost.
+      create.mockRejectedValueOnce(new Error('lost response'));
+      await expect(
+        admission.create('course-1', 'outline-1', target, current),
+      ).rejects.toThrow('lost response');
+      status.mockResolvedValueOnce(
+        statusResult({ operation_status: 'pending' }),
+      );
+      const owner = jest.mocked(getLiveFollowUpOwner);
+      owner
         .mockResolvedValueOnce({
           operation_status: 'pending',
-          admission_revision: 'old',
+          admission_revision: 'revision-1',
           rotation_enabled: true,
         })
         .mockResolvedValueOnce({
@@ -136,14 +526,25 @@ describe('Live follow-up controlled admission', () => {
         'outline-1',
         target,
         current,
+        undefined,
+        false,
       );
       const rejected = expect(pending).rejects.toHaveProperty(
         'reason',
         'ownership_conflict',
       );
-      await jest.advanceTimersByTimeAsync(500);
+      await jest.advanceTimersByTimeAsync(499);
+      expect(status).toHaveBeenCalledWith(
+        'course-1',
+        'outline-1',
+        create.mock.calls[0][2].request_bid,
+        target,
+      );
+      expect(owner).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(1);
       await rejected;
-      expect(create).not.toHaveBeenCalled();
+      expect(owner).toHaveBeenCalledTimes(3);
+      expect(create).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
     }
@@ -188,7 +589,7 @@ describe('Live follow-up controlled admission', () => {
 
   it('queries metadata once after a lost takeover response without repeating issuance', async () => {
     jest.mocked(getLiveFollowUpOwner).mockResolvedValue({
-      operation_status: 'issued',
+      operation_status: 'retired',
       admission_revision: 'previous-revision',
       rotation_enabled: true,
     });
@@ -328,6 +729,50 @@ describe('Live follow-up controlled admission', () => {
     });
     await admission.create('course-1', 'outline-1', target, current);
     expect(status.mock.calls[1][2]).toBe(firstId);
+  });
+
+  it('applies clock correction to the next manual GPT start without replaying the offer', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const serverTime = '2026-09-05T00:00:00Z';
+    create.mockImplementationOnce(async (_course, _outline, payload) => ({
+      request_bid: payload.request_bid!,
+      operation_status: 'rejected',
+      error_code: 'stale_request',
+      rotation_enabled: false,
+      server_time: serverTime,
+    }));
+    const start = (offer: string) =>
+      admission.create(
+        'course',
+        'lesson',
+        { ...target, webrtc_offer: offer },
+        current,
+      );
+    await expect(start('initial')).rejects.toHaveProperty(
+      'reason',
+      'stale_request',
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(3500);
+    create.mockResolvedValueOnce({
+      session_bid: 'second',
+      webrtc_answer: 'answer',
+      expires_at: '',
+      heartbeat_interval_ms: 3000,
+    });
+    await expect(start('fresh')).resolves.toHaveProperty(
+      'session_bid',
+      'second',
+    );
+    expect(
+      create.mock.calls.map(([, , payload]) => payload.webrtc_offer),
+    ).toEqual(['initial', 'fresh']);
+    const corrected = create.mock.calls[1][2].request_bid!;
+    expect(parseInt(corrected.replaceAll('-', '').slice(0, 12), 16)).toBe(
+      Date.parse(serverTime) + 2500,
+    );
+    expect(status).not.toHaveBeenCalled();
   });
 
   it('corrects clock only once after a confirmed pre-mint stale request', async () => {

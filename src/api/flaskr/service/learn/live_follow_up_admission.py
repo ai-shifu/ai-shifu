@@ -32,6 +32,8 @@ from .live_follow_up_capacity import (
     _require_redis,
     default_live_follow_up_worker_id,
 )
+from .live_follow_up_config import LIVE_FOLLOW_UP_SESSION_MS
+from .live_transport import LiveAdmissionMode
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -39,6 +41,8 @@ if TYPE_CHECKING:
     from flask import Flask
 
 _ERROR_UNAVAILABLE = "admission_unavailable"
+_RESTART_WINDOW_MS = 15 * 60 * 1000
+_RESTART_LIMIT = 3
 
 # INFO and TIME are evaluated inside the same transaction as reservations. A
 # preflight outside Lua would leave a restart/restore race before admission.
@@ -48,7 +52,7 @@ local generation = string.match(server, 'run_id:([^\r\n]+)')
 if not generation then return rejected('admission_unavailable') end
 local marker = read(accounting_key)
 if not marker or marker.generation ~= generation then
-    marker = {generation=generation, safe_after_ms=now + 900000}
+    marker = {generation=generation, safe_after_ms=now + args.session_ms}
     redis.call('SET', accounting_key, cjson.encode(marker))
 end
 if marker.safe_after_ms > now then return rejected('admission_unavailable', marker.safe_after_ms-now) end
@@ -99,6 +103,13 @@ local function public(op, head)
         session_bid=op.session_bid, admission_revision=op.admission_revision,
         ownership_current=owner_matches(head, op) or false,
         rotation_enabled=args.rotation_enabled}
+    if op.gpt then
+        result.ownership_current = result.ownership_current and (
+            (state == 'pending' and head.state == 'pending') or
+            (state == 'issued' and head.state == 'issued' and head.expires_at_ms > now)
+        )
+    end
+    if state == 'issued' then result.registration_status = op.registration_status end
     if state == 'pending' then result.retry_after_ms = math.min(500, op.deadline_ms-now) end
     return result
 end
@@ -106,9 +117,14 @@ local head = read(KEYS[4])
 local op = read(KEYS[5])
 
 if args.action == 'owner' then
-    if head and head.identity ~= args.identity then return rejected('ownership_conflict') end
     local state = head and head.state or 'missing'
     if state == 'pending' and head.deadline_ms <= now then state = 'retired' end
+    if state == 'issued' and head.expires_at_ms <= now then state = 'retired' end
+    if head and head.identity ~= args.identity then
+        if state ~= 'retired' then return rejected('ownership_conflict') end
+        head = nil
+        state = 'missing'
+    end
     local result = {operation_status=state, rotation_enabled=args.rotation_enabled,
         admission_revision=head and head.admission_revision or cjson.null}
     if state == 'pending' then result.retry_after_ms = math.min(500, head.deadline_ms-now) end
@@ -137,6 +153,29 @@ if args.action == 'current' then
         and head.admission_revision == args.admission_revision
         and head.state == 'issued' and head.expires_at_ms > now or false,
         server_time_ms=now})
+end
+
+-- Confirmation is only authorized for the issued current revision. The same
+-- operation may recover an unknown confirmation result without charging again.
+if args.action == 'register' then
+    if not op or op.target ~= args.target or not owner_matches(head, op)
+        or head.state ~= 'issued' or head.expires_at_ms <= now
+        or op.operation_status ~= 'issued' or op.session_bid ~= args.session_bid
+        or op.admission_revision ~= args.admission_revision or not op.registration_status then
+        return rejected('ownership_conflict')
+    end
+    if op.registration_status ~= 'registered' then
+        if op.gpt_replace then
+            redis.call('ZADD', KEYS[13], 'NX', now, op.request_bid)
+            local latest = redis.call('ZRANGE', KEYS[13], -1, -1, 'WITHSCORES')
+            redis.call('PEXPIREAT', KEYS[13], tonumber(latest[2]) + args.restart_window_ms)
+        end
+        op.registration_status = 'registered'
+        head.registration_pending = false
+        write(KEYS[5], op, math.max(op.expires_at_ms + 300000, now + 1200000))
+        write(KEYS[4], head, math.max(op.expires_at_ms + 300000, now + 1200000))
+    end
+    return cjson.encode(public(op, head))
 end
 
 if args.action == 'retire' then
@@ -215,9 +254,15 @@ redis.call('ZREMRANGEBYSCORE', KEYS[6], '-inf', now-60000)
 redis.call('ZREMRANGEBYSCORE', KEYS[7], '-inf', now-60000)
 redis.call('ZREMRANGEBYSCORE', KEYS[12], '-inf', now)
 
+local active_head = head and head.expires_at_ms > now
+    and (head.state == 'issued' or (head.state == 'pending' and head.deadline_ms > now))
+-- A pre-upgrade head without a provider marker retains ownership until End
+-- or expiry. Replacements require a known owner from the same provider.
+local blocks_gemini_replacement = active_head and head.gpt ~= false
 local predecessor = args.replace_session_bid ~= ''
 if args.takeover then
     if not args.rotation_enabled or args.legacy then return rejected('admission_unavailable') end
+    if args.gpt or blocks_gemini_replacement then return rejected('ownership_conflict') end
     local revision = head and head.admission_revision or ''
     if revision ~= args.expected_admission_revision
         or (head and head.identity ~= args.identity) then return rejected('ownership_conflict') end
@@ -225,13 +270,21 @@ if args.takeover then
         return rejected('pending', math.min(500, head.deadline_ms-now))
     end
 elseif predecessor then
+    if blocks_gemini_replacement and not args.gpt then return rejected('ownership_conflict') end
     if not head or head.session_bid ~= args.replace_session_bid
         or head.admission_revision ~= args.expected_admission_revision
         or head.identity ~= args.identity then return rejected('ownership_conflict') end
     if head.state == 'pending' and head.deadline_ms > now then return rejected('ownership_conflict') end
-    -- A retired head survives a positively undisclosed failure even though its
-    -- risk was rolled back. The credential ledger below, not the head's former
-    -- deadline, enforces the one-credential limit when rotation is disabled.
+    if args.gpt then
+        if not args.gpt_replace or head.gpt ~= true or head.state ~= 'issued'
+            or head.expires_at_ms <= now or head.registration_pending then
+            return rejected('ownership_conflict')
+        end
+        redis.call('ZREMRANGEBYSCORE', KEYS[13], '-inf', now - args.restart_window_ms)
+        if redis.call('ZCARD', KEYS[13]) >= args.restart_limit then
+            return rejected('restart_limit')
+        end
+    end
 elseif head and head.expires_at_ms > now and head.state ~= 'retired'
     and not (head.state == 'pending' and head.deadline_ms <= now) then
     return rejected('ownership_conflict')
@@ -249,11 +302,13 @@ local function quota(key, limit, multiplier, window, scope)
 end
 quota(KEYS[1], args.rotation_enabled and args.global_credential_limit or 24, 1000, 0, 'global_credentials')
 if not args.rotation_enabled then quota(KEYS[2], 6, 1000, 0, 'worker_credentials') end
-quota(KEYS[3], args.rotation_enabled and not args.legacy and args.user_credential_limit or 1, 1000, 0, 'user_credentials')
+if not args.gpt then
+    quota(KEYS[3], args.rotation_enabled and not args.legacy and args.user_credential_limit or 1, 1000, 0, 'user_credentials')
+end
 if not redis.call('ZSCORE', KEYS[12], KEYS[4]) then quota(KEYS[12], args.active_session_limit, 1, 0, 'active_sessions') end
 quota(KEYS[6], args.user_mint_rate_limit, 1, 60000, 'user_mint_rate')
 quota(KEYS[7], args.global_mint_rate_limit, 1, 60000, 'global_mint_rate')
-    local legacy_lease = redis.call('GET', KEYS[9])
+local legacy_lease = not args.gpt and redis.call('GET', KEYS[9])
 if legacy_lease and not redis.call('ZSCORE', KEYS[3], legacy_lease) then
     local remaining = redis.call('PTTL', KEYS[9])
     if remaining < 0 then return rejected('admission_unavailable') end
@@ -262,17 +317,19 @@ if legacy_lease and not redis.call('ZSCORE', KEYS[3], legacy_lease) then
 end
 if delay > 0 then return rejected('capacity_exceeded', delay, capacity_scopes) end
 
-local expiry = now + 900000
+local expiry = now + args.session_ms
 op = {request_bid=args.request_bid, session_bid=args.session_bid,
     admission_revision=args.admission_revision, operation_status='pending',
     target=args.target, identity=args.identity, lease_id=args.lease_id,
+    gpt=args.gpt, gpt_replace=args.gpt_replace,
+    registration_status=args.register_on_connect and 'pending' or nil,
     issued_at_ms=now, expires_at_ms=expiry, deadline_ms=now+15000}
 head = {session_bid=args.session_bid, admission_revision=args.admission_revision,
-    identity=args.identity, state='pending', deadline_ms=op.deadline_ms,
+    identity=args.identity, state='pending', gpt=args.gpt, deadline_ms=op.deadline_ms,
+    registration_pending=args.register_on_connect,
     expires_at_ms=expiry}
 redis.call('ZADD', KEYS[1], expiry/1000, args.lease_id)
 redis.call('ZADD', KEYS[2], expiry/1000, args.lease_id)
-redis.call('ZADD', KEYS[3], expiry/1000, args.lease_id)
 -- Pending ownership lasts only through provisioning; uncertain credentials
 -- remain in the independent risk ledgers until their real expiry.
 redis.call('ZADD', KEYS[12], op.deadline_ms, KEYS[4])
@@ -280,9 +337,12 @@ redis.call('ZADD', KEYS[12], op.deadline_ms, KEYS[4])
 -- its longest lease even if the Redis clock has moved backwards since issuance.
 local worker_last = redis.call('ZRANGE', KEYS[2], -1, -1, 'WITHSCORES')
 redis.call('PEXPIREAT', KEYS[2], math.ceil(tonumber(worker_last[2])*1000))
-redis.call('PEXPIREAT', KEYS[3], expiry)
--- Keep the old user STRING as a compatibility guard, never as the V2 ledger.
-redis.call('SET', KEYS[9], args.lease_id, 'PXAT', expiry)
+if not args.gpt then
+    redis.call('ZADD', KEYS[3], expiry/1000, args.lease_id)
+    redis.call('PEXPIREAT', KEYS[3], expiry)
+    -- The prior Gemini user STRING remains a compatibility guard.
+    redis.call('SET', KEYS[9], args.lease_id, 'PXAT', expiry)
+end
 redis.call('ZADD', KEYS[6], now, args.request_bid)
 redis.call('ZADD', KEYS[7], now, args.identity .. ':' .. args.request_bid)
 redis.call('PEXPIRE', KEYS[6], 60001)
@@ -314,6 +374,7 @@ class AdmissionRequest:
     replace_session_bid: str = ""
     expected_admission_revision: str = ""
     takeover: bool = False
+    gpt_replace: bool = False
 
 
 @dataclass(frozen=True)
@@ -340,6 +401,8 @@ def _target(request: AdmissionRequest) -> str:
     # Preserve existing operation hashes across compatible worker upgrades.
     if not values["takeover"]:
         values.pop("takeover")
+    if not values["gpt_replace"]:
+        values.pop("gpt_replace")
     return _digest(json.dumps(values, sort_keys=True, separators=(",", ":")))
 
 
@@ -365,6 +428,7 @@ def _keys(
         f"{session_prefix}:session:{_digest(session_bid)}",
         f"{prefix}:v2:receipt:{_digest(session_bid)}",
         f"{prefix}:v3:active",
+        f"{prefix}:gpt-restarts:{user}",
     )
 
 
@@ -401,12 +465,16 @@ def _run(
 ) -> dict[str, object]:
     args = {
         "action": action,
+        "session_ms": LIVE_FOLLOW_UP_SESSION_MS,
         "request_bid": request.request_bid,
         "target": _target(request),
         "identity": _identity(request.user_bid, request.origin),
         "session_bid": session_bid,
         "rotation_enabled": False,
         "takeover": request.takeover,
+        "gpt_replace": request.gpt_replace,
+        "restart_window_ms": _RESTART_WINDOW_MS,
+        "restart_limit": _RESTART_LIMIT,
         **values,
         **_capacity_limits(app),
     }
@@ -479,7 +547,10 @@ def live_follow_up_readiness(
         with live_follow_up_readiness_client() as client:
             result = json.loads(
                 client.eval(
-                    _READINESS_SCRIPT, 1, f"{_key_prefix(app)}:v2:accounting", "{}"
+                    _READINESS_SCRIPT,
+                    1,
+                    f"{_key_prefix(app)}:v2:accounting",
+                    json.dumps({"session_ms": LIVE_FOLLOW_UP_SESSION_MS}),
                 )
             )
         if result.get("ready") is True:
@@ -525,6 +596,8 @@ def begin_admission(
     session_bid: str,
     rotation_enabled: bool,
     legacy: bool = False,
+    admission_mode: LiveAdmissionMode = LiveAdmissionMode.BROWSER_CREDENTIAL,
+    register_on_connect: bool = False,
     worker_id: str | None = None,
 ) -> AdmissionResult:
     """Atomically reserve one bounded mint after the Redis recovery guard."""
@@ -540,6 +613,8 @@ def begin_admission(
         session_bid=session_bid,
         rotation_enabled=rotation_enabled,
         legacy=legacy,
+        gpt=admission_mode is LiveAdmissionMode.SERVER_SESSION,
+        register_on_connect=register_on_connect,
         request_time_ms=request_timestamp_ms(request.request_bid),
         replace_session_bid=request.replace_session_bid,
         expected_admission_revision=request.expected_admission_revision,
@@ -624,6 +699,25 @@ def fail_admission(
             admission_revision=result.data["admission_revision"],
             undisclosed=undisclosed,
         )
+
+
+def register_admission(
+    app: Flask,
+    request: AdmissionRequest,
+    *,
+    session_bid: str,
+    admission_revision: str,
+    rotation_enabled: bool,
+) -> dict[str, object]:
+    """Confirm connection and local registration, charging an eligible restart once."""
+    return _run(
+        app,
+        request,
+        action="register",
+        session_bid=session_bid,
+        admission_revision=admission_revision,
+        rotation_enabled=rotation_enabled,
+    )
 
 
 def current_admission(

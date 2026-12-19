@@ -22,6 +22,9 @@
 | `docs/README.md` | Repository Knowledge Store | `reference` | `reference` | `repo` | `-` | `false` |
 | `docs/RELIABILITY.md` | Reliability | `reference` | `reference` | `repo` | `-` | `true` |
 | `docs/SECURITY.md` | Security | `reference` | `reference` | `repo` | `-` | `true` |
+| `docs/adr/0001-independent-live-providers.md` | Keep GPT Live and Gemini Live session logic independent | `reference` | `reference` | `repo` | `-` | `false` |
+| `docs/adr/0002-one-live-session-per-user.md` | Keep the existing account-wide Live session limit | `reference` | `reference` | `repo` | `-` | `false` |
+| `docs/adr/0003-live-transcript-context.md` | Share lesson transcripts and separate provider context | `reference` | `reference` | `repo` | `-` | `false` |
 | `docs/design-docs/agent-first-harness-phase-2.md` | Agent-First Harness Phase 2 | `design-doc` | `implemented` | `repo` | `2026-09-20` | `true` |
 | `docs/design-docs/agent-first-harness.md` | Agent-First Harness Migration | `design-doc` | `implemented` | `repo` | `2026-11-09` | `true` |
 | `docs/design-docs/ai-tool-compat.md` | AI Tool Compatibility Layer Design | `design-doc` | `implemented` | `repo` | `2026-09-20` | `true` |
@@ -145,6 +148,8 @@
 | `docs/exec-plans/completed/ghcr-image-publication.md` | Publish repository Docker images to GHCR | `exec-plan-completed` | `completed` | `repository` | `2026-10-08` | `false` |
 | `docs/exec-plans/completed/global-billing-pricing-page.md` | Global Billing Pricing Page | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/google-email-linking.md` | Authenticate Google subjects without trusting unverified email | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
+| `docs/exec-plans/completed/gpt-live-v2.md` | Let students speak and type in one GPT Live dialogue | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
+| `docs/exec-plans/completed/gpt-live-voice-design.md` | Redesign GPT Live for spoken follow-ups | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/harness-gardening-document-review.md` | Harness Gardening Document Review | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/harness-health-local-report.md` | Keep harness health reports out of pull request conflicts | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/hide-sys-user-style-from-authoring-ui.md` | Hide `sys_user_style` From Course Authoring UI | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
@@ -332,7 +337,7 @@
 | `docs/product-specs/course-prompts.md` | Course Prompts | `product-spec` | `implemented` | `shared` | `2026-11-04` | `true` |
 | `docs/product-specs/course-temperature-settings.md` | Internal Course Temperature Settings | `product-spec` | `implemented` | `shared` | `2026-10-08` | `true` |
 | `docs/product-specs/dashboard-entry-page.md` | Dashboard Entry Page Contract | `product-spec` | `implemented` | `shared` | `2026-09-26` | `true` |
-| `docs/product-specs/gemini-live-follow-up-analytics.md` | Embedded Gemini Live Follow-Up Analytics | `product-spec` | `implemented` | `frontend` | `2026-12-16` | `true` |
+| `docs/product-specs/gemini-live-follow-up-analytics.md` | Embedded Live Follow-Up Analytics | `product-spec` | `implemented` | `frontend` | `2026-12-17` | `true` |
 | `docs/product-specs/index.md` | Product Specs | `generated-doc` | `generated` | `repo` | `-` | `false` |
 | `docs/product-specs/language-selection-analytics.md` | Language Selection Analytics | `product-spec` | `implemented` | `frontend` | `2026-11-30` | `true` |
 | `docs/product-specs/learner-listen-playback.md` | Learner Listen Playback and Timeline | `product-spec` | `implemented` | `frontend` | `2026-11-08` | `true` |
