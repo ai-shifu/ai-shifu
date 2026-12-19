@@ -186,6 +186,8 @@ export type LiveVoiceFollowUpViewState = {
   microphonePending: boolean;
   microphoneError: LiveVoiceFollowUpErrorCode | null;
   textPending: boolean;
+  reconnectPending: boolean;
+  teacherPlaybackPending: boolean;
   anchorElementBid: string | null;
   warning: boolean;
   errorCode: LiveVoiceFollowUpErrorCode | null;
@@ -262,6 +264,8 @@ const initialState: LiveVoiceFollowUpViewState = {
   microphonePending: false,
   microphoneError: null,
   textPending: false,
+  reconnectPending: false,
+  teacherPlaybackPending: false,
   anchorElementBid: null,
   warning: false,
   errorCode: null,
@@ -391,6 +395,7 @@ export const useLiveVoiceFollowUp = ({
   const reconnectingRef = useRef(false);
   const resumptionHandleRef = useRef<string | null>(null);
   const outputTurnIndexRef = useRef<number | null>(null);
+  const outputBatchRef = useRef(0);
   const accumulatorRef = useRef<GeminiLiveTurnAccumulator | null>(null);
   const commitTimerRef = useRef<number | null>(null);
   const turnWriterRef = useRef<LiveFollowUpTurnWriter | null>(null);
@@ -921,6 +926,8 @@ export const useLiveVoiceFollowUp = ({
           inputActive: false,
           microphonePending: false,
           textPending: false,
+          reconnectPending: false,
+          teacherPlaybackPending: false,
           warning: false,
           errorCode,
           errorDiagnostic: errorCode ? errorDiagnostic : null,
@@ -1198,6 +1205,32 @@ export const useLiveVoiceFollowUp = ({
 
       const audioActivationAbort = new AbortController();
       audioActivationAbortRef.current = audioActivationAbort;
+      const releaseRecordedOutputTurn = (turnIndex: number) => {
+        if (outputTurnIndexRef.current !== turnIndex) {
+          return;
+        }
+        outputTurnIndexRef.current = null;
+        const currentAttempt = attemptRef.current;
+        if (currentAttempt?.generation !== generation) {
+          return;
+        }
+        currentAttempt.serverVoiceState = 'listening';
+        setViewState(previous => ({
+          ...previous,
+          state: 'listening',
+          reconnectPending: reconnectingRef.current,
+          teacherPlaybackPending: false,
+        }));
+      };
+      const releaseDiscardedOutputTurn = (
+        turnIndex: number,
+        batch?: number,
+      ) => {
+        // A delayed report still names the turn. Release only the audio batch
+        // it removed, so a newer chunk queued after a renewed deadline stays.
+        if (batch !== outputBatchRef.current) return;
+        releaseRecordedOutputTurn(turnIndex);
+      };
       const audioCallbacks = {
         onInputFrame: (frame: ArrayBuffer) => {
           const currentAttempt = attemptRef.current;
@@ -1245,18 +1278,9 @@ export const useLiveVoiceFollowUp = ({
         onPlaybackComplete: (turnIndex: number) => {
           attemptAccumulator.markPlaybackComplete(turnIndex);
           flushReadyCommits(generation);
-          if (outputTurnIndexRef.current === turnIndex) {
-            outputTurnIndexRef.current = null;
-            const currentAttempt = attemptRef.current;
-            if (currentAttempt?.generation === generation) {
-              currentAttempt.serverVoiceState = 'listening';
-              setViewState(previous => ({
-                ...previous,
-                state: 'listening',
-              }));
-            }
-          }
+          releaseRecordedOutputTurn(turnIndex);
         },
+        onPlaybackDiscarded: releaseDiscardedOutputTurn,
       };
 
       let audioPromise: Promise<LiveVoiceFollowUpAudio>;
@@ -1521,6 +1545,8 @@ export const useLiveVoiceFollowUp = ({
                 attemptRef.current?.connectedAt === null
                   ? 'connecting'
                   : 'listening',
+              reconnectPending: false,
+              teacherPlaybackPending: outputTurnIndexRef.current !== null,
             }));
           }
 
@@ -1535,7 +1561,12 @@ export const useLiveVoiceFollowUp = ({
           ) {
             outputTurnIndexRef.current = ingest.audioTurnIndex;
             for (const chunk of ingest.audioChunks) {
-              audioRef.current?.enqueueOutput(chunk, ingest.audioTurnIndex);
+              outputBatchRef.current += 1;
+              audioRef.current?.enqueueOutput(
+                chunk,
+                ingest.audioTurnIndex,
+                outputBatchRef.current,
+              );
             }
             const currentAttempt = attemptRef.current;
             if (currentAttempt?.generation === generation) {
@@ -1557,6 +1588,8 @@ export const useLiveVoiceFollowUp = ({
               setViewState(previousState => ({
                 ...previousState,
                 state: 'listening',
+                reconnectPending: reconnectingRef.current,
+                teacherPlaybackPending: false,
               }));
             }
           }
@@ -1581,7 +1614,11 @@ export const useLiveVoiceFollowUp = ({
             if (textTimerRef.current !== null)
               window.clearTimeout(textTimerRef.current);
             textTimerRef.current = null;
-            setViewState(previous => ({ ...previous, textPending: false }));
+            setViewState(previous => ({
+              ...previous,
+              textPending: false,
+              teacherPlaybackPending: outputTurnIndexRef.current !== null,
+            }));
           }
 
           if (message.goAway) {
@@ -2280,6 +2317,7 @@ export const useLiveVoiceFollowUp = ({
         microphoneMode: 'off',
         microphonePending: false,
         textPending: textTransitionRef.current,
+        teacherPlaybackPending: false,
       }));
       if (attempt.connectedAt !== null && attempt.analyticsEnabled)
         trackSafely(

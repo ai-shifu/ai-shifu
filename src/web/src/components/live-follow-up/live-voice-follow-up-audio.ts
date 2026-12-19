@@ -1,9 +1,10 @@
-import { LIVE_FOLLOW_UP_AUDIO_WORKLET_PATH } from '@/lib/live-voice-follow-up';
+const LIVE_FOLLOW_UP_AUDIO_WORKLET_PATH = '/worklets/live-follow-up-audio.js';
 
 export type LiveVoiceAudioCallbacks = {
   onInputFrame: (frame: ArrayBuffer) => void;
   onPlaybackProgress: (turnIndex: number, playedBytes: number) => void;
   onPlaybackComplete: (turnIndex: number) => void;
+  onPlaybackDiscarded?: (turnIndex: number, batch?: number) => void;
 };
 
 type AudioContextConstructor = new (
@@ -14,6 +15,7 @@ type PlaybackProgressMessage = {
   type?: unknown;
   turnIndex?: unknown;
   playedBytes?: unknown;
+  batch?: unknown;
   requestId?: unknown;
 };
 
@@ -304,6 +306,19 @@ export class LiveVoiceFollowUpAudio {
     }
   }
 
+  /** Drain dictation's last partial frame before releasing its audio graph. */
+  async finishCapture(): Promise<void> {
+    const port = this.capture?.port;
+    if (!port) throw new LiveVoiceAudioUnavailableError();
+    const finished = new Promise<void>(resolve => {
+      port.addEventListener('message', event => {
+        if (event.data?.type === 'capture_finished') resolve();
+      });
+      port.postMessage({ type: 'finish_capture' });
+    });
+    await waitForAudioState(finished, 1000);
+  }
+
   stopMicrophone() {
     this.stream?.getTracks().forEach(track => track.stop());
     this.source?.disconnect();
@@ -396,7 +411,7 @@ export class LiveVoiceFollowUpAudio {
     return pending;
   }
 
-  enqueueOutput(buffer: ArrayBuffer, turnIndex: number) {
+  enqueueOutput(buffer: ArrayBuffer, turnIndex: number, batch?: number) {
     if (
       this.outputPaused ||
       this.context.state === 'closed' ||
@@ -404,9 +419,14 @@ export class LiveVoiceFollowUpAudio {
     ) {
       return;
     }
-    this.playback.port.postMessage({ type: 'audio', buffer, turnIndex }, [
-      buffer,
-    ]);
+    const message: {
+      type: 'audio';
+      buffer: ArrayBuffer;
+      turnIndex: number;
+      batch?: number;
+    } = { type: 'audio', buffer, turnIndex };
+    if (Number.isInteger(batch)) message.batch = batch;
+    this.playback.port.postMessage(message, [buffer]);
   }
 
   finishOutput(turnIndex: number) {
@@ -442,6 +462,20 @@ export class LiveVoiceFollowUpAudio {
       Number.isInteger(data.turnIndex)
     ) {
       callbacks.onPlaybackComplete(Number(data.turnIndex));
+      return;
+    }
+    if (
+      data?.type === 'playback_discarded' &&
+      Number.isInteger(data.turnIndex)
+    ) {
+      if (Number.isInteger(data.batch)) {
+        callbacks.onPlaybackDiscarded?.(
+          Number(data.turnIndex),
+          Number(data.batch),
+        );
+      } else {
+        callbacks.onPlaybackDiscarded?.(Number(data.turnIndex));
+      }
       return;
     }
     if (data?.type === 'flush_complete' && Number.isInteger(data.requestId)) {

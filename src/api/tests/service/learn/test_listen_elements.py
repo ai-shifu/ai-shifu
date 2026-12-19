@@ -272,6 +272,54 @@ def test_get_listen_element_record_returns_all_persisted_elements_across_progres
         assert result.elements[1].is_renderable is False
 
 
+def test_only_feedback_from_the_active_attempt_can_anchor_dictation(
+    app: object,
+) -> None:
+    """A saved event sequence alone cannot identify the active attempt."""
+    require_app(app)
+    older = ListenScope("feedback-history")
+    active = older.replace(
+        progress_bid="active-progress",
+        generated_block_bid="active-block",
+        run_session_bid="active-run",
+    )
+    with app.app_context():
+        reset_learn_tables()
+        for index, attempt in enumerate((older, active)):
+            prompt = f"exercise-{index}"
+            add_rows(
+                attempt.progress(block_position=index),
+                attempt.render(
+                    element_bid=prompt,
+                    run_event_seq=4,
+                    element_type="interaction",
+                    element_type_code=105,
+                    sequence_number=1,
+                    is_final=1,
+                    content_text="?[...Explain]",
+                ),
+                attempt.render(
+                    element_bid=f"feedback-{index}",
+                    run_event_seq=17,
+                    element_type="answer",
+                    element_type_code=214,
+                    sequence_number=2,
+                    is_final=1,
+                    content_text="Review your answer.",
+                    payload=json.dumps({"anchor_element_bid": prompt}),
+                ),
+            )
+        elements = active.record(app).__json__()["elements"]
+        assert {
+            item["element_bid"]: item["is_dictation_anchor"] for item in elements
+        } == {
+            "exercise-0": False,
+            "feedback-0": False,
+            "exercise-1": True,
+            "feedback-1": True,
+        }
+
+
 def test_get_listen_element_record_keeps_block_order_when_run_sessions_reset_indexes(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -747,6 +747,10 @@ class ElementDTO(BaseModel):
     )
     run_event_seq: int | None = Field(default=None, description="Run event sequence")
     event_type: str = Field(default="element", description="Element event type")
+    is_dictation_anchor: bool | None = Field(
+        default=None,
+        description="Whether this history element belongs to the active saved attempt",
+    )
     element_bid: str = Field(..., description="Element business identifier")
     generated_block_bid: str = Field(
         default="", description="Source generated block identifier"
@@ -861,6 +865,8 @@ class ElementDTO(BaseModel):
             ret["run_session_bid"] = self.run_session_bid
         if self.run_event_seq is not None:
             ret["run_event_seq"] = int(self.run_event_seq)
+        if self.is_dictation_anchor is not None:
+            ret["is_dictation_anchor"] = self.is_dictation_anchor
         if self.change_type is not None:
             ret["change_type"] = self.change_type.value
         if self.target_element_bid:

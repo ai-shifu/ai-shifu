@@ -43,6 +43,7 @@ describe('runtime host branding', () => {
               homeUrl: 'https://site.example.test/home',
               stripePublishableKey: 'pk_course_owner',
               paymentChannels: ['stripe'],
+              followUpDictationEnabled: true,
               courseUploadMaxBytes: 123456,
               learnerImageStoragePrefixes: [
                 'https://cdn.example.test/learner-images/',
@@ -71,6 +72,7 @@ describe('runtime host branding', () => {
             homeUrl: 'https://site.example.test/home',
             stripePublishableKey: 'pk_course_owner',
             paymentChannels: ['stripe'],
+            followUpDictationEnabled: true,
             courseUploadMaxBytes: 123456,
             learnerImageStoragePrefixes: [
               'https://cdn.example.test/learner-images/',

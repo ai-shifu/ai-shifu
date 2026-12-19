@@ -146,6 +146,7 @@ const loadRuntimeConfig = async () => {
       runtimeConfig.courseUploadMaxBytes > 0
         ? runtimeConfig.courseUploadMaxBytes
         : null,
+    followUpDictationEnabled: runtimeConfig?.followUpDictationEnabled === true,
     learnerImageStoragePrefixes: normalizeStringArray(
       runtimeConfig?.learnerImageStoragePrefixes,
       useEnvStore.getState().learnerImageStoragePrefixes,

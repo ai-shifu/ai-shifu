@@ -13,6 +13,7 @@ import {
   resolveElementCacheIdentityBids,
   upsertAskMessageByParent,
 } from './lesson-list-helpers';
+import { hasDictationAnchor } from './live-voice-follow-up-mode';
 
 const content = (element_bid: string): ChatContentItem => ({
   element_bid,
@@ -79,6 +80,41 @@ describe('learner ask blocks', () => {
       'Because.',
     ]);
   });
+
+  it.each([false, true])(
+    'keeps restored dictation eligibility (%s) until an update supplies a new value',
+    eligible => {
+      const answer = {
+        ...ask,
+        messageType: 'answer' as const,
+        messageElementBid: 'feedback',
+        messageContent: 'Saved feedback',
+        autoExpandAskBlock: false,
+      };
+      const restored = upsertAskMessageByParent([content('a')], {
+        ...answer,
+        isHistory: true,
+        messageIsDictationAnchor: eligible,
+      });
+      const streamed = upsertAskMessageByParent(restored, {
+        ...answer,
+        messageContent: 'Updated feedback',
+        messageRunEventSeq: 17,
+      });
+      const feedback = streamed[1].ask_list?.[0];
+      expect(feedback).toMatchObject({
+        content: 'Updated feedback',
+        is_dictation_anchor: eligible,
+      });
+      expect(hasDictationAnchor(feedback)).toBe(eligible);
+
+      const changed = upsertAskMessageByParent(streamed, {
+        ...answer,
+        messageIsDictationAnchor: !eligible,
+      });
+      expect(changed[1].ask_list?.[0].is_dictation_anchor).toBe(!eligible);
+    },
+  );
 
   it('appends in sequence mode and ignores an empty parent', () => {
     const items = [content('a'), content('b')];

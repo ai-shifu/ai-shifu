@@ -48,6 +48,8 @@ export interface ChatContentItem {
   audioDurationMs?: number;
   listenSlides?: ListenSlideData[];
   element_type?: ElementType;
+  run_event_seq?: number;
+  is_dictation_anchor?: boolean;
   sequence_number?: number;
   is_marker?: boolean;
   is_new?: boolean;

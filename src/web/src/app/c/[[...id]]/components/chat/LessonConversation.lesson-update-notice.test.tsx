@@ -290,12 +290,14 @@ jest.mock(
   () =>
     function MockContentBlock({
       item,
+      answerLessonId,
       contentLanguage,
       contentRenderKey,
       enableStreamingTypewriter,
       onPlaceholderAccepted,
     }: {
       item: { content?: string; element_bid?: string };
+      answerLessonId?: string;
       contentLanguage?: string;
       contentRenderKey?: string;
       enableStreamingTypewriter?: boolean;
@@ -308,6 +310,7 @@ jest.mock(
       return (
         <div
           data-testid={`content-block-${item.element_bid || 'item'}`}
+          data-answer-lesson={answerLessonId}
           data-content-language={contentLanguage}
           data-content-render-key={contentRenderKey}
           data-typewriter={String(Boolean(enableStreamingTypewriter))}
@@ -1068,6 +1071,40 @@ describe('LessonConversation', () => {
       '扫码进入课程，获得一对一讲解与答疑',
     );
     expect(footer.nextElementSibling).toHaveAttribute('id', 'chat-box-bottom');
+  });
+
+  it('limits read-mode dictation to new and saved answers', async () => {
+    mockLearningMode = 'read';
+    const answer = { type: 'interaction', content: '?[...Your nickname]' };
+    renderLessonConversation(jest.fn(), jest.fn(), [
+      { ...answer, element_bid: 'legacy', isHistory: true },
+      { ...answer, element_bid: 'saved', isHistory: true, run_event_seq: 0 },
+      { ...answer, element_bid: 'current' },
+      {
+        ...answer,
+        element_bid: 'from-listen',
+        shouldRenderAsHistoryInReadMode: true,
+      },
+      {
+        ...answer,
+        element_bid: 'older',
+        isHistory: true,
+        run_event_seq: 17,
+        is_dictation_anchor: false,
+      },
+    ]);
+    const legacy = await screen.findByTestId('content-block-legacy');
+    expect(legacy).toHaveTextContent('Your nickname');
+    expect(legacy).not.toHaveAttribute('data-answer-lesson');
+    for (const id of ['saved', 'current', 'from-listen']) {
+      expect(screen.getByTestId(`content-block-${id}`)).toHaveAttribute(
+        'data-answer-lesson',
+        'lesson-1',
+      );
+    }
+    expect(screen.getByTestId('content-block-older')).not.toHaveAttribute(
+      'data-answer-lesson',
+    );
   });
 
   it('names the lesson ask button once', async () => {

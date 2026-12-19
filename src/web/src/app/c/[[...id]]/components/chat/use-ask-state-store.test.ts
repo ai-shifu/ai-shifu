@@ -19,6 +19,27 @@ describe('Live follow-up history lesson scope', () => {
     });
   });
 
+  it('refreshes the saved event sequence even if feedback text stays the same', () => {
+    const store = useAskStateStore.getState();
+    const feedback = {
+      type: 'answer' as const,
+      element_bid: 'feedback',
+      content: 'Try again.',
+      isHistory: true,
+    };
+    store.hydrateAskList('exercise', [feedback]);
+    store.hydrateAskList('exercise', [{ ...feedback, run_event_seq: 0 }]);
+    expect(
+      useAskStateStore.getState().askListByAnchorElementBid.exercise[0],
+    ).toMatchObject({ run_event_seq: 0 });
+    store.hydrateAskList('exercise', [
+      { ...feedback, run_event_seq: 0, is_dictation_anchor: false },
+    ]);
+    expect(
+      useAskStateStore.getState().askListByAnchorElementBid.exercise[0],
+    ).toMatchObject({ is_dictation_anchor: false });
+  });
+
   it('ignores a delayed commit after the lesson scope changes', () => {
     const store = useAskStateStore.getState();
     store.ensureLessonScope('lesson-1');

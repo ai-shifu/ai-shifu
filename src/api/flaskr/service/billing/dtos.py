@@ -910,6 +910,9 @@ class RuntimeConfigDTO(BillingBaseDTO):
 
     wechat_app_id: str = Field(alias="wechatAppId")
     course_upload_max_bytes: int = Field(gt=0, alias="courseUploadMaxBytes")
+    follow_up_dictation_enabled: bool = Field(
+        default=False, alias="followUpDictationEnabled"
+    )
     learner_image_storage_prefixes: list[str] = Field(
         default_factory=list, alias="learnerImageStoragePrefixes"
     )

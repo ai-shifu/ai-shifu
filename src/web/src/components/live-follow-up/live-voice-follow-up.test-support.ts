@@ -15,6 +15,8 @@ export const mockLiveVoiceController = (
   microphonePending: false,
   microphoneError: null,
   textPending: false,
+  reconnectPending: false,
+  teacherPlaybackPending: false,
   anchorElementBid: null,
   errorCode: null,
   retryable: false,

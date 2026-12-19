@@ -61,6 +61,11 @@ class LiveFollowUpCaptureProcessor extends AudioWorkletProcessor {
           ? event.data.deadline
           : 0;
       }
+      if (event.data?.type === 'finish_capture') {
+        this.muted = true;
+        if (this.pending.length) this.emitFrame(this.pending.splice(0));
+        this.port.postMessage({ type: 'capture_finished' });
+      }
       if (event.data?.type === 'muted') {
         const muted = Boolean(event.data.muted);
         if (muted && !this.muted) {
@@ -86,15 +91,18 @@ class LiveFollowUpCaptureProcessor extends AudioWorkletProcessor {
 
     this.pending.push(...this.resampler.push(input));
     while (this.pending.length >= INPUT_FRAME_SAMPLES) {
-      const frame = this.pending.splice(0, INPUT_FRAME_SAMPLES);
-      const pcm = new Int16Array(INPUT_FRAME_SAMPLES);
-      for (let index = 0; index < frame.length; index += 1) {
-        const value = Math.max(-1, Math.min(1, frame[index]));
-        pcm[index] = value < 0 ? value * 0x8000 : value * 0x7fff;
-      }
-      this.port.postMessage(pcm.buffer, [pcm.buffer]);
+      this.emitFrame(this.pending.splice(0, INPUT_FRAME_SAMPLES));
     }
     return true;
+  }
+
+  emitFrame(frame) {
+    const pcm = new Int16Array(frame.length);
+    for (let index = 0; index < frame.length; index += 1) {
+      const value = Math.max(-1, Math.min(1, frame[index]));
+      pcm[index] = value < 0 ? value * 0x8000 : value * 0x7fff;
+    }
+    this.port.postMessage(pcm.buffer, [pcm.buffer]);
   }
 }
 
@@ -109,6 +117,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
     this.step = OUTPUT_SAMPLE_RATE / sampleRate;
     this.playedBytesByTurn = new Map();
     this.queuedSamplesByTurn = new Map();
+    this.latestBatchByTurn = new Map();
     this.dirtyProgressTurns = new Set();
     this.finishedTurns = new Set();
     this.progressSamplesSincePost = 0;
@@ -127,6 +136,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
         this.position = 0;
         this.playedBytesByTurn.clear();
         this.queuedSamplesByTurn.clear();
+        this.latestBatchByTurn.clear();
         this.finishedTurns.clear();
         this.progressSamplesSincePost = 0;
         if (Number.isInteger(event.data.requestId)) {
@@ -145,6 +155,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
         this.position = 0;
         this.playedBytesByTurn.clear();
         this.queuedSamplesByTurn.clear();
+        this.latestBatchByTurn.clear();
         this.finishedTurns.clear();
         this.progressSamplesSincePost = 0;
         return;
@@ -170,6 +181,12 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
       if (turnIndex >= 0) {
         const queuedSamples = this.queuedSamplesByTurn.get(turnIndex) || 0;
         this.queuedSamplesByTurn.set(turnIndex, queuedSamples + pcm.length);
+        if (Number.isInteger(event.data.batch)) {
+          const previous = this.latestBatchByTurn.get(turnIndex);
+          if (previous === undefined || event.data.batch > previous) {
+            this.latestBatchByTurn.set(turnIndex, event.data.batch);
+          }
+        }
       }
       for (let index = 0; index < pcm.length; index += 1) {
         this.samples.push(pcm[index] / 0x8000);
@@ -249,6 +266,36 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
     this.queuedSamplesByTurn.delete(turnIndex);
   }
 
+  discardUnauthorizedPlayback() {
+    const discardedTurns = [];
+    const seen = new Set();
+    for (
+      let index = this.readOffset;
+      index < this.turnIndexes.length;
+      index += 1
+    ) {
+      const turnIndex = this.turnIndexes[index];
+      if (turnIndex < 0 || seen.has(turnIndex)) {
+        continue;
+      }
+      seen.add(turnIndex);
+      discardedTurns.push({
+        turnIndex,
+        batch: this.latestBatchByTurn.get(turnIndex),
+      });
+    }
+    // Clear still reports samples already played. The page must also learn
+    // that the remainder is gone, or a renewed deadline leaves playback pending.
+    // The batch is the audio this discard removed, so a newer chunk of the
+    // same turn can stay queued after the deadline is renewed.
+    this.port.onmessage({ data: { type: 'clear' } });
+    discardedTurns.forEach(({ turnIndex, batch }) => {
+      const message = { type: 'playback_discarded', turnIndex };
+      if (batch !== undefined) message.batch = batch;
+      this.port.postMessage(message);
+    });
+  }
+
   compactPlaybackQueue() {
     if (
       this.readOffset < OUTPUT_SAMPLE_RATE ||
@@ -272,7 +319,7 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
       this.authorizedUntil !== Infinity &&
       currentTime >= this.authorizedUntil
     ) {
-      this.port.onmessage({ data: { type: 'clear' } });
+      this.discardUnauthorizedPlayback();
       return true;
     }
     const logicalLength = this.samples.length - this.readOffset;

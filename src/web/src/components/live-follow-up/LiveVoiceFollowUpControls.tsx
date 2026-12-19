@@ -22,6 +22,7 @@ type LiveVoiceInputProps = LiveVoiceControlsProps & {
   onChange: React.ChangeEventHandler<HTMLTextAreaElement>;
   onSend: (method: 'keyboard' | 'button') => void;
   mobile: boolean;
+  dictateButton?: React.ReactNode;
 };
 
 const breathAt = (now: number, periodMs: number) =>
@@ -80,6 +81,7 @@ export const LiveVoiceFollowUpInput = ({
   onChange,
   onSend,
   mobile,
+  dictateButton,
 }: LiveVoiceInputProps) => {
   const { t } = useTranslation();
   const ownsTarget = controller.anchorElementBid === target.anchorElementBid;
@@ -142,6 +144,7 @@ export const LiveVoiceFollowUpInput = ({
           if (canSend) onSend('keyboard');
         }}
       />
+      {!inVoice && !pending && dictateButton}
       {action === 'stop' && (
         <button
           type='button'

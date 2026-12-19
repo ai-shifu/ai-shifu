@@ -300,6 +300,7 @@ def test_runtime_config_dto_json_uses_public_aliases() -> None:
     assert set(payload) == {
         "wechatAppId",
         "courseUploadMaxBytes",
+        "followUpDictationEnabled",
         "learnerImageStoragePrefixes",
         "enableWechatCode",
         "billingEnabled",

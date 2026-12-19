@@ -26,6 +26,7 @@ export interface EnvStoreState {
   eruda: string;
   baseURL: string;
   courseUploadMaxBytes: number | null;
+  followUpDictationEnabled: boolean;
   learnerImageStoragePrefixes: string[];
   logoHorizontal: string;
   logoVertical: string;

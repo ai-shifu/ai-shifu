@@ -76,7 +76,7 @@ describe('Live follow-up AudioWorklet', () => {
     restore('currentTime', originalCurrentTime);
   });
 
-  it('silences queued playback and capture at authorization expiry without page callbacks', () => {
+  it('silences queued playback and capture at authorization expiry without capture callbacks', () => {
     const playback = new processors['live-follow-up-playback']();
     const capture = new processors['live-follow-up-capture']();
     for (const processor of [playback, capture])
@@ -100,6 +100,110 @@ describe('Live follow-up AudioWorklet', () => {
     expect(Array.from(output).every(value => value === 0)).toBe(true);
     expect(playback.samples).toEqual([]);
     expect(capture.port.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('tells the page which teacher turns were dropped when the authorization deadline discards them', () => {
+    const playback = new processors['live-follow-up-playback']();
+    playback.port.onmessage?.({
+      data: { type: 'authorization', deadline: 5 },
+    });
+    playback.port.onmessage?.({
+      data: {
+        type: 'audio',
+        turnIndex: 1,
+        buffer: new Int16Array(1000).fill(12000).buffer,
+      },
+    });
+    playback.process([], [[new Float32Array(128)]]);
+    playback.port.onmessage?.({
+      data: {
+        type: 'audio',
+        turnIndex: 2,
+        buffer: new Int16Array(500).fill(12000).buffer,
+      },
+    });
+    Object.defineProperty(globalThis, 'currentTime', {
+      configurable: true,
+      value: 5,
+    });
+    const output = new Float32Array(128).fill(1);
+    playback.process([], [[output]]);
+
+    expect(Array.from(output).every(value => value === 0)).toBe(true);
+    expect(playback.samples).toEqual([]);
+    expect(
+      playback.port.postMessage.mock.calls.map(([message]) => message),
+    ).toEqual([
+      { type: 'playback_progress', turnIndex: 1, playedBytes: 128 },
+      { type: 'playback_discarded', turnIndex: 1 },
+      { type: 'playback_discarded', turnIndex: 2 },
+    ]);
+
+    playback.process([], [[output]]);
+    expect(playback.port.postMessage).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports the discarded audio batch and keeps audio queued after the deadline is renewed', () => {
+    const playback = new processors['live-follow-up-playback']();
+    playback.port.onmessage?.({
+      data: { type: 'authorization', deadline: 5 },
+    });
+    playback.port.onmessage?.({
+      data: {
+        type: 'audio',
+        turnIndex: 3,
+        batch: 4,
+        buffer: new Int16Array(200).fill(1000).buffer,
+      },
+    });
+    Object.defineProperty(globalThis, 'currentTime', {
+      configurable: true,
+      value: 5,
+    });
+    playback.process([], [[new Float32Array(128)]]);
+
+    expect(playback.port.postMessage).toHaveBeenCalledWith({
+      type: 'playback_discarded',
+      turnIndex: 3,
+      batch: 4,
+    });
+    const reports = playback.port.postMessage.mock.calls.length;
+
+    playback.port.onmessage?.({
+      data: { type: 'authorization', deadline: 20 },
+    });
+    playback.port.onmessage?.({
+      data: {
+        type: 'audio',
+        turnIndex: 3,
+        batch: 8,
+        buffer: new Int16Array(200).fill(1000).buffer,
+      },
+    });
+    Object.defineProperty(globalThis, 'currentTime', {
+      configurable: true,
+      value: 6,
+    });
+    const output = new Float32Array(128).fill(1);
+    playback.process([], [[output]]);
+
+    expect(playback.port.postMessage).toHaveBeenCalledTimes(reports);
+    expect(playback.samples?.length).toBeGreaterThan(0);
+    expect(Array.from(output).some(value => value !== 0)).toBe(true);
+  });
+
+  it('does not report a discard when the authorization deadline finds no queued teacher audio', () => {
+    const playback = new processors['live-follow-up-playback']();
+    playback.port.onmessage?.({
+      data: { type: 'authorization', deadline: 5 },
+    });
+    Object.defineProperty(globalThis, 'currentTime', {
+      configurable: true,
+      value: 5,
+    });
+    playback.process([], [[new Float32Array(128).fill(1)]]);
+    playback.process([], [[new Float32Array(128).fill(1)]]);
+    expect(playback.port.postMessage).not.toHaveBeenCalled();
   });
 
   it('waits for the turn finish marker and flushes progress before completion', () => {
@@ -207,6 +311,19 @@ describe('Live follow-up AudioWorklet', () => {
       ],
       [{ type: 'flush_complete', requestId: 14 }],
     ]);
+  });
+
+  it('drains partial dictation audio before acknowledging stop and ignores later frames', () => {
+    const processor = new processors['live-follow-up-capture']();
+    processor.process([[new Float32Array(960).fill(0.25)]], []);
+    processor.port.onmessage?.({ data: { type: 'finish_capture' } });
+    processor.process([[new Float32Array(3000).fill(0.25)]], []);
+    const messages = processor.port.postMessage.mock.calls;
+    expect(messages).toHaveLength(2);
+    expect(new Int16Array(messages[0][0])).toEqual(
+      new Int16Array(320).fill(8191),
+    );
+    expect(messages[1][0]).toEqual({ type: 'capture_finished' });
   });
 
   it('drops pending capture samples when muted', () => {

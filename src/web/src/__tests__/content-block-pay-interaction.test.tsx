@@ -5,6 +5,8 @@ import ContentBlock from '@/components/chat/ContentBlock';
 const mockContentRender = jest.fn<null, [Record<string, unknown>]>(() => null);
 let mockLanguage = 'zh-CN';
 
+jest.mock('@/api/learning', () => ({ transcribeFollowUp: jest.fn() }));
+
 jest.mock('markdown-flow-ui/renderer', () => ({
   ContentRender: (props: Record<string, unknown>) => {
     mockContentRender(props);
