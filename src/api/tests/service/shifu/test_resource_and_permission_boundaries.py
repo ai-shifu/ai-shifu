@@ -32,20 +32,15 @@ def resource_owner(app: object) -> Iterator[str]:
 
 @pytest.fixture
 def storage(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    handler = Mock()
-
-    def resolve(key: str) -> SimpleNamespace:
+    def upload(_app: object, **kwargs: object) -> SimpleNamespace:
         return SimpleNamespace(
-            provider="oss",
-            location="endpoint",
             bucket="course-bucket",
-            object_key=key,
+            object_key=kwargs["object_key"],
             url="https://storage.example/resource",
-            write=handler,
-            refresh=Mock(),
         )
 
-    monkeypatch.setattr(funcs, "resolve_course_image", resolve)
+    handler = Mock(side_effect=upload)
+    monkeypatch.setattr(funcs, "upload_to_storage", handler)
     return handler
 
 
@@ -65,14 +60,14 @@ def _outbound_response(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> 
     return client.request
 
 
-def test_upload_rejects_another_account_before_storage(
+def test_upload_records_the_generated_key_and_creator(
     app: object,
     resource_owner: str,
     storage: Mock,
 ) -> None:
     first_file = FileStorage(stream=BytesIO(b"image"), filename="first.png")
     assert (
-        funcs.upload_file(app, resource_owner, "", first_file)
+        funcs.upload_file(app, resource_owner, first_file)
         == "https://storage.example/resource"
     )
     with app.app_context():
@@ -81,17 +76,9 @@ def test_upload_rejects_another_account_before_storage(
         assert len(resource_id) == 32
         assert row.name == "first.png"
         assert row.oss_bucket == "course-bucket"
-    updater = uuid.uuid4().hex
-    second_file = FileStorage(stream=BytesIO(b"updated"), filename="replacement.jpg")
-    with pytest.raises(AppError) as denied:
-        funcs.upload_file(app, updater, resource_id, second_file)
-    assert denied.value.code == ERROR_CODE["server.shifu.noPermission"]
-    with app.app_context():
-        row = Resource.query.filter_by(resource_id=resource_id).one()
-        assert row.name == "first.png"
         assert row.created_by == row.updated_by == resource_owner
         assert row.oss_name == resource_id
-    storage.assert_called_once()
+    assert storage.call_args.kwargs["object_key"] == resource_id
 
 
 @pytest.mark.parametrize(
@@ -123,7 +110,7 @@ def test_remote_image_upload_persists_normalized_file_metadata(
     )
     assert request.call_args.args == ("GET", url)
     assert "Referer" not in request.call_args.kwargs["headers"]
-    assert storage.call_args.args[1].getvalue() == b"image-bytes"
+    assert storage.call_args.kwargs["file_content"].getvalue() == b"image-bytes"
     with app.app_context():
         row = Resource.query.filter_by(created_by=resource_owner).one()
         assert row.name == filename
@@ -181,7 +168,7 @@ def test_image_transfer_failures_do_not_persist_a_resource(
     upload = Mock(side_effect=failure)
     if not isinstance(failure, RuntimeError):
         request.side_effect = failure
-    monkeypatch.setattr(funcs, "resolve_course_image", upload)
+    monkeypatch.setattr(funcs, "upload_to_storage", upload)
     with pytest.raises(AppError):
         funcs.upload_url(app, resource_owner, "https://images.example/image.png")
     with app.app_context():
@@ -364,16 +351,3 @@ def test_favorite_lifecycle_reuses_one_row_and_is_scoped_to_course(
         ).one()
         assert row.id == first_id
         assert row.status == 1
-
-
-def test_upload_with_unknown_resource_id_never_claims_it(
-    app: object, resource_owner: str, storage: Mock
-) -> None:
-    resource_id = uuid.uuid4().hex
-    file = FileStorage(stream=BytesIO(b"image"), filename="new.png")
-    with pytest.raises(AppError) as denied:
-        funcs.upload_file(app, resource_owner, resource_id, file)
-    assert denied.value.code == ERROR_CODE["server.shifu.noPermission"]
-    with app.app_context():
-        assert Resource.query.filter_by(resource_id=resource_id).count() == 0
-    storage.assert_not_called()

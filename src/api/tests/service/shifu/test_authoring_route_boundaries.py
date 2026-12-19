@@ -770,19 +770,19 @@ def test_mdflow_history_forwards_limit_and_version_validation(
     )
 
 
-def test_file_upload_forwards_uploaded_bytes_and_defaults_resource_identifier(
+def test_file_upload_forwards_the_file_without_a_client_selected_key(
     test_client: object, app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    handler = Mock(return_value={"resource_id": "uploaded"})
+    handler = Mock(return_value="https://storage.example/new-image")
     monkeypatch.setattr(shifu_routes, "upload_file", handler)
     response = test_client.post(
         f"{PREFIX}/upfile",
         headers=HEADERS,
         data={"file": (BytesIO(b"content"), "notes.txt")},
     )
-    assert response.get_json(force=True)["data"] == {"resource_id": "uploaded"}
-    assert handler.call_args.args[:3] == (app, "teacher", "")
-    assert handler.call_args.args[3].filename == "notes.txt"
+    assert response.get_json(force=True)["data"] == "https://storage.example/new-image"
+    assert handler.call_args.args[:2] == (app, "teacher")
+    assert handler.call_args.args[2].filename == "notes.txt"
 
 
 @pytest.mark.parametrize("extra_bytes", [0, 1])
@@ -791,7 +791,7 @@ def test_course_file_upload_enforces_default_file_limit(
 ) -> None:
     file_bytes = b"x" * (10 * 1024 * 1024 + extra_bytes)
 
-    def upload(_app: object, _user: str, _resource: str, file: object) -> str:
+    def upload(_app: object, _user: str, file: object) -> str:
         assert not hasattr(request, "_cached_data")
         assert file.stream.read() == file_bytes
         return "uploaded"

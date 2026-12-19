@@ -225,19 +225,16 @@ def upload_to_oss(
     config: OSSConfig | None = None,
     bucket: oss2.Bucket | None = None,
     warm_up: bool = True,
-    create_only: bool = False,
 ) -> tuple[str, str]:
     """Upload to OSS."""
     resolved_config = config or get_oss_config(profile)
     resolved_bucket = bucket or create_oss_bucket(resolved_config)
 
-    headers = {"Content-Type": content_type}
-    if create_only:
-        # Versioned buckets ignore the forbid-overwrite header.
-        if resolved_bucket.object_exists(file_id):
-            raise_error("server.file.fileUploadFailed")
-        headers["x-oss-forbid-overwrite"] = "true"
-    resolved_bucket.put_object(file_id, file_content, headers=headers)
+    resolved_bucket.put_object(
+        file_id,
+        file_content,
+        headers={"Content-Type": content_type},
+    )
 
     url = build_oss_url(resolved_config, file_id)
 

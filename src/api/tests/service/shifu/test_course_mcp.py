@@ -985,7 +985,7 @@ def test_mcp_allows_base64_framing_only_for_course_images(
         client, access, "upload_image", filename="sample.png", image_base64=asset
     )
     assert output(response) == upload.return_value
-    assert upload.call_args.args[3].read() == image
+    assert upload.call_args.args[2].read() == image
     assert rpc(client, access, "find_courses", keyword=asset).json["code"] == 413
 
 
@@ -1026,11 +1026,10 @@ def test_mcp_checks_decoded_bytes_before_upload_or_cover_change(
 
 
 def test_analytics_and_image_upload(
-    connected_site: ConnectedSite, tmp_path: Path
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from io import BytesIO
+    from types import SimpleNamespace
 
-    from flaskr.service.config import config_overrides
     from PIL import Image
 
     client, _, session = connected_site
@@ -1064,30 +1063,29 @@ def test_analytics_and_image_upload(
         shifu_bid=bid,
         query={**query, "shifu_bid": "other"},
     ).json["result"]["isError"]
-    image = BytesIO()
-    Image.new("RGB", (3, 3)).save(image, format="PNG")
-    asset = base64.b64encode(image.getvalue()).decode()
-    with config_overrides(
-        {"STORAGE_PROVIDER": "local", "LOCAL_STORAGE_ROOT": str(tmp_path)}
-    ):
-        uploaded = [
-            output(
-                rpc(
-                    client,
-                    access,
-                    "upload_image",
-                    filename="sample.png",
-                    image_base64=asset,
-                )
+    asset = base64.b64encode(_sample_png()).decode()
+    monkeypatch.setattr(
+        "flaskr.service.shifu.funcs.upload_to_storage",
+        lambda _app, **kw: SimpleNamespace(
+            bucket="test",
+            object_key=kw["object_key"],
+            url=BASE + "/asset/" + kw["object_key"],
+        ),
+    )
+    uploaded = [
+        output(
+            rpc(
+                client,
+                access,
+                "upload_image",
+                filename="sample.png",
+                image_base64=asset,
             )
-            for _ in range(2)
-        ]
+        )
+        for _ in range(2)
+    ]
     assert uploaded[0] != uploaded[1]
-    for url in uploaded:
-        assert "/storage/courses/" in url
-        assert (
-            tmp_path / "courses" / url.split("/")[-1]
-        ).read_bytes() == image.getvalue()
+    assert all(url.startswith(BASE + "/asset/") for url in uploaded)
     assert rpc(
         client, access, "upload_image", filename="broken.png", image_base64="invalid"
     ).json["result"]["isError"]
@@ -1106,19 +1104,16 @@ def test_analytics_and_image_upload(
             unsupported.json["result"]["content"][0]["text"]
             == "unsupported_image_format"
         )
-    with config_overrides(
-        {"STORAGE_PROVIDER": "local", "LOCAL_STORAGE_ROOT": str(tmp_path)}
-    ):
-        output(
-            rpc(
-                client,
-                access,
-                "set_course_avatar",
-                shifu_bid=bid,
-                filename="sample.png",
-                image_base64=asset,
-            )
+    output(
+        rpc(
+            client,
+            access,
+            "set_course_avatar",
+            shifu_bid=bid,
+            filename="sample.png",
+            image_base64=asset,
         )
+    )
 
 
 def test_workbuddy_discovery_and_dynamic_callback(

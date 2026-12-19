@@ -10,7 +10,7 @@ import json
 import re
 import uuid
 from io import BytesIO
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import requests
@@ -24,16 +24,15 @@ from flaskr.common.safe_outbound import (
     UnsafeOutboundUrlError,
 )
 from flaskr.dao import db
-from flaskr.dao.uow import app_context_scope, on_commit, unit_of_work
+from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import AppError, raise_error
-from flaskr.service.common.oss_utils import get_image_content_type
-from flaskr.service.common.storage import resolve_course_image
+from flaskr.service.common.oss_utils import OSS_PROFILE_COURSES, get_image_content_type
+from flaskr.service.common.storage import upload_to_storage
 from flaskr.service.config import get_config
 from flaskr.service.resource.models import Resource
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
 from werkzeug.datastructures import FileStorage
 
-from .course_images import image_digest, image_origin, replace_course_image
 from .models import AiCourseAuth, FavoriteScenario
 from .utils import get_shifu_creator_bid
 
@@ -115,46 +114,33 @@ def mark_or_unmark_favorite_shifu(
     return unmark_favorite_shifu(app, user_id, shifu_id)
 
 
-def _create_image(
-    app: object, user_id: str, filename: str, stream: BinaryIO, content_type: str
-) -> str:
-    key = uuid.uuid4().hex
-    digest = image_digest(stream)
-    target = resolve_course_image(key)
-    target.write(app, stream, content_type, create=True)
-    with unit_of_work():
-        db.session.add(
-            Resource(
-                resource_id=key,
-                name=filename,
-                type=0,
-                oss_bucket=target.bucket,
-                oss_name=target.object_key,
-                url=target.url,
-                status=0,
-                is_deleted=0,
-                created_by=user_id,
-                updated_by=user_id,
-                image_origin=image_origin(target, user_id),
-                image_sha256=digest,
-            )
-        )
-        on_commit(lambda: target.refresh(app))
-    return target.url
-
-
-def upload_file(app: object, user_id: str, resource_id: str, file: FileStorage) -> str:
-    """Create a course image or explicitly replace a verified upload."""
+def upload_file(app: "Flask", user_id: str, file: FileStorage) -> str:
+    """Store each course image under a fresh key so existing links stay unchanged."""
     with app_context_scope(app):
-        if resource_id:
-            return replace_course_image(app, user_id, resource_id, file)
-        return _create_image(
+        file_id = uuid.uuid4().hex
+        result = upload_to_storage(
             app,
-            user_id,
-            file.filename,
-            file.stream,
-            get_image_content_type(file.filename),
+            file_content=file.stream,
+            object_key=file_id,
+            content_type=get_image_content_type(file.filename),
+            profile=OSS_PROFILE_COURSES,
         )
+        with unit_of_work():
+            db.session.add(
+                Resource(
+                    resource_id=file_id,
+                    name=file.filename,
+                    type=0,
+                    oss_bucket=result.bucket,
+                    oss_name=result.object_key,
+                    url=result.url,
+                    status=0,
+                    is_deleted=0,
+                    created_by=user_id,
+                    updated_by=user_id,
+                )
+            )
+        return result.url
 
 
 def upload_url(app: "Flask", user_id: str, url: str) -> str:
@@ -205,8 +191,6 @@ def upload_url(app: "Flask", user_id: str, url: str) -> str:
                     filename = f"{filename}.{ext}"
                 else:
                     filename = f"{filename}.jpg"
-
-            content_type = get_image_content_type(filename)
         except AppError:
             raise
         except (
@@ -220,7 +204,9 @@ def upload_url(app: "Flask", user_id: str, url: str) -> str:
             raise_error("server.file.fileDownloadFailed")
 
         try:
-            return _create_image(app, user_id, filename, file_content, content_type)
+            return upload_file(
+                app, user_id, FileStorage(stream=file_content, filename=filename)
+            )
         except AppError:
             raise
         except Exception:

@@ -1910,7 +1910,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
     @app.route(path_prefix + "/upfile", methods=["POST"])
     @sensitive_body()
     def upfile_api() -> Response:
-        """Upfile to oss.
+        """Upload a new course image. Legacy resource_id values are ignored.
 
         ---
         tags:
@@ -1921,11 +1921,6 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
               type: file
               required: true
               description: documents
-            - in: formData
-              name: resource_id
-              type: string
-              required: false
-              description: Omit or leave empty to create. Only the verified original uploader can replace a course image.
         responses:
             200:
                 description: upload success
@@ -1945,10 +1940,6 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         """
         try:
             file = request.files.get("file")
-            ids = set(request.values.getlist("resource_id"))
-            if len(ids) > 1:
-                raise_error("server.shifu.noPermission")
-            resource_id = next(iter(ids), "")
         except RequestEntityTooLarge as error:
             error.description = _("server.file.fileTooLarge")
             raise
@@ -1957,9 +1948,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         if file.stream.seek(0, SEEK_END) > course_upload_max_bytes:
             raise RequestEntityTooLarge(description=_("server.file.fileTooLarge"))
         file.stream.seek(0)
-        return make_common_response(
-            upload_file(app, request.user.user_id, resource_id, file)
-        )
+        return make_common_response(upload_file(app, request.user.user_id, file))
 
     @app.route(path_prefix + "/url-upfile", methods=["POST"])
     def upload_url_api() -> Response:

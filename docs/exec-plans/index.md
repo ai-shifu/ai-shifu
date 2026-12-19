@@ -81,7 +81,6 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Consolidate shared admin primitives](./completed/consolidate-admin-primitives.md)
 - [Operator Course Copy](./completed/course-copy-operator.md)
 - [Consistent course editor panels](./completed/course-editor-panels.md)
-- [Restrict course image overwrites to the verified original uploader](./completed/course-image-overwrites.md)
 - [Explicit same-owner course memory reads](./completed/course-memory-references.md)
 - [Course-only models and temperatures](./completed/course-only-llm-settings.md)
 - [Charge settings previews to the course owner](./completed/course-owner-preview-billing.md)
