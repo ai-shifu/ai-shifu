@@ -9,6 +9,7 @@ from functools import partial
 from html import escape
 from typing import TYPE_CHECKING, Any
 
+from markdownflow.syntax.constants import COMPILED_PRESERVE_FENCE_REGEX
 from markdownflow.syntax.parser.marker_context import (
     MarkerContext,
     analyze_marker_context,
@@ -346,11 +347,18 @@ def render_first_prompt(
 def _verbatim_spans(script: str) -> list[tuple[int, int]]:
     """Return the `===...===` spans and `!===` blocks the model reproduces character by character.
 
-    Read twice, with code fences and without. This line scan can take a fence marker inside a
-    multi-line `{{...}}` for a real fence and lose every span after it, while the control
-    scanner skips the whole reference; a span either reading finds keeps the lesson on its
-    notation.
+    A code fence can itself be part of a verbatim example. Keep a span found with
+    either reading so a lesson never rewrites a possible example as a live control.
     """
+    if "===" not in script:
+        return []
+    if "{{" in script:
+        # Names can contain delimiters and line breaks. Hide both while preserving
+        # offsets for comparison with the live controls in the original script.
+        masked = list(script)
+        for marker in analyze_marker_context(script).markers:
+            masked[marker.start : marker.end] = "\x00" * (marker.end - marker.start)
+        script = "".join(masked)
     return _verbatim_spans_read(script, fences=True) + _verbatim_spans_read(
         script, fences=False
     )
@@ -367,7 +375,7 @@ def _verbatim_spans_read(script: str, *, fences: bool) -> list[tuple[int, int]]:
             fence = opened.group(1)
         elif opened and fence is not None and _closes_fence(line, fence):
             fence = None
-        elif fence is None and line.strip() == "!===":
+        elif fence is None and COMPILED_PRESERVE_FENCE_REGEX.fullmatch(line.strip()):
             if block is None:
                 block = at
             else:
