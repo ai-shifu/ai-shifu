@@ -627,7 +627,7 @@ def test_ask_can_read_late_pages_and_still_bound_memory_writes(
     )
     assert len(reads) >= 3
     assert all(r.startswith("remembered ") for r in writes[:3])
-    assert writes[-1] == "Not remembered: Ask write limit reached."
+    assert writes[-1] == "Not remembered: memory write limit reached for this request."
     assert [x.key for x in patch.variables] == [f"write_{i}" for i in range(3)]
     assert run.snapshot == snapshot
     checker.assert_not_awaited()

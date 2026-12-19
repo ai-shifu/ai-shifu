@@ -154,11 +154,11 @@ Historical tokens repriced at current rates do not simulate a different model.
 
 Legacy coverage needs separate interpretation. Metering began in February 2026,
 normal teaching-block linkage was added in May, and learning-mode metadata was
-added in August. Ask answers may have progress linkage without block
-linkage. Anonymous-to-signed-in account migration preserves progress IDs but
-updates their user IDs without updating old usage user IDs. Therefore a
-current-user-only billing query can omit earlier costs, and a missing block ID
-alone does not prove missing billing.
+added in August. Answers to learner questions may link to a progress record
+without linking to a block. Anonymous-to-signed-in account migration preserves
+progress IDs but updates their user IDs without updating old usage user IDs.
+A billing query limited to the current user can therefore omit earlier costs.
+A missing block ID alone does not prove missing billing.
 
 Historical completed-course aggregates support the order of magnitude but are
 not described as verified reading-mode samples. Their full audit and exclusions

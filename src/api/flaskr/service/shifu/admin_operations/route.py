@@ -2944,7 +2944,7 @@ def register_admin_operations_routes(
         methods=["GET"],
     )
     def admin_operation_course_asks(shifu_bid: str) -> Response:
-        """Get operator course Ask list.
+        """List learner questions for course operators.
 
         ---
         tags:
@@ -2997,7 +2997,7 @@ def register_admin_operations_routes(
               description: Whether to include expensive summary metrics
         responses:
             200:
-                description: Operator course Ask list
+                description: Learner questions for this course
         """
         _require_operator()
         page_index = _parse_positive_query_int(
@@ -3060,7 +3060,7 @@ def register_admin_operations_routes(
         shifu_bid: str,
         generated_block_bid: str,
     ) -> Response:
-        """Get operator course Ask detail.
+        """Get details of a learner question for course operators.
 
         ---
         tags:
@@ -3075,10 +3075,10 @@ def register_admin_operations_routes(
               in: path
               type: string
               required: true
-              description: Ask generated block bid
+              description: Business identifier of the question block
         responses:
             200:
-                description: Operator course Ask detail
+                description: Details of the selected question
         """
         _require_operator()
         return make_common_response(

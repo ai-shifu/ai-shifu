@@ -1,7 +1,7 @@
 """DTOs for operator course admin endpoints.
 
 Split mechanically out of the former giant module (backend overhaul B5).
-Ask metrics and records retain their original follow_up field names on the wire.
+Question metrics and records retain their original follow_up field names on the wire.
 """
 
 from __future__ import annotations
@@ -434,28 +434,30 @@ class AdminOperationCourseDetailDTO(BaseModel):
 
 @register_schema_to_swagger
 class AdminOperationCourseAskSummaryDTO(BaseModel):
-    """Operator-facing course Ask summary."""
+    """Summary of learner questions for course operators."""
 
-    follow_up_count: int = Field(default=0, description="Filtered Ask record count")
+    follow_up_count: int = Field(
+        default=0, description="Number of questions matching the filters"
+    )
     user_count: int = Field(
         default=0, description="Number of learners who asked questions"
     )
     lesson_count: int = Field(default=0, description="Number of lessons with questions")
     latest_follow_up_at: datetime | None = Field(
-        default=None, description="Latest Ask timestamp"
+        default=None, description="When the most recent question was asked"
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course Ask summary as JSON-compatible data."""
+        """Return the question summary as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
 class AdminOperationCourseAskItemDTO(BaseModel):
-    """Operator-facing course Ask row."""
+    """One learner question in the operator view."""
 
     generated_block_bid: str = Field(
-        ..., description="Ask generated block business identifier"
+        ..., description="Business identifier of the question block"
     )
     progress_record_bid: str = Field(
         ..., description="Progress record business identifier"
@@ -479,22 +481,24 @@ class AdminOperationCourseAskItemDTO(BaseModel):
         default=False,
         description="Whether the original output source could be resolved",
     )
-    turn_index: int = Field(default=0, description="1-based Ask turn index")
+    turn_index: int = Field(default=0, description="1-based turn index of the question")
     created_at: datetime | None = Field(default=None, description="Created at")
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course Ask item as JSON-compatible data."""
+        """Return the question as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
 class AdminOperationCourseAskListDTO(BaseModel):
-    """Operator-facing course Ask list payload."""
+    """Paginated learner questions for course operators."""
 
-    summary: AdminOperationCourseAskSummaryDTO = Field(..., description="Ask summary")
+    summary: AdminOperationCourseAskSummaryDTO = Field(
+        ..., description="Question summary"
+    )
     items: list[AdminOperationCourseAskItemDTO] = Field(
         default_factory=list,
-        description="Paginated Ask rows",
+        description="Questions on this page",
     )
     page: int = Field(..., description="Page index")
     page_size: int = Field(..., description="Page size")
@@ -502,7 +506,7 @@ class AdminOperationCourseAskListDTO(BaseModel):
     page_count: int = Field(..., description="Page count")
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course Ask list as JSON-compatible data."""
+        """Return the list of questions as JSON-compatible data."""
         return {
             "summary": self.summary.__json__(),
             "items": [item.__json__() for item in self.items],
@@ -738,10 +742,10 @@ class AdminOperationCourseCreditUsageDetailListDTO(BaseModel):
 
 @register_schema_to_swagger
 class AdminOperationCourseAskDetailBasicInfoDTO(BaseModel):
-    """Operator-facing course Ask detail basic information."""
+    """Learner and lesson details for the selected question."""
 
     generated_block_bid: str = Field(
-        ..., description="Ask generated block business identifier"
+        ..., description="Business identifier of the question block"
     )
     progress_record_bid: str = Field(
         ..., description="Progress record business identifier"
@@ -755,16 +759,16 @@ class AdminOperationCourseAskDetailBasicInfoDTO(BaseModel):
     chapter_title: str = Field(default="", description="Chapter title")
     lesson_title: str = Field(default="", description="Lesson title")
     created_at: datetime | None = Field(default=None, description="Created at")
-    turn_index: int = Field(default=0, description="1-based Ask turn index")
+    turn_index: int = Field(default=0, description="1-based turn index of the question")
 
     def __json__(self) -> dict[str, object]:
-        """Return basic Ask information as JSON-compatible data."""
+        """Return basic question information as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
 class AdminOperationCourseAskCurrentRecordDTO(BaseModel):
-    """Operator-facing current Ask record payload."""
+    """The selected question, its answer and the original lesson content."""
 
     follow_up_content: str = Field(default="", description="Question the learner asked")
     answer_content: str = Field(default="", description="System answer content")
@@ -790,13 +794,13 @@ class AdminOperationCourseAskCurrentRecordDTO(BaseModel):
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return the current Ask record as JSON-compatible data."""
+        """Return the current question and answer as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
 class AdminOperationCourseAskTimelineItemDTO(BaseModel):
-    """Operator-facing Ask timeline item."""
+    """One message in the conversation history."""
 
     role: str = Field(..., description="student or teacher")
     content: str = Field(default="", description="Timeline content")
@@ -807,27 +811,27 @@ class AdminOperationCourseAskTimelineItemDTO(BaseModel):
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return an Ask timeline item as JSON-compatible data."""
+        """Return a conversation message as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
 class AdminOperationCourseAskDetailDTO(BaseModel):
-    """Operator-facing course Ask detail payload."""
+    """Question details for course operators."""
 
     basic_info: AdminOperationCourseAskDetailBasicInfoDTO = Field(
-        ..., description="Ask basic info"
+        ..., description="Learner and lesson details"
     )
     current_record: AdminOperationCourseAskCurrentRecordDTO = Field(
-        ..., description="Current Ask record"
+        ..., description="Current question and answer"
     )
     timeline: list[AdminOperationCourseAskTimelineItemDTO] = Field(
         default_factory=list,
-        description="Ask timeline",
+        description="Conversation history",
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course Ask detail as JSON-compatible data."""
+        """Return question details as JSON-compatible data."""
         return {
             "basic_info": self.basic_info.__json__(),
             "current_record": self.current_record.__json__(),

@@ -1,4 +1,4 @@
-# Admit and persist memory from completed Ask answers
+# Admit and persist memory after answering learner questions
 
 ## Purpose / Big Picture
 

@@ -217,7 +217,7 @@
     "estimatedCreditCost": {
       "classroom": "Classroom",
       "creditUnit": "credits",
-      "description": "Estimated from current content, models, and multipliers. Reset, Ask, and regeneration are excluded; actual usage follows credit details.",
+      "description": "This estimate uses the current content, models, and multipliers. It excludes resets, learner questions, and regeneration. See credit details for actual usage.",
       "disabled": "Disabled",
       "listen": "Listen",
       "llm": "LLM",

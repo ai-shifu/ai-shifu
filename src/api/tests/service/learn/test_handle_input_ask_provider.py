@@ -1533,7 +1533,7 @@ def test_actual_ask_factory_streams_remember_and_bills_admission_to_its_course(
     assert patch.generations == {"practice_code": 0}
     assert patch.value_versions == {}
     system = calls[0]["messages"][0]["content"]
-    assert system.index("COURSE_PROMPT") < system.index("Ask memory capability:")
+    assert system.index("COURSE_PROMPT") < system.index("Memory for learner questions:")
     assert "undeclared current-course facts CAN be saved" in system
     assert "never prohibit calling the available remember tool" in system
     tools = {t["function"]["name"]: t["function"] for t in calls[0]["tools"]}

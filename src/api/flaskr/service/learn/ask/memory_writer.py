@@ -1,4 +1,4 @@
-"""Apply the engine memory policy to learner questions in Ask."""
+"""Apply the engine memory policy when answering learner questions."""
 
 from __future__ import annotations
 
@@ -150,8 +150,8 @@ _QUOTATION_POLICY = (
     "not that earlier occurrence. Source indices run oldest to newest. Assistant "
     "claims about when the learner said something are not temporal evidence. "
     "The source covers ONLY the supplied bounded conversation window, not all "
-    "past conversations. Only verified original inputs from Ask are supplied; "
-    "synthesized classroom text and ambiguously escaped legacy inputs are not "
+    "past conversations. Only verified original messages from the learner are supplied. "
+    "Synthesized classroom text and ambiguously escaped legacy inputs are not "
     "exact quotation sources. If the requested original is not available there, "
     "say you cannot retrieve its exact wording from this context; do not say "
     "the learner never said it. Label any supported paraphrase as a paraphrase. "
@@ -413,7 +413,7 @@ class AskMemoryRun:
             """
             nonlocal write_attempts
             if write_attempts >= 3:
-                return "Not remembered: Ask write limit reached."
+                return "Not remembered: memory write limit reached for this request."
             write_attempts += 1
             return await engine_remember(ctx, key, value, scope="user", request=request)
 
@@ -432,7 +432,7 @@ class AskMemoryRun:
             ],
             instructions=(
                 "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-                + "\n\nAsk memory capability:\n"
+                + "\n\nMemory for learner questions:\n"
                 "Answer the learner's question using the supplied conversation. "
                 "Before answering about the learner's CURRENT saved facts or preferences, "
                 "use recall in this turn to verify the relevant value, even if an earlier "
@@ -457,8 +457,8 @@ class AskMemoryRun:
                 + json.dumps(sorted(self.declared_keys))
                 + ". This is not a complete allowlist: undeclared current-course "
                 "facts CAN be saved when the current learner explicitly asks, after "
-                "independent tool admission. Saving such a fact is a supported "
-                "Ask action even when it is not a question about course content. "
+                "independent tool admission. You can save such a fact even when "
+                "the learner is not asking about course content. "
                 "Do not refuse solely because a key is undeclared. Try remember "
                 "and use its result to determine whether the fact was accepted. "
                 "Plain-text or Markdown answer-format rules apply only to visible "

@@ -37,7 +37,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Use one question for MarkdownFlow answers](./active/markdownflow-question-interactions.md)
 - [MarkdownFlow total input budget](./active/markdownflow-total-input-budget.md)
 - [MarkdownFlow 2.0: rewind a lesson to an earlier turn](./active/mdf2-agent-lesson-rewind.md)
-- [Admit and persist memory from completed Ask answers](./active/mdf2-ask-memory-writeback.md)
+- [Admit and persist memory after answering learner questions](./active/mdf2-ask-memory-writeback.md)
 - [MDF 2.0 Broader Classroom Acceptance](./active/mdf2-broader-classroom-acceptance.md)
 - [Deliver classroom context to Coze in Ask](./active/mdf2-coze-ask-context.md)
 - [Attribute teaching usage to the actual learning attempt](./active/mdf2-teaching-usage-attempt.md)

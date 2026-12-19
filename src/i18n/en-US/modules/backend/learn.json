@@ -16,7 +16,7 @@
     "freeTextPlaceholder": "Your answer",
     "generatedBlockNotFound": "Generated block not found",
     "imageInputInvalid": "Use up to 4 JPEG, PNG or WebP images, at most 5 MB each.",
-    "imageProviderUnsupported": "The service selected for Ask does not support images. Send text or ask the course owner to select a model that supports images.",
+    "imageProviderUnsupported": "The service that answers learner questions does not support images. Send text or ask the course owner to select a model that supports images.",
     "imageUploadRateLimited": "Image upload limit reached. Please try again later.",
     "invalidAction": "Invalid action",
     "lessonFeedbackCommentPlaceholder": "Optional: leave your feedback",

@@ -1,4 +1,4 @@
-"""Operator course Ask listing and detail views.
+"""List learner questions and show their details to course operators.
 
 Split mechanically out of the former giant module (backend overhaul B5).
 """
@@ -56,7 +56,7 @@ def _extract_anchor_element_bid_from_payload(raw_payload: str) -> str:
 
     Operator views keep parsing the whole payload, so a payload whose other
     fields fail validation still raises here, as it did before the shared
-    Ask loaders were extracted.
+    question loaders were extracted.
     """
     payload = _deserialize_payload(raw_payload)
     return str(getattr(payload, "anchor_element_bid", "") or "").strip()

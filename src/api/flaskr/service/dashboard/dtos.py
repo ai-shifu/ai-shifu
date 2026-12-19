@@ -1,6 +1,6 @@
 """DTOs for teacher-facing analytics dashboard.
 
-Ask metrics and records retain their original follow_up field names on the wire.
+Question metrics and records retain their original follow_up field names on the wire.
 """
 
 from __future__ import annotations
@@ -162,22 +162,24 @@ class DashboardCourseDetailDTO(AutoJsonMixin, BaseModel):
 
 @register_schema_to_swagger
 class DashboardCourseAskSummaryDTO(AutoJsonMixin, BaseModel):
-    """Dashboard Ask summary metrics for a single course."""
+    """Summary of learner questions for a single course."""
 
-    follow_up_count: int = Field(..., description="Ask count")
+    follow_up_count: int = Field(..., description="Number of questions asked")
     user_count: int = Field(..., description="Number of learners who asked questions")
     lesson_count: int = Field(..., description="Number of lessons with questions")
     latest_follow_up_at: datetime | None = Field(
         default=None,
-        description="Latest Ask time for direct display",
+        description="When the most recent question was asked",
     )
 
 
 @register_schema_to_swagger
 class DashboardCourseAskItemDTO(AutoJsonMixin, BaseModel):
-    """Dashboard Ask list row for a single course."""
+    """One learner question in the course dashboard."""
 
-    generated_block_bid: str = Field(..., description="Ask business identifier")
+    generated_block_bid: str = Field(
+        ..., description="Business identifier of the question block"
+    )
     progress_record_bid: str = Field(
         default="", description="Progress record identifier"
     )
@@ -187,7 +189,7 @@ class DashboardCourseAskItemDTO(AutoJsonMixin, BaseModel):
     nickname: str = Field(default="", description="Learner nickname")
     chapter_title: str = Field(default="", description="Chapter title")
     lesson_title: str = Field(default="", description="Lesson title")
-    follow_up_content: str = Field(default="", description="Ask content")
+    follow_up_content: str = Field(default="", description="Question the learner asked")
     has_source_output: bool = Field(
         default=False,
         description="Whether the original output source could be resolved",
@@ -195,29 +197,31 @@ class DashboardCourseAskItemDTO(AutoJsonMixin, BaseModel):
     turn_index: int = Field(default=0, description="Turn index")
     created_at: datetime | None = Field(
         default=None,
-        description="Ask created time for direct display",
+        description="When the question was asked",
     )
 
 
 @register_schema_to_swagger
 class DashboardCourseAskListDTO(AutoJsonMixin, BaseModel):
-    """Dashboard Ask list response payload."""
+    """Paginated learner questions for the course dashboard."""
 
-    summary: DashboardCourseAskSummaryDTO = Field(..., description="Ask summary")
+    summary: DashboardCourseAskSummaryDTO = Field(..., description="Question summary")
     page: int = Field(..., description="Current page")
     page_size: int = Field(..., description="Page size")
     page_count: int = Field(..., description="Page count")
-    total: int = Field(..., description="Total Ask count")
+    total: int = Field(..., description="Total number of questions")
     items: list[DashboardCourseAskItemDTO] = Field(
-        default_factory=list, description="Ask rows"
+        default_factory=list, description="Questions on this page"
     )
 
 
 @register_schema_to_swagger
 class DashboardCourseAskDetailBasicInfoDTO(AutoJsonMixin, BaseModel):
-    """Dashboard Ask detail basic information."""
+    """Learner and lesson details for the selected question."""
 
-    generated_block_bid: str = Field(..., description="Ask business identifier")
+    generated_block_bid: str = Field(
+        ..., description="Business identifier of the question block"
+    )
     progress_record_bid: str = Field(
         default="", description="Progress record identifier"
     )
@@ -229,22 +233,22 @@ class DashboardCourseAskDetailBasicInfoDTO(AutoJsonMixin, BaseModel):
     lesson_title: str = Field(default="", description="Lesson title")
     created_at: datetime | None = Field(
         default=None,
-        description="Ask created time for direct display",
+        description="When the question was asked",
     )
     turn_index: int = Field(default=0, description="Turn index")
 
 
 @register_schema_to_swagger
 class DashboardCourseAskCurrentRecordDTO(AutoJsonMixin, BaseModel):
-    """Dashboard Ask current record detail."""
+    """The selected question and its answer."""
 
-    follow_up_content: str = Field(default="", description="Current Ask content")
+    follow_up_content: str = Field(default="", description="Current question text")
     answer_content: str = Field(default="", description="Current answer content")
 
 
 @register_schema_to_swagger
 class DashboardCourseAskTimelineItemDTO(AutoJsonMixin, BaseModel):
-    """Dashboard Ask timeline row."""
+    """One message in the conversation history."""
 
     role: str = Field(..., description="Timeline role")
     content: str = Field(default="", description="Timeline content")
@@ -257,16 +261,16 @@ class DashboardCourseAskTimelineItemDTO(AutoJsonMixin, BaseModel):
 
 @register_schema_to_swagger
 class DashboardCourseAskDetailDTO(AutoJsonMixin, BaseModel):
-    """Dashboard Ask detail response payload."""
+    """Question details for the course dashboard."""
 
     basic_info: DashboardCourseAskDetailBasicInfoDTO = Field(
-        ..., description="Ask basic information"
+        ..., description="Learner and lesson details"
     )
     current_record: DashboardCourseAskCurrentRecordDTO = Field(
-        ..., description="Current Ask record"
+        ..., description="Current question and answer"
     )
     timeline: list[DashboardCourseAskTimelineItemDTO] = Field(
-        default_factory=list, description="Ask timeline"
+        default_factory=list, description="Conversation history"
     )
 
 

@@ -27,15 +27,19 @@ The dashboard and operators share UI components but have separate access checks.
 
 ## Decision Log
 
-Use Ask for actions and questions for English nouns. Keep protocol and storage
-spellings stable for mixed releases. Both URL spellings must use the same handler
-and authorization rules. Preserve the existing analytics series.
+Use **Ask** for the button, **ask** for the verb and **question** for each
+submission. Keep protocol and storage spellings stable for mixed releases.
+Both URL spellings must use the same handler and authorization rules. Preserve
+the existing analytics series.
 
 ## Outcomes & Retrospective
 
 Both URL spellings returned identical data and rejected unauthorized access.
 New endpoints failed with HTTP 404 before registration. Web tests exercised
 legacy bookmarks, column preferences and both directions of translation loading.
+Model selection tests cover the legacy keyword and package import for text
+and Live clients.
+
 All 58 independent browser cases passed on the local Web server. The separate
 Docker authentication and smoke suite needs a running stack. Four pre-existing
 NavHeader test type errors remain outside this change.
