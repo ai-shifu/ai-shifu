@@ -1705,29 +1705,6 @@ async def interact(
             "answer falls short, then ask."
         )
         raise ModelRetry(msg)
-    if (
-        not legacy_call
-        and direction is None
-        and bool(question)
-        and not last_attempt
-        and ctx.deps.parsed_controls
-        and ctx.deps.turn_starts_unasked
-        and not ctx.deps.resuming_interaction
-        and ctx.deps.feedback_repair_tools is None
-        and shown_text_in_turn(ctx) == 0
-    ):
-        # Nothing has been shown in this turn, so asking again repeats nothing on screen --
-        # unlike a retry over a question missing from prose that was already streamed.
-        # Seen live with controls handed over pre-parsed (DeepSeek V4.1 Flash, 2026-12-11):
-        # 6 of 10 runs of one lesson opened with the call alone and skipped its teaching.
-        msg = (
-            "You called `interact` without writing anything in this turn. The learner sees "
-            "only your content and the controls, never the tool's arguments, so this control "
-            "would appear with no question and without the teaching the script puts before "
-            "it. Deliver that part of the script as content, ask the question as its closing "
-            "sentence, then call `interact` again with the same arguments."
-        )
-        raise ModelRetry(msg)
     if ctx.deps.script_options and (legacy_call or not generated_control):
         options = [
             _as_the_script_writes_it(o, ctx.deps.script_options) for o in options or []
@@ -1783,6 +1760,30 @@ async def interact(
             )
         ):
             raise ModelRetry(_REPEATED_QUESTION_RETRY)
+    if (
+        not legacy_call
+        and direction is None
+        and (spec.question or spec.can_store_answer)
+        and not last_attempt
+        and ctx.deps.parsed_controls
+        and ctx.deps.turn_starts_unasked
+        and not ctx.deps.resuming_interaction
+        and ctx.deps.feedback_repair_tools is None
+        and shown_text_in_turn(ctx) == 0
+    ):
+        # Nothing has been shown in this turn, so asking again repeats nothing on screen --
+        # unlike a retry over a question missing from prose that was already streamed.
+        # Seen live with controls handed over pre-parsed (DeepSeek V4.1 Flash, 2026-12-11):
+        # 6 of 10 runs of one lesson opened with the call alone and skipped its teaching.
+        msg = (
+            "You called `interact` without writing anything in this turn. The learner sees "
+            "only your content and the controls, never the tool's arguments, so this control "
+            "would appear with no question and without the teaching the script puts before "
+            "it. Deliver that part of the script as content, ask the question as its closing "
+            "sentence, then call `interact` again with the same controls. If you omitted "
+            "the question, supply it in `question`."
+        )
+        raise ModelRetry(msg)
     if (
         spec.type == "single"
         and len(spec.options) == 1

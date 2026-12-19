@@ -381,6 +381,59 @@ async def test_a_lesson_does_not_open_on_a_control_with_nothing_said() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(("separator", "kind"), [("|", "single"), ("||", "multi")])
+async def test_an_unbound_choice_still_needs_an_opening_question(
+    separator: str, kind: str
+) -> None:
+    question = "Which number is odd?"
+    calls = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        args = {"type": kind, "options": [{"display": "1"}, {"display": "2"}]}
+        if calls == 2:
+            assert len(_retries(messages)) == 1
+            yield question
+            args["question"] = question
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(args), tool_call_id=f"odd-{calls}"
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(_parsed(f"{question}\n?[1 {separator} 2]"))
+    events = [e async for e in engine.run_turn(session)]
+    assert _said(events) == question
+    assert calls == 2
+    assert [p.tool_call_id for p in session.pending] == ["odd-2"]
+
+
+@pytest.mark.anyio
+async def test_a_single_navigation_button_can_open_without_a_question() -> None:
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[dict[int, DeltaToolCall]]:
+        assert not _retries(messages)
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                json_args='{"type":"single","options":[{"display":"Next"}]}',
+                tool_call_id="next",
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), pauses_from_notation=True)
+    session = await engine.new_session(_parsed("?[Next]"))
+    events = [e async for e in engine.run_turn(session)]
+    assert events[-1].reason == "interaction"
+    assert [p.tool_call_id for p in session.pending] == ["next"]
+
+
+@pytest.mark.anyio
 async def test_a_model_that_never_writes_still_gets_its_control_shown() -> None:
     """The last attempt lets the control through: a bare control beats a failed turn."""
     calls = 0
