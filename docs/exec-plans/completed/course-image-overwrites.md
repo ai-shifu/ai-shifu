@@ -94,6 +94,12 @@ or unresolved write can leave a claim behind. Recovery is manual.
    resource and remove only confirmed leftovers. Never restore an old copy
    over a committed correction or expire a live claim's backup.
 
+An unconfirmed backup PUT stops publication and releases the claim. The
+warning records the exact private OSS key, even if the PUT finishes after
+the owner retries. Once the request settles, check that key against active
+claims and list its versions. Delete only the abandoned copy by its actual
+version ID in a versioned bucket. A plain delete can leave old bytes behind.
+
 Older servers can read the same URLs. Restrict explicit overwrite traffic
 before rolling back. Dropping the columns discards verification evidence.
 

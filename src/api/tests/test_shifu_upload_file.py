@@ -626,6 +626,50 @@ def test_unavailable_private_directory_aborts_before_overwrite(
     assert upload(test_client, owner, key, color="green")["data"] == url
 
 
+@pytest.mark.parametrize("late", [False, True])
+def test_unconfirmed_backup_is_traceable_after_retry(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    oss: Bucket,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    late: bool,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+    put = oss.put_object
+    attempts = []
+
+    def lose_reply(name: str, stream: BinaryIO, headers: dict) -> None:
+        attempts.append(name)
+        saved = BytesIO(stream.read())
+        if late:
+            oss.pending.append(lambda: put(name, saved, headers))
+        else:
+            put(name, saved, headers)
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(oss, "put_object", lose_reply)
+        result = upload(test_client, owner, key, color="blue")
+    assert result["code"] != 0
+    assert snapshot(app, key) == before
+    assert oss.objects[key][0] == png("red")
+    (backup,) = attempts
+    assert backup not in str(result)
+    assert any(
+        backup in record.getMessage() and "unconfirmed" in record.getMessage()
+        for record in caplog.records
+    )
+    assert upload(test_client, owner, key, color="green")["data"] == url
+    oss.release_pending()
+    assert oss.private == {backup}
+    assert oss.objects[backup][0] == png("red")
+    assert oss.objects[key][0] == png("green")
+
+
 def test_oss_backup_cleanup_failure_does_not_undo_commit(
     app: Flask,
     test_client: FlaskClient,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 import shutil
@@ -35,6 +36,7 @@ STORAGE_PROVIDER_LOCAL = "local"
 
 _ALLOWED_PROFILES = {OSS_PROFILE_DEFAULT, OSS_PROFILE_COURSES}
 _RECOVERY_DIR = ".course-image-recovery"
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -270,16 +272,24 @@ class CourseImageTarget(StorageUploadResult):
         if self.config is not None:
             bucket = oss_utils.create_oss_bucket(self.config)
             key = f"{_RECOVERY_DIR}/{name}"
-            saved = bucket.put_object(
-                key,
-                stream,
-                headers={
-                    "Content-Type": content_type,
-                    "Cache-Control": "no-store",
-                    "x-oss-object-acl": "private",
-                    "x-oss-forbid-overwrite": "true",
-                },
-            )
+            try:
+                saved = bucket.put_object(
+                    key,
+                    stream,
+                    headers={
+                        "Content-Type": content_type,
+                        "Cache-Control": "no-store",
+                        "x-oss-object-acl": "private",
+                        "x-oss-forbid-overwrite": "true",
+                    },
+                )
+            except Exception:
+                # A late PUT can outlive this claim. Without its version ID a
+                # blind DELETE can neither cancel it nor remove a saved version.
+                logger.warning(
+                    "Course image backup PUT unconfirmed for OSS key=%s", key
+                )
+                raise
             # A plain delete in a versioned bucket would leave the bytes behind.
             if saved.versionid:
                 return partial(
