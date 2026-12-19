@@ -131,7 +131,7 @@ def test_unknown_id_cannot_create_a_claim(
 
 
 def test_owner_corrects_shared_file_twice(
-    app: Flask, test_client: FlaskClient, owner: Account
+    app: Flask, test_client: FlaskClient, owner: Account, tmp_path: Path
 ) -> None:
     url = upload(test_client, owner)["data"]
     key = url.split("/")[-1]
@@ -153,6 +153,7 @@ def test_owner_corrects_shared_file_twice(
         assert row["created_by"] == row["updated_by"] == owner.bid
         assert row["created_at"] == original["created_at"]
         assert row["name"] == f"{color}.png"
+        assert not list((tmp_path / ".course-image-recovery").glob("*"))
 
 
 @pytest.mark.parametrize(
@@ -323,10 +324,12 @@ class Bucket:
         """Start with an empty bucket and no CDN requests."""
         self.objects: dict[str, tuple[bytes, str]] = {}
         self.etags: dict[str, str] = {}
+        self.private: set[str] = set()
         self.puts: list[str] = []
         self.pending: list[object] = []
         self.generation = 0
         self.warm = Mock()
+        self.stage_outage = False
         self.lose_reply = False
         self.defer_put = False
         self.defer_copy = False
@@ -351,6 +354,13 @@ class Bucket:
 
     def put_object(self, key: str, stream: BinaryIO, headers: dict) -> SimpleNamespace:
         data = stream.read(), headers["Content-Type"]
+        # Keep staging fault injection independent of the private backup PUT.
+        if headers.get("x-oss-object-acl") == "private":
+            self._store(key, data)
+            self.private.add(key)
+            return SimpleNamespace(versionid=None)
+        if self.stage_outage:
+            raise TimeoutError
 
         def apply() -> str:
             return self._store(key, data)
@@ -368,6 +378,7 @@ class Bucket:
         return SimpleNamespace(etag=etag)
 
     def delete_object(self, key: str) -> None:
+        self.private.discard(key)
         self.objects.pop(key, None)
         self.etags.pop(key, None)
 
@@ -473,12 +484,21 @@ def test_oss_denials_do_not_write_or_refresh(
     assert oss.warm.call_count == 3
 
 
+def fail_metadata_commit(session: Session) -> None:
+    if any(
+        isinstance(row, Resource) and row.name == "new.png" for row in session.dirty
+    ):
+        message = "metadata commit failed"
+        raise RuntimeError(message)
+
+
 @pytest.mark.parametrize(
     "failure",
     [
         "local-write",
         "local-commit",
         "oss-write",
+        "oss-backup-outage",
         "oss-stage-outage",
         "oss-copy",
         "oss-commit",
@@ -498,29 +518,24 @@ def test_failed_replacement_restores_bytes_and_metadata(
     key = url.split("/")[-1]
     before = snapshot(app, key)
 
-    def fail_commit(session: Session) -> None:
-        if any(
-            isinstance(row, Resource) and row.name == "new.png" for row in session.dirty
-        ):
-            message = "metadata commit failed"
-            raise RuntimeError(message)
-
     with monkeypatch.context() as patch:
         if failure == "local-write":
             patch.setattr(Path, "replace", Mock(side_effect=OSError("disk full")))
         if failure == "oss-write":
             bucket.lose_reply = True
-        if failure == "oss-stage-outage":
+        if failure == "oss-backup-outage":
             patch.setattr(bucket, "put_object", Mock(side_effect=TimeoutError))
+        if failure == "oss-stage-outage":
+            patch.setattr(bucket, "stage_outage", True)
         if failure == "oss-copy":
             bucket.lose_copy_reply = True
         if failure.endswith("commit"):
-            event.listen(Session, "before_commit", fail_commit)
+            event.listen(Session, "before_commit", fail_metadata_commit)
         try:
             result = upload(test_client, owner, key, color="blue", name="new.png")
         finally:
             if failure.endswith("commit"):
-                event.remove(Session, "before_commit", fail_commit)
+                event.remove(Session, "before_commit", fail_metadata_commit)
     assert result["code"] != 0
     assert snapshot(app, key) == before
     if bucket:
@@ -529,7 +544,143 @@ def test_failed_replacement_restores_bytes_and_metadata(
     else:
         assert test_client.get(url).data == png("red")
         assert list((tmp_path / "courses").iterdir()) == [tmp_path / "courses" / key]
+        assert not list((tmp_path / ".course-image-recovery").glob("*"))
     assert upload(test_client, owner, key, color="green")["data"] == url
+
+
+@pytest.mark.parametrize("provider", ["local", "oss"])
+def test_failed_restore_keeps_private_original_and_blocks_retry(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    provider: str,
+) -> None:
+    bucket = request.getfixturevalue("oss") if provider == "oss" else None
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    original = png("red")
+
+    error = Mock()
+    monkeypatch.setattr(app.logger, "error", error)
+    if bucket:
+        copy = bucket.copy_object
+
+        def fail_copy(src: str, staged: str, dest: str, headers: dict) -> None:
+            if bucket.objects[staged][0] == original:
+                message = "restore copy failed"
+                raise OSError(message)
+            copy(src, staged, dest, headers)
+
+        monkeypatch.setattr(bucket, "copy_object", fail_copy)
+    else:
+        rename = Path.replace
+
+        def fail_rename(staged: Path, dest: Path) -> Path:
+            if staged.read_bytes() == original:
+                message = "restore rename failed"
+                raise OSError(message)
+            return rename(staged, dest)
+
+        monkeypatch.setattr(Path, "replace", fail_rename)
+
+    event.listen(Session, "before_commit", fail_metadata_commit)
+    try:
+        result = upload(test_client, owner, key, color="blue", name="new.png")
+    finally:
+        event.remove(Session, "before_commit", fail_metadata_commit)
+    assert result["code"] != 0
+    (row,) = snapshot(app, key)
+    token = row["image_write_token"]
+    assert token
+    assert token not in str(result)
+    assert any(call.args[1:] == (provider, key) for call in error.call_args_list)
+    assert row["image_sha256"] == hashlib.sha256(original).hexdigest()
+    assert upload(test_client, owner, key, color="green")["code"] == DENIED
+    backup = f".course-image-recovery/{key}.{token}"
+    if bucket:
+        assert bucket.objects[key][0] == png("blue")
+        assert backup in bucket.private
+        assert bucket.objects[backup] == (original, "image/png")
+    else:
+        assert test_client.get(url).data == png("blue")
+        assert (tmp_path / backup).read_bytes() == original
+        assert (tmp_path / backup).stat().st_mode & 0o077 == 0
+        assert test_client.get(f"/api/storage/{backup}").status_code == 400
+
+
+def test_unavailable_private_directory_aborts_before_overwrite(
+    app: Flask, test_client: FlaskClient, owner: Account, tmp_path: Path
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    before = snapshot(app, key)
+    directory = tmp_path / ".course-image-recovery"
+    directory.symlink_to(tmp_path / "courses", target_is_directory=True)
+    assert upload(test_client, owner, key, color="blue")["code"] != 0
+    assert test_client.get(url).data == png("red")
+    assert snapshot(app, key) == before
+    directory.unlink()
+    assert upload(test_client, owner, key, color="green")["data"] == url
+
+
+def test_oss_backup_cleanup_failure_does_not_undo_commit(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    oss: Bucket,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    delete = oss.delete_object
+    warning = Mock()
+    monkeypatch.setattr(app.logger, "warning", warning)
+
+    def fail_cleanup(name: str) -> None:
+        if name in oss.private:
+            raise TimeoutError
+        delete(name)
+
+    monkeypatch.setattr(oss, "delete_object", fail_cleanup)
+    assert upload(test_client, owner, key, color="blue")["data"] == url
+    assert oss.objects[key][0] == png("blue")
+    (backup,) = oss.private
+    assert oss.objects[backup][0] == png("red")
+    assert any(call.args[1:] == ("oss", key) for call in warning.call_args_list)
+    (row,) = snapshot(app, key)
+    assert row["image_write_token"] is None
+    assert row["image_sha256"] == hashlib.sha256(png("blue")).hexdigest()
+
+
+def test_unresolved_oss_copy_keeps_original_even_if_restore_returned(
+    app: Flask,
+    test_client: FlaskClient,
+    owner: Account,
+    oss: Bucket,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = upload(test_client, owner)["data"]
+    key = url.split("/")[-1]
+    oss.defer_copy = True
+    delete = oss.delete_object
+
+    def fail_first_delete(_name: str) -> None:
+        monkeypatch.setattr(oss, "delete_object", delete)
+        raise TimeoutError
+
+    monkeypatch.setattr(oss, "delete_object", fail_first_delete)
+    assert upload(test_client, owner, key, color="blue")["code"] != 0
+    assert oss.objects[key][0] == png("red")
+    oss.release_pending()
+    assert oss.objects[key][0] == png("blue")
+    (row,) = snapshot(app, key)
+    token = row["image_write_token"]
+    assert token
+    assert oss.objects[f".course-image-recovery/{key}.{token}"][0] == png("red")
+    assert upload(test_client, owner, key, color="green")["code"] == DENIED
 
 
 def test_lost_commit_reply_checks_current_claim_before_restoring(
@@ -537,6 +688,7 @@ def test_lost_commit_reply_checks_current_claim_before_restoring(
     test_client: FlaskClient,
     owner: Account,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     url = upload(test_client, owner)["data"]
     key = url.split("/")[-1]
@@ -576,6 +728,7 @@ def test_lost_commit_reply_checks_current_claim_before_restoring(
     assert row["image_sha256"] == hashlib.sha256(png("blue")).hexdigest()
     assert row["name"] == "new.png"
     assert test_client.get(url).data == png("blue")
+    assert not list((tmp_path / ".course-image-recovery").glob("*"))
     assert upload(test_client, owner, key, color="green")["data"] == url
 
 

@@ -10,6 +10,7 @@ import stat
 import tempfile
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
@@ -24,6 +25,8 @@ from flaskr.service.common.oss_utils import (
 from flaskr.service.config import get_config
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from flask import Flask
 
 STORAGE_PROVIDER_AUTO = "auto"
@@ -31,6 +34,7 @@ STORAGE_PROVIDER_OSS = "oss"
 STORAGE_PROVIDER_LOCAL = "local"
 
 _ALLOWED_PROFILES = {OSS_PROFILE_DEFAULT, OSS_PROFILE_COURSES}
+_RECOVERY_DIR = ".course-image-recovery"
 
 
 @dataclass(frozen=True)
@@ -257,6 +261,49 @@ class CourseImageTarget(StorageUploadResult):
         with path.open("rb") as source:
             shutil.copyfileobj(source, output)
         return ""
+
+    def back_up_original(
+        self, token: str, stream: BinaryIO, content_type: str
+    ) -> Callable[[], object]:
+        """Persist the verified original and return cleanup for this claim only."""
+        name = f"{self.object_key}.{token}"
+        if self.config is not None:
+            bucket = oss_utils.create_oss_bucket(self.config)
+            key = f"{_RECOVERY_DIR}/{name}"
+            saved = bucket.put_object(
+                key,
+                stream,
+                headers={
+                    "Content-Type": content_type,
+                    "Cache-Control": "no-store",
+                    "x-oss-object-acl": "private",
+                    "x-oss-forbid-overwrite": "true",
+                },
+            )
+            # A plain delete in a versioned bucket would leave the bytes behind.
+            if saved.versionid:
+                return partial(
+                    bucket.delete_object, key, params={"versionId": saved.versionid}
+                )
+            return partial(bucket.delete_object, key)
+
+        # Keep the recovery directory outside both publicly served profiles.
+        directory = Path(self.location).parent.parent / _RECOVERY_DIR
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink():
+            message = "Course image recovery directory cannot be a symlink"
+            raise OSError(message)
+        backup = directory / name
+        fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                shutil.copyfileobj(stream, output)
+                output.flush()
+                os.fsync(output.fileno())
+        except Exception:
+            backup.unlink(missing_ok=True)
+            raise
+        return backup.unlink
 
     def write(
         self, app: Flask, stream: BinaryIO, content_type: str, *, create: bool = False

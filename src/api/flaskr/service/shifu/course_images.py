@@ -20,6 +20,7 @@ from flaskr.service.resource.models import Resource
 from flaskr.util.datetime import now_utc
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import BinaryIO
 
     from flask import Flask
@@ -99,6 +100,31 @@ def _still_claimed(key: str, token: str) -> bool:
         )
 
 
+def _finish_backup(
+    app: Flask,
+    target: CourseImageTarget,
+    discard: Callable[[], object],
+    *,
+    resolved: bool,
+) -> None:
+    if not resolved:
+        app.logger.error(
+            "Course image needs manual recovery, original retained for provider=%s resource=%s",
+            target.provider,
+            target.object_key,
+        )
+        return
+    try:
+        discard()
+    except Exception:
+        # Cleanup must never trigger a rollback of an already committed image.
+        app.logger.warning(
+            "Course image backup cleanup failed for provider=%s resource=%s",
+            target.provider,
+            target.object_key,
+        )
+
+
 def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) -> str:
     """Claim, replace and finalize without holding a transaction over provider I/O."""
     require_transaction_owner("replace_course_image")
@@ -130,8 +156,11 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
             if claimed != 1:
                 raise_error("server.shifu.noPermission")
 
+        discard_backup = None
+        resolved = False
         published = False
         try:
+            discard_backup = target.back_up_original(token, original, old_type)
             target.write(app, file.stream, content_type)
             published = True
             with unit_of_work():
@@ -142,17 +171,25 @@ def replace_course_image(app: Flask, user_id: str, key: str, file: FileStorage) 
                 row.image_sha256 = new_digest
                 row.image_write_token = None
                 on_commit(lambda: target.refresh(app))
+            resolved = True
         except Exception as error:
             if published and not _still_claimed(key, token):
+                # A lost reply can hide a successful metadata commit.
+                resolved = True
                 raise
             # A failed staging PUT cannot change the public image. Only a
             # completed write or an attempted public copy needs restoration.
             if published or isinstance(error, CourseImageCopyError):
+                original.seek(0)
                 target.write(app, original, old_type)
             if not isinstance(error, CourseImageWriteUnresolvedError):
                 with unit_of_work():
                     Resource.query.filter_by(
                         resource_id=key, image_write_token=token
                     ).update({"image_write_token": None})
+                resolved = True
             raise
+        finally:
+            if discard_backup is not None:
+                _finish_backup(app, target, discard_backup, resolved=resolved)
     return target.url

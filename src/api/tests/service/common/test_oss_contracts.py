@@ -1,6 +1,7 @@
 """Verify OSS profile isolation and bounded, best-effort CDN warming."""
 
 import json
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -8,6 +9,7 @@ import pytest
 from flask import Flask
 from flaskr.service.common import oss_utils as oss
 from flaskr.service.common.models import AppError
+from flaskr.service.common.storage import CourseImageTarget
 
 
 @pytest.fixture
@@ -88,6 +90,41 @@ def test_bucket_receives_exact_profile_credentials(
     auth.assert_called_once_with("test-id", "test-secret")
     bucket.assert_called_once_with(
         auth.return_value, "oss-cn-test.aliyuncs.com", "assets"
+    )
+
+
+def test_course_image_backup_deletes_only_its_private_version(
+    monkeypatch: pytest.MonkeyPatch, config: oss.OSSConfig
+) -> None:
+    bucket = Mock()
+    bucket.put_object.return_value.versionid = "saved-version"
+    monkeypatch.setattr(oss, "create_oss_bucket", lambda _: bucket)
+    key, token = "a" * 32, "b" * 32
+    target = CourseImageTarget(
+        "oss",
+        oss.build_oss_url(config, key),
+        config.bucket,
+        key,
+        config.endpoint,
+        config,
+    )
+    backup = f".course-image-recovery/{key}.{token}"
+    original = BytesIO(b"original")
+    discard = target.back_up_original(token, original, "image/jpeg")
+    bucket.put_object.assert_called_once_with(
+        backup,
+        original,
+        headers={
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "no-store",
+            "x-oss-object-acl": "private",
+            "x-oss-forbid-overwrite": "true",
+        },
+    )
+    bucket.delete_object.assert_not_called()
+    discard()
+    bucket.delete_object.assert_called_once_with(
+        backup, params={"versionId": "saved-version"}
     )
 
 
