@@ -52,6 +52,9 @@ on asking the question in prose.
 - [x] 2026-12-20 03:00 UTC: Aligned the parsed script, the tool field guidance
   and the retry for missing options. Verified both choice-only and
   mixed-input retries against the old and revised engine.
+- [x] 2026-12-20 03:40 UTC: Reproduced a silent answer input after a
+  navigation click and session reload. Verified the repair against a
+  submitted answer and the original notation in the same test.
 - [ ] 2026-12-20 03:00 UTC: Repeat the eight-model comparison after the changes.
 
 ## Surprises & Discoveries
@@ -61,6 +64,11 @@ first diagnostic then asked for the missing question without mentioning
 the missing choices. Another model included the closing JSON quote in the
 input hint. In two corrections, the model marked an ordinary second attempt
 as a new question, so the right answer left the original mistake in memory.
+
+The first full run of the revised prompt exposed a different boundary.
+Five Flash 1214 turns after a navigation click delivered a bare answer
+control. The engine sent the full answer review instructions after a
+click and exempted that turn from its check for missing opening prose.
 
 The course streams ordinary answer feedback. When a silent duplicate call
 triggered a retry asking for feedback, the repair hook instructed the model
@@ -174,6 +182,14 @@ parser.
   a structured checking direction with its own question, and a genuinely
   additional input. A shared placeholder cannot identify the answer.
   Assigning work alone does not request another submission.
+- 2026-12-20: Translate the display label and input hint when the course
+  requests another language. Send the original submission value, using
+  the original display label when the author omitted an explicit value.
+- 2026-12-20: A standalone click on an unbound single button in a parsed
+  lesson starts the next step. Give the model navigation instructions
+  and reuse the bounded check for an answer input without visible prose.
+  Keep actual submissions, grouped replies and automatic continuations on
+  their existing paths. The engine still cannot write the question itself.
 
 ## Outcomes & Retrospective
 

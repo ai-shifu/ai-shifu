@@ -71,6 +71,7 @@ class Deps:
     parsed_controls: bool = False
     # Transient request guidance; never persisted as learner evidence or a grade.
     resuming_interaction: bool = False
+    navigation_click: bool = False
     legacy_interact_args: bool = False
     authored_text: str = ""
     authored_answer_reference: str | None = None
@@ -1855,8 +1856,10 @@ async def interact(
     if (
         can_retry_silent_control
         and ctx.deps.parsed_controls
-        and ctx.deps.turn_starts_unasked
-        and not ctx.deps.resuming_interaction
+        and (
+            ctx.deps.navigation_click
+            or (ctx.deps.turn_starts_unasked and not ctx.deps.resuming_interaction)
+        )
         and ctx.deps.feedback_repair_tools is None
         and not _has_prose_before_call(ctx)
     ):

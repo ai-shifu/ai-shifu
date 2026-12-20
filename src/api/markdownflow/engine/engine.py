@@ -1033,7 +1033,14 @@ class Engine:
                 instructions += "\n\n" + notice
         if self.exercise_statistics:
             instructions += "\n\n" + exercise_report_notice(ctx)
-        if ctx.deps.resuming_interaction and self.prompts.answer_review:
+        if ctx.deps.navigation_click:
+            instructions += (
+                "\n\nThe learner selected the navigation button. Advance to the "
+                "next step. If it asks for an answer, write the full question "
+                "in visible prose before calling interact, even if the question "
+                "is the entire step."
+            )
+        elif ctx.deps.resuming_interaction and self.prompts.answer_review:
             instructions += "\n\n" + self.prompts.answer_review
         if ctx.deps.feedback_contract and ctx.deps.direction_sections:
             instructions += "\n\n" + self.feedback_instructions
@@ -1232,6 +1239,17 @@ class Engine:
                 yield TurnDone(reason="interaction", usage=session.usage)
                 return
             session.answers[pending.tool_call_id] = format_answer_for_model(answer)
+            # Only a standalone click opens a fresh step. Other deferred
+            # answers returned together may still require grading.
+            deps.navigation_click = (
+                deps.parsed_controls
+                and len(session.answers) == 1
+                and len(session.pending) == 1
+                and pending.spec.type == "single"
+                and len(pending.spec.options) == 1
+                and not pending.spec.question
+                and not pending.spec.variable
+            )
             if self.memory_admission:
                 session.request_inputs.extend(_free_text_inputs(pending.spec, answer))
                 if not replaying_input:
