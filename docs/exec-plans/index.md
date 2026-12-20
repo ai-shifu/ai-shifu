@@ -36,6 +36,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Keep Authored Input Hints Out of Choice Buttons](./active/markdownflow-authored-inputs.md)
 - [Use one question for MarkdownFlow answers](./active/markdownflow-question-interactions.md)
 - [MarkdownFlow total input budget](./active/markdownflow-total-input-budget.md)
+- [Improve MarkdownFlow lesson visuals](./active/markdownflow-visuals.md)
 - [MarkdownFlow 2.0: rewind a lesson to an earlier turn](./active/mdf2-agent-lesson-rewind.md)
 - [Admit and persist memory after answering learner questions](./active/mdf2-ask-memory-writeback.md)
 - [MDF 2.0 Broader Classroom Acceptance](./active/mdf2-broader-classroom-acceptance.md)

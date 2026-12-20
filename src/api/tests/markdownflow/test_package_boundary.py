@@ -30,6 +30,9 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
     hashes = json.loads(fixture.read_text())["sha256"]
     assert len(hashes) == 15
     # Record reviewed runtime guidance changes and keep the historical fixture intact.
+    hashes["html_display"] = (
+        "6d72dc26e8b25cb90e50c7a57d5780ed2b619e303308689ff5eed87f40aa34f0"
+    )
     hashes["system"] = (
         "e1d4bf6862568dc2d686bd0e81e7b7f0730c72c241b4dc21964175c05062cada"
     )

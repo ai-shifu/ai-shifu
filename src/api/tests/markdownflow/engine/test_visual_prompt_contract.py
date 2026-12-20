@@ -44,6 +44,19 @@ async def test_sandbox_request_preserves_cross_mode_canvas_contract(
     assert "complete low-density screen" in instructions
     assert ("Listen mode (visual + narration)" in instructions) is listen_mode
     assert "at least a simple title or key-point card" not in instructions
+    assert 'data-lucide="brain"' in instructions
+    assert 'data-mf-mark="underline"' in instructions
+    assert 'data-mf-mark="circle"' in instructions
+    assert "<path data-mf-draw" in instructions
+    assert "RoughNotation.annotate" in instructions
+    for plugin in ("DrawSVG", "MotionPath", "MorphSVG"):
+        assert plugin in instructions
+    assert "prefers-reduced-motion: reduce" in instructions
+    assert "readable without scripts" in instructions
+    assert "No external assets" in instructions
+    assert "always DaisyUI" not in instructions
+    assert "Prefer an emoji" not in instructions
+    assert "single, short entrance animation" not in instructions
 
 
 @pytest.mark.parametrize("render", ["generic", "none"])
@@ -67,5 +80,13 @@ async def test_non_sandbox_requests_do_not_receive_host_sizing_contract(
     assert "full-height shell" not in seen[0]
     assert "fills the stage" not in seen[0]
     assert "min-height:100vh" not in seen[0]
+    for capability in (
+        "data-lucide",
+        "data-mf-mark",
+        "data-mf-draw",
+        "RoughNotation",
+        "GSAP",
+    ):
+        assert capability not in seen[0]
     assert "Follow the host's visual rules when provided" in seen[0]
     assert ("plain renderer" in seen[0]) is (render == "generic")
