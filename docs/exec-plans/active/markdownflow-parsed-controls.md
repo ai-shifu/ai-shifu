@@ -2,7 +2,7 @@
 title: Hand Authored Controls to the Model Already Parsed
 status: in-progress
 owner_surface: learner
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-20
 canonical: false
 ---
 
@@ -47,9 +47,20 @@ on asking the question in prose.
   overwrite that note by replaying the completed call.
 - [x] 2026-12-19 22:39 UTC: Verified that the final permitted streamed
   repair can show the restored input even if the model stays silent.
-- [ ] 2026-12-19 22:39 UTC: Await review of the revised branch.
+- [x] 2026-12-20 00:58 UTC: Compared all 23 live fixtures across eight models
+  at `b937f6770` and `0db656c57`, with ten conversations per fixture and model.
+- [x] 2026-12-20 03:00 UTC: Aligned the parsed script, the tool field guidance
+  and the retry for missing options. Verified both choice-only and
+  mixed-input retries against the old and revised engine.
+- [ ] 2026-12-20 03:00 UTC: Repeat the eight-model comparison after the changes.
 
 ## Surprises & Discoveries
+
+Some models called the tool with just its type. On a mixed input, the
+first diagnostic then asked for the missing question without mentioning
+the missing choices. Another model included the closing JSON quote in the
+input hint. In two corrections, the model marked an ordinary second attempt
+as a new question, so the right answer left the original mistake in memory.
 
 The course streams ordinary answer feedback. When a silent duplicate call
 triggered a retry asking for feedback, the repair hook instructed the model
@@ -153,6 +164,16 @@ parser.
 - 2026-12-19: Follow the syntax parser for text bindings without hints and
   longer preservation fences. Mask variable markers at their original
   offsets so delimiters inside a name cannot end an example early.
+
+- 2026-12-20: Present the complete choice list first and the widget type
+  last in the parsed JSON. Separate the question the learner sees from
+  the values to send in one tool call. On a type-only call, ask for the
+  missing options and the rest of the control in the same retry. Never
+  infer a question or its choices from a widget type.
+- 2026-12-20: Distinguish an ordinary retry of the same authored answer,
+  a structured checking direction with its own question, and a genuinely
+  additional input. A shared placeholder cannot identify the answer.
+  Assigning work alone does not request another submission.
 
 ## Outcomes & Retrospective
 
