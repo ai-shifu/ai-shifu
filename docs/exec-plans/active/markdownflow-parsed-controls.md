@@ -55,7 +55,12 @@ on asking the question in prose.
 - [x] 2026-12-20 03:40 UTC: Reproduced a silent answer input after a
   navigation click and session reload. Verified the repair against a
   submitted answer and the original notation in the same test.
-- [ ] 2026-12-20 03:00 UTC: Repeat the eight-model comparison after the changes.
+- [x] 2026-12-20 04:15 UTC: Compared all 23 scenarios on eight models.
+  OpenRouter credit limits left 268 of 1,840 planned repetitions unavailable.
+- [x] 2026-12-20 04:16 UTC: Replayed the failing GLM correction with the
+  new retry prompt. A fresh GLM response retained the original question key.
+- [ ] 2026-12-20 04:16 UTC: Complete the remaining repetitions when the
+  provider accepts the full lesson inputs again.
 
 ## Surprises & Discoveries
 
@@ -190,8 +195,49 @@ parser.
   and reuse the bounded check for an answer input without visible prose.
   Keep actual submissions, grouped replies and automatic continuations on
   their existing paths. The engine still cannot write the question itself.
+- 2026-12-20: When a structured direction reuses the original question,
+  ask the model to check the feedback branch before changing the question.
+  An ordinary request to try again uses authored help and the original key.
+  Keep the distinct-question requirement for a real structured direction.
 
 ## Outcomes & Retrospective
+
+On December 20, matched 1,572 live conversations per version by model,
+fixture and repetition. All eight models covered every fixture. The two
+dated Flash models, the OpenRouter Flash alias and Sol completed ten runs
+per fixture. GLM, Qwen, Hydrogen and Helium have fewer runs. The earlier
+two versions retain their original same-day outputs. The revised column
+uses `3ae6bd00e` for 20 fixtures and `e7e657969` for all three navigation
+and pause fixtures. No other observed fixture resumed an unbound single
+button. Of the included conversations, 45 used a 2,048-token teaching
+output cap on retry after HTTP 402. None reached it.
+
+| Measure | main b937f6770 | PR 0db656c57 | Revised |
+| --- | ---: | ---: | ---: |
+| Conversations passed | 1,325 | 1,423 | 1,436 |
+| Wrong control arguments | 84 | 13 | 1 |
+| Extra or missing controls | 45 | 51 | 40 |
+| Incorrect memory | 0 | 2 | 1 |
+| Markup exposed | 15 | 0 | 0 |
+| Missing or incomplete questions on the same 1,688 graded steps | 85 | 47 | 61 |
+| Blank prose on graded steps with an input | 24 | 1 | 0 |
+| Tool retries | 297 | 318 | 270 |
+
+The three newest legacy fixtures gained 18 passing conversations over
+the previous PR. The other 20 lost five. Flash 1017 passed nine of ten
+mixed lessons, up from one. Flash 1214 passed all ten board game
+conversations, up from three.
+The more frequent incomplete questions include partially asked correction
+prompts and explanations with no explicit question. In the separate
+181 matched navigation reruns, five blank questions fell to zero.
+
+The single remaining argument and memory error came from the same GLM
+conversation. Its original key was correct but its feedback type was
+wrong. A retry told it to change the key. The table retains that failure.
+After clarifying the retry, replaying the two recorded responses and
+requesting only the repair from live GLM preserved the binding. A separate
+offline regression checks the repair contract. The full matrix has not
+been repeated for that final wording change.
 
 The December 19 offline tests exercise both feedback outcomes and reload
 the saved session to verify that the model's feedback appears once. A hint
@@ -201,8 +247,8 @@ at `7b28d0e8d`, eight at `592679adb` and none after the final repair.
 The last eight cases involved a memory write alongside a repeated control.
 The repair now permits exactly one terminal tool while preserving successful
 sibling calls. All 33 offline replays matched their expected outcomes,
-including two deliberate failure cases. The live comparisons below predate
-these fixes.
+including two deliberate failure cases. The older single-model comparisons
+below predate the December 19 fixes.
 
 Before the rebase, on DeepSeek V4.1 Flash at temperature 0.3 with 180
 conversations per arm: missing questions fell from 14 of 199 to 2 of 199,

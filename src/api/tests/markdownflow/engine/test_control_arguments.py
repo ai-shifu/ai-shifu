@@ -367,6 +367,76 @@ async def test_an_answered_question_is_not_put_again_with_nothing_said(
 
 
 @pytest.mark.anyio
+async def test_repair_can_change_the_feedback_branch_and_keep_the_answer_key() -> None:
+    rule = "Explain the mistake and ask the same question again."
+    criterion = "The shape changes."
+    retries = []
+    calls = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        args = dict(SPEC)
+        if calls == 1:
+            yield "Why?"
+        elif calls == 2:
+            yield "The material stays the same. Why?"
+            args["feedback"] = {
+                "answer_id": "why-1",
+                "rule_quote": rule,
+                "aspect_limit": 1,
+                "accepted_quotes": [],
+                "focuses": [
+                    {
+                        "criterion_quote": criterion,
+                        "submission_quote": "The material changes.",
+                        "observed_issue": "The learner attributes the change to the material.",
+                    }
+                ],
+            }
+        else:
+            retries.extend(_retries(messages))
+            args["feedback"] = {
+                "answer_id": "why-1",
+                "phase": "authored_help",
+                "submission_quote": "The material changes.",
+                "rule_quote": rule,
+                "reason": "The author requests another attempt at this answer.",
+            }
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(args), tool_call_id=f"why-{calls}"
+            )
+        }
+
+    engine = Engine(
+        FunctionModel(stream_function=model),
+        feedback_contract=True,
+        stream_answer_feedback=True,
+    )
+    session = await engine.new_session(
+        _parsed(f"?[{{{{Why?}}}} ...Explain]\n{criterion}\n{rule}")
+    )
+    [e async for e in engine.run_turn(session)]
+    events = [
+        e
+        async for e in engine.run_turn(
+            session, InteractionResponseTurn(text="The material changes.")
+        )
+    ]
+    (retry,) = retries
+    assert "keep the original question key" in retry
+    assert "authored_help" in retry
+    assert "structured direction" in retry
+    assert _said(events) == "The material stays the same. Why?"
+    (pending,) = Session.loads(session.dumps()).pending
+    assert pending.spec.variable == "Why?"
+    assert not pending.spec.structured_correction
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_the_last_silent_repeat_can_still_show_the_restored_input(
     streaming: bool,
