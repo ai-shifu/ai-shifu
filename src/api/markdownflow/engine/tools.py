@@ -1749,7 +1749,16 @@ async def interact(
         ):
             source_question = previous.source_question or previous.variable
             if question in (source_question, previous.variable, previous.question):
-                message = "Use the new correction question from your prose as question, distinct from the original and previous questions."
+                if ctx.deps.parsed_controls and ctx.deps.feedback_contract:
+                    message = (
+                        "Check which feedback the author requested. For an ordinary "
+                        "retry of the same answer, use authored_help with its exact "
+                        "rule and keep the original question key. For a structured "
+                        "direction, use the new guiding question from prose, distinct "
+                        "from the original and previous questions."
+                    )
+                else:
+                    message = "Use the new correction question from your prose as question, distinct from the original and previous questions."
                 raise ModelRetry(message)
     if any(
         asks_the_answered_question_again(
