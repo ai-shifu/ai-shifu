@@ -47,7 +47,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 TAG = (
-    '<control>{"type": "text", "question": "Why?", "placeholder": "Explain"}</control>'
+    '<control>{"question": "Why?", "placeholder": "Explain", "type": "text"}</control>'
 )
 SPEC = {"type": "text", "question": "Why?", "placeholder": "Explain"}
 
@@ -141,11 +141,20 @@ def test_a_control_stands_for_the_arguments_the_model_would_have_had_to_write(
 ) -> None:
     (question,) = _script_questions(control)
     assert control_arguments(question) == arguments
-    assert render_controls_as_arguments(f"Before. {control} After.") == (
-        "Before. <control>"
-        + json.dumps(arguments, ensure_ascii=False)
-        + "</control> After."
+    rendered = render_controls_as_arguments(f"Before. {control} After.")
+    assert rendered is not None
+    assert rendered.startswith("Before. <control>")
+    assert rendered.endswith("</control> After.")
+    payload = rendered.removeprefix("Before. <control>").removesuffix(
+        "</control> After."
     )
+    fields = json.loads(payload)
+    assert fields == arguments
+    assert list(fields)[-1] == "type"
+    if "options" in fields:
+        assert next(iter(fields)) == "options"
+    elif "question" in fields:
+        assert next(iter(fields)) == "question"
 
 
 def test_the_rendered_arguments_keep_the_author_s_language_readable() -> None:
@@ -559,6 +568,133 @@ async def test_a_carried_on_turn_may_open_with_the_control_of_a_written_question
     assert events[-1].reason == "interaction"
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["multi", "multi_or_text"])
+async def test_type_alone_prompts_for_the_missing_choices(kind: str) -> None:
+    """Ask for a complete tool call without reconstructing choices from a type."""
+    wording = "Which materials?"
+    feedback = []
+    choices = [{"display": "Glass"}, {"display": "Wood"}]
+    args = {"type": kind, "question": wording, "options": choices}
+    hint = ""
+    if kind == "multi_or_text":
+        args["placeholder"] = "Other"
+        hint = " || ...Other"
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        retries = _retries(messages)
+        feedback.extend(retries)
+        if not retries:
+            yield wording
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id="repaired" if retries else "missing",
+                json_args=json.dumps(args if retries else {"type": kind}),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(
+        _parsed("?[{{Which materials?}} Glass || Wood" + hint + "]")
+    )
+    events = [event async for event in engine.run_turn(session)]
+    (message,) = feedback
+    assert "options" in message
+    assert "entire current control" in message
+    assert _said(events) == wording
+    (request,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert request.id == "repaired"
+    assert [option.display for option in request.spec.options] == ["Glass", "Wood"]
+
+
+@pytest.mark.anyio
+async def test_control_guidance_tracks_the_script_format_per_session() -> None:
+    """Only the parsed script supplies ready values for a tool to copy."""
+    schemas = []
+
+    async def model(
+        _messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        tool = next(t for t in info.function_tools if t.name == "interact")
+        schemas.append(tool.parameters_json_schema)
+        yield "Why?"
+        yield {
+            0: DeltaToolCall(
+                name="interact", tool_call_id="why", json_args=json.dumps(SPEC)
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    script = "?[{{Why?}} ...Explain]"
+    for bundle in (_parsed(script), ScriptBundle(script=script)):
+        session = await engine.new_session(bundle)
+        events = [event async for event in engine.run_turn(session)]
+        assert any(isinstance(event, InteractionRequest) for event in events)
+    parsed, notation = schemas
+    fields = parsed["properties"]
+    assert "every choice" in fields["options"].get("description", "")
+    assert "every choice" not in notation["properties"]["options"].get(
+        "description", ""
+    )
+    assert "JSON delimiters" in fields["placeholder"]["description"]
+    assert "same answer" in fields["question"]["description"]
+    assert "structured direction" in fields["question"]["description"]
+    assert "{{...}}" not in fields["question"]["description"]
+    assert "{{...}}" in notation["properties"]["question"]["description"]
+    assert parsed["required"] == notation["required"]
+
+
+@pytest.mark.anyio
+async def test_parsed_translation_keeps_the_authored_submission_values() -> None:
+    """The model can translate display labels without changing either kind of value."""
+    schemas = []
+    choices = [
+        {"display": "Stylo", "value": "Pen"},
+        {"display": "Pinceau", "value": "b"},
+    ]
+
+    async def model(
+        _messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        tool = next(t for t in info.function_tools if t.name == "interact")
+        schemas.append(tool.parameters_json_schema)
+        yield "Quel outil ?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id="tool",
+                json_args=json.dumps(
+                    {
+                        "type": "single_or_text",
+                        "question": "Which tool?",
+                        "display_question": "Quel outil ?",
+                        "options": choices,
+                        "placeholder": "Autre",
+                    }
+                ),
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model), output_language="fr-FR")
+    session = await engine.new_session(
+        _parsed("?[{{Which tool?}} Pen | Brush//b | ...Other]")
+    )
+    events = [event async for event in engine.run_turn(session)]
+    (schema,) = schemas
+    fields = schema["properties"]
+    assert "Translate display labels" in fields["options"].get("description", "")
+    assert "original display label" in fields["options"]["description"]
+    assert "Translate" in fields["placeholder"]["description"]
+    (request,) = [e for e in events if isinstance(e, InteractionRequest)]
+    assert request.spec.question == "Which tool?"
+    assert request.spec.presented_question == "Quel outil ?"
+    assert request.spec.placeholder == "Autre"
+    assert [option.model_dump() for option in request.spec.options] == choices
+
+
 def test_a_host_that_did_not_ask_keeps_the_notation_and_its_prompt() -> None:
     script = "Ask. ?[{{Why?}} ...Explain]"
     assert "<script>\n" + script + "\n</script>" in render_first_prompt(
@@ -574,6 +710,8 @@ def test_a_host_that_did_not_ask_keeps_the_notation_and_its_prompt() -> None:
     assert "Use plain language to describe how to apply an answer" in parsed
     assert "refers to the answer stored under" not in parsed
     assert "Ask that exact question in prose" in engine.prompts.syntax_controls
+    assert "reuse the original control and question key" in parsed
+    assert "Giving a practice task does not itself request a submission" in parsed
     assert "call `interact` with exactly those arguments" in parsed
     assert "never drop an option, add one, or write a placeholder of your own" in parsed
 

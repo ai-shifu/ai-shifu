@@ -402,13 +402,16 @@ def _arguments(
         kind = "multi_or_text" if multi else "single_or_text"
     else:
         kind = "multi" if multi else "single"
-    arguments: dict[str, Any] = {"type": kind}
+    # Lead text inputs with their question key. Some models stop copying
+    # after the widget type when it comes first.
+    arguments: dict[str, Any] = {}
     if variable:
         arguments["question"] = variable
     if options:
         arguments["options"] = options
     if text and placeholder:
         arguments["placeholder"] = placeholder
+    arguments["type"] = kind
     return arguments
 
 
@@ -482,7 +485,11 @@ def render_controls_as_arguments(
             or arguments != _grammar_arguments(notation)
         ):
             return None
-        payload = json.dumps(arguments, ensure_ascii=False)
+        # For choice controls, sorting puts the required options first and
+        # type last without disturbing the order of choices in the array.
+        payload = json.dumps(
+            arguments, ensure_ascii=False, sort_keys="options" in arguments
+        )
         out.extend((script_text[at:start], f"<control>{payload}</control>"))
         at = end
     out.append(script_text[at:])
@@ -1560,6 +1567,22 @@ async def interact(
             variable = None
     else:
         question = (question or "").strip()
+        if (
+            ctx.deps.parsed_controls
+            and ctx.deps.script_questions
+            and not generated_control
+            and direction is None
+            and type != "text"
+            and not options
+        ):
+            # A type-only call also lacks a question. Ask for the whole
+            # object at once, before binding validation asks just for a key.
+            message = (
+                "This choice control is missing its options. Send the entire current "
+                "control in one interact call, including every option in order, "
+                "the question and input hint when supplied, and any required feedback."
+            )
+            raise ModelRetry(message)
         normalized_options = [
             _as_the_script_writes_it(option, ctx.deps.script_options)
             for option in options or []
@@ -2116,6 +2139,34 @@ async def prepare_feedback_tool(
                 "omit this field. A nonempty value is the storage key for the accepted answer."
             ),
         }
+        if ctx.deps.parsed_controls and ctx.deps.script_questions:
+            # The script supplies JSON values already. Keep the tool schema and
+            # ordinary feedback branch aligned with the parsed script prompt.
+            properties["question"]["description"] = (
+                "Copy the authored question key, including on another attempt at the same answer. "
+                "For a structured direction use the new guiding question or questions from prose. "
+                "For an unbound answer use the complete question from prose. Omit for navigation."
+            )
+            properties["options"] = {
+                **properties["options"],
+                "description": "Required for every choice type, including single_or_text and multi_or_text. "
+                "Send the entire options array in order. "
+                + (
+                    "Translate display labels. For each value send the original value, "
+                    "or the original display label if no value was supplied."
+                    if ctx.deps.translated_controls
+                    else "Keep the original display and value fields."
+                ),
+            }
+            properties["placeholder"] = {
+                **properties["placeholder"],
+                "description": (
+                    "Translate the supplied input hint. Omit when absent."
+                    if ctx.deps.translated_controls
+                    else "Copy the supplied input hint without its enclosing JSON delimiters. "
+                    "Omit when absent."
+                ),
+            }
         if ctx.deps.translated_controls:
             properties["display_question"] = {
                 **properties["display_question"],

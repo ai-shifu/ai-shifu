@@ -188,8 +188,8 @@ def test_old_prompt_resumes_under_its_original_key_without_expanding_prose(
         )
         assert stored.script.script == script
         parsed_control = (
-            '<control>{"type": "text", "question": "goal", '
-            '"placeholder": "Your topic"}</control>'
+            '<control>{"question": "goal", "placeholder": "Your topic", '
+            '"type": "text"}</control>'
         )
         expected_script = script.replace(control, parsed_control)
         assert f"<script>\n{expected_script}\n</script>" in prompt
