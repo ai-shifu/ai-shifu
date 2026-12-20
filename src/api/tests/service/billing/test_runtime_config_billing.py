@@ -879,3 +879,25 @@ def test_runtime_config_falls_back_when_billing_context_build_fails(
         "host": None,
         "binding_status": None,
     }
+
+
+def test_dictation_exposes_only_readiness(
+    runtime_config_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = {
+        "FOLLOW_UP_DICTATION_ENABLED": True,
+        "FOLLOW_UP_DICTATION_MODEL": "dashscope/qwen-audio-3.1-asr-flash",
+        "DASHSCOPE_WORKSPACE_ID": "ws-example",
+    }
+    monkeypatch.setattr("flaskr.common.config.get_config", settings.get)
+    before = runtime_config_client.get("/api/runtime-config").get_json()["data"]
+    assert before["followUpDictationEnabled"] is False
+    settings["DASHSCOPE_API_KEY"] = "test-dictation-key"
+    response = runtime_config_client.get("/api/runtime-config")
+    assert response.get_json()["data"]["followUpDictationEnabled"] is True
+    for name in (
+        "DASHSCOPE_WORKSPACE_ID",
+        "DASHSCOPE_API_KEY",
+        "FOLLOW_UP_DICTATION_MODEL",
+    ):
+        assert settings[name] not in response.get_data(as_text=True)

@@ -16,13 +16,11 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
 from flask import Flask, Response, request
+from flaskr.api.dictation import resolve_dictation_provider
 from flaskr.api.langfuse import get_request_id
 from flaskr.api.llm import is_live_follow_up_model_available
 from flaskr.common import llm_routing
-from flaskr.common.config import (
-    has_explicit_env_override,
-    is_follow_up_dictation_enabled,
-)
+from flaskr.common.config import has_explicit_env_override
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.i18n import get_current_language
@@ -791,7 +789,8 @@ def register_live_follow_up_routes(
         user_bid = _request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
-        if not is_follow_up_dictation_enabled():
+        transcribe = resolve_dictation_provider()
+        if transcribe is None:
             raise_param_error("dictation")
         _require_allowed_origin(app)
         input_kind = request.form.get("input_kind", "follow_up")
@@ -840,7 +839,7 @@ def register_live_follow_up_routes(
             )
             if info.ask_mode == ASK_MODE_DISABLE:
                 raise_param_error("follow_up")
-        text = transcribe_recording(app, user_bid, files[0])
+        text = transcribe_recording(app, user_bid, files[0], transcribe)
         return make_common_response({"text": text})
 
     @app.route(path_prefix + "/live-follow-up/readiness", methods=["GET"])

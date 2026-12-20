@@ -35,7 +35,7 @@
 | `docs/design-docs/fresh-mysql-migration.md` | Fresh MySQL Migration Replay Repair | `design-doc` | `implemented` | `backend` | `2026-11-09` | `true` |
 | `docs/design-docs/index.md` | Design Docs | `generated-doc` | `generated` | `repo` | `-` | `false` |
 | `docs/design-docs/langfuse-trace-association.md` | Langfuse Trace Association | `design-doc` | `implemented` | `backend` | `2026-10-27` | `true` |
-| `docs/design-docs/learner-follow-up-dictation.md` | Dictation in the follow-up composer | `design-doc` | `implemented` | `shared` | `2026-12-17` | `true` |
+| `docs/design-docs/learner-follow-up-dictation.md` | Dictation in the follow-up composer | `design-doc` | `implemented` | `shared` | `2026-12-20` | `true` |
 | `docs/design-docs/learner-follow-up-input-shortcuts.md` | Learner follow-up input shortcuts | `design-doc` | `implemented` | `learner-web` | `2026-09-04` | `true` |
 | `docs/design-docs/markdownflow-engine-library.md` | MarkdownFlow engine library | `design-doc` | `implemented` | `backend` | `2026-10-26` | `true` |
 | `docs/design-docs/native-cn-payments.md` | Native China Payments | `design-doc` | `implemented` | `backend` | `2026-11-25` | `true` |
@@ -259,6 +259,7 @@
 | `docs/exec-plans/completed/profile-reading-runtime.md` | Profile collection uses course reading rendering | `exec-plan-completed` | `completed` | `frontend` | `2026-11-07` | `false` |
 | `docs/exec-plans/completed/public-web-image-name.md` | Publish images as ai-shifu-web | `exec-plan-completed` | `completed` | `repository` | `2026-10-08` | `false` |
 | `docs/exec-plans/completed/pydantic-required-compatibility.md` | Remove deprecated Pydantic `Field(required=...)` metadata | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
+| `docs/exec-plans/completed/qwen-dictation.md` | Qwen dictation for mainland China | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/recall-history-compaction.md` | Compact completed memory recall history | `exec-plan-completed` | `completed` | `learner` | `2026-10-08` | `false` |
 | `docs/exec-plans/completed/remove-debug-content-regeneration.md` | Remove editor Debug content regeneration | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/remove-manual-memory-definition-apis.md` | Remove manual memory definition write APIs | `exec-plan-completed` | `completed` | `shared` | `2026-10-30` | `false` |

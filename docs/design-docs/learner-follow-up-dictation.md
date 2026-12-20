@@ -2,7 +2,7 @@
 title: Dictation in the follow-up composer
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-20
 canonical: true
 ---
 
@@ -102,11 +102,26 @@ focus to the discard button during transcription.
 
 ## Transcription and deployment
 
-Set `FOLLOW_UP_DICTATION_ENABLED=true`, `FOLLOW_UP_DICTATION_MODEL=openai/gpt-transcribe`
-and `OPENAI_API_KEY` on the API server to enable dictation. A missing key,
-an absent or unsupported model or a disabled switch hides the outline mic and
-blocks uploads. The browser receives only the capability flag. The filled
-Voice Chat microphone and its mute behavior are independent.
+The operator enables dictation with `FOLLOW_UP_DICTATION_ENABLED=true` and
+sets one `FOLLOW_UP_DICTATION_MODEL` on the API server. For Compose, set the
+values in `docker/.env` and recreate the API container.
+
+| Model | Server settings |
+| --- | --- |
+| `openai/gpt-transcribe` | `OPENAI_API_KEY` |
+| `dashscope/qwen-audio-3.1-asr-flash` | `DASHSCOPE_API_KEY` and its Beijing `DASHSCOPE_WORKSPACE_ID` |
+
+Qwen uses the [regional key](https://www.alibabacloud.com/help/en/model-studio/base-url)
+shared with DashScope text models. Check that the key belongs to the Beijing
+workspace before enabling it. Replacing a key from another region can disrupt
+existing text requests. The speech endpoint is independent of `DASHSCOPE_API_BASE`.
+
+The [provider resolver](../../src/api/flaskr/api/dictation.py) checks local
+settings for both the microphone and the upload. A disabled switch, unknown
+model, missing key or missing or malformed Qwen workspace ID hides the
+microphone and blocks uploads before quota is used. A wrong key or workspace
+can still fail at the provider. The browser receives only the capability flag.
+Course settings and Voice Chat do not select the transcription provider.
 
 The browser sends one completed recording to
 `POST /api/learn/shifu/<shifu_bid>/follow-up/<outline_bid>/transcription`.
@@ -120,11 +135,21 @@ uncached transcript. Only a submitted question or answer enters history.
 
 The [transcription service](../../src/api/flaskr/service/learn/follow_up_dictation.py)
 accepts 0.25 to 120 seconds of mono PCM16 at 16 kHz. It builds the WAV header
-on the server so the sample count determines duration. It uses the existing
-provider resolver and LiteLLM to send one WAV file to OpenAI's
-[file transcription API](https://developers.openai.com/api/docs/guides/speech-to-text)
-using `gpt-transcribe`. The provider timeout is 30 seconds with automatic
-retries disabled. Keep audio and transcripts out of analytics and request logs.
+on the server so the sample count determines duration. Both providers take
+one finished recording and return text. Sharing this flow keeps admission,
+limits and recovery consistent even though the two APIs accept different
+request formats.
+
+- OpenAI receives a WAV file via LiteLLM's
+  [transcription call](https://developers.openai.com/api/docs/guides/speech-to-text).
+- Qwen receives the WAV inline as Base64 through the
+  [Beijing speech API](https://www.alibabacloud.com/help/en/model-studio/qwen-audio-asr-http-api).
+  Read the full `output.text` from one response. No public audio URL is needed.
+
+Use each provider's default language detection. Qwen may render dialect
+speech as standard Mandarin text. Set a 30-second provider timeout. Never
+retry automatically or forward the recording to another provider. Keep audio
+and transcripts out of analytics and request logs.
 
 ### Paid request limits
 
@@ -135,7 +160,7 @@ and returns editable text. Sending that draft later requires no second upload.
 Discarding before upload costs no attempt. Cancellation after admission and
 provider failures still count. Error code `4024` indicates that either hourly
 limit was reached. The learner can type immediately or retry next hour.
-These counters apply independently of OpenAI's account limits and billing.
+These counters apply independently of the provider's account limits and billing.
 
 Use shared Redis to enforce the limits across workers. A configured Redis
 failure blocks transcription. When Redis is disabled, the in-memory counters

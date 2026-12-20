@@ -2,12 +2,9 @@
 
 from flask import Flask, Response, request
 
+from flaskr.api.dictation import resolve_dictation_provider
 from flaskr.api.llm.learner_images import learner_image_storage_prefixes
-from flaskr.common.config import (
-    ENV_VARS,
-    get_course_upload_max_bytes,
-    is_follow_up_dictation_enabled,
-)
+from flaskr.common.config import ENV_VARS, get_course_upload_max_bytes
 from flaskr.common.public_urls import build_google_oauth_callback_url
 from flaskr.common.shifu_context import (
     get_shifu_context_snapshot,
@@ -229,7 +226,7 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
         config = RuntimeConfigDTO(
             wechat_app_id=wechat_app_id,
             course_upload_max_bytes=get_course_upload_max_bytes(app),
-            follow_up_dictation_enabled=is_follow_up_dictation_enabled(),
+            follow_up_dictation_enabled=resolve_dictation_provider() is not None,
             learner_image_storage_prefixes=learner_image_storage_prefixes(),
             enable_wechat_code=bool(wechat_app_id),
             billing_enabled=billing_enabled,

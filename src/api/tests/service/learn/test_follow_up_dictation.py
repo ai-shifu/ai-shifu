@@ -1,5 +1,6 @@
 """Exercise dictation for follow-ups and lesson answers outside voice chat."""
 
+import base64
 import io
 import os
 import shutil
@@ -11,6 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 from flask.testing import FlaskClient
+from flaskr.api import dictation as providers
 from flaskr.common import config, shifu_context
 from flaskr.common.cache_provider import InMemoryCacheProvider
 from flaskr.service.common.models import AppError
@@ -29,10 +31,19 @@ RouteSetup = tuple[FlaskClient, Mock, Mock]
 
 
 @pytest.fixture
-def setup(monkeypatch: pytest.MonkeyPatch) -> RouteSetup:
+def deployment() -> dict:
+    return {
+        "FOLLOW_UP_DICTATION_ENABLED": True,
+        "FOLLOW_UP_DICTATION_MODEL": "openai/gpt-transcribe",
+        "OPENAI_API_KEY": "test",
+    }
+
+
+@pytest.fixture
+def setup(monkeypatch: pytest.MonkeyPatch, deployment: dict) -> RouteSetup:
     app = _route_app(monkeypatch, enabled=False)
     monkeypatch.setattr(shifu_context, "_get_shifu_creator_bid_cached", lambda *_: None)
-    monkeypatch.setattr(routes, "is_follow_up_dictation_enabled", lambda: True)
+    monkeypatch.setattr(config, "get_config", deployment.get)
     access = Mock()
     monkeypatch.setattr(routes, "_require_course_access", access)
     source = SimpleNamespace(
@@ -54,12 +65,12 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> RouteSetup:
     monkeypatch.setattr(audio, "get_redis_client", lambda: None)
     monkeypatch.setattr(audio, "cache", Mock(incr=Mock(return_value=1)))
     monkeypatch.setattr(
-        audio,
+        providers,
         "get_litellm_params_and_model",
         Mock(return_value=({}, "gpt-transcribe", "openai")),
     )
     send = Mock(return_value=SimpleNamespace(text="  A question?  "))
-    monkeypatch.setattr(audio.litellm, "transcription", send)
+    monkeypatch.setattr(providers.litellm, "transcription", send)
     return app.test_client(), access, send
 
 
@@ -97,10 +108,13 @@ def test_transcription_is_private_and_independent_of_voice_chat(
         "user_bid": "user-1",
         "preview_mode": False,
     }
-    audio.get_litellm_params_and_model.assert_called_once_with("openai/gpt-transcribe")
+    providers.get_litellm_params_and_model.assert_called_once_with(
+        "openai/gpt-transcribe"
+    )
     send.assert_called_once()
     args = send.call_args.kwargs
     assert args["model"] == "gpt-transcribe"
+    assert args["timeout"] == 30
     assert args["max_retries"] == 0
     name, data, mime = args["file"]
     assert name == "question.wav"
@@ -195,7 +209,7 @@ def test_no_paid_request_on_rejection(
 ) -> None:
     client, access, send = setup
     if case == "disabled":
-        monkeypatch.setattr(routes, "is_follow_up_dictation_enabled", lambda: False)
+        monkeypatch.setattr(config, "get_config", {}.get)
     if case == "anonymous":
         monkeypatch.setattr(routes, "_request_user_bid", lambda: "")
     if case == "course":
@@ -394,16 +408,146 @@ def test_deployment_switch_requires_credentials(
     monkeypatch.setattr(
         config, "get_config", lambda key, default=None: values.get(key, default)
     )
-    assert not config.is_follow_up_dictation_enabled()
+    assert providers.resolve_dictation_provider() is None
     values["FOLLOW_UP_DICTATION_ENABLED"] = True
-    assert not config.is_follow_up_dictation_enabled()
+    assert providers.resolve_dictation_provider() is None
     values["FOLLOW_UP_DICTATION_MODEL"] = "openai/gpt-transcribe"
-    assert not config.is_follow_up_dictation_enabled()
+    assert providers.resolve_dictation_provider() is None
     values["OPENAI_API_KEY"] = "test"
     for unavailable in ("", "other/gpt-transcribe", "openai/unknown"):
         values["FOLLOW_UP_DICTATION_MODEL"] = unavailable
-        assert not config.is_follow_up_dictation_enabled()
+        assert providers.resolve_dictation_provider() is None
     values["FOLLOW_UP_DICTATION_MODEL"] = "openai/gpt-transcribe"
-    assert config.is_follow_up_dictation_enabled()
+    assert providers.resolve_dictation_provider() is not None
     values["FOLLOW_UP_DICTATION_ENABLED"] = "false"
-    assert not config.is_follow_up_dictation_enabled()
+    assert providers.resolve_dictation_provider() is None
+
+
+@pytest.fixture
+def qwen(monkeypatch: pytest.MonkeyPatch, deployment: dict) -> Mock:
+    deployment.update(
+        {
+            "FOLLOW_UP_DICTATION_ENABLED": True,
+            "FOLLOW_UP_DICTATION_MODEL": "dashscope/qwen-audio-3.1-asr-flash",
+            "DASHSCOPE_API_KEY": "test-key",
+            "DASHSCOPE_WORKSPACE_ID": "ws-example",
+            "DASHSCOPE_API_BASE": "https://text.invalid/compatible-mode/v1",
+        }
+    )
+    response = Mock()
+    response.json.return_value = {
+        "output": {"text": "  Full answer.  ", "sentence": {"text": "Last sentence."}}
+    }
+    post = Mock(return_value=response)
+    monkeypatch.setattr("httpx.post", post)
+    return post
+
+
+@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
+def test_qwen_sends_only_the_completed_wav(
+    setup: RouteSetup, qwen: Mock, kind: str
+) -> None:
+    client, _, openai = setup
+    response = upload(client, PCM * 120, input_kind=kind)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.get_json()["data"] == {"text": "Full answer."}
+    openai.assert_not_called()
+    qwen.assert_called_once()
+    assert qwen.call_args.args == (
+        "https://ws-example.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+    )
+    kwargs = qwen.call_args.kwargs
+    assert kwargs["headers"] == {"Authorization": "Bearer test-key"}
+    assert kwargs["timeout"] == 30
+    payload = kwargs["json"]
+    uri = payload["input"]["messages"][0]["content"][0]["input_audio"]["data"]
+    assert payload == {
+        "model": "qwen-audio-3.1-asr-flash",
+        "input": {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [{"type": "input_audio", "input_audio": {"data": uri}}],
+                }
+            ]
+        },
+        "parameters": {"format": "wav", "sample_rate": "16000"},
+    }
+    prefix, encoded = uri.split(",", 1)
+    assert prefix == "data:audio/wav;base64"
+    with wave.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as wav:
+        assert wav.getparams()[:4] == (1, 2, 16000, 16000 * 120)
+        assert wav.readframes(wav.getnframes()) == PCM * 120
+    qwen.return_value.raise_for_status.assert_called_once()
+
+
+@pytest.mark.parametrize("failure", ["timeout", "status", "malformed", "empty", "type"])
+def test_qwen_failure_does_not_retry_or_forward_audio(
+    setup: RouteSetup, qwen: Mock, failure: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _, openai = setup
+    if failure == "timeout":
+        qwen.side_effect = TimeoutError("sensitive detail")
+    elif failure == "status":
+        qwen.return_value.raise_for_status.side_effect = ValueError("sensitive detail")
+    elif failure == "malformed":
+        qwen.return_value.json.return_value = {"message": "sensitive detail"}
+    else:
+        qwen.return_value.json.return_value = {
+            "output": {"text": " " if failure == "empty" else ["sensitive detail"]}
+        }
+    with pytest.raises(AppError) as exc:
+        upload(client)
+    assert "sensitive detail" not in str(exc.value) + caplog.text
+    assert exc.value.__context__ is None
+    qwen.assert_called_once()
+    openai.assert_not_called()
+    assert audio.cache.incr.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("DASHSCOPE_API_KEY", " "),
+        ("DASHSCOPE_WORKSPACE_ID", ""),
+        ("DASHSCOPE_WORKSPACE_ID", "unsafe.example/path"),
+        ("DASHSCOPE_WORKSPACE_ID", "invalid@host"),
+        ("FOLLOW_UP_DICTATION_MODEL", "dashscope/qwen-max"),
+        ("FOLLOW_UP_DICTATION_ENABLED", "false"),
+    ],
+)
+def test_qwen_unavailable_before_quota(
+    setup: RouteSetup, qwen: Mock, deployment: dict, key: str, value: str
+) -> None:
+    client, _, openai = setup
+    deployment[key] = value
+    assert providers.resolve_dictation_provider() is None
+    with pytest.raises(AppError):
+        upload(client)
+    audio.cache.incr.assert_not_called()
+    qwen.assert_not_called()
+    openai.assert_not_called()
+
+
+def test_qwen_uses_existing_learner_quota(setup: RouteSetup, qwen: Mock) -> None:
+    client, _, openai = setup
+    audio.cache.incr.return_value = 31
+    with pytest.raises(AppError) as exc:
+        upload(client)
+    assert exc.value.code == 4024
+    qwen.assert_not_called()
+    openai.assert_not_called()
+
+
+def test_qwen_uses_shared_key_without_openai(
+    setup: RouteSetup, qwen: Mock, deployment: dict
+) -> None:
+    client, _, openai = setup
+    del deployment["OPENAI_API_KEY"]
+    deployment["QWEN_API_KEY"] = "old"
+    assert upload(client).get_json()["data"] == {"text": "Full answer."}
+    assert qwen.call_args.kwargs["headers"] == {"Authorization": "Bearer test-key"}
+    del deployment["DASHSCOPE_API_KEY"]
+    assert upload(client).get_json()["data"] == {"text": "Full answer."}
+    assert qwen.call_args.kwargs["headers"] == {"Authorization": "Bearer old"}
+    openai.assert_not_called()

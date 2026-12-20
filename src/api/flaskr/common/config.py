@@ -24,7 +24,8 @@ class EnvironmentConfigError(Exception):
 
 
 MAX_COURSE_PRICE = Decimal("99999999.99")
-FOLLOW_UP_DICTATION_MODEL_ID = "openai/gpt-transcribe"
+OPENAI_DICTATION_MODEL = "openai/gpt-transcribe"
+QWEN_DICTATION_MODEL = "dashscope/qwen-audio-3.1-asr-flash"
 
 
 def parse_nonnegative_cent_amount(value: object) -> Decimal:
@@ -629,6 +630,15 @@ Default: "phone".""",
         secret=True,
         group="llm",
     ),
+    "DASHSCOPE_WORKSPACE_ID": EnvVar(
+        name="DASHSCOPE_WORKSPACE_ID",
+        default="",
+        description=(
+            "Beijing workspace ID for Qwen dictation. Use the matching "
+            "DASHSCOPE_API_KEY. Does not change the text API base."
+        ),
+        group="llm",
+    ),
     "DASHSCOPE_API_BASE": EnvVar(
         name="DASHSCOPE_API_BASE",
         default="",
@@ -761,7 +771,7 @@ Default: "phone".""",
         type=bool,
         description=(
             "Enable paid transcription for lesson answers and follow-ups. "
-            "Requires FOLLOW_UP_DICTATION_MODEL and OPENAI_API_KEY."
+            "Requires FOLLOW_UP_DICTATION_MODEL and its provider credentials."
         ),
         group="llm",
     ),
@@ -769,7 +779,8 @@ Default: "phone".""",
         name="FOLLOW_UP_DICTATION_MODEL",
         default="",
         description=(
-            f"Set to {FOLLOW_UP_DICTATION_MODEL_ID} to configure dictation. "
+            f"Use {OPENAI_DICTATION_MODEL} with OPENAI_API_KEY or "
+            f"{QWEN_DICTATION_MODEL} with DASHSCOPE_API_KEY and DASHSCOPE_WORKSPACE_ID. "
             "A blank or unsupported model hides the dictation microphone."
         ),
         group="llm",
@@ -2860,19 +2871,6 @@ def get_config(key: str, default: object = None) -> object:
         # For unknown keys, check environment directly
         return os.environ.get(key, default)
     return Config._instance.get(key, default)
-
-
-def is_follow_up_dictation_enabled() -> bool:
-    """Expose only the deployment capability, never its provider credential."""
-    enabled = (
-        str(get_config("FOLLOW_UP_DICTATION_ENABLED", default=False)).strip().lower()
-    )
-    return (
-        enabled in {"1", "true", "yes", "on"}
-        and str(get_config("FOLLOW_UP_DICTATION_MODEL", "") or "").strip()
-        == FOLLOW_UP_DICTATION_MODEL_ID
-        and bool(str(get_config("OPENAI_API_KEY", "") or "").strip())
-    )
 
 
 def get_course_upload_max_bytes(app: Flask) -> int:

@@ -225,6 +225,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Profile collection uses course reading rendering](./completed/profile-reading-runtime.md)
 - [Publish images as ai-shifu-web](./completed/public-web-image-name.md)
 - [Remove deprecated Pydantic `Field(required=...)` metadata](./completed/pydantic-required-compatibility.md)
+- [Qwen dictation for mainland China](./completed/qwen-dictation.md)
 - [Compact completed memory recall history](./completed/recall-history-compaction.md)
 - [Remove editor Debug content regeneration](./completed/remove-debug-content-regeneration.md)
 - [Remove manual memory definition write APIs](./completed/remove-manual-memory-definition-apis.md)
