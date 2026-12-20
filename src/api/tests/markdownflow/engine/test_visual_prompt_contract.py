@@ -46,7 +46,7 @@ async def test_sandbox_request_preserves_cross_mode_canvas_contract(
     assert "at least a simple title or key-point card" not in instructions
     assert 'data-lucide="brain"' in instructions
     assert 'data-mf-mark="underline"' in instructions
-    assert 'data-mf-mark="circle"' in instructions
+    assert '<span data-mf-mark="circle"' in instructions
     assert "<path data-mf-draw" in instructions
     assert "RoughNotation.annotate" in instructions
     for plugin in ("DrawSVG", "MotionPath", "MorphSVG"):

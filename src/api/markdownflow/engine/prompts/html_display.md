@@ -43,8 +43,8 @@ Whenever you output a visual (a slide, a card, a chart, a diagram), write it as 
 ## Motion and emphasis
 
 - Give each explanatory diagram or key idea one brief visual cue, unless the author requests a static visual. Put the cue directly in the HTML. No script is needed for these two effects:
-  - Wrap the most important short phrase in `<span data-mf-mark="underline">key term</span>` or use `data-mf-mark="circle"` on a single short value. Leave space for the hand-drawn Rough Notation stroke.
-  - For a flow, trace its direction with `<path data-mf-draw d="M4 12 H90" fill="none" stroke="currentColor" stroke-width="2"/>` inside an SVG. GSAP DrawSVG draws the visible stroke once.
+  - Wrap the most important short phrase in `<span data-mf-mark="underline">key term</span>` or use `<span data-mf-mark="circle">42</span>` on a single short value. Leave space for the hand-drawn Rough Notation stroke.
+  - For a flow, trace its direction with `<path data-mf-draw d="M4 12 H90" fill="none" stroke="currentColor" stroke-width="2"/>` inside an SVG. GSAP DrawSVG traces a solid stroke once. Dashed paths stay static.
 - Keep the current teaching point readable without scripts. Respect authored step-by-step reveals. Decorative motion must never hide text, move the layout, loop, use `setTimeout` or make the learner wait.
 - For custom animation only, the stage provides GSAP v3 with DrawSVG, MotionPath and MorphSVG, plus `RoughNotation.annotate`. Use a short, self-contained IIFE after the style. Check targets and globals first. Skip decorative motion when `matchMedia('(prefers-reduced-motion: reduce)').matches`. Leave the final state in the markup. No imports or load listeners.
 
