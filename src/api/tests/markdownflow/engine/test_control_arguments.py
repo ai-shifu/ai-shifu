@@ -19,6 +19,7 @@ from markdownflow.engine import (
     InteractionSpec,
     Option,
     ScriptBundle,
+    Session,
 )
 from markdownflow.engine.engine import Prompts
 from markdownflow.engine.interaction_markup import (
@@ -508,6 +509,59 @@ async def test_a_single_navigation_button_can_open_without_a_question() -> None:
     events = [e async for e in engine.run_turn(session)]
     assert events[-1].reason == "interaction"
     assert [p.tool_call_id for p in session.pending] == ["next"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("parsed", [True, False])
+@pytest.mark.parametrize("navigation", [True, False])
+async def test_only_a_parsed_navigation_click_opens_a_fresh_question(
+    parsed: bool, navigation: bool
+) -> None:
+    """A restored navigation click has no submission to grade or prior question to reuse."""
+    policies = []
+    button = {"type": "single", "options": [{"display": "Next", "value": "go"}]}
+    if not navigation:
+        button["question"] = "Which way?"
+        button["options"].append({"display": "Back", "value": "back"})
+
+    async def model(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        policies.append(info.instructions or "")
+        first = len(policies) == 1
+        if first:
+            yield "Ready." if navigation else "Which way?"
+        elif _retries(messages):
+            yield "Why?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                json_args=json.dumps(button if first else SPEC),
+                tool_call_id=f"step-{len(policies)}",
+            )
+        }
+
+    engine = Engine(
+        FunctionModel(stream_function=model),
+        feedback_contract=True,
+        stream_answer_feedback=True,
+        pauses_from_notation=True,
+    )
+    start = "?[Next//go]" if navigation else "?[{{Which way?}} Next//go | Back//back]"
+    session = await engine.new_session(
+        ScriptBundle(script=start + "\n?[{{Why?}} ...Explain]", parsed_controls=parsed)
+    )
+    [e async for e in engine.run_turn(session)]
+    session = Session.loads(session.dumps())
+    events = [
+        e
+        async for e in engine.run_turn(session, InteractionResponseTurn(values=["go"]))
+    ]
+    fresh = parsed and navigation
+    assert _said(events) == ("Why?" if fresh else "")
+    assert len(policies) == (3 if fresh else 2)
+    assert (engine.prompts.answer_review.strip() in policies[1]) is not fresh
+    assert [p.spec.question for p in session.pending] == ["Why?"]
 
 
 @pytest.mark.anyio
