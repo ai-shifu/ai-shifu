@@ -48,6 +48,13 @@ async def test_sandbox_request_preserves_cross_mode_canvas_contract(
     assert 'data-mf-mark="underline"' in instructions
     assert '<span data-mf-mark="circle"' in instructions
     assert "<path data-mf-draw" in instructions
+    assert "animate the main objects" in instructions
+    assert "stagger" in instructions
+    for effect in ("compare", "sequence", "bar", "pop"):
+        assert f'data-mf-motion="{effect}"' in instructions
+    assert 'data-mf-motion="pop" style="display:inline-block"' in instructions
+    assert "on every step" in instructions
+    assert "static visual" in instructions
     assert "RoughNotation.annotate" in instructions
     for plugin in ("DrawSVG", "MotionPath", "MorphSVG"):
         assert plugin in instructions
@@ -86,6 +93,7 @@ async def test_non_sandbox_requests_do_not_receive_host_sizing_contract(
         "data-mf-draw",
         "RoughNotation",
         "GSAP",
+        "data-mf-motion",
     ):
         assert capability not in seen[0]
     assert "Follow the host's visual rules when provided" in seen[0]

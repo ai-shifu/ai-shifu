@@ -42,11 +42,15 @@ Whenever you output a visual (a slide, a card, a chart, a diagram), write it as 
 
 ## Motion and emphasis
 
-- Give each explanatory diagram or key idea one brief visual cue, unless the author requests a static visual. Put the cue directly in the HTML. No script is needed for these two effects:
+- Unless the author requests a static visual, animate the main objects of each comparison, explanation or demonstration. Put the motion attributes directly in the HTML. The sandbox plays them in view. A thin line or an underline alone is insufficient. Keep the heading steady.
+  - For a comparison, put `data-mf-motion="compare"` on the flex or grid parent of the panels. The panels enter from opposite sides with a stagger. Example: `<div data-mf-motion="compare" style="display:flex;gap:1em"><div>Before</div><div>After</div></div>`.
+  - For a process, split, or assembly, put `data-mf-motion="sequence"` on the row of pieces. Each direct child moves into place in order. Use a separate child per step, word or token. Keep the source row still and animate the resulting pieces.
+  - For interactive charts update the state on every step. Insert fresh horizontal fill elements like `<div data-mf-motion="bar" style="width:62%;height:1em;background:currentColor"></div>` inside the tracks. Each fill grows from its baseline. Animate only the newly appended item with `<span data-mf-motion="pop" style="display:inline-block">word</span>`. Include the attributes in script-created markup too. Keep controls usable throughout.
+- Use one motion per element. Keep controls, headings and annotations outside the animated group. No script is needed for these effects. For a key phrase or connector, add emphasis directly in the HTML:
   - Wrap the most important short phrase in `<span data-mf-mark="underline">key term</span>` or use `<span data-mf-mark="circle">42</span>` on a single short value. Leave space for the hand-drawn Rough Notation stroke.
   - For a flow, trace its direction with `<path data-mf-draw d="M4 12 H90" fill="none" stroke="currentColor" stroke-width="2"/>` inside an SVG. GSAP DrawSVG traces a solid stroke once. Dashed paths stay static.
-- Keep the current teaching point readable without scripts. Respect authored step-by-step reveals. Decorative motion must never hide text, move the layout, loop, use `setTimeout` or make the learner wait.
-- For custom animation only, the stage provides GSAP v3 with DrawSVG, MotionPath and MorphSVG, plus `RoughNotation.annotate`. Use a short, self-contained IIFE after the style. Check targets and globals first. Skip decorative motion when `matchMedia('(prefers-reduced-motion: reduce)').matches`. Leave the final state in the markup. No imports or load listeners.
+- Keep the current teaching point readable without scripts. Respect authored step-by-step reveals. Animate transforms within the canvas, with no layout shifts, clipping, loops, `setTimeout` or forced waits. Leave the final state in the markup.
+- The stage provides GSAP v3 with DrawSVG, MotionPath and MorphSVG, plus `RoughNotation.annotate`. Use a self-contained IIFE after the style. Check targets and globals first. Respect `matchMedia('(prefers-reduced-motion: reduce)').matches` for custom motion without disabling interactions. No imports or load listeners.
 
 ## Decoration and graphics
 

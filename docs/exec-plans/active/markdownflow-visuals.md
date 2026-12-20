@@ -19,12 +19,16 @@ complete idea immediately, including on phones or when scripting is unavailable.
 - [x] 2026-12-20 07:56 UTC: Confirmed the two sandbox instruction tests fail with the old prompt.
 - [x] 2026-12-20 08:01 UTC: Replaced script-only guidance with opt-in mark and path attributes after seven generated visuals used no animation scripts.
 - [x] 2026-12-20 08:38 UTC: Verified the new renderer with a local reading session on desktop and a 390px viewport. The token exercise advanced through all seven steps.
+- [x] 2026-12-20 10:55 UTC: Replayed a fresh five-step example on both viewports. Checked intermediate frames of the panels, token row and probability bars in the recordings.
 - [ ] 2026-12-20 07:56 UTC: Replace the development build with a released renderer before merging.
 
 ## Surprises & Discoveries
 
 The web package already injects GSAP core. Its previous sandbox guidance
 limited animation to an entrance and required one layout for all processes.
+The first recordings showed why an annotation alone does little to explain a
+diagram. The line was easy to miss during scroll and the chart jumped directly
+to each new value. Checking only the initial and final frames missed this.
 
 ## Decision Log
 
@@ -32,6 +36,9 @@ Keep one HTML fragment across reading and presentation. Put local assets and
 their lifecycle in markdown-flow-ui. Only the sandbox prompt names these
 assets. The generic and text hosts have no such capability. This scope changes
 visual presentation only. It adds no controls, learner actions or tracking.
+Make the main objects move. The sandbox starts marked groups once they are
+in view and the feed settles. It also animates newly inserted chart fills.
+Keep the model responsible for teaching content and interaction logic.
 
 ## Outcomes & Retrospective
 
@@ -65,7 +72,9 @@ both wide and narrow screens without touching learner progress.
 
 Both sandbox modes receive the local tool list. Unsupported hosts receive
 none of it. The reader sees the full explanation if the scripts never execute.
-A highlighted term or moving connector may direct attention without hiding the answer.
+A comparison shows the panels entering in turn. The token row assembles
+piece by piece. Watch the bars grow after successive steps with the viewport
+stationary. With reduced motion the same steps work and show their final values.
 Review the npm pin and the release gate before merge.
 
 ## Idempotence and Recovery
@@ -77,6 +86,7 @@ Reverting the guidance stops new use without rewriting historical content.
 ## Interfaces and Dependencies
 
 The external renderer fills empty `i[data-lucide]` tags and animates
-`span[data-mf-mark]` and `svg path[data-mf-draw]` in view. It provides
+`span[data-mf-mark]` and `svg path[data-mf-draw]` in view. The `data-mf-motion`
+attribute selects compare, sequence, bar or pop for native Web Animations. It provides
 Rough Notation and GSAP SVG plugins in HTML iframes. The host adds no teaching copy or
 external script requests. No change to the engine's event or session schema.
