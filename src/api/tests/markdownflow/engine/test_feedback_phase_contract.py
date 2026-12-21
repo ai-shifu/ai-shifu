@@ -1482,6 +1482,8 @@ async def test_unmatched_conditional_hint_keeps_actual_contradiction_in_current_
             assert "When no conditional example matches" in reference["notice"]
             assert "actual submission" in reference["notice"]
             assert "compound criterion" in reference["notice"]
+            assert "independent checks" in reference["notice"]
+            assert "choose just one of several independent checks" in instructions
             assert actual in ModelMessagesTypeAdapter.dump_json(messages).decode()
             tool = next(t for t in info.function_tools if t.name == "interact")
             assert "exact clause" in json.dumps(tool.parameters_json_schema).lower()

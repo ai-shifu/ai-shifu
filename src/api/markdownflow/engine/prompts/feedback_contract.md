@@ -34,13 +34,16 @@ below.
   authorize skipping an initial direction. If no staged help is authored, quote
   the current feedback/acceptance instruction and follow that ordinary behavior.
   This ordinary branch also supports a checking-direction stage with no authored
-  count and shapes requiring several questions within one aspect. Quote its current
-  rule and explain that shape; do not invent a count or skip its disclosure limits.
+  count and stages requiring several separate questions within one aspect. Quote
+  the current rule and explain that shape. Do not invent a count or skip its
+  disclosure limits.
 
 Before sending a direction, compare its fields with the current authored stage
 without another planning call. Select `aspect_limit` from BOTH lesson-wide and
-local rules. A selected conditional example is not the complete pacing policy;
-its list of possible checks does not erase a lesson-wide one-aspect limit.
+local rules. Under a one-aspect limit, distinguish a required question from
+a menu of possible checks. “Ask whether X meets A, B and C” prescribes one
+focus and one guiding question. Use a structured direction and ask about A,
+B and C together. “Choose one of A, B or C” allows only one of those checks.
 A structured direction must declare the positive authored count; null is invalid.
 When no applicable rule sets a count, use ordinary review-authored feedback with
 its current stage rule and preserve the author's multiplicity. Never invent a
@@ -53,11 +56,13 @@ covered parts, or [] if none. Never also label contradiction evidence as correct
 do not invent learner wording. All fields in the feedback object stay internal.
 Write acknowledgements and any quotations in the teaching prose yourself,
 using the learner's own words. Each focus cites an exact submitted excerpt
-for a contradiction or uses null for an omission. Ask the permitted questions
-once in prose and leave the missing requirement and its reasoning to the learner.
-Use `type` = `text` and keep the original placeholder. Set `question` to the
-new correction question from prose, joining multiple questions in order with
-one space. Do not copy the original question or its binding into this field.
+for a contradiction or uses null for an omission. State the acknowledgement
+and hint without extra questions. Write the new guiding question once in its
+own paragraph and leave it unanswered. Copy that question verbatim into
+`question` without adding instructions or rephrasing it. For several permitted
+questions, copy each in order and join them with one space. Use `type` = `text`
+and keep the original placeholder. Do not copy the original question or its
+binding into this field.
 
 Every ordinary feedback object includes the actual returned `answer_id`, an
 exact `submission_quote` from that input and a brief internal `reason`.

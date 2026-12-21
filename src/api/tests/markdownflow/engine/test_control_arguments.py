@@ -834,6 +834,12 @@ def test_a_host_that_did_not_ask_keeps_the_notation_and_its_prompt() -> None:
     assert "Use plain language to describe how to apply an answer" in parsed
     assert "refers to the answer stored under" not in parsed
     assert "Ask that exact question in prose" in engine.prompts.syntax_controls
+    assert "the learner could answer from the prose alone" in parsed
+    assert (
+        "use the full question from this step and keep the identifier in the tool"
+        in parsed
+    )
+    assert "ask the original question again" in parsed
     assert "reuse the original control and question key" in parsed
     assert "Giving a practice task does not itself request a submission" in parsed
     assert "call `interact` with exactly those arguments" in parsed

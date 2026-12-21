@@ -1502,9 +1502,9 @@ async def interact(
     rule, and each criterion from the current authored section. Select only the
     genuinely unmatched focus or focuses allowed now. Copy the authored aspect
     positive limit; null is invalid. Never invent or relax it. Each focus
-    has an internal observed issue. Ask only about the allowed focus or focuses,
-    without worked reasoning, compound checks or a list of the other gaps. Quote
-    actual submitted evidence for a contradiction and use null for an omission.
+    has an internal observed issue. Keep all details of one explicitly prescribed
+    judgment together. Do not add independent checks, worked reasoning or other gaps.
+    Quote actual submitted evidence for a contradiction and use null for an omission.
     `accepted_quotes` contains unique exact correct answer excerpts or [].
     These fields are internal evidence only. Write any authored acknowledgement
     in the prose yourself. Use type `text`, the original authored placeholder and `generated_control=false`.
@@ -2161,8 +2161,9 @@ async def prepare_feedback_tool(
             # The script supplies JSON values already. Keep the tool schema and
             # ordinary feedback branch aligned with the parsed script prompt.
             properties["question"]["description"] = (
+                "Ask the complete question in prose before this call. "
                 "Copy the authored question key, including on another attempt at the same answer. "
-                "For a structured direction use the new guiding question or questions from prose. "
+                "For a structured direction copy the new guiding question or questions verbatim from prose. "
                 "For an unbound answer use the complete question from prose. Omit for navigation."
             )
             properties["options"] = {

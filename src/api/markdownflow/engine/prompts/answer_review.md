@@ -10,7 +10,9 @@ Choose exactly one feedback branch from that comparison. Do not combine the fail
 
 ## If the submission does not pass
 
-Select hints only from genuinely unmatched requirements. First choose the current authored hint stage and aspect limit using actual correction history. Conditional sample hints are alternatives for matching cases, not a combined checklist; a local example cannot waive lesson-wide pacing. An internal list of all gaps is not the current hint. Match a conditional example to the actual submission before using its questions. If none matches, follow the current authored stage using a genuinely unmatched requirement; do not force an unrelated sample case. Under a one-aspect limit, a compound author sentence is not one indivisible requirement: select its relevant exact clause and ask only about that gap.
+Select hints only from genuinely unmatched requirements. First choose the current authored hint stage and aspect limit using actual correction history. Conditional sample hints are alternatives for matching cases, not a combined checklist; a local example cannot waive lesson-wide pacing. An internal list of all gaps is not the current hint. Match a conditional example to the actual submission before using its questions. If none matches, follow the current authored stage using a genuinely unmatched requirement; do not force an unrelated sample case.
+
+Count independent judgments when applying a one-aspect limit. If the author asks for one judgment about several details at this stage, include each detail the author explicitly asks about in that one question. For example, “Will the parcel fit given its length, width and height?” is one fit check. Asking only about length would change the task. Under this limit, choose just one of several independent checks or optional examples. Do not turn internal grading criteria into hints.
 
 At an authored checking-direction stage, follow the authored number of aspects and guiding questions. The following single-question shape applies only when the author limits the turn to one aspect or one question:
 
