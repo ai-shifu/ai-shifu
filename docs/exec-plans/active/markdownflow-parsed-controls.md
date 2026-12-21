@@ -2,7 +2,7 @@
 title: Hand Authored Controls to the Model Already Parsed
 status: in-progress
 owner_surface: learner
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 canonical: false
 ---
 
@@ -61,8 +61,23 @@ on asking the question in prose.
   new retry prompt. A fresh GLM response retained the original question key.
 - [ ] 2026-12-20 04:16 UTC: Complete the remaining repetitions when the
   provider accepts the full lesson inputs again.
+- [x] 2026-12-21 05:10 UTC: Traced incomplete questions to missing prompts,
+  truncated checking directions and paraphrases in tool calls. Reproduced
+  the prompt conflicts and the mismatch repair in the offline engine.
+- [x] 2026-12-21 05:14 UTC: Rechecked the correction on Sol and three Flash
+  model IDs. Inspected the visible question and input even when the judge
+  passed an incomplete question.
 
 ## Surprises & Discoveries
+
+Of the 14 additional misses on 1,688 comparable steps, eight came at
+the opening, two followed a navigation click and four came in corrections.
+Corrections still accounted for 50 of the 61 misses. The answer review
+treated a compound sentence as independent checks even when the author
+had already specified a single judgment involving several details.
+The model could also ask the full question and lose the input by repeatedly
+paraphrasing the question in its tool call. Scoring only visible inputs
+would miss that failure.
 
 Some models called the tool with just its type. On a mixed input, the
 first diagnostic then asked for the missing question without mentioning
@@ -199,8 +214,31 @@ parser.
   ask the model to check the feedback branch before changing the question.
   An ordinary request to try again uses authored help and the original key.
   Keep the distinct-question requirement for a real structured direction.
+- 2026-12-21: Use the full prompt for this step when a control identifier
+  accompanies it. Ask the original question again for an ordinary retry.
+  For a checking direction, count independent judgments. Keep all details
+  the author explicitly requests in the current judgment together. Separate
+  unrelated gaps and conditional examples. Keep this rule in the shared
+  answer review and tool guidance for both script formats.
+- 2026-12-21: After a streamed correction fails the wording check, show the
+  model up to 512 characters from the end of its own delivered prose as a
+  copy source. This covers a 255-character question with room for formatting.
+  Buffered retries still write the whole response. The host supplies no
+  learner-facing words and the existing validation and retry budget remain.
 
 ## Outcomes & Retrospective
+
+On December 21 the revised prompt passed ten of ten Sol runs of the
+instruction comparison. The previous day's revised prompt passed none.
+The first Sol repetition also passed all 23 live scenarios. In fresh
+comparison runs against `5832cf70b`, Flash 1017 delivered the entire check
+and its input in four of four conversations, up from zero. It needed
+repairs to copy the visible wording. Flash 1214 still delivered both in
+only one of four in each version. The Flash alias went from one of two
+to two of two but still asked an extra question. These small samples
+measure this lesson only. The same-model judge accepted one file-only
+question on Flash 1214, so manually check every requested detail and
+the presence of the input separately from the overall verdict.
 
 On December 20, matched 1,572 live conversations per version by model,
 fixture and repetition. All eight models covered every fixture. The two

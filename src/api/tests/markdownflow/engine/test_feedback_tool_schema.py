@@ -94,7 +94,9 @@ async def test_feedback_schema_requires_a_branch_only_for_a_supported_reply(
             assert "The evidence and diagnosis stay internal" in instructions
             assert "Write the complete hint and question in prose first" in instructions
             assert "All fields in the feedback object stay internal" in instructions
-            assert "new correction question from prose" in instructions
+            policy = " ".join(instructions.split())
+            assert "Write the new guiding question once in its own paragraph" in policy
+            assert "Copy that question verbatim into `question`" in policy
             assert interact.is_valid({**args, "feedback": review})
             assert interact.is_valid(
                 {**args, "question": QUESTION, "feedback": _direction()}
