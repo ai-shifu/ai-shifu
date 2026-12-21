@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select';
+import { ModelSelectItem } from '@/components/model-list/ModelSelectItem';
 import type { CourseDictationSettings } from '@/types/shifu';
 
 export default function DictationModelSelect({
@@ -27,6 +28,7 @@ export default function DictationModelSelect({
   } = settings;
   if (!models.length && !selected) return null;
 
+  const effective = selected || siteDefault || '';
   const modelName = (model: string) => {
     if (model === 'openai/gpt-transcribe')
       return t('module.shifuSetting.dictationOpenAI');
@@ -50,8 +52,8 @@ export default function DictationModelSelect({
         {t('module.shifuSetting.dictationDescription')}
       </p>
       <Select
-        value={selected || 'default'}
-        onValueChange={model => onChange(model === 'default' ? '' : model)}
+        value={effective}
+        onValueChange={onChange}
         disabled={disabled}
       >
         <SelectTrigger
@@ -59,14 +61,9 @@ export default function DictationModelSelect({
           aria-describedby={id + '-hint'}
           className='h-9'
         >
-          <SelectValue />
+          <SelectValue placeholder={unavailable} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value='default'>
-            {t('module.shifuSetting.dictationDefault', {
-              model: siteDefault ? modelName(siteDefault) : unavailable,
-            })}
-          </SelectItem>
           {selected && !models.includes(selected) && (
             <SelectItem
               value={selected}
@@ -77,12 +74,17 @@ export default function DictationModelSelect({
             </SelectItem>
           )}
           {models.map(model => (
-            <SelectItem
+            <ModelSelectItem
               key={model}
+              onReselect={
+                !selected && model === effective
+                  ? () => onChange(model)
+                  : undefined
+              }
               value={model}
             >
               {modelName(model)}
-            </SelectItem>
+            </ModelSelectItem>
           ))}
         </SelectContent>
       </Select>

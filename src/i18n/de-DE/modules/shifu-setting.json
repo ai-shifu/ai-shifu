@@ -118,7 +118,6 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "Wenn diese Option aktiviert ist, starten Lernende diesen Kurs standardmäßig im Hörmodus.",
   "defaultListenModeTitle": "Standardmäßig im Hörmodus starten",
-  "dictationDefault": "Website-Standard ({model})",
   "dictationDescription": "Wandelt gesprochene Antworten und Rückfragen zur Lektion in Text um.",
   "dictationModel": "Diktiermodell",
   "dictationOpenAI": "OpenAI GPT Transcribe",

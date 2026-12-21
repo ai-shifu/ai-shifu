@@ -124,12 +124,17 @@ The [provider resolver](../../src/api/flaskr/api/dictation.py) checks local
 settings for both the microphone and the upload. A disabled switch, unknown
 model, missing key or missing or malformed Qwen workspace ID hides the
 microphone and blocks uploads before quota is used. A wrong key or workspace
-can still fail at the provider. The course creator can choose **Dictation model** in Course Settings. The
-selector lists the site default and each configured recognizer. One choice
-covers text answers and follow-up questions. It is independent of the
-teaching model, text Q&A and Voice Chat. Selecting the default, including
-on existing courses, inherits the current server choice. The browser never
-receives a provider key.
+can still fail at the provider.
+
+The course creator chooses **Dictation model** in Course Settings. As with
+Text Q&A, the selector shows the active model by name and lists each
+available model once. Until the teacher makes a choice, the course inherits
+the server default. Choosing the displayed model explicitly saves it on the
+course. Editing unrelated settings leaves inheritance unchanged.
+
+The selection covers text answers and follow-up questions. It is independent
+of the teaching model, text Q&A and Voice Chat. The browser never receives
+a provider key.
 
 Preview Draft uses the draft selection. Publishing copies it to the course
 version for new attempts. A resumed lesson uses the version saved with that

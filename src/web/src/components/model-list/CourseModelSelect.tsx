@@ -9,11 +9,11 @@ import {
 import { useTranslation } from 'react-i18next';
 import { formatModelCreditMultiplier } from '@/lib/model-options';
 import api from '@/api';
+import { ModelSelectItem } from './ModelSelectItem';
 import type { ModelIndex } from '@/types/shifu';
 import {
   Select,
   SelectContent,
-  SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select';
@@ -45,7 +45,6 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
     const [options, setOptions] = useState<ModelIndexOption[]>([]);
     const requestVersion = useRef(0);
     const selectedThisOpen = useRef(false);
-    const pointerType = useRef('touch');
     const loadOptions = useCallback(async () => {
       const version = ++requestVersion.current;
       try {
@@ -118,45 +117,16 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
           </SelectTrigger>
           <SelectContent>
             {options.map(option => (
-              <SelectItem
+              <ModelSelectItem
                 key={option.index}
                 value={option.index}
                 textValue={option.display_name}
                 disabled={!option.available}
-                // Radix does not emit onValueChange for the selected item.
-                // An explicit re-selection must still persist a fallback to 1.
-                onPointerDown={event => {
-                  pointerType.current = event.pointerType;
-                }}
-                onPointerMove={event => {
-                  pointerType.current = event.pointerType;
-                }}
-                onPointerUp={event => {
-                  if (
-                    !event.defaultPrevented &&
-                    pointerType.current === 'mouse' &&
-                    option.available &&
-                    option.index === value
-                  )
-                    select(option.index);
-                }}
-                onClick={event => {
-                  if (
-                    !event.defaultPrevented &&
-                    pointerType.current !== 'mouse' &&
-                    option.available &&
-                    option.index === value
-                  )
-                    select(option.index);
-                }}
-                onKeyDown={event => {
-                  if (
-                    option.available &&
-                    option.index === value &&
-                    (event.key === 'Enter' || event.key === ' ')
-                  )
-                    select(option.index);
-                }}
+                onReselect={
+                  option.index === value
+                    ? () => select(option.index)
+                    : undefined
+                }
               >
                 {optionLabel(option)}
                 {!option.available ? (
@@ -164,7 +134,7 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
                     {t('module.shifuSetting.modelOptions.unavailable')}
                   </span>
                 ) : null}
-              </SelectItem>
+              </ModelSelectItem>
             ))}
           </SelectContent>
         </Select>

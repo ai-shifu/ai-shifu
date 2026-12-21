@@ -118,7 +118,6 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "Si está activado, los alumnos empezarán este curso en modo Escuchar de forma predeterminada",
   "defaultListenModeTitle": "Abrir en modo Escuchar de forma predeterminada",
-  "dictationDefault": "Predeterminado del sitio ({model})",
   "dictationDescription": "Convierte en texto las respuestas orales de la lección y las preguntas de seguimiento.",
   "dictationModel": "Modelo de dictado",
   "dictationOpenAI": "OpenAI GPT Transcribe",

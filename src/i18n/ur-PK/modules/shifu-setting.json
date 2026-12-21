@@ -118,7 +118,6 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "اسے آن کرنے کے بعد، طلبا بطور ڈیفالٹ سیکھنے کے لیے لیکچر موڈ میں داخل ہوں گے۔",
   "defaultListenModeTitle": "بطور ڈیفالٹ سننے کے موڈ میں کھولیں",
-  "dictationDefault": "سائٹ کا ڈیفالٹ ({model})",
   "dictationDescription": "سبق کے زبانی جوابات اور ضمنی سوالات کو تحریر میں تبدیل کرتا ہے۔",
   "dictationModel": "ڈکٹیشن ماڈل",
   "dictationOpenAI": "OpenAI GPT Transcribe",

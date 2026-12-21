@@ -118,7 +118,6 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "开启后，学员默认进入听课模式学习",
   "defaultListenModeTitle": "默认进入听课",
-  "dictationDefault": "站点默认（{model}）",
   "dictationDescription": "将学员口述的课程回答和追问转换成文字。",
   "dictationModel": "语音转文字模型",
   "dictationOpenAI": "OpenAI GPT Transcribe",

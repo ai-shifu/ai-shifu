@@ -118,7 +118,6 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "When enabled, learners start this course in listen mode by default",
   "defaultListenModeTitle": "Open in listen by default",
-  "dictationDefault": "Site default ({model})",
   "dictationDescription": "Converts spoken lesson answers and follow-up questions to text.",
   "dictationModel": "Dictation model",
   "dictationOpenAI": "OpenAI GPT Transcribe",

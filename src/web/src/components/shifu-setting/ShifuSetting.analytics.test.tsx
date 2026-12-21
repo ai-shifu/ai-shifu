@@ -261,7 +261,7 @@ describe('ShifuSettingDialog analytics producer', () => {
 
   it.each([
     ['', qwen, 'dictationQwen'],
-    [qwen, '', 'dictationDefault'],
+    ['', openai, 'dictationOpenAI'],
     [qwen, openai, 'dictationOpenAI'],
   ])(
     'saves a dictation change from %s to %s independently',
@@ -311,6 +311,31 @@ describe('ShifuSettingDialog analytics producer', () => {
       );
     },
   );
+
+  it('shows the inherited recognizer once and leaves it inherited on unrelated saves', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    mockGetShifuDetail.mockResolvedValue({
+      ...(await mockGetShifuDetail()),
+      dictation_model: '',
+      dictation_models: [qwen],
+      default_dictation_model: qwen,
+    });
+    renderOpenSettings();
+    const trigger = await screen.findByRole('combobox', {
+      name: 'module.shifuSetting.dictationModel',
+    });
+    await waitFor(() => expect(trigger).toHaveTextContent('dictationQwen'));
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const options = await screen.findAllByRole('option');
+    expect(options).toHaveLength(1);
+    expect(options[0]).toHaveTextContent('dictationQwen');
+    fireEvent.keyDown(options[0], { key: 'Escape' });
+    fireEvent.click(screen.getByLabelText('close-settings'));
+    await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
+    expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+      'dictation_model',
+    );
+  });
 
   it('respects read-only course access for dictation', async () => {
     mockCurrentShifu.readonly = true;
