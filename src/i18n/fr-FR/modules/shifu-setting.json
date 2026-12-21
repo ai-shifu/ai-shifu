@@ -118,7 +118,6 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "Une fois activé, les apprenants commencent ce cours en mode écoute par défaut",
   "defaultListenModeTitle": "Ouvrir en écoute par défaut",
-  "dictationDescription": "Transcrit les réponses orales aux exercices et les questions de suivi.",
   "dictationModel": "Modèle de dictée",
   "dictationOpenAI": "OpenAI GPT Transcribe",
   "dictationQwen": "Qwen Audio 3.1 ASR Flash",

@@ -45,12 +45,6 @@ export default function DictationModelSelect({
       >
         {t('module.shifuSetting.dictationModel')}
       </label>
-      <p
-        id={id + '-hint'}
-        className='text-xs text-muted-foreground'
-      >
-        {t('module.shifuSetting.dictationDescription')}
-      </p>
       <Select
         value={effective}
         onValueChange={onChange}
@@ -58,7 +52,6 @@ export default function DictationModelSelect({
       >
         <SelectTrigger
           id={id}
-          aria-describedby={id + '-hint'}
           className='h-9'
         >
           <SelectValue placeholder={unavailable} />

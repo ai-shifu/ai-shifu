@@ -3669,7 +3669,6 @@ export type I18nKey =
   | 'module.shifuSetting.defaultKeyword'
   | 'module.shifuSetting.defaultListenModeDescription'
   | 'module.shifuSetting.defaultListenModeTitle'
-  | 'module.shifuSetting.dictationDescription'
   | 'module.shifuSetting.dictationModel'
   | 'module.shifuSetting.dictationOpenAI'
   | 'module.shifuSetting.dictationQwen'
