@@ -67,8 +67,20 @@ on asking the question in prose.
 - [x] 2026-12-21 05:14 UTC: Rechecked the correction on Sol and three Flash
   model IDs. Inspected the visible question and input even when the judge
   passed an incomplete question.
+- [x] 2026-12-21 11:55 UTC: Shortened the answer review and separated the
+  forms of feedback. Tested the follow-up with and without translation
+  and checked both answers after a session reload.
+- [x] 2026-12-21 11:59 UTC: Compared the two dated Flash models on Ark
+  against `9c99c86f8` and tested shorter author instructions separately.
 
 ## Surprises & Discoveries
+
+In three baseline runs on Ark Flash 1214, moving the deliverable ahead of
+the file and time range moved the partial question to the deliverable.
+Removing just the one-direction instruction while keeping the request to
+ask once gave all three details in ten of ten revised runs. In all ten,
+the follow-up reused the original answer key. A question can pass the
+prose check while replacing the original answer.
 
 Of the 14 additional misses on 1,688 comparable steps, eight came at
 the opening, two followed a navigation click and four came in corrections.
@@ -225,8 +237,36 @@ parser.
   copy source. This covers a 255-character question with room for formatting.
   Buffered retries still write the whole response. The host supplies no
   learner-facing words and the existing validation and retry budget remain.
+- 2026-12-21: Separate a prescribed check from a choice of hints. Reusing
+  the input hint for a new counted check leaves the original answer in
+  place. An explicit retry of the original question keeps its key. Translate
+  required details together when teaching in another language. Keep model
+  selection, tool validation, repair limits and the evaluation catalog fixed.
 
 ## Outcomes & Retrospective
+
+On December 21, ten runs of each of the 23 original live cases on Ark
+went from 215 to 222 passes on Flash 1214 and from 212 to 224 on 1017.
+Model validation retries rose from 51 to 70 and from 42 to 56 respectively.
+Two 1214 corrections did not deliver an input after exhausting repairs.
+The increased pass count includes improved exact quotation on the density
+exercise and does not establish a reliable fix for partial questions.
+
+Including twenty extra runs per version of the unchanged sales task,
+1214 asked about all three details with an input in 13 then 15 of 30
+conversations. It kept both answers in 6 then 22. On 1017 the corresponding
+counts were 28 then 26 for coverage and 1 then 30 for separate answers.
+Check pacing independently, since a second question can precede the check.
+
+As a separate authoring experiment, prescribe one checking direction and
+give the exact acknowledgement and question together, then wait. For
+example, "A is correct. If you received only 'Analyze the sales data',
+could you determine the file, time range and deliverable?" Both versions
+of both models included all three details in a single question ten times
+out of ten with the original-language equivalent. The revised feedback
+instructions also kept both answers in ten runs on 1214 and eight on
+1017, up from two and three respectively. Keep this experiment separate
+from the unchanged catalog.
 
 On December 21 the revised prompt passed ten of ten Sol runs of the
 instruction comparison. The previous day's revised prompt passed none.

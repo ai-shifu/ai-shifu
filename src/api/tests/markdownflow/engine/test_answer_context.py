@@ -102,11 +102,8 @@ async def test_sdk_receives_exact_local_author_rule_without_persisting_projectio
             assert "Do not combine the failed and passing branches" in (
                 info.instructions or ""
             )
-            assert (
-                "Select the current feedback phase before using this reference"
-                in focused[0]["notice"]
-            )
-            assert "conditional hint examples are alternatives" in focused[0]["notice"]
+            assert "Apply this section and ancestor_preambles" in focused[0]["notice"]
+            assert "Conditional examples are alternatives" in instructions
             assert focused[0]["text"] == section
             assert hint in focused[0]["text"]
             policy = info.instructions or ""
@@ -117,7 +114,10 @@ async def test_sdk_receives_exact_local_author_rule_without_persisting_projectio
             assert (
                 "If no count is authored, do not invent a one-question limit" in policy
             )
-            assert "Preserve authored multiplicity" in focused[0]["notice"]
+            assert (
+                "Preserve authored multiplicity across prose and control fields"
+                in policy
+            )
             assert "Preserve authored multiplicity" in next(
                 t.description for t in info.function_tools if t.name == "interact"
             )
@@ -136,12 +136,9 @@ async def test_sdk_receives_exact_local_author_rule_without_persisting_projectio
             assert "leave the guiding question unanswered" in next(
                 t.description for t in info.function_tools if t.name == "interact"
             )
-            assert "An ordered checklist of the answer" in (info.instructions or "")
-            assert "An internal list of all gaps is not the current hint" in (
-                info.instructions or ""
-            )
-            assert "across both content and interaction fields" in (
-                info.instructions or ""
+            assert (
+                "Withhold answer checklists, other gaps and post-correct explanations"
+                in policy
             )
             yield "Please address the genuinely missing RISC point first."
             spec = {
