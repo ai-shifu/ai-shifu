@@ -35,16 +35,21 @@ def _public_content(events: list[dict[str, Any]]) -> str:
 def test_welcome_card_uses_sandbox_and_replays_with_stable_ids() -> None:
     card = '<div class="card">Welcome, learner!</div>\n'
     style = "<style>.card { color: blue; }</style>\n"
+    requests: list[str] = []
 
     async def script(_messages: list[ModelMessage], info: AgentInfo) -> StreamChunks:
-        assert "# Screens (HTML visuals)" in (info.instructions or "")
-        assert "The stage preloads Tailwind CSS" in (info.instructions or "")
+        requests.append(info.instructions or "")
         yield card + "---\nYour goal?\n" + style
         yield {0: _interact(call_id="goal", variable="goal")}
 
     _app, runtime, _factories = _runtime(script)
     view = _start(runtime, "Draw a welcome card, then ask about learning needs.")
     events = _run(runtime, view)
+    assert len(requests) == 1
+    instructions = requests[0]
+    assert "# Screens (HTML visuals)" in instructions
+    for feature in ("Tailwind CSS v3", "DaisyUI v4", "GSAP v3", "data-mf-motion"):
+        assert feature in instructions
     final = [event for event in events if event.get("is_final")]
     assert [event["element_type"] for event in final] == ["html", "text", "interaction"]
     assert final[0]["content"] == card + style
