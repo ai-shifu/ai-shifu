@@ -52,7 +52,11 @@ The discard button takes the upload position, Stop takes the microphone
 position and Send stays on the right in left-to-right layouts.
 
 The waveform responds only to the learner's microphone. A pause leaves the
-recording open. The outlined X on the left discards the recording and restores
+recording open. Finishing with no detected speech or less than 250 ms of
+audio restores the draft quietly, even on Send. The browser skips upload
+in these cases. If background noise triggers an upload and the recognizer
+returns no words, the API returns an empty text string and the same quiet
+cancellation applies. Provider failures still show a recoverable error. The outlined X on the left discards the recording and restores
 the draft and cursor selection. During transcription, X cancels delivery of
 the result, including a pending Send. The square stops recording and returns
 editable text. The arrow waits for the complete transcript and submits it
@@ -203,6 +207,9 @@ disabled controls, repeated clicks and Voice Chat. Both events carry only
 `mode` (`text` or `live_voice`). Results add `action` (`none`, `stop` or
 `send`) and `outcome` (`success`, `failed` or `cancelled`). Success means
 usable text, independent of whether its subsequent submission succeeds.
+Both result events count a recording with no speech, insufficient audio or
+an empty transcript as `cancelled` with its original action. Earlier versions
+counted these cases as `failed`. Compare failure rates within each version.
 No backfill. Existing submission and Live events retain their meanings.
 Tracking failures cannot affect capture or delivery. Never track audio,
 levels, text, identifiers or raw errors in these events.

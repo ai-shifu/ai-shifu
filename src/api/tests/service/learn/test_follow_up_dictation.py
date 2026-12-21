@@ -386,7 +386,17 @@ def test_duration_and_request_limits(setup: RouteSetup) -> None:
     send.assert_called_once()
 
 
-@pytest.mark.parametrize("result", ["", " ", None, TimeoutError("sensitive detail")])
+@pytest.mark.parametrize("result", ["", " "])
+def test_empty_transcript_is_not_a_provider_failure(
+    setup: RouteSetup, result: str
+) -> None:
+    client, _, send = setup
+    send.return_value.text = result
+    assert upload(client).get_json()["data"] == {"text": ""}
+    send.assert_called_once()
+
+
+@pytest.mark.parametrize("result", [None, TimeoutError("sensitive detail")])
 def test_transcription_failures_are_sanitized(
     setup: RouteSetup, result: object, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -481,7 +491,27 @@ def test_qwen_sends_only_the_completed_wav(
     qwen.return_value.raise_for_status.assert_called_once()
 
 
-@pytest.mark.parametrize("failure", ["timeout", "status", "malformed", "empty", "type"])
+@pytest.mark.parametrize("no_words", [True, False])
+def test_qwen_no_speech_is_quiet_and_still_counts_as_one_upload(
+    setup: RouteSetup, qwen: Mock, no_words: bool
+) -> None:
+    client, _, openai = setup
+    if no_words:
+        qwen.return_value.status_code = 400
+        qwen.return_value.raise_for_status.side_effect = ValueError("no words")
+        qwen.return_value.json.return_value = {
+            "code": "CLIENT_ERROR",
+            "message": "ASR_RESPONSE_HAVE_NO_WORDS",
+        }
+    else:
+        qwen.return_value.json.return_value = {"output": {"text": " "}}
+    assert upload(client, input_kind="interaction").get_json()["data"] == {"text": ""}
+    qwen.assert_called_once()
+    openai.assert_not_called()
+    assert audio.cache.incr.call_count == 2
+
+
+@pytest.mark.parametrize("failure", ["timeout", "status", "malformed", "type"])
 def test_qwen_failure_does_not_retry_or_forward_audio(
     setup: RouteSetup, qwen: Mock, failure: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -489,13 +519,16 @@ def test_qwen_failure_does_not_retry_or_forward_audio(
     if failure == "timeout":
         qwen.side_effect = TimeoutError("sensitive detail")
     elif failure == "status":
+        qwen.return_value.status_code = 400
+        qwen.return_value.json.return_value = {
+            "code": "CLIENT_ERROR",
+            "message": "other",
+        }
         qwen.return_value.raise_for_status.side_effect = ValueError("sensitive detail")
     elif failure == "malformed":
         qwen.return_value.json.return_value = {"message": "sensitive detail"}
     else:
-        qwen.return_value.json.return_value = {
-            "output": {"text": " " if failure == "empty" else ["sensitive detail"]}
-        }
+        qwen.return_value.json.return_value = {"output": {"text": ["sensitive detail"]}}
     with pytest.raises(AppError) as exc:
         upload(client)
     assert "sensitive detail" not in str(exc.value) + caplog.text

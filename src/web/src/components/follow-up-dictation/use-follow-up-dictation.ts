@@ -183,14 +183,14 @@ export function useFollowUpDictation({
         await audio.finishCapture();
         if (stale()) return;
         release();
-        if (!voiced || bytes < 8000) return end('failed');
+        if (!voiced || bytes < 8000) return end('cancelled');
         const pcm = new Blob(parts, { type: 'audio/pcm' });
         parts.length = 0;
         timer = window.setTimeout(() => end('failed'), 45000);
         const result = await transcribeFollowUp(target, pcm, signal);
         if (stale()) return;
         const text = result.text.trim();
-        if (!text) return end('failed');
+        if (!text) return end('cancelled');
         const prefix = joinWords(value.slice(0, from), text);
         const draft = joinWords(prefix, value.slice(to));
         selection.current = {

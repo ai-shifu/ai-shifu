@@ -67,6 +67,14 @@ def _transcribe_qwen(wav: bytes, key: str, workspace: str) -> str:
         },
         timeout=_TIMEOUT_SECONDS,
     )
+    # Qwen reports a valid recording with no recognized words as HTTP 400.
+    if response.status_code == 400:
+        error = response.json()
+        if (
+            error.get("code") == "CLIENT_ERROR"
+            and error.get("message") == "ASR_RESPONSE_HAVE_NO_WORDS"
+        ):
+            return ""
     response.raise_for_status()
     # sentence.text only contains the last sentence of a multi-sentence answer.
     return response.json()["output"]["text"]

@@ -64,6 +64,7 @@ def transcribe_recording(
     except Exception:
         # Drop provider exceptions before raising. They can carry learner data.
         text = None
-    if not isinstance(text, str) or not text.strip():
+    # A valid empty transcript means no speech. Keep provider errors distinct.
+    if not isinstance(text, str):
         raise_error("server.common.operationFailed")
     return text.strip()
