@@ -182,6 +182,7 @@ export interface OutlineItemUpdate {
 export interface LessonStudyRecords {
   elements: StudyRecordItem[];
   follow_up_mode?: LessonFollowUpMode | null;
+  dictation_enabled?: boolean | null;
   last_progress_updated_at?: string | null;
   has_content_update_for_current_user?: boolean;
   outline_progress_updates?: OutlineItemUpdate[];

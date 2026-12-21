@@ -223,6 +223,13 @@ class DraftShifu(db.Model):
         default="",
         comment="Ask agent LLM system prompt",
     )
+    dictation_model = Column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="Speech recognition model ID, empty uses the deployment default",
+    )
     ask_provider_config = Column(
         Text,
         nullable=False,
@@ -335,6 +342,7 @@ class DraftShifu(db.Model):
             ask_llm=self.ask_llm,
             ask_llm_temperature=self.ask_llm_temperature,
             ask_llm_system_prompt=self.ask_llm_system_prompt,
+            dictation_model=self.dictation_model,
             ask_provider_config=self.ask_provider_config,
             price=self.price,
             tts_enabled=self.tts_enabled,
@@ -368,6 +376,7 @@ class DraftShifu(db.Model):
             and self.ask_llm == other.ask_llm
             and compare_decimal(self.ask_llm_temperature, other.ask_llm_temperature)
             and self.ask_llm_system_prompt == other.ask_llm_system_prompt
+            and self.dictation_model == other.dictation_model
             and self.ask_provider_config == other.ask_provider_config
             and compare_decimal(self.price, other.price)
             and self.tts_enabled == other.tts_enabled
@@ -650,6 +659,13 @@ class PublishedShifu(db.Model):
     )
     ask_llm_system_prompt = Column(
         Text, nullable=False, default="", comment="Ask agent LLM system prompt"
+    )
+    dictation_model = Column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="Speech recognition model ID, empty uses the deployment default",
     )
     ask_provider_config = Column(
         Text,

@@ -107,7 +107,7 @@ focus to the discard button during transcription.
 ## Transcription and deployment
 
 The operator enables dictation with `FOLLOW_UP_DICTATION_ENABLED=true` and
-sets one `FOLLOW_UP_DICTATION_MODEL` on the API server. For Compose, set the
+sets the default `FOLLOW_UP_DICTATION_MODEL` on the API server. For Compose, set the
 values in `docker/.env` and recreate the API container.
 
 | Model | Server settings |
@@ -124,8 +124,20 @@ The [provider resolver](../../src/api/flaskr/api/dictation.py) checks local
 settings for both the microphone and the upload. A disabled switch, unknown
 model, missing key or missing or malformed Qwen workspace ID hides the
 microphone and blocks uploads before quota is used. A wrong key or workspace
-can still fail at the provider. The browser receives only the capability flag.
-Course settings and Voice Chat do not select the transcription provider.
+can still fail at the provider. The course creator can choose **Dictation model** in Course Settings. The
+selector lists the site default and each configured recognizer. One choice
+covers text answers and follow-up questions. It is independent of the
+teaching model, text Q&A and Voice Chat. Selecting the default, including
+on existing courses, inherits the current server choice. The browser never
+receives a provider key.
+
+Preview Draft uses the draft selection. Publishing copies it to the course
+version for new attempts. A resumed lesson uses the version saved with that
+attempt. The learner interface uses the attempt's availability flag first,
+then the course flag. Older servers may provide only the runtime flag.
+An unavailable explicit selection stays visible to the teacher, hides the
+learner microphones and blocks uploads without switching providers.
+The upload route always resolves the model from the authorized lesson.
 
 The browser sends one completed recording to
 `POST /api/learn/shifu/<shifu_bid>/follow-up/<outline_bid>/transcription`.

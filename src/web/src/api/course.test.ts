@@ -32,6 +32,16 @@ describe('getCourseInfo owner context', () => {
     mockGet.mockReset();
   });
 
+  test.each([true, false, undefined])(
+    'preserves course dictation availability %s',
+    async enabled => {
+      mockGet.mockResolvedValue({ dictation_enabled: enabled });
+      expect((await getCourseInfo('course-1', false)).dictation_enabled).toBe(
+        enabled,
+      );
+    },
+  );
+
   test.each([
     [true, true],
     [false, false],

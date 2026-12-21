@@ -789,9 +789,6 @@ def register_live_follow_up_routes(
         user_bid = _request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
-        transcribe = resolve_dictation_provider()
-        if transcribe is None:
-            raise_param_error("dictation")
         _require_allowed_origin(app)
         input_kind = request.form.get("input_kind", "follow_up")
         if input_kind not in {"follow_up", "interaction"}:
@@ -826,6 +823,9 @@ def register_live_follow_up_routes(
         )
         if anchor.progress_record_bid != source.progress_record_bid:
             raise_param_error("anchor_element_bid")
+        transcribe = resolve_dictation_provider(source.course.dictation_model)
+        if transcribe is None:
+            raise_param_error("dictation")
         if input_kind == "interaction":
             _require_answer_input(anchor)
         else:

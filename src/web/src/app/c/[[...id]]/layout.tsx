@@ -11,6 +11,7 @@ import { debugError, debugInfo, debugWarn } from '@/lib/debug-console';
 import { useShallow } from 'zustand/react/shallow';
 import { useParams, useSearchParams } from 'next/navigation';
 
+import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
 import { getCourseInfo } from '@/api/course';
 import { useTracking } from '@/hooks/use-tracking';
 import {
@@ -132,6 +133,7 @@ export default function ChatLayout({
   const [classroomAccessCourseId, setClassroomAccessCourseId] = useState<
     string | null
   >(null);
+  const [dictationEnabled, setDictationEnabled] = useState<boolean>();
   const [loadedCourseVersion, setLoadedCourseVersion] = useState<string | null>(
     null,
   );
@@ -550,6 +552,7 @@ export default function ChatLayout({
             ttsEnabled: resp.course_tts_enabled ?? null,
             defaultListenModeEnabled: resp.default_listen_mode_enabled ?? null,
           });
+          setDictationEnabled(resp.dictation_enabled);
           setLoadedCourseVersion(courseVersion);
           updateIsCurrentUserCourseOwner(resp.course_is_owner === true);
           if (isPreviewMode) {
@@ -679,7 +682,11 @@ export default function ChatLayout({
 
   return (
     <CourseWechatAuthorizationProvider value={wechatAuthorization}>
-      <UserProvider key={courseVersion}>{children}</UserProvider>
+      <DictationAvailability
+        enabled={courseSettingsMatchStorage ? dictationEnabled : false}
+      >
+        <UserProvider key={courseVersion}>{children}</UserProvider>
+      </DictationAvailability>
     </CourseWechatAuthorizationProvider>
   );
 }

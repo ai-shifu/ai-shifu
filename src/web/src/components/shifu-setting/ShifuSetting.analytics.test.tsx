@@ -256,6 +256,102 @@ describe('ShifuSettingDialog analytics producer', () => {
     });
   });
 
+  const qwen = 'dashscope/qwen-audio-3.1-asr-flash';
+  const openai = 'openai/gpt-transcribe';
+
+  it.each([
+    ['', qwen, 'dictationQwen'],
+    [qwen, '', 'dictationDefault'],
+    [qwen, openai, 'dictationOpenAI'],
+  ])(
+    'saves a dictation change from %s to %s independently',
+    async (initial, selected, option) => {
+      Element.prototype.scrollIntoView = jest.fn();
+      mockGetShifuDetail.mockResolvedValue({
+        ...(await mockGetShifuDetail()),
+        model: '3',
+        ask_model: '1',
+        dictation_model: initial,
+        dictation_models: [openai, qwen],
+        default_dictation_model: openai,
+      });
+      const save = createDeferred<{ dictation_model: string }>();
+      mockSaveShifuDetail.mockReturnValue(save.promise);
+      mockTrackEvent.mockImplementation(() => {
+        throw new Error('offline');
+      });
+      const { onSave } = renderOpenSettings();
+      const trigger = await screen.findByRole('combobox', {
+        name: 'module.shifuSetting.dictationModel',
+      });
+      await waitFor(() => expect(trigger).toBeEnabled());
+      fireEvent.keyDown(trigger, { key: 'Enter' });
+      const item = await screen.findByRole('option', {
+        name: 'module.shifuSetting.' + option,
+      });
+      fireEvent.keyDown(item, { key: 'Enter' });
+      fireEvent.click(screen.getByLabelText('close-settings'));
+      await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
+      const payload = mockSaveShifuDetail.mock.calls[0][0];
+      expect(payload.dictation_model).toBe(selected);
+      expect(payload).not.toHaveProperty('ask_model');
+      expect(payload).not.toHaveProperty('model');
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      await act(async () => save.resolve({ dictation_model: selected }));
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+      expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+      expect(mockTrackEvent).toHaveBeenCalledWith(
+        'creator_shifu_setting_save',
+        expect.objectContaining({
+          dictation_model_overridden: Boolean(selected),
+        }),
+      );
+      expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+        /dashscope|openai|private|api_key|dictation_model"/,
+      );
+    },
+  );
+
+  it('respects read-only course access for dictation', async () => {
+    mockCurrentShifu.readonly = true;
+    mockGetShifuDetail.mockResolvedValue({
+      ...(await mockGetShifuDetail()),
+      dictation_model: qwen,
+      dictation_models: [openai, qwen],
+    });
+    renderOpenSettings();
+    await screen.findByDisplayValue('Private course name');
+    expect(
+      await screen.findByRole('combobox', {
+        name: 'module.shifuSetting.dictationModel',
+      }),
+    ).toBeDisabled();
+    expect(mockSaveShifuDetail).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  it('shows an unavailable saved dictation model and preserves it on unrelated saves', async () => {
+    mockGetShifuDetail.mockResolvedValue({
+      ...(await mockGetShifuDetail()),
+      dictation_model: qwen,
+      dictation_models: [openai],
+      default_dictation_model: openai,
+    });
+    renderOpenSettings();
+    const trigger = await screen.findByRole('combobox', {
+      name: 'module.shifuSetting.dictationModel',
+    });
+    await waitFor(() =>
+      expect(trigger).toHaveTextContent('modelOptions.unavailable'),
+    );
+    expect(trigger).toHaveTextContent('dictationQwen');
+    fireEvent.click(screen.getByLabelText('close-settings'));
+    await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
+    expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+      'dictation_model',
+    );
+  });
+
   it('checks the configured cover limit before upload and permits a retry without analytics', async () => {
     mockTrackEvent.mockImplementation(() => {
       throw new Error('Analytics unavailable');

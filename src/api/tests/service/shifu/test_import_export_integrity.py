@@ -116,7 +116,9 @@ def test_import_remaps_relationships_and_exports_only_the_persisted_history_tree
     import_owner: str,
     tmp_path: Path,
 ) -> None:
-    bid = transfers.import_shifu(app, None, _file(_payload()), import_owner)
+    payload = _payload()
+    payload["shifu"]["dictation_model"] = "dashscope/qwen-audio-3.1-asr-flash"
+    bid = transfers.import_shifu(app, None, _file(payload), import_owner)
     with app.app_context():
         course = DraftShifu.query.filter_by(shifu_bid=bid).one()
         outlines = {
@@ -150,6 +152,7 @@ def test_import_remaps_relationships_and_exports_only_the_persisted_history_tree
     exported = json.loads(target.read_text())
     assert exported["version"] == "1.0"
     assert exported["exported_at"].endswith("Z")
+    assert exported["shifu"]["dictation_model"] == payload["shifu"]["dictation_model"]
     assert exported["shifu"]["price"] == 12.34
     assert exported["shifu"]["llm_system_prompt"] == "Course prompt"
     assert all("llm_system_prompt" not in item for item in exported["outline_items"])

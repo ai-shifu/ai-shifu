@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { useEnvStore } from '@/store/env-store';
+import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
 import { LessonAnswerDictation } from './LessonAnswerDictation';
 
 const mockTrack = jest.fn();
@@ -309,6 +310,18 @@ it.each([stop, send])(
     ]);
   },
 );
+
+it('uses the pinned choice for answers when the current default is unavailable', async () => {
+  useEnvStore.setState({ followUpDictationEnabled: false });
+  render(
+    <DictationAvailability enabled={false}>
+      <DictationAvailability enabled>
+        <Field />
+      </DictationAvailability>
+    </DictationAvailability>,
+  );
+  expect(await screen.findByLabelText(mic)).toBeEnabled();
+});
 
 it('keeps typing available when an answer cannot be transcribed', async () => {
   mockTranscribe.mockRejectedValueOnce(new Error('private'));

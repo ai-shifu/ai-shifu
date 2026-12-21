@@ -1,4 +1,5 @@
 import styles from './LessonConversation.module.scss';
+import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
 import { ScrollToBottomControl } from 'markdown-flow-ui/scroll';
 import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -480,6 +481,7 @@ export const LessonConversation = ({
   const {
     items,
     attemptFollowUpMode,
+    attemptDictationEnabled,
     isLoading,
     isOutputInProgress,
     hasRunFailed,
@@ -1449,7 +1451,7 @@ export const LessonConversation = ({
         </div>
       </div>
     ) : null;
-  return (
+  const conversation = (
     <div
       data-lesson-print-content='true'
       className={containerClassName}
@@ -2018,6 +2020,11 @@ export const LessonConversation = ({
         </DialogContent>
       </Dialog>
     </div>
+  );
+  return (
+    <DictationAvailability enabled={attemptDictationEnabled}>
+      {conversation}
+    </DictationAvailability>
   );
 };
 

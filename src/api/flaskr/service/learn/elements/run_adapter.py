@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+from flaskr.api.dictation import resolve_dictation_provider
 from flaskr.service.common.models import AppError
 from flaskr.service.learn.agent.session_store import (
     LessonAttemptSource,
@@ -53,9 +54,11 @@ from flaskr.service.order.consts import (
 )
 from flaskr.service.shifu.models import (
     DraftOutlineItem,
+    DraftShifu,
     LogDraftStruct,
     LogPublishedStruct,
     PublishedOutlineItem,
+    PublishedShifu,
 )
 
 if TYPE_CHECKING:
@@ -227,6 +230,23 @@ def _require_draft_history_access(
         )
 
 
+def _retained_dictation_enabled(shifu_bid: str, source: LessonAttemptSource) -> bool:
+    """Match the upload's course revision even after a draft edit or republish."""
+    model = DraftShifu if source.preview_mode else PublishedShifu
+    query = model.query.with_entities(model.dictation_model).filter_by(
+        shifu_bid=shifu_bid
+    )
+    if source.course_row_id is not None:
+        query = query.filter_by(id=source.course_row_id)
+    else:
+        # Legacy attempts retain the version kind without a physical row ID.
+        query = query.filter_by(deleted=0).order_by(model.id.desc())
+    row = query.first()
+    return (
+        row is not None and resolve_dictation_provider(row.dictation_model) is not None
+    )
+
+
 def _retained_follow_up_mode(
     app: Flask, shifu_bid: str, outline_bid: str, source: LessonAttemptSource
 ) -> Literal["text", "live_voice", "disabled"]:
@@ -361,6 +381,7 @@ def get_listen_element_record(
         ),
     )
     if source is not None:
+        record.dictation_enabled = _retained_dictation_enabled(shifu_bid, source)
         record.follow_up_mode = _retained_follow_up_mode(
             app, shifu_bid, outline_bid, source
         )

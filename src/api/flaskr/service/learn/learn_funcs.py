@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import Literal
 
 from flask import Flask, has_request_context, request
+from flaskr.api.dictation import resolve_dictation_provider
 from flaskr.api.llm import is_live_follow_up_model_available
 from flaskr.api.llm.model_selection import selection_model
 from flaskr.api.tts import (
@@ -287,6 +288,8 @@ def get_shifu_info(
             avatar=get_shifu_res_url(shifu.avatar_res_bid),
             price=str(shifu.price),
             keywords=shifu.keywords.split(",") if shifu.keywords else [],
+            dictation_enabled=resolve_dictation_provider(shifu.dictation_model)
+            is not None,
             tts_enabled=tts_enabled,
             default_listen_mode_enabled=bool(
                 getattr(shifu, "default_listen_mode_enabled", 0)

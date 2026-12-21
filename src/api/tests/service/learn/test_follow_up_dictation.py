@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from flask.testing import FlaskClient
 from flaskr.api import dictation as providers
@@ -48,6 +49,7 @@ def setup(monkeypatch: pytest.MonkeyPatch, deployment: dict) -> RouteSetup:
     monkeypatch.setattr(routes, "_require_course_access", access)
     source = SimpleNamespace(
         progress_record_bid="record",
+        course=SimpleNamespace(dictation_model=""),
         source=SimpleNamespace(preview_mode=False),
         structure=None,
     )
@@ -489,6 +491,72 @@ def test_qwen_sends_only_the_completed_wav(
         assert wav.getparams()[:4] == (1, 2, 16000, 16000 * 120)
         assert wav.readframes(wav.getnframes()) == PCM * 120
     qwen.return_value.raise_for_status.assert_called_once()
+
+
+@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
+@pytest.mark.parametrize("preview", ["true", "false"])
+def test_attempt_model_overrides_deployment_and_client_input(
+    setup: RouteSetup, qwen: Mock, deployment: dict, kind: str, preview: str
+) -> None:
+    client, _, openai = setup
+    deployment["FOLLOW_UP_DICTATION_MODEL"] = config.OPENAI_DICTATION_MODEL
+    course = routes.resolve_lesson_source.return_value.course
+    course.dictation_model = config.QWEN_DICTATION_MODEL
+    fields = {
+        "input_kind": kind,
+        "preview_mode": preview,
+        "dictation_model": config.OPENAI_DICTATION_MODEL,
+    }
+    assert upload(client, **fields).get_json()["data"] == {"text": "Full answer."}
+    assert routes.resolve_lesson_source.call_args.kwargs["preview_mode"] == (
+        preview == "true"
+    )
+    qwen.assert_called_once()
+    openai.assert_not_called()
+
+    deployment["DASHSCOPE_API_KEY"] = ""
+    with pytest.raises(AppError):
+        upload(client, **fields)
+    assert audio.cache.incr.call_count == 2
+    qwen.assert_called_once()
+    openai.assert_not_called()
+
+
+def test_explicit_openai_overrides_qwen_default(setup: RouteSetup, qwen: Mock) -> None:
+    client, _, openai = setup
+    routes.resolve_lesson_source.return_value.course.dictation_model = (
+        config.OPENAI_DICTATION_MODEL
+    )
+    assert upload(client).get_json()["data"] == {"text": "A question?"}
+    openai.assert_called_once()
+    qwen.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "message"),
+    [
+        (400, "Arrearage", "Access denied"),
+        (400, "InvalidParameter", "ASR_RESPONSE_HAVE_NO_WORDS"),
+        (401, "InvalidApiKey", "invalid credentials"),
+        (429, "Throttling", "rate limit"),
+        (500, "CLIENT_ERROR", "ASR_RESPONSE_HAVE_NO_WORDS"),
+        (503, "ServiceUnavailable", "unavailable"),
+    ],
+)
+def test_qwen_errors_are_not_silence(
+    setup: RouteSetup, qwen: Mock, status: int, code: str, message: str
+) -> None:
+    client, _, openai = setup
+    qwen.return_value = httpx.Response(
+        status,
+        request=httpx.Request("POST", "https://example.invalid"),
+        json={"code": code, "message": message},
+    )
+    with pytest.raises(AppError) as exc:
+        upload(client)
+    assert message not in str(exc.value)
+    qwen.assert_called_once()
+    openai.assert_not_called()
 
 
 @pytest.mark.parametrize("no_words", [True, False])

@@ -44,7 +44,7 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
-import { useEnvStore } from '@/store/env-store';
+import { useDictationEnabled } from '@/components/follow-up-dictation/dictation-availability';
 import {
   DictateButton,
   DictationFrame,
@@ -901,7 +901,7 @@ export default function AskBlock({
     );
   };
 
-  const dictationEnabled = useEnvStore(state => state.followUpDictationEnabled);
+  const dictationEnabled = useDictationEnabled();
   const canDictate =
     dictationEnabled &&
     hasDictationAnchor &&

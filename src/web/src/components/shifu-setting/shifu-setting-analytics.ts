@@ -8,6 +8,7 @@ export type ShifuSettingSaveAnalyticsInput = {
   useLearnerLanguage: boolean;
   followUpMode: 'text' | 'live_voice';
   price: number;
+  dictationModelOverridden?: boolean;
   mainModelIndex?: ModelIndex | null;
   followUpModelIndex?: ModelIndex | null;
   mainModelFallback?: boolean;
@@ -27,6 +28,7 @@ export const buildShifuSettingSaveAnalytics = ({
   useLearnerLanguage,
   followUpMode,
   price,
+  dictationModelOverridden,
   mainModelIndex,
   followUpModelIndex,
   mainModelFallback = false,
@@ -38,6 +40,9 @@ export const buildShifuSettingSaveAnalytics = ({
   default_listen_mode_enabled: ttsEnabled && defaultListenModeEnabled,
   use_learner_language: useLearnerLanguage,
   follow_up_mode: followUpMode,
+  ...(typeof dictationModelOverridden === 'boolean'
+    ? { dictation_model_overridden: dictationModelOverridden }
+    : {}),
   main_model_index: normalizeIndex(mainModelIndex),
   follow_up_model_index:
     followUpMode === 'live_voice'

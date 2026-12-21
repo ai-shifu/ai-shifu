@@ -337,7 +337,8 @@ function useLessonConversation({
   const [showLessonUpdateNotice, setShowLessonUpdateNotice] = useState(false);
   const [attemptFollowUp, setAttemptFollowUp] = useState<{
     scope: string;
-    mode: LessonFollowUpMode;
+    mode?: LessonFollowUpMode;
+    dictationEnabled?: boolean;
   } | null>(null);
   // const [lastInteractionBlock, setLastInteractionBlock] =
   //   useState<ChatContentItem | null>(null);
@@ -1683,9 +1684,14 @@ function useLessonConversation({
         }
       }
       const mode = recordResp?.follow_up_mode;
-      if (mode === 'text' || mode === 'live_voice' || mode === 'disabled') {
-        setAttemptFollowUp({ scope: lessonRunContentCacheKey, mode });
-      }
+      setAttemptFollowUp({
+        scope: lessonRunContentCacheKey,
+        mode:
+          mode === 'text' || mode === 'live_voice' || mode === 'disabled'
+            ? mode
+            : undefined,
+        dictationEnabled: recordResp?.dictation_enabled ?? undefined,
+      });
 
       if (recordResp?.elements?.length > 0) {
         const contentRecords = mapRecordsToContent(recordResp.elements);
@@ -2880,6 +2886,10 @@ function useLessonConversation({
 
   return {
     items,
+    attemptDictationEnabled:
+      attemptFollowUp?.scope === lessonRunContentCacheKey
+        ? attemptFollowUp.dictationEnabled
+        : undefined,
     attemptFollowUpMode:
       attemptFollowUp?.scope === lessonRunContentCacheKey
         ? attemptFollowUp.mode

@@ -1,4 +1,4 @@
-"""Select the deployment's speech recognizer for one finished recording."""
+"""Select the course's speech recognizer for one finished recording."""
 
 from __future__ import annotations
 
@@ -14,14 +14,27 @@ from flaskr.common import config, llm_routing
 
 Transcriber = Callable[[bytes], str]
 _TIMEOUT_SECONDS = 30
+DICTATION_MODELS = (config.OPENAI_DICTATION_MODEL, config.QWEN_DICTATION_MODEL)
 
 
-def resolve_dictation_provider() -> Transcriber | None:
+def default_dictation_model() -> str:
+    """Expose only an allowlisted speech model ID from deployment settings."""
+    model = str(config.get_config("FOLLOW_UP_DICTATION_MODEL") or "").strip()
+    return model if model in DICTATION_MODELS else ""
+
+
+def available_dictation_models() -> list[str]:
+    """List the speech models a teacher can select without sharing credentials."""
+    return [model for model in DICTATION_MODELS if resolve_dictation_provider(model)]
+
+
+def resolve_dictation_provider(model: str = "") -> Transcriber | None:
     """Use the same local readiness checks for the microphone and the upload."""
     enabled = str(config.get_config("FOLLOW_UP_DICTATION_ENABLED")).strip()
     if enabled.lower() not in {"1", "true", "yes", "on"}:
         return None
-    model = str(config.get_config("FOLLOW_UP_DICTATION_MODEL") or "").strip()
+    if not model:
+        model = default_dictation_model()
     if model == config.OPENAI_DICTATION_MODEL:
         if str(config.get_config("OPENAI_API_KEY") or "").strip():
             return _transcribe_openai

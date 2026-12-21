@@ -195,6 +195,9 @@ class LearnShifuInfoDTO(BaseModel):
     keywords: list[str] = Field(..., description="shifu keywords")
     avatar: str = Field(..., description="shifu avatar")
     price: str = Field(..., description="shifu price")
+    dictation_enabled: bool = Field(
+        default=False, description="Course dictation is available"
+    )
     tts_enabled: bool = Field(default=False, description="tts enabled")
     default_listen_mode_enabled: bool = Field(
         default=False,
@@ -213,6 +216,7 @@ class LearnShifuInfoDTO(BaseModel):
         tts_enabled: bool = False,
         default_listen_mode_enabled: bool = False,
         is_owner: bool = False,
+        dictation_enabled: bool = False,
     ) -> None:
         """Build the learner-facing course information payload."""
         super().__init__(
@@ -222,6 +226,7 @@ class LearnShifuInfoDTO(BaseModel):
             keywords=keywords,
             avatar=avatar,
             price=price,
+            dictation_enabled=dictation_enabled,
             tts_enabled=tts_enabled,
             default_listen_mode_enabled=default_listen_mode_enabled,
             is_owner=is_owner,
@@ -236,6 +241,7 @@ class LearnShifuInfoDTO(BaseModel):
             "keywords": self.keywords,
             "avatar": self.avatar,
             "price": self.price,
+            "dictation_enabled": self.dictation_enabled,
             "tts_enabled": self.tts_enabled,
             "default_listen_mode_enabled": self.default_listen_mode_enabled,
             "is_owner": self.is_owner,
@@ -1101,6 +1107,10 @@ class LearnElementRecordDTO(BaseModel):
         default=None,
         description="Follow-up mode of the retained teaching attempt when known",
     )
+    dictation_enabled: bool | None = Field(
+        default=None,
+        description="Speech recognition availability for the retained attempt",
+    )
     outline_progress_updates: list[OutlineItemUpdateDTO] = Field(
         default_factory=list,
         description="Current outline progress reconciled when reopening completed history",
@@ -1114,6 +1124,7 @@ class LearnElementRecordDTO(BaseModel):
         has_content_update_for_current_user: bool = False,
         follow_up_mode: Literal["text", "live_voice", "disabled"] | None = None,
         outline_progress_updates: list[OutlineItemUpdateDTO] | None = None,
+        dictation_enabled: bool | None = None,
     ) -> None:
         """Build the recorded learner-element payload."""
         super().__init__(
@@ -1122,6 +1133,7 @@ class LearnElementRecordDTO(BaseModel):
             last_progress_updated_at=last_progress_updated_at,
             has_content_update_for_current_user=has_content_update_for_current_user,
             follow_up_mode=follow_up_mode,
+            dictation_enabled=dictation_enabled,
             outline_progress_updates=outline_progress_updates or [],
         )
 
@@ -1143,6 +1155,8 @@ class LearnElementRecordDTO(BaseModel):
             ret["last_progress_updated_at"] = self.last_progress_updated_at
         if self.follow_up_mode is not None:
             ret["follow_up_mode"] = self.follow_up_mode
+        if self.dictation_enabled is not None:
+            ret["dictation_enabled"] = self.dictation_enabled
         if self.outline_progress_updates:
             ret["outline_progress_updates"] = [
                 item.__json__() for item in self.outline_progress_updates

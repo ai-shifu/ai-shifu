@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import type { DictationTarget } from '@/api/learning';
-import { useEnvStore } from '@/store/env-store';
+import { useDictationEnabled } from '@/components/follow-up-dictation/dictation-availability';
 import { DictateButton, DictationBar } from './DictationBar';
 import { useFollowUpDictation } from './use-follow-up-dictation';
 import styles from './DictationBar.module.scss';
@@ -20,7 +20,7 @@ export function LessonAnswerDictation({
 }: AnswerProps & {
   root: RefObject<HTMLElement | null>;
 }) {
-  const enabled = useEnvStore(state => state.followUpDictationEnabled);
+  const enabled = useDictationEnabled();
   const [field, setField] = useState<HTMLTextAreaElement | null>(null);
   const { mode } = props;
   // The parent assigns the renderer root ref during its own layout pass.

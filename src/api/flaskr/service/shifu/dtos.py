@@ -180,6 +180,15 @@ class ShifuDetailDto(BaseModel):
         default=False,
         description="Whether the text follow-up selection falls back to model 1",
     )
+    dictation_model: str = Field(
+        "", description="Empty inherits the site dictation model"
+    )
+    dictation_models: list[str] = Field(
+        default_factory=list, description="Selectable speech models"
+    )
+    default_dictation_model: str = Field(
+        "", description="Available site dictation default"
+    )
     ask_model: str = Field(
         "",
         description="Ask model (maps to ask_llm)",
@@ -232,6 +241,9 @@ class ShifuDetailDto(BaseModel):
         ask_model_display_name: str = "",
         model_fallback: bool = False,
         ask_model_fallback: bool = False,
+        dictation_model: str = "",
+        dictation_models: list[str] | None = None,
+        default_dictation_model: str = "",
     ) -> None:
         """Build the shifu detail payload."""
         super().__init__(
@@ -260,6 +272,9 @@ class ShifuDetailDto(BaseModel):
             default_listen_mode_enabled=default_listen_mode_enabled,
             use_learner_language=use_learner_language,
             ask_enabled_status=ask_enabled_status,
+            dictation_model=dictation_model,
+            dictation_models=dictation_models or [],
+            default_dictation_model=default_dictation_model,
             ask_model=ask_model,
             ask_system_prompt=ask_system_prompt,
             ask_provider_config=ask_provider_config or {},
@@ -298,6 +313,9 @@ class ShifuDetailDto(BaseModel):
             "default_listen_mode_enabled": self.default_listen_mode_enabled,
             "use_learner_language": self.use_learner_language,
             "ask_enabled_status": self.ask_enabled_status,
+            "dictation_model": self.dictation_model,
+            "dictation_models": self.dictation_models,
+            "default_dictation_model": self.default_dictation_model,
             "ask_model": self.ask_model,
             "ask_system_prompt": self.ask_system_prompt,
             "ask_provider_config": self.ask_provider_config,

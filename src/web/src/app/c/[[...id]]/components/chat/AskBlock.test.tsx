@@ -11,6 +11,7 @@ import englishCore from '@i18n/en-US/common/core.json';
 import chineseCore from '@i18n/zh-CN/common/core.json';
 import AskBlock from './AskBlock';
 import { useEnvStore } from '@/store/env-store';
+import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
 import { AppContext } from '../app-context';
 import { BLOCK_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
 import { toast, toastOnce } from '@/hooks/use-toast';
@@ -870,6 +871,18 @@ describe('AskBlock', () => {
       });
     });
     afterEach(() => useEnvStore.setState({ followUpDictationEnabled: false }));
+
+    it('respects a disabled attempt even on a course with dictation enabled', () => {
+      render(
+        <DictationAvailability enabled>
+          <DictationAvailability enabled={false}>
+            <AskBlock {...props} />
+          </DictationAvailability>
+        </DictationAvailability>,
+      );
+      expect(screen.queryByLabelText(start)).toBeNull();
+      expect(screen.getByLabelText('ask-input')).toBeEnabled();
+    });
 
     it('keeps typing available without offering dictation on a display-only anchor', () => {
       render(

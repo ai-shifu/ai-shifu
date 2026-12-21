@@ -341,6 +341,30 @@ def test_published_history_and_audio_check_purchase_before_exposing_draft_teachi
         ).elements
 
 
+def test_dictation_availability_uses_the_retained_course_revision(
+    app: Flask, classroom: tuple, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.learn.elements import run_adapter
+
+    identity, run, history, _calls = classroom
+    monkeypatch.setattr(
+        run_adapter,
+        "resolve_dictation_provider",
+        lambda model: None if model == "openai/gpt-transcribe" else object(),
+    )
+    with app.app_context(), unit_of_work():
+        draft = DraftShifu.query.filter_by(shifu_bid=identity).one()
+        draft.dictation_model = "openai/gpt-transcribe"
+    run()
+    with app.app_context(), unit_of_work():
+        draft = DraftShifu.query.filter_by(shifu_bid=identity).one()
+        newer = draft.clone()
+        draft.deleted = 1
+        newer.dictation_model = "dashscope/qwen-audio-3.1-asr-flash"
+        db.session.add(newer)
+    assert history().__json__()["dictation_enabled"] is False
+
+
 def test_legacy_published_history_uses_published_follow_up_mode_in_draft(
     app: Flask, classroom: tuple, monkeypatch: pytest.MonkeyPatch
 ) -> None:

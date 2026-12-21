@@ -1046,3 +1046,81 @@ def test_explicit_invalid_api_selections_write_number_one(
     with app.app_context():
         latest = module.get_latest_shifu_draft(bid)
         assert latest.llm == latest.ask_llm == "1"
+
+
+def test_dictation_selection_round_trip_and_publication(
+    app: object, test_client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.common import config
+    from flaskr.service.learn.learn_funcs import get_shifu_info
+    from flaskr.service.shifu import shifu_publish_funcs
+    from flaskr.service.shifu.models import DraftShifu, PublishedShifu
+
+    bid = "select-speech"
+    owner = "speech-owner"
+    _seed_shifu(app, bid, owner, Decimal("1.23"))
+    _mock_shifu_permissions(monkeypatch)
+    _mock_route_user(monkeypatch, owner)
+    _mock_route_permission(monkeypatch, {"edit": True, "view": True})
+    monkeypatch.setattr(
+        shifu_publish_funcs, "_run_summary_with_error_handling", lambda *_: None
+    )
+    qwen, openai = config.QWEN_DICTATION_MODEL, config.OPENAI_DICTATION_MODEL
+    deployment = {
+        "FOLLOW_UP_DICTATION_ENABLED": "true",
+        "FOLLOW_UP_DICTATION_MODEL": openai,
+        "DASHSCOPE_API_KEY": "private-key",
+        "DASHSCOPE_WORKSPACE_ID": "private-workspace",
+        "OPENAI_API_KEY": "private-openai",
+    }
+    original = config.get_config
+    monkeypatch.setattr(
+        config,
+        "get_config",
+        lambda k, default=None: deployment.get(k, original(k, default)),
+    )
+
+    def save(**fields: object) -> dict:
+        return test_client.post(
+            f"/api/shifu/shifus/{bid}/detail",
+            json=fields,
+            headers={"Token": "test-token"},
+        ).get_json()
+
+    before = save()["data"]
+    assert before["dictation_model"] == ""
+    assert before["dictation_models"] == [openai, qwen]
+    assert before["default_dictation_model"] == openai
+    assert "private-" not in str(before)
+    with app.app_context():
+        previous = db_latest_id(bid)
+    saved = save(dictation_model=qwen)["data"]
+    assert saved["dictation_model"] == qwen
+    with app.app_context():
+        assert db_latest_id(bid) != previous
+        draft = (
+            DraftShifu.query.filter_by(shifu_bid=bid)
+            .order_by(DraftShifu.id.desc())
+            .first()
+        )
+        assert (draft.llm, draft.ask_llm) == ("gpt-test", "gpt-ask")
+    shifu_publish_funcs.publish_shifu_draft(
+        app, owner, bid, "http://localhost", sync_summary=True
+    )
+    with app.app_context():
+        assert (
+            PublishedShifu.query.filter_by(shifu_bid=bid).one().dictation_model == qwen
+        )
+    deployment["DASHSCOPE_API_KEY"] = ""
+    unchanged = save(name="Edited")["data"]
+    assert unchanged["dictation_model"] == qwen
+    assert unchanged["dictation_models"] == [openai]
+    assert save(dictation_model=qwen)["code"] == 0
+    assert save(dictation_model="")["data"]["dictation_model"] == ""
+    assert get_shifu_info(app, bid, preview_mode=True).dictation_enabled
+    assert (
+        get_shifu_info(app, bid, preview_mode=False).__json__()["dictation_enabled"]
+        is False
+    )
+    for unavailable in (qwen, "unknown", "1", None, []):
+        assert save(dictation_model=unavailable)["code"] != 0

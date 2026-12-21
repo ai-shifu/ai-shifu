@@ -133,6 +133,13 @@ keys, labels, personal information, answers and memory contents are excluded.
   2026-09-02 contract revision adds `follow_up_mode` to
   `creator_shifu_setting_save`; historical rows are not backfilled and a
   missing value must be treated as `legacy_unknown`, never inferred as `text`.
+- For successful course settings saves, group by the optional boolean
+  `dictation_model_overridden` to measure how often teachers choose a speech
+  model explicitly. Use the saved course response. An empty selection means
+  the course inherits the site default. Missing fields on older servers and
+  historical rows count as unknown, without backfill. Apply the same
+  population and deduplication rules as other settings. Exclude speech model
+  IDs, provider names, credentials and audio.
 - The numbered-model revision replaces historical fixed-level model
   selections with `main_model_index` and `follow_up_model_index`.
   Indexes are canonical strings `1` through `9`; Live follow-up uses
@@ -285,7 +292,7 @@ New control values start at release with no backfill.
 
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
+| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback`, `dictation_model_overridden` |
 | `creator_outline_setting_save` | After lesson settings save succeeds                                          | `shifu_bid`, `outline_bid`, `save_type`, `variant`, `learning_permission`, `hide_chapter`                                                                                                                                      |
 | `creator_chapter_setting_save` | After chapter settings save succeeds                                         | `shifu_bid`, `outline_bid`, `save_type`                                                                                                                                                                                        |
 | `creator_outline_create`       | After an outline unit is created                                             | `shifu_bid`, `outline_bid`, `parent_bid`                                                                                                                                                                                       |

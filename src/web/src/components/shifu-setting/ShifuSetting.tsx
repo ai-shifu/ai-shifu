@@ -73,7 +73,8 @@ import { useToast } from '@/hooks/use-toast';
 
 import ModelList from '@/components/model-list';
 import CourseModelSelect from '@/components/model-list/CourseModelSelect';
-import type { ModelIndex } from '@/types/shifu';
+import type { CourseDictationSettings, ModelIndex } from '@/types/shifu';
+import DictationModelSelect from './DictationModelSelect';
 import { useEnvStore } from '@/store';
 import { TITLE_MAX_LENGTH } from '@/constants/ui-constants';
 import { useShifu, useUserStore } from '@/store';
@@ -125,7 +126,7 @@ const asModelIndex = (model: string | null | undefined): ModelIndex | null =>
 
 const DEFAULT_COURSE_KEYWORD = 'AIGC';
 
-interface Shifu {
+interface Shifu extends CourseDictationSettings {
   description: string;
   bid: string;
   keywords: string[];
@@ -251,15 +252,20 @@ export default function ShifuSettingDialog({
   const { checkFileSize, maxSize } = useCourseUploadLimit('cover');
   const { requestExclusive, releaseExclusive } = useExclusiveAudio();
   // Ask configuration state
+  const [dictation, setDictation] = useState<CourseDictationSettings>({});
   const [askModel, setAskModel] = useState('');
   const [askModelIndex, setAskModelIndex] = useState<ModelIndex | null>(null);
   const textModelIndexDraftRef = useRef<ModelIndex | null>('1');
   const followUpModeRequestRef = useRef(0);
   const [checkingTextMode, setCheckingTextMode] = useState(false);
   const legacyTextModelRef = useRef('');
-  const modelEditVersionRef = useRef({ main: 0, followUp: 0 });
-  const modelSelectionRef = useRef({ main: '1', followUp: '1' });
-  const savedModelEditVersionRef = useRef({ main: 0, followUp: 0 });
+  const modelEditVersionRef = useRef({ main: 0, followUp: 0, dictation: 0 });
+  const modelSelectionRef = useRef({ main: '1', followUp: '1', dictation: '' });
+  const savedModelEditVersionRef = useRef({
+    main: 0,
+    followUp: 0,
+    dictation: 0,
+  });
   const settingsSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [modelSelectionRevision, setModelSelectionRevision] = useState(0);
   const [mainModelFallback, setMainModelFallback] = useState(false);
@@ -267,12 +273,12 @@ export default function ShifuSettingDialog({
   const [mainModelDisplayName, setMainModelDisplayName] = useState('');
   const [followUpModelDisplayName, setFollowUpModelDisplayName] = useState('');
   const markModelEdited = useCallback(
-    (field: 'main' | 'followUp', value: string) => {
+    (field: 'main' | 'followUp' | 'dictation', value: string) => {
       modelSelectionRef.current[field] = value;
       modelEditVersionRef.current[field]++;
       setModelSelectionRevision(previous => previous + 1);
       if (field === 'main') setMainModelFallback(false);
-      else setFollowUpModelFallback(false);
+      else if (field === 'followUp') setFollowUpModelFallback(false);
     },
     [],
   );
@@ -1224,6 +1230,9 @@ export default function ShifuSettingDialog({
         const includeFollowUpModel =
           modelEditSnapshot.followUp >
           savedModelEditVersionRef.current.followUp;
+        const includeDictationModel =
+          modelEditSnapshot.dictation >
+          savedModelEditVersionRef.current.dictation;
         // Omit temperatures so hidden settings keep their saved values.
         const payload = {
           description: data.description,
@@ -1231,6 +1240,9 @@ export default function ShifuSettingDialog({
           keywords: keywords,
           ...(includeMainModel
             ? { model: asModelIndex(modelSelectionSnapshot.main) || '1' }
+            : {}),
+          ...(includeDictationModel
+            ? { dictation_model: modelSelectionSnapshot.dictation }
             : {}),
           name: data.name,
           price: Number(data.price),
@@ -1287,6 +1299,9 @@ export default function ShifuSettingDialog({
               savedModelEditVersionRef.current.followUp,
               modelEditSnapshot.followUp,
             );
+          if (includeDictationModel)
+            savedModelEditVersionRef.current.dictation =
+              modelEditSnapshot.dictation;
           // Do not overwrite selections made while this save was in flight.
           if (modelEditVersionRef.current.main === modelEditSnapshot.main) {
             modelSelectionRef.current.main = effectiveMainIndex;
@@ -1321,6 +1336,10 @@ export default function ShifuSettingDialog({
                 useLearnerLanguage,
                 followUpMode: isLiveVoiceFollowUp ? 'live_voice' : 'text',
                 price: Number(data.price),
+                dictationModelOverridden:
+                  typeof savedDetail?.dictation_model === 'string'
+                    ? savedDetail.dictation_model !== ''
+                    : undefined,
                 mainModelIndex: effectiveMainIndex,
                 followUpModelIndex: effectiveFollowUpIndex,
                 mainModelFallback: effectiveMainFallback,
@@ -1338,7 +1357,8 @@ export default function ShifuSettingDialog({
           needClose &&
           settingsRequestSeqRef.current === settingsRequestSnapshot &&
           modelEditVersionRef.current.main === modelEditSnapshot.main &&
-          modelEditVersionRef.current.followUp === modelEditSnapshot.followUp
+          modelEditVersionRef.current.followUp === modelEditSnapshot.followUp &&
+          modelEditVersionRef.current.dictation === modelEditSnapshot.dictation
         ) {
           updateOpen(false);
         }
@@ -1401,8 +1421,9 @@ export default function ShifuSettingDialog({
     ttsProviderToastShownRef.current = false;
     initialAskConfigurationRef.current = null;
     askProviderEditedRef.current = false;
-    modelEditVersionRef.current = { main: 0, followUp: 0 };
-    savedModelEditVersionRef.current = { main: 0, followUp: 0 };
+    setDictation({});
+    modelEditVersionRef.current = { main: 0, followUp: 0, dictation: 0 };
+    savedModelEditVersionRef.current = { main: 0, followUp: 0, dictation: 0 };
     setSettingsLoading(true);
     try {
       const result = normalizeShifuDetail(
@@ -1466,7 +1487,13 @@ export default function ShifuSettingDialog({
         setFollowUpModelFallback(result.ask_model_fallback === true);
         setMainModelDisplayName(result.model_display_name || '');
         setFollowUpModelDisplayName(result.ask_model_display_name || '');
+        setDictation({
+          dictation_model: result.dictation_model,
+          dictation_models: result.dictation_models,
+          default_dictation_model: result.default_dictation_model,
+        });
         modelSelectionRef.current = {
+          dictation: result.dictation_model || '',
           main: asModelIndex(result.model) || '1',
           followUp:
             initialAskConfigurationRef.current.interactionMode === 'live_voice'
@@ -1766,7 +1793,9 @@ export default function ShifuSettingDialog({
       modelEditVersionRef.current.main ===
         savedModelEditVersionRef.current.main &&
       modelEditVersionRef.current.followUp ===
-        savedModelEditVersionRef.current.followUp
+        savedModelEditVersionRef.current.followUp &&
+      modelEditVersionRef.current.dictation ===
+        savedModelEditVersionRef.current.dictation
     ) {
       return;
     }
@@ -2237,6 +2266,18 @@ export default function ShifuSettingDialog({
                     askPreviewResult={askPreviewResult}
                   />
                 </div>
+
+                <DictationModelSelect
+                  settings={dictation}
+                  disabled={currentShifu?.readonly || settingsLoading}
+                  onChange={value => {
+                    setDictation(current => ({
+                      ...current,
+                      dictation_model: value,
+                    }));
+                    markModelEdited('dictation', value);
+                  }}
+                />
 
                 {/* Language Output Configuration Section */}
                 <div className='mb-6'>

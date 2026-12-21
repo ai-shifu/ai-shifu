@@ -21,7 +21,13 @@ export interface ModelOption {
   disabled?: boolean;
 }
 
-export interface Shifu {
+export interface CourseDictationSettings {
+  dictation_model?: string;
+  dictation_models?: string[];
+  default_dictation_model?: string;
+}
+
+export interface Shifu extends CourseDictationSettings {
   bid: string;
   name?: string;
   description?: string;

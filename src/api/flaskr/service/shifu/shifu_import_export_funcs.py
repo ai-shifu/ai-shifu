@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from flask import Flask
+from flaskr.api.dictation import DICTATION_MODELS
 from flaskr.api.llm.model_selection import course_model_selection
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
@@ -136,6 +137,7 @@ def export_shifu(app: Flask, shifu_id: str, file_path: str) -> str:
                 else 0,
                 "llm_system_prompt": shifu_draft.llm_system_prompt,
                 "ask_enabled_status": shifu_draft.ask_enabled_status,
+                "dictation_model": shifu_draft.dictation_model,
                 "ask_llm": shifu_draft.ask_llm,
                 "ask_llm_temperature": float(shifu_draft.ask_llm_temperature)
                 if shifu_draft.ask_llm_temperature
@@ -223,6 +225,9 @@ def import_shifu(
         structure_data = import_data.get("structure")
         _import_model_selection(shifu_data, "llm")
         _import_model_selection(shifu_data, "ask_llm")
+        dictation_model = shifu_data.get("dictation_model", "")
+        if dictation_model not in ("", *DICTATION_MODELS):
+            raise_error("server.shifu.importFileInvalid")
         ask_provider_config = _extract_import_ask_provider_config(shifu_data)
 
         now_time = now_utc()
@@ -247,6 +252,8 @@ def import_shifu(
                 new_shifu.ask_enabled_status = shifu_data.get(
                     "ask_enabled_status", 5101
                 )
+                if "dictation_model" in shifu_data:
+                    new_shifu.dictation_model = dictation_model
                 new_shifu.ask_llm = _import_model_selection(shifu_data, "ask_llm")
                 new_shifu.ask_llm_temperature = Decimal(
                     str(shifu_data.get("ask_llm_temperature", 0.0))
@@ -286,6 +293,7 @@ def import_shifu(
                     llm_temperature=Decimal(str(shifu_data.get("llm_temperature", 0))),
                     llm_system_prompt=shifu_data.get("llm_system_prompt", ""),
                     ask_enabled_status=shifu_data.get("ask_enabled_status", 5101),
+                    dictation_model=dictation_model,
                     ask_llm=_import_model_selection(shifu_data, "ask_llm"),
                     ask_llm_temperature=Decimal(
                         str(shifu_data.get("ask_llm_temperature", 0.0))
@@ -322,6 +330,7 @@ def import_shifu(
                 llm_temperature=Decimal(str(shifu_data.get("llm_temperature", 0))),
                 llm_system_prompt=shifu_data.get("llm_system_prompt", ""),
                 ask_enabled_status=shifu_data.get("ask_enabled_status", 5101),
+                dictation_model=dictation_model,
                 ask_llm=_import_model_selection(shifu_data, "ask_llm"),
                 ask_llm_temperature=Decimal(
                     str(shifu_data.get("ask_llm_temperature", 0.0))

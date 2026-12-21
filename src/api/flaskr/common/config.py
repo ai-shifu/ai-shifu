@@ -771,7 +771,7 @@ Default: "phone".""",
         type=bool,
         description=(
             "Enable paid transcription for lesson answers and follow-ups. "
-            "Requires FOLLOW_UP_DICTATION_MODEL and its provider credentials."
+            "Teachers may choose any supported speech model with configured credentials."
         ),
         group="llm",
     ),
@@ -779,9 +779,10 @@ Default: "phone".""",
         name="FOLLOW_UP_DICTATION_MODEL",
         default="",
         description=(
+            "Site default for courses without an explicit dictation model. "
             f"Use {OPENAI_DICTATION_MODEL} with OPENAI_API_KEY or "
             f"{QWEN_DICTATION_MODEL} with DASHSCOPE_API_KEY and DASHSCOPE_WORKSPACE_ID. "
-            "A blank or unsupported model hides the dictation microphone."
+            "A missing or unavailable default hides dictation on courses that inherit it."
         ),
         group="llm",
     ),

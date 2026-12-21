@@ -96,6 +96,9 @@ export const getCourseInfo = async (
       course_price: res.price,
       course_teacher_avatar: res.avatar,
       course_avatar: res.avatar,
+      ...(typeof res.dictation_enabled === 'boolean'
+        ? { dictation_enabled: res.dictation_enabled === true }
+        : {}),
       course_tts_enabled: !!res?.tts_enabled,
       default_listen_mode_enabled: !!res?.default_listen_mode_enabled,
       course_is_owner: res?.is_owner === true,

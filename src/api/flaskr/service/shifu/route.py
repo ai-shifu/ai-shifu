@@ -784,6 +784,9 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                     ask_enabled_status:
                         type: integer
                         description: Ask status (5101=default, 5102=disabled, 5103=enabled)
+                    dictation_model:
+                        type: string
+                        description: Speech model ID, empty to inherit the site default
                     ask_model:
                         type: string
                         description: Ask model name
@@ -861,6 +864,9 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         ask_provider_config = _parse_ask_provider_config(
             json_data.get("ask_provider_config")
         )
+        dictation_model = json_data.get("dictation_model")
+        if "dictation_model" in json_data and not isinstance(dictation_model, str):
+            raise_param_error("dictation_model")
         # TTS Configuration — read without defaults so an omitted field stays
         # None and is preserved (PATCH semantics), not reset to a default.
         tts_enabled = json_data.get("tts_enabled")
@@ -903,6 +909,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                 base_url,
                 tts_enabled=tts_enabled,
                 tts_provider=tts_provider,
+                dictation_model=dictation_model,
                 tts_model=tts_model,
                 tts_voice_id=tts_voice_id,
                 tts_speed=tts_speed,

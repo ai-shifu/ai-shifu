@@ -5112,6 +5112,7 @@ describe('useLessonConversation stream cleanup', () => {
           .mockResolvedValueOnce({
             elements: historyElements,
             follow_up_mode: 'disabled',
+            dictation_enabled: true,
             has_content_update_for_current_user: true,
           })
           .mockResolvedValue({
@@ -5126,6 +5127,7 @@ describe('useLessonConversation stream cleanup', () => {
         await waitFor(() => {
           expect(result.current.showLessonUpdateNotice).toBe(true);
           expect(result.current.attemptFollowUpMode).toBe('disabled');
+          expect(result.current.attemptDictationEnabled).toBe(true);
         });
         try {
           courseState.resetedLessonId = 'lesson-1';
@@ -5140,6 +5142,7 @@ describe('useLessonConversation stream cleanup', () => {
           await waitFor(() => expect(result.current.isLoading).toBe(false));
           expect(result.current.showLessonUpdateNotice).toBe(false);
           expect(result.current.attemptFollowUpMode).toBeUndefined();
+          expect(result.current.attemptDictationEnabled).toBeUndefined();
           expect(mockGetShifuDraftMeta).not.toHaveBeenCalled();
         } finally {
           courseState.resetedLessonId = null;

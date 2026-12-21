@@ -14,6 +14,7 @@ from time import perf_counter
 from typing import Any
 
 from flask import Flask
+from flaskr.api.dictation import available_dictation_models, default_dictation_model
 from flaskr.api.llm.model_selection import (
     course_model_selection,
     get_configured_model_slots,
@@ -219,6 +220,8 @@ def return_shifu_draft_dto(
         slot["index"]: slot["display_name"] for slot in get_configured_model_slots()
     }
     main_selection = course_model_selection(shifu_draft.llm)
+    dictation_models = available_dictation_models()
+    default_model = default_dictation_model()
     raw_ask_model = getattr(shifu_draft, "ask_llm", "") or ""
     live_follow_up = is_live_follow_up_model(raw_ask_model)
     ask_selection = course_model_selection(raw_ask_model)
@@ -259,6 +262,11 @@ def return_shifu_draft_dto(
         ask_enabled_status=int(
             getattr(shifu_draft, "ask_enabled_status", ASK_MODE_DEFAULT)
         ),
+        dictation_model=getattr(shifu_draft, "dictation_model", "") or "",
+        dictation_models=dictation_models,
+        default_dictation_model=default_model
+        if default_model in dictation_models
+        else "",
         ask_model=raw_ask_model if live_follow_up else ask_selection["index"],
         ask_model_fallback=False if live_follow_up else ask_selection["fallback"],
         ask_model_display_name=""
@@ -483,6 +491,7 @@ def save_shifu_draft_info(
     ask_system_prompt: str | None = None,
     ask_provider_config: object = None,
     *,
+    dictation_model: str | None = None,
     _prechecked_text: str | None = None,
 ) -> ShifuDetailDto:
     """Save shifu draft info.
@@ -502,6 +511,7 @@ def save_shifu_draft_info(
         base_url: Base URL to build shifu links
         tts_enabled: Whether TTS is enabled
         tts_provider: Registered TTS provider name
+        dictation_model: Speech recognizer for both learner inputs, empty inherits the site default
         tts_model: TTS model/resource ID
         tts_voice_id: TTS voice ID
         tts_speed: TTS speech speed
@@ -534,6 +544,13 @@ def save_shifu_draft_info(
         )
         if shifu_model is not None and is_live_follow_up_model(shifu_model):
             raise_param_error("model")
+
+        if (
+            dictation_model
+            and dictation_model != getattr(shifu_draft, "dictation_model", "")
+            and dictation_model not in available_dictation_models()
+        ):
+            raise_param_error("dictation_model")
 
         # Resolve the effective TTS enabled flag: caller-provided value wins,
         # otherwise keep what the draft already has.
@@ -686,6 +703,7 @@ def save_shifu_draft_info(
                 price=shifu_price,
                 llm_system_prompt=shifu_system_prompt or "",
                 ask_enabled_status=ask_enabled_status,
+                dictation_model=dictation_model or "",
                 ask_llm=ask_model,
                 ask_llm_temperature=ask_temperature,
                 ask_llm_system_prompt=ask_system_prompt,
@@ -728,6 +746,8 @@ def save_shifu_draft_info(
                 new_shifu_draft.llm_temperature = shifu_temperature
             new_shifu_draft.price = shifu_price
             new_shifu_draft.ask_enabled_status = ask_enabled_status
+            if dictation_model is not None:
+                new_shifu_draft.dictation_model = dictation_model
             if ask_model_provided:
                 new_shifu_draft.ask_llm = ask_model
             new_shifu_draft.ask_llm_temperature = ask_temperature
