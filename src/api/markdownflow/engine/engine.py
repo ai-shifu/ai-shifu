@@ -1418,6 +1418,7 @@ class Engine:
                     resumed,
                     memory_keys=deps.memory_keys,
                     interaction_specs=session.interaction_specs,
+                    translated_controls=deps.translated_controls,
                 )
             if self.memory_recall and prompt is not None:
                 notice = current_recall_notice(

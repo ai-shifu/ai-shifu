@@ -35,10 +35,17 @@ SCRIPT = (
 @pytest.mark.anyio
 @pytest.mark.parametrize("parsed", [True, False])
 @pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize("translate", [True, False])
 async def test_sales_task_only_teaches_model_prose(
-    streaming: bool, parsed: bool
+    streaming: bool, parsed: bool, translate: bool
 ) -> None:
     """A single input collects a distinct answer even after a session round trip."""
+    question = (
+        "From this request alone, can you identify the file, time range and deliverable?"
+        if translate
+        else QUESTION
+    )
+    prose = "Consider the recipient.\n\n" + question if translate else PROSE
     calls = 0
     requests: list[AgentInfo] = []
 
@@ -54,11 +61,11 @@ async def test_sales_task_only_teaches_model_prose(
             requests.append(info)
             tool = next(t for t in info.function_tools if t.name == "interact")
             assert "guiding_question" not in json.dumps(tool.parameters_json_schema)
-            yield PROSE[:14]
-            yield PROSE[14:]
+            yield prose[:14]
+            yield prose[14:]
             args = {
                 "type": "text",
-                "question": QUESTION,
+                "question": question,
                 "feedback": {
                     "answer_id": "q1",
                     "rule_quote": RULE,
@@ -74,7 +81,7 @@ async def test_sales_task_only_teaches_model_prose(
                 },
             }
         else:
-            yield "这样就明确了。"
+            yield "That is clear now." if translate else "这样就明确了。"
             yield {
                 0: DeltaToolCall(
                     name="finish",
@@ -110,6 +117,8 @@ async def test_sales_task_only_teaches_model_prose(
     )
     first = [event async for event in engine.run_turn(session)]
     assert any(isinstance(e, InteractionRequest) and e.id == "q1" for e in first)
+    if translate:
+        engine.output_language = "English"
     events = [
         event
         async for event in engine.run_turn(
@@ -124,20 +133,36 @@ async def test_sales_task_only_teaches_model_prose(
         instructions[instructions.index('{"status":"authored_section"') :]
     )
     assert "文件、时间范围和交付形式" in reference["text"]
-    assert "one judgment about several named items is one focus" in reference["notice"]
-    assert "turn that instruction into direct speech" in reference["notice"]
-    assert "each detail the author explicitly asks" in instructions
-    assert "one focus and one guiding question" in " ".join(instructions.split())
+    review = instructions.split("## If the submission does not pass")[1].split(
+        "## If the submission passes"
+    )[0]
+    assert review.index("ask it in full") < review.index("leaves the choice to you")
+    assert "Keep every detail the author asks about" in review
+    direction, ordinary = instructions.split(
+        "## Checking direction with an authored count"
+    )[1].split("## Ordinary feedback")
+    assert "Reusing the text box means copying the placeholder" in direction
+    assert "`focuses`. Omit `phase`" in direction
+    assert "repeat it in prose and keep its key" in ordinary
+    if translate:
+        assert "current output language is English" in instructions
+        assert "Translate all required items together" in reference["notice"]
+        assert "verbatim phrase" not in reference["notice"]
+    else:
+        assert (
+            "Preserve any list in that question as one verbatim phrase"
+            in reference["notice"]
+        )
     tool = next(t for t in request_info.function_tools if t.name == "interact")
     assert "compound checks" not in tool.description
     assert "independent checks" in " ".join(tool.description.split())
-    assert "".join(e.text for e in events if isinstance(e, ContentDelta)) == PROSE
+    assert "".join(e.text for e in events if isinstance(e, ContentDelta)) == prose
     (request,) = [e for e in events if isinstance(e, InteractionRequest)]
-    assert request.spec.question == QUESTION
+    assert request.spec.question == question
     assert request.spec.source_question == ORIGINAL
     assert request.spec.placeholder == "说说你的想法"
     assert any(
-        isinstance(e, ContentDelta) and e.prepared_content == PROSE
+        isinstance(e, ContentDelta) and e.prepared_content == prose
         for e in events[: events.index(request)]
     )
     restored = Session.loads(session.dumps())
@@ -150,7 +175,7 @@ async def test_sales_task_only_teaches_model_prose(
             for p in m.parts
             if isinstance(p, TextPart)
         )
-        == ORIGINAL + PROSE
+        == ORIGINAL + prose
     )
     final = [
         event
@@ -162,5 +187,5 @@ async def test_sales_task_only_teaches_model_prose(
     assert restored.finished
     assert restored.memory == {
         ORIGINAL: SUBMISSION,
-        QUESTION: CORRECTION,
+        question: CORRECTION,
     }

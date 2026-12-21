@@ -46,10 +46,10 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
         "9047489395bed62898e5325dc69536acc4fe04a1010a88b691335eb594f008ed"
     )
     hashes["answer_review"] = (
-        "2a3b25540aaf7b4742fb50c19c67ad89ed547a9d54df69af3d323966fd3c5670"
+        "424836b23fbf4bd902d0195a321424bd4e768413a38128af839e2cbe3d897fd5"
     )
     hashes["feedback_contract"] = (
-        "f329d86efce2fbcb3cf9be7ff7f7eb1cfc240c780bab62306da7f36f4adc9961"
+        "a31d538f27cd0e9e80767044de2d4ea7f5e2c84eb265374f3bd90680a6946a08"
     )
     # Teaching history compaction was removed: its prompts are gone, and recall
     # guidance no longer points at the read_teaching tool.

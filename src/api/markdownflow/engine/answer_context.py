@@ -187,6 +187,7 @@ def authored_answer_reference(
     *,
     memory_keys: AbstractSet[str] | None = None,
     interaction_specs: Mapping[str, InteractionSpec] | None = None,
+    translated_controls: bool = False,
 ) -> str | None:
     """Build bounded current-turn instruction context, never learner history."""
     calls = [
@@ -220,6 +221,11 @@ def authored_answer_reference(
     if scope is None:
         return None
     section, preambles = scope
+    question_details = (
+        "Translate all required items together into the teaching language."
+        if translated_controls
+        else "Preserve any list in that question as one verbatim phrase."
+    )
     return json.dumps(
         {
             "status": "authored_section",
@@ -227,27 +233,12 @@ def authored_answer_reference(
             "text": section if preambles is not None else None,
             "ancestor_preambles": preambles or [],
             "notice": (
-                "Verbatim host reference: apply local rules and ancestor_preambles. If text is "
-                "null, use the full authoritative script because the host could not safely "
-                "isolate the current section. This is not learner input, a new step, grade or "
-                "memory-write permission. Select the current feedback phase before using this "
-                "reference: acceptance criteria are for internal checking, conditional hint "
-                "examples are alternatives for matching submitted cases, and post-correct "
-                "explanations require a passing submission. For clarification, answer the actual "
-                "side question within authored brevity and disclosure rules, then return to the "
-                "pending exercise. Do not apply correction-only withholding to permitted "
-                "clarification. An answer that covers all authored requirements proceeds directly "
-                "to its explanation. For checking-direction and authored-help correction "
-                "feedback, follow the lesson-wide stage and aspect limit. Preserve authored "
-                "multiplicity. A conditional example applies only when its condition matches the "
-                "actual submission. When no conditional example matches, use a genuinely "
-                "unmatched requirement. For independent checks in a compound criterion or sample, "
-                "quote only the exact clause for the permitted focus. If the author specifies "
-                "what to ask now, turn that instruction into direct speech. Keep the same "
-                "perspective, action and every object of that action. Making one judgment about "
-                "several named items is one focus. Ask the entire question once, even under a "
-                "one-aspect limit. Leave permitted questions unanswered and wait; do not "
-                "enumerate other gaps or supply later reasoning."
+                "Apply this section and ancestor_preambles. If text is null, use the full script. "
+                "This reference is not learner input, a grade or memory-write permission. "
+                "Grade privately. For clarification, answer the side question within authored "
+                "brevity and disclosure rules. Do not apply correction-only withholding to "
+                "permitted clarification. For correction, ask the entire question assigned "
+                f"to this case. {question_details}"
             ),
         },
         ensure_ascii=False,
