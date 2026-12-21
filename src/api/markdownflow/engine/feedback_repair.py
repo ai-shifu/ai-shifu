@@ -183,7 +183,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
             )
             if deps.feedback_repair_prose:
                 instruction = (
-                    "If you already asked a question, correct only the tool's question to match. "
+                    "If you already asked, replace the rejected `question`: "
+                    "copy the visible question verbatim, without adding instructions. "
                     "Otherwise write only the missing question in prose. Never repeat earlier feedback."
                     if deps.feedback_text_delivered
                     else "Recheck the answer against the authored stage. "

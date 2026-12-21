@@ -1968,6 +1968,12 @@ async def interact(
                 if not wording or wording not in _correction_wording(prose):
                     ctx.deps.feedback_prose_missing = True
                     problem = "The correction question must match the question asked in visible prose."
+                    if ctx.deps.stream_answer_feedback:
+                        # Keep a bounded copy source near the retry, even after tool-only attempts.
+                        tail = json.dumps(prose[-512:], ensure_ascii=False)
+                        problem += (
+                            f" End of your delivered prose (reference only): {tail}"
+                        )
         if problem:
             if not ctx.deps.stream_answer_feedback:
                 problem += "; correct the whole call before anything is displayed"
