@@ -21,6 +21,7 @@ from flaskr.service.shifu.admin_operations.courses_transfer_copy import (
     copy_operator_course,
 )
 from flaskr.service.shifu.models import AiCourseAuth, DraftOutlineItem, DraftShifu
+from flaskr.service.shifu.shifu_draft_funcs import get_shifu_draft_info
 from flaskr.service.shifu.shifu_history_manager import (
     get_shifu_history,
     outline_content_revisions,
@@ -258,6 +259,9 @@ def test_copy_course_allows_same_creator_and_clones_latest_draft(app: object) ->
             shifu_bid=shifu_bid,
             creator_user_bid=creator_bid,
         )
+        source = DraftShifu.query.filter_by(shifu_bid=shifu_bid).one()
+        source.dictation_enabled = True
+        source.dictation_model_slot = "3"
         db.session.add(
             AiCourseAuth(
                 course_auth_id=uuid.uuid4().hex[:32],
@@ -323,6 +327,9 @@ def test_copy_course_allows_same_creator_and_clones_latest_draft(app: object) ->
         assert copied_draft.tts_voice_id == "voice-1"
         assert copied_draft.tts_emotion == "calm"
         assert copied_draft.use_learner_language == 1
+        copied_settings = get_shifu_draft_info(app, creator_bid, new_shifu_bid, "")
+        assert copied_settings.dictation_enabled is True
+        assert copied_settings.dictation_model_slot == "3"
 
         assert len(copied_outlines) == 3
         assert all(not hasattr(item, "llm_system_prompt") for item in copied_outlines)
@@ -373,6 +380,9 @@ def test_copy_course_creates_missing_target_user_and_grants_creator_role(
         _seed_course_with_outlines(
             app, shifu_bid=shifu_bid, creator_user_bid=creator_bid
         )
+        source = DraftShifu.query.filter_by(shifu_bid=shifu_bid).one()
+        source.dictation_enabled = False
+        source.dictation_model_slot = "7"
         db.session.commit()
 
         monkeypatch.setattr(
@@ -407,6 +417,11 @@ def test_copy_course_creates_missing_target_user_and_grants_creator_role(
         assert target_credential is not None
         assert copied_draft.created_user_bid == target_user_bid
         assert copied_draft.updated_user_bid == SOURCE_OPERATOR_BID
+        copied_settings = get_shifu_draft_info(
+            app, target_user_bid, result["new_shifu_bid"], ""
+        )
+        assert copied_settings.dictation_enabled is False
+        assert copied_settings.dictation_model_slot == "7"
         assert post_auth_calls == [
             {
                 "user_id": target_user_bid,
@@ -630,6 +645,9 @@ def test_copy_course_route_for_operator(
         _seed_course_with_outlines(
             app, shifu_bid=shifu_bid, creator_user_bid=creator_bid
         )
+        source = DraftShifu.query.filter_by(shifu_bid=shifu_bid).one()
+        source.dictation_enabled = True
+        source.dictation_model_slot = "6"
         db.session.commit()
 
     _mock_operator(monkeypatch)
@@ -675,6 +693,12 @@ def test_copy_course_route_for_operator(
             .order_by(DraftOutlineItem.position.asc(), DraftOutlineItem.id.asc())
             .all()
         )
+
+    copied_settings = get_shifu_draft_info(
+        app, "route-target", payload["data"]["new_shifu_bid"], ""
+    )
+    assert copied_settings.dictation_enabled is True
+    assert copied_settings.dictation_model_slot == "6"
 
     expected_risk_checks = [
         (
