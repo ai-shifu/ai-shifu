@@ -118,6 +118,11 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "เมื่อเปิดใช้ ผู้เรียนจะเริ่มหลักสูตรนี้ในโหมดฟังเป็นค่าเริ่มต้น",
   "defaultListenModeTitle": "เปิดในโหมดฟังเป็นค่าเริ่มต้น",
+  "dictation": {
+    "enable": "เปิดใช้การป้อนข้อความด้วยเสียง",
+    "model": "โมเดลการป้อนข้อความด้วยเสียง",
+    "unavailable": "เว็บไซต์นี้ยังไม่สามารถใช้การป้อนข้อความด้วยเสียงได้ในขณะนี้"
+  },
   "draftConflictDescription": "{phone} แก้ไขหลักสูตรนี้แล้ว โปรดโหลดเนื้อหาล่าสุดเพื่อแก้ไขต่ออย่างปลอดภัย",
   "draftConflictRefresh": "โหลดล่าสุด",
   "draftConflictTitle": "อัปเดตหลักสูตรแล้ว",

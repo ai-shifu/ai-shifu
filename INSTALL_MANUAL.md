@@ -492,11 +492,24 @@ admitted attempts per learner and 600 across the site in a fixed UTC hour.
 They can be adjusted with `DICTATION_USER_HOURLY_LIMIT` and
 `DICTATION_SITE_HOURLY_LIMIT`, respectively.
 
-For a prototype deployment, replace `FOLLOW_UP_DICTATION_ENABLED` with the new
-switch and explicitly configure `DICTATION_MODEL_1_ID` in place of
-`FOLLOW_UP_DICTATION_MODEL`. Decide which numbered slots the deployment should
-offer and select them in the course editor. A physical model may be bound to
-several slots.
+### Upgrade from upstream or a dictation prototype
+
+Run the normal database upgrade before starting the replacement API and Web
+services. It joins the upstream and prototype Alembic histories. All existing
+draft and published revisions start with dictation off and slot 1.
+
+For a prototype installation, back up the database before upgrading. If you
+want to restore trial choices, export the existing `id`, `shifu_bid` and
+`dictation_model` columns from `shifu_draft_shifus` and
+`shifu_published_shifus` and keep the old deployment configuration securely.
+The upgrade removes the physical ID column. A downgrade recreates that column
+with empty values. Restore the pre-upgrade backup for a full rollback.
+
+Replace `FOLLOW_UP_DICTATION_ENABLED` with the new switch and configure
+`DICTATION_MODEL_1_ID` explicitly in place of `FOLLOW_UP_DICTATION_MODEL`.
+Administrators can bind a physical model to several slots. Use the exported
+trial choices to review which slot each course should use, then enable
+dictation, choose the intended slot and publish from Course Settings.
 
 ## Upgrading to numbered models
 

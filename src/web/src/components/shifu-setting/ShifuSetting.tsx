@@ -72,7 +72,9 @@ import {
 import { useToast } from '@/hooks/use-toast';
 
 import ModelList from '@/components/model-list';
-import CourseModelSelect from '@/components/model-list/CourseModelSelect';
+import CourseModelSelect, {
+  type ModelIndexOption,
+} from '@/components/model-list/CourseModelSelect';
 import type { ModelIndex } from '@/types/shifu';
 import { useEnvStore } from '@/store';
 import { TITLE_MAX_LENGTH } from '@/constants/ui-constants';
@@ -144,6 +146,8 @@ interface Shifu {
   ask_model?: string;
   ask_system_prompt?: string;
   follow_up_mode?: 'text' | 'live_voice';
+  dictation_enabled?: boolean;
+  dictation_model_slot?: string;
   ask_provider_config?: {
     provider?: string;
     mode?: string;
@@ -165,6 +169,12 @@ interface Shifu {
   // Language Output Configuration
   use_learner_language?: boolean;
 }
+
+type DictationCatalog = {
+  enabled: boolean;
+  ready: boolean;
+  options: ModelIndexOption[];
+};
 
 const ASK_MODE_ENABLE = 5103;
 const ASK_PROVIDER_LLM = 'llm';
@@ -257,9 +267,35 @@ export default function ShifuSettingDialog({
   const askModeRequestRef = useRef(0);
   const [checkingTextMode, setCheckingTextMode] = useState(false);
   const legacyTextModelRef = useRef('');
-  const modelEditVersionRef = useRef({ main: 0, ask: 0 });
-  const modelSelectionRef = useRef({ main: '1', ask: '1' });
-  const savedModelEditVersionRef = useRef({ main: 0, ask: 0 });
+  const [dictationEnabled, setDictationEnabled] = useState(false);
+  const [dictationSlot, setDictationSlot] = useState<ModelIndex | null>('1');
+  const [dictationCatalog, setDictationCatalog] =
+    useState<DictationCatalog | null>(null);
+  const dictationCatalogRequest = useRef(0);
+  const refreshDictationCatalog = useCallback(async () => {
+    const version = ++dictationCatalogRequest.current;
+    try {
+      const catalog: DictationCatalog = await api.getDictationModelOptions({});
+      if (version === dictationCatalogRequest.current)
+        setDictationCatalog(Array.isArray(catalog?.options) ? catalog : null);
+    } catch {
+      if (version === dictationCatalogRequest.current)
+        setDictationCatalog(null);
+    }
+  }, []);
+  const modelEditVersionRef = useRef({
+    main: 0,
+    ask: 0,
+    dictation: 0,
+    dictationActivation: 0,
+  });
+  const modelSelectionRef = useRef({ main: '1', ask: '1', dictation: '1' });
+  const savedModelEditVersionRef = useRef({
+    main: 0,
+    ask: 0,
+    dictation: 0,
+    dictationActivation: 0,
+  });
   const settingsSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [modelSelectionRevision, setModelSelectionRevision] = useState(0);
   const [mainModelFallback, setMainModelFallback] = useState(false);
@@ -276,6 +312,17 @@ export default function ShifuSettingDialog({
     },
     [],
   );
+  const handleDictationSlotChange = (index: ModelIndex) => {
+    modelSelectionRef.current.dictation = index;
+    modelEditVersionRef.current.dictation++;
+    setModelSelectionRevision(previous => previous + 1);
+    setDictationSlot(index);
+  };
+  const handleDictationActivationChange = (enabled: boolean) => {
+    modelEditVersionRef.current.dictationActivation++;
+    setModelSelectionRevision(previous => previous + 1);
+    setDictationEnabled(enabled);
+  };
   const [askModels, setAskModels] = useState<AskModelCatalogItem[]>([]);
   const initialAskConfigurationRef = useRef<InitialAskConfiguration | null>(
     null,
@@ -323,6 +370,14 @@ export default function ShifuSettingDialog({
   const updateOpen = useCallback((nextOpen: boolean) => {
     setInternalOpen(nextOpen);
   }, []);
+
+  useEffect(() => {
+    setDictationCatalog(null);
+    if (open) void refreshDictationCatalog();
+    return () => {
+      dictationCatalogRequest.current++;
+    };
+  }, [open, shifuId, refreshDictationCatalog]);
 
   useEffect(() => {
     askModeRequestRef.current++;
@@ -1219,6 +1274,12 @@ export default function ShifuSettingDialog({
           modelEditSnapshot.main > savedModelEditVersionRef.current.main;
         const includeAskModel =
           modelEditSnapshot.ask > savedModelEditVersionRef.current.ask;
+        const includeDictationSlot =
+          modelEditSnapshot.dictation >
+          savedModelEditVersionRef.current.dictation;
+        const includeDictationActivation =
+          modelEditSnapshot.dictationActivation >
+          savedModelEditVersionRef.current.dictationActivation;
         // Omit temperatures so hidden settings keep their saved values.
         const payload = {
           description: data.description,
@@ -1233,6 +1294,12 @@ export default function ShifuSettingDialog({
           system_prompt: data.systemPrompt,
           ask_enabled_status: ASK_MODE_ENABLE,
           ...(includeAskModel ? { ask_model: modelSelectionSnapshot.ask } : {}),
+          ...(includeDictationSlot
+            ? { dictation_model_slot: modelSelectionSnapshot.dictation }
+            : {}),
+          ...(includeDictationActivation
+            ? { dictation_enabled: dictationEnabled }
+            : {}),
           ask_system_prompt: '',
           ask_provider_config: {
             provider: shouldPreserveExistingAskConfiguration
@@ -1280,6 +1347,12 @@ export default function ShifuSettingDialog({
               savedModelEditVersionRef.current.ask,
               modelEditSnapshot.ask,
             );
+          if (includeDictationSlot)
+            savedModelEditVersionRef.current.dictation =
+              modelEditSnapshot.dictation;
+          if (includeDictationActivation)
+            savedModelEditVersionRef.current.dictationActivation =
+              modelEditSnapshot.dictationActivation;
           // Do not overwrite selections made while this save was in flight.
           if (modelEditVersionRef.current.main === modelEditSnapshot.main) {
             modelSelectionRef.current.main = effectiveMainIndex;
@@ -1315,6 +1388,14 @@ export default function ShifuSettingDialog({
                 askModelIndex: effectiveAskIndex,
                 mainModelFallback: effectiveMainFallback,
                 askModelFallback: effectiveAskFallback,
+                dictation:
+                  typeof savedDetail?.dictation_enabled === 'boolean'
+                    ? {
+                        enabled: savedDetail.dictation_enabled,
+                        effectiveIndex: savedDetail.dictation_model_index,
+                        fallback: savedDetail.dictation_model_fallback === true,
+                      }
+                    : undefined,
               }),
             ),
           ).catch(() => {});
@@ -1328,7 +1409,11 @@ export default function ShifuSettingDialog({
           needClose &&
           settingsRequestSeqRef.current === settingsRequestSnapshot &&
           modelEditVersionRef.current.main === modelEditSnapshot.main &&
-          modelEditVersionRef.current.ask === modelEditSnapshot.ask
+          modelEditVersionRef.current.ask === modelEditSnapshot.ask &&
+          modelEditVersionRef.current.dictation ===
+            modelEditSnapshot.dictation &&
+          modelEditVersionRef.current.dictationActivation ===
+            modelEditSnapshot.dictationActivation
         ) {
           updateOpen(false);
         }
@@ -1371,6 +1456,7 @@ export default function ShifuSettingDialog({
       askConfigMeta,
       mainModelFallback,
       askModelFallback,
+      dictationEnabled,
       form,
       buildAskProviderConfigForSubmit,
       resolvedAskProvider,
@@ -1391,8 +1477,18 @@ export default function ShifuSettingDialog({
     ttsProviderToastShownRef.current = false;
     initialAskConfigurationRef.current = null;
     askProviderEditedRef.current = false;
-    modelEditVersionRef.current = { main: 0, ask: 0 };
-    savedModelEditVersionRef.current = { main: 0, ask: 0 };
+    modelEditVersionRef.current = {
+      main: 0,
+      ask: 0,
+      dictation: 0,
+      dictationActivation: 0,
+    };
+    savedModelEditVersionRef.current = {
+      main: 0,
+      ask: 0,
+      dictation: 0,
+      dictationActivation: 0,
+    };
     setSettingsLoading(true);
     try {
       const result = normalizeShifuDetail(
@@ -1458,11 +1554,14 @@ export default function ShifuSettingDialog({
         setAskModelDisplayName(result.ask_model_display_name || '');
         modelSelectionRef.current = {
           main: asModelIndex(result.model) || '1',
+          dictation: result.dictation_model_slot ?? '',
           ask:
             initialAskConfigurationRef.current.interactionMode === 'live_voice'
               ? result.ask_model || ''
               : asModelIndex(result.ask_model) || '1',
         };
+        setDictationEnabled(result.dictation_enabled === true);
+        setDictationSlot(asModelIndex(result.dictation_model_slot?.trim()));
         setAskModel(result.ask_model || '');
         setAskModelIndex(
           initialAskConfigurationRef.current.interactionMode === 'live_voice'
@@ -1755,7 +1854,12 @@ export default function ShifuSettingDialog({
       !isDirty &&
       modelEditVersionRef.current.main ===
         savedModelEditVersionRef.current.main &&
-      modelEditVersionRef.current.ask === savedModelEditVersionRef.current.ask
+      modelEditVersionRef.current.ask ===
+        savedModelEditVersionRef.current.ask &&
+      modelEditVersionRef.current.dictation ===
+        savedModelEditVersionRef.current.dictation &&
+      modelEditVersionRef.current.dictationActivation ===
+        savedModelEditVersionRef.current.dictationActivation
     ) {
       return;
     }
@@ -2170,6 +2274,58 @@ export default function ShifuSettingDialog({
                     </Button>
                   </div>
                 ) : null}
+
+                {dictationCatalog?.enabled && (
+                  <div className='mb-6 space-y-3'>
+                    <div className='flex items-center justify-between gap-3'>
+                      <label
+                        htmlFor='course-dictation-enabled'
+                        className='text-sm font-medium'
+                      >
+                        {t('module.shifuSetting.dictation.enable')}
+                      </label>
+                      <Switch
+                        id='course-dictation-enabled'
+                        checked={dictationEnabled}
+                        onCheckedChange={handleDictationActivationChange}
+                        disabled={
+                          currentShifu?.readonly ||
+                          settingsLoading ||
+                          !dictationCatalog.ready
+                        }
+                      />
+                    </div>
+                    {!dictationCatalog.ready && (
+                      <p className='text-sm text-muted-foreground'>
+                        {t('module.shifuSetting.dictation.unavailable')}
+                      </p>
+                    )}
+                    {dictationEnabled && (
+                      <div className='space-y-2'>
+                        <label
+                          htmlFor='course-dictation-model'
+                          className='text-sm font-medium'
+                        >
+                          {t('module.shifuSetting.dictation.model')}
+                        </label>
+                        <CourseModelSelect
+                          id='course-dictation-model'
+                          value={dictationSlot}
+                          onChange={handleDictationSlotChange}
+                          disabled={
+                            currentShifu?.readonly ||
+                            settingsLoading ||
+                            !dictationCatalog.ready
+                          }
+                          catalog={{
+                            options: dictationCatalog.options,
+                            refresh: refreshDictationCatalog,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <AskSettingsSection

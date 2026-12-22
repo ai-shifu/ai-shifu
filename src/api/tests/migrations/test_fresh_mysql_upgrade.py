@@ -5,6 +5,7 @@ import subprocess
 import sys
 import textwrap
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -351,6 +352,80 @@ def test_mysql_outline_prompt_migration_recovers_between_alters() -> None:
             assert conn.exec_driver_sql(
                 "SELECT content, llm_system_prompt FROM shifu_published_outline_items"
             ).all() == [("published", ""), ("after", "")]
+    finally:
+        engine.dispose()
+        _drop_temp_database(base_uri, database_name)
+
+
+@pytest.mark.parametrize("starting_revision", ["cd0e94cc68b1", "98954a1483d0"])
+def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) -> None:
+    """Both deployed histories converge without interpreting physical IDs as slots."""
+    base_uri = _get_base_mysql_uri()
+    temp_uri, database_name = _create_temp_database(base_uri)
+    env = {**os.environ, "SQLALCHEMY_DATABASE_URI": temp_uri}
+    script = _migration_subprocess_script()
+    engine = create_engine(temp_uri)
+    tables = ("shifu_draft_shifus", "shifu_published_shifus")
+
+    def upgrade(revision: str) -> None:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script.replace(
+                    'upgrade("migrations")', f'upgrade("migrations", "{revision}")'
+                ),
+            ],
+            cwd=API_ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+    try:
+        upgrade(starting_revision)
+        with engine.begin() as conn:
+            for table_name in tables:
+                courses = Table(table_name, MetaData(), autoload_with=conn)
+                row = {
+                    "shifu_bid": "dictation-migration",
+                    "title": "Keep course",
+                    "llm": "2",
+                    "ask_llm": "4",
+                }
+                if starting_revision == "98954a1483d0":
+                    row["dictation_model"] = "openai/synthetic-prototype"
+                # Supply placeholders for older columns lacking SQL defaults.
+                for column in courses.columns:
+                    if column.primary_key or column.nullable or column.server_default:
+                        continue
+                    kind = column.type.python_type
+                    row.setdefault(
+                        column.name,
+                        {str: "", datetime: datetime(2026, 12, 21, tzinfo=UTC)}.get(
+                            kind, 0
+                        ),
+                    )
+                conn.execute(courses.insert(), row)
+        upgrade("head")
+        with engine.connect() as conn:
+            assert conn.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalars().all() == [_get_expected_head()]
+            for table_name in tables:
+                courses = Table(table_name, MetaData(), autoload_with=conn)
+                assert "dictation_model" not in courses.c
+                assert conn.execute(
+                    select(
+                        courses.c.title,
+                        courses.c.llm,
+                        courses.c.ask_llm,
+                        courses.c.dictation_enabled,
+                        courses.c.dictation_model_slot,
+                    )
+                ).one() == ("Keep course", "2", "4", 0, "1")
     finally:
         engine.dispose()
         _drop_temp_database(base_uri, database_name)
