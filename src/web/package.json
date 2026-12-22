@@ -147,6 +147,7 @@
     },
     "micromark-extension-math": {
       "katex": "0.19.1"
-    }
+    },
+    "parse5": "8.1.1"
   }
 }
