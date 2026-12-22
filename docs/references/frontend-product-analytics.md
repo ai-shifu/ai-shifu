@@ -843,3 +843,29 @@ revision numbers, updater identity, URLs or errors.
 Measure the share of consent prompts that reach an approved or denied result. Only signed-in users who see the verified requester and scopes are eligible. `mcp_consent` accepts one low-cardinality string field, `phase`, with values `shown`, `approved` and `denied`. Count one exposure per ticket per mount and one terminal decision after the server accepts it. Dismissals and network failures have no terminal outcome. The metric is an aggregate ratio per period.
 
 The producer omits the ticket, redirect URL, requester, account, scopes and grant material. It emits through the shared tracker without waiting for delivery. The new event has no historical equivalent. The page tests cover signed-out and expired requests, repeated clicks, exact payloads and analytics delivery failures.
+
+## Learner follow-up dictation
+
+Use weekly Umami counts of attempts and terminal results to see whether
+dictation returns usable text and whether learners prefer editing or sending
+it. Review the funnel separately for text and Live-enabled Ask composers.
+
+- Emit `learner_follow_up_dictation_attempt` once for an accepted microphone
+  activation, before requesting browser permission. Eligible learners and
+  guests use a course and active lesson anchor that allow dictation. Exclude
+  teacher previews, inaccessible or disabled composers, print, repeated
+  activations during the same attempt, and voice chat.
+- Emit `learner_follow_up_dictation_result` once when the activation settles.
+  A usable transcript is `success` independently of the text submission
+  outcome. A capture, upload or transcription failure is `failed`.
+  Silence, short recordings, explicit cancellation and stale results are
+  `cancelled`. Discard a pending event on learner identity replacement.
+- The complete attempt payload is `mode` with `text` or `live_voice`.
+  The result adds `action` with `stop`, `send` or `none`, and `outcome`
+  with `success`, `failed` or `cancelled`. Automatic stop is `stop`.
+  Cancellation after Stop or Send retains that action. These fields are
+  low-cardinality enums. There are no identifiers, recordings, draft text,
+  transcripts, errors or navigation data.
+- Use the shared tracker on the user action and terminal transition.
+  Tracking failures leave the draft and submission flow unaffected. These
+  names match the unreleased prototype, with no backfill or dual write.

@@ -7,6 +7,31 @@ import {
 import { getResolvedBaseURL } from '@/lib/env-utils';
 import type { CreditInsufficientAudience } from '@/lib/credit-insufficient-toast';
 
+export type DictationTarget = {
+  shifuBid: string;
+  outlineBid: string;
+  elementBid: string;
+  preview: boolean;
+  inputKind?: 'interaction';
+};
+
+export const transcribeFollowUp = (
+  target: DictationTarget,
+  pcm: Blob,
+  signal: AbortSignal,
+): Promise<{ text: string }> => {
+  const body = new FormData();
+  body.append('anchor_element_bid', target.elementBid);
+  if (target.inputKind) body.append('input_kind', target.inputKind);
+  body.append('preview_mode', String(target.preview));
+  body.append('file', pcm, 'dictation.pcm');
+  return request.post(
+    `/api/learn/shifu/${encodeURIComponent(target.shifuBid)}/follow-up/${encodeURIComponent(target.outlineBid)}/transcription`,
+    body,
+    { signal, skipErrorToast: true, cache: 'no-store', redirect: 'error' },
+  );
+};
+
 export const uploadLearnerImage = (file: File): Promise<string> => {
   const body = new FormData();
   body.append('file', file);
@@ -122,6 +147,7 @@ export interface StudyRecordPayload {
 }
 
 export interface StudyRecordItem {
+  is_dictation_anchor?: boolean;
   element_type: ElementType;
   element_bid: string;
   element_index?: number;
@@ -153,6 +179,7 @@ export interface OutlineItemUpdate {
 }
 
 export interface LessonStudyRecords {
+  dictation_enabled?: boolean | null;
   elements: StudyRecordItem[];
   follow_up_mode?: LessonAskMode | null;
   last_progress_updated_at?: string | null;

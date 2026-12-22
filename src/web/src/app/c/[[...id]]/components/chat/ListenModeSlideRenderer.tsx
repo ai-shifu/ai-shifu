@@ -2517,6 +2517,11 @@ const ListenModeSlideRenderer = ({
             askList={playerCustomAskList}
             className='listen-slide-ask-block'
             element_bid={renderedPlayerCustomAskElementBid}
+            hasDictationAnchor={items.some(
+              item =>
+                item.element_bid === renderedPlayerCustomAskElementBid &&
+                item.isDictationAnchor === true,
+            )}
             isExpanded={playerCustomActionState.isActive}
             onToggleAskExpanded={handlePlayerCustomActionClose}
             outline_bid={lessonId}
@@ -2567,6 +2572,11 @@ const ListenModeSlideRenderer = ({
                     askList={currentAskList}
                     className='listen-slide-ask-block'
                     element_bid={renderedMobileAskElementBid}
+                    hasDictationAnchor={items.some(
+                      item =>
+                        item.element_bid === renderedMobileAskElementBid &&
+                        item.isDictationAnchor === true,
+                    )}
                     forceDesktopSlidePanel={true}
                     isExpanded={isMobileAskOpen}
                     onToggleAskExpanded={handleMobileAskClose}
@@ -2591,6 +2601,11 @@ const ListenModeSlideRenderer = ({
                   askList={currentAskList}
                   className='listen-slide-ask-block'
                   element_bid={renderedMobileAskElementBid}
+                  hasDictationAnchor={items.some(
+                    item =>
+                      item.element_bid === renderedMobileAskElementBid &&
+                      item.isDictationAnchor === true,
+                  )}
                   isExpanded={isMobileAskOpen}
                   onToggleAskExpanded={handleMobileAskClose}
                   outline_bid={lessonId}

@@ -15,7 +15,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - [x] 2026-12-22 04:01 UTC. Preserve settings through copies, exports and imports in [#52](https://github.com/LollaFox/ai-shifu/issues/52).
 - [x] 2026-12-22 UTC. Authorize uploads and enforce shared quotas in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
 - [x] 2026-12-22 04:19 UTC. Record nonbillable provider usage in [#54](https://github.com/LollaFox/ai-shifu/issues/54).
-- [ ] 2026-12-21 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
+- [x] 2026-12-22 04:23 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
 - [ ] 2026-12-21 UTC. Integrate editable lesson answers in [#56](https://github.com/LollaFox/ai-shifu/issues/56).
 
 ## Surprises & Discoveries
@@ -42,6 +42,9 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   independent worker writes type `1103` with `billable = 0` after each executed
   invocation. The JSON metadata preserves nullable provider quantities and the
   full configured identifiers when they exceed the existing column widths.
+- The Live Ask capture worklet already converts microphone samples to 16 kHz
+  mono PCM. Dictation drains its final partial frame, releases capture before
+  upload and treats a stale transcript as a discarded draft edit.
 
 ## Decision Log
 
@@ -67,7 +70,12 @@ Authenticated upload tests verify retained revisions, preview permissions and
 provider dispatch. Disposable Redis races exercise the two allowances.
 Both shipped nginx configurations forward a maximum-length multipart
 recording, reject oversized bodies and clean up client uploads. No live
-transcription requests were made. Extend this section as the
+transcription requests were made. Chromium exercised keyboard capture, pause and
+resume, selection insertion, attachment-safe Send, duplicate activation, silent
+recordings, cancellation during upload, explicit attempt overrides, localized
+permission denial and quota rejection. Jest exercised the elapsed recording
+and upload deadlines, stale lesson changes, Live ownership and analytics.
+Extend this section as the
 learner, teacher and operational flows are verified.
 
 ## Context and Orientation

@@ -38,6 +38,7 @@ import useLessonConversation, {
 } from './use-lesson-conversation';
 import type { ChatContentItem } from './use-lesson-conversation';
 import AskBlock from './AskBlock';
+import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
 import MobileInteractionBlock from './MobileInteractionBlock';
 import ContentBlock from './ContentBlock';
 import ListenModeSlideRenderer from './ListenModeSlideRenderer';
@@ -478,6 +479,7 @@ export const LessonConversation = ({
   const {
     items,
     attemptAskMode,
+    attemptDictationEnabled,
     isLoading,
     isOutputInProgress,
     hasRunFailed,
@@ -1445,7 +1447,7 @@ export const LessonConversation = ({
         </div>
       </div>
     ) : null;
-  return (
+  const conversation = (
     <div
       data-lesson-print-content='true'
       className={containerClassName}
@@ -1609,6 +1611,11 @@ export const LessonConversation = ({
                       >
                         <AskBlock
                           isExpanded={item.isAskExpanded}
+                          hasDictationAnchor={
+                            itemByGeneratedBid.get(
+                              item.parent_element_bid || '',
+                            )?.isDictationAnchor === true
+                          }
                           readonlyHistory={
                             isLiveVoiceAskConfigured && !isLiveVoiceAskSupported
                           }
@@ -1993,6 +2000,21 @@ export const LessonConversation = ({
         </DialogContent>
       </Dialog>
     </div>
+  );
+  return (
+    <DictationAvailability
+      enabled={
+        isLoading ||
+        isPreparingLessonPdf ||
+        isClassroomMode ||
+        (liveVoiceAsk.state && liveVoiceAsk.state !== 'ended') ||
+        liveVoiceAsk.microphonePending
+          ? false
+          : attemptDictationEnabled
+      }
+    >
+      {conversation}
+    </DictationAvailability>
   );
 };
 
