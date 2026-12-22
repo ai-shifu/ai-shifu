@@ -7,6 +7,7 @@ from flaskr.i18n import _
 # Use 4-digit numeric codes starting with "1" to distinguish from legacy enums.
 BILL_USAGE_TYPE_LLM = 1101
 BILL_USAGE_TYPE_TTS = 1102
+BILL_USAGE_TYPE_TRANSCRIPTION = 1103
 
 # 1201 is reserved for old rows. It once also implied a payer for standalone
 # requests, so never reuse it as a current scene.
@@ -74,7 +75,11 @@ def normalize_usage_type(
         numeric_value = int(value)
     except (TypeError, ValueError):
         numeric_value = None
-    if numeric_value in (BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS):
+    if numeric_value in (
+        BILL_USAGE_TYPE_LLM,
+        BILL_USAGE_TYPE_TTS,
+        BILL_USAGE_TYPE_TRANSCRIPTION,
+    ):
         return int(numeric_value)
     if numeric_value in _LEGACY_USAGE_TYPE_MAP:
         return _LEGACY_USAGE_TYPE_MAP[numeric_value]

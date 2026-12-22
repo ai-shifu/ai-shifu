@@ -14,7 +14,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - [x] 2026-12-22 03:48 UTC. Register DashScope and simulate a third adapter in [#51](https://github.com/LollaFox/ai-shifu/issues/51).
 - [x] 2026-12-22 04:01 UTC. Preserve settings through copies, exports and imports in [#52](https://github.com/LollaFox/ai-shifu/issues/52).
 - [x] 2026-12-22 UTC. Authorize uploads and enforce shared quotas in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
-- [ ] 2026-12-21 UTC. Record nonbillable provider usage in [#54](https://github.com/LollaFox/ai-shifu/issues/54).
+- [x] 2026-12-22 04:19 UTC. Record nonbillable provider usage in [#54](https://github.com/LollaFox/ai-shifu/issues/54).
 - [ ] 2026-12-21 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
 - [ ] 2026-12-21 UTC. Integrate editable lesson answers in [#56](https://github.com/LollaFox/ai-shifu/issues/56).
 
@@ -38,6 +38,10 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   model from the retained course row and checks the explicit request transport
   origin or configured deployment origin. Redis reserves the two quotas in one
   script before the provider call. An uncertain reservation prevents dispatch.
+- Existing charge reports use billable usage or settled ledger entries. The
+  independent worker writes type `1103` with `billable = 0` after each executed
+  invocation. The JSON metadata preserves nullable provider quantities and the
+  full configured identifiers when they exceed the existing column widths.
 
 ## Decision Log
 

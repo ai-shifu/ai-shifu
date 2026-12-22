@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
 from flaskr.common.numbered_models import ConfigReader
 
@@ -16,6 +16,7 @@ TranscriptionErrorCategory = Literal[
     "invalid_response",
     "unknown",
 ]
+_ERROR_CATEGORIES = get_args(TranscriptionErrorCategory)
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,8 @@ class TranscriptionError(Exception):
         usage: TranscriptionUsage | None = None,
     ) -> None:
         """Keep only the safe category and provider-reported quantities."""
+        if category not in _ERROR_CATEGORIES:
+            category = "unknown"
         super().__init__(category)
         self.category = category
         self.usage = usage
