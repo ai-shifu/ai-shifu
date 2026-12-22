@@ -835,6 +835,13 @@ export const LessonConversation = ({
   const renderedReadModeItems = isPreparingLessonPdf
     ? readModeItems
     : visibleReadModeItems;
+  const lastReadLessonItem = readModeItems
+    .filter(
+      item =>
+        item.type === ChatContentItemType.INTERACTION ||
+        item.type === ChatContentItemType.CONTENT,
+    )
+    .at(-1);
 
   useEffect(() => {
     onLessonPdfActionChange?.(
@@ -1820,6 +1827,13 @@ export const LessonConversation = ({
                       */}
                       <ContentBlock
                         learnerImagesEnabled
+                        answerCourseId={shifuBid}
+                        answerLessonId={
+                          !isOutputInProgress &&
+                          item.element_bid === lastReadLessonItem?.element_bid
+                            ? lessonId
+                            : undefined
+                        }
                         previewMode={previewMode}
                         item={item}
                         contentLanguage={contentLanguage}

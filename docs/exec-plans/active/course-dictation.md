@@ -16,7 +16,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - [x] 2026-12-22 UTC. Authorize uploads and enforce shared quotas in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
 - [x] 2026-12-22 04:19 UTC. Record nonbillable provider usage in [#54](https://github.com/LollaFox/ai-shifu/issues/54).
 - [x] 2026-12-22 04:23 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
-- [ ] 2026-12-21 UTC. Integrate editable lesson answers in [#56](https://github.com/LollaFox/ai-shifu/issues/56).
+- [x] 2026-12-22 04:39 UTC. Integrate editable lesson answers in [#56](https://github.com/LollaFox/ai-shifu/issues/56).
 
 ## Surprises & Discoveries
 
@@ -45,6 +45,10 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - The Live Ask capture worklet already converts microphone samples to 16 kHz
   mono PCM. Dictation drains its final partial frame, releases capture before
   upload and treats a stale transcript as a discarded draft edit.
+- MarkdownFlow has no action slot in its answer input. The answer control
+  mounts in the existing input group and invokes the renderer's own submit
+  handler. Listen binds the answer by the player's reported block because
+  loading a marker sequence can reset the playback index.
 
 ## Decision Log
 
@@ -75,8 +79,13 @@ resume, selection insertion, attachment-safe Send, duplicate activation, silent
 recordings, cancellation during upload, explicit attempt overrides, localized
 permission denial and quota rejection. Jest exercised the elapsed recording
 and upload deadlines, stale lesson changes, Live ownership and analytics.
-Extend this section as the
-learner, teacher and operational flows are verified.
+Reading and listening browser tests verified answer dictation with follow-ups
+disabled, editable Stop, single Send with authored variable, choices and
+attachments, cancellation, mode changes, localized denial, silence and Live
+microphone ownership.
+The authenticated upload test sent both inputs through the same retained
+model. Answer analytics tests covered guest activation, preview exclusion,
+terminal outcomes, tracking failure and stale drafts.
 
 ## Context and Orientation
 
