@@ -507,7 +507,44 @@ containers to load environment-file changes. Teachers then enable dictation
 on each course and may choose an available slot. The default limits are 30
 admitted attempts per learner and 600 across the site in a fixed UTC hour.
 They can be adjusted with `DICTATION_USER_HOURLY_LIMIT` and
-`DICTATION_SITE_HOURLY_LIMIT`, respectively.
+`DICTATION_SITE_HOURLY_LIMIT`, respectively. Dictation requires shared Redis.
+An admitted call uses both allowances, including silence, provider failures,
+timeouts, or cancellations after dispatch. The API admits one call and
+gives the bound adapter up to 30 seconds. Invalid uploads and denied access
+leave both allowances intact.
+
+### Audio handling
+
+The learner path accepts one recording of mono 16 kHz PCM16 from 250 milliseconds
+through 120 seconds. The browser uses the same origin as the lesson. For split
+deployments, set `HOST_URL` to the learner site's origin. The API wraps the
+samples in WAV and sends them to the provider selected by the authorized
+course revision. nginx and the API can use bounded temporary files while
+receiving a multipart upload. They release the files as the request ends.
+An invocation already sent to a provider can finish after the learner leaves.
+The API returns uncached text and omits request and response bodies from
+diagnostics. Recordings and unsubmitted text stay out of durable history,
+traces and analytics. The provider's own retention terms apply on its side.
+
+### Optional live smoke test
+
+Use an isolated test deployment and approved credentials. Publish one test
+lesson with dictation and written follow-ups enabled for each configured reference
+provider, OpenAI and DashScope. Select the corresponding slot in that course.
+With a test learner, start each lesson and obtain an active teaching element ID.
+Set `DICTATION_SMOKE_LEARNER_TOKEN` in the environment with that learner's session
+token. Install `espeak-ng` and `ffmpeg`, then run once for each test course.
+
+```bash
+cd src/api
+python scripts/smoke_dictation.py --live --origin https://dictation-test.example.com \
+  --course TEST_COURSE_ID --lesson TEST_LESSON_ID --anchor TEST_ELEMENT_ID
+```
+
+The script synthesizes the clip locally and checks for usable text without
+printing the transcript. Verify the resolved provider and any reported usage
+against the authorized test learner and course. Each run can incur one paid
+call. The ordinary test suite uses simulated providers.
 
 ### Upgrade from upstream or a dictation prototype
 

@@ -13,6 +13,7 @@
     "debugServiceUnavailable": "Le service de débogage est temporairement indisponible. Veuillez réessayer plus tard.",
     "debugSessionExpired": "Cette session de débogage a expiré ou le script a changé. Relancez le débogage.",
     "defaultLearnerName": "Apprenant",
+    "dictationRateLimited": "La limite horaire de dictée est atteinte. Saisissez votre texte ou réessayez à l’heure suivante.",
     "freeTextPlaceholder": "Votre réponse",
     "generatedBlockNotFound": "Bloc généré introuvable",
     "imageInputInvalid": "Ajoutez au plus 4 images JPEG, PNG ou WebP de 5 Mo maximum chacune.",

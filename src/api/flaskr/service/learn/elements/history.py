@@ -908,9 +908,23 @@ def get_listen_element_record(
             valid_navigation_bids = {
                 record.generated_block_bid for record in navigation_records
             }
+            # Merged history can include other attempts and synthetic controls.
+            active_anchor_bids = {
+                bid
+                for row in rows
+                if latest_progress is not None
+                and row.progress_record_bid == latest_progress.progress_record_bid
+                and row.event_type == "element"
+                and row.role == "teacher"
+                and row.element_type
+                not in {ElementType.ASK.value, ElementType.ANSWER.value}
+                for bid in (row.element_bid, row.target_element_bid)
+                if bid
+            }
             has_current_navigation = False
             current_elements: list[ElementDTO] = []
             for element in collected_elements:
+                element.is_dictation_anchor = element.element_bid in active_anchor_bids
                 is_navigation = (
                     element.element_type == ElementType.INTERACTION
                     and CONTEXT_INTERACTION_NEXT in element.content
@@ -927,10 +941,10 @@ def get_listen_element_record(
                 navigation = build_record_from_legacy(
                     LegacyLearnRecord(records=navigation_records[:1])
                 )
-                current_elements.extend(
-                    _normalize_record_element(element)
-                    for element in navigation.elements
-                )
+                for element in navigation.elements:
+                    normalized = _normalize_record_element(element)
+                    normalized.is_dictation_anchor = False
+                    current_elements.append(normalized)
             return LearnElementRecordDTO(
                 elements=current_elements,
                 events=collected_events,
@@ -942,10 +956,11 @@ def get_listen_element_record(
             latest_progress.progress_record_bid if latest_progress is not None else None
         )
     )
+    elements = [_normalize_record_element(element) for element in built_record.elements]
+    for element in elements:
+        element.is_dictation_anchor = False
     return LearnElementRecordDTO(
-        elements=[
-            _normalize_record_element(element) for element in built_record.elements
-        ],
+        elements=elements,
         events=built_record.events,
         last_progress_updated_at=latest_progress_updated_at,
     )
