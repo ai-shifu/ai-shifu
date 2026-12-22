@@ -51,9 +51,10 @@ def test_configured_qwen_slot_sends_one_wav_and_returns_the_full_transcript(
 ) -> None:
     requests = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
+        await request.aread()
         requests.append(request)
         return httpx.Response(
             200,
@@ -75,7 +76,7 @@ def test_configured_qwen_slot_sends_one_wav_and_returns_the_full_transcript(
             headers={"x-request-id": "private-vendor-response-header"},
         )
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     catalog = start_catalog()
     assert catalog.options()[1]["available"] is True
     assert requests == []
@@ -132,8 +133,8 @@ def test_qwen_no_words_is_an_empty_transcript(
 ) -> None:
     calls = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
         calls.append(request.url.host)
         return httpx.Response(
@@ -145,7 +146,7 @@ def test_qwen_no_words_is_an_empty_transcript(
             },
         )
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     assert start_catalog().resolve("7").model.transcribe(
         recording, 30
     ) == TranscriptionResult(
@@ -176,8 +177,8 @@ def test_dashscope_status_failures_are_sanitized_and_never_replayed(
 ) -> None:
     calls = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
         calls.append(request.url.host)
         return httpx.Response(
@@ -196,7 +197,7 @@ def test_dashscope_status_failures_are_sanitized_and_never_replayed(
             headers={"Location": "https://private-redirect.invalid"},
         )
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with caplog.at_level(logging.DEBUG), pytest.raises(TranscriptionError) as raised:
         start_catalog().resolve("7").model.transcribe(recording, 30)
     assert raised.value.category == category
@@ -231,13 +232,13 @@ def test_dashscope_malformed_success_is_a_failure_and_retains_reported_usage(
 ) -> None:
     calls = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
         calls.append(request.url.host)
         return httpx.Response(200, content=content)
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError, match=r"^invalid_response$") as raised:
         start_catalog().resolve("7").model.transcribe(recording, 30)
     assert raised.value.usage == usage
@@ -261,14 +262,14 @@ def test_dashscope_transport_failure_is_sanitized_and_never_replayed(
 ) -> None:
     requests = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
         requests.append(request.url.host)
         message = "private recording information"
         raise network_error(message)
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError) as raised:
         start_catalog().resolve("7").model.transcribe(recording, 30)
     assert str(raised.value) == category
@@ -319,8 +320,8 @@ def test_dashscope_slot_can_be_replaced_by_configuration_alone(
 ) -> None:
     models = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
         models.append(json.loads(request.content)["model"])
         return httpx.Response(
@@ -332,7 +333,7 @@ def test_dashscope_slot_can_be_replaced_by_configuration_alone(
             },
         )
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     for catalog in (
         start_catalog(),
         start_catalog(

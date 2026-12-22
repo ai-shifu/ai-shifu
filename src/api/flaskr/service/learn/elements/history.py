@@ -181,6 +181,54 @@ def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -
     )
 
 
+def is_pending_lesson_answer(anchor: LearnGeneratedElement) -> bool:
+    """Check that the retained lesson has not advanced past this answer."""
+    scope = {
+        "progress_record_bid": anchor.progress_record_bid,
+        "shifu_bid": anchor.shifu_bid,
+        "outline_item_bid": anchor.outline_item_bid,
+        "user_bid": anchor.user_bid,
+        "deleted": 0,
+        "status": 1,
+    }
+    latest = (
+        LearnGeneratedBlock.query.filter_by(**scope)
+        .filter(
+            LearnGeneratedBlock.type.notin_(
+                [BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE]
+            ),
+        )
+        .order_by(LearnGeneratedBlock.position.desc(), LearnGeneratedBlock.id.desc())
+        .first()
+    )
+    if latest is None:
+        if anchor.generated_block_bid:
+            return False
+        # Older standalone element history still has an ordered teaching position.
+        current = (
+            LearnGeneratedElement.query.with_entities(LearnGeneratedElement.id)
+            .filter_by(**scope, role="teacher", event_type="element")
+            .filter(
+                LearnGeneratedElement.element_type.notin_(
+                    [ElementType.ASK.value, ElementType.ANSWER.value]
+                )
+            )
+            .order_by(
+                LearnGeneratedElement.sequence_number.desc(),
+                LearnGeneratedElement.run_event_seq.desc(),
+                LearnGeneratedElement.id.desc(),
+            )
+            .first()
+        )
+        return current is not None and current.id == anchor.id
+    if latest.generated_block_bid != anchor.generated_block_bid:
+        return False
+    return not (
+        latest.type == BLOCK_TYPE_MDINTERACTION_VALUE
+        and (latest.generated_content or "").strip()
+    )
+
+
 def _load_progress_bid_by_generated_block_bid(
     progress_record_bids: list[str],
 ) -> tuple[dict[str, str], dict[str, list[LearnGeneratedBlock]]]:

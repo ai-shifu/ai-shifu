@@ -368,7 +368,7 @@ test('uses localized microphone controls and error copy', async ({ page }) => {
   });
   await draft.fill('保留草稿');
   await page
-    .getByRole('button', { name: '语音输入问题', exact: true })
+    .getByRole('button', { name: '语音输入追问', exact: true })
     .press('Space');
   await expect(
     page.getByText('无法访问麦克风，你仍可输入文字。', { exact: true }),

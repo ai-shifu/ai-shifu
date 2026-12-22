@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import httpx
 import openai
 from litellm.llms.base_llm.audio_transcription.transformation import (
-    create_sdk_transcription,
+    acreate_sdk_transcription,
 )
 from pydantic import BaseModel, ValidationError
 
@@ -19,7 +19,7 @@ from .contracts import (
     TranscriptionResult,
     TranscriptionUsage,
 )
-from .http import private_http_exchange, status_category
+from .http import deadline_transcriber, private_http_exchange, status_category
 
 
 def _token_count(value: object) -> int | None:
@@ -85,14 +85,13 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
     ):
         return None
 
-    def exchange(
-        wav: bytes, timeout: float
+    async def exchange(
+        wav: bytes, io_timeout: float
     ) -> TranscriptionResult | TranscriptionError:
         try:
-            with (
-                private_http_exchange(),
-                httpx.Client(follow_redirects=False) as http_client,
-                openai.OpenAI(
+            async with (
+                httpx.AsyncClient(follow_redirects=False) as http_client,
+                openai.AsyncOpenAI(
                     api_key=key,
                     base_url=base_url,
                     http_client=http_client,
@@ -101,11 +100,12 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
             ):
                 # The top-level LiteLLM transcription function adds computed
                 # usage and can log request and response bodies.
-                _, response = create_sdk_transcription(
-                    client,
-                    {"model": model, "file": ("recording.wav", wav, "audio/wav")},
-                    timeout,
-                )
+                with private_http_exchange():
+                    _, response = await acreate_sdk_transcription(
+                        client,
+                        {"model": model, "file": ("recording.wav", wav, "audio/wav")},
+                        io_timeout,
+                    )
             body = (
                 response.model_dump(exclude_unset=True, warnings=False)
                 if isinstance(response, BaseModel)
@@ -134,12 +134,4 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
         except Exception:
             return TranscriptionError("unknown")
 
-    def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
-        result = exchange(wav, timeout)
-        if isinstance(result, TranscriptionError):
-            # Raise after the exchange has released the response and SDK exception.
-            del wav
-            raise result
-        return result
-
-    return transcribe
+    return deadline_transcriber(exchange)

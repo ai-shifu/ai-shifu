@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import socket
 import subprocess
 import wave
+from contextlib import nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -24,7 +26,7 @@ from flaskr.api.dictation import (
     TranscriptionResult,
     TranscriptionUsage,
 )
-from flaskr.dao import db
+from flaskr.dao import bounded_redis_client, db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.billing.admission import admit_creator_usage
 from flaskr.service.billing.daily_aggregates import aggregate_daily_usage_metrics
@@ -59,6 +61,8 @@ from tests.common.fixtures.model_factories import (
 from tests.service.learn import published_course
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from flask import Flask
     from werkzeug.test import TestResponse
 
@@ -183,6 +187,7 @@ def lesson(
     redis.eval.return_value = 1
     redis.ping.return_value = True
     monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)
+    monkeypatch.setattr(dictation, "bounded_redis_client", nullcontext)
     return Lesson(
         app,
         course.course_bid,
@@ -224,6 +229,61 @@ def _usage_rows(lesson: Lesson, count: int) -> list[BillUsageRecord]:
             assert len(rows) == count
             return rows
         sleep(0.01)
+
+
+def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(
+    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis import Redis
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(4)
+        client = Redis(
+            host="127.0.0.1",
+            port=listener.getsockname()[1],
+            socket_timeout=3,
+            lib_name=None,
+            lib_version=None,
+        )
+        monkeypatch.setattr(dictation, "get_redis_client", lambda: client)
+        monkeypatch.setattr(dictation, "bounded_redis_client", bounded_redis_client)
+        # Use the real Redis pool in this test. The peer accepts the request
+        # and holds each unanswered connection until the caller closes it.
+        frames = []
+
+        def stall() -> None:
+            for _ in range(2):
+                connection, _ = listener.accept()
+                with connection:
+                    connection.settimeout(4)
+                    data = b""
+                    while chunk := connection.recv(8192):
+                        data += chunk
+                    frames.append(data)
+
+        worker = Thread(target=stall, daemon=True)
+        worker.start()
+        start = monotonic()
+        record = (
+            lesson.app.test_client()
+            .get(
+                f"/api/learn/shifu/{lesson.course}/records/{lesson.outline}?preview_mode=true",
+                base_url=ORIGIN,
+                headers={"Token": lesson.token},
+            )
+            .get_json()["data"]
+        )
+        elapsed = monotonic() - start
+        assert record["elements"]
+        assert record["dictation_enabled"] is False
+        assert elapsed < 2.5
+        assert lesson.upload().get_json()["code"] != 0
+        worker.join(5)
+        assert len(frames) == 2
+        assert sum(frame.count(b"EVAL") for frame in frames) == 1
+        lesson.provider.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -478,11 +538,57 @@ def test_answer_requires_an_editable_non_system_input(
     lesson.provider.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["revoked_preview", "disabled_course", "reset"])
+@pytest.mark.parametrize("paid", [False, True], ids=["free", "deleted-order"])
+@pytest.mark.parametrize("lesson", [False], indirect=True)
+def test_full_lesson_dictation_matches_ordinary_access(
+    lesson: Lesson, paid: bool
+) -> None:
+    from flaskr.service.order.consts import ORDER_STATUS_SUCCESS
+    from flaskr.service.order.models import Order
+    from flaskr.service.shifu.consts import UNIT_TYPE_VALUE_NORMAL
+    from flaskr.service.shifu.models import PublishedOutlineItem
+
+    with lesson.app.app_context(), unit_of_work():
+        course = PublishedShifu.query.filter_by(
+            shifu_bid=lesson.course, deleted=0
+        ).one()
+        course.price = 10 if paid else 0
+        outline = PublishedOutlineItem.query.filter_by(
+            shifu_bid=lesson.course, outline_item_bid=lesson.outline, deleted=0
+        ).one()
+        outline.type = UNIT_TYPE_VALUE_NORMAL
+        if paid:
+            db.session.add(
+                Order(
+                    order_bid=uuid4().hex,
+                    shifu_bid=lesson.course,
+                    user_bid=lesson.learner,
+                    status=ORDER_STATUS_SUCCESS,
+                    deleted=1,
+                )
+            )
+
+    response = lesson.upload().get_json()
+    if paid:
+        assert response["code"] != 0
+        lesson.redis.eval.assert_not_called()
+        lesson.provider.assert_not_called()
+    else:
+        assert response.get("data") == {"text": "Editable text."}
+
+
+@pytest.mark.parametrize(
+    "case", ["revoked_preview", "disabled_course", "reset", "completed", "advanced"]
+)
 def test_a_stale_or_unauthorized_control_cannot_dispatch(
     lesson: Lesson, case: str
 ) -> None:
+    from flaskr.service.learn.agent.rewind import turn_record
     from flaskr.service.learn.models import LearnProgressRecord
+    from flaskr.service.order.consts import LEARN_STATUS_COMPLETED
+    from flaskr.service.shifu.consts import BLOCK_TYPE_MDCONTENT_VALUE
+
+    from tests.common.fixtures.model_factories import make_generated_block
 
     with lesson.app.app_context(), unit_of_work():
         if case == "revoked_preview":
@@ -493,11 +599,53 @@ def test_a_stale_or_unauthorized_control_cannot_dispatch(
         elif case == "disabled_course":
             course = DraftShifu.query.filter_by(shifu_bid=lesson.course).one()
             course.dictation_enabled = False
+        elif case == "advanced":
+            anchor = LearnGeneratedElement.query.filter_by(
+                element_bid=lesson.anchor
+            ).one()
+            anchor.generated_block_bid = uuid4().hex
+            document = {
+                "messages": 0,
+                "memory": {},
+                "pending": [],
+                "answers": {},
+                "turn": 1,
+                "finished": False,
+            }
+            scope = {
+                "progress_record_bid": lesson.progress,
+                "shifu_bid": lesson.course,
+                "outline_item_bid": lesson.outline,
+                "user_bid": lesson.learner,
+                "type": BLOCK_TYPE_MDCONTENT_VALUE,
+                "status": 1,
+            }
+            db.session.add_all(
+                [
+                    make_generated_block(
+                        **scope,
+                        generated_block_bid=anchor.generated_block_bid,
+                        position=1,
+                        block_content_conf=turn_record(document, []),
+                    ),
+                    make_generated_block(
+                        **scope,
+                        generated_block_bid=uuid4().hex,
+                        position=2,
+                        block_content_conf=turn_record(
+                            {**document, "messages": 2, "turn": 2},
+                            ["Entered elsewhere"],
+                        ),
+                    ),
+                ]
+            )
         else:
             progress = LearnProgressRecord.query.filter_by(
                 progress_record_bid=lesson.progress
             ).one()
-            progress.status = LEARN_STATUS_RESET
+            progress.status = (
+                LEARN_STATUS_RESET if case == "reset" else LEARN_STATUS_COMPLETED
+            )
     assert lesson.upload().get_json()["code"] != 0
     lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
@@ -696,13 +844,8 @@ def test_slow_failed_metering_never_delays_transcript_or_replays_attempt(
     lesson.provider.assert_called_once()
 
 
-@pytest.mark.parametrize("terminal", ["success", "adapter_failure", "input_failure"])
-def test_multipart_spool_is_closed_and_bodies_stay_private(
-    lesson: Lesson,
-    terminal: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capfd: pytest.CaptureFixture,
-) -> None:
+@pytest.fixture
+def multipart_streams(lesson: Lesson, monkeypatch: pytest.MonkeyPatch) -> list:
     streams = []
     request_cls = lesson.app.request_class
     open_stream = request_cls._get_file_stream
@@ -713,6 +856,16 @@ def test_multipart_spool_is_closed_and_bodies_stay_private(
         return stream
 
     monkeypatch.setattr(request_cls, "_get_file_stream", capture_stream)
+    return streams
+
+
+@pytest.mark.parametrize("terminal", ["success", "adapter_failure", "input_failure"])
+def test_multipart_spool_is_closed_and_bodies_stay_private(
+    lesson: Lesson,
+    terminal: str,
+    multipart_streams: list,
+    capfd: pytest.CaptureFixture,
+) -> None:
     lesson.provider.return_value = TranscriptionResult("SYNTHETIC_PRIVATE_TRANSCRIPT")
     if terminal == "adapter_failure":
         lesson.provider.side_effect = RuntimeError("SYNTHETIC_PRIVATE_TRANSCRIPT")
@@ -722,9 +875,9 @@ def test_multipart_spool_is_closed_and_bodies_stay_private(
     response = lesson.upload(data)
     assert (response.get_json()["code"] == 0) == (terminal == "success")
     assert response.headers["Cache-Control"] == "no-store"
-    assert len(streams) == 1
-    assert streams[0]._rolled
-    assert streams[0].closed
+    assert len(multipart_streams) == 1
+    assert multipart_streams[0]._rolled
+    assert multipart_streams[0].closed
     output = "".join(capfd.readouterr())
     assert "SYNTHETIC_PRIVATE_PCM" not in output
     assert "SYNTHETIC_PRIVATE_TRANSCRIPT" not in output
@@ -735,6 +888,9 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
     lesson: Lesson,
     nginx_config: str,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    multipart_streams: list,
+    capfd: pytest.CaptureFixture,
 ) -> None:
     """Use a disposable gateway with the ordinary authenticated Flask entrypoint."""
     if os.getenv("RUN_DICTATION_GATEWAY_TESTS") != "1":
@@ -836,6 +992,85 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             assert lesson.provider.call_count == 2
             assert lesson.redis.eval.call_count == 2
 
+            def assert_spools_clean(count: int) -> None:
+                assert len(multipart_streams) == count
+                assert all(
+                    stream._rolled and stream.closed for stream in multipart_streams
+                )
+                assert (
+                    run_docker(
+                        "exec",
+                        gateway_name,
+                        "find",
+                        "/var/cache/nginx/client_temp",
+                        "-type",
+                        "f",
+                    )
+                    == ""
+                )
+
+            assert_spools_clean(2)
+            private_pcm = b"SYNTHETIC_PRIVATE_PCM!" * 28_000
+
+            def assert_rejected_upload(pcm: bytes, spool_count: int) -> None:
+                response = client.post(
+                    url,
+                    headers=headers,
+                    data=fields,
+                    files={"file": ("clip.pcm", pcm, "audio/pcm")},
+                )
+                assert response.json()["code"] != 0
+                assert response.headers["Cache-Control"] == "no-store"
+                assert_spools_clean(spool_count)
+
+            assert_rejected_upload(private_pcm + b"x", 3)
+            lesson.provider.side_effect = RuntimeError("SYNTHETIC_PRIVATE_TRANSCRIPT")
+            assert_rejected_upload(private_pcm, 4)
+
+            from flaskr.api.dictation.openai import bind_openai
+
+            transport_closed = Event()
+            dispatched = []
+
+            class StallingBody(httpx.AsyncByteStream):
+                async def __aiter__(self) -> AsyncIterator[bytes]:
+                    yield b" "
+                    await asyncio.sleep(20)
+
+                async def aclose(self) -> None:
+                    transport_closed.set()
+
+            async def send(
+                _transport: httpx.AsyncHTTPTransport, request: httpx.Request
+            ) -> httpx.Response:
+                dispatched.append(request.url)
+                return httpx.Response(200, stream=StallingBody())
+
+            transcribe = bind_openai(
+                {
+                    "OPENAI_API_KEY": "synthetic-key",
+                    "OPENAI_BASE_URL": "https://speech.invalid/v1",
+                }.get,
+                "synthetic-model",
+            )
+            assert transcribe is not None
+            monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
+            with monkeypatch.context() as deadline:
+                deadline.setattr(dictation, "_EXECUTION_SECONDS", 0.4)
+                lesson.provider.side_effect = lambda _model, wav, budget: transcribe(
+                    wav, budget
+                )
+                assert_rejected_upload(private_pcm, 5)
+            assert lesson.provider.call_count == lesson.redis.eval.call_count == 4
+            assert transport_closed.wait(2)
+            assert len(dispatched) == 1
+            assert sorted(row.extra["outcome"] for row in _usage_rows(lesson, 4)) == [
+                "timeout",
+                "transcribed",
+                "transcribed",
+                "unknown",
+            ]
+
             def abort_upload(*, after_dispatch: bool) -> None:
                 upload = client.build_request(
                     "POST",
@@ -864,29 +1099,21 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             abort_upload(after_dispatch=True)
             release.set()
             assert completed.wait(5)
-            assert lesson.provider.call_count == 3
-            assert lesson.redis.eval.call_count == 3
-            rows = _usage_rows(lesson, 3)
-            assert all(row.extra["outcome"] == "transcribed" for row in rows)
+            assert lesson.provider.call_count == lesson.redis.eval.call_count == 5
+            rows = _usage_rows(lesson, 5)
+            assert sum(row.extra["outcome"] == "transcribed" for row in rows) == 3
             assert (
                 sum(
-                    row.extra["reported_usage"]["input_text_tokens"] == 0
+                    row.extra["reported_usage"].get("input_text_tokens") == 0
                     for row in rows
                 )
                 == 1
             )
+            assert_spools_clean(6)
 
-        assert (
-            run_docker(
-                "exec",
-                gateway_name,
-                "find",
-                "/var/cache/nginx/client_temp",
-                "-type",
-                "f",
-            )
-            == ""
-        )
+        output = "".join(capfd.readouterr()) + run_docker("logs", gateway_name)
+        assert "SYNTHETIC_PRIVATE_PCM" not in output
+        assert "SYNTHETIC_PRIVATE_TRANSCRIPT" not in output
     finally:
         release.set()
         subprocess.run(

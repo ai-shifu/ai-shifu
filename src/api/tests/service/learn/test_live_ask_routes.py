@@ -15,6 +15,7 @@ import pytest
 from flask import Flask, request
 from flaskr.common.http import get_sensitive_body_limit, init_sensitive_body_policy
 from flaskr.service.common.models import AppError
+from flaskr.service.learn import lesson_request
 from flaskr.service.learn import live_ask_routes as routes
 from flaskr.service.learn import live_ask_session_store as session_store
 from flaskr.service.learn.gemini_live_token import (
@@ -127,7 +128,7 @@ def _route_app(monkeypatch: pytest.MonkeyPatch, *, enabled: bool = True) -> Flas
 
     monkeypatch.setattr(routes, "is_gemini_live_enabled", lambda: enabled)
     monkeypatch.setattr(routes, "_cached_live_enabled", lambda: enabled)
-    monkeypatch.setattr(routes, "is_allowed_oauth_origin", lambda *_args: False)
+    monkeypatch.setattr(lesson_request, "is_allowed_oauth_origin", lambda *_args: False)
     monkeypatch.setattr(
         routes, "live_ask_persistence_lock", lambda *_args: nullcontext()
     )

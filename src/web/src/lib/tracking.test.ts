@@ -455,6 +455,50 @@ describe('tracking transport', () => {
     expect(JSON.stringify(delivered)).not.toContain('/c/:dynamic');
   });
 
+  it('delivers an active dictation cancellation before identifying the replacement learner', async () => {
+    const deliveries: Array<[string, DeliveredPayload]> = [];
+    let learner = '';
+    installUmami({
+      identify: jest.fn(async user => {
+        learner = user;
+      }),
+      onPayload: payload => deliveries.push([learner, payload]),
+    });
+    const {
+      identifyUmamiUser,
+      subscribeToTrackingIdentityReplacement,
+      tracking,
+    } = loadTrackingModule();
+    identifyUmamiUser({ user_id: 'original-learner' });
+    await tracking('learner_follow_up_dictation_attempt', { mode: 'text' });
+    await waitFor(() => expect(deliveries).toHaveLength(1));
+    const unsubscribe = subscribeToTrackingIdentityReplacement(() => {
+      unsubscribe();
+      void tracking('learner_follow_up_dictation_result', {
+        mode: 'text',
+        action: 'stop',
+        outcome: 'cancelled',
+      });
+    });
+    identifyUmamiUser({ user_id: 'replacement-learner' });
+    expect(deliveries).toEqual([
+      [
+        'original-learner',
+        expect.objectContaining({
+          name: 'learner_follow_up_dictation_attempt',
+          data: { mode: 'text' },
+        }),
+      ],
+      [
+        'original-learner',
+        expect.objectContaining({
+          name: 'learner_follow_up_dictation_result',
+          data: { mode: 'text', action: 'stop', outcome: 'cancelled' },
+        }),
+      ],
+    ]);
+  });
+
   it('does not deliver queued calls until the tracker supports identify', async () => {
     const track = jest.fn();
     (window as any).umami = { track };

@@ -18,6 +18,8 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - [x] 2026-12-22 04:23 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
 - [x] 2026-12-22 04:39 UTC. Integrate editable lesson answers in [#56](https://github.com/LollaFox/ai-shifu/issues/56).
 
+- [x] 2026-12-22 04:58 UTC. Resolved the acceptance and standards review for lesson access, active answer controls, bounded Redis and provider transport, Pause, and telemetry. Verified the authenticated cleanup paths through both nginx configurations and repaired the Ask typewriter test dependency.
+
 ## Surprises & Discoveries
 
 - The pinned LiteLLM public transcription entry point can generate duration usage
@@ -86,6 +88,16 @@ microphone ownership.
 The authenticated upload test sent both inputs through the same retained
 model. Answer analytics tests covered guest activation, preview exclusion,
 terminal outcomes, tracking failure and stale drafts.
+
+Review regressions verify free normal lessons without an order, rejection after
+a paid order is deleted, and completed or advanced attempts. Stalled Redis
+returns history with dictation unavailable and fails admission on one attempt.
+Both provider transports cancel a slow exchange at the shared deadline.
+Both nginx configurations leave no multipart temp files after accepted,
+oversize, invalid PCM, provider failure, timeout, and client disconnect
+paths. The Pause boundary keeps captured PCM and excludes paused samples.
+Identity replacement settles the dictation under its original analytics
+identity, and accepted dictated Send uses the existing button event.
 
 ## Context and Orientation
 

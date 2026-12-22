@@ -1,11 +1,17 @@
 """Keep HTTP request details out of diagnostics during transcription."""
 
+import asyncio
 import logging
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from .contracts import TranscriptionErrorCategory
+from .contracts import (
+    Transcriber,
+    TranscriptionError,
+    TranscriptionErrorCategory,
+    TranscriptionResult,
+)
 
 _private_call = ContextVar("dictation_http_call", default=False)
 
@@ -49,3 +55,36 @@ def status_category(status: int) -> TranscriptionErrorCategory:
     if 400 <= status < 500:
         return "request_rejected"
     return "provider_unavailable"
+
+
+def deadline_transcriber(
+    exchange: Callable[
+        [bytes, float], Awaitable[TranscriptionResult | TranscriptionError]
+    ],
+) -> Transcriber:
+    """Stop one async HTTP exchange at its deadline before raising a safe error."""
+
+    def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
+        loop = asyncio.new_event_loop()
+        deadline = loop.time() + timeout
+
+        async def run_exchange() -> TranscriptionResult | TranscriptionError:
+            async with asyncio.timeout_at(deadline):
+                return await exchange(wav, timeout)
+
+        try:
+            try:
+                result = loop.run_until_complete(run_exchange())
+            except TimeoutError:
+                result = TranscriptionError("timeout")
+        finally:
+            # DNS can keep running in a resolver thread after cancellation.
+            # Closing this per-invocation loop does not wait for that thread.
+            loop.close()
+        if isinstance(result, TranscriptionError):
+            # The SDK and its sensitive traceback are out of scope.
+            del wav
+            raise result
+        return result
+
+    return transcribe

@@ -122,6 +122,11 @@ The dashboard and operations question pages accept both `/asks` and
 path so historical reports continue across releases. No course identifier,
 filter, query or fragment enters that path. Aliases do not emit an extra event.
 
+From the dictation deployment onward, an accepted dictation Send contributes
+one `submission_method=button` event to the active Ask series. Stop only
+edits the draft and contributes no submission event. Reports comparing button
+use across the deployment include the new input path from that date onward.
+
 ## Event Names and Semantics
 
 - Use stable lowercase `snake_case` names. Prefer
@@ -859,7 +864,8 @@ it. Review the funnel separately for text and Live-enabled Ask composers.
   A usable transcript is `success` independently of the text submission
   outcome. A capture, upload or transcription failure is `failed`.
   Silence, short recordings, explicit cancellation and stale results are
-  `cancelled`. Discard a pending event on learner identity replacement.
+  `cancelled`. Learner replacement cancels the activation while the original
+  tracking identity still owns its terminal event.
 - The complete attempt payload is `mode` with `text` or `live_voice`.
   The result adds `action` with `stop`, `send` or `none`, and `outcome`
   with `success`, `failed` or `cancelled`. Automatic stop is `stop`.
@@ -884,8 +890,9 @@ chat. Follow-up permission has no bearing on eligibility.
 - `learner_answer_dictation_result` fires once when the operation settles.
   A usable transcript is `success` independently of text submission. Capture,
   upload and transcription errors are `failed`. Silence, short recordings,
-  cancellations and stale results are `cancelled`. Discard a pending event
-  when the learner identity changes.
+  cancellations and stale results are `cancelled`. Learner replacement
+  cancels the activation while the original tracking identity still owns
+  its terminal event.
 - The attempt payload contains only `mode` with `read` or `listen`. Results
   add `action` with `stop`, `send` or `none`, and `outcome` with `success`,
   `failed` or `cancelled`. Automatic stop is `stop`. Cancellation after Stop

@@ -48,6 +48,16 @@ jest.mock('@/lib/sse-client', () => ({
   onSseJson: jest.fn(),
 }));
 
+jest.mock('@/store/use-user-store', () => {
+  const state = { userInfo: null };
+  return {
+    useUserStore: Object.assign(
+      (selector: (state: { userInfo: null }) => unknown) => selector(state),
+      { getState: () => state },
+    ),
+  };
+});
+
 jest.mock('@/store/use-course-store', () => ({
   useCourseStore: jest.fn(() => ''),
 }));
