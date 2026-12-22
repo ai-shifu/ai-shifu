@@ -216,21 +216,28 @@ def test_readiness_uses_bounded_isolated_socket_timeouts(
     real_redis: RedisHarness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pool_class = admission.ConnectionPool
-    created = []
+    shared_pool = real_redis.client.connection_pool
+    shared_options = shared_pool.connection_kwargs.copy()
+    evaluated_pools = []
+    evaluate = Redis.eval
 
-    def pool(**kwargs: object) -> object:
-        created.append(kwargs)
-        return pool_class(**kwargs)
+    def record_eval(
+        client: Redis, script: str, numkeys: int, *keys_and_args: str
+    ) -> object:
+        evaluated_pools.append(client.connection_pool)
+        return evaluate(client, script, numkeys, *keys_and_args)
 
-    monkeypatch.setattr(admission, "ConnectionPool", pool)
+    monkeypatch.setattr(Redis, "eval", record_eval)
     assert (
         admission.live_ask_readiness(admission_app, enabled=True)["status"] == "warming"
     )
-    assert created[0]["socket_connect_timeout"] == 1
-    assert created[0]["socket_timeout"] == 1
-    assert created[0]["retry_on_error"] == []
-    assert real_redis.client.connection_pool.connection_kwargs["socket_timeout"] == 2
+    (readiness_pool,) = evaluated_pools
+    assert readiness_pool is not shared_pool
+    assert readiness_pool.connection_kwargs["socket_connect_timeout"] == 1
+    assert readiness_pool.connection_kwargs["socket_timeout"] == 1
+    assert readiness_pool.connection_kwargs["retry_on_timeout"] is False
+    assert readiness_pool.connection_kwargs["retry_on_error"] == []
+    assert shared_pool.connection_kwargs == shared_options
 
 
 def _now_ms(client: Redis) -> int:
