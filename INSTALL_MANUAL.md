@@ -526,6 +526,25 @@ The API returns uncached text and omits request and response bodies from
 diagnostics. Recordings and unsubmitted text stay out of durable history,
 traces and analytics. The provider's own retention terms apply on its side.
 
+### Transcription metering
+
+Each provider invocation can create one request-level `bill_usage` row with
+`usage_type = 1103` and `billable = 0`, including silence, failure and completion
+after the learner leaves. The row identifies the authorized course, learner,
+lesson attempt, scene and configured provider and model. Usage is recorded
+after the provider returns, including a return after the service deadline.
+If the write fails, the learner's result and quota reservation are independent
+of the write. The API logs `Transcription usage metering persist failed`.
+
+Read `extra.reported_usage` for the six provider quantities. `null` means the
+provider did not report that quantity. `0` is an explicitly reported zero.
+Duration is in milliseconds. The numeric columns used for text and speech
+synthesis billing keep their defaults for transcription. `extra.outcome`
+contains `transcribed`, `no_speech`, or a categorized failure such as `timeout`.
+`provider` and `model` contain configured values. When either exceeds the
+column width, the column contains its prefix and `extra.configured_provider`
+or `extra.configured_model` contains the full configured value.
+
 ### Optional live smoke test
 
 Use an isolated test deployment and approved credentials. Publish one test
@@ -542,9 +561,23 @@ python scripts/smoke_dictation.py --live --origin https://dictation-test.example
 ```
 
 The script synthesizes the clip locally and checks for usable text without
-printing the transcript. Verify the resolved provider and any reported usage
-against the authorized test learner and course. Each run can incur one paid
-call. The ordinary test suite uses simulated providers.
+printing the transcript. After each run, use a read-only database session on
+the test deployment to inspect the latest row for the test course and learner.
+Confirm the timestamp matches the run, the provider and model match the slot,
+and the production scene is `1203` (`1202` with `--preview`). Allow a brief
+delay for the independent write. Check `reported_usage` for available values.
+
+```sql
+SELECT created_at, provider, model, usage_scene, record_level, billable, extra
+FROM bill_usage
+WHERE usage_type = 1103 AND deleted = 0
+  AND shifu_bid = 'TEST_COURSE_ID' AND user_bid = 'TEST_LEARNER_ID'
+ORDER BY id DESC
+LIMIT 1;
+```
+
+Each run can incur one paid call. The ordinary test suite uses simulated
+providers.
 
 ### Copying and importing courses
 
