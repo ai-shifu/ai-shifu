@@ -195,7 +195,22 @@ class LearnGeneratedBlock(db.Model):
     """Learn generated block."""
 
     __tablename__ = "learn_generated_blocks"
-    __table_args__: ClassVar[dict[str, str]] = {"comment": "Learn generated blocks"}
+    __table_args__: ClassVar[tuple] = (
+        # Keep the time range after the equality filters. The trailing columns
+        # cover lesson and learner counts, including the dashboard's role filter.
+        Index(
+            "ix_learn_generated_blocks_analytics",
+            "shifu_bid",
+            "deleted",
+            "status",
+            "type",
+            "created_at",
+            "outline_item_bid",
+            "user_bid",
+            "role",
+        ),
+        {"comment": "Learn generated blocks"},
+    )
     id = Column(BIGINT, primary_key=True, autoincrement=True)
     generated_block_bid = Column(
         String(36),
