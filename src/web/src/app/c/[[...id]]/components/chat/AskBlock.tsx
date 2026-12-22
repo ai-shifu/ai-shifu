@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { ContentRender, MarkdownFlowInput } from 'markdown-flow-ui/renderer';
 import { getRunMessage, SSE_INPUT_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
+import apiService from '@/api';
 import { fixMarkdownStream } from '@/lib/markdown-utils';
 import LoadingBar from './LoadingBar';
 import StreamingLoadingDotsBar from '@/components/chat/StreamingLoadingDotsBar';
@@ -59,6 +60,8 @@ type AskSubmissionMethod = 'button' | 'keyboard';
 
 // Keep the existing report series across the Ask rename.
 const ASK_SUBMIT_EVENT = 'learner_follow_up_submit';
+const REPORT_COMMAND = '/report';
+const REPORT_PREFIX = /^\/report(?=\s|$)/;
 
 export interface AskBlockProps {
   askMode?: 'text' | 'live_voice' | 'disabled';
@@ -142,6 +145,13 @@ export default function AskBlock({
   );
 
   const [inputValue, setInputValue] = useState('');
+  const reportEnabled = askMode === 'text' && !preview_mode;
+  const reportBody =
+    reportEnabled && REPORT_PREFIX.test(inputValue)
+      ? inputValue.slice(REPORT_COMMAND.length + 1)
+      : null;
+  const reportSubmissionRef = useRef(false);
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const {
     images: attachedImages,
     setImages: setAttachedImages,
@@ -292,14 +302,63 @@ export default function AskBlock({
     [element_bid, setAskList],
   );
 
+  const submitReport = useCallback(
+    async (body: string, submissionMethod: AskSubmissionMethod) => {
+      if (!body.trim()) {
+        toast({ title: t('module.auth.contentEmpty') });
+        return;
+      }
+
+      reportSubmissionRef.current = true;
+      setIsSubmittingReport(true);
+      try {
+        void trackEvent('learner_report_submit_attempt', {
+          submission_method: submissionMethod,
+        });
+      } catch {}
+
+      let outcome: 'success' | 'failed' = 'failed';
+      try {
+        await apiService.submitFeedback(
+          { feedback: body },
+          { skipErrorToast: true },
+        );
+        outcome = 'success';
+        setInputValue(current => (current === inputValue ? '' : current));
+        toast({ title: t('module.auth.feedbackSubmitted') });
+      } catch (error) {
+        toast({
+          title: t('module.chat.reportSubmitFailed'),
+          'data-failure-category': requestFailureCategory(error),
+          variant: 'destructive',
+        });
+      } finally {
+        reportSubmissionRef.current = false;
+        setIsSubmittingReport(false);
+        try {
+          void trackEvent('learner_report_submit_result', {
+            submission_method: submissionMethod,
+            outcome,
+          });
+        } catch {}
+      }
+    },
+    [inputValue, t, trackEvent],
+  );
+
   const handleSendCustomQuestion = useCallback(async () => {
     const submissionMethod = pendingSubmissionMethodRef.current;
     pendingSubmissionMethodRef.current = 'button';
+    if (reportSubmissionRef.current || askMode === 'disabled') return;
+    if (reportBody !== null) {
+      await submitReport(reportBody, submissionMethod);
+      return;
+    }
+
     const question = isLive
       ? inputValue.trim()
       : composeLearnerImages(inputValue.trim(), attachedImages);
     if (imagesUploading) return;
-    if (askMode === 'disabled') return;
     if (isLive) {
       if (!question || !liveVoice || liveSubmissionRef.current) return;
       if (question.length > 8000) {
@@ -404,7 +463,11 @@ export default function AskBlock({
         }
         return next;
       });
-      setInputValue(splitLearnerImages(question).text);
+      setInputValue(current =>
+        reportEnabled && REPORT_PREFIX.test(current)
+          ? current
+          : splitLearnerImages(question).text,
+      );
       setAttachedImages(submittedImages);
     };
     const finishSuccessfulExchange = () => {
@@ -568,6 +631,9 @@ export default function AskBlock({
     creditInsufficientAudience,
     element_bid,
     inputValue,
+    reportBody,
+    reportEnabled,
+    submitReport,
     dismissAskInputFocus,
     showOutputInProgressToast,
     finalizeStreamingMessage,
@@ -922,7 +988,11 @@ export default function AskBlock({
         ref={inputWrapperRef}
         onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
+        <div
+          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
+          aria-busy={isSubmittingReport || undefined}
+          className={reportBody !== null ? styles.reportComposer : undefined}
+        >
           {isLive && liveVoice ? (
             <LiveVoiceAskInput
               controller={liveVoice}
@@ -939,26 +1009,56 @@ export default function AskBlock({
             <MarkdownFlowInput
               showImageInput={!isLive}
               imageInput={
-                !isLive
+                !isLive && reportBody === null
                   ? { ...imageInput, disabled: isStreamingRef.current }
                   : undefined
               }
-              disabled={isLive}
+              disabled={isLive || isSubmittingReport}
               locale={markdownFlowLocale}
               lang=''
+              dir={
+                reportBody !== null
+                  ? isRtlLocale(hostLanguage)
+                    ? 'rtl'
+                    : 'ltr'
+                  : undefined
+              }
               placeholder={t('module.chat.liveVoicePlaceholder')}
               title={t('module.chat.askContent')}
+              sendButtonLabel={
+                reportBody !== null ? t('module.chat.sendReport') : undefined
+              }
               value={inputValue}
               onChange={handleInputChange}
               onSend={handleSendCustomQuestion}
               sendShortcut={mobileStyle ? 'none' : 'enter'}
               className={cn(
                 styles.inputGroup,
-                isStreamingRef.current ? styles.isSending : '',
+                reportBody !== null && styles.reportInput,
+                reportBody === null &&
+                  isStreamingRef.current &&
+                  styles.isSending,
               )}
             />
           )}
+          {reportBody !== null && (
+            <div
+              className={styles.reportMirror}
+              aria-hidden='true'
+            >
+              <span className={styles.reportCommand}>{REPORT_COMMAND}</span>
+              {inputValue.slice(REPORT_COMMAND.length)}
+            </div>
+          )}
         </div>
+        {reportBody !== null && (
+          <p
+            className={styles.reportDestination}
+            role='status'
+          >
+            {t('module.chat.reportDestination')}
+          </p>
+        )}
         {isLive && liveVoice ? (
           <LiveVoiceAskControls
             controller={liveVoice}

@@ -17,7 +17,15 @@ import { useAskStateStore } from './use-ask-state-store';
 import { mockLiveVoiceController } from '@/components/live-ask/live-voice-ask.test-support';
 
 const mockTrackEvent = jest.fn();
+const mockSubmitFeedback = jest.fn();
 let mockLanguage = 'zh-CN';
+
+jest.mock('@/api', () => ({
+  __esModule: true,
+  default: {
+    submitFeedback: (...args: unknown[]) => mockSubmitFeedback(...args),
+  },
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -90,6 +98,7 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     onSend,
     sendShortcut,
     textareaClassName,
+    sendButtonLabel = 'send',
   }: {
     disabled?: boolean;
     locale?: string;
@@ -99,6 +108,7 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     onSend: () => void;
     sendShortcut?: 'enter' | 'none';
     textareaClassName?: string;
+    sendButtonLabel?: string;
   }) => (
     <div
       data-testid='ask-input-wrapper'
@@ -123,7 +133,12 @@ jest.mock('markdown-flow-ui/renderer', () => ({
           }
         }}
       />
-      <button onClick={onSend}>send</button>
+      <button
+        disabled={disabled}
+        onClick={onSend}
+      >
+        {sendButtonLabel}
+      </button>
     </div>
   ),
 }));
@@ -848,6 +863,131 @@ describe('AskBlock', () => {
     });
     expect(mockTrackEvent.mock.calls[0][1]).not.toHaveProperty('content');
     expect(mockTrackEvent.mock.calls[0][1]).not.toHaveProperty('shifu_bid');
+  });
+
+  describe('reporting from text Ask', () => {
+    const renderComposer = (preview_mode = false) =>
+      render(
+        <AskBlock
+          isExpanded
+          preview_mode={preview_mode}
+          shifu_bid='shifu-1'
+          outline_bid='lesson-1'
+          element_bid='block-1'
+        />,
+      );
+    const reportButton = () =>
+      screen.getByRole('button', { name: 'module.chat.sendReport' });
+
+    beforeEach(() => mockSubmitFeedback.mockReset());
+
+    it('highlights only the command and sends multiline feedback outside Ask', async () => {
+      mockIsCurrentUserCourseOwner = null;
+      let finishReport!: (id: number) => void;
+      mockSubmitFeedback.mockImplementationOnce(
+        () =>
+          new Promise<number>(resolve => {
+            finishReport = resolve;
+          }),
+      );
+      renderComposer();
+      const input = screen.getByLabelText('ask-input');
+      fireEvent.change(input, { target: { value: '/report' } });
+      expect(screen.getByText('/report', { selector: 'span' })).toHaveClass(
+        'reportCommand',
+      );
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'module.chat.reportDestination',
+      );
+      fireEvent.click(reportButton());
+      expect(mockSubmitFeedback).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+
+      const body = 'The slide is blank.\n\nPlease check the diagram.';
+      fireEvent.change(input, { target: { value: `/report\n${body}` } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.click(reportButton());
+      expect(mockSubmitFeedback).toHaveBeenCalledTimes(1);
+      expect(mockSubmitFeedback).toHaveBeenCalledWith(
+        { feedback: body },
+        { skipErrorToast: true },
+      );
+      expect(input).toHaveValue(`/report\n${body}`);
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_report_submit_attempt', { submission_method: 'keyboard' }],
+      ]);
+
+      await act(async () => finishReport(42));
+
+      expect(input).toHaveValue('');
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      expect(useAskStateStore.getState().askListByAnchorElementBid).toEqual({});
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'module.auth.feedbackSubmitted',
+        }),
+      );
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_report_submit_attempt', { submission_method: 'keyboard' }],
+        [
+          'learner_report_submit_result',
+          { submission_method: 'keyboard', outcome: 'success' },
+        ],
+      ]);
+    });
+
+    it('keeps a failed draft and sends it on retry even when tracking fails', async () => {
+      mockSubmitFeedback.mockRejectedValueOnce(new Error('Network failure'));
+      mockSubmitFeedback.mockResolvedValueOnce(42);
+      renderComposer();
+      const input = screen.getByLabelText('ask-input');
+      const draft = '/report Please fix the diagram.';
+      fireEvent.change(input, { target: { value: draft } });
+      fireEvent.click(reportButton());
+
+      await waitFor(() => expect(reportButton()).toBeEnabled());
+      expect(input).toHaveValue(draft);
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'module.chat.reportSubmitFailed',
+          variant: 'destructive',
+        }),
+      );
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['learner_report_submit_attempt', { submission_method: 'button' }],
+        [
+          'learner_report_submit_result',
+          { submission_method: 'button', outcome: 'failed' },
+        ],
+      ]);
+
+      mockTrackEvent.mockImplementationOnce(() => {
+        throw new Error('Tracking unavailable');
+      });
+      fireEvent.click(reportButton());
+      await waitFor(() => expect(input).toHaveValue(''));
+      expect(mockSubmitFeedback.mock.calls[0]).toEqual(
+        mockSubmitFeedback.mock.calls[1],
+      );
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['/reporting a question', false],
+      ['Can I use /report here?', false],
+      [' /report with a leading space', false],
+      ['/report preview text', true],
+    ])('routes %s through ordinary Ask (preview=%s)', (draft, previewMode) => {
+      renderComposer(previewMode);
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: draft },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      expect(mockSubmitFeedback).not.toHaveBeenCalled();
+      expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+      expect(mockTrackEvent.mock.calls[0][0]).toBe('learner_follow_up_submit');
+    });
   });
 
   it('tracks an accepted mobile button submission and isolates tracking failures', async () => {

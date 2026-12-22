@@ -6,6 +6,78 @@
   }
 }
 
+.reportComposer {
+  position: relative;
+  --report-send-width: 38px;
+}
+
+.reportInput {
+  // Keep the library's text input mounted when the command is entered or erased.
+  input[type='file'] + button {
+    display: none;
+  }
+
+  textarea {
+    position: relative;
+    z-index: 1;
+    color: transparent;
+    caret-color: #0a0a0a;
+    -webkit-text-fill-color: transparent;
+  }
+
+  textarea::selection {
+    background-color: rgb(37 99 235 / 25%);
+  }
+
+  > span > button:last-child {
+    inline-size: calc(var(--report-send-width) - 6px);
+    margin-inline: 3px;
+  }
+}
+
+.reportInput textarea,
+.reportMirror {
+  padding: 6px 0;
+  padding-inline-start: 12px;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.reportMirror {
+  // Match the textarea's text area for wrapping and bidirectional text.
+  position: absolute;
+  inset: 1px;
+  inset-inline-end: calc(1px + var(--report-send-width));
+  overflow: hidden;
+  color: #0a0a0a;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.reportCommand {
+  color: #1d4ed8;
+}
+
+.reportDestination {
+  margin: 4px 12px 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+@media (forced-colors: active) {
+  .reportInput textarea {
+    color: CanvasText;
+    caret-color: CanvasText;
+    -webkit-text-fill-color: CanvasText;
+  }
+
+  .reportMirror {
+    display: none;
+  }
+}
+
 .askBlock {
   background: rgba(235, 235, 235, 0.5);
   border-radius: 8px;
