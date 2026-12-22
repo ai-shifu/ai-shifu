@@ -39,21 +39,12 @@ def _repeated_anchor_aliases(anchor: LearnGeneratedElement) -> dict[str, str]:
 
     from flaskr.service.learn.elements.history import (
         _load_interaction_user_input_by_block_bid,
+        load_attempt_interaction_rows,
     )
 
-    controls = LearnGeneratedElement.query.filter_by(
-        progress_record_bid=anchor.progress_record_bid,
-        user_bid=anchor.user_bid,
-        shifu_bid=anchor.shifu_bid,
-        outline_item_bid=anchor.outline_item_bid,
-        event_type="element",
-        element_type=ElementType.INTERACTION.value,
-        deleted=0,
-        status=1,
-    ).all()
     aliases_by_progress: dict[str, dict[str, str]] = {}
     _load_interaction_user_input_by_block_bid(
-        controls, repeated_controls=aliases_by_progress
+        load_attempt_interaction_rows(anchor), repeated_controls=aliases_by_progress
     )
     return aliases_by_progress.get(anchor.progress_record_bid, {})
 

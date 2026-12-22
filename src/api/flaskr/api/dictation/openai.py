@@ -77,7 +77,7 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
         return None
     if (
         not key
-        or endpoint.scheme not in {"https", "http"}
+        or endpoint.scheme != "https"
         or not endpoint.host
         or endpoint.userinfo
         or endpoint.query

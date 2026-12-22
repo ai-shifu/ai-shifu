@@ -42,6 +42,27 @@ def catalog() -> DictationCatalog:
 
 
 @pytest.mark.parametrize(
+    "base_url", ["http://speech.invalid/v1", "http://127.0.0.1:8080/v1"]
+)
+def test_catalog_rejects_plain_http_for_openai_dictation(base_url: str) -> None:
+    app = Flask(__name__)
+    app.config.update(
+        DICTATION_ENABLED=True,
+        DICTATION_MODEL_1_ID="openai/gpt-transcribe",
+        OPENAI_API_KEY="synthetic-key",
+        OPENAI_BASE_URL=base_url,
+    )
+
+    register_dictation_catalog(app)
+
+    catalog = get_dictation_catalog(app)
+    assert catalog.enabled
+    assert not catalog.ready
+    assert catalog.options()[0]["available"] is False
+    assert catalog.resolve("1").model is None
+
+
+@pytest.mark.parametrize(
     ("slot", "model", "body", "expected"),
     [
         (

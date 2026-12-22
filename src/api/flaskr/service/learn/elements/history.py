@@ -181,6 +181,32 @@ def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -
     )
 
 
+def load_attempt_interaction_rows(
+    anchor: LearnGeneratedElement,
+) -> list[LearnGeneratedElement]:
+    """Load active saved interaction rows scoped to the anchor's attempt."""
+    return LearnGeneratedElement.query.filter_by(
+        progress_record_bid=anchor.progress_record_bid,
+        user_bid=anchor.user_bid,
+        shifu_bid=anchor.shifu_bid,
+        outline_item_bid=anchor.outline_item_bid,
+        event_type="element",
+        element_type=ElementType.INTERACTION.value,
+        deleted=0,
+        status=1,
+    ).all()
+
+
+def is_teaching_dictation_anchor(row: LearnGeneratedElement) -> bool:
+    """Recognize stored teaching elements, including final lesson controls."""
+    if row.role == "ui":
+        return row.element_type == ElementType.INTERACTION.value and bool(row.is_final)
+    return row.role == "teacher" and row.element_type not in {
+        ElementType.ASK.value,
+        ElementType.ANSWER.value,
+    }
+
+
 def is_pending_lesson_answer(anchor: LearnGeneratedElement) -> bool:
     """Check that the retained lesson has not advanced past this answer."""
     scope = {
@@ -221,11 +247,30 @@ def is_pending_lesson_answer(anchor: LearnGeneratedElement) -> bool:
             .first()
         )
         return current is not None and current.id == anchor.id
-    if latest.generated_block_bid != anchor.generated_block_bid:
-        return False
-    return not (
-        latest.type == BLOCK_TYPE_MDINTERACTION_VALUE
-        and (latest.generated_content or "").strip()
+    if latest.type == BLOCK_TYPE_MDINTERACTION_VALUE:
+        return (
+            latest.generated_block_bid == anchor.generated_block_bid
+            and not (latest.generated_content or "").strip()
+        )
+    if latest.generated_block_bid == anchor.generated_block_bid:
+        return True
+
+    # Reloaded history keeps the first element ID for a question that is
+    # reissued. Require a proven alias on the latest turn in this attempt.
+    controls = load_attempt_interaction_rows(anchor)
+    repeated_controls: dict[str, dict[str, str]] = {}
+    _load_interaction_user_input_by_block_bid(
+        controls, repeated_controls=repeated_controls
+    )
+    aliases = repeated_controls.get(anchor.progress_record_bid, {})
+    anchor_bid = anchor.target_element_bid or anchor.element_bid
+    original_bid = aliases.get(anchor_bid, anchor_bid)
+    return any(
+        row.generated_block_bid == latest.generated_block_bid
+        and is_teaching_dictation_anchor(row)
+        and row.is_final
+        and aliases.get(row.target_element_bid or row.element_bid) == original_bid
+        for row in controls
     )
 
 
@@ -963,9 +1008,7 @@ def get_listen_element_record(
                 if latest_progress is not None
                 and row.progress_record_bid == latest_progress.progress_record_bid
                 and row.event_type == "element"
-                and row.role == "teacher"
-                and row.element_type
-                not in {ElementType.ASK.value, ElementType.ANSWER.value}
+                and is_teaching_dictation_anchor(row)
                 for bid in (row.element_bid, row.target_element_bid)
                 if bid
             }

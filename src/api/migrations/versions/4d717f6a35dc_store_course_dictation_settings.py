@@ -28,7 +28,7 @@ def _columns(table: str) -> set[str]:
 def upgrade() -> None:
     """Default all existing courses to off and slot 1."""
     for table in _COURSE_TABLES:
-        columns = _columns(table)
+        columns = {"dictation_model"} if op.get_context().as_sql else _columns(table)
         with op.batch_alter_table(table) as batch_op:
             if "dictation_enabled" not in columns:
                 batch_op.add_column(
@@ -57,7 +57,11 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Restore the prototype schema with its empty selection default."""
     for table in reversed(_COURSE_TABLES):
-        columns = _columns(table)
+        columns = (
+            {"dictation_enabled", "dictation_model_slot"}
+            if op.get_context().as_sql
+            else _columns(table)
+        )
         with op.batch_alter_table(table) as batch_op:
             if "dictation_model" not in columns:
                 batch_op.add_column(

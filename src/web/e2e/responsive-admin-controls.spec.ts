@@ -550,6 +550,17 @@ test('Course Settings preserve a removed dictation slot until the teacher select
   let rawSlot = '9';
   let catalogReads = 0;
   let title = 'Introduction to algebra';
+  const initialAsk = {
+    ask_enabled_status: 5102,
+    ask_model: '4',
+    ask_system_prompt: 'Use the glossary for follow-up answers.',
+    ask_provider_config: {
+      provider: 'llm',
+      mode: 'provider_only',
+      config: { custom_setting: 'kept' },
+    },
+  };
+  const ask = { ...initialAsk };
   const saved: Array<Record<string, unknown>> = [];
 
   await openAdminPage(page, '/shifu/course-1', 'en-US', async (route, data) => {
@@ -588,12 +599,16 @@ test('Course Settings preserve a removed dictation slot until the teacher select
       active = update.dictation_enabled ?? active;
       rawSlot = update.dictation_model_slot ?? rawSlot;
       title = update.name ?? title;
+      for (const key of Object.keys(ask) as Array<keyof typeof ask>) {
+        if (key in update) Object.assign(ask, { [key]: update[key] });
+      }
     }
     await route.fulfill({
       json: {
         code: 0,
         data: {
           ...(data as object),
+          ...ask,
           name: title,
           keywords: ['Algebra'],
           price: 0,
@@ -619,6 +634,21 @@ test('Course Settings preserve a removed dictation slot until the teacher select
   await settings.click();
   await expect(toggle).toBeChecked();
   await expect(selector).toHaveText('Everyday speech');
+  await toggle.click();
+  await expect
+    .poll(() => saved.at(-1))
+    .toMatchObject({ dictation_enabled: false });
+  expect(ask).toEqual(initialAsk);
+  await toggle.click();
+  await expect
+    .poll(() => saved.at(-1))
+    .toMatchObject({ dictation_enabled: true });
+  expect(ask).toEqual(initialAsk);
+  await save.click();
+  await expect(drawer).toBeHidden();
+  expect(ask).toEqual(initialAsk);
+
+  await settings.click();
   await drawer.getByRole('textbox', { name: 'Course name' }).fill('Algebra 2');
   await save.click();
   await expect(drawer).toBeHidden();
