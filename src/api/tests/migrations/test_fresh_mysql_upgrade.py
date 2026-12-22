@@ -1,6 +1,7 @@
 """Verify a fresh MySQL database upgrades to the single Alembic head."""
 
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -43,6 +44,66 @@ def test_alembic_migrations_have_single_head() -> None:
     heads = ScriptDirectory.from_config(config).get_heads()
 
     assert len(heads) == 1
+
+
+@pytest.mark.parametrize(
+    ("direction", "start", "end", "actions"),
+    [
+        (
+            "upgrade",
+            "85f01d003eae",
+            "4d717f6a35dc",
+            (
+                "ADD COLUMN dictation_enabled SMALLINT NOT NULL DEFAULT '0'",
+                "ADD COLUMN dictation_model_slot VARCHAR(9) NOT NULL DEFAULT '1'",
+                "DROP COLUMN dictation_model;",
+            ),
+        ),
+        (
+            "downgrade",
+            "4d717f6a35dc",
+            "85f01d003eae",
+            (
+                "ADD COLUMN dictation_model VARCHAR(64) NOT NULL DEFAULT ''",
+                "DROP COLUMN dictation_model_slot;",
+                "DROP COLUMN dictation_enabled;",
+            ),
+        ),
+    ],
+)
+def test_course_dictation_offline_mysql_sql(
+    direction: str, start: str, end: str, actions: tuple[str, ...]
+) -> None:
+    script = (
+        _migration_subprocess_script()
+        .replace(
+            "from flask_migrate import upgrade",
+            f"from flask_migrate import {direction}",
+        )
+        .replace(
+            'upgrade("migrations")',
+            f'{direction}("migrations", "{start}:{end}", sql=True)',
+        )
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=API_ROOT,
+        check=False,
+        env={
+            **os.environ,
+            "SQLALCHEMY_DATABASE_URI": "mysql+pymysql://offline:offline@127.0.0.1:9/offline",
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    sql = re.sub(r" COMMENT '[^']*'", "", result.stdout)
+    assert sql.count("ALTER TABLE shifu_") == 6
+    for table in ("shifu_draft_shifus", "shifu_published_shifus"):
+        for action in actions:
+            assert f"ALTER TABLE {table} {action}" in sql
+    assert f"SET version_num='{end}'" in sql
 
 
 def _get_base_mysql_uri() -> str:

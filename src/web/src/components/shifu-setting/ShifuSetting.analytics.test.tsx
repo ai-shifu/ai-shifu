@@ -869,12 +869,10 @@ describe('ShifuSettingDialog analytics producer', () => {
       expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
         expect.objectContaining({
           name: edited ? 'Updated course name' : 'Private course name',
-          ask_provider_config: {
-            provider: 'llm',
-            mode: 'provider_only',
-            config: { api_key: 'private-provider-secret' },
-          },
         }),
+      );
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'creator_shifu_setting_save',
@@ -950,14 +948,8 @@ describe('ShifuSettingDialog analytics producer', () => {
       fireEvent.click(screen.getByLabelText('close-settings'));
 
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
-      expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
-        expect.objectContaining({
-          ask_provider_config: {
-            provider: 'llm',
-            mode: 'provider_only',
-            config: { live_voice: 'Puck' },
-          },
-        }),
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
       );
       await waitFor(() => {
         expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -1193,11 +1185,9 @@ describe('ShifuSettingDialog analytics producer', () => {
       fireEvent.change(name, { target: { value: 'Updated title' } });
       fireEvent.submit(name.closest('form')!);
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
-      expect(mockSaveShifuDetail.mock.calls[0][0].ask_provider_config).toEqual({
-        provider: 'coze_workflow',
-        mode: 'provider_only',
-        config: persisted,
-      });
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
+      );
       await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'creator_shifu_setting_save',
@@ -1299,14 +1289,8 @@ describe('ShifuSettingDialog analytics producer', () => {
       );
       fireEvent.click(screen.getByLabelText('close-settings'));
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
-      expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
-        expect.objectContaining({
-          ask_provider_config: {
-            provider: 'dify',
-            mode: 'provider_only',
-            config: { api_key: 'saved-secret', inputs: { lesson: 1 } },
-          },
-        }),
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
       );
     },
   );

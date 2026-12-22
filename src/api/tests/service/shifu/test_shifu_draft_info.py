@@ -1054,7 +1054,10 @@ def test_dictation_settings_read_write_and_preserve_removed_slot(
     from uuid import uuid4
 
     from flaskr.api.dictation import register_dictation_catalog
+    from flaskr.dao.uow import unit_of_work
+    from flaskr.service.learn.live_ask_config import GEMINI_LIVE_MODEL_ID
     from flaskr.service.shifu import shifu_draft_funcs as module
+    from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 
     bid = uuid4().hex
     owner = "dictation-owner"
@@ -1063,11 +1066,23 @@ def test_dictation_settings_read_write_and_preserve_removed_slot(
     _mock_route_user(monkeypatch, owner)
     _mock_route_permission(monkeypatch, {"view": True, "edit": True})
     monkeypatch.setattr(module, "check_text_with_risk_control", lambda *_args: None)
+    legacy_ask = {
+        "provider": "llm",
+        "mode": "provider_only",
+        "config": {"live_voice": "retired-voice"},
+    }
+    with app.app_context(), unit_of_work():
+        draft = module.get_latest_shifu_draft(bid)
+        draft.ask_enabled_status = ASK_MODE_DISABLE
+        draft.ask_llm = GEMINI_LIVE_MODEL_ID
+        draft.ask_llm_system_prompt = "Use the course glossary."
+        draft.ask_provider_config = json.dumps(legacy_ask)
     for name, value in {
         "DICTATION_ENABLED": True,
         "DICTATION_MODEL_1_ID": "openai/test-default",
         "DICTATION_MODEL_3_ID": "unregistered/test-unusable",
         "OPENAI_API_KEY": "sandbox-key",
+        "OPENAI_BASE_URL": "https://speech.invalid/v1",
     }.items():
         monkeypatch.setitem(app.config, name, value)
     monkeypatch.setitem(app.extensions, "dictation_catalog", None)
@@ -1088,6 +1103,10 @@ def test_dictation_settings_read_write_and_preserve_removed_slot(
     assert selected["dictation_enabled"] is True
     assert selected["dictation_model_slot"] == selected["dictation_model_index"] == "3"
     assert selected["dictation_model_fallback"] is False
+    assert selected["ask_enabled_status"] == ASK_MODE_DISABLE
+    assert selected["ask_model"] == GEMINI_LIVE_MODEL_ID
+    assert selected["ask_system_prompt"] == "Use the course glossary."
+    assert selected["ask_provider_config"] == legacy_ask
 
     monkeypatch.setitem(app.config, "DICTATION_MODEL_3_ID", "")
     register_dictation_catalog(app)

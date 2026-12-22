@@ -17,7 +17,10 @@ from flaskr.service.learn.dictation import (
     dictation_model,
     transcribe_recording,
 )
-from flaskr.service.learn.elements.history import is_pending_lesson_answer
+from flaskr.service.learn.elements.history import (
+    is_pending_lesson_answer,
+    is_teaching_dictation_anchor,
+)
 from flaskr.service.learn.learn_dtos import ElementType
 from flaskr.service.learn.lesson_request import (
     lesson_ask_info,
@@ -37,8 +40,7 @@ if TYPE_CHECKING:
 
 def _require_answer_input(anchor: LearnGeneratedElement) -> None:
     if (
-        anchor.role != "teacher"
-        or anchor.element_type != ElementType.INTERACTION.value
+        anchor.element_type != ElementType.INTERACTION.value
         or not anchor.is_final
         or not is_pending_lesson_answer(anchor)
     ):
@@ -102,8 +104,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         )
         if (
             anchor.progress_record_bid != source.progress_record_bid
-            or anchor.role != "teacher"
-            or anchor.element_type in {ElementType.ASK.value, ElementType.ANSWER.value}
+            or not is_teaching_dictation_anchor(anchor)
         ):
             raise_param_error("anchor_element_bid")
         model = dictation_model(app, source.course)

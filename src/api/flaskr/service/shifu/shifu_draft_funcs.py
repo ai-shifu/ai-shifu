@@ -650,7 +650,9 @@ def save_shifu_draft_info(
             ask_system_prompt = shifu_draft.ask_llm_system_prompt if shifu_draft else ""
         ask_system_prompt = ask_system_prompt or ""
 
-        if ask_provider_config is None and not is_live_ask_model(ask_model):
+        if ask_provider_config is None and (
+            not ask_model_provided or not is_live_ask_model(ask_model)
+        ):
             serialized_ask_provider_config = (
                 getattr(shifu_draft, "ask_provider_config", "{}") or "{}"
                 if shifu_draft

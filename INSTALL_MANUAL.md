@@ -473,9 +473,11 @@ DICTATION_MODEL_3_NAME=Mini speech transcription
 ```
 
 The OpenAI integration shares `OPENAI_API_KEY` and uses `OPENAI_BASE_URL` when
-configured. A compatible endpoint must accept multipart WAV at
-`/audio/transcriptions`. The API checks readiness locally, so verify that the
-vendor actually offers every model configured for your deployment.
+configured. OpenAI dictation requires an HTTPS base URL, including for local
+proxies. A compatible endpoint must accept multipart WAV at
+`/audio/transcriptions`. An HTTP base URL makes OpenAI dictation slots
+unavailable. The API checks readiness locally, so verify that the vendor
+actually offers every model configured for your deployment.
 
 To offer Qwen dictation, add a slot for a model that supports DashScope's
 completed-recording HTTP API.
@@ -607,6 +609,15 @@ want to restore trial choices, export the existing `id`, `shifu_bid` and
 `shifu_published_shifus` and keep the old deployment configuration securely.
 The upgrade removes the physical ID column. A downgrade recreates that column
 with empty values. Restore the pre-upgrade backup for a full rollback.
+
+To review SQL for the course settings migration on MySQL, run these commands
+from `src/api` in the configured Flask environment. The starting database
+schema must match the first revision in the range.
+
+```bash
+FLASK_APP=app.py flask db upgrade 85f01d003eae:4d717f6a35dc --sql
+FLASK_APP=app.py flask db downgrade 4d717f6a35dc:85f01d003eae --sql
+```
 
 Replace `FOLLOW_UP_DICTATION_ENABLED` with the new switch and configure
 `DICTATION_MODEL_1_ID` explicitly in place of `FOLLOW_UP_DICTATION_MODEL`.
