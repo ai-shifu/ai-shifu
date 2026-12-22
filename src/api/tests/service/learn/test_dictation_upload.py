@@ -390,13 +390,16 @@ def test_retained_availability_stays_current_and_respects_deployment_suspension(
 @pytest.mark.parametrize(
     "lesson", [True, False], indirect=True, ids=["preview", "published"]
 )
-def test_follow_up_uses_its_own_permission_and_the_retained_model(
+def test_both_inputs_use_one_retained_model_with_independent_permissions(
     lesson: Lesson,
 ) -> None:
     response = lesson.upload(input_kind="follow_up")
     assert response.get_json()["code"] != 0
     lesson.provider.assert_not_called()
     lesson.redis.eval.assert_not_called()
+
+    answer = lesson.upload()
+    assert answer.get_json().get("data") == {"text": "Editable text."}
 
     with lesson.app.app_context(), unit_of_work():
         model = DraftShifu if lesson.preview else PublishedShifu
@@ -406,8 +409,10 @@ def test_follow_up_uses_its_own_permission_and_the_retained_model(
     assert response.get_json().get("data") == {"text": "Editable text."}, (
         response.get_json()
     )
-    lesson.provider.assert_called_once()
-    assert lesson.provider.call_args.args[0] == "selected"
+    assert [call.args[0] for call in lesson.provider.call_args_list] == [
+        "selected",
+        "selected",
+    ]
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)

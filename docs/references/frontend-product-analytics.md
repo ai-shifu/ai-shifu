@@ -869,3 +869,27 @@ it. Review the funnel separately for text and Live-enabled Ask composers.
 - Use the shared tracker on the user action and terminal transition.
   Tracking failures leave the draft and submission flow unaffected. These
   names match the unreleased prototype, with no backfill or dual write.
+
+## Learner answer dictation
+
+Review weekly Umami counts by reading and listening mode to measure how often
+dictating an answer yields usable text and whether learners ask to edit or
+send it. Count eligible learners and guests on active editable lesson answers.
+Exclude teacher previews, disabled or hidden inputs, print surfaces and voice
+chat. Follow-up permission has no bearing on eligibility.
+
+- `learner_answer_dictation_attempt` fires once per accepted microphone
+  activation before requesting permission. Repeated activations while that
+  operation is pending do not count.
+- `learner_answer_dictation_result` fires once when the operation settles.
+  A usable transcript is `success` independently of text submission. Capture,
+  upload and transcription errors are `failed`. Silence, short recordings,
+  cancellations and stale results are `cancelled`. Discard a pending event
+  when the learner identity changes.
+- The attempt payload contains only `mode` with `read` or `listen`. Results
+  add `action` with `stop`, `send` or `none`, and `outcome` with `success`,
+  `failed` or `cancelled`. Automatic stop is `stop`. Cancellation after Stop
+  or Send retains that action. The producer excludes all other fields.
+- Use the shared tracker without waiting for delivery. A tracking failure
+  leaves draft editing and submission available. The event names match the
+  unreleased prototype and require no backfill or dual emission.

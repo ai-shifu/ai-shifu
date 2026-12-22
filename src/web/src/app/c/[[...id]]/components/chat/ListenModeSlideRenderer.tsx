@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/Popover';
 import { lessonFeedbackInteractionDefaultValueOptions } from '@/lib/lesson-feedback-interaction-defaults';
 import { resolveInteractionSubmission } from '@/lib/interaction-user-input';
+import { LessonAnswerDictation } from '@/components/follow-up-dictation/LessonAnswerDictation';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,
@@ -1325,13 +1326,16 @@ const ListenModeSlideRenderer = ({
 
     return markerStepList[playbackState.currentStepIndex];
   }, [markerStepList, playbackState.currentStepIndex]);
-  const imageTarget = currentMarkerStepElement as
-    | ListenSlideElement
-    | undefined;
-  const savedImages = splitInteractionImages(
-    items.find(item => item.element_bid === imageTarget?.blockBid)?.user_input,
-  ).images;
-  const { imageInput } = useLearnerImages(
+  // The player reports its active block directly. Playback state can reset
+  // its step index when a marker sequence is first loaded.
+  const imageTarget = markerStepList.find(
+    element => element.blockBid === currentStepBlockBid,
+  );
+  const answerItem = items.find(
+    item => item.element_bid === imageTarget?.blockBid,
+  );
+  const savedImages = splitInteractionImages(answerItem?.user_input).images;
+  const { imageInput, images } = useLearnerImages(
     `${lessonId}:${imageTarget?.blockBid ?? ''}`,
     'answer',
     previewMode,
@@ -2615,6 +2619,26 @@ const ListenModeSlideRenderer = ({
             ? createPortal(desktopAskOverlay, fullscreenPortalContainer)
             : desktopAskOverlay
           : null}
+        {acceptsImages &&
+          answerItem?.isDictationAnchor === true &&
+          !answerItem.user_input?.trim() &&
+          !interactionInputMap[answerItem.element_bid]?.trim() &&
+          imageTarget?.blockBid &&
+          shifuBid &&
+          lessonId && (
+            <LessonAnswerDictation
+              root={slideShellRef}
+              mode='listen'
+              target={{
+                shifuBid,
+                outlineBid: lessonId,
+                elementBid: imageTarget.blockBid,
+                preview: previewMode,
+              }}
+              attachments={images}
+              uploading={imagesUploading}
+            />
+          )}
         <Slide
           showImageInput={acceptsImages}
           imageInput={
