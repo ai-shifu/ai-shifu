@@ -862,7 +862,8 @@ it. Review the funnel separately for text and Live-enabled Ask composers.
   activations during the same attempt, and voice chat.
 - Emit `learner_follow_up_dictation_result` once when the activation settles.
   A usable transcript is `success` independently of the text submission
-  outcome. A capture, upload or transcription failure is `failed`.
+  outcome. A capture, upload or transcription failure is `failed`, including
+  a newly disabled course or an unavailable transcription model.
   Silence, short recordings, explicit cancellation and stale results are
   `cancelled`. Learner replacement cancels the activation while the original
   tracking identity still owns its terminal event.
@@ -889,8 +890,9 @@ chat. Follow-up permission has no bearing on eligibility.
   operation is pending do not count.
 - `learner_answer_dictation_result` fires once when the operation settles.
   A usable transcript is `success` independently of text submission. Capture,
-  upload and transcription errors are `failed`. Silence, short recordings,
-  cancellations and stale results are `cancelled`. Learner replacement
+  upload and transcription errors are `failed`, including configuration
+  rejections. Silence, short recordings, cancellations and stale results
+  are `cancelled`. Learner replacement
   cancels the activation while the original tracking identity still owns
   its terminal event.
 - The attempt payload contains only `mode` with `read` or `listen`. Results

@@ -504,7 +504,7 @@ makes courses using that slot fall back to slot 1 while keeping their saved
 choice. A configured but unusable slot stays unavailable for courses that
 select it.
 
-Restart the API after changing dictation configuration. Recreate Compose
+Restart the API after changing the deployment configuration. Recreate Compose
 containers to load environment-file changes. Teachers then enable dictation
 on each course and may choose an available slot. The default limits are 30
 admitted attempts per learner and 600 across the site in a fixed UTC hour.
@@ -515,14 +515,39 @@ timeouts, or cancellations after dispatch. The API admits one call and
 gives the bound adapter up to 30 seconds. Invalid uploads and denied access
 leave both allowances intact.
 
+### Course publication
+
+Publishing applies the dictation switch and model slot to all learners,
+including those who resume an earlier lesson. Teachers can preview draft
+settings with preview permission. Unpublished edits have no effect on the
+published course. Teacher changes take effect on publication without a
+server restart. Course content, progress, history and follow-up permissions
+remain tied to the learner's attempt.
+
+Course and lesson loads determine whether to show the microphone. An open
+page may show an outdated control until the next load or rejection. Every
+upload checks the current publication or authorized draft, even if the
+learner started recording before the change. An admitted request finishes
+with its original model.
+
+| API error | Meaning |
+| --- | --- |
+| `server.learn.dictationDisabled` (4025) | The teacher switched off dictation for the course. |
+| `server.learn.dictationUnavailable` (4026) | Dictation is enabled but the deployment cannot resolve a usable model after applying the slot fallback rules. |
+
+Both errors discard the recording, leave the draft editable and hide the
+dictation microphone until the course reloads. The server makes no provider
+call, reserves no quota and records no usage. The browser shows a localized
+explanation and never retries the upload.
+
 ### Audio handling
 
 The learner path accepts one recording of mono 16 kHz PCM16 from 250 milliseconds
 through 120 seconds. The browser uses the same origin as the lesson. For split
 deployments, set `HOST_URL` to the learner site's origin. The API wraps the
-samples in WAV and sends them to the provider selected by the authorized
-course revision. nginx and the API can use bounded temporary files while
-receiving a multipart upload. They release the files as the request ends.
+samples in WAV and sends them to the provider selected for that request.
+nginx and the API can use bounded temporary files while receiving a
+multipart upload. They release the files as the request ends.
 An invocation already sent to a provider can finish after the learner leaves.
 The API returns uncached text and omits request and response bodies from
 diagnostics. Recordings and unsubmitted text stay out of durable history,

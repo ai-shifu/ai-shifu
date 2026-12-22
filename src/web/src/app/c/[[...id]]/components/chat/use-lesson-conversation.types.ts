@@ -80,7 +80,7 @@ export interface UseChatSessionParams {
 export interface UseChatSessionResult {
   items: ChatContentItem[];
   attemptAskMode?: LessonAskMode;
-  attemptDictationEnabled?: boolean;
+  lessonDictationEnabled?: boolean;
   isLoading: boolean;
   isOutputInProgress: boolean;
   hasRunFailed: boolean;

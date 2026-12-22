@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 // import routes from './Router/index';
 // import { useRoutes } from 'react-router-dom';
 // import { ConfigProvider } from 'antd';
@@ -207,6 +207,10 @@ export default function ChatLayout({
   const urlModeParam = parseLearningModeQueryParam(queryMode);
   const hasListenModeOverride = listenModeParam !== null;
   const [courseDictationEnabled, setCourseDictationEnabled] = useState(false);
+  const hideCourseDictation = useCallback(
+    () => setCourseDictationEnabled(false),
+    [],
+  );
   const courseVersion = JSON.stringify([storageCourseId, isPreviewMode]);
   const canUseClassroomModeForCourse =
     classroomAccessCourseId === storageCourseId ? canUseClassroomMode : null;
@@ -685,6 +689,7 @@ export default function ChatLayout({
       <UserProvider key={courseVersion}>
         <DictationAvailability
           enabled={courseSettingsMatchStorage && courseDictationEnabled}
+          onUnavailable={hideCourseDictation}
         >
           {children}
         </DictationAvailability>

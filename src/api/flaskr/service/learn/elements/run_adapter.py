@@ -375,9 +375,13 @@ def get_listen_element_record(
             "outline_bid": outline_bid,
         }
         try:
-            require_requested_lesson_access(app, **scope, preview_mode=preview_mode)
-            resolved = resolve_lesson_source(app, **scope, preview_mode=preview_mode)
-            record.dictation_enabled = dictation_available(app, resolved.course)
+            requested = require_requested_lesson_access(
+                app, **scope, preview_mode=preview_mode
+            )
+            # Verify the retained source is still readable, but use the current
+            # publication (or preview draft) for the microphone.
+            resolve_lesson_source(app, **scope, preview_mode=preview_mode)
+            record.dictation_enabled = dictation_available(app, requested.course)
         except AppError:
             # Old history may still be readable when the lesson is no longer runnable.
             record.dictation_enabled = False

@@ -203,7 +203,7 @@ def lesson(
     )
 
 
-def test_authentic_lesson_answer_uses_the_retained_binding_without_follow_ups(
+def test_authentic_lesson_answer_uses_the_course_binding_without_follow_ups(
     lesson: Lesson,
 ) -> None:
     response = lesson.upload(dictation_model="forged/secret", dictation_model_slot="1")
@@ -415,7 +415,7 @@ def test_dictation_does_not_admit_or_charge_course_credits(
     } == {row.usage_bid: (1103, 0), text: (1101, 1), speech: (1102, 1)}
 
 
-def test_retained_availability_stays_current_and_respects_deployment_suspension(
+def test_preview_availability_stays_current_and_respects_deployment_suspension(
     lesson: Lesson,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -450,7 +450,7 @@ def test_retained_availability_stays_current_and_respects_deployment_suspension(
 @pytest.mark.parametrize(
     "lesson", [True, False], indirect=True, ids=["preview", "published"]
 )
-def test_both_inputs_use_one_retained_model_with_independent_permissions(
+def test_both_inputs_use_one_course_model_with_independent_permissions(
     lesson: Lesson,
 ) -> None:
     response = lesson.upload(input_kind="follow_up")
@@ -475,27 +475,113 @@ def test_both_inputs_use_one_retained_model_with_independent_permissions(
     ]
 
 
+def _read_publication(lesson: Lesson, suffix: str = "") -> dict:
+    response = lesson.app.test_client().get(
+        f"/api/learn/shifu/{lesson.course}{suffix}?preview_mode=false",
+        base_url=ORIGIN,
+        headers={"Token": lesson.token},
+    )
+    return response.get_json()["data"]
+
+
+def _publish(lesson: Lesson) -> None:
+    publish_shifu_draft(lesson.app, lesson.owner, lesson.course, "", sync_summary=True)
+
+
 @pytest.mark.parametrize("lesson", [False], indirect=True)
-def test_republication_with_dictation_off_does_not_change_a_pinned_attempt(
+@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
+def test_publication_controls_both_inputs_without_restarting_the_attempt(
+    lesson: Lesson, kind: str
+) -> None:
+    records = f"/records/{lesson.outline}"
+    with lesson.app.app_context(), unit_of_work():
+        # The pinned attempt permits questions. Later publications disable them.
+        original = PublishedShifu.query.filter_by(shifu_bid=lesson.course).one()
+        original.ask_enabled_status = ASK_MODE_ENABLE
+        draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
+        draft.dictation_enabled = False
+        draft.dictation_model_slot = "1"
+
+    before = _read_publication(lesson, records)
+    assert before["dictation_enabled"] is True
+    assert _read_publication(lesson)["dictation_enabled"] is True
+    assert (
+        lesson.upload(preview_mode="true", input_kind=kind).get_json()["code"]
+        == ERROR_CODE["server.learn.dictationDisabled"]
+    )
+    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
+    assert lesson.provider.call_args.args[0] == "selected"
+    _usage_rows(lesson, 1)
+
+    _publish(lesson)
+    assert _read_publication(lesson)["dictation_enabled"] is False
+    disabled = _read_publication(lesson, records)
+    assert disabled["dictation_enabled"] is False
+    assert disabled["elements"] == before["elements"]
+    assert disabled["follow_up_mode"] == before["follow_up_mode"] == "text"
+    rejected = lesson.upload(input_kind=kind).get_json()
+    assert rejected["code"] == ERROR_CODE["server.learn.dictationDisabled"]
+    lesson.redis.eval.assert_called_once()
+    lesson.provider.assert_called_once()
+    _usage_rows(lesson, 1)
+
+    with lesson.app.app_context(), unit_of_work():
+        draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
+        draft.dictation_enabled = True
+    _publish(lesson)
+    assert _read_publication(lesson)["dictation_enabled"] is True
+    assert _read_publication(lesson, records)["dictation_enabled"] is True
+    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
+    assert lesson.provider.call_args.args[0] == "default"
+    rows = _usage_rows(lesson, 2)
+    assert {row.progress_record_bid for row in rows} == {lesson.progress}
+    assert {row.model for row in rows} == {"selected", "default"}
+
+
+@pytest.mark.parametrize("lesson", [False], indirect=True)
+def test_unusable_selection_rejects_but_missing_slot_falls_back(
+    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_2_ID", "unregistered/model")
+    adapters.register_dictation_catalog(lesson.app)
+    assert _read_publication(lesson)["dictation_enabled"] is False
+    assert (
+        _read_publication(lesson, f"/records/{lesson.outline}")["dictation_enabled"]
+        is False
+    )
+    rejected = lesson.upload().get_json()
+    assert rejected["code"] == ERROR_CODE["server.learn.dictationUnavailable"]
+    lesson.redis.eval.assert_not_called()
+    lesson.provider.assert_not_called()
+    _usage_rows(lesson, 0)
+
+    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_2_ID", "")
+    adapters.register_dictation_catalog(lesson.app)
+    assert lesson.upload().get_json()["code"] == 0
+    assert lesson.provider.call_args.args[0] == "default"
+
+
+@pytest.mark.parametrize("lesson", [False], indirect=True)
+def test_republishing_during_dispatch_only_changes_the_next_request(
     lesson: Lesson,
 ) -> None:
     with lesson.app.app_context(), unit_of_work():
         draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
-        draft.dictation_enabled = False
         draft.dictation_model_slot = "1"
-    publish_shifu_draft(lesson.app, lesson.owner, lesson.course, "", sync_summary=True)
-    with lesson.app.app_context():
-        latest = PublishedShifu.query.filter_by(
-            shifu_bid=lesson.course, deleted=0
-        ).one()
-        assert not latest.dictation_enabled
 
-    response = lesson.upload()
-    assert response.get_json().get("data") == {"text": "Editable text."}, (
-        response.get_json()
-    )
-    lesson.provider.assert_called_once()
-    assert lesson.provider.call_args.args[0] == "selected"
+    def republish(*_args: object) -> TranscriptionResult:
+        _publish(lesson)
+        return TranscriptionResult("In flight")
+
+    lesson.provider.side_effect = republish
+    assert lesson.upload().get_json()["data"] == {"text": "In flight"}
+    assert _usage_rows(lesson, 1)[0].model == "selected"
+    lesson.provider.side_effect = None
+    assert lesson.upload().get_json()["code"] == 0
+    assert [call.args[0] for call in lesson.provider.call_args_list] == [
+        "selected",
+        "default",
+    ]
 
 
 @pytest.mark.parametrize(

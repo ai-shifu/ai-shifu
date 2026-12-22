@@ -188,6 +188,40 @@ it('tracks one failure when permission is denied and leaves the draft unchanged'
   ]);
 });
 
+it.each([4025, 4026, 4024, 1000])(
+  'reports a single failed Send and only hides course dictation for configuration errors (%i)',
+  async code => {
+    const onUnavailable = jest.fn();
+    jest
+      .mocked(transcribeFollowUp)
+      .mockRejectedValue(Object.assign(new Error('private detail'), { code }));
+    render(
+      <DictationAvailability
+        enabled
+        onUnavailable={onUnavailable}
+      >
+        <EditableAnswer />
+      </DictationAvailability>,
+    );
+    await startSpeech();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: sendName })),
+    );
+    expect(onUnavailable).toHaveBeenCalledTimes(
+      code === 4025 || code === 4026 ? 1 : 0,
+    );
+    expect(transcribeFollowUp).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox')).toHaveValue('private draft');
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['learner_answer_dictation_attempt', { mode: 'read' }],
+      [
+        'learner_answer_dictation_result',
+        { mode: 'read', action: 'send', outcome: 'failed' },
+      ],
+    ]);
+  },
+);
+
 it('tracks one cancellation when Send returns no speech', async () => {
   jest.mocked(transcribeFollowUp).mockResolvedValue({ text: '' });
   render(<EditableAnswer />);

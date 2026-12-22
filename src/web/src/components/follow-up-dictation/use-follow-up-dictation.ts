@@ -14,6 +14,7 @@ import { toast } from '@/hooks/use-toast';
 import { useUserStore } from '@/store/use-user-store';
 import { tokenTool } from '@/lib/shifu/token-storage';
 import { subscribeToTrackingIdentityReplacement } from '@/lib/tracking';
+import { useDictationRejectionHandler } from './dictation-availability';
 
 type Phase = 'idle' | 'starting' | 'recording' | 'transcribing';
 type Action = 'stop' | 'send';
@@ -24,6 +25,8 @@ type Attempt = {
 };
 
 const DICTATION_RATE_LIMITED = 4024;
+const DICTATION_DISABLED = 4025;
+const DICTATION_UNAVAILABLE = 4026;
 const MAX_CAPTURE_SECONDS = 120;
 const PCM_BYTES_PER_SECOND = 16000 * 2;
 const MIN_PCM_BYTES = PCM_BYTES_PER_SECOND / 4;
@@ -56,6 +59,7 @@ export function useFollowUpDictation({
   onText: (text: string, send: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const onUnavailable = useDictationRejectionHandler();
   const learnerId = useUserStore(state => state.userInfo?.user_id);
   const isAnswer = target.inputKind === 'interaction';
   const { trackEvent } = useTracking();
@@ -188,19 +192,28 @@ export function useFollowUpDictation({
       setPhase('idle');
       track(outcome);
       if (outcome === 'failed') {
-        toast({
-          variant: 'destructive',
-          title:
-            error instanceof DOMException && error.name === 'NotAllowedError'
-              ? t('module.chat.dictationPermissionDenied')
-              : error instanceof Error &&
-                  'code' in error &&
-                  error.code === DICTATION_RATE_LIMITED
-                ? t('server.learn.dictationRateLimited')
-                : isAnswer
-                  ? t('module.chat.dictationAnswerFailed')
-                  : t('module.chat.dictationFailed'),
-        });
+        const code =
+          error instanceof Error && 'code' in error ? error.code : undefined;
+        let title: string;
+        if (code === DICTATION_DISABLED || code === DICTATION_UNAVAILABLE) {
+          onUnavailable?.();
+          title =
+            code === DICTATION_DISABLED
+              ? t('server.learn.dictationDisabled')
+              : t('server.learn.dictationUnavailable');
+        } else if (code === DICTATION_RATE_LIMITED) {
+          title = t('server.learn.dictationRateLimited');
+        } else if (
+          error instanceof DOMException &&
+          error.name === 'NotAllowedError'
+        ) {
+          title = t('module.chat.dictationPermissionDenied');
+        } else {
+          title = isAnswer
+            ? t('module.chat.dictationAnswerFailed')
+            : t('module.chat.dictationFailed');
+        }
+        toast({ variant: 'destructive', title });
       }
     };
     const stale = () => {

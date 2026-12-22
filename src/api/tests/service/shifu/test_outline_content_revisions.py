@@ -495,12 +495,13 @@ def test_draft_cloning_and_equality_ignore_retired_teaching_override() -> None:
     assert outline.get_str_to_check() == "Lesson Generated Ask context"
 
 
-def test_dictation_settings_follow_independent_draft_and_published_attempts(
+def test_current_dictation_settings_change_independently_of_pinned_content(
     app: object,
     revision_course: tuple[str, str, int],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flaskr.dao.uow import unit_of_work
+    from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
     from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
     from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
     from flaskr.service.shifu import shifu_draft_funcs as drafts
@@ -570,8 +571,26 @@ def test_dictation_settings_follow_independent_draft_and_published_attempts(
             user_bid=author, shifu_bid=course, outline_bid=lesson, source=enabled.source
         )
 
+    def current(user: str, *, preview: bool = False) -> tuple[bool, str]:
+        return settings(
+            require_requested_lesson_access(
+                app,
+                user_bid=user,
+                shifu_bid=course,
+                outline_bid=lesson,
+                preview_mode=preview,
+            )
+        )
+
     save(dictation_enabled=False)
-    _publish(app, course, lesson)
-    assert settings(resolve(new_learner)) == (False, "3")
-    assert settings(resolve(learner)) == (True, "3")
-    assert settings(resolve(author, preview=True)) == (True, "3")
+    assert current(author, preview=True) == (False, "3")
+    assert current(learner) == (True, "3")
+    assert _publish(app, course, lesson) == body_revision
+    assert current(new_learner) == current(learner) == (False, "3")
+    save(dictation_model_slot="1", dictation_enabled=True)
+    assert current(author, preview=True) == (True, "1")
+    assert current(learner) == (False, "3")
+    assert _publish(app, course, lesson) == body_revision
+    assert current(new_learner) == current(learner) == (True, "1")
+    assert resolve(learner).source == first_publication.source
+    assert resolve(author, preview=True).source == enabled.source

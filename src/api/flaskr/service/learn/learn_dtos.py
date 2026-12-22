@@ -1110,7 +1110,7 @@ class LearnElementRecordDTO(BaseModel):
     )
     dictation_enabled: bool | None = Field(
         default=None,
-        description="Dictation availability for the retained attempt",
+        description="Current course dictation availability after lesson access checks",
     )
     outline_progress_updates: list[OutlineItemUpdateDTO] = Field(
         default_factory=list,
