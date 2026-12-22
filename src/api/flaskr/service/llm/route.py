@@ -1,18 +1,21 @@
 """Expose HTTP routes for LLM routing."""
 
-from flask import Flask, Response
+from flask import Flask, Response, request
+from flaskr.api.dictation import get_dictation_catalog, register_dictation_catalog
 from flaskr.api.llm import (
     get_ask_models,
     get_course_model_options,
     get_legacy_course_model_options,
 )
 from flaskr.route.common import make_common_response
+from flaskr.service.common.models import raise_error
 from flaskr.service.llm.dtos import AskModelOptionDTO
 
 
 def register_llm_routes(app: Flask, path_prefix: str = "/api/llm") -> Flask:
     """Register LLM routes."""
     app.logger.info("register llm routes %s", path_prefix)
+    register_dictation_catalog(app)
 
     @app.route(path_prefix + "/model-list", methods=["GET"])
     def model_list_api() -> Response:
@@ -67,5 +70,19 @@ def register_llm_routes(app: Flask, path_prefix: str = "/api/llm") -> Flask:
     def course_model_options_api() -> Response:
         """Return configured course model choices with current availability and credit multipliers."""
         return make_common_response(get_course_model_options(app))
+
+    @app.route(path_prefix + "/dictation-model-options", methods=["GET"])
+    def dictation_model_options_api() -> Response:
+        """Return the ordered dictation options to a signed-in teacher."""
+        if not getattr(getattr(request, "user", None), "is_creator", False):
+            raise_error("server.shifu.noPermission")
+        catalog = get_dictation_catalog(app)
+        return make_common_response(
+            {
+                "enabled": catalog.enabled,
+                "ready": catalog.ready,
+                "options": catalog.options(),
+            }
+        )
 
     return app
