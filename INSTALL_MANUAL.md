@@ -477,6 +477,23 @@ configured. A compatible endpoint must accept multipart WAV at
 `/audio/transcriptions`. The API checks readiness locally, so verify that the
 vendor actually offers every model configured for your deployment.
 
+To offer Qwen dictation, add a slot for a model that supports DashScope's
+completed-recording HTTP API.
+
+```dotenv
+DICTATION_MODEL_2_ID=dashscope/qwen-audio-3.1-asr-flash
+DICTATION_MODEL_2_NAME=Qwen speech transcription
+DASHSCOPE_WORKSPACE_ID=your-beijing-workspace-id
+```
+
+Set `DASHSCOPE_API_KEY` to the shared Model Studio key from the Beijing
+region and `DASHSCOPE_WORKSPACE_ID` to the workspace ID alone. The speech
+endpoint is derived from the workspace ID. `DASHSCOPE_API_BASE` continues to
+configure the text API. To use DashScope by default, put the binding in slot
+1. Choose a compatible model and update its ID to replace the binding after
+the API restarts. See the [Qwen-Audio-ASR HTTP API
+reference](https://www.alibabacloud.com/help/en/model-studio/qwen-audio-asr-http-api).
+
 Slots 1–9 are independent of text and Live voice. Shared keys alone never
 enroll dictation models. Additional IDs can leave gaps or repeat a binding.
 Names are optional and blank names display the configured ID. An absent or

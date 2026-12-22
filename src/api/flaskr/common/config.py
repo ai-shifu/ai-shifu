@@ -638,6 +638,15 @@ Default: "phone".""",
         ),
         group="llm",
     ),
+    "DASHSCOPE_WORKSPACE_ID": EnvVar(
+        name="DASHSCOPE_WORKSPACE_ID",
+        default="",
+        description=(
+            "Alibaba Cloud Model Studio Beijing workspace ID for DashScope "
+            "dictation. Use an API key from the same region in DASHSCOPE_API_KEY."
+        ),
+        group="dictation",
+    ),
     "VOLCENGINE_API_KEY": EnvVar(
         name="VOLCENGINE_API_KEY",
         default="",

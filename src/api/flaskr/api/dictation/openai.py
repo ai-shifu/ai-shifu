@@ -1,9 +1,7 @@
 """Transcribe through LiteLLM's OpenAI SDK transport without replay or estimates."""
 
-import logging
 import math
 from collections.abc import Mapping
-from contextvars import ContextVar
 
 import httpx
 import openai
@@ -18,31 +16,10 @@ from flaskr.common.numbered_models import ConfigReader
 from .contracts import (
     Transcriber,
     TranscriptionError,
-    TranscriptionErrorCategory,
     TranscriptionResult,
     TranscriptionUsage,
 )
-
-_private_call = ContextVar("dictation_openai_call", default=False)
-
-
-def _allow_http_log(_record: logging.LogRecord) -> bool:
-    # OpenAI debug logs can contain request file data and vendor response headers.
-    return not _private_call.get()
-
-
-for _name in (
-    "openai._base_client",
-    "openai._legacy_response",
-    "openai._response",
-    "httpx",
-    "httpcore.connection",
-    "httpcore.http11",
-    "httpcore.http2",
-    "httpcore.proxy",
-    "httpcore.socks",
-):
-    logging.getLogger(_name).addFilter(_allow_http_log)
+from .http import private_http_exchange, status_category
 
 
 def _token_count(value: object) -> int | None:
@@ -90,18 +67,6 @@ def _reported_usage(body: object) -> TranscriptionUsage | None:
     )
 
 
-def _status_category(status: int) -> TranscriptionErrorCategory:
-    if status in {401, 403}:
-        return "authentication"
-    if status in {408, 504}:
-        return "timeout"
-    if status == 429:
-        return "rate_limited"
-    if 400 <= status < 500:
-        return "request_rejected"
-    return "provider_unavailable"
-
-
 def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
     """Bind the shared OpenAI key and base URL to a one-shot transcriber."""
     key = config_value("OPENAI_API_KEY", read)
@@ -123,9 +88,9 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
     def exchange(
         wav: bytes, timeout: float
     ) -> TranscriptionResult | TranscriptionError:
-        private_call = _private_call.set(True)
         try:
             with (
+                private_http_exchange(),
                 httpx.Client(follow_redirects=False) as http_client,
                 openai.OpenAI(
                     api_key=key,
@@ -162,14 +127,12 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
             except ValueError:
                 usage = None
             return TranscriptionError(
-                _status_category(exc.status_code), usage or _reported_usage(exc.body)
+                status_category(exc.status_code), usage or _reported_usage(exc.body)
             )
         except (openai.APIResponseValidationError, ValidationError, ValueError):
             return TranscriptionError("invalid_response")
         except Exception:
             return TranscriptionError("unknown")
-        finally:
-            _private_call.reset(private_call)
 
     def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
         result = exchange(wav, timeout)
