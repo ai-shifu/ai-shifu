@@ -1,22 +1,42 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
-const DictationEnabled = createContext<boolean | undefined>(undefined);
+type Availability = {
+  enabled: boolean;
+  onUnavailable?: () => void;
+};
+
+const DictationContext = createContext<Availability | null>(null);
 
 export function DictationAvailability({
   enabled,
+  onUnavailable,
   children,
 }: {
   enabled?: boolean | null;
+  onUnavailable?: () => void;
   children: ReactNode;
 }) {
-  const parent = useContext(DictationEnabled);
+  const course = useContext(DictationContext);
+  // A lesson can restrict course availability. A stale record cannot restore
+  // the microphone after a configuration rejection on either input.
+  const value = useMemo(
+    () => ({
+      enabled: course ? course.enabled && enabled !== false : enabled === true,
+      onUnavailable: course?.onUnavailable ?? onUnavailable,
+    }),
+    [course, enabled, onUnavailable],
+  );
   return (
-    <DictationEnabled.Provider value={enabled ?? parent}>
+    <DictationContext.Provider value={value}>
       {children}
-    </DictationEnabled.Provider>
+    </DictationContext.Provider>
   );
 }
 
 export function useDictationEnabled() {
-  return useContext(DictationEnabled) === true;
+  return useContext(DictationContext)?.enabled === true;
+}
+
+export function useDictationRejectionHandler() {
+  return useContext(DictationContext)?.onUnavailable;
 }

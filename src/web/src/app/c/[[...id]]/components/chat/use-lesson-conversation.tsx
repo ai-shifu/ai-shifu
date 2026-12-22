@@ -361,7 +361,7 @@ function useLessonConversation({
   const [isLoading, setIsLoading] = useState(true);
   const isInitHistoryRef = useRef(true);
   const [showLessonUpdateNotice, setShowLessonUpdateNotice] = useState(false);
-  const [attemptSettings, setAttemptSettings] = useState<{
+  const [lessonSettings, setLessonSettings] = useState<{
     scope: string;
     mode?: LessonAskMode;
     dictationEnabled?: boolean;
@@ -1902,7 +1902,7 @@ function useLessonConversation({
     hasScrolledToBottomRef.current = false;
     isInitHistoryRef.current = true;
     setShowLessonUpdateNotice(false);
-    setAttemptSettings(null);
+    setLessonSettings(null);
 
     try {
       const recordResp = await getLessonStudyRecord({
@@ -1918,7 +1918,7 @@ function useLessonConversation({
       );
       applyHistoryProgress(recordResp);
       const mode = recordResp?.follow_up_mode;
-      setAttemptSettings({
+      setLessonSettings({
         scope: lessonRunContentCacheKey,
         mode:
           mode === 'text' || mode === 'live_voice' || mode === 'disabled'
@@ -3156,14 +3156,14 @@ function useLessonConversation({
     dismissLessonFeedbackPopup();
   }, [lessonFeedbackPopupState.elementBid, dismissLessonFeedbackPopup]);
 
-  const currentAttempt =
-    attemptSettings?.scope === lessonRunContentCacheKey
-      ? attemptSettings
+  const currentSettings =
+    lessonSettings?.scope === lessonRunContentCacheKey
+      ? lessonSettings
       : undefined;
   return {
     items,
-    attemptDictationEnabled: currentAttempt?.dictationEnabled,
-    attemptAskMode: currentAttempt?.mode,
+    lessonDictationEnabled: currentSettings?.dictationEnabled,
+    attemptAskMode: currentSettings?.mode,
     isLoading,
     isOutputInProgress,
     hasRunFailed,

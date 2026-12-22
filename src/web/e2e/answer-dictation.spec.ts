@@ -28,7 +28,7 @@ const lesson = {
 type Fixtures = {
   microphone?: 'speech' | 'silence' | 'denied';
   courseEnabled?: boolean;
-  attemptEnabled?: boolean;
+  lessonEnabled?: boolean;
   locale?: string;
   history?: (typeof record & { user_input?: string })[];
   content?: string;
@@ -112,7 +112,9 @@ async function openAnswer(
       description: 'Disposable course fixture',
       price: 0,
       tts_enabled: true,
-      dictation_enabled: options.courseEnabled ?? false,
+      get dictation_enabled() {
+        return options.courseEnabled ?? true;
+      },
       default_listen_mode_enabled: false,
       is_owner: false,
     },
@@ -133,8 +135,11 @@ async function openAnswer(
         ...(options.history ?? []),
         { ...record, content: options.content ?? record.content },
       ],
-      dictation_enabled:
-        'attemptEnabled' in options ? options.attemptEnabled : true,
+      get dictation_enabled() {
+        return 'lessonEnabled' in options
+          ? options.lessonEnabled
+          : (options.courseEnabled ?? true);
+      },
       follow_up_mode: options.liveSession ? 'live_voice' : 'disabled',
     },
     [`${courseApi}/records/${lessonId}/reset-status`]: { can_reset: false },
@@ -256,6 +261,64 @@ for (const mode of ['read', 'listen'] as const) {
     expect(await capture()).toEqual({ opens: 1, stops: 1 });
   });
 }
+
+for (const mode of ['read', 'listen'] as const) {
+  test(`an unavailable model returns the ${mode} answer to typing until course reload`, async ({
+    page,
+  }) => {
+    const { draft, uploads, answers, capture } = await openAnswer(page, mode, {
+      locale: 'zh-CN',
+      transcribe: route =>
+        route.fulfill({
+          json: { code: 4026, message: 'SYNTHETIC_UNSAFE_DETAIL' },
+        }),
+    });
+    const mic = page.getByRole('button', { name: '语音输入回答' });
+    const stop = page.getByRole('button', { name: '停止录音并编辑' });
+    await draft.fill('Original answer');
+    await draft.evaluate((field: HTMLTextAreaElement) =>
+      field.setSelectionRange(2, 7, 'backward'),
+    );
+    await mic.click();
+    await expect(stop).toBeEnabled();
+    await page.waitForTimeout(500);
+    await stop.click();
+    await expect(
+      page.getByText('语音输入暂时不可用。你仍可打字输入。', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('SYNTHETIC_UNSAFE_DETAIL')).toHaveCount(0);
+    await expect(mic).toHaveCount(0);
+    await expect(draft).toHaveValue('Original answer');
+    expect(
+      await draft.evaluate((field: HTMLTextAreaElement) => [
+        field.selectionStart,
+        field.selectionEnd,
+        field.selectionDirection,
+      ]),
+    ).toEqual([2, 7, 'backward']);
+    await draft.fill('Keep typing');
+    expect(await capture()).toEqual({ opens: 1, stops: 1 });
+    expect(uploads).toHaveLength(1);
+    expect(answers).toEqual([]);
+    await page.reload();
+    await expect(mic).toBeEnabled();
+  });
+}
+
+test('reloading a resumed lesson reads each publication without resetting history', async ({
+  page,
+}) => {
+  const publication = { courseEnabled: true };
+  const { draft, mic } = await openAnswer(page, 'read', publication);
+  await expect(mic).toBeEnabled();
+  publication.courseEnabled = false;
+  await page.reload();
+  await expect(draft).toBeEditable();
+  await expect(mic).toHaveCount(0);
+  publication.courseEnabled = true;
+  await page.reload();
+  await expect(mic).toBeEnabled();
+});
 
 const mixedPrompt =
   '?[%{{fixture_answer}} First option//first || Second option//second ...Write a sample answer]';
@@ -492,26 +555,29 @@ test('silent Send leaves the existing answer untouched', async ({ page }) => {
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });
 
-test('explicit attempt false overrides a course with dictation enabled', async ({
+test('lesson access can restrict dictation on an enabled course', async ({
   page,
 }) => {
   const { draft, mic } = await openAnswer(page, 'read', {
     courseEnabled: true,
-    attemptEnabled: false,
+    lessonEnabled: false,
   });
   await draft.fill('I can type');
   await expect(mic).toHaveCount(0);
 });
 
-test('missing attempt and course availability hides the microphone', async ({
-  page,
-}) => {
-  const { draft, mic } = await openAnswer(page, 'listen', {
-    attemptEnabled: undefined,
+for (const courseEnabled of [false, true]) {
+  test(`a new attempt uses course availability (${courseEnabled})`, async ({
+    page,
+  }) => {
+    const { draft, mic } = await openAnswer(page, 'listen', {
+      courseEnabled,
+      lessonEnabled: undefined,
+    });
+    await draft.fill('I can type');
+    await expect(mic).toHaveCount(courseEnabled ? 1 : 0);
   });
-  await draft.fill('I can type');
-  await expect(mic).toHaveCount(0);
-});
+}
 
 test('earlier interactions do not offer dictation', async ({ page }) => {
   const { mic } = await openAnswer(page, 'read', {

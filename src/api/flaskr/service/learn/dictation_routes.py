@@ -67,7 +67,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
     @sensitive_body(max_bytes=MAX_MULTIPART_BYTES)
     @with_shifu_context()
     def transcribe_lesson_input(shifu_bid: str, outline_bid: str) -> Response:
-        """Transcribe one recording against the authorized teaching revision."""
+        """Check the active input and transcribe using current course settings."""
         user_bid = request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
@@ -94,7 +94,10 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         preview_mode = preview == "true"
         if preview_mode:
             require_shifu_preview_permission(app, user_bid, shifu_bid)
-        require_requested_lesson_access(app, **scope, preview_mode=preview_mode)
+        requested = require_requested_lesson_access(
+            app, **scope, preview_mode=preview_mode
+        )
+        # Input eligibility follows the teaching attempt, even after republication.
         source = resolve_lesson_source(app, **scope, preview_mode=preview_mode)
         progress_statuses = (LEARN_STATUS_IN_PROGRESS,)
         if input_kind == "follow_up":
@@ -107,9 +110,6 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
             or not is_teaching_dictation_anchor(anchor)
         ):
             raise_param_error("anchor_element_bid")
-        model = dictation_model(app, source.course)
-        if model is None:
-            raise_param_error("dictation")
         if input_kind == "interaction":
             _require_answer_input(anchor)
         elif (
@@ -124,6 +124,12 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
             == ASK_MODE_DISABLE
         ):
             raise_param_error("follow_up")
+
+        model = dictation_model(app, requested.course)
+        if model is None:
+            if not requested.course.dictation_enabled:
+                raise_error("server.learn.dictationDisabled")
+            raise_error("server.learn.dictationUnavailable")
 
         context = DictationContext(
             **scope,

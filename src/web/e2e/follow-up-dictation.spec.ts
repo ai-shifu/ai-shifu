@@ -28,7 +28,7 @@ type Fixtures = {
   live?: boolean;
   microphone?: 'speech' | 'silence' | 'denied';
   courseEnabled?: boolean;
-  attemptEnabled?: boolean;
+  lessonEnabled?: boolean;
   locale?: string;
   transcribe?: (route: Route) => Promise<void>;
 };
@@ -106,7 +106,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
       description: 'Disposable course fixture',
       price: 0,
       tts_enabled: true,
-      dictation_enabled: options.courseEnabled ?? false,
+      dictation_enabled: options.courseEnabled ?? true,
       default_listen_mode_enabled: false,
       is_owner: false,
     },
@@ -125,7 +125,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
     [`${courseApi}/records/${lessonId}`]: {
       elements: [record],
       dictation_enabled:
-        'attemptEnabled' in options ? options.attemptEnabled : true,
+        'lessonEnabled' in options ? options.lessonEnabled : true,
       follow_up_mode: mode,
     },
     [`${courseApi}/records/${lessonId}/reset-status`]: { can_reset: false },
@@ -308,6 +308,7 @@ test('quota rejection keeps the draft and sends no question', async ({
     ),
   ).toBeVisible();
   await expect(page.getByText('SYNTHETIC_UNSAFE_DETAIL')).toHaveCount(0);
+  await expect(mic).toBeEnabled();
   await expect(draft).toHaveValue(original);
   expect(await group.boundingBox()).toEqual(before);
   expect(
@@ -317,6 +318,48 @@ test('quota rejection keeps the draft and sends no question', async ({
       field.selectionDirection,
     ]),
   ).toEqual([5, 16, 'backward']);
+  expect(uploads).toHaveLength(1);
+  expect(questions).toEqual([]);
+});
+
+test('a publication disabling dictation during capture rejects Send and preserves typing', async ({
+  page,
+}) => {
+  const { draft, mic, stop, send, uploads, questions, capture } = await openAsk(
+    page,
+    {
+      transcribe: route =>
+        route.fulfill({
+          json: { code: 4025, message: 'SYNTHETIC_UNSAFE_DETAIL' },
+        }),
+    },
+  );
+  await draft.fill('My original question');
+  await draft.evaluate((field: HTMLTextAreaElement) =>
+    field.setSelectionRange(2, 7, 'backward'),
+  );
+  await mic.click();
+  await expect(stop).toBeEnabled();
+  await page.waitForTimeout(500);
+  await send.click();
+  await expect(
+    page.getByText(
+      'Dictation has been disabled for this course. You can still type.',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(page.getByText('SYNTHETIC_UNSAFE_DETAIL')).toHaveCount(0);
+  await expect(mic).toHaveCount(0);
+  await expect(draft).toHaveValue('My original question');
+  expect(
+    await draft.evaluate((field: HTMLTextAreaElement) => [
+      field.selectionStart,
+      field.selectionEnd,
+      field.selectionDirection,
+    ]),
+  ).toEqual([2, 7, 'backward']);
+  await draft.fill('Typing still works');
+  expect(await capture()).toEqual({ opens: 1, stops: 1 });
   expect(uploads).toHaveLength(1);
   expect(questions).toEqual([]);
 });
@@ -370,12 +413,12 @@ test('silence never uploads or sends a previous draft', async ({ page }) => {
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });
 
-test('an explicit attempt override off hides the microphone on an enabled course', async ({
+test('a stale lesson cannot enable the microphone on a disabled course', async ({
   page,
 }) => {
   const { draft, mic, capture } = await openAsk(page, {
-    courseEnabled: true,
-    attemptEnabled: false,
+    courseEnabled: false,
+    lessonEnabled: true,
   });
   await expect(mic).toHaveCount(0);
   await draft.fill('Typing remains available');

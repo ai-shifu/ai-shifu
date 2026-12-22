@@ -479,7 +479,7 @@ export const LessonConversation = ({
   const {
     items,
     attemptAskMode,
-    attemptDictationEnabled,
+    lessonDictationEnabled,
     isLoading,
     isOutputInProgress,
     hasRunFailed,
@@ -2024,7 +2024,7 @@ export const LessonConversation = ({
         (liveVoiceAsk.state && liveVoiceAsk.state !== 'ended') ||
         liveVoiceAsk.microphonePending
           ? false
-          : attemptDictationEnabled
+          : lessonDictationEnabled
       }
     >
       {conversation}
