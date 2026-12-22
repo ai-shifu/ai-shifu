@@ -16,6 +16,7 @@ import { DictationAvailability } from '@/components/follow-up-dictation/dictatio
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import { useAskStateStore } from './use-ask-state-store';
+import { identifyUmamiUser } from '@/lib/tracking';
 import { mockLiveVoiceController } from '@/components/live-ask/live-voice-ask.test-support';
 
 const mockTrackEvent = jest.fn();
@@ -1912,6 +1913,7 @@ describe('AskBlock dictation', () => {
           stop: async () => {},
           finishCapture: async () => {},
           setAuthorizationDeadline: jest.fn(),
+          setMuted: jest.fn(),
         } as unknown as LiveVoiceAskAudio;
       });
   });
@@ -1969,7 +1971,76 @@ describe('AskBlock dictation', () => {
       ],
     ]);
     expect(mockGetRunMessage).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalledWith(
+      'learner_follow_up_submit',
+      expect.anything(),
+    );
   });
+
+  it('uploads the buffered partial frame when Stop immediately follows Pause', async () => {
+    mockTranscribe.mockResolvedValue({ text: 'Short dictation' });
+    render(show());
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: micName })),
+    );
+    act(() => frame(new Int16Array(3840).fill(1000).buffer));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.chat.dictationPause' }),
+    );
+    await act(async () => {
+      // The worklet posts the frame captured before Pause before it acknowledges Stop.
+      fireEvent.click(screen.getByRole('button', { name: stopName }));
+      frame(new Int16Array(256).fill(1000).buffer);
+    });
+    expect(mockTranscribe).toHaveBeenCalledTimes(1);
+    expect(mockTranscribe.mock.calls[0][1]).toMatchObject({ size: 8192 });
+    expect(screen.getByRole('textbox')).toHaveValue('Short dictation');
+  });
+
+  it.each(['text', 'live_voice'] as const)(
+    'uses ordinary button submission when Send accepts a %s dictation',
+    async mode => {
+      mockTranscribe.mockResolvedValue({ text: 'Dictated question' });
+      const liveVoice = {
+        ...mockLiveVoiceController(),
+        readiness: 'ready' as const,
+        state: 'ended' as const,
+      };
+      render(show({ askMode: mode, liveVoice }));
+      await startSpeech();
+      await act(async () =>
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+        ),
+      );
+      if (mode === 'text') {
+        expect(
+          mockTrackEvent.mock.calls.filter(
+            ([event]) => event === 'learner_follow_up_submit',
+          ),
+        ).toEqual([
+          [
+            'learner_follow_up_submit',
+            {
+              surface: 'learner_desktop',
+              submission_method: 'button',
+            },
+          ],
+        ]);
+      } else {
+        expect(liveVoice.sendText).toHaveBeenCalledTimes(1);
+        expect(liveVoice.sendText).toHaveBeenCalledWith(
+          expect.objectContaining({ anchorElementBid: 'teaching' }),
+          'Dictated question',
+          'button',
+        );
+        expect(mockTrackEvent).not.toHaveBeenCalledWith(
+          'learner_follow_up_submit',
+          expect.anything(),
+        );
+      }
+    },
+  );
 
   it('tracks permission failure without an upload or a raw error', async () => {
     jest
@@ -2037,7 +2108,7 @@ describe('AskBlock dictation', () => {
     ]);
   });
 
-  it.each(['lesson', 'draft', 'learner'] as const)(
+  it.each(['lesson', 'draft', 'learner', 'analytics identity'] as const)(
     'drops a late transcript after a %s change',
     async change => {
       let deliver!: (result: { text: string }) => void;
@@ -2047,6 +2118,9 @@ describe('AskBlock dictation', () => {
             deliver = resolve;
           }),
       );
+      if (change === 'analytics identity') {
+        identifyUmamiUser({ user_id: 'dictation-old-identity' });
+      }
       const { rerender } = render(show());
       fireEvent.change(screen.getByRole('textbox'), {
         target: { value: 'Original draft' },
@@ -2064,6 +2138,8 @@ describe('AskBlock dictation', () => {
         fireEvent.change(screen.getByRole('textbox', { hidden: true }), {
           target: { value: 'Edited draft' },
         });
+      } else if (change === 'analytics identity') {
+        act(() => identifyUmamiUser({ user_id: 'dictation-new-identity' }));
       } else {
         localStorage.setItem('token', JSON.stringify('new-synthetic-learner'));
         fireEvent(window, new StorageEvent('storage', { key: 'token' }));
@@ -2077,16 +2153,12 @@ describe('AskBlock dictation', () => {
       expect(screen.getByRole('textbox')).toHaveValue(
         change === 'draft' ? 'Edited draft' : 'Original draft',
       );
-      expect(events().slice(1)).toEqual(
-        change === 'learner'
-          ? []
-          : [
-              [
-                'learner_follow_up_dictation_result',
-                { mode: 'text', action: 'send', outcome: 'cancelled' },
-              ],
-            ],
-      );
+      expect(events().slice(1)).toEqual([
+        [
+          'learner_follow_up_dictation_result',
+          { mode: 'text', action: 'send', outcome: 'cancelled' },
+        ],
+      ]);
     },
   );
 
@@ -2129,6 +2201,7 @@ describe('AskBlock dictation', () => {
         { mode: 'live_voice', action: 'stop', outcome: 'success' },
       ],
     ]);
+    expect(controller.sendText).not.toHaveBeenCalled();
     rerender(show({ preview_mode: true }));
     mockTrackEvent.mockClear();
     await startSpeech();

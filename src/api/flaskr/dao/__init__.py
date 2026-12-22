@@ -11,7 +11,7 @@ import select as select_module
 import sys
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import ParamSpec, TypeVar
 
@@ -19,7 +19,9 @@ import sqlparse
 from flask import Flask
 from flask.globals import app_ctx
 from flask_sqlalchemy import SQLAlchemy
-from redis import Redis
+from redis import ConnectionPool, Redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from sqlalchemy import event
 from sqlalchemy import pool as sa_pool
 from sqlalchemy.engine import Engine
@@ -82,6 +84,28 @@ _redis_state = _RedisState()
 def get_redis_client() -> Redis | None:
     """Return the configured Redis client, if Redis is enabled."""
     return _redis_state.client
+
+
+@contextlib.contextmanager
+def bounded_redis_client(client: Redis) -> Iterator[Redis]:
+    """Use a separate connection with short timeouts and no command replay."""
+    source = client.connection_pool
+    pool = ConnectionPool(
+        connection_class=source.connection_class,
+        **{
+            **source.connection_kwargs,
+            "socket_connect_timeout": 1,
+            "socket_timeout": 1,
+            "retry": Retry(NoBackoff(), 0),
+            "retry_on_timeout": False,
+            "retry_on_error": [],
+            "health_check_interval": 0,
+        },
+    )
+    try:
+        yield Redis(connection_pool=pool)
+    finally:
+        pool.disconnect()
 
 
 def set_redis_client(client: Redis | None) -> None:

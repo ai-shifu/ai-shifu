@@ -14,7 +14,7 @@ from .contracts import (
     TranscriptionResult,
     TranscriptionUsage,
 )
-from .http import private_http_exchange, status_category
+from .http import deadline_transcriber, private_http_exchange, status_category
 
 _WORKSPACE_ID = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
 
@@ -46,29 +46,29 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
         "/api/v1/services/aigc/multimodal-generation/generation"
     )
 
-    def exchange(
-        wav: bytes, timeout: float
+    async def exchange(
+        wav: bytes, io_timeout: float
     ) -> TranscriptionResult | TranscriptionError:
         data = "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii")
         audio = {"type": "input_audio", "input_audio": {"data": data}}
         try:
-            with (
-                private_http_exchange(),
-                httpx.Client(follow_redirects=False) as client,
-            ):
-                response = client.post(
-                    url,
-                    headers={
-                        "Authorization": f"Bearer {key}",
-                        "X-DashScope-SSE": "disable",
-                    },
-                    json={
-                        "model": model,
-                        "input": {"messages": [{"role": "user", "content": [audio]}]},
-                        "parameters": {"format": "wav", "sample_rate": "16000"},
-                    },
-                    timeout=timeout,
-                )
+            async with httpx.AsyncClient(follow_redirects=False) as client:
+                with private_http_exchange():
+                    response = await client.post(
+                        url,
+                        headers={
+                            "Authorization": f"Bearer {key}",
+                            "X-DashScope-SSE": "disable",
+                        },
+                        json={
+                            "model": model,
+                            "input": {
+                                "messages": [{"role": "user", "content": [audio]}]
+                            },
+                            "parameters": {"format": "wav", "sample_rate": "16000"},
+                        },
+                        timeout=io_timeout,
+                    )
         except httpx.TimeoutException:
             return TranscriptionError("timeout")
         except httpx.TransportError:
@@ -99,12 +99,4 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
             return TranscriptionResult(text, usage)
         return TranscriptionError("invalid_response", usage)
 
-    def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
-        result = exchange(wav, timeout)
-        if isinstance(result, TranscriptionError):
-            # Raise outside the exchange so the original provider data is released.
-            del wav
-            raise result
-        return result
-
-    return transcribe
+    return deadline_transcriber(exchange)

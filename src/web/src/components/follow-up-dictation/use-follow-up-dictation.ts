@@ -13,6 +13,7 @@ import { useTracking } from '@/hooks/use-tracking';
 import { toast } from '@/hooks/use-toast';
 import { useUserStore } from '@/store/use-user-store';
 import { tokenTool } from '@/lib/shifu/token-storage';
+import { subscribeToTrackingIdentityReplacement } from '@/lib/tracking';
 
 type Phase = 'idle' | 'starting' | 'recording' | 'paused' | 'transcribing';
 type Action = 'stop' | 'send';
@@ -134,7 +135,7 @@ export function useFollowUpDictation({
       identity !== tokenTool.get().token ||
       learnerId !== useUserStore.getState().userInfo?.user_id;
     const track = (outcome?: Outcome) => {
-      if (target.preview || identityChanged()) return;
+      if (target.preview) return;
       try {
         void trackEvent(
           isAnswer
@@ -159,6 +160,7 @@ export function useFollowUpDictation({
     const end = (outcome: Outcome, error?: unknown) => {
       if (signal.aborted) return;
       current.current = null;
+      unsubscribeFromIdentity();
       controller.abort();
       release();
       parts.length = 0;
@@ -225,7 +227,7 @@ export function useFollowUpDictation({
       }
     };
     const onInputFrame = (frame: ArrayBuffer) => {
-      if (signal.aborted || paused || bytes >= MAX_PCM_BYTES) return;
+      if (signal.aborted || bytes >= MAX_PCM_BYTES) return;
       const remaining = MAX_PCM_BYTES - bytes;
       if (frame.byteLength > remaining) frame = frame.slice(0, remaining);
       parts.push(frame);
@@ -240,6 +242,8 @@ export function useFollowUpDictation({
       if (bytes >= MAX_PCM_BYTES) void finish('stop');
     };
     const abort = () => end('cancelled');
+    const unsubscribeFromIdentity =
+      subscribeToTrackingIdentityReplacement(abort);
     window.addEventListener(
       'storage',
       () => {
@@ -253,7 +257,7 @@ export function useFollowUpDictation({
       togglePause: () => {
         if (!audio || !stream || action !== 'none' || stale()) return;
         paused = !paused;
-        audio.setMuted(paused);
+        audio.setMuted(paused, true);
         levels.current = [];
         setPhase(paused ? 'paused' : 'recording');
       },

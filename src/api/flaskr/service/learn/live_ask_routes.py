@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from threading import Lock, Thread
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit, urlunsplit
 
 from flask import Flask, Response, request
 from flaskr.api.langfuse import get_request_id
@@ -36,13 +35,6 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_ask_conversation_context,
 )
-from flaskr.service.learn.const import CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
-from flaskr.service.learn.dictation import (
-    MAX_MULTIPART_BYTES,
-    DictationContext,
-    dictation_model,
-    transcribe_recording,
-)
 from flaskr.service.learn.gemini_live_token import (
     GEMINI_LIVE_CONSTRAINED_ENDPOINT,
     GEMINI_LIVE_TOKEN_CONNECT_SECONDS,
@@ -56,11 +48,22 @@ from flaskr.service.learn.gemini_live_token import (
     mint_gemini_live_ephemeral_token,
 )
 from flaskr.service.learn.learn_dtos import (
-    ElementType,
     LearnOutlineItemInfoDTO,
     OutlineType,
 )
 from flaskr.service.learn.learn_funcs import get_outline_item_tree
+from flaskr.service.learn.lesson_request import (
+    lesson_ask_info as _lesson_ask_info,
+)
+from flaskr.service.learn.lesson_request import (
+    load_lesson_anchor as _load_anchor,
+)
+from flaskr.service.learn.lesson_request import (
+    request_user_bid as _request_user_bid,
+)
+from flaskr.service.learn.lesson_request import (
+    require_allowed_origin as _require_allowed_origin,
+)
 from flaskr.service.learn.live_ask_admission import (
     AdmissionRequest,
     AdmissionResult,
@@ -115,22 +118,13 @@ from flaskr.service.learn.live_ask_session_store import (
     touch_live_ask_session,
 )
 from flaskr.service.learn.live_ask_trace import LiveAskTrace
-from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
-from flaskr.service.learn.utils_v2 import AskInfo, get_ask_info_v2
-from flaskr.service.order.consts import (
-    LEARN_STATUS_COMPLETED,
-    LEARN_STATUS_IN_PROGRESS,
-    LEARN_STATUS_RESET,
-)
 from flaskr.service.shifu.api import get_effective_ask_provider_config
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
-from flaskr.service.user.api import is_allowed_oauth_origin, load_user_aggregate
+from flaskr.service.user.api import load_user_aggregate
 from flaskr.util.datetime import to_utc_iso
 from flaskr.util.prompt_loader import load_prompt_template
 from flaskr.util.uuid import generate_id
-from markdownflow import InteractionParser
-from sqlalchemy import or_
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -165,59 +159,6 @@ def _validate_token_deadlines(
         raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
 
 
-def _request_user_bid() -> str:
-    user = getattr(request, "user", None)
-    return str(getattr(user, "user_id", "") or "").strip()
-
-
-def _normalize_origin(value: object) -> str:
-    raw = str(value or "").strip().rstrip("/")
-    try:
-        parsed = urlsplit(raw)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.netloc
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.path not in {"", "/"}
-            or parsed.query
-            or parsed.fragment
-        ):
-            return ""
-        return urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
-    except ValueError:
-        return ""
-
-
-def _request_transport_origin() -> str:
-    forwarded_proto = (
-        str(request.headers.get("X-Forwarded-Proto") or request.scheme or "")
-        .split(",", 1)[0]
-        .strip()
-    )
-    return _normalize_origin(f"{forwarded_proto}://{str(request.host or '').strip()}")
-
-
-def _require_allowed_origin(app: Flask, *, allow_oauth_origins: bool = True) -> str:
-    origin = _normalize_origin(request.headers.get("Origin"))
-    if not origin:
-        raise_param_error("origin")
-    if origin == _request_transport_origin():
-        return origin
-    if allow_oauth_origins and is_allowed_oauth_origin(app, origin):
-        return origin
-    if not allow_oauth_origins and origin == _normalize_origin(
-        get_config("HOST_URL", "")
-    ):
-        return origin
-    if str(app.config.get("ENV", "production") or "").lower() == "development":
-        parsed = urlsplit(origin)
-        if parsed.hostname in {"localhost", "127.0.0.1", "[::1]", "::1"}:
-            return origin
-    raise_param_error("origin")
-    return origin
-
-
 def _find_outline_item(
     items: list[LearnOutlineItemInfoDTO], outline_bid: str
 ) -> LearnOutlineItemInfoDTO | None:
@@ -250,99 +191,6 @@ def _require_course_access(
         and item.type not in {OutlineType.TRIAL, OutlineType.GUEST}
     ):
         raise_error("server.order.courseNotPaid")
-
-
-def _load_anchor(
-    *,
-    shifu_bid: str,
-    outline_bid: str,
-    user_bid: str,
-    anchor_element_bid: str,
-    require_started: bool = False,
-) -> LearnGeneratedElement:
-    progress_status = (
-        LearnProgressRecord.status.in_(
-            (LEARN_STATUS_IN_PROGRESS, LEARN_STATUS_COMPLETED)
-        )
-        if require_started
-        else LearnProgressRecord.status != LEARN_STATUS_RESET
-    )
-    row = (
-        LearnGeneratedElement.query.join(
-            LearnProgressRecord,
-            LearnProgressRecord.progress_record_bid
-            == LearnGeneratedElement.progress_record_bid,
-        )
-        .filter(
-            LearnProgressRecord.user_bid == user_bid,
-            LearnProgressRecord.shifu_bid == shifu_bid,
-            LearnProgressRecord.outline_item_bid == outline_bid,
-            LearnProgressRecord.deleted == 0,
-            progress_status,
-            LearnGeneratedElement.shifu_bid == shifu_bid,
-            LearnGeneratedElement.outline_item_bid == outline_bid,
-            LearnGeneratedElement.user_bid == user_bid,
-            LearnGeneratedElement.event_type == "element",
-            or_(
-                LearnGeneratedElement.element_bid == anchor_element_bid,
-                LearnGeneratedElement.target_element_bid == anchor_element_bid,
-            ),
-            LearnGeneratedElement.deleted == 0,
-            LearnGeneratedElement.status == 1,
-        )
-        .order_by(
-            LearnGeneratedElement.sequence_number.desc(),
-            LearnGeneratedElement.run_event_seq.desc(),
-            LearnGeneratedElement.id.desc(),
-        )
-        .first()
-    )
-    if row is None or not str(row.progress_record_bid or "").strip():
-        raise_param_error("anchor_element_bid")
-    return row
-
-
-def _require_answer_input(anchor: LearnGeneratedElement) -> None:
-    if (
-        anchor.role != "teacher"
-        or anchor.element_type != ElementType.INTERACTION.value
-        or not anchor.is_final
-    ):
-        raise_param_error("anchor_element_bid")
-    control = InteractionParser().parse(anchor.content_text or "")
-    if (
-        "question" not in control
-        or control.get("variable") == CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
-        or any(
-            option["value"].strip().startswith("_sys_")
-            for option in control.get("buttons", [])
-        )
-    ):
-        raise_param_error("anchor_element_bid")
-
-
-def _lesson_ask_info(
-    app: Flask,
-    *,
-    shifu_bid: str,
-    outline_bid: str,
-    progress_record_bid: str,
-    preview_mode: bool,
-    source: ResolvedLessonSource | None = None,
-) -> AskInfo:
-    source_options = (
-        {"struct": source.structure, "allow_retired_draft": source.source.preview_mode}
-        if source is not None and source.structure is not None
-        else {}
-    )
-    return get_ask_info_v2(
-        app,
-        shifu_bid,
-        outline_bid,
-        progress_record_bid,
-        source.source.preview_mode if source is not None else preview_mode,
-        **source_options,
-    )
 
 
 def _resolve_live_config(
@@ -822,74 +670,6 @@ def register_live_ask_routes(
         except Exception:
             readiness = {"status": "unavailable", "retry_after_ms": 30_000}
         return _make_live_response(readiness)
-
-    @app.route(
-        path_prefix + "/shifu/<shifu_bid>/follow-up/<outline_bid>/transcription",
-        methods=["POST"],
-    )
-    @sensitive_body(max_bytes=MAX_MULTIPART_BYTES)
-    @with_shifu_context()
-    def transcribe_lesson_input(shifu_bid: str, outline_bid: str) -> Response:
-        """Transcribe one recording against the authorized teaching revision."""
-        user_bid = _request_user_bid()
-        if not user_bid:
-            raise_error("server.user.userNotLogin")
-        # Callback URL discovery can fall back to the request's Origin header.
-        _require_allowed_origin(app, allow_oauth_origins=False)
-        if request.mimetype != "multipart/form-data":
-            raise_param_error("file")
-        input_kind = request.form.get("input_kind", "follow_up")
-        if input_kind not in {"follow_up", "interaction"}:
-            raise_param_error("input_kind")
-        preview = request.form.get("preview_mode", "false")
-        element = request.form.get("anchor_element_bid", "").strip()
-        if preview not in {"true", "false"} or not element or len(element) > 64:
-            raise_param_error("anchor_element_bid")
-        files = request.files.getlist("file")
-        if len(files) != 1 or len(request.files) != 1:
-            raise_param_error("file")
-
-        scope = {
-            "shifu_bid": shifu_bid,
-            "outline_bid": outline_bid,
-            "user_bid": user_bid,
-        }
-        preview_mode = preview == "true"
-        _require_course_access(app, **scope, preview_mode=preview_mode)
-        source = resolve_lesson_source(app, **scope, preview_mode=preview_mode)
-        anchor = _load_anchor(**scope, anchor_element_bid=element, require_started=True)
-        if (
-            anchor.progress_record_bid != source.progress_record_bid
-            or anchor.role != "teacher"
-            or anchor.element_type in {ElementType.ASK.value, ElementType.ANSWER.value}
-        ):
-            raise_param_error("anchor_element_bid")
-        model = dictation_model(app, source.course)
-        if model is None:
-            raise_param_error("dictation")
-        if input_kind == "interaction":
-            _require_answer_input(anchor)
-        elif (
-            _lesson_ask_info(
-                app,
-                shifu_bid=shifu_bid,
-                outline_bid=outline_bid,
-                progress_record_bid=anchor.progress_record_bid,
-                preview_mode=preview_mode,
-                source=source,
-            ).ask_mode
-            == ASK_MODE_DISABLE
-        ):
-            raise_param_error("follow_up")
-
-        context = DictationContext(
-            **scope,
-            progress_record_bid=anchor.progress_record_bid,
-            preview_mode=preview_mode or source.source.preview_mode,
-        )
-        return make_common_response(
-            {"text": transcribe_recording(app, context, files[0], model)}
-        )
 
     @app.route(
         path_prefix + "/shifu/<shifu_bid>/live-follow-up/<outline_bid>/session",

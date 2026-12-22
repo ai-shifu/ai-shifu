@@ -16,7 +16,7 @@ from flaskr.api.dictation import (
     get_dictation_catalog,
 )
 from flaskr.common.config import get_redis_key_prefix
-from flaskr.dao import get_redis_client
+from flaskr.dao import bounded_redis_client, get_redis_client
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.metering.api import UsageContext, record_transcription_usage
 from flaskr.service.metering.consts import (
@@ -75,8 +75,11 @@ def dictation_available(app: Flask, course: DraftShifu | PublishedShifu) -> bool
     if dictation_model(app, course) is None:
         return False
     client = get_redis_client()
+    if client is None:
+        return False
     try:
-        return client is not None and bool(client.ping())
+        with bounded_redis_client(client) as connection:
+            return bool(connection.ping())
     except RedisError:
         return False
 
@@ -87,20 +90,19 @@ def reserve_dictation(app: Flask, user_bid: str) -> None:
     hour = int(time()) // 3600
     # The hash tag keeps both keys in one slot on Redis Cluster.
     key = f"{get_redis_key_prefix(app)}{{dictation}}:{hour}"
+    admitted = None
     try:
-        admitted = (
-            client.eval(
-                _RESERVE,
-                2,
-                f"{key}:learner:{user_bid}",
-                f"{key}:site",
-                app.config.get("DICTATION_USER_HOURLY_LIMIT", 30),
-                app.config.get("DICTATION_SITE_HOURLY_LIMIT", 600),
-                (hour + 1) * 3600,
-            )
-            if client is not None
-            else None
-        )
+        if client is not None:
+            with bounded_redis_client(client) as connection:
+                admitted = connection.eval(
+                    _RESERVE,
+                    2,
+                    f"{key}:learner:{user_bid}",
+                    f"{key}:site",
+                    app.config.get("DICTATION_USER_HOURLY_LIMIT", 30),
+                    app.config.get("DICTATION_SITE_HOURLY_LIMIT", 600),
+                    (hour + 1) * 3600,
+                )
     except RedisError:
         # A timed out Redis exchange may have been applied. Never replay it.
         admitted = None

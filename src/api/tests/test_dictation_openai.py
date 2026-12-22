@@ -15,7 +15,7 @@ from flaskr.api.dictation import (
     get_dictation_catalog,
     register_dictation_catalog,
 )
-from openai.resources.audio.transcriptions import Transcriptions
+from openai.resources.audio.transcriptions import AsyncTranscriptions
 
 
 @pytest.fixture
@@ -94,15 +94,16 @@ def test_forward_wav_and_model_once_with_only_reported_usage(
 ) -> None:
     requests = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
+        await request.aread()
         requests.append(request)
         return httpx.Response(
             200, json=body, headers={"x-request-id": "private-vendor-id"}
         )
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with caplog.at_level(logging.DEBUG):
         assert catalog.resolve(slot).model.transcribe(recording, 4.25) == expected
     (request,) = requests
@@ -153,9 +154,10 @@ def test_failures_are_categorized_without_replaying_or_retaining_vendor_data(
 ) -> None:
     requests = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
+        await request.aread()
         requests.append(request)
         return httpx.Response(
             status,
@@ -166,7 +168,7 @@ def test_failures_are_categorized_without_replaying_or_retaining_vendor_data(
             },
         )
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with caplog.at_level(logging.DEBUG), pytest.raises(TranscriptionError) as caught:
         catalog.resolve("6").model.transcribe(recording, 1)
     error = caught.value
@@ -191,14 +193,15 @@ def test_transport_failure_is_categorized_and_never_replayed(
 ) -> None:
     requests = []
 
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
+        await request.aread()
         requests.append(request)
         message = "sensitive"
         raise failure(message)
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError) as caught:
         catalog.resolve("1").model.transcribe(recording, 1)
     assert str(caught.value) == category
@@ -211,11 +214,11 @@ def test_unexpected_sdk_failure_exposes_only_the_unknown_category(
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fail(*_args: object, **_kwargs: object) -> None:
+    async def fail(*_args: object, **_kwargs: object) -> None:
         message = "private SDK diagnostics"
         raise RuntimeError(message)
 
-    monkeypatch.setattr(Transcriptions, "create", fail)
+    monkeypatch.setattr(AsyncTranscriptions, "create", fail)
     with pytest.raises(TranscriptionError) as caught:
         catalog.resolve("1").model.transcribe(recording, 1)
     assert str(caught.value) == "unknown"
@@ -232,8 +235,8 @@ def test_failed_transcription_keeps_genuinely_reported_usage(
     status: int,
     category: str,
 ) -> None:
-    def exchange(
-        _transport: httpx.HTTPTransport, _request: httpx.Request
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, _request: httpx.Request
     ) -> httpx.Response:
         return httpx.Response(
             status,
@@ -243,7 +246,7 @@ def test_failed_transcription_keeps_genuinely_reported_usage(
             },
         )
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError) as caught:
         catalog.resolve("1").model.transcribe(recording, 1)
     assert str(caught.value) == category
