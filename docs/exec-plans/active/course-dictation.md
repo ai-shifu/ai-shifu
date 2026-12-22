@@ -11,7 +11,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 
 - [x] 2026-12-22 03:42 UTC. Implemented the numbered catalog and simulated OpenAI transcription in [#49](https://github.com/LollaFox/ai-shifu/issues/49).
 - [x] 2026-12-22 03:54 UTC. Persist course dictation settings, verify pinned attempts and update the teacher editor in [#50](https://github.com/LollaFox/ai-shifu/issues/50).
-- [ ] 2026-12-21 UTC. Register DashScope in [#51](https://github.com/LollaFox/ai-shifu/issues/51).
+- [x] 2026-12-22 03:48 UTC. Register DashScope and simulate a third adapter in [#51](https://github.com/LollaFox/ai-shifu/issues/51).
 - [ ] 2026-12-21 UTC. Preserve settings through copies, exports and imports in [#52](https://github.com/LollaFox/ai-shifu/issues/52).
 - [ ] 2026-12-21 UTC. Authorize uploads and enforce shared quotas in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
 - [ ] 2026-12-21 UTC. Record nonbillable provider usage in [#54](https://github.com/LollaFox/ai-shifu/issues/54).
@@ -23,6 +23,9 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - The pinned LiteLLM public transcription entry point can generate duration usage
   from the local recording. Its OpenAI SDK transport helper returns reported
   fields before that normalization and runs without LiteLLM payload callbacks.
+- DashScope returns the accumulated transcript in `output.text` and can report
+  token counts alongside audio duration in seconds. Its Beijing speech endpoint
+  uses the workspace ID and has a separate route from the DashScope text API.
 
 - The prototype added a migration on a sibling branch of the upstream head.
   Both histories converge through a merge revision before the course settings
@@ -46,8 +49,10 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 The numbered catalog and OpenAI transport have simulated HTTP regression
 coverage. The surrounding text, Live and course model selection regressions
 also pass. The dev, latest and pinned Compose files validate with the new
-environment template. Extend this section as the learner, teacher and
-operational flows are verified.
+environment template. DashScope and a synthetic raw-audio adapter passed
+the provider and catalog suite, including configuration-only rebinding.
+No live transcription requests were made. Extend this section as the
+learner, teacher and operational flows are verified.
 
 ## Context and Orientation
 
