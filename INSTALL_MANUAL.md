@@ -546,6 +546,22 @@ printing the transcript. Verify the resolved provider and any reported usage
 against the authorized test learner and course. Each run can incur one paid
 call. The ordinary test suite uses simulated providers.
 
+### Copying and importing courses
+
+Course copies and JSON packages carry the draft's dictation switch and saved
+slot number, including when dictation is off or a slot is missing. The
+dictation fields contain only a Boolean switch and a slot string from
+`"1"` through `"9"`. Configure speech providers and credentials separately
+on the destination deployment.
+
+Imports use the destination's slot bindings. If an imported slot is missing,
+the course uses slot 1 while retaining the saved number. Restoring the slot
+and restarting the API restores that selection. A configured slot with an
+unusable binding stays unavailable. When a package omits a dictation field,
+creating a course defaults that field to off or slot 1. Updating a draft keeps
+the corresponding current value. An explicit `false` switches dictation off
+and preserves the saved slot if the package omits it.
+
 ### Upgrade from upstream or a dictation prototype
 
 Run the normal database upgrade before starting the replacement API and Web
