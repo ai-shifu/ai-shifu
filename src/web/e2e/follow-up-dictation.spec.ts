@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { checkDictationLayout, layouts } from './dictation-layout';
 
 const courseId = 'fixture-course';
 const lessonId = 'fixture-lesson';
@@ -48,6 +49,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
       Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
         value: async () => {
           testSignals.opens++;
+          await Reflect.get(window, 'waitForMicrophone')?.();
           if (microphone === 'denied') {
             throw new DOMException('Permission was denied', 'NotAllowedError');
           }
@@ -197,16 +199,10 @@ test('keyboard Stop inserts editable speech and preserves the selection', async 
   );
   await mic.press('Space');
   await expect(stop).toBeEnabled();
-  await expect(
-    page
-      .getByRole('paragraph')
-      .filter({ hasText: /transcription provider receives/ }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Pause recording' }).press('Enter');
-  await expect(
-    page.getByRole('status').filter({ hasText: 'Recording paused' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Resume recording' }).press('Space');
+  const cancel = page.getByRole('button', { name: 'Cancel dictation' });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(stop).toBeFocused();
   await page.waitForTimeout(500);
   await stop.press('Enter');
   await expect(draft).toHaveValue('Keep spoken words wording');
@@ -283,7 +279,9 @@ test('quota rejection keeps the draft and sends no question', async ({
         json: { code: 4024, message: 'SYNTHETIC_UNSAFE_DETAIL' },
       }),
   });
-  await draft.fill('Preserve this');
+  const original = 'Preserve this\nsecond line';
+  await draft.fill(original);
+  const before = await draft.boundingBox();
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
@@ -295,7 +293,8 @@ test('quota rejection keeps the draft and sends no question', async ({
     ),
   ).toBeVisible();
   await expect(page.getByText('SYNTHETIC_UNSAFE_DETAIL')).toHaveCount(0);
-  await expect(draft).toHaveValue('Preserve this');
+  await expect(draft).toHaveValue(original);
+  expect(await draft.boundingBox()).toEqual(before);
   expect(uploads).toHaveLength(1);
   expect(questions).toEqual([]);
 });
@@ -376,3 +375,16 @@ test('uses localized microphone controls and error copy', async ({ page }) => {
   await expect(draft).toHaveValue('保留草稿');
   expect(uploads).toEqual([]);
 });
+
+for (const [name, layout] of Object.entries(layouts)) {
+  test.describe(`Ask on ${name}`, () => {
+    test.use(layout);
+    test('keeps a one-line dictation bar and restores the draft', async ({
+      page,
+    }) => {
+      await checkDictationLayout(page, transcribe =>
+        openAsk(page, { transcribe }),
+      );
+    });
+  });
+}

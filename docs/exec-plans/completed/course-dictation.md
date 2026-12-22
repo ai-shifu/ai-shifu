@@ -18,7 +18,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - [x] 2026-12-22 04:23 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
 - [x] 2026-12-22 04:39 UTC. Integrate editable lesson answers in [#56](https://github.com/LollaFox/ai-shifu/issues/56).
 
-- [x] 2026-12-22 04:58 UTC. Resolved the acceptance and standards review for lesson access, active answer controls, bounded Redis and provider transport, Pause, and telemetry. Verified the authenticated cleanup paths through both nginx configurations and repaired the Ask typewriter test dependency.
+- [x] 2026-12-22 04:58 UTC. Resolved the acceptance and standards review for lesson access, active answer controls, bounded Redis operations, provider transport and telemetry. Verified the authenticated cleanup paths through both nginx configurations and repaired the Ask typewriter test dependency.
 
 ## Surprises & Discoveries
 
@@ -65,6 +65,13 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   choices export the old physical IDs before upgrade and select the slots
   explicitly afterward. See the operator setup guide for rollback.
 
+- 2026-12-22 UTC. Supersede the original recording controls in the spec.
+  Keep Cancel, the level meter, Stop and Send in one row. Keep the editor
+  mounted throughout capture and transcription. Collapse only multiline
+  text and let the original editor size the restored or updated draft.
+  The recording bar has no separate disclosure row. The operator guide
+  continues to document provider handling of audio.
+
 ## Outcomes & Retrospective
 
 The numbered catalog and OpenAI transport have simulated HTTP regression
@@ -76,8 +83,8 @@ Authenticated upload tests verify retained revisions, preview permissions and
 provider dispatch. Disposable Redis races exercise the two allowances.
 Both shipped nginx configurations forward a maximum-length multipart
 recording, reject oversized bodies and clean up client uploads. No live
-transcription requests were made. Chromium exercised keyboard capture, pause and
-resume, selection insertion, attachment-safe Send, duplicate activation, silent
+transcription requests were made. Chromium exercised keyboard capture,
+selection insertion, attachment-safe Send, duplicate activation, silent
 recordings, cancellation during upload, explicit attempt overrides, localized
 permission denial and quota rejection. Jest exercised the elapsed recording
 and upload deadlines, stale lesson changes, Live ownership and analytics.
@@ -95,7 +102,7 @@ returns history with dictation unavailable and fails admission on one attempt.
 Both provider transports cancel a slow exchange at the shared deadline.
 Both nginx configurations leave no multipart temp files after accepted,
 oversize, invalid PCM, provider failure, timeout, and client disconnect
-paths. The Pause boundary keeps captured PCM and excludes paused samples.
+paths. Stop and Send drain the last partial frame before upload.
 Identity replacement settles the dictation under its original analytics
 identity, and accepted dictated Send uses the existing button event.
 
@@ -127,7 +134,10 @@ rebinding. Transcription tests assert the exact provider and model, one wire
 call, WAV integrity and preserved usage. Cover revision-specific authorization,
 quota races, cleanup and nonbillable metering. Exercise both written inputs,
 including cancellation, microphone ownership, editing, one submission and
-analytics failure.
+analytics failure. Compare the input and surrounding row on desktop and mobile
+during microphone startup, recording and transcription. Verify that cancellation,
+failure and empty results restore the original dimensions and that Stop inserts
+editable text with normal autosizing.
 
 ## Idempotence and Recovery
 

@@ -220,27 +220,18 @@ describe('Live Ask AudioWorklet', () => {
     expect(processor.port.postMessage).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
-    'posts partial PCM before finishing capture (paused: %s)',
-    pause => {
-      const capture = new processors['live-follow-up-capture']();
-      capture.process([[new Float32Array(12_288).fill(0.25)]], []);
-      if (pause) {
-        capture.port.onmessage?.({
-          data: { type: 'muted', muted: true, retainPendingFrame: true },
-        });
-        capture.process([[new Float32Array(2_048).fill(-0.25)]], []);
-      }
-      capture.port.onmessage?.({ data: { type: 'finish_capture' } });
-      capture.process([[new Float32Array(2_048).fill(-0.25)]], []);
+  it('posts partial PCM before finishing capture', () => {
+    const capture = new processors['live-follow-up-capture']();
+    capture.process([[new Float32Array(12_288).fill(0.25)]], []);
+    capture.port.onmessage?.({ data: { type: 'finish_capture' } });
+    capture.process([[new Float32Array(2_048).fill(-0.25)]], []);
 
-      const posted = capture.port.postMessage.mock.calls.map(([data]) => data);
-      expect(posted.slice(0, -1).map(frame => frame.byteLength)).toEqual([
-        1280, 1280, 1280, 1280, 1280, 1280, 512,
-      ]);
-      expect(posted.at(-1)).toEqual({ type: 'capture_finished' });
-    },
-  );
+    const posted = capture.port.postMessage.mock.calls.map(([data]) => data);
+    expect(posted.slice(0, -1).map(frame => frame.byteLength)).toEqual([
+      1280, 1280, 1280, 1280, 1280, 1280, 512,
+    ]);
+    expect(posted.at(-1)).toEqual({ type: 'capture_finished' });
+  });
 
   it('emits 40ms mono PCM16 frames resampled to 16kHz', () => {
     const CaptureProcessor = processors['live-follow-up-capture'];
