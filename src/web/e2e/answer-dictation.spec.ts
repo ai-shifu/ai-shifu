@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { checkDictationLayout, layouts } from './dictation-layout';
 
 const courseId = 'fixture-course';
 const lessonId = 'fixture-lesson';
@@ -56,6 +57,7 @@ async function openAnswer(
       Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
         value: async () => {
           testSignals.opens++;
+          await Reflect.get(window, 'waitForMicrophone')?.();
           if (microphone === 'denied') {
             throw new DOMException('Permission was denied', 'NotAllowedError');
           }
@@ -433,6 +435,46 @@ test('Listen keeps typing after localized permission denial', async ({
   expect(answers).toEqual([]);
 });
 
+test('an empty transcript restores the multiline answer and its attachment', async ({
+  page,
+}) => {
+  const { draft, mic, stop, send, uploads, answers } = await openAnswer(
+    page,
+    'read',
+    {
+      content: mixedPrompt,
+      transcribe: route =>
+        route.fulfill({ json: { code: 0, data: { text: '  ' } } }),
+    },
+  );
+  const group = page.locator('[data-slot="input-group"]:has(textarea:enabled)');
+  const preview = page.getByRole('img', { name: 'Attached image 1' });
+  await page.getByText('First option', { exact: true }).click();
+  await page.locator('input[type=file]').setInputFiles(image);
+  await expect(preview).toBeVisible();
+  await draft.fill('First line');
+  const oneLine = await group.boundingBox();
+  const original = 'First line\nSecond line';
+  await draft.fill(original);
+  const before = await group.boundingBox();
+  expect(before!.height).toBeGreaterThan(oneLine!.height);
+  await mic.click();
+  await expect(stop).toBeEnabled();
+  expect(await group.boundingBox()).toEqual(oneLine);
+  await expect(preview).toBeVisible();
+  await page.waitForTimeout(500);
+  await send.click();
+  await expect(mic).toBeVisible();
+  await expect(draft).toHaveValue(original);
+  await expect(preview).toBeVisible();
+  await expect(
+    page.getByRole('checkbox', { name: 'First option' }),
+  ).toBeChecked();
+  expect(await group.boundingBox()).toEqual(before);
+  expect(uploads).toHaveLength(1);
+  expect(answers).toEqual([]);
+});
+
 test('silent Send leaves the existing answer untouched', async ({ page }) => {
   const { draft, mic, stop, send, uploads, answers, capture } =
     await openAnswer(page, 'read', {
@@ -552,3 +594,18 @@ test('the answer microphone yields to a pending Live voice session', async ({
   await expect(mic).toBeVisible();
   expect(uploads).toEqual([]);
 });
+
+for (const [name, layout] of Object.entries(layouts)) {
+  test.describe(`Answers on ${name}`, () => {
+    test.use(layout);
+    for (const mode of ['read', 'listen'] as const) {
+      test(`keeps a one-line dictation bar and restores the ${mode} draft`, async ({
+        page,
+      }) => {
+        await checkDictationLayout(page, transcribe =>
+          openAnswer(page, mode, { transcribe }),
+        );
+      });
+    }
+  });
+}

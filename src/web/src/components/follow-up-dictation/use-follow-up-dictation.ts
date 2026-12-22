@@ -15,13 +15,12 @@ import { useUserStore } from '@/store/use-user-store';
 import { tokenTool } from '@/lib/shifu/token-storage';
 import { subscribeToTrackingIdentityReplacement } from '@/lib/tracking';
 
-type Phase = 'idle' | 'starting' | 'recording' | 'paused' | 'transcribing';
+type Phase = 'idle' | 'starting' | 'recording' | 'transcribing';
 type Action = 'stop' | 'send';
 type Outcome = 'success' | 'failed' | 'cancelled';
 type Attempt = {
   cancel: () => void;
   finish: (action: Action) => void;
-  togglePause: () => void;
 };
 
 const DICTATION_RATE_LIMITED = 4024;
@@ -98,17 +97,34 @@ export function useFollowUpDictation({
   ]);
 
   // Restore the selection without focusing the field or opening a mobile keyboard.
-  const selection = useRef<{ value: string; from: number; to: number } | null>(
-    null,
-  );
+  const selection = useRef<{
+    value: string;
+    from: number;
+    to: number;
+    direction?: HTMLTextAreaElement['selectionDirection'];
+  } | null>(null);
   useLayoutEffect(() => {
     if (active || !selection.current) return;
     const range = selection.current;
     selection.current = null;
     const field = container.current?.querySelector('textarea');
-    if (enabled && field && field.value === range.value) {
-      field.setSelectionRange(range.from, range.to);
-    }
+    if (!enabled || !field || field.value !== range.value) return;
+    const restore = () =>
+      field.setSelectionRange(range.from, range.to, range.direction);
+    restore();
+    // Chromium can reset an unfocused textarea's selection after the click
+    // that restores the editor. Never override a new edit or a focused caret.
+    const frame = requestAnimationFrame(() => {
+      if (
+        field.isConnected &&
+        document.activeElement !== field &&
+        field.value === range.value &&
+        (field.selectionStart !== range.from || field.selectionEnd !== range.to)
+      ) {
+        restore();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [active, container, enabled, controlledValue]);
 
   const start = async () => {
@@ -118,7 +134,12 @@ export function useFollowUpDictation({
     const value = controlledValue ?? field.value;
     const from = field.selectionStart;
     const to = field.selectionEnd;
-    selection.current = { value, from, to };
+    selection.current = {
+      value,
+      from,
+      to,
+      direction: field.selectionDirection,
+    };
     const identity = tokenTool.get().token;
     const controller = new AbortController();
     const { signal } = controller;
@@ -126,7 +147,6 @@ export function useFollowUpDictation({
     let stream: MediaStream | undefined;
     let timer: number | undefined;
     let action: Action | 'none' = 'none';
-    let paused = false;
     const parts: ArrayBuffer[] = [];
     let bytes = 0;
     let voiced = false;
@@ -251,17 +271,7 @@ export function useFollowUpDictation({
       },
       { signal },
     );
-    current.current = {
-      cancel: abort,
-      finish,
-      togglePause: () => {
-        if (!audio || !stream || action !== 'none' || stale()) return;
-        paused = !paused;
-        audio.setMuted(paused, true);
-        levels.current = [];
-        setPhase(paused ? 'paused' : 'recording');
-      },
-    };
+    current.current = { cancel: abort, finish };
     setPhase('starting');
     track();
     requestExclusive(abort);
@@ -310,6 +320,5 @@ export function useFollowUpDictation({
     start,
     cancel,
     finish: (intent: Action) => current.current?.finish(intent),
-    togglePause: () => current.current?.togglePause(),
   };
 }

@@ -28,21 +28,30 @@
   }
 }
 
-.privacy {
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  margin-block-start: 0.25rem;
+// The editors already measure one row (line height plus vertical padding)
+// as their minimum. Cap only the visual height, leaving their inline autosize
+// intact for the first paint after cancellation or an edit.
+.frame:has(.mic) textarea:placeholder-shown,
+.frame > [inert] textarea,
+:global([data-slot='input-group']):has(> .answerControls)
+  textarea:placeholder-shown,
+:global([data-slot='input-group']):has(> .answerControls[data-recording])
+  textarea {
+  max-height: calc(1lh + 12px);
+  overflow-y: hidden;
+
+  &::placeholder {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 }
 
 .frame {
   position: relative;
 
-  // Keep the input border and the space occupied by wrapped text and images.
-  // Only the controls inside the frame and the standalone text mic disappear.
   > [inert] {
     pointer-events: none;
 
-    > :first-child > *,
     > .mic {
       visibility: hidden;
     }
@@ -69,7 +78,7 @@
 .bar {
   position: absolute;
   inset-inline: 1px;
-  inset-block-start: 1px;
+  inset-block-end: 1px;
   display: flex;
   align-items: center;
   padding-inline: 4px 3px;
@@ -118,17 +127,24 @@
   }
 }
 
-// The renderer supplies the original width and the row with upload and Send.
-// Keep both in layout so an answer with images or wrapped text stays put.
+// Leave the renderer's border, authored width and attachment row in place.
 :global([data-slot='input-group']):has(> .answerControls) {
   position: relative;
 
   textarea {
     padding-inline-end: 40px !important;
   }
+}
 
-  &:has(> .answerControls[data-recording]) > :not(.answerControls) {
-    visibility: hidden;
+// Keep attachment previews visible above the bar, with editing disabled.
+.frame > [inert] > :first-child > *,
+:global([data-slot='input-group']):has(> .answerControls[data-recording])
+  > :not(.answerControls) {
+  visibility: hidden;
+
+  a > img {
+    visibility: visible;
+    pointer-events: none;
   }
 }
 

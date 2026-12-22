@@ -1,12 +1,11 @@
 import {
   useEffect,
   useLayoutEffect,
-  useId,
   useRef,
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ArrowUp, Loader2, Mic, Pause, Play, Square, X } from 'lucide-react';
+import { ArrowUp, Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { useFollowUpDictation } from './use-follow-up-dictation';
 import styles from './DictationBar.module.scss';
@@ -23,13 +22,11 @@ export function DictateButton({
   answer?: boolean;
 }) {
   const { t } = useTranslation();
-  const descriptionId = useId();
   return (
     <button
       type='button'
       className={styles.mic}
       data-dictate-button
-      aria-describedby={descriptionId}
       disabled={disabled}
       aria-label={
         answer
@@ -41,12 +38,6 @@ export function DictateButton({
       }}
       onClick={() => void start()}
     >
-      <span
-        id={descriptionId}
-        className='sr-only'
-      >
-        {t('module.chat.dictationPrivacy')}
-      </span>
       <Mic
         size={21}
         aria-hidden
@@ -99,7 +90,7 @@ function InputWaveform({ levels }: { levels: RefObject<number[]> }) {
   );
 }
 
-/** Let the original composer size the frame, including wraps and attachments. */
+/** Keep the real editor mounted so its draft and attachments survive capture. */
 export function DictationFrame({
   children,
   textInput,
@@ -111,7 +102,6 @@ export function DictationFrame({
   dictation: Dictation;
   dir: 'rtl' | 'ltr';
 }) {
-  const { t } = useTranslation();
   const active = dictation.phase !== 'idle';
   const original = useRef<HTMLDivElement>(null);
   const wasActive = useRef(false);
@@ -143,19 +133,18 @@ export function DictationFrame({
         {children}
       </div>
       {active && <DictationBar dictation={dictation} />}
-      {active && (
-        <p className={styles.privacy}>{t('module.chat.dictationPrivacy')}</p>
-      )}
     </div>
   );
 }
 
 export function DictationBar({ dictation }: { dictation: Dictation }) {
   const { t } = useTranslation();
-  const { phase, cancel, finish, levels, isAnswer, togglePause } = dictation;
-  const paused = phase === 'paused';
-  const recording = phase === 'recording' || paused;
+  const { phase, cancel, finish, levels, isAnswer } = dictation;
+  const recording = phase === 'recording';
   const discardRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    discardRef.current?.focus({ preventScroll: true });
+  }, []);
   useLayoutEffect(() => {
     // Both manual and automatic Stop remove the focused action. Keep the
     // keyboard on Cancel unless the learner has moved to another control.
@@ -186,21 +175,18 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
       >
         {phase === 'starting'
           ? t('module.chat.dictationPreparing')
-          : paused
-            ? t('module.chat.dictationPaused')
-            : recording
-              ? isAnswer
-                ? t('module.chat.dictationAnswerRecording')
-                : t('module.chat.dictationRecording')
-              : isAnswer
-                ? t('module.chat.dictationAnswerPending')
-                : t('module.chat.dictationPending')}
+          : recording
+            ? isAnswer
+              ? t('module.chat.dictationAnswerRecording')
+              : t('module.chat.dictationRecording')
+            : isAnswer
+              ? t('module.chat.dictationAnswerPending')
+              : t('module.chat.dictationPending')}
       </span>
       <button
         type='button'
         className={styles.discard}
         ref={discardRef}
-        autoFocus
         aria-label={t('module.chat.dictationCancel')}
         onClick={cancel}
       >
@@ -217,30 +203,6 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
           size={19}
           aria-hidden
         />
-      )}
-      {recording && (
-        <button
-          type='button'
-          className={styles.stop}
-          aria-label={t(
-            paused
-              ? 'module.chat.dictationResume'
-              : 'module.chat.dictationPause',
-          )}
-          onClick={togglePause}
-        >
-          {paused ? (
-            <Play
-              size={15}
-              aria-hidden
-            />
-          ) : (
-            <Pause
-              size={15}
-              aria-hidden
-            />
-          )}
-        </button>
       )}
       {recording && (
         <button

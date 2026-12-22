@@ -1913,7 +1913,6 @@ describe('AskBlock dictation', () => {
           stop: async () => {},
           finishCapture: async () => {},
           setAuthorizationDeadline: jest.fn(),
-          setMuted: jest.fn(),
         } as unknown as LiveVoiceAskAudio;
       });
   });
@@ -1977,18 +1976,15 @@ describe('AskBlock dictation', () => {
     );
   });
 
-  it('uploads the buffered partial frame when Stop immediately follows Pause', async () => {
+  it('uploads the final partial frame drained by Stop', async () => {
     mockTranscribe.mockResolvedValue({ text: 'Short dictation' });
     render(show());
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: micName })),
     );
     act(() => frame(new Int16Array(3840).fill(1000).buffer));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'module.chat.dictationPause' }),
-    );
     await act(async () => {
-      // The worklet posts the frame captured before Pause before it acknowledges Stop.
+      // The worklet drains the partial frame before it acknowledges Stop.
       fireEvent.click(screen.getByRole('button', { name: stopName }));
       frame(new Int16Array(256).fill(1000).buffer);
     });

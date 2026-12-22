@@ -69,9 +69,6 @@ class LiveAskCaptureProcessor extends AudioWorkletProcessor {
       if (event.data?.type === 'muted') {
         const muted = Boolean(event.data.muted);
         if (muted && !this.muted) {
-          if (event.data.retainPendingFrame && this.pending.length) {
-            this.emitFrame(this.pending.splice(0));
-          }
           this.pending = [];
           this.resampler.reset();
         }

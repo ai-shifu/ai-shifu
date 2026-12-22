@@ -207,17 +207,13 @@ export class LiveVoiceAskAudio {
       });
   }
 
-  setMuted(muted: boolean, retainPendingFrame = false) {
+  setMuted(muted: boolean) {
     // Silence the local source (including its analyser branch) without
     // disconnecting the teacher's playback or reacquiring the device.
     this.stream?.getTracks().forEach(track => {
       track.enabled = !muted;
     });
-    this.capture?.port.postMessage({
-      type: 'muted',
-      muted,
-      retainPendingFrame,
-    });
+    this.capture?.port.postMessage({ type: 'muted', muted });
   }
 
   setAuthorizationDeadline(deadline: number) {
