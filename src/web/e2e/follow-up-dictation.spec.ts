@@ -21,11 +21,11 @@ const lesson = {
   status: 'in_progress',
   is_paid: false,
   type: 'trial',
-  follow_up_mode: 'text',
   children: [],
 };
 
 type Fixtures = {
+  live?: boolean;
   microphone?: 'speech' | 'silence' | 'denied';
   courseEnabled?: boolean;
   attemptEnabled?: boolean;
@@ -34,6 +34,8 @@ type Fixtures = {
 };
 
 async function openAsk(page: Page, options: Fixtures = {}) {
+  const mode = options.live ? 'live_voice' : 'text';
+  const liveSessions: string[] = [];
   const uploads: Buffer[] = [];
   const questions: string[][] = [];
   await page.addInitScript(
@@ -80,6 +82,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
   );
   const fixtures: Record<string, unknown> = {
     '/api/runtime-config': {},
+    '/api/learn/live-follow-up/readiness': { status: 'ready' },
     '/api/user/info': {
       user_id: 'fixture-learner',
       nickname: 'Fixture Learner',
@@ -115,7 +118,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
           status: 'in_progress',
           type: 'chapter',
           is_paid: false,
-          children: [lesson],
+          children: [{ ...lesson, follow_up_mode: mode }],
         },
       ],
     },
@@ -123,7 +126,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
       elements: [record],
       dictation_enabled:
         'attemptEnabled' in options ? options.attemptEnabled : true,
-      follow_up_mode: 'text',
+      follow_up_mode: mode,
     },
     [`${courseApi}/records/${lessonId}/reset-status`]: { can_reset: false },
     [`${courseApi}/run/${lessonId}`]: { is_running: false, running_time: 0 },
@@ -145,6 +148,10 @@ async function openAsk(page: Page, options: Fixtures = {}) {
       return route.fulfill({
         json: { code: 0, data: { text: 'spoken words' } },
       });
+    }
+    if (pathname === `${courseApi}/live-follow-up/${lessonId}/session`) {
+      liveSessions.push(request.method());
+      return route.abort();
     }
     if (pathname === '/api/learn/images' && request.method() === 'POST') {
       return route.fulfill({
@@ -180,6 +187,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
   await expect(draft).toBeEditable();
   return {
     uploads,
+    liveSessions,
     questions,
     draft,
     mic: page.getByRole('button', { name: 'Dictate a question', exact: true }),
@@ -279,11 +287,18 @@ test('quota rejection keeps the draft and sends no question', async ({
         json: { code: 4024, message: 'SYNTHETIC_UNSAFE_DETAIL' },
       }),
   });
-  const original = 'Preserve this\nsecond line';
+  const group = page.locator('[data-slot="input-group"]:has(textarea:enabled)');
+  const single = await group.boundingBox();
+  const original = 'Keep these words in my draft. '.repeat(10);
   await draft.fill(original);
-  const before = await draft.boundingBox();
+  await draft.evaluate((field: HTMLTextAreaElement) =>
+    field.setSelectionRange(5, 16, 'backward'),
+  );
+  const before = await group.boundingBox();
+  expect(before!.height).toBeGreaterThan(single!.height);
   await mic.click();
   await expect(stop).toBeEnabled();
+  expect(await group.boundingBox()).toEqual(single);
   await page.waitForTimeout(500);
   await send.click();
   await expect(
@@ -294,7 +309,14 @@ test('quota rejection keeps the draft and sends no question', async ({
   ).toBeVisible();
   await expect(page.getByText('SYNTHETIC_UNSAFE_DETAIL')).toHaveCount(0);
   await expect(draft).toHaveValue(original);
-  expect(await draft.boundingBox()).toEqual(before);
+  expect(await group.boundingBox()).toEqual(before);
+  expect(
+    await draft.evaluate((field: HTMLTextAreaElement) => [
+      field.selectionStart,
+      field.selectionEnd,
+      field.selectionDirection,
+    ]),
+  ).toEqual([5, 16, 'backward']);
   expect(uploads).toHaveLength(1);
   expect(questions).toEqual([]);
 });
@@ -379,6 +401,25 @@ test('uses localized microphone controls and error copy', async ({ page }) => {
 for (const [name, layout] of Object.entries(layouts)) {
   test.describe(`Ask on ${name}`, () => {
     test.use(layout);
+    test('keeps dictation separate from the Live microphone through every transition', async ({
+      page,
+    }) => {
+      const live = page.getByRole('button', {
+        name: 'Turn on microphone',
+        exact: true,
+      });
+      const composer = await checkDictationLayout(page, async transcribe => {
+        const ask = await openAsk(page, { live: true, transcribe });
+        await expect(live).toBeEnabled();
+        return ask;
+      });
+      await composer.draft.fill('');
+      await expect(live).toBeEnabled();
+      expect(composer.liveSessions).toEqual([]);
+      expect(composer.questions).toEqual([]);
+      expect(composer.uploads).toHaveLength(1);
+    });
+
     test('keeps a one-line dictation bar and restores the draft', async ({
       page,
     }) => {

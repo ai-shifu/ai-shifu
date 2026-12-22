@@ -18,9 +18,9 @@ type Composer = {
   stop: Locator;
 };
 
-export async function checkDictationLayout(
+export async function checkDictationLayout<T extends Composer>(
   page: Page,
-  open: (transcribe: (route: Route) => Promise<void>) => Promise<Composer>,
+  open: (transcribe: (route: Route) => Promise<void>) => Promise<T>,
 ) {
   // Hold the actual startup and upload boundaries so even short-lived states
   // can be measured without racing the browser's audio scheduling.
@@ -34,33 +34,57 @@ export async function checkDictationLayout(
     respond = resolve;
   });
   const transcript = 'A new line\nAnother line';
-  const { draft, mic, stop } = await open(async route => {
+  const composer = await open(async route => {
     await pending;
     await route.fulfill({ json: { code: 0, data: { text: transcript } } });
   });
+  const { draft, mic, stop } = composer;
   const cancel = page.getByRole('button', { name: 'Cancel dictation' });
-  const group = page.locator('[data-slot="input-group"]:has(textarea:enabled)');
-  const measure = () =>
-    group.evaluate(element => {
-      const style = getComputedStyle(element);
-      const box = (node: Element) => {
-        const { x, y, width, height } = node.getBoundingClientRect();
-        return { x, y, width, height };
-      };
-      // Include the surrounding lesson row to catch added in-flow notices.
-      return {
-        ...box(element),
-        row: box(element.parentElement!.parentElement!),
-        padding: style.padding,
-        border: style.borderWidth,
-      };
-    });
   const controls = cancel.locator('..');
   const send = controls.getByRole('button', { name: 'Send', exact: true });
   const edges = () => Promise.all([cancel.boundingBox(), send.boundingBox()]);
   await expect(mic).toBeVisible();
   await mic.scrollIntoViewIfNeeded();
   await page.evaluate(() => document.fonts.ready);
+  // A transient jump can disappear before a settled-state assertion. Track
+  // every rendered frame until the transcript is allowed to grow the draft.
+  const layout = await draft.evaluateHandle(field => {
+    const group =
+      field.closest('[data-slot="input-group"]') ?? field.parentElement!;
+    const row = group.parentElement!.parentElement!;
+    const box = (node: Element) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    const measure = () => {
+      const style = getComputedStyle(group);
+      return {
+        ...box(group),
+        row: box(row),
+        padding: style.padding,
+        border: style.borderWidth,
+      };
+    };
+    const baseline = JSON.stringify(measure());
+    let shifted: ReturnType<typeof measure> | undefined;
+    const watch = () => {
+      const current = measure();
+      if (JSON.stringify(current) !== baseline) {
+        shifted = current;
+        return;
+      }
+      frame = requestAnimationFrame(watch);
+    };
+    let frame = requestAnimationFrame(watch);
+    return {
+      measure,
+      finish() {
+        cancelAnimationFrame(frame);
+        return shifted;
+      },
+    };
+  });
+  const measure = () => layout.evaluate(view => view.measure());
   const line = await measure();
   expect(line.width).toBeGreaterThan(200);
   await mic.click();
@@ -68,6 +92,9 @@ export async function checkDictationLayout(
     page.getByRole('status').filter({ hasText: 'Preparing microphone' }),
   ).toBeAttached();
   expect(await measure()).toEqual(line);
+  await expect(page.getByText(/transcription provider receives/)).toHaveCount(
+    0,
+  );
   const preparing = await edges();
   allowStart();
   await expect(stop).toBeEnabled();
@@ -100,6 +127,8 @@ export async function checkDictationLayout(
   ).toBeAttached();
   expect(await measure()).toEqual(line);
   expect(await edges()).toEqual(preparing);
+  const shifted = await layout.evaluate(view => view.finish());
+  expect(shifted).toBeUndefined();
   respond();
   await expect(draft).toHaveValue('First line ' + transcript);
   await expect
@@ -127,4 +156,6 @@ export async function checkDictationLayout(
       ]),
     )
     .toEqual([1, 7, 'backward']);
+  await layout.dispose();
+  return composer;
 }
