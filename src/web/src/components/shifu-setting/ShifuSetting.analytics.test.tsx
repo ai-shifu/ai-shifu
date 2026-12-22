@@ -491,7 +491,13 @@ describe('ShifuSettingDialog analytics producer', () => {
       if (pendingCatalog) {
         mockGetAskModelCatalog.mockReturnValue(new Promise(() => {}));
       }
-      const save = createDeferred<void>();
+      const save = createDeferred<{
+        dictation_enabled: boolean;
+        dictation_model_slot: string;
+        dictation_model_index: string;
+        dictation_model_fallback: boolean;
+        dictation_model_display_name: string;
+      }>();
       mockSaveShifuDetail.mockReturnValue(save.promise);
       const { onSave } = renderOpenSettings();
 
@@ -503,7 +509,13 @@ describe('ShifuSettingDialog analytics producer', () => {
       expect(onSave).not.toHaveBeenCalled();
 
       await act(async () => {
-        save.resolve();
+        save.resolve({
+          dictation_enabled: pendingCatalog,
+          dictation_model_slot: '9',
+          dictation_model_index: '1',
+          dictation_model_fallback: true,
+          dictation_model_display_name: 'Private speech name',
+        });
         await save.promise;
       });
 
@@ -517,6 +529,9 @@ describe('ShifuSettingDialog analytics producer', () => {
             default_listen_mode_enabled: false,
             use_learner_language: true,
             follow_up_mode: 'text',
+            dictation_enabled: pendingCatalog,
+            dictation_model_index: '1',
+            dictation_model_fallback: true,
             price_tier: 'standard_paid',
             main_model_index: '1',
             main_model_fallback: false,
@@ -1661,6 +1676,11 @@ describe('ShifuSetting Live-to-text availability', () => {
       mockGetCourseModelOptions.mockResolvedValue([
         { index: '1', available: true },
       ]);
+      mockSaveShifuDetail.mockResolvedValue({
+        dictation_enabled: false,
+        dictation_model_index: '2',
+        dictation_model_fallback: false,
+      });
       if (trackingFails)
         mockTrackEvent.mockImplementation(() => {
           throw new Error('analytics unavailable');
@@ -1683,7 +1703,15 @@ describe('ShifuSetting Live-to-text availability', () => {
         expect.objectContaining({
           follow_up_mode: 'text',
           follow_up_model_index: '1',
+          dictation_enabled: false,
+          dictation_model_index: '2',
+          dictation_model_fallback: false,
         }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByLabelText('close-settings'),
+        ).not.toBeInTheDocument(),
       );
       expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
         /gemini|Private Live course|live_voice/,

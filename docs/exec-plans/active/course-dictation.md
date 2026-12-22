@@ -10,7 +10,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 ## Progress
 
 - [x] 2026-12-22 03:42 UTC. Implemented the numbered catalog and simulated OpenAI transcription in [#49](https://github.com/LollaFox/ai-shifu/issues/49).
-- [ ] 2026-12-21 UTC. Add course settings, revision resolution and editor in [#50](https://github.com/LollaFox/ai-shifu/issues/50).
+- [x] 2026-12-22 03:54 UTC. Persist course dictation settings, verify pinned attempts and update the teacher editor in [#50](https://github.com/LollaFox/ai-shifu/issues/50).
 - [ ] 2026-12-21 UTC. Register DashScope in [#51](https://github.com/LollaFox/ai-shifu/issues/51).
 - [ ] 2026-12-21 UTC. Preserve settings through copies, exports and imports in [#52](https://github.com/LollaFox/ai-shifu/issues/52).
 - [ ] 2026-12-21 UTC. Authorize uploads and enforce shared quotas in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
@@ -24,6 +24,10 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   from the local recording. Its OpenAI SDK transport helper returns reported
   fields before that normalization and runs without LiteLLM payload callbacks.
 
+- The prototype added a migration on a sibling branch of the upstream head.
+  Both histories converge through a merge revision before the course settings
+  upgrade. MySQL smoke tests run from each starting revision and a fresh schema.
+
 ## Decision Log
 
 - 2026-12-21 UTC. Snapshot the deployment catalog when model routes are
@@ -31,6 +35,11 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   against known bindings before checking readiness.
 - 2026-12-21 UTC. Use LiteLLM's one-shot OpenAI SDK transport with retries and
   redirects disabled. Keep vendor diagnostics out of the adapter result.
+
+- 2026-12-22 UTC. Keep the applied prototype revision and initialize all
+  course revisions to off and slot 1. Trial administrators who want to restore
+  choices export the old physical IDs before upgrade and select the slots
+  explicitly afterward. See the operator setup guide for rollback.
 
 ## Outcomes & Retrospective
 
@@ -81,5 +90,10 @@ is discarded.
 
 `get_dictation_catalog(app)` supplies deployment metadata and resolves saved
 slots. `GET /api/llm/dictation-model-options` supplies teacher-facing readiness.
+Course settings use `dictation_enabled` and `dictation_model_slot` as
+persisted fields. The authoring response also reports effective
+`dictation_model_index` and `dictation_model_fallback` as read-only metadata.
+The authorized lesson-source resolver exposes the selected course revision
+for upload and attempt availability.
 A resolved adapter accepts WAV bytes and a timeout in seconds and returns a
 transcript with optional provider-reported usage or a categorized failure.
