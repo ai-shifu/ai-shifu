@@ -12,7 +12,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - [x] 2026-12-22 03:42 UTC. Implemented the numbered catalog and simulated OpenAI transcription in [#49](https://github.com/LollaFox/ai-shifu/issues/49).
 - [x] 2026-12-22 03:54 UTC. Persist course dictation settings, verify pinned attempts and update the teacher editor in [#50](https://github.com/LollaFox/ai-shifu/issues/50).
 - [x] 2026-12-22 03:48 UTC. Register DashScope and simulate a third adapter in [#51](https://github.com/LollaFox/ai-shifu/issues/51).
-- [ ] 2026-12-21 UTC. Preserve settings through copies, exports and imports in [#52](https://github.com/LollaFox/ai-shifu/issues/52).
+- [x] 2026-12-22 04:01 UTC. Preserve settings through copies, exports and imports in [#52](https://github.com/LollaFox/ai-shifu/issues/52).
 - [x] 2026-12-22 UTC. Authorize uploads and enforce shared quotas in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
 - [ ] 2026-12-21 UTC. Record nonbillable provider usage in [#54](https://github.com/LollaFox/ai-shifu/issues/54).
 - [ ] 2026-12-21 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
@@ -31,6 +31,9 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   Both histories converge through a merge revision before the course settings
   upgrade. MySQL smoke tests run from each starting revision and a fresh schema.
 
+- Operator copies already use the draft clone, which carries both raw
+  dictation fields. JSON export and import need explicit handling, and the
+  imported course resolves its saved slot against the destination catalog.
 - The authenticated route is shared by both written inputs. It derives the
   model from the retained course row and checks the explicit request transport
   origin or configured deployment origin. Redis reserves the two quotas in one
