@@ -2038,6 +2038,69 @@ describe('AskBlock dictation', () => {
     },
   );
 
+  it('discards a late microphone grant after Escape during startup', async () => {
+    let grant!: (stream: MediaStream) => void;
+    const stop = jest.fn();
+    jest.mocked(LiveVoiceAskAudio.requestMicrophone).mockReturnValue(
+      new Promise(resolve => {
+        grant = resolve;
+      }),
+    );
+    render(show());
+    const draft = screen.getByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(draft, { target: { value: 'Keep this\nand this' } });
+    draft.setSelectionRange(1, 5, 'backward');
+    fireEvent.click(screen.getByRole('button', { name: micName }));
+    const cancel = screen.getByRole('button', {
+      name: 'module.chat.dictationCancel',
+    });
+    expect(cancel).toHaveFocus();
+    expect(screen.queryByRole('button', { name: stopName })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+    ).toBeDisabled();
+    fireEvent.keyDown(cancel, { key: 'Escape' });
+    await act(async () =>
+      grant({
+        getTracks: () => [{ stop }],
+      } as unknown as MediaStream),
+    );
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: micName })).toHaveFocus();
+    expect(draft).toHaveValue('Keep this\nand this');
+    expect([
+      draft.selectionStart,
+      draft.selectionEnd,
+      draft.selectionDirection,
+    ]).toEqual([1, 5, 'backward']);
+    expect(mockTranscribe).not.toHaveBeenCalled();
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'repairs a reset selection only until the learner refocuses the draft (focused %s)',
+    async focused => {
+      jest.useFakeTimers();
+      render(show());
+      const draft = screen.getByRole<HTMLTextAreaElement>('textbox');
+      fireEvent.change(draft, { target: { value: 'first\nsecond' } });
+      draft.setSelectionRange(1, 7, 'backward');
+      await startSpeech();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.chat.dictationCancel' }),
+      );
+      // Chromium may reset the unfocused editor immediately after the click.
+      if (focused) draft.focus();
+      draft.setSelectionRange(0, 0);
+      act(() => jest.advanceTimersToNextFrame());
+      expect([
+        draft.selectionStart,
+        draft.selectionEnd,
+        draft.selectionDirection,
+      ]).toEqual(focused ? [0, 0, 'none'] : [1, 7, 'backward']);
+    },
+  );
+
   it('tracks permission failure without an upload or a raw error', async () => {
     jest
       .mocked(LiveVoiceAskAudio.requestMicrophone)
