@@ -171,3 +171,73 @@ def test_deployment_switch_preserves_configured_selection_without_exposing_optio
     assert selection.index == "3"
     assert not selection.fallback
     assert selection.model is None
+
+
+def test_registering_a_third_adapter_with_a_different_wire_format(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+    from flaskr.api import dictation
+    from flaskr.api.dictation.contracts import Transcriber, TranscriptionResult
+    from flaskr.common.numbered_models import ConfigReader
+
+    def bind_binary_speech(read: ConfigReader, model: str) -> Transcriber | None:
+        token = read("BINARY_SPEECH_TOKEN")
+        if not token:
+            return None
+
+        def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
+            response = httpx.post(
+                "https://binary-speech.invalid/recognize",
+                headers={
+                    "X-Model": model,
+                    "X-Auth-Token": token,
+                    "Content-Type": "audio/wav",
+                },
+                content=wav,
+                timeout=timeout,
+            )
+            return TranscriptionResult(response.text)
+
+        return transcribe
+
+    requests = []
+
+    def exchange(
+        _transport: httpx.HTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, text="Test transcript.")
+
+    # A registration is the only change to the existing shared catalog.
+    monkeypatch.setitem(dictation._ADAPTERS, "binary-speech", bind_binary_speech)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
+    app = start_app(
+        DICTATION_ENABLED=True,
+        DICTATION_MODEL_1_ID="openai/gpt-transcribe",
+        OPENAI_API_KEY="test-key",
+        DICTATION_MODEL_2_ID="dashscope/qwen-audio-3.1-asr-flash",
+        DASHSCOPE_API_KEY="test-key",
+        DASHSCOPE_WORKSPACE_ID="beijing-test",
+        DICTATION_MODEL_8_ID="binary-speech/tenant/engine-v2",
+        BINARY_SPEECH_TOKEN="binary-test-key",
+    )
+    catalog = get_dictation_catalog(app)
+    recording = b"test WAV bytes"
+    assert [option["index"] for option in catalog.options()] == ["1", "2", "8"]
+    assert all(option["available"] for option in catalog.options())
+    assert catalog.resolve("9").model.provider == "openai"
+    selected = catalog.resolve("8")
+    assert selected.index == "8"
+    assert selected.model.provider == "binary-speech"
+    assert selected.model.model == "tenant/engine-v2"
+    assert not selected.fallback
+    assert selected.model.transcribe(recording, 12) == TranscriptionResult(
+        "Test transcript."
+    )
+    (request,) = requests
+    assert request.url == "https://binary-speech.invalid/recognize"
+    assert request.headers["X-Model"] == "tenant/engine-v2"
+    assert request.headers["X-Auth-Token"] == "binary-test-key"
+    assert request.headers["Content-Type"] == "audio/wav"
+    assert request.content == recording

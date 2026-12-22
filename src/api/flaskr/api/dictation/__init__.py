@@ -23,6 +23,7 @@ from .contracts import (
 from .contracts import (
     TranscriptionUsage as TranscriptionUsage,
 )
+from .dashscope import bind_dashscope
 from .openai import bind_openai
 
 if TYPE_CHECKING:
@@ -96,7 +97,10 @@ class DictationCatalog:
         )
 
 
-_ADAPTERS: dict[str, AdapterFactory] = {"openai": bind_openai}
+_ADAPTERS: dict[str, AdapterFactory] = {
+    "openai": bind_openai,
+    "dashscope": bind_dashscope,
+}
 _CATALOG_EXTENSION = "dictation_catalog"
 
 
