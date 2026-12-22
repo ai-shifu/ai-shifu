@@ -106,7 +106,10 @@
   "regenerate": "Volver a generar",
   "regenerateConfirmDescription": "Al volver a generar, se sustituirá este contenido y todo el contenido posterior. Se borrará el contenido actual.",
   "regenerateConfirmTitle": "¿Quieres volver a generar este contenido?",
+  "reportDestination": "Este texto se enviará como comentario al equipo de AI Shifu.",
+  "reportSubmitFailed": "No se pudieron enviar los comentarios. Inténtalo de nuevo.",
   "requestFailed": "La solicitud ha fallado. Inténtalo de nuevo más tarde.",
+  "sendReport": "Enviar comentarios",
   "streamTimeoutRetry": "Se ha agotado el tiempo de espera del servicio. Actualiza la página e inténtalo de nuevo.",
   "thinking": "Pensando...",
   "ttsSynthesisPreview": "Modo Escuchar"

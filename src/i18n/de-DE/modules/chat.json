@@ -106,7 +106,10 @@
   "regenerate": "Neu erstellen",
   "regenerateConfirmDescription": "Beim Neuerstellen werden dieser und alle folgenden Inhalte ersetzt. Der bisherige Inhalt wird gelöscht.",
   "regenerateConfirmTitle": "Diesen Inhalt neu erstellen?",
+  "reportDestination": "Dieser Text wird als Feedback an das AI Shifu-Team gesendet.",
+  "reportSubmitFailed": "Das Feedback konnte nicht gesendet werden. Versuche es erneut.",
   "requestFailed": "Anfrage fehlgeschlagen. Bitte versuchen Sie es später erneut.",
+  "sendReport": "Feedback senden",
   "streamTimeoutRetry": "Die Anfrage hat zu lange gedauert. Aktualisieren Sie die Seite und versuchen Sie es erneut.",
   "thinking": "Denke nach …",
   "ttsSynthesisPreview": "Hörmodus"
