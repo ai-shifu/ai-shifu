@@ -12,6 +12,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Line wrap toggle for code blocks in rendered Markdown](./active/code-block-line-wrap-toggle.md)
 - [Bound malformed-text processing cost](./active/code-scanning-regex-complexity.md)
 - [Review the course action PR stack](./active/course-action-copy.md)
+- [Dictate written course inputs](./active/course-dictation.md)
 - [Course Memory Management](./active/course-memory-management.md)
 - [Course Sharing](./active/course-sharing.md)
 - [Keep custom learner variables within their course](./active/course-variable-isolation.md)

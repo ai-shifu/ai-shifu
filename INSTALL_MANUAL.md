@@ -459,6 +459,45 @@ lefthook install
 python scripts/check_dev_tools.py
 ```
 
+## Course dictation
+
+Dictation defaults to off. In `docker/.env` for Compose or `src/api/.env` for
+manual installation, enable it and bind slot 1 to a transcription model.
+
+```dotenv
+DICTATION_ENABLED=true
+DICTATION_MODEL_1_ID=openai/gpt-4o-transcribe
+DICTATION_MODEL_1_NAME=Speech transcription
+DICTATION_MODEL_3_ID=openai/gpt-4o-mini-transcribe
+DICTATION_MODEL_3_NAME=Mini speech transcription
+```
+
+The OpenAI integration shares `OPENAI_API_KEY` and uses `OPENAI_BASE_URL` when
+configured. A compatible endpoint must accept multipart WAV at
+`/audio/transcriptions`. The API checks readiness locally, so verify that the
+vendor actually offers every model configured for your deployment.
+
+Slots 1–9 are independent of text and Live voice. Shared keys alone never
+enroll dictation models. Additional IDs can leave gaps or repeat a binding.
+Names are optional and blank names display the configured ID. An absent or
+unusable slot 1 disables dictation for the deployment. Removing another ID
+makes courses using that slot fall back to slot 1 while keeping their saved
+choice. A configured but unusable slot stays unavailable for courses that
+select it.
+
+Restart the API after changing dictation configuration. Recreate Compose
+containers to load environment-file changes. Teachers then enable dictation
+on each course and may choose an available slot. The default limits are 30
+admitted attempts per learner and 600 across the site in a fixed UTC hour.
+They can be adjusted with `DICTATION_USER_HOURLY_LIMIT` and
+`DICTATION_SITE_HOURLY_LIMIT`, respectively.
+
+For a prototype deployment, replace `FOLLOW_UP_DICTATION_ENABLED` with the new
+switch and explicitly configure `DICTATION_MODEL_1_ID` in place of
+`FOLLOW_UP_DICTATION_MODEL`. Decide which numbered slots the deployment should
+offer and select them in the course editor. A physical model may be bound to
+several slots.
+
 ## Upgrading to numbered models
 
 This applies to latest-image, pinned-release, development Compose and manual installations.

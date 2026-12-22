@@ -5,12 +5,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flaskr.common.config import get_config
+from flaskr.common.numbered_models import (
+    DEFAULT_MODEL_INDEX,
+    MODEL_INDEXES,
+    NumberedSelection,
+    NumberedSlot,
+    read_numbered_slots,
+    select_numbered_slot,
+)
 from flaskr.service.common.models import ERROR_CODE, AppError, raise_error
 
 if TYPE_CHECKING:
     from flask import Flask
-
-MODEL_INDEXES = tuple(str(index) for index in range(1, 10))
 
 
 def _slot_config(key: str) -> str:
@@ -24,38 +30,21 @@ def get_default_llm_model(app: Flask | None = None) -> str:
 
     Use a supplied app's snapshot when available, otherwise process config.
     """
-    key = "LLM_MODEL_1_ID"
+    key = f"LLM_MODEL_{DEFAULT_MODEL_INDEX}_ID"
     if app is None:
         return _slot_config(key)
     return str(app.config.get(key, "") or "").strip()
 
 
-def get_configured_model_slots() -> list[dict[str, str]]:
+def get_configured_model_slots() -> list[NumberedSlot]:
     """Read bound slots, using their model IDs when display names are absent."""
-    slots = []
-    for index in MODEL_INDEXES:
-        name = _slot_config(f"LLM_MODEL_{index}_NAME")
-        model = _slot_config(f"LLM_MODEL_{index}_ID")
-        if model:
-            slots.append(
-                {"index": index, "display_name": name or model, "model": model}
-            )
-    return slots
+    return read_numbered_slots("LLM_MODEL", _slot_config)
 
 
-def course_model_selection(model: object) -> dict[str, object]:
+def course_model_selection(model: object) -> NumberedSelection:
     """Describe the effective course selection without resolving its provider."""
-    selected = model.strip() if isinstance(model, str) else ""
     configured = {slot["index"] for slot in get_configured_model_slots()}
-    if selected in configured:
-        return {"index": selected, "fallback": False, "fallback_reason": None}
-    if selected in MODEL_INDEXES:
-        reason = "unconfigured_index"
-    elif model is None or (isinstance(model, str) and not selected):
-        reason = "missing_selection"
-    else:
-        reason = "invalid_selection"
-    return {"index": "1", "fallback": True, "fallback_reason": reason}
+    return select_numbered_slot(model, configured)
 
 
 def normalize_course_model(model: object, field: str = "model") -> str:
