@@ -253,4 +253,66 @@ describe('runtime host branding', () => {
       });
     },
   );
+
+  test('reloads course-scoped payment channels and WeChat settings when navigating between courses', async () => {
+    Object.assign(window.location, { pathname: '/' });
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ apiBaseUrl: '' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            paymentChannels: ['alipay', 'wechatpay'],
+            wechatAppId: 'platform-wechat-app',
+            enableWechatCode: true,
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            paymentChannels: ['wechatpay'],
+            wechatAppId: '',
+            enableWechatCode: false,
+          },
+        }),
+      });
+
+    await jest.isolateModulesAsync(async () => {
+      const { useEnvStore } = await import('@/store/env-store');
+      const { initializeEnvData } = await import('./initialize-runtime-config');
+
+      await initializeEnvData('/');
+      expect(useEnvStore.getState()).toEqual(
+        expect.objectContaining({
+          paymentChannels: ['alipay', 'wechatpay'],
+          appId: 'platform-wechat-app',
+          enableWxcode: 'true',
+        }),
+      );
+
+      // Same non-course scope stays cached without extra fetches.
+      await initializeEnvData('/admin');
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+
+      // Navigating into a course with custom payment reloads its runtime config.
+      await initializeEnvData('/c/custom-course-1');
+      expect(global.fetch).toHaveBeenLastCalledWith(
+        '/api/runtime-config?shifu_bid=custom-course-1',
+        { cache: 'no-store' },
+      );
+      expect(useEnvStore.getState()).toEqual(
+        expect.objectContaining({
+          paymentChannels: ['wechatpay'],
+          appId: '',
+          enableWxcode: 'false',
+        }),
+      );
+    });
+  });
 });

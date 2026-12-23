@@ -772,3 +772,214 @@ def test_legacy_stripe_checkout_urls_are_derived_from_host_url(
         "?canceled=1&order_id=order-stripe-url-1"
     )
     assert raw_order.checkout_session_id == "cs_legacy_test"
+
+
+def test_custom_wechatpay_only_blocks_unmatched_jsapi_and_unconfigured_alipay(
+    legacy_order_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cryptography.fernet import Fernet
+    from flaskr.service.billing import customization as billing_customization
+    from flaskr.service.billing.entitlements import grant_creator_manual_entitlement
+    from flaskr.service.common.models import ERROR_CODE, AppError
+    from flaskr.service.order import funs as order_funs
+
+    fake_saas = _FakeSaasConfigFuncs()
+    monkeypatch.setattr(
+        billing_customization, "_saas_funcs", lambda **_kwargs: fake_saas
+    )
+    monkeypatch.setattr(
+        billing_customization,
+        "_saas_model",
+        lambda: _make_fake_saas_model(fake_saas),
+    )
+    monkeypatch.setattr(
+        billing_customization,
+        "_config_owner_bid",
+        lambda integration_bid: fake_saas._by_bid[integration_bid]["user_bid"],
+    )
+    monkeypatch.setattr(
+        billing_customization, "is_creator_customization_enabled", lambda: True
+    )
+    monkeypatch.setattr(
+        billing_customization,
+        "_probe_provider_credentials",
+        lambda *_args, **_kwargs: None,
+    )
+    legacy_order_app.config["CREATOR_INTEGRATION_ENCRYPTION_KEY"] = (
+        Fernet.generate_key().decode("ascii")
+    )
+    monkeypatch.setenv("HOST_URL", "https://learn.example.com")
+    monkeypatch.setenv("PAYMENT_CHANNELS_ENABLED", "alipay,wechatpay")
+    _reset_config_cache(
+        "HOST_URL",
+        "PAYMENT_CHANNELS_ENABLED",
+    )
+    monkeypatch.setattr(
+        order_funs, "get_shifu_creator_bid", lambda _app, _bid: "creator-1"
+    )
+    monkeypatch.setattr(order_funs, "set_shifu_context", lambda *_args, **_kwargs: None)
+
+    def _fake_shifu_info(
+        _app: object, bid: str, preview_mode: object = False
+    ) -> SimpleNamespace:
+        del preview_mode
+        return SimpleNamespace(
+            bid=bid,
+            price=Decimal("99.00"),
+            title="Paid course",
+            description="Course checkout",
+        )
+
+    monkeypatch.setattr(
+        order_funs,
+        "get_shifu_info",
+        _fake_shifu_info,
+    )
+    monkeypatch.setattr(
+        order_funs, "apply_promo_campaigns", lambda *_args, **_kwargs: []
+    )
+
+    with legacy_order_app.app_context():
+        grant_creator_manual_entitlement(
+            legacy_order_app,
+            "creator-1",
+            custom_payment_enabled=True,
+        )
+        wechatpay = billing_customization.save_creator_integration(
+            legacy_order_app,
+            "creator-1",
+            "wechatpay",
+            {
+                "public_config": {
+                    "app_id": "wx-creator-app",
+                    "mch_id": "mch-test",
+                    "merchant_serial_no": "SERIAL_TEST",
+                    "public_key_id": "PUB_KEY_ID_0001",
+                },
+                "secret_config": {
+                    "api_v3_key": "v3-key-test-padding-32-bytes-pad",
+                    "private_key": "wx-private-key",
+                    "public_key": "wx-public-key",
+                },
+            },
+        )
+        assert (
+            billing_customization.verify_creator_integration(
+                legacy_order_app,
+                "creator-1",
+                "wechatpay",
+                wechatpay["integration_bid"],
+            )["status"]
+            == "verified"
+        )
+
+    provider_calls: list[dict[str, object]] = []
+
+    class FakeWechatPayProvider:
+        def create_payment(self, *, request: object, app: object) -> object:
+            _ = app
+            provider_calls.append(
+                {
+                    "channel": request.channel,
+                    "open_id": request.extra.get("open_id"),
+                }
+            )
+            return PaymentCreationResult(
+                provider_reference=f"wx-{request.order_bid}",
+                raw_response={"code_url": "weixin://wxpay/bizpayurl?pr=test"},
+                extra={
+                    "qr_url": "weixin://wxpay/bizpayurl?pr=test",
+                    "credential": {"wx_pub_qr": "weixin://wxpay/bizpayurl?pr=test"},
+                },
+            )
+
+    monkeypatch.setattr(
+        order_funs,
+        "get_payment_provider",
+        lambda _provider_name: FakeWechatPayProvider(),
+    )
+    monkeypatch.setattr(
+        order_funs,
+        "load_user_aggregate",
+        lambda _user_bid: SimpleNamespace(
+            wechat_open_id_for_app=lambda app_id: (
+                "platform-openid" if not app_id else f"openid-for-{app_id}"
+            )
+        ),
+    )
+
+    # 1. Alipay is not configured for this creator -> blocked, never falls back.
+    order_alipay = init_buy_record(legacy_order_app, "legacy-user-1", "legacy-course-1")
+    with pytest.raises(AppError) as exc_alipay:
+        generate_charge(
+            legacy_order_app,
+            order_alipay.order_id,
+            "alipay_qr",
+            "127.0.0.1",
+            payment_channel="alipay",
+        )
+    assert exc_alipay.value.code == ERROR_CODE["server.pay.payChannelNotSupport"]
+
+    # 2. JSAPI (wx_pub) without matching custom WeChat OAuth -> blocked, never uses platform openid.
+    with pytest.raises(AppError) as exc_jsapi:
+        generate_charge(
+            legacy_order_app,
+            order_alipay.order_id,
+            "wx_pub",
+            "127.0.0.1",
+            payment_channel="wechatpay",
+        )
+    assert exc_jsapi.value.code == ERROR_CODE["server.pay.payChannelNotSupport"]
+    assert provider_calls == []
+
+    # 3. Native QR (wx_pub_qr) works through creator's own WeChat Pay account.
+    native_charge = generate_charge(
+        legacy_order_app,
+        order_alipay.order_id,
+        "wx_pub_qr",
+        "127.0.0.1",
+        payment_channel="wechatpay",
+    )
+    assert native_charge.payment_channel == "wechatpay"
+    assert native_charge.channel == "wx_pub_qr"
+    assert native_charge.qr_url == "weixin://wxpay/bizpayurl?pr=test"
+    assert provider_calls == [{"channel": "wx_pub_qr", "open_id": None}]
+
+    # 4. Mismatched custom WeChat OAuth app_id still blocks JSAPI.
+    monkeypatch.setattr(
+        order_funs,
+        "_resolve_charge_wechat_app_id",
+        lambda _app, _creator_bid: "wx-different-app",
+    )
+    order_mismatch = init_buy_record(
+        legacy_order_app, "legacy-user-2", "legacy-course-1"
+    )
+    with pytest.raises(AppError) as exc_mismatch:
+        generate_charge(
+            legacy_order_app,
+            order_mismatch.order_id,
+            "wx_pub",
+            "127.0.0.1",
+            payment_channel="wechatpay",
+        )
+    assert exc_mismatch.value.code == ERROR_CODE["server.pay.payChannelNotSupport"]
+
+    # 5. Matching custom WeChat OAuth app_id allows JSAPI with creator-scoped openid.
+    monkeypatch.setattr(
+        order_funs,
+        "_resolve_charge_wechat_app_id",
+        lambda _app, _creator_bid: "wx-creator-app",
+    )
+    jsapi_charge = generate_charge(
+        legacy_order_app,
+        order_mismatch.order_id,
+        "wx_pub",
+        "127.0.0.1",
+        payment_channel="wechatpay",
+    )
+    assert jsapi_charge.channel == "wx_pub"
+    assert provider_calls[-1] == {
+        "channel": "wx_pub",
+        "open_id": "openid-for-wx-creator-app",
+    }

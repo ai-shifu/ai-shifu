@@ -154,6 +154,32 @@
     text-align: center;
   }
 
+  .qrCodeSection {
+    margin-top: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .qrCodeCard {
+    padding: 12px;
+    border-radius: 10px;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .qrCodeHint {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-8);
+    text-align: center;
+    max-width: 240px;
+  }
+
   .buttonWrapper {
     margin-top: 40px;
     display: flex;

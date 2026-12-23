@@ -23,6 +23,24 @@ const normalizeStringArray = (value: unknown, fallback: string[]): string[] => {
 };
 
 let initPromise: Promise<void> | null = null;
+let inFlightScopeKey: string | null = null;
+let loadedScopeKey: string | null = null;
+let activeLoadId = 0;
+
+export const extractCourseShifuBid = (pathname?: string | null): string => {
+  const rawPathname =
+    typeof pathname === 'string'
+      ? pathname
+      : typeof window !== 'undefined'
+        ? window.location.pathname || ''
+        : '';
+  try {
+    const segments = rawPathname.split('/').filter(Boolean);
+    return segments[0] === 'c' && segments[1] ? segments[1] : '';
+  } catch {
+    return '';
+  }
+};
 
 const resolveRuntimeBase = async (): Promise<string> => {
   const apiBaseUrl = (await getDynamicApiBaseUrl()) || '';
@@ -66,7 +84,7 @@ const buildRuntimeConfigUrl = (resolvedBase: string): string => {
     : `${baseWithLeading}/api/runtime-config`;
 };
 
-const loadRuntimeConfig = async () => {
+const loadRuntimeConfig = async (pathShifuBid: string, loadId: number) => {
   const {
     updateAppId,
     updateAlwaysShowLessonTree,
@@ -95,23 +113,13 @@ const loadRuntimeConfig = async () => {
   } = useEnvStore.getState() as EnvStoreState;
 
   const resolvedBase = await resolveRuntimeBase();
+  if (loadId !== activeLoadId) {
+    return;
+  }
 
   await updateBaseURL(resolvedBase);
 
   const runtimeUrl = buildRuntimeConfigUrl(resolvedBase);
-
-  const pathShifuBid =
-    typeof window !== 'undefined'
-      ? (() => {
-          try {
-            const pathname = window.location.pathname || '';
-            const segments = pathname.split('/').filter(Boolean);
-            return segments[0] === 'c' && segments[1] ? segments[1] : '';
-          } catch {
-            return '';
-          }
-        })()
-      : '';
 
   const runtimeUrlWithShifu = pathShifuBid
     ? `${runtimeUrl}?shifu_bid=${encodeURIComponent(pathShifuBid)}`
@@ -139,6 +147,9 @@ const loadRuntimeConfig = async () => {
   };
 
   const payload = await fetchRuntimeConfig();
+  if (loadId !== activeLoadId) {
+    return;
+  }
   const runtimeConfig = payload?.data ?? payload;
   useEnvStore.setState({
     courseUploadMaxBytes:
@@ -219,21 +230,34 @@ const loadRuntimeConfig = async () => {
     runtimeConfig?.legalUrls ??
       (useEnvStore.getState() as EnvStoreState).legalUrls,
   );
+  if (loadId === activeLoadId) {
+    loadedScopeKey = pathShifuBid;
+  }
 };
 
-export const initializeEnvData = async (): Promise<void> => {
+export const initializeEnvData = async (
+  pathnameOverride?: string,
+): Promise<void> => {
+  const scopeKey = extractCourseShifuBid(pathnameOverride);
   const { runtimeConfigLoaded } = useEnvStore.getState() as EnvStoreState;
-  if (runtimeConfigLoaded) {
+  if (runtimeConfigLoaded && loadedScopeKey === scopeKey && !initPromise) {
     return;
   }
 
-  if (!initPromise) {
-    initPromise = (async () => {
-      try {
-        await loadRuntimeConfig();
-      } catch (error) {
-        console.error('Failed to initialize runtime environment', error);
-      } finally {
+  if (initPromise && inFlightScopeKey === scopeKey) {
+    await initPromise;
+    return;
+  }
+
+  const loadId = ++activeLoadId;
+  inFlightScopeKey = scopeKey;
+  const currentPromise = (async () => {
+    try {
+      await loadRuntimeConfig(scopeKey, loadId);
+    } catch (error) {
+      console.error('Failed to initialize runtime environment', error);
+    } finally {
+      if (activeLoadId === loadId) {
         const { setRuntimeConfigLoaded } =
           useEnvStore.getState() as EnvStoreState;
         setRuntimeConfigLoaded(true);
@@ -245,10 +269,14 @@ export const initializeEnvData = async (): Promise<void> => {
             );
         }
       }
-    })().finally(() => {
+    }
+  })().finally(() => {
+    if (initPromise === currentPromise) {
       initPromise = null;
-    });
-  }
+      inFlightScopeKey = null;
+    }
+  });
+  initPromise = currentPromise;
 
-  await initPromise;
+  await currentPromise;
 };

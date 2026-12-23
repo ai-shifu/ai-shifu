@@ -879,3 +879,87 @@ def test_runtime_config_falls_back_when_billing_context_build_fails(
         "host": None,
         "binding_status": None,
     }
+
+
+@pytest.mark.parametrize(
+    (
+        "custom_wechat_enabled",
+        "public_integrations",
+        "expected_app_id",
+        "expected_code",
+    ),
+    [
+        (
+            False,
+            {"wechatpay": {"app_id": "wx-creator-app", "mch_id": "mch-test"}},
+            "",
+            False,
+        ),
+        (
+            True,
+            {
+                "wechat_oauth": {"app_id": "wx-other-oauth"},
+                "wechatpay": {"app_id": "wx-creator-app", "mch_id": "mch-test"},
+            },
+            "",
+            False,
+        ),
+        (
+            True,
+            {
+                "wechat_oauth": {"app_id": "wx-creator-app"},
+                "wechatpay": {"app_id": "wx-creator-app", "mch_id": "mch-test"},
+            },
+            "wx-creator-app",
+            True,
+        ),
+    ],
+    ids=[
+        "custom_wechatpay_without_oauth_disables_platform_jsapi",
+        "custom_wechatpay_with_mismatched_oauth_disables_jsapi",
+        "custom_wechatpay_with_matching_oauth_keeps_creator_jsapi",
+    ],
+)
+def test_runtime_config_gates_wechat_code_for_custom_wechatpay_on_main_host(
+    runtime_config_client: object,
+    monkeypatch: object,
+    custom_wechat_enabled: bool,
+    public_integrations: dict[str, dict[str, str]],
+    expected_app_id: str,
+    expected_code: bool,
+) -> None:
+    app = runtime_config_client.application
+    with app.app_context():
+        entitlement = BillingEntitlement.query.filter_by(creator_bid="creator-1").one()
+        entitlement.feature_payload = {
+            **(entitlement.feature_payload or {}),
+            "custom_payment_enabled": True,
+            "custom_wechat_enabled": custom_wechat_enabled,
+        }
+        dao.db.session.commit()
+
+    monkeypatch.setattr(
+        "flaskr.service.billing.customization.is_creator_customization_enabled",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        config_route,
+        "is_creator_customization_enabled",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        config_route,
+        "resolve_creator_public_integrations",
+        lambda creator_bid: public_integrations if creator_bid == "creator-1" else {},
+    )
+
+    response = runtime_config_client.get(
+        "/api/runtime-config?shifu_bid=shifu-1",
+        headers={"Host": "app.example.com"},
+    )
+    payload = response.get_json(force=True)["data"]
+
+    assert payload["domain"]["is_custom_domain"] is False
+    assert payload["paymentChannels"] == ["wechatpay"]
+    assert payload["wechatAppId"] == expected_app_id
+    assert payload["enableWechatCode"] is expected_code

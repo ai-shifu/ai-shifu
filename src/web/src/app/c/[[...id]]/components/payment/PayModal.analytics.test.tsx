@@ -1552,6 +1552,77 @@ describe('learner payment modal analytics producers', () => {
     );
   });
 
+  it('renders an inline QR code instead of opening window.open for mobile WeChat Native code URLs', async () => {
+    mockEnvState = {
+      ...mockEnvState,
+      paymentChannels: ['wechatpay'],
+    };
+    mockPaymentFlowState = {
+      ...mockPaymentFlowState,
+      paymentInfo: {
+        ...mockPaymentFlowState.paymentInfo,
+        channel: 'wx_pub_qr',
+        paymentChannel: 'wechatpay',
+        qrUrl: 'weixin://wxpay/bizpayurl?pr=mobile-native-test',
+      },
+    };
+    mockRefreshPayment.mockResolvedValue({
+      ...qrPayment,
+      channel: 'wx_pub_qr',
+      payment_channel: 'wechatpay',
+      qr_url: 'weixin://wxpay/bizpayurl?pr=mobile-native-test',
+    });
+
+    const { rerender } = render(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+
+    expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
+    expect(screen.getByText('module.pay.wechatScanQrHint')).toBeInTheDocument();
+    expect(screen.queryByText('module.pay.alipay')).not.toBeInTheDocument();
+    expect(screen.queryByText('module.pay.pay')).not.toBeInTheDocument();
+    expect(window.open).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(eventCalls('learner_payment_attempt')).toEqual([
+        [
+          'learner_payment_attempt',
+          {
+            shifu_bid: 'course-1',
+            order_id: 'order-1',
+            channel: 'wechat_qr',
+            surface: 'mobile',
+          },
+        ],
+      ]);
+    });
+    expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
+      'mobile-native-test',
+    );
+
+    mockPaymentFlowState = {
+      ...mockPaymentFlowState,
+      isTimeout: true,
+    };
+    rerender(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+    fireEvent.click(screen.getByText('module.pay.clickRefresh'));
+    await waitFor(() => {
+      expect(mockRefreshPayment).toHaveBeenLastCalledWith({
+        channel: 'wx_pub_qr',
+        paymentChannel: 'wechatpay',
+      });
+    });
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
   it('tracks a mobile coupon application without exposing the coupon value', async () => {
     render(
       <MobilePaymentDialog

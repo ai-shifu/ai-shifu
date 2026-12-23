@@ -894,6 +894,7 @@ def _generate_charge_locked(
                     subject=subject,
                     body=body,
                     order_no=order_no,
+                    integration=integration,
                 )
 
         app.logger.error("payment channel not support: %s", payment_channel)
@@ -1516,6 +1517,7 @@ def _generate_wechatpay_charge(
     subject: str,
     body: str,
     order_no: str,
+    integration: object | None = None,
 ) -> BuyRecordDTO:
     """Boundary-joining helper: committed by generate_charge's unit of work."""
     provider = get_payment_provider("wechatpay")
@@ -1538,10 +1540,18 @@ def _generate_wechatpay_charge(
         "expires_at": _native_payment_expires_at(app, buy_record),
     }
     if channel == "wx_pub":
-        user = load_user_aggregate(buy_record.user_bid)
         wechat_app_id = _resolve_charge_wechat_app_id(
             app, str(buy_record.creator_bid or "")
         )
+        if integration is not None:
+            integration_app_id = str(
+                (getattr(integration, "public_config", None) or {}).get("app_id") or ""
+            ).strip()
+            if not wechat_app_id or (
+                integration_app_id and wechat_app_id != integration_app_id
+            ):
+                raise_error("server.pay.payChannelNotSupport")
+        user = load_user_aggregate(buy_record.user_bid)
         open_id = (
             str(user.wechat_open_id_for_app(wechat_app_id) or "").strip()
             if user

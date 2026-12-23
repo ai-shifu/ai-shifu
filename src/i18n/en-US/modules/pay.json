@@ -44,5 +44,6 @@
   "wechatJsapiHint": "Use WeChat Pay in the current WeChat session.",
   "wechatJsapiPay": "Pay with WeChat",
   "wechatJsapiUnavailable": "WeChat Pay is only available inside WeChat.",
-  "wechatPay": "WeChat Pay"
+  "wechatPay": "WeChat Pay",
+  "wechatScanQrHint": "Scan this QR code with WeChat on another device to complete payment."
 }

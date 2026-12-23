@@ -7,6 +7,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { cn } from '@/lib/utils';
 
 import Image from 'next/image';
+import { LoaderIcon, LoaderCircleIcon } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import weixinIcon from '@/assets/learner/weixin.png';
 import zhifuboIcon from '@/assets/learner/zhifubao.png';
 import paySuccessBg from '@/assets/learner/pay-success@2x.png';
@@ -17,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/Dialog';
+import { Button } from '@/components/ui/Button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 
 import {
@@ -45,6 +48,7 @@ import { MobileSettingInput } from '@/components/mobile/MobileSettingInput';
 import PayModalFooter from './PayModalFooter';
 
 import { getStringEnv } from '@/lib/env-utils';
+import { normalizeLearnerPaymentChannel } from '@/lib/payment-analytics';
 import { useUserStore } from '@/store';
 import { shifu } from '@/lib/shifu/shifu-runtime';
 import { useEnvStore } from '@/store/env-store';
@@ -77,6 +81,9 @@ CompletedSection.displayName = 'CompletedSection';
 const defaultMobileChannel = inWechat()
   ? PAY_CHANNEL_WECHAT_JSAPI
   : PAY_CHANNEL_ZHIFUBAO;
+
+const isNavigablePaymentUrl = (value: unknown): value is string =>
+  typeof value === 'string' && /^https?:\/\//i.test(value.trim());
 
 const isJsapiParams = (value: unknown): value is Record<string, string> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -129,8 +136,12 @@ export const MobilePaymentDialog = ({
     courseId,
     surface: 'mobile',
   });
-  const { trackPaymentAttempt, trackPaymentResult, trackCouponApplied } =
-    paymentAnalytics;
+  const {
+    trackPaymentAttempt,
+    trackQrPaymentAttempt,
+    trackPaymentResult,
+    trackCouponApplied,
+  } = paymentAnalytics;
   const {
     open: couponCodeModalOpen,
     onClose: onCouponCodeModalClose,
@@ -413,7 +424,7 @@ export const MobilePaymentDialog = ({
             }
           : {},
       });
-    } else if (typeof payload.qr_url === 'string' && payload.qr_url) {
+    } else if (isNavigablePaymentUrl(payload.qr_url)) {
       trackPaymentAttempt(resolveRequestChannel(payChannel));
       window.open(payload.qr_url);
     }
@@ -528,6 +539,40 @@ export const MobilePaymentDialog = ({
       initialPaymentRequestedRef.current = false;
     }
   }, [hookInitLoading, isLoading, orderId]);
+
+  const effectiveRequestChannel = resolveRequestChannel(payChannel);
+  const currentQrUrl =
+    typeof paymentInfo?.qrUrl === 'string' ? paymentInfo.qrUrl.trim() : '';
+  const shouldRenderInlineQr =
+    !isStripeSelected &&
+    effectiveRequestChannel === PAY_CHANNEL_WECHAT &&
+    Boolean(currentQrUrl) &&
+    !isNavigablePaymentUrl(currentQrUrl) &&
+    normalizeLearnerPaymentChannel(paymentInfo?.channel || '') ===
+      normalizeLearnerPaymentChannel(PAY_CHANNEL_WECHAT);
+
+  useEffect(() => {
+    if (
+      !open ||
+      !isLoggedIn ||
+      !ready ||
+      !orderId ||
+      !shouldRenderInlineQr ||
+      isTimeout
+    ) {
+      return;
+    }
+    trackQrPaymentAttempt(PAY_CHANNEL_WECHAT, orderId, currentQrUrl);
+  }, [
+    currentQrUrl,
+    isLoggedIn,
+    isTimeout,
+    open,
+    orderId,
+    ready,
+    shouldRenderInlineQr,
+    trackQrPaymentAttempt,
+  ]);
 
   useEffect(() => {
     if (!open || isLoggedIn) {
@@ -720,6 +765,38 @@ export const MobilePaymentDialog = ({
                                 onError={handleStripeError}
                               />
                             )}
+                          </div>
+                        ) : shouldRenderInlineQr ? (
+                          <div className={styles.qrCodeSection}>
+                            <div
+                              className={cn(styles.qrCodeCard, 'relative')}
+                              data-testid='mobile-wechat-qr-code'
+                            >
+                              <QRCodeSVG
+                                value={currentQrUrl}
+                                size={175}
+                                level='M'
+                              />
+                              {isLoading || isTimeout ? (
+                                <div className='absolute left-0 top-0 right-0 bottom-0 flex flex-col items-center justify-center pointer-events-none bg-white/70 backdrop-blur-[1px]'>
+                                  {isLoading ? (
+                                    <LoaderIcon className='animate-spin h-8 w-8' />
+                                  ) : (
+                                    <Button
+                                      className='pointer-events-auto bg-white/95 text-black shadow'
+                                      variant='outline'
+                                      onClick={handlePay}
+                                    >
+                                      <LoaderCircleIcon />
+                                      {t('module.pay.clickRefresh')}
+                                    </Button>
+                                  )}
+                                </div>
+                              ) : null}
+                            </div>
+                            <p className={styles.qrCodeHint}>
+                              {t('module.pay.wechatScanQrHint')}
+                            </p>
                           </div>
                         ) : qrChannelEnabled ? (
                           <div className={styles.buttonWrapper}>
