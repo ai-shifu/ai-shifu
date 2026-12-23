@@ -113,6 +113,7 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     sendButtonLabel?: string;
     showImageInput?: boolean;
     imageInput?: {
+      disabled?: boolean;
       images: string[];
       onSelect?: (files: File[]) => void;
     };
@@ -132,6 +133,9 @@ jest.mock('markdown-flow-ui/renderer', () => ({
           }
         />
       ) : null}
+      {showImageInput && (
+        <button disabled={imageInput?.disabled}>attach</button>
+      )}
       {imageInput?.images.map(url => (
         <span
           key={url}
@@ -907,6 +911,59 @@ describe('AskBlock', () => {
 
     beforeEach(() => mockSubmitFeedback.mockReset());
 
+    it.each([false, true])(
+      'keeps the inline hint outside the draft and preserves the composer (mobile=%s)',
+      async mobileStyle => {
+        const user = userEvent.setup();
+        render(
+          <AppContext.Provider value={{ mobileStyle } as any}>
+            <AskBlock
+              isExpanded
+              shifu_bid='shifu-1'
+              outline_bid='lesson-1'
+              element_bid='block-1'
+            />
+          </AppContext.Provider>,
+        );
+        const input = screen.getByLabelText<HTMLTextAreaElement>('ask-input');
+        const attach = screen.getByRole('button', { name: 'attach' });
+        const send = screen.getByRole('button', { name: 'send' });
+        await user.type(input, '/feedback');
+
+        const mirror = screen.getByText('module.chat.reportDestination', {
+          selector: '.feedbackPlaceholder',
+        });
+        expect(mirror.closest('[aria-hidden="true"]')).not.toBeNull();
+        expect(input).toHaveValue('/feedback');
+        expect(input.selectionStart).toBe('/feedback'.length);
+        expect(input).toHaveFocus();
+        expect(screen.getByRole('button', { name: 'attach' })).toBe(attach);
+        expect(reportButton()).toBe(send);
+
+        await user.type(input, ' detail');
+        expect(mirror).not.toBeInTheDocument();
+        expect(input).toHaveValue('/feedback detail');
+
+        await user.keyboard('{Backspace>6/}');
+        expect(
+          screen.getByText('module.chat.reportDestination', {
+            selector: '.feedbackPlaceholder',
+          }),
+        ).toBeInTheDocument();
+        expect(input).toHaveFocus();
+
+        await user.clear(input);
+        expect(
+          screen.queryByText('module.chat.reportDestination'),
+        ).not.toBeInTheDocument();
+        expect(attach).toBeEnabled();
+        await user.type(input, 'ordinary question');
+        await user.click(send);
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        expect(mockSubmitFeedback).not.toHaveBeenCalled();
+      },
+    );
+
     it('highlights only the command and sends multiline feedback outside Ask', async () => {
       mockIsCurrentUserCourseOwner = null;
       let finishReport!: (id: number) => void;
@@ -971,7 +1028,11 @@ describe('AskBlock', () => {
       fireEvent.change(input, { target: { value: draft } });
       fireEvent.click(reportButton());
 
-      await waitFor(() => expect(reportButton()).toBeEnabled());
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({ title: 'module.chat.reportSubmitFailed' }),
+        ),
+      );
       expect(input).toHaveValue(draft);
       expect(toast).toHaveBeenCalledWith(
         expect.objectContaining({
