@@ -1580,25 +1580,33 @@ describe('learner payment modal analytics producers', () => {
       />,
     );
 
-    expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
-    expect(screen.getByText('module.pay.wechatScanQrHint')).toBeInTheDocument();
+    // Opening the mobile dialog does not emit an attempt until the user clicks Pay.
+    expect(
+      screen.queryByTestId('mobile-wechat-qr-code'),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('module.pay.alipay')).not.toBeInTheDocument();
+    expect(eventCalls('learner_payment_attempt')).toHaveLength(0);
+
+    fireEvent.click(screen.getByText('module.pay.pay'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
+    });
+    expect(screen.getByText('module.pay.wechatScanQrHint')).toBeInTheDocument();
     expect(screen.queryByText('module.pay.pay')).not.toBeInTheDocument();
     expect(window.open).not.toHaveBeenCalled();
 
-    await waitFor(() => {
-      expect(eventCalls('learner_payment_attempt')).toEqual([
-        [
-          'learner_payment_attempt',
-          {
-            shifu_bid: 'course-1',
-            order_id: 'order-1',
-            channel: 'wechat_qr',
-            surface: 'mobile',
-          },
-        ],
-      ]);
-    });
+    expect(eventCalls('learner_payment_attempt')).toEqual([
+      [
+        'learner_payment_attempt',
+        {
+          shifu_bid: 'course-1',
+          order_id: 'order-1',
+          channel: 'wechat_qr',
+          surface: 'mobile',
+        },
+      ],
+    ]);
     expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
       'mobile-native-test',
     );
@@ -1612,6 +1620,12 @@ describe('learner payment modal analytics producers', () => {
       order_id: 'order-2',
     };
     mockInitializeOrder.mockResolvedValueOnce(replacementOrder);
+    mockRefreshPayment.mockResolvedValueOnce({
+      ...qrPayment,
+      channel: 'wx_pub_qr',
+      payment_channel: 'wechatpay',
+      qr_url: 'weixin://wxpay/bizpayurl?pr=mobile-native-refreshed',
+    });
     rerender(
       <MobilePaymentDialog
         {...requiredModalProps}
@@ -1627,6 +1641,7 @@ describe('learner payment modal analytics producers', () => {
         snapshot: replacementOrder,
       });
     });
+    expect(eventCalls('learner_payment_attempt')).toHaveLength(2);
     expect(window.open).not.toHaveBeenCalled();
   });
 

@@ -49,7 +49,6 @@ import { MobileSettingInput } from '@/components/mobile/MobileSettingInput';
 import PayModalFooter from './PayModalFooter';
 
 import { getStringEnv } from '@/lib/env-utils';
-import { normalizeLearnerPaymentChannel } from '@/lib/payment-analytics';
 import { useUserStore } from '@/store';
 import { shifu } from '@/lib/shifu/shifu-runtime';
 import { useEnvStore } from '@/store/env-store';
@@ -119,6 +118,7 @@ export const MobilePaymentDialog = ({
   payload = {},
 }) => {
   const [payChannel, setPayChannel] = useState(defaultMobileChannel);
+  const [revealedInlineQrUrl, setRevealedInlineQrUrl] = useState('');
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [previewPrice, setPreviewPrice] = useState('0');
   const [previewInitLoading, setPreviewInitLoading] = useState(true);
@@ -137,12 +137,8 @@ export const MobilePaymentDialog = ({
     courseId,
     surface: 'mobile',
   });
-  const {
-    trackPaymentAttempt,
-    trackQrPaymentAttempt,
-    trackPaymentResult,
-    trackCouponApplied,
-  } = paymentAnalytics;
+  const { trackPaymentAttempt, trackPaymentResult, trackCouponApplied } =
+    paymentAnalytics;
   const {
     open: couponCodeModalOpen,
     onClose: onCouponCodeModalClose,
@@ -426,8 +422,12 @@ export const MobilePaymentDialog = ({
           : {},
       });
     } else if (isNavigablePaymentUrl(payload.qr_url)) {
+      setRevealedInlineQrUrl('');
       trackPaymentAttempt(resolveRequestChannel(payChannel));
       window.open(payload.qr_url);
+    } else if (typeof payload.qr_url === 'string' && payload.qr_url.trim()) {
+      trackPaymentAttempt(resolveRequestChannel(payChannel));
+      setRevealedInlineQrUrl(payload.qr_url.trim());
     }
   }, [
     isStripeSelected,
@@ -452,15 +452,27 @@ export const MobilePaymentDialog = ({
         return;
       }
       if (nextSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
+        setRevealedInlineQrUrl('');
         return;
       }
     }
     const paymentChannel = resolvePaymentChannel(payChannel);
-    await refreshPayment({
+    const payload = await refreshPayment({
       channel: resolveRequestChannel(payChannel),
       paymentChannel,
       snapshot: nextSnapshot,
     });
+    if (!payload || !('qr_url' in payload)) {
+      return;
+    }
+    if (isNavigablePaymentUrl(payload.qr_url)) {
+      setRevealedInlineQrUrl('');
+      trackPaymentAttempt(resolveRequestChannel(payChannel));
+      window.open(payload.qr_url);
+    } else if (typeof payload.qr_url === 'string' && payload.qr_url.trim()) {
+      trackPaymentAttempt(resolveRequestChannel(payChannel));
+      setRevealedInlineQrUrl(payload.qr_url.trim());
+    }
   }, [
     initializeOrder,
     isStripeSelected,
@@ -470,11 +482,13 @@ export const MobilePaymentDialog = ({
     refreshPayment,
     resolvePaymentChannel,
     resolveRequestChannel,
+    trackPaymentAttempt,
   ]);
 
   const onPayChannelChange = useCallback(
     (value: string) => {
       setPayChannel(value);
+      setRevealedInlineQrUrl('');
       if (orderId) {
         refreshPayment({
           channel: resolveRequestChannel(value),
@@ -524,11 +538,23 @@ export const MobilePaymentDialog = ({
       channel: resolveRequestChannel(payChannel),
       paymentChannel: resolvePaymentChannel(payChannel),
     });
-    await refreshPayment({
+    const payload = await refreshPayment({
       channel: resolveRequestChannel(payChannel),
       paymentChannel: resolvePaymentChannel(payChannel),
       snapshot,
     });
+    if (
+      revealedInlineQrUrl &&
+      payload &&
+      'qr_url' in payload &&
+      typeof payload.qr_url === 'string' &&
+      payload.qr_url.trim() &&
+      !isNavigablePaymentUrl(payload.qr_url)
+    ) {
+      setRevealedInlineQrUrl(payload.qr_url.trim());
+    } else if (revealedInlineQrUrl) {
+      setRevealedInlineQrUrl('');
+    }
     trackCouponApplied();
     closeCouponCodeModal();
   }, [
@@ -539,6 +565,7 @@ export const MobilePaymentDialog = ({
     refreshPayment,
     resolvePaymentChannel,
     resolveRequestChannel,
+    revealedInlineQrUrl,
     trackCouponApplied,
   ]);
 
@@ -556,6 +583,7 @@ export const MobilePaymentDialog = ({
   useEffect(() => {
     if (!open || !isLoggedIn) {
       initialPaymentRequestedRef.current = false;
+      setRevealedInlineQrUrl('');
       return;
     }
     if (initialPaymentRequestedRef.current) {
@@ -573,38 +601,14 @@ export const MobilePaymentDialog = ({
   }, [hookInitLoading, isLoading, orderId]);
 
   const effectiveRequestChannel = resolveRequestChannel(payChannel);
-  const currentQrUrl =
-    typeof paymentInfo?.qrUrl === 'string' ? paymentInfo.qrUrl.trim() : '';
-  const shouldRenderInlineQr =
+  const inlineQrCodeUrl =
     !isStripeSelected &&
     effectiveRequestChannel === PAY_CHANNEL_WECHAT &&
-    Boolean(currentQrUrl) &&
-    !isNavigablePaymentUrl(currentQrUrl) &&
-    normalizeLearnerPaymentChannel(paymentInfo?.channel || '') ===
-      normalizeLearnerPaymentChannel(PAY_CHANNEL_WECHAT);
-
-  useEffect(() => {
-    if (
-      !open ||
-      !isLoggedIn ||
-      !ready ||
-      !orderId ||
-      !shouldRenderInlineQr ||
-      isTimeout
-    ) {
-      return;
-    }
-    trackQrPaymentAttempt(PAY_CHANNEL_WECHAT, orderId, currentQrUrl);
-  }, [
-    currentQrUrl,
-    isLoggedIn,
-    isTimeout,
-    open,
-    orderId,
-    ready,
-    shouldRenderInlineQr,
-    trackQrPaymentAttempt,
-  ]);
+    revealedInlineQrUrl &&
+    !isNavigablePaymentUrl(revealedInlineQrUrl)
+      ? revealedInlineQrUrl
+      : '';
+  const shouldRenderInlineQr = Boolean(inlineQrCodeUrl);
 
   useEffect(() => {
     if (!open || isLoggedIn) {
@@ -810,7 +814,7 @@ export const MobilePaymentDialog = ({
                               data-testid='mobile-wechat-qr-code'
                             >
                               <QRCodeSVG
-                                value={currentQrUrl}
+                                value={inlineQrCodeUrl}
                                 size={175}
                                 level='M'
                               />
