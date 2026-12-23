@@ -106,7 +106,7 @@
   "regenerate": "Neu erstellen",
   "regenerateConfirmDescription": "Beim Neuerstellen werden dieser und alle folgenden Inhalte ersetzt. Der bisherige Inhalt wird gelöscht.",
   "regenerateConfirmTitle": "Diesen Inhalt neu erstellen?",
-  "reportDestination": "Dieser Text wird als Feedback an das AI Shifu-Team gesendet.",
+  "reportDestination": "Sende Feedback an das AI Shifu-Team.",
   "reportSubmitFailed": "Das Feedback konnte nicht gesendet werden. Versuche es erneut.",
   "requestFailed": "Anfrage fehlgeschlagen. Bitte versuchen Sie es später erneut.",
   "sendReport": "Feedback senden",

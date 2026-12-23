@@ -106,7 +106,7 @@
   "regenerate": "สร้างใหม่",
   "regenerateConfirmDescription": "เมื่อเลือกสร้างใหม่ เนื้อหานี้และเนื้อหาถัดไปจะถูกสร้างใหม่ และเนื้อหาปัจจุบันจะถูกล้าง",
   "regenerateConfirmTitle": "ยืนยันการสร้างเนื้อหานี้ใหม่หรือไม่",
-  "reportDestination": "ข้อความนี้จะถูกส่งเป็นข้อเสนอแนะถึงทีม AI Shifu",
+  "reportDestination": "ส่งข้อเสนอแนะถึงทีม AI Shifu",
   "reportSubmitFailed": "ส่งข้อเสนอแนะไม่สำเร็จ โปรดลองอีกครั้ง",
   "requestFailed": "คำขอไม่สำเร็จ โปรดลองอีกครั้งภายหลัง",
   "sendReport": "ส่งข้อเสนอแนะ",
