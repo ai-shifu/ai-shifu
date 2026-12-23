@@ -6,75 +6,60 @@
   }
 }
 
-.reportComposer {
+.composer {
   position: relative;
-  --report-send-width: 38px;
 }
 
-.reportInput {
-  // Keep the library's text input mounted when the command is entered or erased.
-  input[type='file'] + button {
-    display: none;
-  }
+textarea.feedbackInput {
+  position: relative;
+  z-index: 1;
+  -webkit-text-fill-color: transparent;
 
-  textarea {
-    position: relative;
-    z-index: 1;
-    color: transparent;
-    caret-color: #0a0a0a;
-    -webkit-text-fill-color: transparent;
-  }
-
-  textarea::selection {
-    background-color: rgb(37 99 235 / 25%);
-  }
-
-  > span > button:last-child {
-    inline-size: calc(var(--report-send-width) - 6px);
-    margin-inline: 3px;
+  &::selection {
+    background-color: rgb(76 105 140 / 28%);
   }
 }
 
-.reportInput textarea,
-.reportMirror {
-  padding: 6px 0;
-  padding-inline-start: 12px;
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 20px;
-}
-
-.reportMirror {
-  // Match the textarea's text area for wrapping and bidirectional text.
+.feedbackMirror {
   position: absolute;
-  inset: 1px;
-  inset-inline-end: calc(1px + var(--report-send-width));
   overflow: hidden;
-  color: #0a0a0a;
+  box-sizing: border-box;
   pointer-events: none;
+  user-select: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
 
 .reportCommand {
-  color: #1d4ed8;
+  color: #3864ae;
 }
 
-.reportDestination {
-  margin: 4px 12px 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
+.feedbackHintLine {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.feedbackPlaceholder {
+  // Match the MarkdownFlowInput placeholder and keep the composer on one line.
+  color: #637280;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (forced-colors: active) {
-  .reportInput textarea {
-    color: CanvasText;
+  textarea.feedbackInput {
+    forced-color-adjust: none;
     caret-color: CanvasText;
-    -webkit-text-fill-color: CanvasText;
   }
 
-  .reportMirror {
-    display: none;
+  .reportCommand {
+    color: LinkText;
+  }
+
+  .feedbackPlaceholder {
+    color: GrayText;
   }
 }
 

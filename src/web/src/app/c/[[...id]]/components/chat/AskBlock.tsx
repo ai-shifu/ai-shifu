@@ -17,6 +17,7 @@ import { fixMarkdownStream } from '@/lib/markdown-utils';
 import LoadingBar from './LoadingBar';
 import StreamingLoadingDotsBar from '@/components/chat/StreamingLoadingDotsBar';
 import styles from './AskBlock.module.scss';
+import FeedbackCommandHighlight from './FeedbackCommandHighlight';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import { AppContext } from '../app-context';
 import { BLOCK_TYPE } from '@/api/learning';
@@ -150,6 +151,10 @@ export default function AskBlock({
     reportEnabled && FEEDBACK_PREFIX.test(inputValue)
       ? inputValue.slice(FEEDBACK_COMMAND.length + 1)
       : null;
+  const feedbackHint =
+    reportBody !== null && !reportBody.trim()
+      ? t('module.chat.reportDestination')
+      : undefined;
   const reportSubmissionRef = useRef(false);
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const {
@@ -991,7 +996,7 @@ export default function AskBlock({
         <div
           dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
           aria-busy={isSubmittingReport || undefined}
-          className={reportBody !== null ? styles.reportComposer : undefined}
+          className={styles.composer}
         >
           {isLive && liveVoice ? (
             <LiveVoiceAskInput
@@ -1009,20 +1014,13 @@ export default function AskBlock({
             <MarkdownFlowInput
               showImageInput={!isLive}
               imageInput={
-                !isLive && reportBody === null
+                !isLive
                   ? { ...imageInput, disabled: isStreamingRef.current }
                   : undefined
               }
-              disabled={isLive || isSubmittingReport}
+              disabled={isLive}
               locale={markdownFlowLocale}
               lang=''
-              dir={
-                reportBody !== null
-                  ? isRtlLocale(hostLanguage)
-                    ? 'rtl'
-                    : 'ltr'
-                  : undefined
-              }
               placeholder={t('module.chat.liveVoicePlaceholder')}
               title={t('module.chat.askContent')}
               sendButtonLabel={
@@ -1032,32 +1030,31 @@ export default function AskBlock({
               onChange={handleInputChange}
               onSend={handleSendCustomQuestion}
               sendShortcut={mobileStyle ? 'none' : 'enter'}
+              textareaClassName={
+                reportBody !== null ? styles.feedbackInput : undefined
+              }
               className={cn(
                 styles.inputGroup,
-                reportBody !== null && styles.reportInput,
-                reportBody === null &&
-                  isStreamingRef.current &&
-                  styles.isSending,
+                isStreamingRef.current && styles.isSending,
               )}
             />
           )}
           {reportBody !== null && (
-            <div
-              className={styles.reportMirror}
-              aria-hidden='true'
-            >
-              <span className={styles.reportCommand}>{FEEDBACK_COMMAND}</span>
-              {inputValue.slice(FEEDBACK_COMMAND.length)}
-            </div>
+            <FeedbackCommandHighlight
+              command={FEEDBACK_COMMAND}
+              draft={inputValue}
+              hint={feedbackHint}
+              locale={markdownFlowLocale}
+            />
           )}
         </div>
-        {reportBody !== null && (
-          <p
-            className={styles.reportDestination}
+        {reportEnabled && (
+          <span
+            className='sr-only select-none'
             role='status'
           >
-            {t('module.chat.reportDestination')}
-          </p>
+            {feedbackHint}
+          </span>
         )}
         {isLive && liveVoice ? (
           <LiveVoiceAskControls
