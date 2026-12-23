@@ -48,6 +48,11 @@ jest.mock('@/lib/sse-client', () => ({
   onSseJson: jest.fn(),
 }));
 
+jest.mock('@/api', () => ({
+  __esModule: true,
+  default: { submitFeedback: jest.fn() },
+}));
+
 jest.mock('@/store/use-course-store', () => ({
   useCourseStore: jest.fn(() => ''),
 }));
