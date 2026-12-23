@@ -41,6 +41,11 @@ jest.mock('@/hooks/use-tracking', () => ({
   useTracking: () => ({ trackEvent: jest.fn() }),
 }));
 
+jest.mock('@/api', () => ({
+  __esModule: true,
+  default: { submitFeedback: jest.fn() },
+}));
+
 jest.mock('@/store/use-course-store', () => ({
   useCourseStore: jest.fn(() => ''),
 }));
