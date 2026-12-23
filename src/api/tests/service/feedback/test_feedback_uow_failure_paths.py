@@ -11,9 +11,29 @@ from types import SimpleNamespace
 
 import pytest
 from flaskr import dao
+from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.feedback import funs as feedback_funs
 from flaskr.service.feedback.funs import submit_feedback
 from flaskr.service.feedback.models import FeedBack
+
+
+def test_enforces_storage_limit_before_persistence(
+    app: object, monkeypatch: object
+) -> None:
+    calls = []
+    monkeypatch.setattr(feedback_funs, "load_user_aggregate", lambda _user_id: None)
+    monkeypatch.setattr(feedback_funs, "send_notify", lambda *_args: calls.append(True))
+    at_limit = "🙂" * 299 + "\n"
+
+    with app.test_request_context():
+        assert submit_feedback(app, "feedback-limit-user", at_limit, "") > 0
+        with pytest.raises(AppError) as error:
+            submit_feedback(app, "feedback-limit-user", at_limit + "a", "")
+
+    assert error.value.code == ERROR_CODE["server.common.paramsError"]
+    assert calls == [True]
+    assert _committed_feedback_count(app, at_limit) == 1
+    assert _committed_feedback_count(app, at_limit + "a") == 0
 
 
 def _committed_feedback_count(app: object, feedback: str) -> int:

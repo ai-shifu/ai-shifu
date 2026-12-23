@@ -4,5 +4,6 @@
   "feedbackPlaceholder": "กรอกเนื้อหาความคิดเห็น",
   "feedbackSubmit": "ส่ง",
   "feedbackSuccess": "ส่งความคิดเห็นสำเร็จ ขอบคุณสำหรับความคิดเห็น",
-  "feedbackTitle": "ความคิดเห็น"
+  "feedbackTitle": "ความคิดเห็น",
+  "feedbackTooLong": "ข้อเสนอแนะต้องมีความยาวไม่เกิน {maxLength} อักขระ"
 }

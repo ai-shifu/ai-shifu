@@ -109,6 +109,7 @@
   "reportDestination": "Envía tus comentarios al equipo de AI Shifu.",
   "reportSubmitFailed": "No se pudieron enviar los comentarios. Inténtalo de nuevo.",
   "requestFailed": "La solicitud ha fallado. Inténtalo de nuevo más tarde.",
+  "retryAsk": "Volver a enviar la pregunta",
   "sendReport": "Enviar comentarios",
   "streamTimeoutRetry": "Se ha agotado el tiempo de espera del servicio. Actualiza la página e inténtalo de nuevo.",
   "thinking": "Pensando...",

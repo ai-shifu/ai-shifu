@@ -109,6 +109,7 @@
   "reportDestination": "向 AI Shifu 团队发送反馈。",
   "reportSubmitFailed": "反馈发送失败，请重试。",
   "requestFailed": "请求失败，请稍后重试",
+  "retryAsk": "重试提问",
   "sendReport": "发送反馈",
   "streamTimeoutRetry": "系统服务超时，请刷新重试",
   "thinking": "思考中...",

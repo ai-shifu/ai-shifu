@@ -18,6 +18,28 @@ describe('FeedbackModal validation', () => {
     jest.mocked(submitFeedback).mockResolvedValue(undefined);
   });
 
+  it('keeps an oversized draft and prevents a storage-invalid submission', async () => {
+    render(
+      <FeedbackModal
+        open
+        onClose={jest.fn()}
+      />,
+    );
+    const input = screen.getByPlaceholderText(
+      'module.feedback.feedbackPlaceholder',
+    );
+    const draft = '🙂'.repeat(301);
+    fireEvent.change(input, { target: { value: draft } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.feedback.feedbackSubmit' }),
+    );
+    expect(
+      await screen.findByText('module.feedback.feedbackTooLong'),
+    ).toBeInTheDocument();
+    expect(input).toHaveValue(draft);
+    expect(submitFeedback).not.toHaveBeenCalled();
+  });
+
   it.each(['', '1234'])(
     'shows the minimum-length message for %p and submits after correction',
     async invalidFeedback => {

@@ -4,13 +4,17 @@ from flask import Flask
 from flaskr.api.doc.feishu import send_notify
 from flaskr.dao import db, uow
 from flaskr.dao.uow import app_context_scope, unit_of_work
+from flaskr.service.common.models import raise_param_error
 from flaskr.service.user.repository import load_user_aggregate
 
-from .models import FeedBack
+from .models import FEEDBACK_MAX_LENGTH, FeedBack
 
 
 def submit_feedback(app: Flask, user_id: str, feedback: str, mail: str) -> int:
     """Submit feedback."""
+    if not isinstance(feedback, str) or len(feedback) > FEEDBACK_MAX_LENGTH:
+        raise_param_error("feedback")
+
     with app_context_scope(app), unit_of_work():
         feedback_item = FeedBack(user_id=user_id, feedback=feedback)
         user = load_user_aggregate(user_id)

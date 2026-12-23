@@ -10,6 +10,39 @@
   position: relative;
 }
 
+.reportPending textarea + button {
+  position: relative;
+  cursor: progress !important;
+
+  img {
+    visibility: hidden;
+  }
+
+  &::after {
+    position: absolute;
+    inset: 0;
+    width: 14px;
+    height: 14px;
+    margin: auto;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    content: '';
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reportPending textarea + button::after {
+    animation: report-spin 700ms linear infinite;
+  }
+}
+
+@keyframes report-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 textarea.feedbackInput {
   position: relative;
   z-index: 1;

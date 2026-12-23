@@ -109,6 +109,7 @@
   "reportDestination": "Send feedback to the AI shifu team.",
   "reportSubmitFailed": "Could not send feedback. Please try again.",
   "requestFailed": "Request failed. Please try again later.",
+  "retryAsk": "Retry question",
   "sendReport": "Send feedback",
   "streamTimeoutRetry": "The service timed out. Please refresh and try again.",
   "thinking": "Thinking...",

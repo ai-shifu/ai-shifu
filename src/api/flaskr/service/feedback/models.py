@@ -9,6 +9,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.mysql import BIGINT
 
+FEEDBACK_MAX_LENGTH = 300
+
 
 class FeedBack(db.Model):
     """Persist submitted product feedback."""
@@ -17,7 +19,7 @@ class FeedBack(db.Model):
 
     id = Column(BIGINT, primary_key=True, comment="Unique ID", autoincrement=True)
     user_id = Column(String(36), nullable=False, default="", comment="User UUID")
-    feedback = Column(String(300), nullable=False, comment="Feedback")
+    feedback = Column(String(FEEDBACK_MAX_LENGTH), nullable=False, comment="Feedback")
     created = Column(
         TIMESTAMP, nullable=False, default=now_utc, comment="Creation time"
     )

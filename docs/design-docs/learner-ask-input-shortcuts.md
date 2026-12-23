@@ -27,7 +27,9 @@ send button. IME composition never submits a question.
   credit-ineligible users, and submissions rejected because an answer is
   already streaming are excluded.
 - Trigger: immediately after local eligibility and non-empty validation accept
-  a submission, before starting the Ask request.
+  a submission, before starting the Ask request. Retrying a failed question
+  alongside a newer draft uses the same event and records the retry button's
+  activation method.
 - Count unit and deduplication: one accepted deliberate submission; no
   cross-session deduplication. The streaming guard prevents concurrent
   re-entry from adding events.

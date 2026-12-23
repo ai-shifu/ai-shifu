@@ -31,16 +31,23 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { submitFeedback } from '@/api/feedback';
 import { toast } from '@/hooks/use-toast';
 import { resolveLearnerErrorMessage } from '@/lib/learner-error';
-
-const FEEDBACK_MAX_LENGTH = 300;
+import {
+  isProductFeedbackTooLong,
+  PRODUCT_FEEDBACK_MAX_LENGTH,
+} from '@/lib/product-feedback';
 
 export const FeedbackModal = ({ open, onClose }) => {
   const { t } = useTranslation();
 
   const formSchema = z.object({
-    feedback: z.string().min(5, {
-      message: t('module.feedback.feedbackPlaceholder'),
-    }),
+    feedback: z
+      .string()
+      .min(5, { message: t('module.feedback.feedbackPlaceholder') })
+      .refine(feedback => !isProductFeedbackTooLong(feedback), {
+        message: t('module.feedback.feedbackTooLong', {
+          maxLength: PRODUCT_FEEDBACK_MAX_LENGTH,
+        }),
+      }),
   });
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -104,7 +111,6 @@ export const FeedbackModal = ({ open, onClose }) => {
                 <FormItem>
                   <FormControl>
                     <Textarea
-                      maxLength={FEEDBACK_MAX_LENGTH}
                       minLength={5}
                       placeholder={t('module.feedback.feedbackPlaceholder')}
                       className='resize-none h-24'
