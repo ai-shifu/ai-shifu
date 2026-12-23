@@ -1736,6 +1736,87 @@ describe('learner payment modal analytics producers', () => {
     expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
   });
 
+  it('ignores a stale rejected expired-QR refresh after a newer Pay succeeds', async () => {
+    mockEnvState = {
+      ...mockEnvState,
+      paymentChannels: ['wechatpay'],
+    };
+    mockRefreshPayment.mockResolvedValue({
+      ...qrPayment,
+      channel: 'wx_pub_qr',
+      payment_channel: 'wechatpay',
+      qr_url: 'weixin://wxpay/bizpayurl?pr=mobile-native-initial',
+    });
+
+    const { rerender } = render(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+
+    fireEvent.click(screen.getByText('module.pay.pay'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
+    });
+
+    let rejectStaleRefresh!: (error: Error) => void;
+    mockInitializeOrder.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStaleRefresh = reject;
+        }),
+    );
+    mockPaymentFlowState = {
+      ...mockPaymentFlowState,
+      isTimeout: true,
+    };
+    rerender(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+
+    fireEvent.click(screen.getByText('module.pay.clickRefresh'));
+    expect(screen.getByText('module.pay.pay')).toBeInTheDocument();
+
+    const newerOrder = {
+      ...pendingOrder,
+      order_id: 'order-4',
+    };
+    mockInitializeOrder.mockResolvedValueOnce(newerOrder);
+    mockRefreshPayment.mockResolvedValueOnce({
+      ...qrPayment,
+      channel: 'wx_pub_qr',
+      payment_channel: 'wechatpay',
+      qr_url: 'weixin://wxpay/bizpayurl?pr=mobile-native-newer',
+    });
+
+    fireEvent.click(screen.getByText('module.pay.pay'));
+    await waitFor(() => {
+      expect(mockInitializeOrder).toHaveBeenCalledTimes(2);
+    });
+    mockPaymentFlowState = {
+      ...mockPaymentFlowState,
+      isTimeout: false,
+      orderId: 'order-4',
+    };
+    rerender(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+    expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
+
+    await act(async () => {
+      rejectStaleRefresh(new Error('stale timeout'));
+    });
+
+    expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
+  });
+
   it('clears the revealed mobile QR before refreshPayment when coupon repricing fails to load a new QR', async () => {
     mockEnvState = {
       ...mockEnvState,

@@ -387,8 +387,10 @@ describe('runtime host branding', () => {
         }),
       );
 
-      // Because the fallback was not cached as loaded, retrying loads authoritative config.
-      await initializeEnvData('/c/wechat-course-2');
+      // Because the fallback was not cached as loaded, checkout retry loads authoritative config.
+      const { ensureCourseRuntimeConfigLoaded } =
+        await import('./initialize-runtime-config');
+      await ensureCourseRuntimeConfigLoaded('wechat-course-2');
       expect(useEnvStore.getState()).toEqual(
         expect.objectContaining({
           paymentChannels: ['wechatpay'],

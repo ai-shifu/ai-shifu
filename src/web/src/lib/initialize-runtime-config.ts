@@ -241,6 +241,20 @@ const loadRuntimeConfig = async (pathShifuBid: string, loadId: number) => {
   }
 };
 
+export const ensureCourseRuntimeConfigLoaded = async (
+  shifuBid?: string | null,
+): Promise<void> => {
+  const normalizedBid = String(shifuBid || '').trim();
+  if (
+    !normalizedBid ||
+    loadedScopeKey === null ||
+    loadedScopeKey === normalizedBid
+  ) {
+    return;
+  }
+  await initializeEnvData(`/c/${normalizedBid}`);
+};
+
 export const initializeEnvData = async (
   pathnameOverride?: string,
 ): Promise<void> => {

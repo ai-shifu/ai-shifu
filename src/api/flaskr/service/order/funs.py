@@ -727,13 +727,12 @@ def _resume_or_close_pending_charge(
         if expected_user and order.user_bid != expected_user:
             raise_error("server.order.orderNotFound")
         creator_bid = get_shifu_creator_bid(app, order.shifu_bid) or ""
+        custom_provider_hints = _resolve_custom_payment_provider_hints(creator_bid)
         target_provider, target_channel = _resolve_payment_channel(
             payment_channel_hint=payment_channel,
             channel_hint=channel,
             stored_channel=str(order.payment_channel or "") or None,
-            additional_enabled_providers=_resolve_custom_payment_provider_hints(
-                creator_bid
-            ),
+            additional_enabled_providers=custom_provider_hints,
         )
         resumed = _resume_pending_charge(
             app,
@@ -743,15 +742,24 @@ def _resume_or_close_pending_charge(
         )
         if resumed is not None:
             return resumed
-        target_integration = resolve_payment_integration_for_new_order(
-            app, creator_bid, target_provider
+        # Once cancelled, the order returns to INIT where _generate_charge_locked
+        # ignores the previous stored_channel; preflight the same replacement
+        # provider/channel that creation will actually select.
+        replacement_provider, replacement_channel = _resolve_payment_channel(
+            payment_channel_hint=payment_channel,
+            channel_hint=channel,
+            stored_channel=None,
+            additional_enabled_providers=custom_provider_hints,
         )
-        if target_provider == "wechatpay":
+        replacement_integration = resolve_payment_integration_for_new_order(
+            app, creator_bid, replacement_provider
+        )
+        if replacement_provider == "wechatpay":
             _validate_wechatpay_jsapi_eligibility(
                 app,
                 creator_bid=creator_bid,
-                channel=target_channel,
-                integration=target_integration,
+                channel=replacement_channel,
+                integration=replacement_integration,
             )
         owner = str(expected_user or order.user_bid or "")
     cancel_pending_payment_for_repricing(app, record_id, expected_user=owner)

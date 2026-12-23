@@ -49,6 +49,7 @@ import { MobileSettingInput } from '@/components/mobile/MobileSettingInput';
 import PayModalFooter from './PayModalFooter';
 
 import { getStringEnv } from '@/lib/env-utils';
+import { ensureCourseRuntimeConfigLoaded } from '@/lib/initialize-runtime-config';
 import { useUserStore } from '@/store';
 import { shifu } from '@/lib/shifu/shifu-runtime';
 import { useEnvStore } from '@/store/env-store';
@@ -127,6 +128,7 @@ export const MobilePaymentDialog = ({
   const [previewPrice, setPreviewPrice] = useState('0');
   const [previewInitLoading, setPreviewInitLoading] = useState(true);
   const skipNextCancelEventRef = useRef(false);
+  const qrActionTokenRef = useRef(0);
 
   const courseId = getStringEnv('courseId');
   const { isLoggedIn, userInfo } = useUserStore(
@@ -400,10 +402,14 @@ export const MobilePaymentDialog = ({
     if (isStripeSelected) {
       return;
     }
+    const actionToken = ++qrActionTokenRef.current;
     let nextSnapshot: Awaited<ReturnType<typeof initializeOrder>> = null;
     if (requiresOrderReinit) {
       try {
         const refreshedSnapshot = await initializeOrder();
+        if (actionToken !== qrActionTokenRef.current) {
+          return;
+        }
         if (!refreshedSnapshot?.order_id) {
           return;
         }
@@ -423,7 +429,11 @@ export const MobilePaymentDialog = ({
       paymentChannel,
       ...(nextSnapshot ? { snapshot: nextSnapshot } : {}),
     });
-    if (!payload || !('qr_url' in payload)) {
+    if (
+      actionToken !== qrActionTokenRef.current ||
+      !payload ||
+      !('qr_url' in payload)
+    ) {
       return;
     }
 
@@ -473,6 +483,7 @@ export const MobilePaymentDialog = ({
     if (isStripeSelected) {
       return;
     }
+    const actionToken = ++qrActionTokenRef.current;
     setRevealedInlineQr(null);
     const shouldReinitialize = isTimeout || !orderId || requiresOrderReinit;
     if (shouldReinitialize) {
@@ -482,6 +493,9 @@ export const MobilePaymentDialog = ({
       let nextSnapshot: Awaited<ReturnType<typeof initializeOrder>> = null;
       if (shouldReinitialize) {
         const refreshedSnapshot = await initializeOrder();
+        if (actionToken !== qrActionTokenRef.current) {
+          return;
+        }
         if (!refreshedSnapshot?.order_id) {
           return;
         }
@@ -497,7 +511,11 @@ export const MobilePaymentDialog = ({
         paymentChannel,
         snapshot: nextSnapshot,
       });
-      if (!payload || !('qr_url' in payload)) {
+      if (
+        actionToken !== qrActionTokenRef.current ||
+        !payload ||
+        !('qr_url' in payload)
+      ) {
         return;
       }
       const qrUrl =
@@ -511,7 +529,9 @@ export const MobilePaymentDialog = ({
         setRevealedInlineQr({ orderId: activeOrderId, qrUrl });
       }
     } catch {
-      setRevealedInlineQr(null);
+      if (actionToken === qrActionTokenRef.current) {
+        setRevealedInlineQr(null);
+      }
     }
   }, [
     initializeOrder,
@@ -528,6 +548,7 @@ export const MobilePaymentDialog = ({
 
   const onPayChannelChange = useCallback(
     (value: string) => {
+      qrActionTokenRef.current += 1;
       setPayChannel(value);
       setRevealedInlineQr(null);
       if (orderId) {
@@ -574,14 +595,18 @@ export const MobilePaymentDialog = ({
     if (!couponCodeInput) {
       return;
     }
+    const actionToken = ++qrActionTokenRef.current;
     const hadInlineQr = Boolean(revealedInlineQr);
+    if (hadInlineQr) {
+      setRevealedInlineQr(null);
+    }
     const snapshot = await applyCoupon({
       code: couponCodeInput,
       channel: resolveRequestChannel(payChannel),
       paymentChannel: resolvePaymentChannel(payChannel),
     });
-    if (hadInlineQr) {
-      setRevealedInlineQr(null);
+    if (actionToken !== qrActionTokenRef.current) {
+      return;
     }
     try {
       const payload = await refreshPayment({
@@ -590,6 +615,7 @@ export const MobilePaymentDialog = ({
         snapshot,
       });
       if (
+        actionToken === qrActionTokenRef.current &&
         hadInlineQr &&
         payload &&
         'qr_url' in payload &&
@@ -603,7 +629,10 @@ export const MobilePaymentDialog = ({
         });
       }
     } catch {
-      // Old QR was already cleared after repricing; leave Pay available for retry.
+      // Old QR was already cleared before repricing; leave Pay available for retry.
+    }
+    if (actionToken !== qrActionTokenRef.current) {
+      return;
     }
     trackCouponApplied();
     closeCouponCodeModal();
@@ -632,7 +661,14 @@ export const MobilePaymentDialog = ({
   }, [triggerCancel]);
 
   useEffect(() => {
+    if (open && courseId) {
+      void ensureCourseRuntimeConfigLoaded(courseId);
+    }
+  }, [courseId, open]);
+
+  useEffect(() => {
     if (!open || !isLoggedIn) {
+      qrActionTokenRef.current += 1;
       initialPaymentRequestedRef.current = false;
       setRevealedInlineQr(null);
       setRequiresOrderReinit(false);
