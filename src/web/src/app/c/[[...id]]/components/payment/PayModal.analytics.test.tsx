@@ -1607,6 +1607,11 @@ describe('learner payment modal analytics producers', () => {
       ...mockPaymentFlowState,
       isTimeout: true,
     };
+    const replacementOrder = {
+      ...pendingOrder,
+      order_id: 'order-2',
+    };
+    mockInitializeOrder.mockResolvedValueOnce(replacementOrder);
     rerender(
       <MobilePaymentDialog
         {...requiredModalProps}
@@ -1615,9 +1620,11 @@ describe('learner payment modal analytics producers', () => {
     );
     fireEvent.click(screen.getByText('module.pay.clickRefresh'));
     await waitFor(() => {
+      expect(mockInitializeOrder).toHaveBeenCalledTimes(1);
       expect(mockRefreshPayment).toHaveBeenLastCalledWith({
         channel: 'wx_pub_qr',
         paymentChannel: 'wechatpay',
+        snapshot: replacementOrder,
       });
     });
     expect(window.open).not.toHaveBeenCalled();

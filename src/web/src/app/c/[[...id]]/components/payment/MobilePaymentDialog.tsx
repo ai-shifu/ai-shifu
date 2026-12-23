@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/Button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 
 import {
+  ORDER_STATUS,
   PAY_CHANNEL_WECHAT,
   PAY_CHANNEL_WECHAT_JSAPI,
   PAY_CHANNEL_ZHIFUBAO,
@@ -440,6 +441,37 @@ export const MobilePaymentDialog = ({
     trackPaymentAttempt,
   ]);
 
+  const handleInlineQrRefresh = useCallback(async () => {
+    if (isStripeSelected) {
+      return;
+    }
+    let nextSnapshot = null;
+    if (isTimeout || !orderId) {
+      nextSnapshot = await initializeOrder();
+      if (!nextSnapshot?.order_id) {
+        return;
+      }
+      if (nextSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
+        return;
+      }
+    }
+    const paymentChannel = resolvePaymentChannel(payChannel);
+    await refreshPayment({
+      channel: resolveRequestChannel(payChannel),
+      paymentChannel,
+      snapshot: nextSnapshot,
+    });
+  }, [
+    initializeOrder,
+    isStripeSelected,
+    isTimeout,
+    orderId,
+    payChannel,
+    refreshPayment,
+    resolvePaymentChannel,
+    resolveRequestChannel,
+  ]);
+
   const onPayChannelChange = useCallback(
     (value: string) => {
       setPayChannel(value);
@@ -599,11 +631,16 @@ export const MobilePaymentDialog = ({
         open={open}
         onOpenChange={handleCancel}
       >
-        <DialogContent className='w-full'>
+        <DialogContent className='w-full max-h-[90dvh] flex flex-col overflow-hidden'>
           <DialogHeader className='sr-only'>
             <DialogTitle>{t('module.pay.title')}</DialogTitle>
           </DialogHeader>
-          <div className={styles.payModalContent}>
+          <div
+            className={cn(
+              styles.payModalContent,
+              'min-h-0 flex-1 overflow-y-auto',
+            )}
+          >
             {isCompleted ? (
               <CompletedSection />
             ) : (
@@ -785,7 +822,7 @@ export const MobilePaymentDialog = ({
                                     <Button
                                       className='pointer-events-auto bg-white/95 text-black shadow'
                                       variant='outline'
-                                      onClick={handlePay}
+                                      onClick={handleInlineQrRefresh}
                                     >
                                       <LoaderCircleIcon />
                                       {t('module.pay.clickRefresh')}
