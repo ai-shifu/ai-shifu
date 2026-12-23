@@ -7,6 +7,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { cn } from '@/lib/utils';
 
 import Image from 'next/image';
+import { LoaderIcon, LoaderCircleIcon } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import weixinIcon from '@/assets/learner/weixin.png';
 import zhifuboIcon from '@/assets/learner/zhifubao.png';
 import paySuccessBg from '@/assets/learner/pay-success@2x.png';
@@ -17,9 +19,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/Dialog';
+import { Button } from '@/components/ui/Button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 
 import {
+  ORDER_STATUS,
   PAY_CHANNEL_WECHAT,
   PAY_CHANNEL_WECHAT_JSAPI,
   PAY_CHANNEL_ZHIFUBAO,
@@ -45,6 +49,7 @@ import { MobileSettingInput } from '@/components/mobile/MobileSettingInput';
 import PayModalFooter from './PayModalFooter';
 
 import { getStringEnv } from '@/lib/env-utils';
+import { ensureCourseRuntimeConfigLoaded } from '@/lib/initialize-runtime-config';
 import { useUserStore } from '@/store';
 import { shifu } from '@/lib/shifu/shifu-runtime';
 import { useEnvStore } from '@/store/env-store';
@@ -77,6 +82,9 @@ CompletedSection.displayName = 'CompletedSection';
 const defaultMobileChannel = inWechat()
   ? PAY_CHANNEL_WECHAT_JSAPI
   : PAY_CHANNEL_ZHIFUBAO;
+
+const isNavigablePaymentUrl = (value: unknown): boolean =>
+  typeof value === 'string' && /^https?:\/\//i.test(value.trim());
 
 const isJsapiParams = (value: unknown): value is Record<string, string> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -111,10 +119,16 @@ export const MobilePaymentDialog = ({
   payload = {},
 }) => {
   const [payChannel, setPayChannel] = useState(defaultMobileChannel);
+  const [revealedInlineQr, setRevealedInlineQr] = useState<{
+    orderId: string;
+    qrUrl: string;
+  } | null>(null);
+  const [requiresOrderReinit, setRequiresOrderReinit] = useState(false);
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [previewPrice, setPreviewPrice] = useState('0');
   const [previewInitLoading, setPreviewInitLoading] = useState(true);
   const skipNextCancelEventRef = useRef(false);
+  const qrActionTokenRef = useRef(0);
 
   const courseId = getStringEnv('courseId');
   const { isLoggedIn, userInfo } = useUserStore(
@@ -388,18 +402,47 @@ export const MobilePaymentDialog = ({
     if (isStripeSelected) {
       return;
     }
+    const actionToken = ++qrActionTokenRef.current;
+    let nextSnapshot: Awaited<ReturnType<typeof initializeOrder>> = null;
+    if (requiresOrderReinit) {
+      try {
+        const refreshedSnapshot = await initializeOrder();
+        if (actionToken !== qrActionTokenRef.current) {
+          return;
+        }
+        if (!refreshedSnapshot?.order_id) {
+          return;
+        }
+        setRequiresOrderReinit(false);
+        if (refreshedSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
+          setRevealedInlineQr(null);
+          return;
+        }
+        nextSnapshot = refreshedSnapshot;
+      } catch {
+        return;
+      }
+    }
     const paymentChannel = resolvePaymentChannel(payChannel);
     const payload = await refreshPayment({
       channel: resolveRequestChannel(payChannel),
       paymentChannel,
+      ...(nextSnapshot ? { snapshot: nextSnapshot } : {}),
     });
-    if (!payload || !('qr_url' in payload)) {
+    if (
+      actionToken !== qrActionTokenRef.current ||
+      !payload ||
+      !('qr_url' in payload)
+    ) {
       return;
     }
 
     const paymentPayload = (payload.payment_payload ||
       nativePayload) as NativePaymentPayload;
     const jsapiParams = resolveJsapiParams(payload.qr_url, paymentPayload);
+    const qrUrl =
+      typeof payload.qr_url === 'string' ? payload.qr_url.trim() : '';
+    const activeOrderId = nextSnapshot?.order_id || orderId;
     if (jsapiParams) {
       const effectiveAttemptChannel = resolveRequestChannel(payChannel);
       const paymentAttempt = trackPaymentAttempt(effectiveAttemptChannel);
@@ -413,25 +456,101 @@ export const MobilePaymentDialog = ({
             }
           : {},
       });
-    } else if (typeof payload.qr_url === 'string' && payload.qr_url) {
+    } else if (qrUrl && isNavigablePaymentUrl(qrUrl)) {
+      setRevealedInlineQr(null);
       trackPaymentAttempt(resolveRequestChannel(payChannel));
-      window.open(payload.qr_url);
+      window.open(qrUrl);
+    } else if (qrUrl) {
+      trackPaymentAttempt(resolveRequestChannel(payChannel));
+      setRevealedInlineQr({ orderId: activeOrderId, qrUrl });
     }
   }, [
+    initializeOrder,
     isStripeSelected,
     nativePayload,
+    orderId,
     payByJsApi,
     payChannel,
     refreshPayment,
+    requiresOrderReinit,
     resolvePaymentChannel,
     resolveRequestChannel,
     settleWechatJsapiPayment,
     trackPaymentAttempt,
   ]);
 
+  const handleInlineQrRefresh = useCallback(async () => {
+    if (isStripeSelected) {
+      return;
+    }
+    const actionToken = ++qrActionTokenRef.current;
+    setRevealedInlineQr(null);
+    const shouldReinitialize = isTimeout || !orderId || requiresOrderReinit;
+    if (shouldReinitialize) {
+      setRequiresOrderReinit(true);
+    }
+    try {
+      let nextSnapshot: Awaited<ReturnType<typeof initializeOrder>> = null;
+      if (shouldReinitialize) {
+        const refreshedSnapshot = await initializeOrder();
+        if (actionToken !== qrActionTokenRef.current) {
+          return;
+        }
+        if (!refreshedSnapshot?.order_id) {
+          return;
+        }
+        setRequiresOrderReinit(false);
+        if (refreshedSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
+          return;
+        }
+        nextSnapshot = refreshedSnapshot;
+      }
+      const paymentChannel = resolvePaymentChannel(payChannel);
+      const payload = await refreshPayment({
+        channel: resolveRequestChannel(payChannel),
+        paymentChannel,
+        snapshot: nextSnapshot,
+      });
+      if (
+        actionToken !== qrActionTokenRef.current ||
+        !payload ||
+        !('qr_url' in payload)
+      ) {
+        return;
+      }
+      const qrUrl =
+        typeof payload.qr_url === 'string' ? payload.qr_url.trim() : '';
+      const activeOrderId = nextSnapshot?.order_id || orderId;
+      if (qrUrl && isNavigablePaymentUrl(qrUrl)) {
+        trackPaymentAttempt(resolveRequestChannel(payChannel));
+        window.open(qrUrl);
+      } else if (qrUrl) {
+        trackPaymentAttempt(resolveRequestChannel(payChannel));
+        setRevealedInlineQr({ orderId: activeOrderId, qrUrl });
+      }
+    } catch {
+      if (actionToken === qrActionTokenRef.current) {
+        setRevealedInlineQr(null);
+      }
+    }
+  }, [
+    initializeOrder,
+    isStripeSelected,
+    isTimeout,
+    orderId,
+    payChannel,
+    refreshPayment,
+    requiresOrderReinit,
+    resolvePaymentChannel,
+    resolveRequestChannel,
+    trackPaymentAttempt,
+  ]);
+
   const onPayChannelChange = useCallback(
     (value: string) => {
+      qrActionTokenRef.current += 1;
       setPayChannel(value);
+      setRevealedInlineQr(null);
       if (orderId) {
         refreshPayment({
           channel: resolveRequestChannel(value),
@@ -476,26 +595,57 @@ export const MobilePaymentDialog = ({
     if (!couponCodeInput) {
       return;
     }
+    const actionToken = ++qrActionTokenRef.current;
+    const hadInlineQr = Boolean(revealedInlineQr);
+    if (hadInlineQr) {
+      setRevealedInlineQr(null);
+    }
     const snapshot = await applyCoupon({
       code: couponCodeInput,
       channel: resolveRequestChannel(payChannel),
       paymentChannel: resolvePaymentChannel(payChannel),
     });
-    await refreshPayment({
-      channel: resolveRequestChannel(payChannel),
-      paymentChannel: resolvePaymentChannel(payChannel),
-      snapshot,
-    });
+    if (actionToken !== qrActionTokenRef.current) {
+      return;
+    }
+    try {
+      const payload = await refreshPayment({
+        channel: resolveRequestChannel(payChannel),
+        paymentChannel: resolvePaymentChannel(payChannel),
+        snapshot,
+      });
+      if (
+        actionToken === qrActionTokenRef.current &&
+        hadInlineQr &&
+        payload &&
+        'qr_url' in payload &&
+        typeof payload.qr_url === 'string' &&
+        payload.qr_url.trim() &&
+        !isNavigablePaymentUrl(payload.qr_url)
+      ) {
+        setRevealedInlineQr({
+          orderId: snapshot?.order_id || orderId,
+          qrUrl: payload.qr_url.trim(),
+        });
+      }
+    } catch {
+      // Old QR was already cleared before repricing; leave Pay available for retry.
+    }
+    if (actionToken !== qrActionTokenRef.current) {
+      return;
+    }
     trackCouponApplied();
     closeCouponCodeModal();
   }, [
     applyCoupon,
     closeCouponCodeModal,
     couponCodeInput,
+    orderId,
     payChannel,
     refreshPayment,
     resolvePaymentChannel,
     resolveRequestChannel,
+    revealedInlineQr,
     trackCouponApplied,
   ]);
 
@@ -511,8 +661,17 @@ export const MobilePaymentDialog = ({
   }, [triggerCancel]);
 
   useEffect(() => {
+    if (open && courseId) {
+      void ensureCourseRuntimeConfigLoaded(courseId);
+    }
+  }, [courseId, open]);
+
+  useEffect(() => {
     if (!open || !isLoggedIn) {
+      qrActionTokenRef.current += 1;
       initialPaymentRequestedRef.current = false;
+      setRevealedInlineQr(null);
+      setRequiresOrderReinit(false);
       return;
     }
     if (initialPaymentRequestedRef.current) {
@@ -528,6 +687,17 @@ export const MobilePaymentDialog = ({
       initialPaymentRequestedRef.current = false;
     }
   }, [hookInitLoading, isLoading, orderId]);
+
+  const effectiveRequestChannel = resolveRequestChannel(payChannel);
+  const inlineQrCodeUrl =
+    !isStripeSelected &&
+    effectiveRequestChannel === PAY_CHANNEL_WECHAT &&
+    revealedInlineQr &&
+    revealedInlineQr.orderId === orderId &&
+    !isNavigablePaymentUrl(revealedInlineQr.qrUrl)
+      ? revealedInlineQr.qrUrl
+      : '';
+  const shouldRenderInlineQr = Boolean(inlineQrCodeUrl);
 
   useEffect(() => {
     if (!open || isLoggedIn) {
@@ -554,11 +724,16 @@ export const MobilePaymentDialog = ({
         open={open}
         onOpenChange={handleCancel}
       >
-        <DialogContent className='w-full'>
+        <DialogContent className='w-full max-h-[90dvh] flex flex-col overflow-hidden'>
           <DialogHeader className='sr-only'>
             <DialogTitle>{t('module.pay.title')}</DialogTitle>
           </DialogHeader>
-          <div className={styles.payModalContent}>
+          <div
+            className={cn(
+              styles.payModalContent,
+              'min-h-0 flex-1 overflow-y-auto',
+            )}
+          >
             {isCompleted ? (
               <CompletedSection />
             ) : (
@@ -720,6 +895,38 @@ export const MobilePaymentDialog = ({
                                 onError={handleStripeError}
                               />
                             )}
+                          </div>
+                        ) : shouldRenderInlineQr ? (
+                          <div className={styles.qrCodeSection}>
+                            <div
+                              className={cn(styles.qrCodeCard, 'relative')}
+                              data-testid='mobile-wechat-qr-code'
+                            >
+                              <QRCodeSVG
+                                value={inlineQrCodeUrl}
+                                size={175}
+                                level='M'
+                              />
+                              {isLoading || isTimeout ? (
+                                <div className='absolute left-0 top-0 right-0 bottom-0 flex flex-col items-center justify-center pointer-events-none bg-white/70 backdrop-blur-[1px]'>
+                                  {isLoading ? (
+                                    <LoaderIcon className='animate-spin h-8 w-8' />
+                                  ) : (
+                                    <Button
+                                      className='pointer-events-auto bg-white/95 text-black shadow'
+                                      variant='outline'
+                                      onClick={handleInlineQrRefresh}
+                                    >
+                                      <LoaderCircleIcon />
+                                      {t('module.pay.clickRefresh')}
+                                    </Button>
+                                  )}
+                                </div>
+                              ) : null}
+                            </div>
+                            <p className={styles.qrCodeHint}>
+                              {t('module.pay.wechatScanQrHint')}
+                            </p>
                           </div>
                         ) : qrChannelEnabled ? (
                           <div className={styles.buttonWrapper}>

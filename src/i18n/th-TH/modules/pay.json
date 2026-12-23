@@ -44,5 +44,6 @@
   "wechatJsapiHint": "ระบบจะเริ่มการชำระเงินผ่าน WeChat ในเซสชัน WeChat ปัจจุบัน",
   "wechatJsapiPay": "ชำระเงินผ่าน WeChat",
   "wechatJsapiUnavailable": "การชำระเงินผ่าน WeChat ต้องดำเนินการภายใน WeChat เท่านั้น",
-  "wechatPay": "ชำระเงินผ่าน WeChat"
+  "wechatPay": "ชำระเงินผ่าน WeChat",
+  "wechatScanQrHint": "สแกนคิวอาร์โค้ดนี้ด้วย WeChat บนอุปกรณ์อื่นเพื่อชำระเงินให้เสร็จสมบูรณ์"
 }

@@ -1,14 +1,31 @@
 'use client';
 
 import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { initializeEnvData } from '@/lib/initialize-runtime-config';
 import { useEnvStore } from '@/store';
 
+const extractCourseScope = (pathname: string | null): string => {
+  if (!pathname) {
+    return '';
+  }
+  const segments = pathname.split('/').filter(Boolean);
+  return segments[0] === 'c' && segments[1] ? segments[1] : '';
+};
+
 const RuntimeConfigInitializer = () => {
+  const pathname = usePathname();
+  const hasRouterPathname = typeof pathname === 'string';
+  const courseScope = extractCourseScope(pathname);
   const faviconUrl = useEnvStore(state => state.faviconUrl);
   useEffect(() => {
-    initializeEnvData();
-  }, []);
+    const targetPathname = hasRouterPathname
+      ? courseScope
+        ? `/c/${courseScope}`
+        : '/'
+      : undefined;
+    void initializeEnvData(targetPathname);
+  }, [courseScope, hasRouterPathname]);
 
   useEffect(() => {
     if (!faviconUrl) return;

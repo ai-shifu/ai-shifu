@@ -202,15 +202,32 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
             else []
         )
         # Custom domains are not registered in the WeChat Official Account
-        # console, so the OAuth redirect would fail with error 10003. Disable
-        # the WeChat code flow (and hide the app id) on custom domains; phone
-        # login works without an openid.
-        if is_custom_domain:
+        # console, so the OAuth redirect would fail with error 10003. Likewise,
+        # a creator using custom WeChat Pay without a matching custom WeChat
+        # OAuth app cannot use platform-issued openids for JSAPI charges.
+        # Disable the WeChat code flow (and hide the app id) in both cases;
+        # phone login works without an openid.
+        custom_wechat_app_id = str(custom_wechat.get("app_id") or "").strip()
+        custom_wechatpay_app_id = (
+            str(public_integrations.get("wechatpay", {}).get("app_id") or "").strip()
+            if custom_payment_enabled
+            else ""
+        )
+        custom_wechatpay_without_matching_oauth = (
+            custom_payment_enabled
+            and "wechatpay" in custom_payment_channels
+            and (
+                not custom_wechat_app_id
+                or (
+                    bool(custom_wechatpay_app_id)
+                    and custom_wechat_app_id != custom_wechatpay_app_id
+                )
+            )
+        )
+        if is_custom_domain or custom_wechatpay_without_matching_oauth:
             wechat_app_id = ""
         else:
-            wechat_app_id = str(custom_wechat.get("app_id") or "") or get_config(
-                "WECHAT_APP_ID", ""
-            )
+            wechat_app_id = custom_wechat_app_id or get_config("WECHAT_APP_ID", "")
         payment_channels = (
             custom_payment_channels
             if custom_payment_enabled
