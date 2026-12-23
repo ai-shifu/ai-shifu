@@ -82,7 +82,7 @@ const defaultMobileChannel = inWechat()
   ? PAY_CHANNEL_WECHAT_JSAPI
   : PAY_CHANNEL_ZHIFUBAO;
 
-const isNavigablePaymentUrl = (value: unknown): value is string =>
+const isNavigablePaymentUrl = (value: unknown): boolean =>
   typeof value === 'string' && /^https?:\/\//i.test(value.trim());
 
 const isJsapiParams = (value: unknown): value is Record<string, string> => {
@@ -408,6 +408,8 @@ export const MobilePaymentDialog = ({
     const paymentPayload = (payload.payment_payload ||
       nativePayload) as NativePaymentPayload;
     const jsapiParams = resolveJsapiParams(payload.qr_url, paymentPayload);
+    const qrUrl =
+      typeof payload.qr_url === 'string' ? payload.qr_url.trim() : '';
     if (jsapiParams) {
       const effectiveAttemptChannel = resolveRequestChannel(payChannel);
       const paymentAttempt = trackPaymentAttempt(effectiveAttemptChannel);
@@ -421,13 +423,13 @@ export const MobilePaymentDialog = ({
             }
           : {},
       });
-    } else if (isNavigablePaymentUrl(payload.qr_url)) {
+    } else if (qrUrl && isNavigablePaymentUrl(qrUrl)) {
       setRevealedInlineQrUrl('');
       trackPaymentAttempt(resolveRequestChannel(payChannel));
-      window.open(payload.qr_url);
-    } else if (typeof payload.qr_url === 'string' && payload.qr_url.trim()) {
+      window.open(qrUrl);
+    } else if (qrUrl) {
       trackPaymentAttempt(resolveRequestChannel(payChannel));
-      setRevealedInlineQrUrl(payload.qr_url.trim());
+      setRevealedInlineQrUrl(qrUrl);
     }
   }, [
     isStripeSelected,
@@ -445,16 +447,17 @@ export const MobilePaymentDialog = ({
     if (isStripeSelected) {
       return;
     }
-    let nextSnapshot = null;
+    let nextSnapshot: Awaited<ReturnType<typeof initializeOrder>> = null;
     if (isTimeout || !orderId) {
-      nextSnapshot = await initializeOrder();
-      if (!nextSnapshot?.order_id) {
+      const refreshedSnapshot = await initializeOrder();
+      if (!refreshedSnapshot?.order_id) {
         return;
       }
-      if (nextSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
+      if (refreshedSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
         setRevealedInlineQrUrl('');
         return;
       }
+      nextSnapshot = refreshedSnapshot;
     }
     const paymentChannel = resolvePaymentChannel(payChannel);
     const payload = await refreshPayment({
@@ -465,13 +468,15 @@ export const MobilePaymentDialog = ({
     if (!payload || !('qr_url' in payload)) {
       return;
     }
-    if (isNavigablePaymentUrl(payload.qr_url)) {
+    const qrUrl =
+      typeof payload.qr_url === 'string' ? payload.qr_url.trim() : '';
+    if (qrUrl && isNavigablePaymentUrl(qrUrl)) {
       setRevealedInlineQrUrl('');
       trackPaymentAttempt(resolveRequestChannel(payChannel));
-      window.open(payload.qr_url);
-    } else if (typeof payload.qr_url === 'string' && payload.qr_url.trim()) {
+      window.open(qrUrl);
+    } else if (qrUrl) {
       trackPaymentAttempt(resolveRequestChannel(payChannel));
-      setRevealedInlineQrUrl(payload.qr_url.trim());
+      setRevealedInlineQrUrl(qrUrl);
     }
   }, [
     initializeOrder,
