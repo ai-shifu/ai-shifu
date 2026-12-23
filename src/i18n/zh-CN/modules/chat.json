@@ -106,7 +106,7 @@
   "regenerate": "重新生成",
   "regenerateConfirmDescription": "选择重新生成后，此内容及其以后的内容将会重新生成，当前的内容将被清空。",
   "regenerateConfirmTitle": "确定重新生成此内容？",
-  "reportDestination": "这段文字将作为反馈发送给 AI Shifu 团队。",
+  "reportDestination": "向 AI Shifu 团队发送反馈。",
   "reportSubmitFailed": "反馈发送失败，请重试。",
   "requestFailed": "请求失败，请稍后重试",
   "sendReport": "发送反馈",

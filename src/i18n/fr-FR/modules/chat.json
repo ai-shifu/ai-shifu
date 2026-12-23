@@ -106,7 +106,7 @@
   "regenerate": "Régénérer",
   "regenerateConfirmDescription": "La régénération remplacera ce contenu et tout le contenu suivant. Le contenu actuel sera effacé.",
   "regenerateConfirmTitle": "Confirmer la régénération de ce contenu ?",
-  "reportDestination": "Ce texte sera envoyé à l’équipe d’AI Shifu en tant que commentaire.",
+  "reportDestination": "Envoyez vos commentaires à l’équipe d’AI Shifu.",
   "reportSubmitFailed": "Impossible d’envoyer le commentaire. Réessayez.",
   "requestFailed": "La requête a échoué. Veuillez réessayer plus tard.",
   "sendReport": "Envoyer le commentaire",
