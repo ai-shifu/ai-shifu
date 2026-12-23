@@ -1689,6 +1689,51 @@ describe('learner payment modal analytics producers', () => {
       screen.queryByTestId('mobile-wechat-qr-code'),
     ).not.toBeInTheDocument();
     expect(screen.getByText('module.pay.pay')).toBeInTheDocument();
+
+    // Simulate initializeOrder having cleared isTimeout before rejecting; once
+    // connectivity recovers, clicking Pay must still reinitialize a replacement order.
+    const recoveredOrder = {
+      ...pendingOrder,
+      order_id: 'order-3',
+    };
+    mockPaymentFlowState = {
+      ...mockPaymentFlowState,
+      isTimeout: false,
+    };
+    mockInitializeOrder.mockResolvedValueOnce(recoveredOrder);
+    mockRefreshPayment.mockResolvedValueOnce({
+      ...qrPayment,
+      channel: 'wx_pub_qr',
+      payment_channel: 'wechatpay',
+      qr_url: 'weixin://wxpay/bizpayurl?pr=mobile-native-recovered',
+    });
+    rerender(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+
+    fireEvent.click(screen.getByText('module.pay.pay'));
+    await waitFor(() => {
+      expect(mockInitializeOrder).toHaveBeenCalledTimes(2);
+      expect(mockRefreshPayment).toHaveBeenLastCalledWith({
+        channel: 'wx_pub_qr',
+        paymentChannel: 'wechatpay',
+        snapshot: recoveredOrder,
+      });
+    });
+    mockPaymentFlowState = {
+      ...mockPaymentFlowState,
+      orderId: 'order-3',
+    };
+    rerender(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+    expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
   });
 
   it('clears the revealed mobile QR before refreshPayment when coupon repricing fails to load a new QR', async () => {

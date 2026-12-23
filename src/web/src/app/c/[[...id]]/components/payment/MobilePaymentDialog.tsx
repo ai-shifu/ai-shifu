@@ -122,6 +122,7 @@ export const MobilePaymentDialog = ({
     orderId: string;
     qrUrl: string;
   } | null>(null);
+  const [requiresOrderReinit, setRequiresOrderReinit] = useState(false);
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [previewPrice, setPreviewPrice] = useState('0');
   const [previewInitLoading, setPreviewInitLoading] = useState(true);
@@ -399,10 +400,28 @@ export const MobilePaymentDialog = ({
     if (isStripeSelected) {
       return;
     }
+    let nextSnapshot: Awaited<ReturnType<typeof initializeOrder>> = null;
+    if (requiresOrderReinit) {
+      try {
+        const refreshedSnapshot = await initializeOrder();
+        if (!refreshedSnapshot?.order_id) {
+          return;
+        }
+        setRequiresOrderReinit(false);
+        if (refreshedSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
+          setRevealedInlineQr(null);
+          return;
+        }
+        nextSnapshot = refreshedSnapshot;
+      } catch {
+        return;
+      }
+    }
     const paymentChannel = resolvePaymentChannel(payChannel);
     const payload = await refreshPayment({
       channel: resolveRequestChannel(payChannel),
       paymentChannel,
+      ...(nextSnapshot ? { snapshot: nextSnapshot } : {}),
     });
     if (!payload || !('qr_url' in payload)) {
       return;
@@ -413,6 +432,7 @@ export const MobilePaymentDialog = ({
     const jsapiParams = resolveJsapiParams(payload.qr_url, paymentPayload);
     const qrUrl =
       typeof payload.qr_url === 'string' ? payload.qr_url.trim() : '';
+    const activeOrderId = nextSnapshot?.order_id || orderId;
     if (jsapiParams) {
       const effectiveAttemptChannel = resolveRequestChannel(payChannel);
       const paymentAttempt = trackPaymentAttempt(effectiveAttemptChannel);
@@ -432,15 +452,17 @@ export const MobilePaymentDialog = ({
       window.open(qrUrl);
     } else if (qrUrl) {
       trackPaymentAttempt(resolveRequestChannel(payChannel));
-      setRevealedInlineQr({ orderId, qrUrl });
+      setRevealedInlineQr({ orderId: activeOrderId, qrUrl });
     }
   }, [
+    initializeOrder,
     isStripeSelected,
     nativePayload,
     orderId,
     payByJsApi,
     payChannel,
     refreshPayment,
+    requiresOrderReinit,
     resolvePaymentChannel,
     resolveRequestChannel,
     settleWechatJsapiPayment,
@@ -452,13 +474,18 @@ export const MobilePaymentDialog = ({
       return;
     }
     setRevealedInlineQr(null);
+    const shouldReinitialize = isTimeout || !orderId || requiresOrderReinit;
+    if (shouldReinitialize) {
+      setRequiresOrderReinit(true);
+    }
     try {
       let nextSnapshot: Awaited<ReturnType<typeof initializeOrder>> = null;
-      if (isTimeout || !orderId) {
+      if (shouldReinitialize) {
         const refreshedSnapshot = await initializeOrder();
         if (!refreshedSnapshot?.order_id) {
           return;
         }
+        setRequiresOrderReinit(false);
         if (refreshedSnapshot.status === ORDER_STATUS.BUY_STATUS_SUCCESS) {
           return;
         }
@@ -493,6 +520,7 @@ export const MobilePaymentDialog = ({
     orderId,
     payChannel,
     refreshPayment,
+    requiresOrderReinit,
     resolvePaymentChannel,
     resolveRequestChannel,
     trackPaymentAttempt,
@@ -607,6 +635,7 @@ export const MobilePaymentDialog = ({
     if (!open || !isLoggedIn) {
       initialPaymentRequestedRef.current = false;
       setRevealedInlineQr(null);
+      setRequiresOrderReinit(false);
       return;
     }
     if (initialPaymentRequestedRef.current) {
