@@ -946,6 +946,38 @@ def test_custom_wechatpay_only_blocks_unmatched_jsapi_and_unconfigured_alipay(
     assert native_charge.qr_url == "weixin://wxpay/bizpayurl?pr=test"
     assert provider_calls == [{"channel": "wx_pub_qr", "open_id": None}]
 
+    # 3b. Requesting ineligible wx_pub on an existing pending Native QR order
+    # must fail before closing the active Native QR attempt.
+    cancel_calls: list[str] = []
+    original_cancel = order_funs.cancel_pending_payment_for_repricing
+
+    def _spy_cancel(
+        app: Flask, record_id: str, expected_user: str | None = None
+    ) -> object:
+        cancel_calls.append(record_id)
+        return original_cancel(app, record_id, expected_user=expected_user)
+
+    monkeypatch.setattr(order_funs, "cancel_pending_payment_for_repricing", _spy_cancel)
+    with pytest.raises(AppError) as exc_switch_jsapi:
+        generate_charge(
+            legacy_order_app,
+            order_alipay.order_id,
+            "wx_pub",
+            "127.0.0.1",
+            payment_channel="wechatpay",
+        )
+    assert exc_switch_jsapi.value.code == ERROR_CODE["server.pay.payChannelNotSupport"]
+    assert cancel_calls == []
+    resumed_native = generate_charge(
+        legacy_order_app,
+        order_alipay.order_id,
+        "wx_pub_qr",
+        "127.0.0.1",
+        payment_channel="wechatpay",
+    )
+    assert resumed_native.qr_url == "weixin://wxpay/bizpayurl?pr=test"
+    assert len(provider_calls) == 1
+
     # 4. Mismatched custom WeChat OAuth app_id still blocks JSAPI.
     monkeypatch.setattr(
         order_funs,

@@ -743,6 +743,16 @@ def _resume_or_close_pending_charge(
         )
         if resumed is not None:
             return resumed
+        target_integration = resolve_payment_integration_for_new_order(
+            app, creator_bid, target_provider
+        )
+        if target_provider == "wechatpay":
+            _validate_wechatpay_jsapi_eligibility(
+                app,
+                creator_bid=creator_bid,
+                channel=target_channel,
+                integration=target_integration,
+            )
         owner = str(expected_user or order.user_bid or "")
     cancel_pending_payment_for_repricing(app, record_id, expected_user=owner)
     return None
@@ -1506,6 +1516,28 @@ def _generate_alipay_charge(
     )
 
 
+def _validate_wechatpay_jsapi_eligibility(
+    app: Flask,
+    *,
+    creator_bid: str,
+    channel: str,
+    integration: object | None,
+) -> str:
+    """Validate JSAPI openid app matching for creator-owned WeChat Pay."""
+    if channel != "wx_pub":
+        return ""
+    wechat_app_id = _resolve_charge_wechat_app_id(app, creator_bid)
+    if integration is not None:
+        integration_app_id = str(
+            (getattr(integration, "public_config", None) or {}).get("app_id") or ""
+        ).strip()
+        if not wechat_app_id or (
+            integration_app_id and wechat_app_id != integration_app_id
+        ):
+            raise_error("server.pay.payChannelNotSupport")
+    return wechat_app_id
+
+
 def _generate_wechatpay_charge(
     *,
     app: Flask,
@@ -1540,17 +1572,12 @@ def _generate_wechatpay_charge(
         "expires_at": _native_payment_expires_at(app, buy_record),
     }
     if channel == "wx_pub":
-        wechat_app_id = _resolve_charge_wechat_app_id(
-            app, str(buy_record.creator_bid or "")
+        wechat_app_id = _validate_wechatpay_jsapi_eligibility(
+            app,
+            creator_bid=str(buy_record.creator_bid or ""),
+            channel=channel,
+            integration=integration,
         )
-        if integration is not None:
-            integration_app_id = str(
-                (getattr(integration, "public_config", None) or {}).get("app_id") or ""
-            ).strip()
-            if not wechat_app_id or (
-                integration_app_id and wechat_app_id != integration_app_id
-            ):
-                raise_error("server.pay.payChannelNotSupport")
         user = load_user_aggregate(buy_record.user_bid)
         open_id = (
             str(user.wechat_open_id_for_app(wechat_app_id) or "").strip()

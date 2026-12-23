@@ -130,24 +130,30 @@ const loadRuntimeConfig = async (pathShifuBid: string, loadId: number) => {
     try {
       const res = await fetch(runtimeUrlWithShifu, { cache: 'no-store' });
       if (res.ok) {
-        return res.json();
+        return { payload: await res.json(), authoritative: true };
       }
       console.warn('Backend runtime config fetch failed, status:', res.status);
     } catch (error) {
       console.warn('Backend runtime config fetch error:', error);
     }
-    // Fallback to local Next route (still returns base url)
+    // Fallback to local Next route (discovery-only; returns apiBaseUrl without
+    // course payment or WeChat runtime policies)
     const fallbackRes = await fetch('/api/config', { cache: 'no-store' });
     if (!fallbackRes.ok) {
       throw new Error(
         `Failed to load runtime config (fallback): ${fallbackRes.status}`,
       );
     }
-    return fallbackRes.json();
+    return { payload: await fallbackRes.json(), authoritative: false };
   };
 
-  const payload = await fetchRuntimeConfig();
+  const { payload, authoritative } = await fetchRuntimeConfig();
   if (loadId !== activeLoadId) {
+    return;
+  }
+  if (!authoritative) {
+    // Do not overwrite previously loaded runtime payment/WeChat settings or
+    // mark this course scope as loaded when only discovery data succeeded.
     return;
   }
   const runtimeConfig = payload?.data ?? payload;

@@ -1645,6 +1645,94 @@ describe('learner payment modal analytics producers', () => {
     expect(window.open).not.toHaveBeenCalled();
   });
 
+  it('clears the expired mobile QR and restores Pay when expired refresh fails', async () => {
+    mockEnvState = {
+      ...mockEnvState,
+      paymentChannels: ['wechatpay'],
+    };
+    mockRefreshPayment.mockResolvedValue({
+      ...qrPayment,
+      channel: 'wx_pub_qr',
+      payment_channel: 'wechatpay',
+      qr_url: 'weixin://wxpay/bizpayurl?pr=mobile-native-expiring',
+    });
+
+    const { rerender } = render(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+
+    fireEvent.click(screen.getByText('module.pay.pay'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
+    });
+
+    mockPaymentFlowState = {
+      ...mockPaymentFlowState,
+      isTimeout: true,
+    };
+    mockInitializeOrder.mockRejectedValueOnce(new Error('network unavailable'));
+    rerender(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+
+    fireEvent.click(screen.getByText('module.pay.clickRefresh'));
+    await waitFor(() => {
+      expect(mockInitializeOrder).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      screen.queryByTestId('mobile-wechat-qr-code'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('module.pay.pay')).toBeInTheDocument();
+  });
+
+  it('clears the revealed mobile QR before refreshPayment when coupon repricing fails to load a new QR', async () => {
+    mockEnvState = {
+      ...mockEnvState,
+      paymentChannels: ['wechatpay'],
+    };
+    mockRefreshPayment.mockResolvedValue({
+      ...qrPayment,
+      channel: 'wx_pub_qr',
+      payment_channel: 'wechatpay',
+      qr_url: 'weixin://wxpay/bizpayurl?pr=mobile-native-pre-coupon',
+    });
+
+    render(
+      <MobilePaymentDialog
+        {...requiredModalProps}
+        open
+      />,
+    );
+
+    fireEvent.click(screen.getByText('module.pay.pay'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mobile-wechat-qr-code')).toBeInTheDocument();
+    });
+
+    mockRefreshPayment.mockRejectedValueOnce(new Error('refresh failed'));
+    fireEvent.click(screen.getByText('module.groupon.useOtherPayment'));
+    fireEvent.change(await screen.findByTestId('mobile-coupon-input'), {
+      target: { value: 'mobile-coupon-reprice' },
+    });
+    fireEvent.click(screen.getByText('common.core.ok'));
+
+    await waitFor(() => {
+      expect(mockApplyCoupon).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId('mobile-wechat-qr-code'),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('module.pay.pay')).toBeInTheDocument();
+  });
+
   it('tracks a mobile coupon application without exposing the coupon value', async () => {
     render(
       <MobilePaymentDialog
