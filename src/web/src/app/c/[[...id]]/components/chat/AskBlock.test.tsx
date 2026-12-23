@@ -892,8 +892,8 @@ describe('AskBlock', () => {
       );
       renderComposer();
       const input = screen.getByLabelText('ask-input');
-      fireEvent.change(input, { target: { value: '/report' } });
-      expect(screen.getByText('/report', { selector: 'span' })).toHaveClass(
+      fireEvent.change(input, { target: { value: '/feedback' } });
+      expect(screen.getByText('/feedback', { selector: 'span' })).toHaveClass(
         'reportCommand',
       );
       expect(screen.getByRole('status')).toHaveTextContent(
@@ -904,7 +904,7 @@ describe('AskBlock', () => {
       expect(mockTrackEvent).not.toHaveBeenCalled();
 
       const body = 'The slide is blank.\n\nPlease check the diagram.';
-      fireEvent.change(input, { target: { value: `/report\n${body}` } });
+      fireEvent.change(input, { target: { value: `/feedback\n${body}` } });
       fireEvent.keyDown(input, { key: 'Enter' });
       fireEvent.click(reportButton());
       expect(mockSubmitFeedback).toHaveBeenCalledTimes(1);
@@ -912,7 +912,7 @@ describe('AskBlock', () => {
         { feedback: body },
         { skipErrorToast: true },
       );
-      expect(input).toHaveValue(`/report\n${body}`);
+      expect(input).toHaveValue(`/feedback\n${body}`);
       expect(mockTrackEvent.mock.calls).toEqual([
         ['learner_report_submit_attempt', { submission_method: 'keyboard' }],
       ]);
@@ -941,7 +941,7 @@ describe('AskBlock', () => {
       mockSubmitFeedback.mockResolvedValueOnce(42);
       renderComposer();
       const input = screen.getByLabelText('ask-input');
-      const draft = '/report Please fix the diagram.';
+      const draft = '/feedback Please fix the diagram.';
       fireEvent.change(input, { target: { value: draft } });
       fireEvent.click(reportButton());
 
@@ -973,10 +973,11 @@ describe('AskBlock', () => {
     });
 
     it.each([
-      ['/reporting a question', false],
-      ['Can I use /report here?', false],
-      [' /report with a leading space', false],
-      ['/report preview text', true],
+      ['/feedbacks are questions', false],
+      ['Can I use /feedback here?', false],
+      [' /feedback with a leading space', false],
+      ['/report Please fix the diagram.', false],
+      ['/feedback preview text', true],
     ])('routes %s through ordinary Ask (preview=%s)', (draft, previewMode) => {
       renderComposer(previewMode);
       fireEvent.change(screen.getByLabelText('ask-input'), {

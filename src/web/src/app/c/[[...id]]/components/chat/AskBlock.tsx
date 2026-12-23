@@ -60,8 +60,8 @@ type AskSubmissionMethod = 'button' | 'keyboard';
 
 // Keep the existing report series across the Ask rename.
 const ASK_SUBMIT_EVENT = 'learner_follow_up_submit';
-const REPORT_COMMAND = '/report';
-const REPORT_PREFIX = /^\/report(?=\s|$)/;
+const FEEDBACK_COMMAND = '/feedback';
+const FEEDBACK_PREFIX = /^\/feedback(?=\s|$)/;
 
 export interface AskBlockProps {
   askMode?: 'text' | 'live_voice' | 'disabled';
@@ -147,8 +147,8 @@ export default function AskBlock({
   const [inputValue, setInputValue] = useState('');
   const reportEnabled = askMode === 'text' && !preview_mode;
   const reportBody =
-    reportEnabled && REPORT_PREFIX.test(inputValue)
-      ? inputValue.slice(REPORT_COMMAND.length + 1)
+    reportEnabled && FEEDBACK_PREFIX.test(inputValue)
+      ? inputValue.slice(FEEDBACK_COMMAND.length + 1)
       : null;
   const reportSubmissionRef = useRef(false);
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
@@ -464,7 +464,7 @@ export default function AskBlock({
         return next;
       });
       setInputValue(current =>
-        reportEnabled && REPORT_PREFIX.test(current)
+        reportEnabled && FEEDBACK_PREFIX.test(current)
           ? current
           : splitLearnerImages(question).text,
       );
@@ -1046,8 +1046,8 @@ export default function AskBlock({
               className={styles.reportMirror}
               aria-hidden='true'
             >
-              <span className={styles.reportCommand}>{REPORT_COMMAND}</span>
-              {inputValue.slice(REPORT_COMMAND.length)}
+              <span className={styles.reportCommand}>{FEEDBACK_COMMAND}</span>
+              {inputValue.slice(FEEDBACK_COMMAND.length)}
             </div>
           )}
         </div>
