@@ -138,8 +138,10 @@ These are aggregate event counts without a per-attempt join.
   after failure starts a new attempt.
 - Both events carry `submission_method` (`button` or `keyboard`). Only the
   result carries `outcome` (`success` or `failed`). All fields are
-  low-cardinality non-personal strings. No report text, identifiers, URLs, or
-  errors are collected.
+  low-cardinality non-personal strings. The feature payload omits report text,
+  identifiers, URLs, and errors. The shared transport associates events with
+  the eligible account identity when available and attaches the sanitized
+  route and prior route when present.
 - These events are additive. The existing Ask series still counts ordinary
   questions. Composer tests verify eligibility, exact payloads, timing,
   retries, and submission when tracking fails.

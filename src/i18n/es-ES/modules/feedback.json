@@ -4,5 +4,6 @@
   "feedbackPlaceholder": "Escribe tu opinión",
   "feedbackSubmit": "Enviar",
   "feedbackSuccess": "Tu opinión se ha enviado correctamente",
-  "feedbackTitle": "Opinión"
+  "feedbackTitle": "Opinión",
+  "feedbackTooLong": "Los comentarios no pueden superar los {maxLength} caracteres."
 }

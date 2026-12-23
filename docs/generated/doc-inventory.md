@@ -102,6 +102,7 @@
 | `docs/exec-plans/completed/agent-first-harness-phase-2.md` | Agent-First Harness Phase 2 | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/api-capacity-observability.md` | API capacity observability | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/arabic-thai-i18n.md` | Arabic and Thai Product i18n | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
+| `docs/exec-plans/completed/ask-feedback-review.md` | Resolve Ask feedback review findings | `exec-plan-completed` | `completed` | `shared` | `2026-12-23` | `false` |
 | `docs/exec-plans/completed/ask-terminology.md` | Unify learner questions under Ask | `exec-plan-completed` | `completed` | `repo` | `2026-12-19` | `false` |
 | `docs/exec-plans/completed/atomic-sibling-reorder.md` | Atomic Sibling Reorder | `exec-plan-completed` | `completed` | `repo` | `-` | `false` |
 | `docs/exec-plans/completed/authored-question-wording.md` | Ask the question inside a MarkdownFlow control | `exec-plan-completed` | `completed` | `learner` | `2026-12-19` | `false` |

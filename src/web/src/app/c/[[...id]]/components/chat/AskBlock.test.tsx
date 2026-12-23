@@ -915,6 +915,7 @@ describe('AskBlock', () => {
         expect(input.selectionStart).toBe('/feedback'.length);
         expect(input).toHaveFocus();
         expect(screen.getByRole('button', { name: 'attach' })).toBe(attach);
+        expect(attach).toBeDisabled();
         expect(reportButton()).toBe(send);
 
         await user.type(input, ' detail');
@@ -966,7 +967,11 @@ describe('AskBlock', () => {
       const body = 'The slide is blank.\n\nPlease check the diagram.';
       fireEvent.change(input, { target: { value: `/feedback\n${body}` } });
       fireEvent.keyDown(input, { key: 'Enter' });
-      fireEvent.click(reportButton());
+      expect(input).toBeEnabled();
+      expect(
+        screen.getByRole('button', { name: 'module.auth.sending' }),
+      ).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.keyDown(input, { key: 'Enter' });
       expect(mockSubmitFeedback).toHaveBeenCalledTimes(1);
       expect(mockSubmitFeedback).toHaveBeenCalledWith(
         { feedback: body },
@@ -1035,6 +1040,95 @@ describe('AskBlock', () => {
       );
       expect(mockGetRunMessage).not.toHaveBeenCalled();
     });
+
+    it('keeps an oversized multiline draft for editing and accepts the exact storage limit', async () => {
+      mockSubmitFeedback.mockResolvedValueOnce(42);
+      renderComposer();
+      const input = screen.getByLabelText('ask-input');
+      const atLimit = `${'🙂'.repeat(299)}\n`;
+      const oversized = `/feedback ${atLimit}a`;
+      fireEvent.change(input, { target: { value: oversized } });
+      fireEvent.click(reportButton());
+      expect(input).toHaveValue(oversized);
+      expect(mockSubmitFeedback).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'module.feedback.feedbackTooLong',
+          'data-failure-category': 'input',
+        }),
+      );
+
+      fireEvent.change(input, { target: { value: `/feedback ${atLimit}` } });
+      fireEvent.click(reportButton());
+      await waitFor(() => expect(input).toHaveValue(''));
+      expect(mockSubmitFeedback).toHaveBeenCalledWith(
+        { feedback: atLimit },
+        { skipErrorToast: true },
+      );
+    });
+
+    it('retries a leading-space Ask through Ask after a rejection', async () => {
+      renderComposer();
+      const input = screen.getByLabelText('ask-input');
+      const draft = ' /feedback is the command I am asking about. ';
+      fireEvent.change(input, { target: { value: draft } });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      await act(async () => {
+        await activeRun?.onMessage({ type: SSE_OUTPUT_TYPE.ERROR });
+      });
+      expect(input).toHaveValue(draft);
+
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage.mock.calls.map(call => call[3].input)).toEqual([
+        draft.trim(),
+        draft.trim(),
+      ]);
+      expect(mockSubmitFeedback).not.toHaveBeenCalled();
+    });
+
+    it.each(['a new question', '/feedback a new report'])(
+      'keeps %p and retries the earlier Ask independently',
+      async draft => {
+        renderComposer();
+        const input = screen.getByLabelText('ask-input');
+        fireEvent.change(input, { target: { value: 'Earlier question' } });
+        fireEvent.click(screen.getByRole('button', { name: 'send' }));
+        fireEvent.change(input, { target: { value: draft } });
+        await act(async () => {
+          await activeRun?.onMessage({ type: SSE_OUTPUT_TYPE.ERROR });
+        });
+        expect(input).toHaveValue(draft);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.chat.retryAsk' }),
+        );
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+        expect(mockGetRunMessage.mock.calls[1][3].input).toBe(
+          'Earlier question',
+        );
+        expect(mockTrackEvent).toHaveBeenLastCalledWith(
+          'learner_follow_up_submit',
+          {
+            surface: 'learner_desktop',
+            submission_method: 'keyboard',
+          },
+        );
+        expect(input).toHaveValue(draft);
+        expect(mockSubmitFeedback).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+          });
+        });
+        expect(
+          screen.queryByRole('button', { name: 'module.chat.retryAsk' }),
+        ).not.toBeInTheDocument();
+        expect(input).toHaveValue(draft);
+      },
+    );
 
     it.each([
       ['/feedbacks are questions', false],

@@ -213,6 +213,54 @@ describe('AskBlock typewriter lifecycle', () => {
     );
   });
 
+  it('retries a failed question with its images while keeping the newer draft intact', async () => {
+    const url =
+      '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
+    jest.mocked(uploadLearnerImage).mockResolvedValueOnce(url);
+    const { container } = render(
+      <AskBlock
+        isExpanded
+        shifu_bid='shifu-1'
+        outline_bid='lesson-1'
+        element_bid='anchor-1'
+      />,
+      { wrapper },
+    );
+    const input = screen.getByTestId('ask-input');
+    fireEvent.change(container.querySelector('input[type=file]')!, {
+      target: {
+        files: [new File(['image'], 'private.png', { type: 'image/png' })],
+      },
+    });
+    await screen.findByRole('img', { name: 'uploaded image' });
+    fireEvent.change(input, { target: { value: 'Earlier question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    const sentFirst = jest.mocked(getRunMessage).mock.calls.at(-1)?.[3];
+    fireEvent.change(input, { target: { value: 'New draft' } });
+    await act(async () => {
+      await activeOnMessage?.({ type: 'error', content: 'Unavailable' });
+    });
+    expect(input).toHaveValue('New draft');
+    expect(
+      screen.queryByRole('img', { name: 'uploaded image' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.chat.retryAsk' }),
+    );
+    expect(jest.mocked(getRunMessage).mock.calls.at(-1)?.[3]).toEqual(
+      sentFirst,
+    );
+    expect(input).toHaveValue('New draft');
+
+    await act(async () => {
+      await activeOnMessage?.({ type: 'done', is_terminal: true });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(jest.mocked(getRunMessage).mock.calls.at(-1)?.[3]).toEqual(
+      expect.objectContaining({ input: 'New draft' }),
+    );
+  });
+
   it('disables typewriter after ask block expand state changes', async () => {
     const { rerender } = render(
       <AskBlock

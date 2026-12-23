@@ -4,5 +4,6 @@
   "feedbackPlaceholder": "براہ کرم تاثرات کا مواد درج کریں۔",
   "feedbackSubmit": "جمع کریں",
   "feedbackSuccess": "تاثرات کامیاب، آپ کے تاثرات کا شکریہ",
-  "feedbackTitle": "رائے"
+  "feedbackTitle": "رائے",
+  "feedbackTooLong": "رائے زیادہ سے زیادہ {maxLength} حروف پر مشتمل ہو سکتی ہے۔"
 }
