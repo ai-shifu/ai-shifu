@@ -238,7 +238,9 @@ class Prompts:
         """Load the instruction fragments that ship with the engine."""
         return cls(
             base=load_prompt("system"),
-            listen_mode=load_prompt("listen_mode"),
+            # Segment delivery leaves the default teaching instructions unchanged.
+            # Embedders may still opt into load_prompt("listen_mode") explicitly.
+            listen_mode="",
             syntax=load_prompt("syntax"),
             html_display=load_prompt("html_display"),
             html_display_generic=load_prompt("html_display_generic"),
