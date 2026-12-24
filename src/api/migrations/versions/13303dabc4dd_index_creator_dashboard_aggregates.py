@@ -93,8 +93,19 @@ def _mysql_index_exists(table: str, name: str, columns: tuple[str, ...]) -> bool
     return True
 
 
+def _preflight_mysql_indexes() -> None:
+    """Reject existing conflicts before MySQL commits any DDL in this run."""
+    if op.get_bind().dialect.name != "mysql" or op.get_context().as_sql:
+        return
+    # Missing indexes are valid during recovery. Recheck each index at its
+    # own ALTER as a long online build can separate the check from the change.
+    for table, name, columns in _INDEXES:
+        _mysql_index_exists(table, name, columns)
+
+
 def upgrade() -> None:
     """Cover the course reports and the ledger grouping by usage ID."""
+    _preflight_mysql_indexes()
     for table, name, columns in _INDEXES:
         if op.get_bind().dialect.name != "mysql":
             if table == "credit_ledger_entries":
@@ -119,6 +130,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop only this revision's indexes, reversing the upgrade order."""
+    _preflight_mysql_indexes()
     for table, name, columns in reversed(_INDEXES):
         if op.get_bind().dialect.name != "mysql":
             op.drop_index(name, table_name=table)

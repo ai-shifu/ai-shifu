@@ -70,10 +70,14 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
         ):
             for model in targets:
                 model.__table__.create(conn)
-            expected = {
-                model.__tablename__: inspect(conn).get_indexes(model.__tablename__)
-                for model in targets
-            }
+
+            def current_indexes() -> dict:
+                return {
+                    model.__tablename__: inspect(conn).get_indexes(model.__tablename__)
+                    for model in targets
+                }
+
+            expected = current_indexes()
             # Simulate interruption after the first three online builds.
             conn.exec_driver_sql(
                 "DROP INDEX ix_var_variable_values_analytics ON var_variable_values"
@@ -83,8 +87,7 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
             )
             migration.upgrade()
             migration.upgrade()
-            for table, indexes in expected.items():
-                assert inspect(conn).get_indexes(table) == indexes
+            assert current_indexes() == expected
 
             conn.exec_driver_sql(
                 "DROP INDEX ix_credit_ledger_entries_usage_totals ON credit_ledger_entries"
@@ -97,14 +100,39 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
                     index for index in expected[table] if index["name"] != name
                 ]
 
+            # The last index in each direction conflicts. MySQL must not
+            # commit changes to the other four before detecting it.
+            migration.upgrade()
+            conn.exec_driver_sql(
+                "DROP INDEX ix_learn_generated_blocks_analytics ON learn_generated_blocks"
+            )
             conn.exec_driver_sql(
                 "CREATE INDEX ix_learn_generated_blocks_analytics "
                 "ON learn_generated_blocks (shifu_bid(8), deleted, status, type, "
                 "created_at, outline_item_bid, user_bid, role)"
             )
-            for change in (migration.upgrade, migration.downgrade):
-                with pytest.raises(RuntimeError, match="Unexpected index definition"):
-                    change()
+            before = current_indexes()
+            with pytest.raises(
+                RuntimeError, match="ix_learn_generated_blocks_analytics"
+            ):
+                migration.downgrade()
+            assert current_indexes() == before
+
+            conn.exec_driver_sql(
+                "DROP INDEX ix_learn_generated_blocks_analytics ON learn_generated_blocks"
+            )
+            migration.downgrade()
+            conn.exec_driver_sql(
+                "CREATE INDEX ix_credit_ledger_entries_usage_totals "
+                "ON credit_ledger_entries (source_type, entry_type, deleted, "
+                "source_bid(8), amount)"
+            )
+            before = current_indexes()
+            with pytest.raises(
+                RuntimeError, match="ix_credit_ledger_entries_usage_totals"
+            ):
+                migration.upgrade()
+            assert current_indexes() == before
     finally:
         engine.dispose()
         _drop_temp_database(base_uri, database_name)
