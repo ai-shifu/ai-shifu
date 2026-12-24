@@ -672,13 +672,18 @@ def resolve_provider_credential_context(
     with app.app_context():
         if callback_token:
             integration_bid = _verify_callback_token(app, callback_token)
-        if not integration_bid:
+        selecting_active = not integration_bid
+        if selecting_active:
             integration_bid = _active_version_bid(
                 normalize_bid(creator_bid), _normalize_provider(provider)
             )
         if not integration_bid:
             return None
         record = _load_integration_record(app, integration_bid)
+        # Reverification can fail while the active pointer still exists.
+        # Explicit versions remain readable for callbacks, sync and refunds.
+        if selecting_active and record.get("status") != "verified":
+            return None
         if provider and record.get("provider") != _normalize_provider(provider):
             return None
         if creator_bid and record.get("creator_bid") not in {None, "", creator_bid}:
@@ -704,10 +709,13 @@ def resolve_payment_integration_for_new_order(
     provider = _normalize_provider(provider)
     if provider not in PAYMENT_PROVIDERS:
         raise_param_error("provider")
+    if not creator_bid:
+        # The official site always uses platform credentials.
+        return None
     entitlement = resolve_creator_entitlement_state(creator_bid)
     customization_enabled = is_creator_customization_enabled()
     if not customization_enabled or not entitlement.custom_payment_enabled:
-        if _has_any_active_payment_integration(creator_bid):
+        if has_any_active_payment_integration(creator_bid):
             raise_error("server.pay.payChannelNotSupport")
         return None
     context = resolve_provider_credential_context(
@@ -718,7 +726,8 @@ def resolve_payment_integration_for_new_order(
     return context
 
 
-def _has_any_active_payment_integration(creator_bid: str) -> bool:
+def has_any_active_payment_integration(creator_bid: str) -> bool:
+    """Identify merchant settings that prevent fallback to platform payments."""
     return any(
         _active_version_bid(creator_bid, provider) for provider in PAYMENT_PROVIDERS
     )

@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
-from flaskr.common.shifu_context import clear_shifu_context, set_shifu_context
 from flaskr.dao import db
 from flaskr.service.billing import customization
 from flaskr.service.billing.entitlements import (
@@ -1017,29 +1016,23 @@ def test_creator_brand_logo_upload_preserves_wide_retina_variant(
         assert normalized.size == (440, 64)
 
 
-def test_custom_wechat_identifiers_are_scoped_by_app_id(
-    app: object, monkeypatch: object
-) -> None:
-    set_shifu_context("shifu-1", "creator-wechat-1")
+def test_custom_wechat_identifiers_are_scoped_by_app_id(monkeypatch: object) -> None:
     monkeypatch.setattr(
         customization,
         "resolve_creator_public_integrations",
         lambda _creator_bid: {"wechat_oauth": {"app_id": "wx-owner-1"}},
     )
-    try:
-        app_id = user_service._context_wechat_app_id(app)
-        assert app_id == "wx-owner-1"
-        assert user_service._wechat_identifiers(app_id, "openid-1", "unionid-1") == (
-            "wx-owner-1:openid-1",
-            "wx-owner-1:unionid-1",
-        )
-    finally:
-        clear_shifu_context()
+    app_id = customization.resolve_creator_wechat_oauth_app_id("creator-wechat-1")
+    assert app_id == "wx-owner-1"
+    assert user_service._wechat_identifiers(app_id, "openid-1", "unionid-1") == (
+        "wx-owner-1:openid-1",
+        "wx-owner-1:unionid-1",
+    )
 
 
 def test_platform_wechat_identifiers_stay_unscoped(app: object) -> None:
-    """No creator context means the platform app, whose subjects are bare."""
-    assert user_service._context_wechat_app_id(app) == ""
+    """No customer domain means the platform app, whose subjects are bare."""
+    assert user_service._domain_wechat_credentials(app) is None
     assert user_service._wechat_identifiers("", "openid-1", "unionid-1") == (
         "openid-1",
         "unionid-1",
@@ -1047,32 +1040,22 @@ def test_platform_wechat_identifiers_stay_unscoped(app: object) -> None:
 
 
 def test_custom_wechat_identifiers_fail_when_integration_resolution_fails(
-    app: object, monkeypatch: object
+    monkeypatch: object,
 ) -> None:
-    set_shifu_context("shifu-1", "creator-wechat-broken")
     monkeypatch.setattr(
         customization,
         "resolve_creator_public_integrations",
         lambda _creator_bid: (_ for _ in ()).throw(RuntimeError("resolver failed")),
     )
-    try:
-        with pytest.raises(RuntimeError, match="resolver failed"):
-            user_service._context_wechat_app_id(app)
-    finally:
-        clear_shifu_context()
+    with pytest.raises(RuntimeError, match="resolver failed"):
+        customization.resolve_creator_wechat_oauth_app_id("creator-wechat-broken")
 
 
-def test_custom_wechat_identifiers_require_custom_app_id(
-    app: object, monkeypatch: object
-) -> None:
-    set_shifu_context("shifu-1", "creator-wechat-missing-app")
+def test_custom_wechat_identifiers_require_custom_app_id(monkeypatch: object) -> None:
     monkeypatch.setattr(
         customization,
         "resolve_creator_public_integrations",
         lambda _creator_bid: {"wechat_oauth": {"app_id": ""}},
     )
-    try:
-        with pytest.raises(RuntimeError, match="missing app_id"):
-            user_service._context_wechat_app_id(app)
-    finally:
-        clear_shifu_context()
+    with pytest.raises(RuntimeError, match="missing app_id"):
+        customization.resolve_creator_wechat_oauth_app_id("creator-wechat-missing-app")

@@ -2,7 +2,7 @@
 title: Native China Payments
 status: implemented
 owner_surface: backend
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-24
 canonical: true
 ---
 
@@ -30,7 +30,7 @@ Channel resolution:
 - `stripe:*` stays on Stripe.
 - A disabled provider and unsupported provider/channel combinations fail with `server.pay.payChannelNotSupport`; there is no fallback provider.
 
-The resolver also accepts additional providers scoped to the course owner. Free orders are attributed to the market provider (Stripe, then Alipay, then WeChat Pay), or to an empty channel when no provider is enabled. See `payment_channel_resolution.py` under the order service.
+For independent learner checkout, the resolver selects only providers configured by the effective domain account, including when the client omits the channel. Free orders are attributed to the market provider (Stripe, then Alipay, then WeChat Pay), or to an empty channel when no provider is enabled. See `payment_channel_resolution.py` under the order service.
 
 ## Backend Integration
 

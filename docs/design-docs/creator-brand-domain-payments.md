@@ -2,7 +2,7 @@
 title: Creator Brand Domain And Payments
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-11-02
+last_reviewed: 2026-12-24
 canonical: true
 ---
 
@@ -10,21 +10,18 @@ canonical: true
 
 ## Background
 
-AI-Shifu already resolves creator billing entitlements, creator-owned custom
-domains, and entitlement-backed logo overrides. Learner payments and WeChat
-OAuth still use process-wide environment configuration. This design lets an
-eligible course owner supply account-level brand, domain, WeChat OAuth, and
-learner-payment configuration without introducing a second tenant identity.
-
-The account boundary is `creator_bid`. All courses owned by the same account
-share the configuration. Chinese product copy calls this role `课程负责人`.
+An eligible account can supply branding, a custom domain, WeChat OAuth, and
+learner payment credentials. The effective domain selects the site's account
+for all courses it can serve. A shared course keeps its original owner for
+course permissions and usage.
 
 ## Goals
 
 - Let an eligible course owner configure wide and square logos, one active
   custom domain, a WeChat OAuth app, and Stripe, Alipay, or WeChat Pay (the
   Ping++ integration was removed on 2026-11-25).
-- Route learner course payments directly to the course owner's merchant account.
+- Route learner payments on a custom domain to its account's configured
+  merchant. Use the platform merchant on the official site.
 - Keep secrets encrypted and write-only through public APIs.
 - Bind every new learner order to the exact integration version used to create it.
 - Preserve global configuration for existing courses and keep old callbacks
@@ -71,18 +68,36 @@ branding. An effective customer domain selects its owner's wide/square logos,
 favicon, home destination, and contact destination. Account switches and
 course changes do not select a different site brand.
 
-The backend derives the business owner from the validated Shifu or domain
-context, with a legacy explicit account selector used only when neither is
-available. A verified custom domain can serve courses its account owns or
-can view in the teacher dashboard. Runtime config enforces the same check
-if the initial host lookup missed the binding. Denials return course not
-found without falling back to global configuration. Visitors retain their
-own preview and payment requirements. Shared courses keep their original
-owner for usage and checkout.
-Runtime entitlements, WeChat App ID, ready payment channels, and the relevant
-Stripe publishable key remain tied to that business context independently of
-site branding. Secrets are never serialized. The legacy `creator_bid` query
-parameter cannot override validated course/domain ownership or the site's brand.
+A verified custom domain can serve courses its account owns or can view in
+the teacher dashboard. Runtime config checks this even when the initial host
+lookup missed the binding. The charge endpoint checks the course on the
+learner's order. Denials return course not found. Visitors retain their own
+preview and payment requirements.
+
+The effective request host selects the payment channels, Stripe publishable
+key and checkout credentials. The API reads the first `X-Forwarded-Host`
+value only when the immediate TCP peer is listed in `TRUSTED_PROXY_CIDRS`,
+and otherwise uses `Host`. Bundled Nginx gateways overwrite `X-Forwarded-Host`
+with `$host` and clear `Forwarded` so client headers cannot spoof the checkout
+merchant. Neither a course ID nor the legacy `creator_bid` selector can choose
+a merchant.
+
+| Request site | Learner checkout |
+| --- | --- |
+| Official site or no effective custom domain | Platform channels and credentials |
+| Custom domain with independent payments disabled and no active merchant | Platform channels and credentials |
+| Custom domain with independent payments enabled | Only the domain account's verified channels, even on shared courses |
+| Custom payments disabled while a merchant remains active | Block checkout until the account's payment settings are resolved |
+
+An enabled account with no verified channels cannot charge. The platform
+WeChat app is used on the official site. Custom hosts continue to suppress
+WeChat OAuth redirects. JSAPI requires an OpenID issued by the selected app.
+Secrets never appear in runtime config.
+
+Stripe Checkout sends learners back to the verified site where they started
+payment, including when that site uses platform settlement. A hosted session
+can resume only if both browser return URLs still match the current site.
+Provider webhook destinations stay independent of these browser redirects.
 
 Authoring detail, save, publish, and preview responses generate course links on
 the exact effective customer host used for the request. Official requests use
@@ -92,21 +107,26 @@ Existing shared links are not rewritten. Payment callbacks and OAuth callback
 origins retain their separate configuration contracts.
 
 Custom WeChat identities use an App-ID-scoped credential identifier. The
-platform app keeps the legacy identifier shape for compatibility.
+platform app keeps the legacy identifier shape for compatibility. Platform
+JSAPI checkout requires a platform-scoped OpenID and does not substitute a
+custom-app binding.
 
 ## Payments And Callbacks
 
 Order initialization checks domain access against the same required JSON
 `course_id` used to create the order. Other course selectors cannot override it.
-Learner orders snapshot `creator_bid` and `payment_integration_bid`. Payment
-providers accept an optional credential context; absence means the current
-global environment configuration. Provider clients must not retain one
-creator's credentials in process-global state.
+Learner orders keep the course owner in `creator_bid`. When generating a
+charge, save the merchant in `payment_creator_bid` and the credential version
+in `payment_integration_bid`. Both are empty for platform checkout. Earlier
+independent transactions with only a version use their original `creator_bid`.
+Reopening a pending order under a different merchant requires closing the
+previous attempt before issuing a replacement. Provider credentials are
+scoped to the operation.
 
 Custom webhooks use the stable platform API route
 `/api/order/webhooks/<provider>/<callback_token>`. The token resolves an
 integration version before signature verification. The verified provider
-result must match the order's creator and integration snapshot. Duplicate and
+result must match the order's payment integration snapshot. Duplicate and
 out-of-order notifications keep the existing idempotent order transitions.
 
 When entitlement or configuration becomes unavailable, new custom payments
@@ -118,7 +138,7 @@ with the snapshotted integration version.
 Independent payment and independent domain are separate reporting dimensions.
 They must not be inferred from each other.
 
-For platform-domain orders that use a course owner's independent payment
+For historical platform-domain orders that used an independent payment
 channel, the order remains an AI-Shifu platform order. The order belongs in the
 teacher-facing order menu and in operator order management, but reporting must
 mark it as `creator` settlement so it contributes to GMV/order counts without
@@ -127,7 +147,7 @@ being counted as platform-collected revenue.
 For custom-domain orders, the order may still be written to the shared learner
 order tables for authorization, callbacks, refunds, reconciliation, and support.
 The custom-domain dashboard scope is narrower than "all orders for this
-teacher": it is the current `domain_binding_bid` plus the owning `creator_bid`.
+teacher". It is the current `domain_binding_bid` plus the domain account.
 If that product surface is limited to owner-collected payments, it should also
 filter to creator settlement. Operator tooling may keep an audit/search view,
 but platform-domain order lists should not silently mix in custom-domain orders.
