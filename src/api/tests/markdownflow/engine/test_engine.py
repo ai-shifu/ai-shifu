@@ -290,7 +290,7 @@ def test_render_profiles_swap_the_html_rules() -> None:
 
     e = Engine(FunctionModel(stream_function=never_called))
     sandbox = e.compose_instructions(render="sandbox")
-    generic = e.compose_instructions(render="generic", listen_mode=True)
+    generic = e.compose_instructions(render="generic")
     none = e.compose_instructions(render="none")
     assert "DaisyUI" in sandbox
     assert "timeline" in sandbox

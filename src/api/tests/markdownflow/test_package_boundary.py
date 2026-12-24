@@ -36,9 +36,7 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
     hashes["html_display_generic"] = (
         "abc7f16577772cf645aa80650cca04a3b811d188d99ee927c59da041b1b3a100"
     )
-    hashes["listen_mode"] = (
-        "ffe2967bf3da581190eb3ea056c5e9b0845e9715f2e51dcd98f8f4034c464ad9"
-    )
+    del hashes["listen_mode"]
     hashes["system"] = (
         "b9f9d0ff8f57d483e9e16741b8bbd8ef6dd77ea6bb8cec36038776e09c41b818"
     )
@@ -76,6 +74,11 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
             hashlib.sha256(load_prompt(current_name).encode("utf-8")).hexdigest()
             == expected
         )
+
+
+def test_segmentation_has_no_bundled_prompt() -> None:
+    with pytest.raises(FileNotFoundError, match="listen_mode"):
+        load_prompt("listen_mode")
 
 
 def test_prompt_lookup_rejects_paths_and_reports_a_missing_resource() -> None:

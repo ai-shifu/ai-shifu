@@ -160,6 +160,35 @@ def test_refund_persists_provider_evidence_and_preserves_payment_state_until_suc
         )
 
 
+@pytest.mark.parametrize("merchant", ["school", ""])
+def test_refund_reopens_the_original_merchant_on_any_host(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, merchant: str
+) -> None:
+    context = SimpleNamespace(integration_bid="original")
+    credentials = Mock(return_value=context)
+    monkeypatch.setattr(funs, "resolve_provider_credential_context", credentials)
+    monkeypatch.setattr(funs, "build_provider_config_overrides", lambda _: {})
+    provider = Mock()
+    provider.refund_payment.return_value = PaymentRefundResult("re-ok", {}, "succeeded")
+    monkeypatch.setattr(funs, "get_payment_provider", lambda _: provider)
+    with app.test_request_context(base_url="https://another.example.com"):
+        order = _order(
+            status=ORDER_STATUS_SUCCESS,
+            creator_bid="teacher",
+            payment_creator_bid=merchant,
+            payment_integration_bid="original",
+        )
+        _snapshot(order, status=1)
+        funs.refund_order_payment(app, order.order_bid)
+        credentials.assert_called_once_with(
+            app,
+            creator_bid=merchant or "teacher",
+            provider="stripe",
+            integration_bid="original",
+        )
+        provider.refund_payment.assert_called_once()
+
+
 @pytest.mark.parametrize(
     "missing", ["order", "snapshot", "billing-domain", "unsupported-provider"]
 )
@@ -818,6 +847,8 @@ def test_wechat_charge_enforces_app_scoped_identity_and_rolls_back_partial_attem
                 WechatPayOrder.query.filter_by(order_bid=order.order_bid).count() == 0
             )
         if scenario != "no-user":
-            user.wechat_open_id_for_app.assert_called_once_with("creator-app")
+            user.wechat_open_id_for_app.assert_called_once_with(
+                "creator-app", strict=True
+            )
         if scenario in {"no-user", "missing-open-id"}:
             provider.create_payment.assert_not_called()

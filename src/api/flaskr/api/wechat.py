@@ -14,13 +14,18 @@ class WeChatAPIError(RuntimeError):
         super().__init__("WeChat OAuth request failed")
 
 
-def get_wechat_access_token(app: Flask, code: str) -> dict[str, object] | None:
-    """Return wechat access token."""
+def get_wechat_access_token(
+    app: Flask, code: str, *, credentials: tuple[str, str] | None = None
+) -> dict[str, object] | None:
+    """Exchange a code with one selected app ID and secret pair."""
     app.logger.info("get_wechat_access_token")
-    app_id = app.config.get("WECHAT_APP_ID") or get_config("WECHAT_APP_ID", "")
-    app_secret = app.config.get("WECHAT_APP_SECRET") or get_config(
-        "WECHAT_APP_SECRET", ""
-    )
+    if credentials is None:
+        app_id = get_config("WECHAT_APP_ID", "") or app.config.get("WECHAT_APP_ID", "")
+        app_secret = get_config("WECHAT_APP_SECRET", "") or app.config.get(
+            "WECHAT_APP_SECRET", ""
+        )
+    else:
+        app_id, app_secret = credentials
     url = f"https://api.weixin.qq.com/sns/oauth2/access_token?appid={app_id}&secret={app_secret}&code={code}&grant_type=authorization_code"
     try:
         response = requests.get(url, timeout=10)

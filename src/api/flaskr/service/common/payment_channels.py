@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from flaskr.common.shifu_context import without_shifu_context
 from flaskr.service.common.models import raise_error
 from flaskr.service.config import get_config
 
@@ -64,6 +65,7 @@ def _has_credentials(provider: str) -> bool:
         return False
 
 
+@without_shifu_context()
 def enabled_payment_provider_list() -> list[str]:
     """Return the enabled platform payment providers in configuration order.
 
@@ -94,6 +96,7 @@ def resolve_payment_channel(
     stored_channel: str | None,
     default_channel: str | None = None,
     additional_enabled_providers: Iterable[str] | None = None,
+    provider_scope: set[str] | None = None,
 ) -> tuple[str, str]:
     """Resolve the payment provider and provider-specific channel from config."""
     requested_payment_channel = (payment_channel_hint or "").strip().lower()
@@ -101,14 +104,18 @@ def resolve_payment_channel(
     requested_channel_lower = requested_channel.lower()
     default_channel = (default_channel or "").strip()
 
-    enabled_providers = enabled_payment_providers()
-    enabled_providers.update(
-        {
-            item.strip().lower()
-            for item in (additional_enabled_providers or [])
-            if str(item or "").strip()
-        }.intersection(SUPPORTED_PAYMENT_PROVIDERS)
-    )
+    if provider_scope is None:
+        enabled_providers = enabled_payment_providers()
+        enabled_providers.update(
+            {
+                item.strip().lower()
+                for item in (additional_enabled_providers or [])
+                if str(item or "").strip()
+            }.intersection(SUPPORTED_PAYMENT_PROVIDERS)
+        )
+    else:
+        # The merchant's own channels also determine the default on an unhinted charge.
+        enabled_providers = provider_scope.intersection(SUPPORTED_PAYMENT_PROVIDERS)
 
     provider_from_channel = ""
     if ":" in requested_channel_lower:
