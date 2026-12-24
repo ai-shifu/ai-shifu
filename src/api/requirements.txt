@@ -59,7 +59,7 @@ openpyxl==3.1.5
 opentelemetry-api==1.45.2
 opentelemetry-exporter-otlp-proto-http==1.45.2
 opentelemetry-sdk==1.45.2
-orjson==3.13.0
+orjson==3.11.6
 oss2==2.18.6
 packaging==24.0
 pillow==13.0.0
