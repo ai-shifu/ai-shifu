@@ -31,7 +31,7 @@ Implementation and architecture decisions that shape repository behavior live he
 - [Learner Ask input shortcuts](../design-docs/learner-ask-input-shortcuts.md)
   - Status: `implemented` | Owner: `learner-web` | Last reviewed: `2026-09-04` | Canonical: `true`
 - [MarkdownFlow engine library](../design-docs/markdownflow-engine-library.md)
-  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-10-26` | Canonical: `true`
+  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-12-24` | Canonical: `true`
 - [Native China Payments](../design-docs/native-cn-payments.md)
   - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-12-24` | Canonical: `true`
 - [Official Client Model Gateway](../design-docs/official-client-model-gateway.md)

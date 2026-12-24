@@ -2,7 +2,7 @@
 title: MarkdownFlow engine library
 status: implemented
 owner_surface: backend
-last_reviewed: 2026-10-26
+last_reviewed: 2026-12-24
 canonical: true
 ---
 
@@ -50,6 +50,18 @@ their exact UTF-8 contents. The loader accepts a resource stem, such as
 `memory_recall`, and rejects paths or file extensions. The engine version
 continues to come from `markdownflow/engine/__init__.py`; release tooling reads
 that file without importing the application.
+
+### Prompt construction and segment delivery
+
+Use `Prompts(base=..., syntax=...)` for custom instructions. Pass all fields
+after `base` by keyword. Remove the former `listen_mode` argument from both
+`Prompts` and `Engine.compose_instructions()`. The corresponding prompt resource
+has been removed. Put shared teaching guidance in `base` or `extra_instructions`.
+
+Use `Engine.new_session(..., listen_mode=True)` to receive `SegmentStart`,
+`NarrationDelta` and `SegmentEnd` events. The session retains this flag across
+storage and replay. It controls segmentation of the model's response and leaves
+the model instructions unchanged.
 
 ## Completing a turn
 
