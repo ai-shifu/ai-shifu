@@ -939,20 +939,36 @@ def test_runtime_config_reports_disabled_billing_flag(
     }
 
 
+@pytest.mark.parametrize(
+    ("origin", "host", "domain_host"),
+    [
+        ("https://app.example.com", "APP.EXAMPLE.COM:443", "app.example.com"),
+        ("http://localhost:3000", "localhost:3000", None),
+        ("http://127.0.0.1:3000", "127.0.0.1:3000", None),
+    ],
+)
 def test_official_site_keeps_platform_checkout_when_course_entitlements_fail(
-    runtime_config_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+    runtime_config_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    origin: str,
+    host: str,
+    domain_host: str | None,
 ) -> None:
+    monkeypatch.setattr(
+        "flaskr.service.billing.domains.get_config",
+        lambda key, default="": origin if key == "HOST_URL" else default,
+    )
     monkeypatch.setattr(
         "flaskr.service.billing.runtime_config.resolve_creator_entitlement_state",
         Mock(side_effect=RuntimeError("course entitlements unavailable")),
     )
     response = runtime_config_client.get(
         "/api/runtime-config?shifu_bid=shifu-1",
-        headers={"Host": "APP.EXAMPLE.COM:443"},
+        headers={"Host": host},
     )
     payload = response.get_json(force=True)["data"]
 
-    assert payload["domain"]["request_host"] == "app.example.com"
+    assert payload["domain"]["request_host"] == domain_host
     assert payload["entitlements"]["branding_enabled"] is False
     assert payload["paymentChannels"] == ["alipay", "wechatpay", "stripe"]
     assert payload["stripePublishableKey"] == "pk_test_global"

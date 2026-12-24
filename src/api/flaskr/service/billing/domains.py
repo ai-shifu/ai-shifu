@@ -354,37 +354,24 @@ def resolve_checkout_creator_bid(app: Flask) -> str:
 def is_official_host(host: str) -> bool:
     """Identify the configured platform site independently of course settings."""
     with without_shifu_context():
-        official_host = normalize_domain_host(get_config("HOST_URL", ""), strict=False)
-    return bool(
-        official_host and normalize_domain_host(host, strict=False) == official_host
-    )
+        official_host = _normalized_hostname(get_config("HOST_URL", ""))
+    return bool(official_host and _normalized_hostname(host) == official_host)
+
+
+def _normalized_hostname(value: object) -> str:
+    """Extract the hostname even for official sites using localhost or an IP."""
+    raw = str(value or "").strip()
+    parsed = urlsplit(raw if "://" in raw else f"//{raw}")
+    host = (parsed.hostname or "").strip().rstrip(".").lower()
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return ""
 
 
 def normalize_domain_host(value: object, *, strict: bool = True) -> str:
     """Normalize a host string into a lowercase custom-domain host."""
-    raw = str(value or "").strip()
-    if not raw:
-        if strict:
-            raise_param_error("host")
-        return ""
-
-    candidate = raw
-    if "://" not in candidate:
-        candidate = f"//{candidate}"
-    parsed = urlsplit(candidate)
-    host = str(parsed.hostname or "").strip().rstrip(".").lower()
-    if not host:
-        if strict:
-            raise_param_error("host")
-        return ""
-
-    try:
-        normalized_host = host.encode("idna").decode("ascii")
-    except UnicodeError:
-        if strict:
-            raise_param_error("host")
-        return ""
-
+    normalized_host = _normalized_hostname(value)
     if _is_invalid_host(normalized_host):
         if strict:
             raise_param_error("host")
