@@ -54,7 +54,12 @@ async def test_delivery_does_not_change_model_instructions(
         "full-height shell",
         "fills the stage",
         "min-height:100vh",
+        "data-lucide",
+        "data-mf-mark",
+        "data-mf-draw",
+        "RoughNotation",
         "GSAP",
+        "data-mf-motion",
     ):
         assert capability not in instructions
 
@@ -68,16 +73,36 @@ def test_visual_guidance_never_asks_the_model_to_infer_delivery(name: str) -> No
     )
 
 
-def test_canvas_layout_follows_the_content() -> None:
+def test_canvas_layout_and_motion_follow_the_content() -> None:
     instructions = Prompts.default().html_display
     assert "The root is the canvas itself" in instructions
     assert "natural content height" in instructions
     assert "Keep the minimum on the root only" in instructions
     assert "Do not lock the root to an aspect ratio" in instructions
     assert "Keep short content compact" in instructions
+    assert "a compact diagram makes a relationship clearer" in instructions
     assert "min-height:100vh" in instructions
     assert "Do not give the root a fixed `height:100vh`" in instructions
     assert "non-negative offsets" in instructions
     assert "complete low-density screen" in instructions
     assert "at least a simple title or key-point card" not in instructions
+    assert 'data-lucide="brain"' in instructions
+    assert 'data-mf-mark="underline"' in instructions
+    assert '<span data-mf-mark="circle"' in instructions
+    assert "<path data-mf-draw" in instructions
+    assert "animate the main objects" in instructions
+    assert "stagger" in instructions
+    for effect in ("compare", "sequence", "bar", "pop"):
+        assert f'data-mf-motion="{effect}"' in instructions
+    assert 'data-mf-motion="pop" style="display:inline-block"' in instructions
+    assert "on every step" in instructions
+    assert "static visual" in instructions
+    assert "RoughNotation.annotate" in instructions
+    for plugin in ("DrawSVG", "MotionPath", "MorphSVG"):
+        assert plugin in instructions
+    assert "prefers-reduced-motion: reduce" in instructions
+    assert "readable without scripts" in instructions
     assert "No external assets" in instructions
+    assert "always DaisyUI" not in instructions
+    assert "Prefer an emoji" not in instructions
+    assert "single, short entrance animation" not in instructions

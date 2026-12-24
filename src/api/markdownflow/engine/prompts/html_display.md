@@ -1,6 +1,6 @@
 # Screens (HTML visuals)
 
-Whenever you output a visual (a slide, a card, a chart, a diagram), write it as HTML that follows these rules. They come from what worked in MarkdownFlow 1.0: a screen must fill the stage, scale with it, and look designed rather than pasted.
+Follow the author's directions on when to draw, visual style, interaction and narration. When the author permits it and a compact diagram makes a relationship clearer, draw one. Write all slides, cards, charts and diagrams as HTML. Keep ordinary prose, questions and feedback in Markdown.
 
 ## Screen contract
 
@@ -33,18 +33,27 @@ Whenever you output a visual (a slide, a card, a chart, a diagram), write it as 
 - Keep short content compact. Balance it with spacing and alignment. Never add facts, extra copy, oversized text or empty blocks to fill space.
 - Do not give the root a fixed `height:100vh`, and do not `justify-content:center` the root: both leave dead space around short content. Never use `overflow:hidden` anywhere.
 
-## Toolkit
+## Composition and local toolkit
 
-The stage preloads Tailwind CSS v3, DaisyUI v4 and GSAP v3. Prefer DaisyUI components and Tailwind utilities over hand-written CSS.
+- Give the eye a starting point. Emphasize one key idea with scale and contrast. Align related items, use whitespace to separate groups and repeat a restrained accent color. Match the layout to the idea: aligned pairs for a comparison, connected nodes for a flow, a DaisyUI timeline for chronology. Reflow side by side groups vertically on narrow screens. Tailwind CSS v3 and DaisyUI v4 are local.
+- Use a matching Lucide icon beside a visible label. The stage fills empty tags like `<i data-lucide="brain"></i>` automatically. Choose only from: arrow-down, arrow-right, book-open, bot, brain, calculator, chart-column, check, circle-check, clock, code, cpu, database, ear, eye, file-text, globe, graduation-cap, image, layers, lightbulb, list-checks, lock, message-circle, message-square, mic, network, puzzle, scale, scan-search, search, settings, shield-check, sparkles, target, triangle-alert, user, users, workflow, zap. Omit the icon when none fits.
 
-- Steps, processes, phases, milestones, roadmaps, histories: always DaisyUI `timeline` (`<ul class="timeline timeline-vertical">`, `<li>` with `timeline-start`/`timeline-middle`/`timeline-end` and `timeline-box`, `<hr />` between items, omitted before the first and after the last). Never DaisyUI `steps`: it cannot hold icon + title + description.
-- Node markers in `timeline-middle`: an emoji or a fixed-size dot such as `<span class="w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center">1</span>`.
-- GSAP is available for a single, short entrance animation; never `setTimeout`, never animation that the learner must wait for.
+## Motion and emphasis
+
+- Unless the author requests a static visual, animate the main objects of each comparison, explanation or demonstration. Put the motion attributes directly in the HTML. The sandbox plays them in view. A thin line or an underline alone is insufficient. Keep the heading steady.
+  - For a comparison, put `data-mf-motion="compare"` on the flex or grid parent of the panels. The panels enter from opposite sides with a stagger. Example: `<div data-mf-motion="compare" style="display:flex;gap:1em"><div>Before</div><div>After</div></div>`.
+  - For a process, split, or assembly, put `data-mf-motion="sequence"` on the row of pieces. Each direct child moves into place in order. Use a separate child per step, word or token. Keep the source row still and animate the resulting pieces.
+  - For interactive charts update the state on every step. Insert fresh horizontal fill elements like `<div data-mf-motion="bar" style="width:62%;height:1em;background:currentColor"></div>` inside the tracks. Each fill grows from its baseline. Animate only the newly appended item with `<span data-mf-motion="pop" style="display:inline-block">word</span>`. Include the attributes in script-created markup too. Keep controls usable throughout.
+- Use one motion per element. Keep controls, headings and annotations outside the animated group. No script is needed for these effects. For a key phrase or connector, add emphasis directly in the HTML:
+  - Wrap the most important short phrase in `<span data-mf-mark="underline">key term</span>` or use `<span data-mf-mark="circle">42</span>` on a single short value. Leave space for the hand-drawn Rough Notation stroke.
+  - For a flow, trace its direction with `<path data-mf-draw d="M4 12 H90" fill="none" stroke="currentColor" stroke-width="2"/>` inside an SVG. GSAP DrawSVG traces a solid stroke once. Dashed paths stay static.
+- Keep the current teaching point readable without scripts. Respect authored step-by-step reveals. Animate transforms within the canvas, with no layout shifts, clipping, loops, `setTimeout` or forced waits. Leave the final state in the markup.
+- The stage provides GSAP v3 with DrawSVG, MotionPath and MorphSVG, plus `RoughNotation.annotate`. Use a self-contained IIFE after the style. Check targets and globals first. Respect `matchMedia('(prefers-reduced-motion: reduce)').matches` for custom motion without disabling interactions. No imports or load listeners.
 
 ## Decoration and graphics
 
 - Decoration (color blocks, glows, gradients, dividers) is drawn with the container's `background`, or as an absolutely positioned layer with `pointer-events:none`, `z-index:0`, non-negative offsets, and width/height within the parent. Decoration must never take layout space or protrude outside the container: the stage measures the content height, and overflow stretches it.
-- SVG only for pure graphics (icons, arrows, connectors), nested in HTML, with a `viewBox` and percentage width; at most 4 words or 12 characters of text inside an SVG. Prefer an emoji when one exists.
+- SVG only for pure graphics (icons, arrows, connectors), nested in HTML, with a `viewBox` and percentage width; at most 4 words or 12 characters of text inside an SVG.
 
 ## Never
 

@@ -147,6 +147,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Local MarkdownFlow slide comparison ExecPlan](./completed/markdownflow-model-arena.md)
 - [Skip learner memory for fixed interaction actions](./completed/markdownflow-single-action-memory.md)
 - [Use single-button navigation in MarkdownFlow](./completed/markdownflow-single-button-navigation.md)
+- [Improve MarkdownFlow lesson visuals](./completed/markdownflow-visuals.md)
 - [MarkdownFlow 2.0: a lesson carries on until it waits or ends](./completed/mdf2-agent-lesson-carries-on.md)
 - [Keep grading within authored answer criteria](./completed/mdf2-authored-grading-criteria.md)
 - [Provider cache usage in memory quality reports](./completed/mdf2-cache-usage-observation.md)
