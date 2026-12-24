@@ -16,13 +16,6 @@ pytestmark = pytest.mark.anyio
 def test_segmentation_is_not_a_prompt_option() -> None:
     assert "listen_mode" not in signature(Prompts).parameters
     assert "listen_mode" not in signature(Engine.compose_instructions).parameters
-    prompts = Prompts(base="Teach the lesson.", syntax="Use the notation.")
-    assert prompts.syntax == "Use the notation."
-
-
-def test_old_positional_prompts_cannot_silently_shift_into_syntax() -> None:
-    with pytest.raises(TypeError):
-        Prompts("Base", "Old listening instructions", "Script notation")
 
 
 @pytest.mark.parametrize("render", ["sandbox", "generic", "none"])

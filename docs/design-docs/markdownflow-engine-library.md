@@ -53,10 +53,8 @@ that file without importing the application.
 
 ### Prompt construction and segment delivery
 
-Use `Prompts(base=..., syntax=...)` for custom instructions. Pass all fields
-after `base` by keyword. Remove the former `listen_mode` argument from both
-`Prompts` and `Engine.compose_instructions()`. The corresponding prompt resource
-has been removed. Put shared teaching guidance in `base` or `extra_instructions`.
+Use `Prompts(base=..., syntax=...)` for custom instructions. Put shared
+teaching guidance in `base` or `extra_instructions`.
 
 Use `Engine.new_session(..., listen_mode=True)` to receive `SegmentStart`,
 `NarrationDelta` and `SegmentEnd` events. The session retains this flag across

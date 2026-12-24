@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from dataclasses import KW_ONLY, dataclass, replace
+from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -227,8 +227,6 @@ class Prompts:
     """The instruction fragments the engine composes into one system message."""
 
     base: str
-    # Reject legacy positional calls instead of treating the removed prompt as syntax.
-    _: KW_ONLY
     syntax: str
     html_display: str = ""
     html_display_generic: str = ""
