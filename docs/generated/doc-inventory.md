@@ -30,7 +30,7 @@
 | `docs/design-docs/billing-subscription-design.md` | Billing 设计文档 | `design-doc` | `needs-review` | `backend` | `2026-11-09` | `true` |
 | `docs/design-docs/billing-subscription-preorder.md` | Billing Subscription Preorder | `design-doc` | `implemented` | `backend` | `2026-11-09` | `true` |
 | `docs/design-docs/billing-subscription-purchase-sms.md` | Billing Subscription Purchase SMS Design | `design-doc` | `implemented` | `backend` | `2026-11-09` | `true` |
-| `docs/design-docs/creator-brand-domain-payments.md` | Creator Brand Domain And Payments | `design-doc` | `implemented` | `shared` | `2026-11-02` | `true` |
+| `docs/design-docs/creator-brand-domain-payments.md` | Creator Brand Domain And Payments | `design-doc` | `implemented` | `shared` | `2026-12-24` | `true` |
 | `docs/design-docs/direct-jsx-wording.md` | Check direct JSX wording in frontend CI | `design-doc` | `implemented` | `frontend` | `2026-12-08` | `true` |
 | `docs/design-docs/fresh-mysql-migration.md` | Fresh MySQL Migration Replay Repair | `design-doc` | `implemented` | `backend` | `2026-11-09` | `true` |
 | `docs/design-docs/index.md` | Design Docs | `generated-doc` | `generated` | `repo` | `-` | `false` |

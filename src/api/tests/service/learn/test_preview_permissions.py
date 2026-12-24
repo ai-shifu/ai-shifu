@@ -4,7 +4,10 @@ import json
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
 from flaskr import dao
+from flaskr.dao.uow import unit_of_work
+from flaskr.service.common.models import ERROR_CODE
 
 
 def _seed_course(app: object, shifu_bid: str, owner_bid: str) -> None:
@@ -38,7 +41,7 @@ def _add_course_auth(
     *,
     shifu_bid: str,
     user_bid: str,
-    auth_type: list[str],
+    auth_type: list[str | int],
     status: int = 1,
 ) -> None:
     from flaskr.service.shifu.models import AiCourseAuth
@@ -228,6 +231,77 @@ def test_non_preview_course_info_keeps_anonymous_access(
     assert payload["code"] == 0
     assert payload["data"]["bid"] == shifu_bid
     assert payload["data"]["is_owner"] is False
+
+
+@pytest.fixture
+def domain_headers(monkeypatch: object) -> dict[str, str]:
+    monkeypatch.setattr(
+        "flaskr.common.shifu_context._resolve_host_creator_bid",
+        lambda _app, host: "domain-account" if host == "school.example.com" else None,
+    )
+    return {"X-Forwarded-Host": "school.example.com"}
+
+
+@pytest.mark.parametrize("permission", ["view", "edit", "publish", 1, 2, 4])
+def test_domain_allows_published_course_shared_with_domain_account(
+    app: object,
+    test_client: object,
+    domain_headers: dict[str, str],
+    permission: str | int,
+) -> None:
+    shifu_bid = f"domain-shared-{permission}"
+    _seed_course(app, shifu_bid, "course-owner")
+    _add_course_auth(
+        app, shifu_bid=shifu_bid, user_bid="domain-account", auth_type=[permission]
+    )
+
+    response = test_client.get(
+        f"/api/learn/shifu/{shifu_bid}?preview_mode=false", headers=domain_headers
+    )
+    payload = response.get_json(force=True)
+    assert response.status_code == 200
+    assert payload["code"] == 0
+    assert payload["data"]["bid"] == shifu_bid
+    assert payload["data"]["is_owner"] is False
+
+
+def test_domain_grant_is_course_specific_revocable_and_does_not_grant_preview(
+    app: object,
+    test_client: object,
+    monkeypatch: object,
+    domain_headers: dict[str, str],
+) -> None:
+    from flaskr.service.shifu.models import AiCourseAuth
+
+    shared = "domain-shared-course"
+    other = "domain-other-course"
+    for bid in (shared, other):
+        _seed_course(app, bid, "course-owner")
+    _add_course_auth(
+        app, shifu_bid=shared, user_bid="domain-account", auth_type=["edit"]
+    )
+    _add_course_auth(app, shifu_bid=other, user_bid="visitor", auth_type=["view"])
+    _mock_user(monkeypatch, "visitor")
+
+    def published_code(bid: str) -> int:
+        response = test_client.get(
+            f"/api/learn/shifu/{bid}?preview_mode=false", headers=domain_headers
+        )
+        return response.get_json(force=True)["code"]
+
+    assert published_code(other) == ERROR_CODE["server.shifu.shifuNotFound"]
+    assert published_code(shared) == 0
+    preview = test_client.get(
+        f"/api/learn/shifu/{shared}?preview_mode=true",
+        headers={**domain_headers, "Token": "test-token"},
+    )
+    _assert_no_permission(preview)
+
+    with app.app_context(), unit_of_work():
+        AiCourseAuth.query.filter_by(
+            course_id=shared, user_id="domain-account"
+        ).one().status = 0
+    assert published_code(shared) == ERROR_CODE["server.shifu.shifuNotFound"]
 
 
 def test_editor_preview_denied_before_admission_and_stream(

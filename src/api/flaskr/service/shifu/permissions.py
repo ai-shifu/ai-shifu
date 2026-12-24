@@ -53,6 +53,18 @@ def _auth_types_to_permissions(auth_types: set[str]) -> set[str]:
     return perms
 
 
+def has_active_shifu_collaboration(user_bid: str, shifu_bid: str) -> bool:
+    """Check a single live staff grant, including legacy permission codes."""
+    if not user_bid or not shifu_bid:
+        return False
+    auth = AiCourseAuth.query.filter_by(
+        course_id=shifu_bid, user_id=user_bid, status=1
+    ).first()
+    return auth is not None and bool(
+        _auth_types_to_permissions(_normalize_auth_types(auth.auth_type))
+    )
+
+
 def get_user_shifu_permissions(app: Flask, user_id: str) -> dict[str, set[str]]:
     """Load all shifu permission sets for a user (owner + shared)."""
     with app.app_context():

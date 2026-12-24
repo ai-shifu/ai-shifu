@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from flaskr.service.common.models import raise_error
+from flaskr.common.shifu_context import require_domain_course_access
 
 from .consts import (
     BILLING_ENTITLEMENT_ANALYTICS_TIER_BASIC,
@@ -37,23 +37,23 @@ def build_runtime_billing_context(
     creator_bid: str,
     request_host: str = "",
     course_creator_bid: str = "",
+    shifu_bid: str = "",
 ) -> RuntimeBillingContextDTO:
     """Keep account entitlements separate from domain-selected site branding."""
     normalized_creator_bid = str(creator_bid or "").strip()
     normalized_course_creator_bid = str(course_creator_bid or "").strip()
     # Domain identity describes the site, regardless of the signed-in account
-    # or requested course. Recheck course ownership when the earlier best-effort
+    # or requested course. Recheck course access when the earlier best-effort
     # domain lookup in with_shifu_context could not resolve the host.
     domain = resolve_runtime_domain_result(app, request_host)
     domain_owner_bid = domain.creator_bid if domain.is_custom_domain else None
-    if (
-        normalized_course_creator_bid
-        and domain_owner_bid
-        and normalized_course_creator_bid != domain_owner_bid
-    ):
-        raise_error("server.shifu.shifuNotFound")
-    # Courses served on a customer domain must belong to its owner. An
-    # arbitrary legacy account selector cannot change that site's checkout.
+    if domain_owner_bid and (shifu_bid or normalized_course_creator_bid):
+        require_domain_course_access(
+            domain_owner_bid=domain_owner_bid,
+            course_creator_bid=normalized_course_creator_bid,
+            shifu_bid=shifu_bid,
+        )
+    # A shared course retains its owner's entitlements and checkout.
     business_creator_bid = (
         normalized_course_creator_bid or domain_owner_bid or normalized_creator_bid
     )
@@ -63,7 +63,12 @@ def build_runtime_billing_context(
     )
     branding = RuntimeBillingBrandingDTO()
     if domain_owner_bid:
-        branding = _build_branding_payload(entitlement_state)
+        branding_state = (
+            entitlement_state
+            if domain_owner_bid == business_creator_bid
+            else resolve_creator_entitlement_state(domain_owner_bid)
+        )
+        branding = _build_branding_payload(branding_state)
     elif not domain.matched:
         # Preserve the existing non-domain context metadata for API consumers.
         domain.creator_bid = business_creator_bid or None

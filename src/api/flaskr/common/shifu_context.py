@@ -8,6 +8,7 @@ background threads spawned from that request.
 from __future__ import annotations
 
 import contextlib
+import logging
 import threading
 from functools import wraps
 from typing import TYPE_CHECKING
@@ -149,6 +150,28 @@ def _resolve_host_creator_bid(app: object, host: str) -> str | None:
         return None
 
 
+def require_domain_course_access(
+    *, domain_owner_bid: str, course_creator_bid: str | None, shifu_bid: str
+) -> None:
+    """Restrict a verified host to its account's own and shared courses."""
+    if domain_owner_bid == course_creator_bid:
+        return
+
+    from flaskr.service.common.models import raise_error
+
+    if not course_creator_bid or not shifu_bid:
+        raise_error("server.shifu.shifuNotFound")
+    try:
+        from flaskr.service.shifu.api import has_active_shifu_collaboration
+
+        if has_active_shifu_collaboration(domain_owner_bid, shifu_bid):
+            return
+    except Exception:
+        # Runtime config may fall back on optional billing errors, never on access.
+        logging.getLogger(__name__).exception("Failed to verify domain course access")
+    raise_error("server.shifu.shifuNotFound")
+
+
 def _extract_request_host(request: object) -> str | None:
     forwarded_host = str(request.headers.get("X-Forwarded-Host", "") or "").strip()
     if forwarded_host:
@@ -207,19 +230,21 @@ def with_shifu_context(
             if shifu_bid:
                 app = None
                 creator_bid = None
-                # Context population failures should not break the endpoint.
+                # Preserve the requested ID even when its owner cannot be resolved.
                 with contextlib.suppress(Exception):
                     app = current_app._get_current_object()
                     creator_bid = _get_shifu_creator_bid_cached(app, shifu_bid)
-                    set_shifu_context(shifu_bid, creator_bid)
-                if app is not None and creator_bid:
+                set_shifu_context(shifu_bid, creator_bid)
+                if app is not None:
                     host_creator_bid = _resolve_host_creator_bid(
                         app, _extract_request_host(request) or ""
                     )
-                    if host_creator_bid and host_creator_bid != creator_bid:
-                        from flaskr.service.common.models import raise_error
-
-                        raise_error("server.shifu.shifuNotFound")
+                    if host_creator_bid:
+                        require_domain_course_access(
+                            domain_owner_bid=host_creator_bid,
+                            course_creator_bid=creator_bid,
+                            shifu_bid=shifu_bid,
+                        )
             else:
                 # Host-based context is best effort for custom domain routing.
                 with contextlib.suppress(Exception):

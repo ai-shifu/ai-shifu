@@ -2,7 +2,7 @@
 title: Creator Brand Domain And Payments
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-11-02
+last_reviewed: 2026-12-24
 canonical: true
 ---
 
@@ -36,7 +36,7 @@ share the configuration. Chinese product copy calls this role `课程负责人`.
   merchant onboarding.
 - No per-course override in the first version.
 - No silent fallback from an expired custom merchant to the platform merchant.
-- No custom-domain access to another owner's courses.
+- No access to unrelated courses through a custom domain.
 
 ## Ownership And Entitlements
 
@@ -73,12 +73,16 @@ course changes do not select a different site brand.
 
 The backend derives the business owner from the validated Shifu or domain
 context, with a legacy explicit account selector used only when neither is
-available. On a verified custom host, the requested course's owner must
-equal the domain owner; collaborators retain their existing course permissions.
-That ownership check is repeated during runtime-config resolution if the earlier
-best-effort host lookup failed. A conflicting course owner is rejected rather
-than replaced by the domain owner, and the rejection cannot fall back to global
-bootstrap configuration.
+available. A verified custom host can serve each course its bound account
+owns or has an active view, edit, or publish grant for. The grant applies
+only to that course. Revocation takes effect on the next request. The
+visitor's own permissions still govern draft preview, editing and paid access.
+Runtime config enforces the same check even when the initial host lookup
+misses the binding. Missing or unverifiable grants for another owner's course
+return course not found and cannot fall back to global bootstrap configuration.
+
+For shared courses the domain account supplies the site brand and the actual
+course owner supplies the business context, including usage and checkout.
 Runtime entitlements, WeChat App ID, ready payment channels, and the relevant
 Stripe publishable key remain tied to that business context independently of
 site branding. Secrets are never serialized. The legacy `creator_bid` query
