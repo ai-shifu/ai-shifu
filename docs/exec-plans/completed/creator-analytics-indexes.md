@@ -114,6 +114,22 @@ definition before retrying. Downgrading to `0f4a71a8f317` removes all five
 indexes in reverse order and preserves `order_orders.payment_creator_bid`.
 Verify the plans again once the analytics replica has caught up.
 
+After an interruption on MySQL, stop other migrators and check both
+`flask db current` and `SHOW INDEX` on the writer for each table in the
+[migration's `_INDEXES`](../../../src/api/migrations/versions/90d978906df5_index_creator_dashboard_aggregates.py).
+Compare names, complete columns in sequence and index properties against
+`_mysql_index_exists`. Expect all five matching indexes at `90d978906df5`
+and none of those five at `0f4a71a8f317`. Stop on any conflicting definition.
+
+Alembic can skip a request for the already recorded revision even when
+some DDL committed. Retry the interrupted direction first and verify the
+inventory before reversing direction. To abandon a partial upgrade, finish
+`flask db upgrade 90d978906df5` before `flask db downgrade 0f4a71a8f317`.
+For a partial downgrade, finish the downgrade before upgrading again.
+Recheck the revision and indexes after each step. If the original operation
+cannot finish, have the database owner reconcile only the confirmed partial
+changes against the recorded revision. Never stamp over a mismatch.
+
 For private test databases on retired PR revisions, keep the original
 database intact and test the current branch on a separate fresh database.
 If the fixture data is needed, choose the recovery path by revision.
@@ -123,8 +139,9 @@ If the fixture data is needed, choose the recovery path by revision.
   and can fail on retry if MySQL already committed the drop.
 - For `13303dabc4dd` without the payment owner column, use the
   [guarded single-revision checkout](https://github.com/ai-shifu/ai-shifu/commit/c9b8911d9304c720baaa793f09bbf348a82ac0f0)
-  on a copy to downgrade to `cd0e94cc68b1`. It skips already removed indexes.
-  Switch to the current checkout and upgrade the copy normally.
+  on a copy to downgrade to `cd0e94cc68b1`. Only the live MySQL downgrade
+  skips already removed indexes. Switch to the current checkout and upgrade
+  the copy normally.
 
 Never roll back the payment owner migration to remove dashboard indexes.
 
