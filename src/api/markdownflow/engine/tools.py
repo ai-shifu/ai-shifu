@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import KW_ONLY, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from markdown_it import MarkdownIt
@@ -50,7 +50,6 @@ class Deps:
 
     memory: dict[str, Any]  # session scope (mutated in place)
     user_memory: dict[str, Any]  # user scope (mutated in place)
-    _: KW_ONLY
     uses_syntax: bool = False
     memory_updates: list[tuple[str, str, Any]] = field(
         default_factory=list
