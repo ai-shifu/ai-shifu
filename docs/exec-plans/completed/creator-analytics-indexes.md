@@ -16,6 +16,9 @@ permissions, 15-second DSL timeout, grouping rules and billing calculations.
 - [x] 2026-12-24 04:13 UTC: Combined the five indexes into one revision.
   The MySQL index inventory matched the previous two-step upgrade exactly.
   A single downgrade restored the parent inventory and re-upgrade matched again.
+- [x] 2026-12-24 06:12 UTC: Reproduced partial changes when the last index
+  conflicted in each direction. Verified that both operations now reject
+  pre-existing conflicts without changing any of the five tables.
 
 ## Surprises & Discoveries
 
@@ -79,6 +82,17 @@ Run `FLASK_APP=app.py flask db migrate -m "index creator dashboard aggregates"`
 and remove unrelated autogeneration differences. Test the resulting upgrade,
 downgrade and re-upgrade, then run `python -m pytest -q`.
 
+The default run skips the live MySQL checks. To test fresh upgrades and
+recovery after partial DDL, set `DISPOSABLE_MYSQL_URI` to a SQLAlchemy URL
+for an isolated MySQL test server. The account must be able to create and
+drop temporary databases. From `src/api`, run
+
+```bash
+RUN_MYSQL_MIGRATION_SMOKE=1 \
+TEST_SQLALCHEMY_DATABASE_URI="${DISPOSABLE_MYSQL_URI:?}" \
+python -m pytest -q tests/migrations/test_fresh_mysql_upgrade.py
+```
+
 ## Validation and Acceptance
 
 Check unchanged counts and amounts, index selection for grouped reports,
@@ -89,8 +103,10 @@ that downgrading removes only the added indexes. Check the Alembic head.
 
 Run one Alembic process during low traffic. MySQL commits DDL per statement.
 Check available space, metadata locks, replica lag and write latency.
-Revision `13303dabc4dd` recognizes completed operations on retry and stops
-on conflicting definitions. Inspect the conflict before retrying. A downgrade
+On a live MySQL connection, revision `13303dabc4dd` checks all five definitions
+before the first change in either direction. It rechecks each index before its
+own operation and skips completed work on retry. Inspect any conflicting
+definition before retrying. A downgrade
 to `cd0e94cc68b1` removes all five indexes in reverse order. Verify the plans
 again once the analytics replica has caught up.
 
