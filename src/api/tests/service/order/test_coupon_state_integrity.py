@@ -14,10 +14,12 @@ from flaskr.service.order import coupon_funcs as coupons
 from flaskr.service.order import funs
 from flaskr.service.order.consts import (
     ORDER_STATUS_INIT,
+    ORDER_STATUS_REPRICING,
     ORDER_STATUS_SUCCESS,
     ORDER_STATUS_TO_BE_PAID,
 )
 from flaskr.service.order.models import Order
+from flaskr.service.order.raw_snapshots import AlipayOrder
 from flaskr.service.promo.consts import (
     COUPON_APPLY_TYPE_ALL,
     COUPON_APPLY_TYPE_SPECIFIC,
@@ -380,3 +382,80 @@ def test_coupon_notification_uses_committed_user_context_without_external_messag
         assert any("test-channel" in part for part in sender.call_args.args[2])
     else:
         sender.assert_not_called()
+
+
+def test_failed_cancellation_during_coupon_retry_preserves_repricing_guard(
+    app: object,
+    coupon_scope: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope = coupon_scope
+    _coupon(scope)
+    scope.order.status = ORDER_STATUS_REPRICING
+    scope.order.payment_channel = "alipay"
+    db.session.add(
+        AlipayOrder(
+            alipay_order_bid=uuid.uuid4().hex,
+            biz_domain="order",
+            order_bid=scope.order.order_bid,
+            user_bid=scope.user,
+            shifu_bid=scope.order.shifu_bid,
+            provider_attempt_id="ali-repricing-attempt-1",
+            amount=10000,
+            currency="CNY",
+            status=0,
+            raw_status="pending",
+        )
+    )
+    db.session.commit()
+
+    failing_provider = Mock(
+        cancel_payment=Mock(side_effect=RuntimeError("provider unavailable"))
+    )
+    monkeypatch.setattr(
+        coupons,
+        "cancel_pending_payment_for_repricing",
+        funs.cancel_pending_payment_for_repricing,
+    )
+    monkeypatch.setattr(funs, "get_payment_provider", lambda _name: failing_provider)
+
+    with pytest.raises(AppError) as caught:
+        coupons.use_coupon_code(app, scope.user, scope.code, scope.order.order_bid)
+
+    assert caught.value.code == ERROR_CODE["server.order.orderStatusError"]
+    failing_provider.cancel_payment.assert_called_once()
+    db.session.expire_all()
+    assert (
+        Order.query.filter_by(order_bid=scope.order.order_bid).one().status
+        == ORDER_STATUS_REPRICING
+    )
+    assert (
+        AlipayOrder.query.filter_by(order_bid=scope.order.order_bid).one().status == 0
+    )
+
+
+def test_post_cancellation_coupon_failure_releases_repricing_order_to_init(
+    app: object,
+    coupon_scope: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope = coupon_scope
+    _coupon(scope)
+    scope.order.status = ORDER_STATUS_REPRICING
+    db.session.commit()
+
+    monkeypatch.setattr(
+        coupons,
+        "_apply_coupon_after_cancellation",
+        Mock(side_effect=RuntimeError("redemption failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="redemption failed"):
+        coupons.use_coupon_code(app, scope.user, scope.code, scope.order.order_bid)
+
+    scope.cancel.assert_called_once()
+    db.session.expire_all()
+    assert (
+        Order.query.filter_by(order_bid=scope.order.order_bid).one().status
+        == ORDER_STATUS_INIT
+    )
