@@ -36,7 +36,7 @@ share the configuration. Chinese product copy calls this role `课程负责人`.
   merchant onboarding.
 - No per-course override in the first version.
 - No silent fallback from an expired custom merchant to the platform merchant.
-- No custom-domain access to another owner's courses.
+- No access to unrelated courses through a custom domain.
 
 ## Ownership And Entitlements
 
@@ -73,12 +73,12 @@ course changes do not select a different site brand.
 
 The backend derives the business owner from the validated Shifu or domain
 context, with a legacy explicit account selector used only when neither is
-available. On a verified custom host, the requested course's owner must
-equal the domain owner; collaborators retain their existing course permissions.
-That ownership check is repeated during runtime-config resolution if the earlier
-best-effort host lookup failed. A conflicting course owner is rejected rather
-than replaced by the domain owner, and the rejection cannot fall back to global
-bootstrap configuration.
+available. A verified custom domain can serve courses its account owns or
+can view in the teacher dashboard. Runtime config enforces the same check
+if the initial host lookup missed the binding. Denials return course not
+found without falling back to global configuration. Visitors retain their
+own preview and payment requirements. Shared courses keep their original
+owner for usage and checkout.
 Runtime entitlements, WeChat App ID, ready payment channels, and the relevant
 Stripe publishable key remain tied to that business context independently of
 site branding. Secrets are never serialized. The legacy `creator_bid` query
@@ -96,6 +96,8 @@ platform app keeps the legacy identifier shape for compatibility.
 
 ## Payments And Callbacks
 
+Order initialization checks domain access against the same required JSON
+`course_id` used to create the order. Other course selectors cannot override it.
 Learner orders snapshot `creator_bid` and `payment_integration_bid`. Payment
 providers accept an optional credential context; absence means the current
 global environment configuration. Provider clients must not retain one

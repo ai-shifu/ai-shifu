@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from flaskr.common import shifu_context
 from flaskr.route import order
 from flaskr.service.common.models import ERROR_CODE
 
@@ -20,6 +21,37 @@ def routes(monkeypatch: pytest.MonkeyPatch, test_client: object) -> SimpleNamesp
     return SimpleNamespace(
         client=test_client, user=user, owner=owner, headers={"Token": "test-token"}
     )
+
+
+def test_init_order_checks_the_checkout_course(
+    routes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, app: object
+) -> None:
+    monkeypatch.setattr(shifu_context, "_resolve_host_creator_bid", lambda *_: "school")
+    monkeypatch.setattr(
+        shifu_context, "_get_shifu_creator_bid_cached", lambda *_: "teacher"
+    )
+    verify = Mock(side_effect=lambda _, _user, bid, _action: bid == "shared")
+    monkeypatch.setattr(
+        "flaskr.service.shifu.funcs.shifu_permission_verification", verify
+    )
+    initialize = Mock(return_value={})
+    monkeypatch.setattr(order, "init_buy_record", initialize)
+
+    def checkout(course_id: str, hint: str) -> int:
+        return routes.client.post(
+            "/api/order/init-order",
+            query_string={"shifu_bid": hint},
+            json={"course_id": course_id, "shifu_bid": hint},
+            headers=routes.headers,
+        ).get_json()["code"]
+
+    assert checkout(" ", "shared") == ERROR_CODE["server.common.paramsError"]
+    verify.assert_not_called()
+    assert checkout("other", "shared") == ERROR_CODE["server.shifu.shifuNotFound"]
+    verify.assert_called_once_with(app, "school", "other", "view")
+    initialize.assert_not_called()
+    assert checkout("shared", "other") == 0
+    initialize.assert_called_once_with(app, routes.user.user_id, "shared")
 
 
 @pytest.mark.parametrize(

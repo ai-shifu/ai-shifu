@@ -91,9 +91,8 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
         # A validated course/domain owner cannot be overridden by a caller's
         # legacy account selector. Authoritative order ownership is unchanged.
         context_creator_bid = str(get_shifu_creator_bid() or "").strip()
-        course_creator_bid = (
-            context_creator_bid if get_shifu_context_snapshot().get("shifu_bid") else ""
-        )
+        shifu_bid = str(get_shifu_context_snapshot().get("shifu_bid") or "")
+        course_creator_bid = context_creator_bid if shifu_bid else ""
         creator_bid = context_creator_bid or explicit_creator_bid
         request_host = _extract_request_host()
         legal_urls = RuntimeLegalUrlsDTO(
@@ -131,6 +130,7 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
                     creator_bid=creator_bid,
                     request_host=request_host,
                     course_creator_bid=course_creator_bid,
+                    shifu_bid=shifu_bid,
                 )
             except Exception as exc:
                 if (
@@ -171,7 +171,7 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
         contact_us_url = branding.contact_us_url or get_config("CONTACT_US_URL", "")
         official_site_url = get_config("OFFICIAL_SITE_URL", "")
 
-        resolved_creator_bid = domain_owner_bid or creator_bid
+        resolved_creator_bid = course_creator_bid or domain_owner_bid or creator_bid
         customization_capabilities = build_customization_capabilities(
             runtime_billing.entitlements
         )
