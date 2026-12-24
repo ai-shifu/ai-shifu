@@ -25,7 +25,19 @@ class Order(db.Model):
     """Order."""
 
     __tablename__ = "order_orders"
-    __table_args__: ClassVar[dict[str, str]] = {"comment": "Order orders"}
+    __table_args__: ClassVar[tuple] = (
+        # Keep paid orders grouped by channel within the requested course.
+        Index(
+            "ix_order_orders_analytics",
+            "shifu_bid",
+            "deleted",
+            "status",
+            "payment_channel",
+            "created_at",
+            "paid_price",
+        ),
+        {"comment": "Order orders"},
+    )
     id = Column(BIGINT, primary_key=True, autoincrement=True)
     order_bid = Column(
         String(36),

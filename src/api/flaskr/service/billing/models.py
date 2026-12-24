@@ -1562,6 +1562,14 @@ class CreditLedgerEntry(BillingTableMixin, db.Model):
             "source_type",
             "source_bid",
         ),
+        Index(
+            "ix_credit_ledger_entries_usage_totals",
+            "source_type",
+            "entry_type",
+            "deleted",
+            "source_bid",
+            "amount",
+        ),
         UniqueConstraint(
             "creator_bid",
             "idempotency_key",

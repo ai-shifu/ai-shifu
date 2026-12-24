@@ -44,6 +44,71 @@ def test_alembic_migrations_have_single_head() -> None:
     assert len(heads) == 1
 
 
+def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
+    """Resume either direction without accepting an incompatible existing index."""
+    from flaskr.service.billing.models import CreditLedgerEntry
+    from flaskr.service.learn.models import LearnProgressRecord
+    from flaskr.service.order.models import Order
+    from flaskr.service.profile.models import VariableValue
+
+    base_uri = _get_base_mysql_uri()
+    scripts = ScriptDirectory(str(API_ROOT / "migrations"))
+    migration = scripts.get_revision("13303dabc4dd").module
+    targets = {
+        LearnProgressRecord: "ix_learn_progress_records_analytics",
+        Order: "ix_order_orders_analytics",
+        VariableValue: "ix_var_variable_values_analytics",
+        CreditLedgerEntry: "ix_credit_ledger_entries_usage_totals",
+    }
+    temp_uri, database_name = _create_temp_database(base_uri)
+    engine = create_engine(temp_uri)
+    try:
+        with (
+            engine.begin() as conn,
+            Operations.context(MigrationContext.configure(conn)),
+        ):
+            for model in targets:
+                model.__table__.create(conn)
+            expected = {
+                model.__tablename__: inspect(conn).get_indexes(model.__tablename__)
+                for model in targets
+            }
+            # Simulate interruption after the first two online builds.
+            conn.exec_driver_sql(
+                "DROP INDEX ix_var_variable_values_analytics ON var_variable_values"
+            )
+            conn.exec_driver_sql(
+                "DROP INDEX ix_credit_ledger_entries_usage_totals ON credit_ledger_entries"
+            )
+            migration.upgrade()
+            migration.upgrade()
+            for table, indexes in expected.items():
+                assert inspect(conn).get_indexes(table) == indexes
+
+            conn.exec_driver_sql(
+                "DROP INDEX ix_credit_ledger_entries_usage_totals ON credit_ledger_entries"
+            )
+            migration.downgrade()
+            migration.downgrade()
+            for model, name in targets.items():
+                table = model.__tablename__
+                assert inspect(conn).get_indexes(table) == [
+                    index for index in expected[table] if index["name"] != name
+                ]
+
+            conn.exec_driver_sql(
+                "CREATE INDEX ix_learn_progress_records_analytics "
+                "ON learn_progress_records (shifu_bid(8), deleted, status, "
+                "created_at, user_bid, outline_item_bid)"
+            )
+            for change in (migration.upgrade, migration.downgrade):
+                with pytest.raises(RuntimeError, match="Unexpected index definition"):
+                    change()
+    finally:
+        engine.dispose()
+        _drop_temp_database(base_uri, database_name)
+
+
 def _get_base_mysql_uri() -> str:
     if os.getenv(SMOKE_FLAG) != "1":
         pytest.skip(f"Set {SMOKE_FLAG}=1 to run the fresh-MySQL migration smoke test.")

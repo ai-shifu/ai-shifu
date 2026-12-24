@@ -1,0 +1,183 @@
+"""Protect the access paths for creator reports without changing write contracts."""
+
+from datetime import datetime
+from io import StringIO
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+from flaskr.service.billing.models import CreditLedgerEntry
+from flaskr.service.creator_analytics.dsl import parse_dsl
+from flaskr.service.creator_analytics.sql_builder import build_statement
+from flaskr.service.learn.models import LearnProgressRecord
+from flaskr.service.order.models import Order
+from flaskr.service.profile.models import VariableValue
+from sqlalchemy import Insert, Table, create_engine, inspect, select
+
+_INDEXES = (
+    (
+        LearnProgressRecord.__table__,
+        "ix_learn_progress_records_analytics",
+        (
+            "shifu_bid",
+            "deleted",
+            "status",
+            "created_at",
+            "user_bid",
+            "outline_item_bid",
+        ),
+    ),
+    (
+        Order.__table__,
+        "ix_order_orders_analytics",
+        (
+            "shifu_bid",
+            "deleted",
+            "status",
+            "payment_channel",
+            "created_at",
+            "paid_price",
+        ),
+    ),
+    (
+        VariableValue.__table__,
+        "ix_var_variable_values_analytics",
+        ("deleted", "shifu_bid", "variable_bid", "user_bid"),
+    ),
+    (
+        CreditLedgerEntry.__table__,
+        "ix_credit_ledger_entries_usage_totals",
+        ("source_type", "entry_type", "deleted", "source_bid", "amount"),
+    ),
+)
+
+
+def _migration() -> ModuleType:
+    scripts = ScriptDirectory(str(Path(__file__).parents[2] / "migrations"))
+    return scripts.get_revision("13303dabc4dd").module
+
+
+@pytest.mark.parametrize(("table", "name", "columns"), _INDEXES)
+def test_model_covers_creator_aggregate(
+    table: Table, name: str, columns: tuple[str, ...]
+) -> None:
+    indexes = {index.name: index for index in table.indexes}
+    assert name in indexes
+    assert tuple(indexes[name].columns.keys()) == columns
+    assert not indexes[name].unique
+
+
+@pytest.mark.parametrize(
+    ("table", "dimension", "index"),
+    [
+        (
+            LearnProgressRecord.__table__,
+            "status",
+            "ix_learn_progress_records_analytics",
+        ),
+        (Order.__table__, "payment_channel", "ix_order_orders_analytics"),
+        (VariableValue.__table__, "variable_bid", "ix_var_variable_values_analytics"),
+    ],
+)
+def test_dsl_reports_can_use_covering_indexes(
+    table: Table, dimension: str, index: str
+) -> None:
+    filters = []
+    if table is not VariableValue.__table__:
+        filters.append({"field": "created_at", "op": ">=", "value": "2026-01-01"})
+    aggregates = [{"fn": "count_distinct", "field": "user_bid", "alias": "learners"}]
+    if table is Order.__table__:
+        filters.append({"field": "status", "op": "=", "value": 502})
+        aggregates = [
+            {"fn": "count", "alias": "orders"},
+            {"fn": "sum", "field": "paid_price", "alias": "revenue"},
+        ]
+    query = parse_dsl(
+        {
+            "shifu_bid": "course",
+            "table": table.name,
+            "where": filters,
+            "select": [dimension],
+            "group_by": [dimension],
+            "aggregate": aggregates,
+            "limit": 100,
+        },
+        limit_max=1000,
+    )
+    engine = create_engine("sqlite://")
+    sql = build_statement(query, "sqlite").compile(
+        dialect=engine.dialect, compile_kwargs={"literal_binds": True}
+    )
+    with engine.begin() as conn:
+        table.create(conn)
+        plan = conn.exec_driver_sql(f"EXPLAIN QUERY PLAN {sql}").all()
+        assert any(f"USING COVERING INDEX {index}" in row[-1] for row in plan), plan
+
+
+def _write(table: Table, row_id: int) -> Insert:
+    statement = table.insert().values(id=row_id, created_at=datetime(2026, 1, 1))
+    if table is CreditLedgerEntry.__table__:
+        # A single usage can have multiple deductions with distinct ledger keys.
+        return statement.values(
+            ledger_bid=f"ledger-{row_id}",
+            idempotency_key=f"split-{row_id}",
+            entry_type=7402,
+            source_type=7414,
+            source_bid="usage",
+            amount=-1,
+        )
+    return statement.values(shifu_bid="course", user_bid="learner")
+
+
+def test_migration_preserves_existing_indexes_and_repeated_writes() -> None:
+    migration = _migration()
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        original = {}
+        for table, name, _ in _INDEXES:
+            table.create(conn)
+            next(index for index in table.indexes if index.name == name).drop(conn)
+            original[table] = inspect(conn).get_indexes(table.name)
+            conn.execute(_write(table, 1))
+
+        migration.upgrade()
+        for table, name, columns in _INDEXES:
+            indexes = {i["name"]: i for i in inspect(conn).get_indexes(table.name)}
+            assert tuple(indexes[name]["column_names"]) == columns
+            assert not indexes[name]["unique"]
+            conn.execute(_write(table, 2))
+            conn.execute(table.update().where(table.c.id == 1).values(deleted=1))
+
+        migration.downgrade()
+        for table, _, _ in _INDEXES:
+            assert inspect(conn).get_indexes(table.name) == original[table]
+            rows = conn.execute(
+                select(table.c.id, table.c.deleted).order_by(table.c.id)
+            )
+            assert rows.all() == [(1, 1), (2, 0)]
+
+
+def test_offline_mysql_uses_only_online_index_ddl() -> None:
+    output = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="mysql", opts={"as_sql": True, "output_buffer": output}
+    )
+    migration = _migration()
+    with Operations.context(context):
+        migration.upgrade()
+        migration.downgrade()
+    expected = []
+    for table, name, columns in _INDEXES:
+        keys = ", ".join(f"`{key}`" for key in columns)
+        expected.append(
+            f"ALTER TABLE `{table.name}` ADD INDEX `{name}` ({keys}), "
+            "ALGORITHM=INPLACE, LOCK=NONE;"
+        )
+    for table, name, _ in reversed(_INDEXES):
+        expected.append(
+            f"ALTER TABLE `{table.name}` DROP INDEX `{name}`, ALGORITHM=INPLACE, LOCK=NONE;"
+        )
+    assert output.getvalue().split() == " ".join(expected).split()

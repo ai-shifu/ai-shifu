@@ -1,0 +1,95 @@
+# Index creator dashboard aggregates
+
+## Purpose / Big Picture
+
+Keep course reports responsive as unrelated courses grow. Preserve the queries,
+permissions, 15-second DSL timeout, grouping rules and billing calculations.
+
+## Progress
+
+- [x] 2026-12-24 03:48 UTC: Checked PR #3560, the migration chain and the
+  existing question-count index. Rebuilt a private MySQL fixture.
+- [x] 2026-12-24 03:50 UTC: Measured candidate indexes against the existing
+  DSL and Web statements on synthetic data.
+- [x] 2026-12-24 03:55 UTC: Verified the model and migration contracts,
+  partial MySQL recovery, downgrade, re-upgrade and query result parity.
+
+## Surprises & Discoveries
+
+MySQL can choose an index on the grouping column to avoid a sort even if it
+has to read every course. A selective time range alone does not ensure a small
+scan. On a sample with no deleted variables, placing the deletion flag before
+the course ID made the optimizer switch from the single-column flag index to
+the covering index. Both equality columns precede the grouping key.
+
+## Decision Log
+
+Keep revision `e728d6ac21df` intact. Only add non-unique indexes that the
+optimizer selects on representative data without hints. Retain the individual
+lookup indexes and the course-memory locking index. Put status and channel
+before the time range for the progress funnel and payment breakdown,
+respectively. These queries group across statuses or channels. They still
+scan the matching course prefix to filter dates.
+
+## Outcomes & Retrospective
+
+The initial question index reduced the local scan from 71,000 entries to 40.
+On MySQL 26.10, the four additional indexes in `13303dabc4dd` produced the
+following local plans. Times are median milliseconds from nine paired runs
+alternating index availability after warmup. They do not predict production
+latency.
+
+| Report | Original reads | Indexed reads | Before | After |
+| --- | --- | --- | ---: | ---: |
+| Progress by status | 200,000 | 69,661 | 260 | 56 |
+| In-progress learners by lesson | 71,000 | 1,799 | 95 | 11 |
+| Paid orders by channel | 100,000 | 30,276 | 107 | 19 |
+| Learners per profile field | 100,000 | 34,434 | 315 | 142 |
+| Learning-mode credits | Three ledger index scans | One covering scan | 653 | 535 |
+
+Fourteen result sets matched before and after migration and after a second
+upgrade. The course-memory locking query retained its user/course lookup.
+The ledger query still aggregates matching entries across courses. Restricting
+that intermediate result would require a separate query change. Likewise the
+question list still computes historical turn numbers before filtering by date.
+
+## Context and Orientation
+
+The creator analytics DSL builds filters and aggregates in
+`src/api/flaskr/service/creator_analytics/sql_builder.py`. Web learning-mode
+metrics in `dashboard/funcs.py` join a ledger aggregate grouped by usage ID.
+Both surfaces share the backend models and Alembic history.
+
+## Plan of Work
+
+Compare progress, payment channel, profile and ledger plans on synthetic data.
+Update the owning models and generate the next migration. Test model parity,
+old writes, recovery and rollback. Keep SQL changes out of this work.
+
+## Concrete Steps
+
+In `src/api`, upgrade an isolated MySQL database to the question revision,
+seed multiple courses, and capture results and `EXPLAIN ANALYZE` plans.
+Run `FLASK_APP=app.py flask db migrate -m "index creator dashboard aggregates"`
+and remove unrelated autogeneration differences. Test the resulting upgrade,
+downgrade and re-upgrade, then run `python -m pytest -q`.
+
+## Validation and Acceptance
+
+Check unchanged counts and amounts, index selection for grouped reports,
+and unchanged locking reads for a single learner. Validate the MySQL DDL and
+that downgrading removes only the added indexes. Check the Alembic head.
+
+## Idempotence and Recovery
+
+Run one Alembic process during low traffic. MySQL commits DDL per statement.
+Check available space, metadata locks, replica lag and write latency.
+Revision `13303dabc4dd` recognizes completed operations on retry and stops
+on conflicting definitions. Inspect the conflict before retrying. Downgrade
+to `e728d6ac21df` to remove just the four additional indexes. Verify the
+plans again once the analytics replica has caught up.
+
+## Interfaces and Dependencies
+
+SQLAlchemy models and Alembic revisions are the only schema interfaces.
+MySQL must support online secondary index changes. No client update is required.

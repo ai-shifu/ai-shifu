@@ -137,6 +137,13 @@ class VariableValue(db.Model):
             "user_bid",
             "shifu_bid",
         ),
+        Index(
+            "ix_var_variable_values_analytics",
+            "deleted",
+            "shifu_bid",
+            "variable_bid",
+            "user_bid",
+        ),
         {
             "comment": (
                 "User variable value table for variables. Stores the actual values entered "

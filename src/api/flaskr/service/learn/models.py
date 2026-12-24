@@ -21,7 +21,18 @@ class LearnProgressRecord(db.Model):
     """Learn progress record."""
 
     __tablename__ = "learn_progress_records"
-    __table_args__: ClassVar[dict[str, str]] = {"comment": "Learn progress records"}
+    __table_args__: ClassVar[tuple] = (
+        Index(
+            "ix_learn_progress_records_analytics",
+            "shifu_bid",
+            "deleted",
+            "status",
+            "created_at",
+            "user_bid",
+            "outline_item_bid",
+        ),
+        {"comment": "Learn progress records"},
+    )
 
     id = Column(BIGINT, primary_key=True, autoincrement=True)
     progress_record_bid = Column(
