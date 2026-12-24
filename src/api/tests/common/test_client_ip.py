@@ -157,6 +157,7 @@ def test_request_logging_exposes_the_same_resolved_client_ip(
 def test_is_trusted_proxy_request_requires_configured_matching_peer(
     app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setitem(app.config, "TRUSTED_PROXY_CIDRS", "")
     with app.test_request_context(environ_base={"REMOTE_ADDR": "127.0.0.1"}):
         assert not is_trusted_proxy_request()
 
