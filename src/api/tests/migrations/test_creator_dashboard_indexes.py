@@ -71,7 +71,7 @@ _INDEXES = (
 
 def _migration() -> ModuleType:
     scripts = ScriptDirectory(str(Path(__file__).parents[2] / "migrations"))
-    return scripts.get_revision("13303dabc4dd").module
+    return scripts.get_revision("90d978906df5").module
 
 
 @pytest.mark.parametrize(("table", "name", "columns"), _INDEXES)

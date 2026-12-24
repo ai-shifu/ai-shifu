@@ -1,8 +1,8 @@
 """Index creator dashboard aggregates.
 
-Revision ID: 13303dabc4dd
-Revises: cd0e94cc68b1
-Create Date: 2026-12-24 03:51:04.860085
+Revision ID: 90d978906df5
+Revises: 0f4a71a8f317
+Create Date: 2026-12-24 22:34:07.537409
 
 MySQL commits each ALTER separately. When a later build fails, retry only
 the missing steps and reject conflicting definitions in either direction.
@@ -11,8 +11,8 @@ the missing steps and reject conflicting definitions in either direction.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "13303dabc4dd"
-down_revision = "cd0e94cc68b1"
+revision = "90d978906df5"
+down_revision = "0f4a71a8f317"
 branch_labels = None
 depends_on = None
 

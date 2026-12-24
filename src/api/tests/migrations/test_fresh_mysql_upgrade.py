@@ -53,7 +53,7 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
 
     base_uri = _get_base_mysql_uri()
     scripts = ScriptDirectory(str(API_ROOT / "migrations"))
-    migration = scripts.get_revision("13303dabc4dd").module
+    migration = scripts.get_revision("90d978906df5").module
     targets = {
         LearnGeneratedBlock: "ix_learn_generated_blocks_analytics",
         LearnProgressRecord: "ix_learn_progress_records_analytics",
@@ -240,6 +240,12 @@ def test_fresh_mysql_upgrade_reaches_head() -> None:
             ).scalar_one()
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
+        assert "payment_creator_bid" in {
+            column["name"] for column in inspector.get_columns("order_orders")
+        }
+        assert "ix_order_orders_analytics" in {
+            index["name"] for index in inspector.get_indexes("order_orders")
+        }
         for table in ("shifu_draft_outline_items", "shifu_published_outline_items"):
             columns = {column["name"] for column in inspector.get_columns(table)}
             assert {"content", "ask_llm_system_prompt", "ask_enabled_status"} <= columns

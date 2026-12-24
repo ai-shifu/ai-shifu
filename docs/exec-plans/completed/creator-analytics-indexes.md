@@ -19,6 +19,9 @@ permissions, 15-second DSL timeout, grouping rules and billing calculations.
 - [x] 2026-12-24 06:12 UTC: Reproduced partial changes when the last index
   conflicted in each direction. Verified that both operations now reject
   pre-existing conflicts without changing any of the five tables.
+- [x] 2026-12-24 22:34 UTC: Rebased the index migration onto the order payment
+  owner migration. Verified that a one-step downgrade preserves an existing
+  payment owner and restores the parent index inventory.
 
 ## Surprises & Discoveries
 
@@ -30,9 +33,10 @@ the covering index. Both equality columns precede the grouping key.
 
 ## Decision Log
 
-Ship all five indexes in `13303dabc4dd` directly after `cd0e94cc68b1`.
-Keep the final revision ID so databases that tested the full branch already
-have the intended schema. Only add non-unique indexes that the
+Ship all five indexes in `90d978906df5` directly after `0f4a71a8f317`.
+The earlier PR revision shared a parent with the payment owner migration.
+Reusing its ID could let a test database skip the new payment owner column.
+Only add non-unique indexes that the
 optimizer selects on representative data without hints. Retain the individual
 lookup indexes and the course-memory locking index. Put status and channel
 before the time range for the progress funnel and payment breakdown,
@@ -42,7 +46,7 @@ scan the matching course prefix to filter dates.
 ## Outcomes & Retrospective
 
 The initial question index reduced the local scan from 71,000 entries to 40.
-On MySQL 26.10, the four additional indexes in `13303dabc4dd` produced the
+On MySQL 26.10, the four additional indexes produced the
 following local plans. Times are median milliseconds from nine paired runs
 alternating index availability after warmup. They do not predict production
 latency.
@@ -76,7 +80,7 @@ old writes, recovery and rollback. Keep SQL changes out of this work.
 
 ## Concrete Steps
 
-In `src/api`, upgrade an isolated MySQL database to `cd0e94cc68b1`,
+In `src/api`, upgrade an isolated MySQL database to `0f4a71a8f317`,
 seed multiple courses, and capture results and `EXPLAIN ANALYZE` plans.
 Run `FLASK_APP=app.py flask db migrate -m "index creator dashboard aggregates"`
 and remove unrelated autogeneration differences. Test the resulting upgrade,
@@ -103,12 +107,18 @@ that downgrading removes only the added indexes. Check the Alembic head.
 
 Run one Alembic process during low traffic. MySQL commits DDL per statement.
 Check available space, metadata locks, replica lag and write latency.
-On a live MySQL connection, revision `13303dabc4dd` checks all five definitions
+On a live MySQL connection, revision `90d978906df5` checks all five definitions
 before the first change in either direction. It rechecks each index before its
 own operation and skips completed work on retry. Inspect any conflicting
-definition before retrying. A downgrade
-to `cd0e94cc68b1` removes all five indexes in reverse order. Verify the plans
-again once the analytics replica has caught up.
+definition before retrying. Downgrading to `0f4a71a8f317` removes all five
+indexes in reverse order and preserves `order_orders.payment_creator_bid`.
+Verify the plans again once the analytics replica has caught up.
+
+For a private test database still on an earlier PR-only revision
+(`e728d6ac21df` or `13303dabc4dd`) without the payment owner migration, use
+the matching old checkout to roll back the index changes to `cd0e94cc68b1`
+before switching branches. Then upgrade normally. Never roll back the payment
+owner migration to remove dashboard indexes.
 
 ## Interfaces and Dependencies
 
