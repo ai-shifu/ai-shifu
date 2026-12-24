@@ -4,7 +4,9 @@ import json
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
 from flaskr import dao
+from flaskr.service.common.models import ERROR_CODE
 
 
 def _seed_course(app: object, shifu_bid: str, owner_bid: str) -> None:
@@ -228,6 +230,35 @@ def test_non_preview_course_info_keeps_anonymous_access(
     assert payload["code"] == 0
     assert payload["data"]["bid"] == shifu_bid
     assert payload["data"]["is_owner"] is False
+
+
+@pytest.mark.parametrize("grant", [["view"], ["edit"], ["edit", "publish"]])
+def test_domain_uses_dashboard_view_access_without_granting_visitors_preview(
+    app: object, test_client: object, monkeypatch: object, grant: list[str]
+) -> None:
+    from flaskr.service.shifu.shifu_permission_funcs import remove_shifu_permission
+
+    monkeypatch.setattr(
+        "flaskr.common.shifu_context._resolve_host_creator_bid", lambda *_: "school"
+    )
+    shared, other = "domain-shared", "domain-other"
+    for bid in (shared, other):
+        _seed_course(app, bid, "teacher")
+    _add_course_auth(app, shifu_bid=shared, user_bid="school", auth_type=grant)
+    _add_course_auth(app, shifu_bid=other, user_bid="school", auth_type=["publish"])
+    _add_course_auth(app, shifu_bid=other, user_bid="visitor", auth_type=["view"])
+    _mock_user(monkeypatch, "visitor")
+
+    url = f"/api/learn/shifu/{shared}"
+    denied = ERROR_CODE["server.shifu.shifuNotFound"]
+    assert test_client.get(f"/api/learn/shifu/{other}").get_json()["code"] == denied
+    assert test_client.get(url).get_json()["data"]["bid"] == shared
+    _assert_no_permission(
+        test_client.get(f"{url}?preview_mode=true", headers={"Token": "test-token"})
+    )
+    with app.app_context():
+        remove_shifu_permission(app, shifu_bid=shared, user_id="school")
+    assert test_client.get(url).get_json()["code"] == denied
 
 
 def test_editor_preview_denied_before_admission_and_stream(

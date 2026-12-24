@@ -10,6 +10,8 @@ merchant credentials while preserving existing global behavior.
 
 ## Progress
 
+- [x] 2026-12-24 05:15 UTC: Reused dashboard view permission for shared
+      courses on verified domains, including runtime config and checkout.
 - [ ] 2026-09-26: Implement and verify settlement-owner fields/filters for platform-domain orders using teacher-owned credentials, including exclusion from platform collection metrics. This requires a separate feature PR with order/dashboard regression coverage.
 - [ ] 2026-09-26: Re-run the current cross-surface gate for that implementation; the old TypeScript environment failure is historical, not a current diagnosis.
 
@@ -52,7 +54,7 @@ merchant credentials while preserving existing global behavior.
 - Decision: learner purchase funds go directly to the owner's merchant account.
 - Decision: paid product entitlements and manual grants can both unlock access.
 - Decision: expiry blocks new custom payments but not historic callbacks.
-- Decision: custom domains strictly isolate courses by owner.
+- Decision: custom domains follow their account's dashboard view access.
 - Decision: the two logo roles are wide and square.
 - Decision: platform-domain orders paid through teacher-owned credentials remain
   AI-Shifu platform orders for teacher and operator order management, but their
@@ -114,8 +116,8 @@ billing request/types modules.
 ## Validation and Acceptance
 
 - Entitlements gate every write and every new custom checkout.
-- Runtime branding and public payment settings resolve by server-owned course data.
-- Custom host/course ownership mismatches are rejected.
+- Site branding follows the domain account and checkout follows the course owner.
+- Courses outside the domain account's dashboard view access are rejected.
 - Secrets never appear in responses or logs.
 - New orders snapshot the integration version; historic callbacks survive rotation.
 - All four providers accept scoped credentials and retain global fallback.

@@ -727,13 +727,12 @@ def _resume_or_close_pending_charge(
         if expected_user and order.user_bid != expected_user:
             raise_error("server.order.orderNotFound")
         creator_bid = get_shifu_creator_bid(app, order.shifu_bid) or ""
+        custom_provider_hints = _resolve_custom_payment_provider_hints(creator_bid)
         target_provider, target_channel = _resolve_payment_channel(
             payment_channel_hint=payment_channel,
             channel_hint=channel,
             stored_channel=str(order.payment_channel or "") or None,
-            additional_enabled_providers=_resolve_custom_payment_provider_hints(
-                creator_bid
-            ),
+            additional_enabled_providers=custom_provider_hints,
         )
         resumed = _resume_pending_charge(
             app,
@@ -743,6 +742,25 @@ def _resume_or_close_pending_charge(
         )
         if resumed is not None:
             return resumed
+        # Once cancelled, the order returns to INIT where _generate_charge_locked
+        # ignores the previous stored_channel; preflight the same replacement
+        # provider/channel that creation will actually select.
+        replacement_provider, replacement_channel = _resolve_payment_channel(
+            payment_channel_hint=payment_channel,
+            channel_hint=channel,
+            stored_channel=None,
+            additional_enabled_providers=custom_provider_hints,
+        )
+        replacement_integration = resolve_payment_integration_for_new_order(
+            app, creator_bid, replacement_provider
+        )
+        if replacement_provider == "wechatpay":
+            _validate_wechatpay_jsapi_eligibility(
+                app,
+                creator_bid=creator_bid,
+                channel=replacement_channel,
+                integration=replacement_integration,
+            )
         owner = str(expected_user or order.user_bid or "")
     cancel_pending_payment_for_repricing(app, record_id, expected_user=owner)
     return None
@@ -894,6 +912,7 @@ def _generate_charge_locked(
                     subject=subject,
                     body=body,
                     order_no=order_no,
+                    integration=integration,
                 )
 
         app.logger.error("payment channel not support: %s", payment_channel)
@@ -1505,6 +1524,28 @@ def _generate_alipay_charge(
     )
 
 
+def _validate_wechatpay_jsapi_eligibility(
+    app: Flask,
+    *,
+    creator_bid: str,
+    channel: str,
+    integration: object | None,
+) -> str:
+    """Validate JSAPI openid app matching for creator-owned WeChat Pay."""
+    if channel != "wx_pub":
+        return ""
+    wechat_app_id = _resolve_charge_wechat_app_id(app, creator_bid)
+    if integration is not None:
+        integration_app_id = str(
+            (getattr(integration, "public_config", None) or {}).get("app_id") or ""
+        ).strip()
+        if not wechat_app_id or (
+            integration_app_id and wechat_app_id != integration_app_id
+        ):
+            raise_error("server.pay.payChannelNotSupport")
+    return wechat_app_id
+
+
 def _generate_wechatpay_charge(
     *,
     app: Flask,
@@ -1516,6 +1557,7 @@ def _generate_wechatpay_charge(
     subject: str,
     body: str,
     order_no: str,
+    integration: object | None = None,
 ) -> BuyRecordDTO:
     """Boundary-joining helper: committed by generate_charge's unit of work."""
     provider = get_payment_provider("wechatpay")
@@ -1538,10 +1580,13 @@ def _generate_wechatpay_charge(
         "expires_at": _native_payment_expires_at(app, buy_record),
     }
     if channel == "wx_pub":
-        user = load_user_aggregate(buy_record.user_bid)
-        wechat_app_id = _resolve_charge_wechat_app_id(
-            app, str(buy_record.creator_bid or "")
+        wechat_app_id = _validate_wechatpay_jsapi_eligibility(
+            app,
+            creator_bid=str(buy_record.creator_bid or ""),
+            channel=channel,
+            integration=integration,
         )
+        user = load_user_aggregate(buy_record.user_bid)
         open_id = (
             str(user.wechat_open_id_for_app(wechat_app_id) or "").strip()
             if user

@@ -3233,6 +3233,7 @@ export type I18nKey =
   | 'module.pay.wechatJsapiPay'
   | 'module.pay.wechatJsapiUnavailable'
   | 'module.pay.wechatPay'
+  | 'module.pay.wechatScanQrHint'
   | 'module.permission.errors.authRequired'
   | 'module.permission.errors.authRequiredTitle'
   | 'module.permission.errors.forbidden'

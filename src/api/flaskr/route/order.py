@@ -181,8 +181,15 @@ def register_order_handler(app: Flask, path_prefix: str) -> Flask:
             )
         )
 
+    def _checkout_course_id() -> str:
+        # The domain check and order creation must use the same request field.
+        course_id = _parse_required_json_payload().get("course_id")
+        if not isinstance(course_id, str) or not course_id.strip():
+            raise_param_error("course_id")
+        return course_id.strip()
+
     @app.route(path_prefix + "/init-order", methods=["POST"])
-    @with_shifu_context()
+    @with_shifu_context(resolve_shifu_bid=_checkout_course_id)
     def init_order() -> Response:
         """Initialize an order.
 
@@ -217,7 +224,7 @@ def register_order_handler(app: Flask, path_prefix: str) -> Flask:
                                     $ref: "#/components/schemas/AICourseBuyRecordDTO"
         """
         user_id = request.user.user_id
-        course_id = request.get_json().get("course_id", "")
+        course_id = _checkout_course_id()
         return make_common_response(init_buy_record(app, user_id, course_id))
 
     @app.route(path_prefix + "/query-order", methods=["POST"])

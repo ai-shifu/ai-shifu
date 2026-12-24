@@ -33,6 +33,7 @@ import PayModalFooter from './PayModalFooter';
 import PayChannelSwitch from './PayChannelSwitch';
 import StripeCardForm from './StripeCardForm';
 import { getStringEnv } from '@/lib/env-utils';
+import { ensureCourseRuntimeConfigLoaded } from '@/lib/initialize-runtime-config';
 import { useUserStore } from '@/store';
 import { shifu } from '@/lib/shifu/shifu-runtime';
 import { getCourseInfo } from '@/api/course';
@@ -510,6 +511,12 @@ export const PayModal = ({
     },
     [orderId, refreshPayment, resolvePaymentChannel, resolveRequestChannel],
   );
+
+  useEffect(() => {
+    if (open && courseId) {
+      void ensureCourseRuntimeConfigLoaded(courseId);
+    }
+  }, [courseId, open]);
 
   useEffect(() => {
     if (!open || !isLoggedIn) {

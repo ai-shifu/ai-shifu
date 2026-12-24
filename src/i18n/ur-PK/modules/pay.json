@@ -44,5 +44,6 @@
   "wechatJsapiHint": "WeChat کی ادائیگی موجودہ WeChat سیشن میں شروع کی جائے گی۔",
   "wechatJsapiPay": "WeChat پے",
   "wechatJsapiUnavailable": "WeChat ادائیگی صرف WeChat کے اندر ہی مکمل کی جا سکتی ہے۔",
-  "wechatPay": "WeChat پے"
+  "wechatPay": "WeChat پے",
+  "wechatScanQrHint": "ادائیگی مکمل کرنے کے لیے کسی دوسرے ڈیوائس پر WeChat سے یہ QR کوڈ اسکین کریں۔"
 }
