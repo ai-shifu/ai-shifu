@@ -91,6 +91,11 @@ WeChat app is used on the official site. Custom hosts continue to suppress
 WeChat OAuth redirects. JSAPI requires an OpenID issued by the selected app.
 Secrets never appear in runtime config.
 
+Stripe Checkout sends learners back to the verified site where they started
+payment, including when that site uses platform settlement. A hosted session
+can resume only if both browser return URLs still match the current site.
+Provider webhook destinations stay independent of these browser redirects.
+
 Authoring detail, save, publish, and preview responses generate course links on
 the exact effective customer host used for the request. Official requests use
 the configured official origin and never fall back to the course owner's

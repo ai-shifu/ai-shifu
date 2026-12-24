@@ -694,8 +694,9 @@ def test_unhinted_charge_uses_the_domains_only_channel(
     assert provider.calls[0][:2] == ("create", "school")
 
 
+@pytest.mark.parametrize("mode", ["payment_intent", "checkout_session"])
 def test_domain_stripe_works_without_platform_stripe(
-    school_checkout: Flask, monkeypatch: pytest.MonkeyPatch
+    school_checkout: Flask, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     app = school_checkout
     saved = customization.save_creator_integration(
@@ -718,6 +719,17 @@ def test_domain_stripe_works_without_platform_stripe(
     def create_payment(*, request: PaymentRequest, app: Flask) -> PaymentCreationResult:
         assert app is school_checkout
         calls.append((request.channel, get_config("STRIPE_SECRET_KEY")))
+        if mode == "checkout_session":
+            path = "https://school.example.com/payment/stripe/result"
+            assert request.extra["success_url"] == f"{path}?order_id={order_id}"
+            assert (
+                request.extra["cancel_url"] == f"{path}?canceled=1&order_id={order_id}"
+            )
+            return PaymentCreationResult(
+                "cs_school",
+                {"url": "https://checkout.test/session"},
+                checkout_session_id="cs_school",
+            )
         return PaymentCreationResult(
             "pi_school", {"client_secret": "local"}, client_secret="local"
         )
@@ -728,12 +740,64 @@ def test_domain_stripe_works_without_platform_stripe(
         lambda _: SimpleNamespace(create_payment=create_payment),
     )
     order_id = init_buy_record(app, "learner", "course").order_id
-    charge = generate_charge(app, order_id, "stripe:payment_intent", "127.0.0.1")
+    charge = generate_charge(app, order_id, f"stripe:{mode}", "127.0.0.1")
     assert charge.payment_channel == "stripe"
-    assert calls == [("payment_intent", "sk_test_school")]
+    assert calls == [(mode, "sk_test_school")]
     assert (
         Order.query.filter_by(order_bid=order_id).one().payment_creator_bid == "school"
     )
+
+
+@pytest.mark.usefixtures("shared_checkout")
+def test_platform_stripe_session_follows_the_verified_checkout_site(
+    legacy_order_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = legacy_order_app
+    order_id = init_buy_record(app, "learner", "shared").order_id
+    returns = []
+    cancelled = []
+
+    def create_payment(
+        *, request: PaymentRequest, **_kwargs: object
+    ) -> PaymentCreationResult:
+        success, cancel = request.extra["success_url"], request.extra["cancel_url"]
+        returns.append((success, cancel))
+        session_id = f"cs_{len(returns)}"
+        url = f"https://checkout.test/{session_id}"
+        return PaymentCreationResult(
+            session_id,
+            {"url": url, "success_url": success, "cancel_url": cancel},
+            checkout_session_id=session_id,
+            extra={"url": url},
+        )
+
+    def cancel_payment(
+        *, provider_reference: str, **_kwargs: object
+    ) -> PaymentCancellationResult:
+        cancelled.append(provider_reference)
+        return PaymentCancellationResult(provider_reference, {}, "cancelled")
+
+    provider = SimpleNamespace(
+        create_payment=create_payment, cancel_payment=cancel_payment
+    )
+    monkeypatch.setattr(order_funs, "get_payment_provider", lambda _: provider)
+    with config_overrides({"PAYMENT_CHANNELS_ENABLED": "stripe"}):
+        for host in ("academy", "academy", "unbound", "learn"):
+            with app.test_request_context(
+                base_url=f"https://{host}.example.com",
+                headers={"Origin": "https://other.example.com"},
+            ):
+                generate_charge(app, order_id, "stripe:checkout_session", "127.0.0.1")
+
+    assert returns == [
+        (
+            f"https://{host}.example.com/payment/stripe/result?order_id={order_id}",
+            f"https://{host}.example.com/payment/stripe/result?canceled=1&order_id={order_id}",
+        )
+        for host in ("academy", "learn")
+    ]
+    assert cancelled == ["cs_1"]
 
 
 def test_domain_must_have_access_to_the_order_course_before_payment(

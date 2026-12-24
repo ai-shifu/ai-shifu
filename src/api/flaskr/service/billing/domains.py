@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import dns.resolver
-from flaskr.common.shifu_context import get_request_host
+from flaskr.common.shifu_context import get_request_host, without_shifu_context
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import raise_error, raise_param_error
@@ -335,13 +335,20 @@ def resolve_runtime_domain_result(
         )
 
 
+def resolve_checkout_domain(app: Flask) -> RuntimeBillingDomainDTO | None:
+    """Resolve the verified checkout host and its account from one binding."""
+    host = get_request_host()
+    with without_shifu_context():
+        if not host or not is_billing_enabled():
+            return None
+        domain = resolve_runtime_domain_result(app, host)
+    return domain if domain.is_custom_domain else None
+
+
 def resolve_checkout_creator_bid(app: Flask) -> str:
     """Select the effective domain account, leaving platform checkout unscoped."""
-    host = get_request_host()
-    if not host or not is_billing_enabled():
-        return ""
-    domain = resolve_runtime_domain_result(app, host)
-    return str(domain.creator_bid or "") if domain.is_custom_domain else ""
+    domain = resolve_checkout_domain(app)
+    return str(domain.creator_bid or "") if domain else ""
 
 
 def _is_official_host(host: str) -> bool:

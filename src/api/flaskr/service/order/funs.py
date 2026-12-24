@@ -28,7 +28,7 @@ from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.i18n import _
 from flaskr.service.billing.api import (
     build_provider_config_overrides,
-    resolve_checkout_creator_bid,
+    resolve_checkout_domain,
     resolve_creator_public_integrations,
     resolve_creator_wechat_oauth_app_id,
     resolve_payment_integration_for_new_order,
@@ -715,12 +715,15 @@ def payment_lifecycle_lock(order_bid: str) -> Iterator[_PaymentLifecycleLease]:
             _payment_lock_ownership_events.reset(ownership_token)
 
 
-def _checkout_account(app: Flask, course_id: str, course_owner: str) -> str:
-    """Check the order's actual course before selecting a domain's credentials."""
-    account = resolve_checkout_creator_bid(app)
-    if account:
-        require_domain_course_access(app, account, course_owner, course_id)
-    return account
+def _checkout_site(app: Flask, course_id: str, course_owner: str) -> tuple[str, str]:
+    """Authorize the order's course and keep the verified site even for platform payments."""
+    domain = resolve_checkout_domain(app)
+    if not domain:
+        return "", ""
+    if not domain.creator_bid or not domain.host:
+        raise_error("server.shifu.shifuNotFound")
+    require_domain_course_access(app, domain.creator_bid, course_owner, course_id)
+    return domain.creator_bid, f"https://{domain.host}"
 
 
 def _resume_or_close_pending_charge(
@@ -741,7 +744,7 @@ def _resume_or_close_pending_charge(
             return None
         if expected_user and order.user_bid != expected_user:
             raise_error("server.order.orderNotFound")
-        account = _checkout_account(
+        account, checkout_origin = _checkout_site(
             app, order.shifu_bid, get_shifu_creator_bid(app, order.shifu_bid) or ""
         )
         provider_scope = _domain_payment_providers(account)
@@ -766,6 +769,7 @@ def _resume_or_close_pending_charge(
                     order,
                     payment_channel=target_provider,
                     provider_channel=target_channel,
+                    checkout_origin=checkout_origin,
                 )
                 if resumed is not None:
                     return resumed
@@ -845,7 +849,9 @@ def _generate_charge_locked(
             raise_error("server.order.orderStatusError")
         creator_bid = get_shifu_creator_bid(app, buy_record.shifu_bid) or ""
         set_shifu_context(buy_record.shifu_bid, creator_bid)
-        account = _checkout_account(app, buy_record.shifu_bid, creator_bid)
+        account, checkout_origin = _checkout_site(
+            app, buy_record.shifu_bid, creator_bid
+        )
         payment_channel, provider_channel = _resolve_payment_channel(
             payment_channel_hint=payment_channel,
             channel_hint=channel,
@@ -893,6 +899,7 @@ def _generate_charge_locked(
             with _order_credential_scope(app, buy_record, integration):
                 return _generate_stripe_charge(
                     app=app,
+                    checkout_origin=checkout_origin,
                     buy_record=buy_record,
                     course=shifu_info,
                     channel=provider_channel,
@@ -966,6 +973,7 @@ def _resume_pending_charge(
     *,
     payment_channel: str | None = None,
     provider_channel: str | None = None,
+    checkout_origin: str = "",
 ) -> BuyRecordDTO | None:
     """Return only a live attempt matching the requested payment contract."""
     payment_channel = (
@@ -997,6 +1005,10 @@ def _resume_pending_charge(
                 return None
             if not checkout_url and not client_secret:
                 return None
+            if mode == "checkout_session":
+                expected = _stripe_return_urls(buy_record.order_bid, checkout_origin)
+                if any(checkout.get(key) != url for key, url in expected.items()):
+                    return None
             return BuyRecordDTO(
                 buy_record.order_bid,
                 buy_record.user_bid,
@@ -1318,6 +1330,20 @@ def _sanitize_payment_text(value: str | None, *, fallback: str, max_length: int)
     return text[:max_length]
 
 
+def _stripe_return_urls(order_id: str, checkout_origin: str) -> dict[str, str]:
+    """Keep hosted checkout and retries on the site holding the learner session."""
+    with without_shifu_context():
+        return {
+            key: _inject_order_query(
+                build_stripe_learner_result_url(
+                    checkout_origin=checkout_origin, canceled=canceled
+                ),
+                order_id,
+            )
+            for key, canceled in (("success_url", False), ("cancel_url", True))
+        }
+
+
 def _generate_stripe_charge(
     *,
     app: Flask,
@@ -1329,6 +1355,7 @@ def _generate_stripe_charge(
     subject: str,
     body: str,
     order_no: str,
+    checkout_origin: str = "",
 ) -> BuyRecordDTO:
     """Boundary-joining helper: committed by generate_charge's unit of work."""
     _ = course
@@ -1352,11 +1379,8 @@ def _generate_stripe_charge(
     }
 
     if resolved_mode == "checkout_session":
-        provider_options["success_url"] = _inject_order_query(
-            build_stripe_learner_result_url(), buy_record.order_bid
-        )
-        provider_options["cancel_url"] = _inject_order_query(
-            build_stripe_learner_result_url(canceled=True), buy_record.order_bid
+        provider_options.update(
+            _stripe_return_urls(buy_record.order_bid, checkout_origin)
         )
         provider_options["line_items"] = [
             {
