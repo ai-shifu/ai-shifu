@@ -39,7 +39,7 @@ def build_runtime_billing_context(
     course_creator_bid: str = "",
     shifu_bid: str = "",
 ) -> RuntimeBillingContextDTO:
-    """Keep account entitlements separate from domain-selected site branding."""
+    """Select site branding and checkout by domain, keeping course access intact."""
     normalized_creator_bid = str(creator_bid or "").strip()
     normalized_course_creator_bid = str(course_creator_bid or "").strip()
     # Domain identity describes the site, regardless of the signed-in account
@@ -51,7 +51,7 @@ def build_runtime_billing_context(
         require_domain_course_access(
             app, domain_owner_bid, normalized_course_creator_bid, shifu_bid
         )
-    # A shared course retains its owner's entitlements and checkout.
+    # A shared course retains its owner's non-payment entitlements.
     business_creator_bid = (
         normalized_course_creator_bid or domain_owner_bid or normalized_creator_bid
     )
@@ -59,20 +59,24 @@ def build_runtime_billing_context(
     entitlements = RuntimeBillingEntitlementsDTO(
         **serialize_creator_entitlements(entitlement_state).__json__()
     )
-    branding = RuntimeBillingBrandingDTO()
+    domain_state = None
     if domain_owner_bid:
-        branding_state = (
+        domain_state = (
             entitlement_state
             if domain_owner_bid == business_creator_bid
             else resolve_creator_entitlement_state(domain_owner_bid)
         )
-        branding = _build_branding_payload(branding_state)
     elif not domain.matched:
         # Preserve the existing non-domain context metadata for API consumers.
         domain.creator_bid = business_creator_bid or None
+    entitlements.custom_payment_enabled = bool(
+        domain_state and domain_state.custom_payment_enabled
+    )
     return RuntimeBillingContextDTO(
         entitlements=entitlements,
-        branding=branding,
+        branding=_build_branding_payload(domain_state)
+        if domain_state
+        else RuntimeBillingBrandingDTO(),
         domain=domain,
     )
 

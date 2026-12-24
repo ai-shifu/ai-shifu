@@ -139,6 +139,31 @@ def test_new_integration_version_preserves_secrets_and_old_callback_identity(
     assert old.public_config["publishable_key"] == "pk_test_original"
 
 
+def test_failed_reverification_blocks_checkout_but_keeps_historical_version(
+    integration_store: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = integration_store
+    bid = _save(store)["integration_bid"]
+    customization.verify_creator_integration(store.app, "teacher-test", "stripe", bid)
+    monkeypatch.setattr(
+        customization,
+        "_probe_provider_credentials",
+        Mock(side_effect=ValueError("offline")),
+    )
+    result = customization.verify_creator_integration(
+        store.app, "teacher-test", "stripe", bid
+    )
+    assert result["status"] == "failed"
+    with pytest.raises(AppError):
+        customization.resolve_payment_integration_for_new_order(
+            store.app, "teacher-test", "stripe"
+        )
+    original = customization.resolve_provider_credential_context(
+        store.app, creator_bid="teacher-test", provider="stripe", integration_bid=bid
+    )
+    assert original.integration_bid == bid
+
+
 @pytest.mark.parametrize("failure", ["missing-config", "provider"])
 def test_failed_verification_does_not_replace_the_active_integration(
     failure: str,

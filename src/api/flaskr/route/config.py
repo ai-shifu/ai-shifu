@@ -6,13 +6,15 @@ from flaskr.api.llm.learner_images import learner_image_storage_prefixes
 from flaskr.common.config import ENV_VARS, get_course_upload_max_bytes
 from flaskr.common.public_urls import build_google_oauth_callback_url
 from flaskr.common.shifu_context import (
+    get_request_host,
     get_shifu_context_snapshot,
     get_shifu_creator_bid,
     with_shifu_context,
+    without_shifu_context,
 )
 from flaskr.service.billing.customization import (
     build_customization_capabilities,
-    is_creator_customization_enabled,
+    has_any_active_payment_integration,
     resolve_creator_public_integrations,
 )
 from flaskr.service.billing.dtos import (
@@ -71,11 +73,26 @@ def _to_int(value: object, default: int = 0) -> int:
         return default
 
 
-def _extract_request_host() -> str:
-    forwarded_host = str(request.headers.get("X-Forwarded-Host", "") or "").strip()
-    if forwarded_host:
-        return forwarded_host.split(",", 1)[0].strip()
-    return str(request.host or "").strip()
+def _domain_payment_integrations(
+    app: Flask, domain_owner_bid: str | None, *, custom_payment_enabled: bool
+) -> dict[str, dict[str, object]] | None:
+    """Return None for platform checkout or an empty mapping for blocked checkout."""
+    if not domain_owner_bid:
+        return None
+    try:
+        if custom_payment_enabled:
+            return resolve_creator_public_integrations(domain_owner_bid)
+        # Checkout refuses to redirect an existing merchant's sales to the
+        # platform when its entitlement or the customization switch is off.
+        if has_any_active_payment_integration(domain_owner_bid):
+            return {}
+    except Exception:
+        app.logger.exception(
+            "Failed to resolve domain payment integrations; creator_bid=%s",
+            domain_owner_bid,
+        )
+        return {}
+    return None
 
 
 def register_config_handler(app: Flask, path_prefix: str) -> Flask:
@@ -85,16 +102,14 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
     @bypass_token_validation
     @with_shifu_context()
     def get_runtime_config() -> Response:
-        # Course/account context selects commercial capabilities. Site branding
-        # is selected independently from the effective request domain.
+        # The legacy account selector may supply course-independent entitlements.
+        # Only an effective custom domain can select a merchant.
         explicit_creator_bid = str(request.args.get("creator_bid", "") or "").strip()
-        # A validated course/domain owner cannot be overridden by a caller's
-        # legacy account selector. Authoritative order ownership is unchanged.
         context_creator_bid = str(get_shifu_creator_bid() or "").strip()
         shifu_bid = str(get_shifu_context_snapshot().get("shifu_bid") or "")
         course_creator_bid = context_creator_bid if shifu_bid else ""
         creator_bid = context_creator_bid or explicit_creator_bid
-        request_host = _extract_request_host()
+        request_host = get_request_host()
         legal_urls = RuntimeLegalUrlsDTO(
             agreement=RuntimeLocalizedUrlDTO(
                 **{
@@ -148,18 +163,12 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
                     request_host or "-",
                 )
 
+        domain_lookup_failed = billing_enabled and runtime_billing is None
         if runtime_billing is None:
             runtime_billing = build_default_runtime_billing_context(
                 creator_bid=creator_bid,
                 request_host=request_host,
             )
-
-        domain_owner_bid = str(
-            getattr(runtime_billing.domain, "creator_bid", None) or ""
-        ).strip()
-        is_custom_domain = bool(
-            getattr(runtime_billing.domain, "is_custom_domain", False)
-        )
 
         branding = runtime_billing.branding
         logo_wide_url = branding.logo_wide_url or get_config("LOGO_WIDE_URL", "")
@@ -171,73 +180,42 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
         contact_us_url = branding.contact_us_url or get_config("CONTACT_US_URL", "")
         official_site_url = get_config("OFFICIAL_SITE_URL", "")
 
-        resolved_creator_bid = course_creator_bid or domain_owner_bid or creator_bid
         customization_capabilities = build_customization_capabilities(
             runtime_billing.entitlements
         )
-        public_integrations = {}
-        if resolved_creator_bid and is_creator_customization_enabled():
-            try:
-                public_integrations = resolve_creator_public_integrations(
-                    resolved_creator_bid
-                )
-            except Exception:
-                app.logger.exception(
-                    "Failed to resolve creator public integrations; creator_bid=%s",
-                    resolved_creator_bid,
-                )
-
-        custom_wechat_enabled = customization_capabilities.get("custom_wechat", False)
-        custom_payment_enabled = customization_capabilities.get("custom_payment", False)
-        custom_wechat = (
-            public_integrations.get("wechat_oauth", {}) if custom_wechat_enabled else {}
+        domain = runtime_billing.domain
+        public_integrations = (
+            {}
+            if domain_lookup_failed
+            else _domain_payment_integrations(
+                app,
+                domain.creator_bid if domain.is_custom_domain else None,
+                custom_payment_enabled=customization_capabilities["custom_payment"],
+            )
         )
-        custom_payment_channels = (
-            [
+        if public_integrations is not None:
+            payment_channels = [
                 provider
                 for provider in ("stripe", "alipay", "wechatpay")
                 if provider in public_integrations
             ]
-            if custom_payment_enabled
-            else []
-        )
-        # Custom domains are not registered in the WeChat Official Account
-        # console, so the OAuth redirect would fail with error 10003. Likewise,
-        # a creator using custom WeChat Pay without a matching custom WeChat
-        # OAuth app cannot use platform-issued openids for JSAPI charges.
-        # Disable the WeChat code flow (and hide the app id) in both cases;
-        # phone login works without an openid.
-        custom_wechat_app_id = str(custom_wechat.get("app_id") or "").strip()
-        custom_wechatpay_app_id = (
-            str(public_integrations.get("wechatpay", {}).get("app_id") or "").strip()
-            if custom_payment_enabled
-            else ""
-        )
-        custom_wechatpay_without_matching_oauth = (
-            custom_payment_enabled
-            and "wechatpay" in custom_payment_channels
-            and (
-                not custom_wechat_app_id
-                or (
-                    bool(custom_wechatpay_app_id)
-                    and custom_wechat_app_id != custom_wechatpay_app_id
-                )
+            stripe_enabled = "stripe" in payment_channels
+            stripe_publishable_key = str(
+                public_integrations.get("stripe", {}).get("publishable_key") or ""
             )
-        )
-        if is_custom_domain or custom_wechatpay_without_matching_oauth:
-            wechat_app_id = ""
         else:
-            wechat_app_id = custom_wechat_app_id or get_config("WECHAT_APP_ID", "")
-        payment_channels = (
-            custom_payment_channels
-            if custom_payment_enabled
-            else enabled_payment_provider_list()
-        )
-        stripe_publishable_key = (
-            str(public_integrations.get("stripe", {}).get("publishable_key") or "")
-            if custom_payment_enabled
-            else ""
-        ) or get_config("STRIPE_PUBLISHABLE_KEY", "")
+            payment_channels = enabled_payment_provider_list()
+            with without_shifu_context():
+                stripe_enabled = _to_bool(get_config("STRIPE_ENABLED", default=False))
+                stripe_publishable_key = get_config("STRIPE_PUBLISHABLE_KEY", "")
+
+        # Custom hosts cannot complete the platform WeChat OAuth redirect.
+        with without_shifu_context():
+            wechat_app_id = (
+                ""
+                if domain_lookup_failed or domain.is_custom_domain
+                else get_config("WECHAT_APP_ID", "")
+            )
 
         config = RuntimeConfigDTO(
             wechat_app_id=wechat_app_id,
@@ -247,13 +225,7 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
             billing_enabled=billing_enabled,
             billing_credit_precision=get_billing_credit_precision(),
             stripe_publishable_key=stripe_publishable_key,
-            stripe_enabled=(
-                "stripe" in custom_payment_channels
-                if custom_payment_enabled
-                else _to_bool(
-                    get_config("STRIPE_ENABLED", default=False), default=False
-                )
-            ),
+            stripe_enabled=stripe_enabled,
             payment_channels=payment_channels,
             pay_order_expire_seconds=_to_int(
                 get_config("PAY_ORDER_EXPIRE_TIME", 600),
@@ -293,11 +265,9 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
             legal_urls=legal_urls,
             entitlements=runtime_billing.entitlements,
             branding=runtime_billing.branding,
-            domain=runtime_billing.domain,
+            domain=domain,
             customization_capabilities=customization_capabilities,
-            payment_configuration_ready=(
-                custom_payment_enabled and bool(custom_payment_channels)
-            ),
+            payment_configuration_ready=bool(public_integrations and payment_channels),
         )
         return make_common_response(config)
 

@@ -36,6 +36,7 @@ from flaskr.service.billing.customization import (
 )
 from flaskr.service.billing.domains import (
     normalize_domain_host,
+    resolve_checkout_creator_bid,
     resolve_creator_bid_by_host,
     resolve_effective_custom_origin,
 )
@@ -170,6 +171,7 @@ __all__ = [
     "release_reserved_operation_credits",
     "requeue_credit_notification",
     "reserve_operation_credits",
+    "resolve_checkout_creator_bid",
     "resolve_creator_bid_by_host",
     "resolve_creator_limit_state",
     "resolve_creator_public_integrations",

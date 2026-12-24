@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from flaskr.common.shifu_context import clear_shifu_context, set_shifu_context
 from flaskr.dao import db
 from flaskr.service.common.storage import StorageUploadResult
 from flaskr.service.user import repository, user
@@ -89,11 +90,16 @@ def test_wechat_login_reuses_bound_account_even_when_guest_conversion_differs(
 
 
 @pytest.mark.parametrize("existing_conversion", [False, True])
+@pytest.mark.parametrize(
+    ("domain_owner", "expected_app"), [("", ""), ("school", "school-app")]
+)
 def test_wechat_login_binds_a_new_subject_to_the_guest_account(
     app: object,
     identity: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     existing_conversion: bool,
+    domain_owner: str,
+    expected_app: str,
 ) -> None:
     previous = (
         user.generate_temp_user(app, identity.temp_id) if existing_conversion else None
@@ -103,22 +109,30 @@ def test_wechat_login_binds_a_new_subject_to_the_guest_account(
         "get_wechat_access_token",
         Mock(return_value={"openid": "fresh-open", "unionid": "fresh-union"}),
     )
-    monkeypatch.setattr(user, "_context_wechat_app_id", lambda _app: "creator-app")
-    result = user.generate_temp_user(
-        app, identity.temp_id, wx_code="authorization-code"
+    monkeypatch.setattr(user, "resolve_checkout_creator_bid", lambda _app: domain_owner)
+    monkeypatch.setattr(
+        user, "resolve_creator_wechat_oauth_app_id", lambda owner: f"{owner}-app"
     )
+    set_shifu_context("shared-course", "course-owner")
+    try:
+        result = user.generate_temp_user(
+            app, identity.temp_id, wx_code="authorization-code"
+        )
+    finally:
+        clear_shifu_context()
     if previous:
         assert result.userInfo.user_id == previous.userInfo.user_id
     credentials = repository.list_credentials(
         user_bid=result.userInfo.user_id, provider_name="wechat"
     )
+    prefix = f"{expected_app}:" if expected_app else ""
     assert {credential.identifier for credential in credentials} == {
-        "creator-app:fresh-open",
-        "creator-app:fresh-union",
+        f"{prefix}fresh-open",
+        f"{prefix}fresh-union",
     }
     assert (
         repository.load_user_aggregate(result.userInfo.user_id).wechat_union_id_for_app(
-            "creator-app"
+            expected_app
         )
         == "fresh-union"
     )
@@ -197,10 +211,32 @@ def test_update_wechat_binding_is_idempotent_and_scoped_to_creator_app(
     )
 
 
+def test_platform_binding_is_saved_even_with_the_same_subject_on_another_app(
+    app: object, identity: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository.upsert_wechat_credentials(
+        app,
+        user_bid=identity.user_bid,
+        open_id="same-subject",
+        open_identifier="creator-app:same-subject",
+        union_id=None,
+    )
+    db.session.commit()
+    monkeypatch.setattr(
+        user, "get_wechat_access_token", Mock(return_value={"openid": "same-subject"})
+    )
+    monkeypatch.setattr(user, "_context_wechat_app_id", lambda _app: "")
+    user.update_user_open_id(app, identity.user_bid, "authorization-code")
+    assert {
+        credential.identifier
+        for credential in repository.list_credentials(user_bid=identity.user_bid)
+    } == {"creator-app:same-subject", "same-subject"}
+
+
 def test_wechat_configuration_errors_are_not_silently_replaced_by_platform_app(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(user, "get_context_creator_bid", lambda: " teacher ")
+    monkeypatch.setattr(user, "resolve_checkout_creator_bid", lambda _app: "teacher")
     resolver = Mock(side_effect=RuntimeError("integration unavailable"))
     monkeypatch.setattr(user, "resolve_creator_wechat_oauth_app_id", resolver)
     with pytest.raises(RuntimeError, match="integration unavailable"):

@@ -12,8 +12,19 @@ import pytest
 from cryptography.fernet import Fernet
 from flask import Flask
 from flaskr import dao
+from flaskr.common import shifu_context
+from flaskr.dao.uow import unit_of_work
+from flaskr.framework.plugin import plugin_manager
+from flaskr.service.billing import customization
+from flaskr.service.billing.consts import (
+    BILLING_DOMAIN_BINDING_STATUS_VERIFIED,
+    BILLING_DOMAIN_SSL_STATUS_ACTIVE,
+)
 from flaskr.service.billing.entitlements import grant_creator_manual_entitlement
-from flaskr.service.billing.models import BillingOrder
+from flaskr.service.billing.models import BillingDomainBinding, BillingOrder
+from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.config import config_overrides, get_config
+from flaskr.service.order import funs as order_funs
 from flaskr.service.order.consts import (
     ORDER_STATUS_INIT,
     ORDER_STATUS_REPRICING,
@@ -27,11 +38,18 @@ from flaskr.service.order.funs import (
     init_buy_record,
     query_buy_record,
 )
-from flaskr.service.order.models import Order, StripeOrder
+from flaskr.service.order.models import AlipayOrder, Order, StripeOrder
 from flaskr.service.order.payment_providers import PaymentCreationResult
+from flaskr.service.order.payment_providers.base import (
+    PaymentCancellationResult,
+    PaymentNotificationResult,
+)
+from flaskr.service.shifu.models import AiCourseAuth
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from flaskr.service.order.payment_providers.base import PaymentRequest
 
 
 def _reset_config_cache(*keys: str) -> None:
@@ -72,8 +90,6 @@ def test_legacy_order_purchase_flow_stays_on_order_tables(
     legacy_order_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flaskr.service.order import funs as order_funs
-
     def get_shifu_info(app: object, bid: str, preview_mode: object) -> SimpleNamespace:
         del app, bid, preview_mode
         return SimpleNamespace(
@@ -166,8 +182,6 @@ def test_zero_price_order_completes_with_market_channel_without_provider(
     enabled_payment_channels: str,
     expected_payment_channel: str,
 ) -> None:
-    from flaskr.service.order import funs as order_funs
-
     monkeypatch.setattr(order_funs, "get_shifu_creator_bid", lambda *_args: "u1")
     monkeypatch.setattr(order_funs, "set_shifu_context", lambda *_args: None)
     monkeypatch.setattr(
@@ -242,8 +256,6 @@ def test_successful_order_retry_does_not_reprice_purchase_history(
     legacy_order_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flaskr.service.order import funs as order_funs
-
     monkeypatch.setattr(order_funs, "get_shifu_creator_bid", lambda *_args: "u1")
     monkeypatch.setattr(order_funs, "set_shifu_context", lambda *_args: None)
     monkeypatch.setattr(
@@ -280,8 +292,6 @@ def test_repricing_order_retry_reuses_the_same_business_order(
     legacy_order_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flaskr.service.order import funs as order_funs
-
     monkeypatch.setattr(order_funs, "get_shifu_creator_bid", lambda *_args: "u1")
     monkeypatch.setattr(order_funs, "set_shifu_context", lambda *_args: None)
     monkeypatch.setattr(
@@ -445,15 +455,375 @@ def _make_fake_saas_model(fake_saas: _FakeSaasConfigFuncs) -> object:
     return FakeSaasUserConfig
 
 
+def _grant_site(app: Flask, owner: str, *, independent_payments: bool = True) -> None:
+    grant_creator_manual_entitlement(
+        app,
+        owner,
+        custom_payment_enabled=independent_payments,
+        custom_domain_enabled=True,
+    )
+    with unit_of_work():
+        dao.db.session.add(
+            BillingDomainBinding(
+                domain_binding_bid=f"{owner}-domain",
+                creator_bid=owner,
+                host=f"{owner}.example.com",
+                status=BILLING_DOMAIN_BINDING_STATUS_VERIFIED,
+                ssl_status=BILLING_DOMAIN_SSL_STATUS_ACTIVE,
+            )
+        )
+
+
+@pytest.fixture
+def school_checkout(
+    legacy_order_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Flask]:
+    """Exercise real domain bindings and credential versions with an offline store."""
+    fake_saas = _FakeSaasConfigFuncs()
+    monkeypatch.setattr(customization, "_saas_funcs", lambda **_kwargs: fake_saas)
+    monkeypatch.setattr(
+        customization, "_saas_model", lambda: _make_fake_saas_model(fake_saas)
+    )
+    monkeypatch.setattr(
+        customization,
+        "_config_owner_bid",
+        lambda integration_bid: fake_saas._by_bid[integration_bid]["user_bid"],
+    )
+    monkeypatch.setattr(customization, "is_creator_customization_enabled", lambda: True)
+    monkeypatch.setattr(
+        customization, "_probe_provider_credentials", lambda *_args, **_kwargs: None
+    )
+    legacy_order_app.config["CREATOR_INTEGRATION_ENCRYPTION_KEY"] = (
+        Fernet.generate_key().decode()
+    )
+    monkeypatch.setenv("BILL_ENABLED", "true")
+    _reset_config_cache("BILL_ENABLED")
+    monkeypatch.setattr(
+        order_funs, "get_shifu_creator_bid", lambda _app, _bid: "school"
+    )
+    monkeypatch.setattr(order_funs, "set_shifu_context", lambda *_args, **_kwargs: None)
+
+    def get_shifu_info(app: object, bid: str, preview_mode: object) -> SimpleNamespace:
+        del app, preview_mode
+        return SimpleNamespace(
+            bid=bid,
+            price=Decimal("99.00"),
+            title="Paid course",
+            description="Course checkout",
+        )
+
+    monkeypatch.setattr(
+        order_funs,
+        "get_shifu_info",
+        get_shifu_info,
+    )
+    monkeypatch.setattr(
+        order_funs, "apply_promo_campaigns", lambda *_args, **_kwargs: []
+    )
+
+    _grant_site(legacy_order_app, "school")
+    with (
+        config_overrides(
+            {
+                "HOST_URL": "https://learn.example.com",
+                "PATH_PREFIX": "/api",
+                "PAYMENT_CHANNELS_ENABLED": "alipay,wechatpay",
+                "ALIPAY_APP_ID": "platform",
+            }
+        ),
+        legacy_order_app.test_request_context(base_url="https://school.example.com"),
+    ):
+        yield legacy_order_app
+    _reset_config_cache("BILL_ENABLED")
+
+
+class _RecordingAlipay:
+    """Produce distinct QR codes and capture the actual credentials at provider I/O."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, str]] = []
+
+    def create_payment(
+        self, *, request: PaymentRequest, **_kwargs: object
+    ) -> PaymentCreationResult:
+        self.calls.append(("create", get_config("ALIPAY_APP_ID"), request.order_bid))
+        url = f"https://alipay.test/{request.order_bid}"
+        return PaymentCreationResult(
+            request.order_bid, {"qr_code": url}, extra={"qr_url": url}
+        )
+
+    def cancel_payment(
+        self, *, provider_reference: str, **_kwargs: object
+    ) -> PaymentCancellationResult:
+        self.calls.append(("cancel", get_config("ALIPAY_APP_ID"), provider_reference))
+        return PaymentCancellationResult(provider_reference, {}, "cancelled")
+
+    def sync_reference(
+        self, *, provider_reference: str, **_kwargs: object
+    ) -> PaymentNotificationResult:
+        self.calls.append(("sync", get_config("ALIPAY_APP_ID"), provider_reference))
+        return PaymentNotificationResult(provider_reference, "WAIT_BUYER_PAY", {})
+
+
+@pytest.fixture
+def shared_checkout(
+    school_checkout: Flask, monkeypatch: pytest.MonkeyPatch
+) -> tuple[_RecordingAlipay, str]:
+    """Share one paid course with sites using independent and platform settlement."""
+    app = school_checkout
+    monkeypatch.setattr(order_funs, "get_shifu_creator_bid", lambda *_: "teacher")
+    _grant_site(app, "teacher")
+    _grant_site(app, "academy", independent_payments=False)
+    with unit_of_work():
+        dao.db.session.add_all(
+            AiCourseAuth(
+                course_id="shared", user_id=site, status=1, auth_type='["view"]'
+            )
+            for site in ("school", "academy")
+        )
+    integrations = {}
+    for owner in ("teacher", "school"):
+        record = customization.save_creator_integration(
+            app,
+            owner,
+            "alipay",
+            {
+                "public_config": {"app_id": owner},
+                "secret_config": {
+                    "app_private_key": f"{owner}-private",
+                    "alipay_public_key": "ali-public",
+                },
+            },
+        )
+        integrations[owner] = record["integration_bid"]
+        assert (
+            customization.verify_creator_integration(
+                app, owner, "alipay", integrations[owner]
+            )["status"]
+            == "verified"
+        )
+    provider = _RecordingAlipay()
+    monkeypatch.setattr(order_funs, "get_payment_provider", lambda _name: provider)
+    return provider, integrations["school"]
+
+
+def _pay_alipay(app: Flask, order_id: str, host: str) -> BuyRecordDTO:
+    with app.test_request_context(
+        "/api/order/reqiure-to-pay",
+        base_url="https://learn.example.com",
+        headers={"X-Forwarded-Host": f"{host}, proxy.example.com"},
+        json={"order_id": order_id, "shifu_bid": "shared", "creator_bid": "teacher"},
+    ):
+        return generate_charge(
+            app,
+            order_id,
+            "alipay_qr",
+            "127.0.0.1",
+            payment_channel="alipay",
+            expected_user="learner",
+        )
+
+
+@pytest.mark.parametrize(
+    ("host", "merchant"),
+    [
+        ("learn.example.com", "platform"),
+        ("unbound.example.com", "platform"),
+        ("academy.example.com", "platform"),
+        ("SCHOOL.EXAMPLE.COM:443", "school"),
+    ],
+)
+def test_checkout_uses_site_merchant_and_keeps_course_owner(
+    legacy_order_app: Flask,
+    shared_checkout: tuple[_RecordingAlipay, str],
+    host: str,
+    merchant: str,
+) -> None:
+    provider, school_bid = shared_checkout
+    order = init_buy_record(legacy_order_app, "learner", "shared")
+    _pay_alipay(legacy_order_app, order.order_id, host)
+
+    assert [app_id for _, app_id, _ in provider.calls] == [merchant]
+    stored = Order.query.filter_by(order_bid=order.order_id).one()
+    assert (stored.creator_bid, stored.shifu_bid) == ("teacher", "shared")
+    assert stored.payment_integration_bid == (
+        school_bid if merchant == "school" else ""
+    )
+    assert stored.payment_creator_bid == ("school" if merchant == "school" else "")
+
+
+def test_platform_checkout_cannot_inherit_course_plugin_credentials(
+    legacy_order_app: Flask,
+    shared_checkout: tuple[_RecordingAlipay, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = legacy_order_app
+    provider, _ = shared_checkout
+    order = init_buy_record(app, "learner", "shared")
+    manager = plugin_manager.PluginManager(app)
+    manager.is_enabled = True
+
+    def course_config(
+        value: object, key: str, *_args: object, **_kwargs: object
+    ) -> object:
+        if key == "ALIPAY_APP_ID" and shifu_context.get_shifu_creator_bid():
+            return "course-owner"
+        return value
+
+    manager.register_extension("get_config", course_config)
+    monkeypatch.setattr(plugin_manager, "get_plugin_manager", lambda: manager)
+    monkeypatch.setattr(
+        order_funs, "set_shifu_context", shifu_context.set_shifu_context
+    )
+    try:
+        _pay_alipay(app, order.order_id, "learn.example.com")
+        assert provider.calls[0][:2] == ("create", "platform")
+        assert shifu_context.get_shifu_creator_bid() == "teacher"
+    finally:
+        shifu_context.clear_shifu_context()
+
+
+def test_unhinted_charge_uses_the_domains_only_channel(
+    legacy_order_app: Flask, shared_checkout: tuple[_RecordingAlipay, str]
+) -> None:
+    provider, _ = shared_checkout
+    order = init_buy_record(legacy_order_app, "learner", "shared")
+    with config_overrides({"PAYMENT_CHANNELS_ENABLED": "stripe"}):
+        charge = generate_charge(legacy_order_app, order.order_id, "", "127.0.0.1")
+    assert charge.payment_channel == "alipay"
+    assert provider.calls[0][:2] == ("create", "school")
+
+
+def test_domain_stripe_works_without_platform_stripe(
+    school_checkout: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = school_checkout
+    saved = customization.save_creator_integration(
+        app,
+        "school",
+        "stripe",
+        {
+            "public_config": {"publishable_key": "pk_test_school"},
+            "secret_config": {
+                "secret_key": "sk_test_school",
+                "webhook_secret": "whsec_test",
+            },
+        },
+    )
+    customization.verify_creator_integration(
+        app, "school", "stripe", saved["integration_bid"]
+    )
+    calls = []
+
+    def create_payment(*, request: PaymentRequest, app: Flask) -> PaymentCreationResult:
+        assert app is school_checkout
+        calls.append((request.channel, get_config("STRIPE_SECRET_KEY")))
+        return PaymentCreationResult(
+            "pi_school", {"client_secret": "local"}, client_secret="local"
+        )
+
+    monkeypatch.setattr(
+        order_funs,
+        "get_payment_provider",
+        lambda _: SimpleNamespace(create_payment=create_payment),
+    )
+    order_id = init_buy_record(app, "learner", "course").order_id
+    charge = generate_charge(app, order_id, "stripe:payment_intent", "127.0.0.1")
+    assert charge.payment_channel == "stripe"
+    assert calls == [("payment_intent", "sk_test_school")]
+    assert (
+        Order.query.filter_by(order_bid=order_id).one().payment_creator_bid == "school"
+    )
+
+
+def test_domain_must_have_access_to_the_order_course_before_payment(
+    legacy_order_app: Flask, shared_checkout: tuple[_RecordingAlipay, str]
+) -> None:
+    provider, _ = shared_checkout
+    with legacy_order_app.test_request_context(base_url="https://learn.example.com"):
+        order = init_buy_record(legacy_order_app, "learner", "private")
+    with pytest.raises(AppError) as exc:
+        _pay_alipay(legacy_order_app, order.order_id, "school.example.com")
+
+    assert exc.value.code == ERROR_CODE["server.shifu.shifuNotFound"]
+    assert provider.calls == []
+    assert (
+        Order.query.filter_by(order_bid=order.order_id).one().status
+        == ORDER_STATUS_INIT
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_host", "second_host", "old_merchant", "new_merchant"),
+    [
+        ("school.example.com", "learn.example.com", "school", "platform"),
+        ("learn.example.com", "school.example.com", "platform", "school"),
+        ("teacher.example.com", "school.example.com", "teacher", "school"),
+    ],
+)
+def test_cross_domain_retry_closes_old_qr_under_its_own_merchant(
+    legacy_order_app: Flask,
+    shared_checkout: tuple[_RecordingAlipay, str],
+    first_host: str,
+    second_host: str,
+    old_merchant: str,
+    new_merchant: str,
+) -> None:
+    app = legacy_order_app
+    provider, school_bid = shared_checkout
+    order_id = init_buy_record(app, "learner", "shared").order_id
+    first = _pay_alipay(app, order_id, first_host)
+    assert _pay_alipay(app, order_id, first_host).qr_url == first.qr_url
+    replacement = _pay_alipay(app, order_id, second_host)
+    assert replacement.qr_url != first.qr_url
+
+    old, new = (
+        AlipayOrder.query.filter_by(order_bid=order_id).order_by(AlipayOrder.id).all()
+    )
+    assert (old.status, new.status) == (3, 0)
+    assert provider.calls == [
+        ("create", old_merchant, old.provider_attempt_id),
+        ("cancel", old_merchant, old.provider_attempt_id),
+        ("create", new_merchant, new.provider_attempt_id),
+    ]
+    stored = Order.query.filter_by(order_bid=order_id).one()
+    assert stored.creator_bid == "teacher"
+    assert stored.payment_integration_bid == (
+        school_bid if new_merchant == "school" else ""
+    )
+
+
+@pytest.mark.parametrize("original_merchant", ["school", "teacher"])
+def test_sync_uses_original_merchant_after_domain_and_integration_change(
+    legacy_order_app: Flask,
+    shared_checkout: tuple[_RecordingAlipay, str],
+    original_merchant: str,
+) -> None:
+    app = legacy_order_app
+    provider, _ = shared_checkout
+    order_id = init_buy_record(app, "learner", "shared").order_id
+    _pay_alipay(app, order_id, f"{original_merchant}.example.com")
+    if original_merchant == "teacher":
+        # Before the migration, the course owner always owned the integration.
+        with unit_of_work():
+            Order.query.filter_by(order_bid=order_id).one().payment_creator_bid = ""
+    customization.disable_creator_integration(app, original_merchant, "alipay")
+    with app.test_request_context(base_url="https://learn.example.com"):
+        order_funs.sync_native_payment_order(app, order_id, expected_user="learner")
+
+    attempt = AlipayOrder.query.filter_by(order_bid=order_id).one()
+    assert provider.calls[-1] == (
+        "sync",
+        original_merchant,
+        attempt.provider_attempt_id,
+    )
+
+
+@pytest.mark.usefixtures("school_checkout")
 def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
     legacy_order_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flaskr.service.billing import customization
-    from flaskr.service.config import get_config
-    from flaskr.service.order import funs as order_funs
-
-    fake_saas = _FakeSaasConfigFuncs()
     provider_requests: list[dict[str, Any]] = []
 
     class FakeNativeProvider:
@@ -497,74 +867,11 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
                 extra={"credential": {"wx_pub_qr": "weixin://wxpay/test"}},
             )
 
-    monkeypatch.setattr(customization, "_saas_funcs", lambda **_kwargs: fake_saas)
-    monkeypatch.setattr(
-        customization, "_saas_model", lambda: _make_fake_saas_model(fake_saas)
-    )
-    monkeypatch.setattr(
-        customization,
-        "_config_owner_bid",
-        lambda integration_bid: fake_saas._by_bid[integration_bid]["user_bid"],
-    )
-    monkeypatch.setattr(customization, "is_creator_customization_enabled", lambda: True)
-    monkeypatch.setattr(
-        customization, "_probe_provider_credentials", lambda *_args, **_kwargs: None
-    )
-    legacy_order_app.config["CREATOR_INTEGRATION_ENCRYPTION_KEY"] = (
-        Fernet.generate_key().decode()
-    )
-    monkeypatch.setenv("HOST_URL", "https://learn.example.com")
-    monkeypatch.setenv("PATH_PREFIX", "/api")
-    monkeypatch.setenv(
-        "ALIPAY_WEBHOOK_URL", "https://learn.example.com/api/callback/alipay-notify"
-    )
-    monkeypatch.setenv(
-        "WECHATPAY_WEBHOOK_URL",
-        "https://learn.example.com/api/callback/wechatpay-notify",
-    )
-    _reset_config_cache(
-        "HOST_URL",
-        "PATH_PREFIX",
-        "ALIPAY_WEBHOOK_URL",
-        "WECHATPAY_WEBHOOK_URL",
-    )
-    monkeypatch.setattr(
-        order_funs,
-        "get_payment_provider",
-        FakeNativeProvider,
-    )
-    monkeypatch.setattr(
-        order_funs, "get_shifu_creator_bid", lambda _app, _bid: "teacher-pay-1"
-    )
-    monkeypatch.setattr(order_funs, "set_shifu_context", lambda *_args, **_kwargs: None)
-
-    def get_shifu_info(app: object, bid: str, preview_mode: object) -> SimpleNamespace:
-        del app, preview_mode
-        return SimpleNamespace(
-            bid=bid,
-            price=Decimal("99.00"),
-            title="Paid course",
-            description="Course checkout",
-        )
-
-    monkeypatch.setattr(
-        order_funs,
-        "get_shifu_info",
-        get_shifu_info,
-    )
-    monkeypatch.setattr(
-        order_funs, "apply_promo_campaigns", lambda *_args, **_kwargs: []
-    )
-
+    monkeypatch.setattr(order_funs, "get_payment_provider", FakeNativeProvider)
     with legacy_order_app.app_context():
-        grant_creator_manual_entitlement(
-            legacy_order_app,
-            "teacher-pay-1",
-            custom_payment_enabled=True,
-        )
         alipay = customization.save_creator_integration(
             legacy_order_app,
-            "teacher-pay-1",
+            "school",
             "alipay",
             {
                 "public_config": {"app_id": "ali-app-id"},
@@ -577,7 +884,7 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
         assert (
             customization.verify_creator_integration(
                 legacy_order_app,
-                "teacher-pay-1",
+                "school",
                 "alipay",
                 alipay["integration_bid"],
             )["status"]
@@ -585,7 +892,7 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
         )
         wechatpay = customization.save_creator_integration(
             legacy_order_app,
-            "teacher-pay-1",
+            "school",
             "wechatpay",
             {
                 "public_config": {
@@ -603,7 +910,7 @@ def test_creator_payment_config_smoke_supports_alipay_and_wechatpay_checkout(
         assert (
             customization.verify_creator_integration(
                 legacy_order_app,
-                "teacher-pay-1",
+                "school",
                 "wechatpay",
                 wechatpay["integration_bid"],
             )["status"]
@@ -678,8 +985,6 @@ def test_legacy_stripe_checkout_urls_are_derived_from_host_url(
     legacy_order_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flaskr.service.order import funs as order_funs
-
     monkeypatch.setenv("HOST_URL", "https://learn.example.com")
     monkeypatch.setenv("PATH_PREFIX", "/api")
     monkeypatch.setenv(
@@ -774,81 +1079,15 @@ def test_legacy_stripe_checkout_urls_are_derived_from_host_url(
     assert raw_order.checkout_session_id == "cs_legacy_test"
 
 
+@pytest.mark.usefixtures("school_checkout")
 def test_custom_wechatpay_only_blocks_unmatched_jsapi_and_unconfigured_alipay(
     legacy_order_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from cryptography.fernet import Fernet
-    from flaskr.service.billing import customization as billing_customization
-    from flaskr.service.billing.entitlements import grant_creator_manual_entitlement
-    from flaskr.service.common.models import ERROR_CODE, AppError
-    from flaskr.service.order import funs as order_funs
-
-    fake_saas = _FakeSaasConfigFuncs()
-    monkeypatch.setattr(
-        billing_customization, "_saas_funcs", lambda **_kwargs: fake_saas
-    )
-    monkeypatch.setattr(
-        billing_customization,
-        "_saas_model",
-        lambda: _make_fake_saas_model(fake_saas),
-    )
-    monkeypatch.setattr(
-        billing_customization,
-        "_config_owner_bid",
-        lambda integration_bid: fake_saas._by_bid[integration_bid]["user_bid"],
-    )
-    monkeypatch.setattr(
-        billing_customization, "is_creator_customization_enabled", lambda: True
-    )
-    monkeypatch.setattr(
-        billing_customization,
-        "_probe_provider_credentials",
-        lambda *_args, **_kwargs: None,
-    )
-    legacy_order_app.config["CREATOR_INTEGRATION_ENCRYPTION_KEY"] = (
-        Fernet.generate_key().decode("ascii")
-    )
-    monkeypatch.setenv("HOST_URL", "https://learn.example.com")
-    monkeypatch.setenv("PAYMENT_CHANNELS_ENABLED", "alipay,wechatpay")
-    _reset_config_cache(
-        "HOST_URL",
-        "PAYMENT_CHANNELS_ENABLED",
-    )
-    monkeypatch.setattr(
-        order_funs, "get_shifu_creator_bid", lambda _app, _bid: "creator-1"
-    )
-    monkeypatch.setattr(order_funs, "set_shifu_context", lambda *_args, **_kwargs: None)
-
-    def _fake_shifu_info(
-        _app: object, bid: str, preview_mode: object = False
-    ) -> SimpleNamespace:
-        del preview_mode
-        return SimpleNamespace(
-            bid=bid,
-            price=Decimal("99.00"),
-            title="Paid course",
-            description="Course checkout",
-        )
-
-    monkeypatch.setattr(
-        order_funs,
-        "get_shifu_info",
-        _fake_shifu_info,
-    )
-    monkeypatch.setattr(
-        order_funs, "apply_promo_campaigns", lambda *_args, **_kwargs: []
-    )
-
     with legacy_order_app.app_context():
-        grant_creator_manual_entitlement(
+        wechatpay = customization.save_creator_integration(
             legacy_order_app,
-            "creator-1",
-            custom_payment_enabled=True,
-        )
-        wechatpay = billing_customization.save_creator_integration(
-            legacy_order_app,
-            "creator-1",
+            "school",
             "wechatpay",
             {
                 "public_config": {
@@ -865,9 +1104,9 @@ def test_custom_wechatpay_only_blocks_unmatched_jsapi_and_unconfigured_alipay(
             },
         )
         assert (
-            billing_customization.verify_creator_integration(
+            customization.verify_creator_integration(
                 legacy_order_app,
-                "creator-1",
+                "school",
                 "wechatpay",
                 wechatpay["integration_bid"],
             )["status"]
@@ -903,8 +1142,8 @@ def test_custom_wechatpay_only_blocks_unmatched_jsapi_and_unconfigured_alipay(
         order_funs,
         "load_user_aggregate",
         lambda _user_bid: SimpleNamespace(
-            wechat_open_id_for_app=lambda app_id: (
-                "platform-openid" if not app_id else f"openid-for-{app_id}"
+            wechat_open_id_for_app=lambda app_id, *, strict=False: (
+                f"openid-for-{app_id}" if strict and app_id else "platform-openid"
             )
         ),
     )

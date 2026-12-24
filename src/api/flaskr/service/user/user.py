@@ -11,10 +11,12 @@ import uuid
 
 from flask import Flask
 from flaskr.api.wechat import get_wechat_access_token
-from flaskr.common.shifu_context import get_shifu_creator_bid as get_context_creator_bid
 from flaskr.dao import db, uow
 from flaskr.dao.uow import app_context_scope, unit_of_work
-from flaskr.service.billing.api import resolve_creator_wechat_oauth_app_id
+from flaskr.service.billing.api import (
+    resolve_checkout_creator_bid,
+    resolve_creator_wechat_oauth_app_id,
+)
 from flaskr.service.common.dtos import USER_STATE_UNREGISTERED, UserToken
 from flaskr.service.common.models import raise_error
 from flaskr.service.common.oss_utils import (
@@ -76,7 +78,9 @@ def generate_temp_user(
                 wx_openid = wx_data.get("openid", "")
                 wx_unionid = wx_data.get("unionid", "")
         wx_open_identifier, wx_union_identifier = _wechat_identifiers(
-            _context_wechat_app_id(app), wx_openid, wx_unionid
+            _context_wechat_app_id(app) if wx_openid or wx_unionid else "",
+            wx_openid,
+            wx_unionid,
         )
         if not convert_user:
             if wx_openid != "":
@@ -172,7 +176,10 @@ def update_user_open_id(app: Flask, user_id: str, wx_code: str) -> str:
         )
         # Compare within the same WeChat app: an open ID this account holds for
         # another app is a different binding, not a stale copy of this one.
-        if wx_openid and aggregate.wechat_open_id_for_app(wx_app_id) != wx_openid:
+        if (
+            wx_openid
+            and aggregate.wechat_open_id_for_app(wx_app_id, strict=True) != wx_openid
+        ):
             upsert_wechat_credentials(
                 app,
                 user_bid=aggregate.user_bid,
@@ -187,8 +194,8 @@ def update_user_open_id(app: Flask, user_id: str, wx_code: str) -> str:
 
 
 def _context_wechat_app_id(app: Flask) -> str:
-    """Return the WeChat OAuth app the current shifu context signs learners in with."""
-    creator_bid = str(get_context_creator_bid() or "").strip()
+    """Scope learner WeChat credentials to the checkout domain's OAuth app."""
+    creator_bid = resolve_checkout_creator_bid(app)
     if not creator_bid:
         return ""
     try:

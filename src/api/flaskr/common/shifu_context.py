@@ -13,7 +13,7 @@ from functools import wraps
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from flask import Flask
 
@@ -68,6 +68,17 @@ def apply_shifu_context_snapshot(snapshot: dict[str, object] | None) -> None:
         _context_local.shifu_bid = snapshot.get("shifu_bid")
     if "shifu_creator_bid" in snapshot:
         _context_local.shifu_creator_bid = snapshot.get("shifu_creator_bid")
+
+
+@contextlib.contextmanager
+def without_shifu_context() -> Iterator[None]:
+    """Keep course-scoped config extensions out of domain and platform reads."""
+    previous = get_shifu_context_snapshot()
+    clear_shifu_context()
+    try:
+        yield
+    finally:
+        apply_shifu_context_snapshot(previous)
 
 
 def _get_shifu_creator_bid_cached(app: object, shifu_bid: str) -> str | None:
@@ -173,12 +184,16 @@ def require_domain_course_access(
     raise_error("server.shifu.shifuNotFound")
 
 
-def _extract_request_host(request: object) -> str | None:
+def get_request_host() -> str:
+    """Read the same ingress host for course access, runtime config and checkout."""
+    from flask import has_request_context, request
+
+    if not has_request_context():
+        return ""
     forwarded_host = str(request.headers.get("X-Forwarded-Host", "") or "").strip()
     if forwarded_host:
         return forwarded_host.split(",", 1)[0].strip()
-    request_host = str(getattr(request, "host", "") or "").strip()
-    return request_host or None
+    return str(request.host or "").strip()
 
 
 def with_shifu_context(
@@ -232,7 +247,7 @@ def with_shifu_context(
                 set_shifu_context(shifu_bid, creator_bid)
                 if app is not None:
                     host_creator_bid = _resolve_host_creator_bid(
-                        app, _extract_request_host(request) or ""
+                        app, get_request_host()
                     )
                     if host_creator_bid:
                         require_domain_course_access(
@@ -242,8 +257,7 @@ def with_shifu_context(
                 # Host-based context is best effort for custom domain routing.
                 with contextlib.suppress(Exception):
                     app = current_app._get_current_object()
-                    host = _extract_request_host(request)
-                    creator_bid = _resolve_host_creator_bid(app, host or "")
+                    creator_bid = _resolve_host_creator_bid(app, get_request_host())
                     if creator_bid:
                         set_shifu_context(None, creator_bid)
 

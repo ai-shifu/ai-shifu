@@ -55,6 +55,13 @@ class Order(db.Model):
         comment="Course owner identifier",
         index=True,
     )
+    payment_creator_bid = Column(
+        String(36),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="Domain account owning the payment integration",
+    )
     payment_integration_bid = Column(
         String(36),
         nullable=False,
@@ -107,6 +114,13 @@ class Order(db.Model):
         comment="Update time",
         onupdate=now_utc,
     )
+
+    @property
+    def payment_owner_bid(self) -> str:
+        """Use the course owner only for legacy independent-payment snapshots."""
+        if not self.payment_integration_bid:
+            return ""
+        return str(self.payment_creator_bid or self.creator_bid or "")
 
 
 class PingxxOrder(db.Model):

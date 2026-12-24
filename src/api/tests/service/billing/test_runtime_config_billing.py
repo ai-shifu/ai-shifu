@@ -54,6 +54,7 @@ def runtime_config_client(monkeypatch: object) -> Iterator[FlaskClient]:
     config_values = {
         "WECHAT_APP_ID": "wechat-app-1",
         "BILL_ENABLED": True,
+        "CREATOR_CUSTOMIZATION_ENABLED": True,
         "BILL_CREDIT_PRECISION": 4,
         "STRIPE_PUBLISHABLE_KEY": "pk_test_global",
         "STRIPE_ENABLED": True,
@@ -103,6 +104,10 @@ def runtime_config_client(monkeypatch: object) -> Iterator[FlaskClient]:
     )
     monkeypatch.setattr(
         "flaskr.service.billing.domains.get_config",
+        lambda key, default="": config_values.get(key, default),
+    )
+    monkeypatch.setattr(
+        "flaskr.service.billing.customization.get_config",
         lambda key, default="": config_values.get(key, default),
     )
     monkeypatch.setattr(
@@ -268,7 +273,6 @@ def test_runtime_config_hides_creator_keys_without_matching_capability(
     runtime_config_client: object,
     monkeypatch: object,
 ) -> None:
-    monkeypatch.setattr(config_route, "is_creator_customization_enabled", lambda: True)
     monkeypatch.setattr(
         config_route,
         "resolve_creator_public_integrations",
@@ -478,13 +482,15 @@ def test_customer_site_branding_does_not_depend_on_the_requested_account(
 
 
 @pytest.mark.parametrize("creator_bid", ["creator-1", "creator-2"])
-@pytest.mark.parametrize("host", ["app.example.com", "creator.example.com"])
+@pytest.mark.parametrize(
+    "host", ["app.example.com", "creator.example.com", "inactive.example.com"]
+)
 @pytest.mark.parametrize("host_context_available", [True, False])
 @pytest.mark.parametrize(
     ("course", "owner"),
     [(None, None), ("shifu-1", "creator-1"), ("shared", "creator-2")],
 )
-def test_domain_branding_preserves_the_validated_payment_context(
+def test_only_an_effective_custom_domain_can_select_a_creator_checkout(
     runtime_config_client: object,
     monkeypatch: object,
     creator_bid: str,
@@ -505,17 +511,12 @@ def test_domain_branding_preserves_the_validated_payment_context(
                 course_id="shared", user_id="creator-1", status=1, auth_type='["view"]'
             )
         )
-        for row in BillingEntitlement.query.all():
-            row.feature_payload = {
-                **(row.feature_payload or {}),
-                "custom_payment_enabled": True,
-            }
+        row = BillingEntitlement.query.filter_by(creator_bid="creator-1").one()
+        row.feature_payload = {
+            **(row.feature_payload or {}),
+            "custom_payment_enabled": True,
+        }
         dao.db.session.commit()
-    monkeypatch.setattr(config_route, "is_creator_customization_enabled", lambda: True)
-    monkeypatch.setattr(
-        "flaskr.service.billing.customization.is_creator_customization_enabled",
-        lambda: True,
-    )
     requested_accounts = []
 
     def integrations(account_bid: str) -> dict[str, dict[str, str]]:
@@ -534,20 +535,115 @@ def test_domain_branding_preserves_the_validated_payment_context(
         headers={"Host": host},
     ).get_json(force=True)["data"]
 
-    expected_creator_bid = owner or (
-        "creator-1" if host == "creator.example.com" else creator_bid
-    )
-    assert requested_accounts == [expected_creator_bid]
-    assert payload["stripePublishableKey"] == f"pk_{expected_creator_bid}"
-    assert payload["paymentChannels"] == ["stripe"]
-    assert payload["paymentConfigurationReady"] is True
+    custom_checkout = host == "creator.example.com"
+    expected_creator_bid = owner or ("creator-1" if custom_checkout else creator_bid)
     assert payload["entitlements"]["branding_enabled"] is (
         expected_creator_bid == "creator-1"
     )
-    if host == "app.example.com":
-        _assert_global_site_branding(payload)
-    else:
+    if custom_checkout:
         assert payload["logoWideUrl"] == "https://cdn.example.com/creator-wide.png"
+        assert payload["stripePublishableKey"] == "pk_creator-1"
+        assert payload["paymentChannels"] == ["stripe"]
+        assert requested_accounts == ["creator-1"]
+    else:
+        _assert_global_site_branding(payload)
+        assert payload["stripePublishableKey"] == "pk_test_global"
+        assert payload["paymentChannels"] == ["alipay", "wechatpay", "stripe"]
+        assert requested_accounts == []
+    assert payload["entitlements"]["custom_payment_enabled"] is custom_checkout
+    assert payload["customizationCapabilities"]["custom_payment"] is custom_checkout
+    assert payload["paymentConfigurationReady"] is custom_checkout
+    assert payload["stripeEnabled"] is True
+
+
+@pytest.mark.parametrize("domain_payment_enabled", [False, True])
+def test_shared_course_cannot_supply_missing_domain_payment_configuration(
+    runtime_config_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    domain_payment_enabled: bool,
+) -> None:
+    with runtime_config_client.application.app_context():
+        dao.db.session.add(
+            AiCourseAuth(
+                course_id="shared", user_id="creator-1", status=1, auth_type='["view"]'
+            )
+        )
+        for row in BillingEntitlement.query.all():
+            row.feature_payload = {
+                **(row.feature_payload or {}),
+                "custom_payment_enabled": (
+                    domain_payment_enabled if row.creator_bid == "creator-1" else True
+                ),
+            }
+        dao.db.session.commit()
+    monkeypatch.setattr(
+        "flaskr.service.billing.customization._active_version_bid",
+        lambda bid, provider: (
+            "course-stripe" if (bid, provider) == ("creator-2", "stripe") else ""
+        ),
+    )
+    monkeypatch.setattr(
+        config_route,
+        "resolve_creator_public_integrations",
+        lambda bid: (
+            {"stripe": {"publishable_key": "pk_course"}} if bid == "creator-2" else {}
+        ),
+    )
+    payload = runtime_config_client.get(
+        "/api/runtime-config?shifu_bid=shared&creator_bid=creator-2",
+        headers={"Host": "creator.example.com"},
+    ).get_json(force=True)["data"]
+
+    assert payload["paymentChannels"] == (
+        [] if domain_payment_enabled else ["alipay", "wechatpay", "stripe"]
+    )
+    assert payload["stripeEnabled"] is not domain_payment_enabled
+    assert payload["stripePublishableKey"] == (
+        "" if domain_payment_enabled else "pk_test_global"
+    )
+    assert payload["paymentConfigurationReady"] is False
+    assert payload["entitlements"]["custom_payment_enabled"] is domain_payment_enabled
+
+
+@pytest.mark.parametrize("cause", ["entitlement_lost", "switch_off", "lookup_failed"])
+def test_domain_with_unavailable_merchant_cannot_advertise_platform_fallback(
+    runtime_config_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    cause: str,
+) -> None:
+    if cause == "switch_off":
+        with runtime_config_client.application.app_context():
+            row = BillingEntitlement.query.filter_by(creator_bid="creator-1").one()
+            row.feature_payload = {
+                **row.feature_payload,
+                "custom_payment_enabled": True,
+            }
+            dao.db.session.commit()
+        monkeypatch.setattr(
+            "flaskr.service.billing.customization.is_creator_customization_enabled",
+            lambda: False,
+        )
+
+    def active_version(bid: str, provider: str) -> str:
+        if cause == "lookup_failed":
+            message = "Integration store unavailable"
+            raise RuntimeError(message)
+        return "active" if (bid, provider) == ("creator-1", "alipay") else ""
+
+    monkeypatch.setattr(
+        "flaskr.service.billing.customization._active_version_bid", active_version
+    )
+    payload = runtime_config_client.get(
+        "/api/runtime-config?shifu_bid=shifu-1",
+        headers={"Host": "creator.example.com"},
+    ).get_json(force=True)["data"]
+
+    assert payload["customizationCapabilities"]["custom_payment"] is False
+    assert payload["paymentChannels"] == []
+    assert payload["paymentConfigurationReady"] is False
+    assert payload["stripeEnabled"] is False
+    assert payload["stripePublishableKey"] == ""
+    assert payload["logoWideUrl"] == "https://cdn.example.com/creator-wide.png"
 
 
 def test_legacy_account_selector_cannot_override_the_requested_course_owner(
@@ -871,6 +967,9 @@ def test_runtime_config_falls_back_when_billing_context_build_fails(
     payload = response.get_json(force=True)["data"]
 
     assert payload["billingEnabled"] is True
+    assert payload["paymentChannels"] == []
+    assert payload["stripePublishableKey"] == ""
+    assert payload["enableWechatCode"] is False
     assert payload["logoWideUrl"] == "https://cdn.example.com/global-wide.png"
     assert payload["logoSquareUrl"] == "https://cdn.example.com/global-square.png"
     assert payload["faviconUrl"] == "https://cdn.example.com/global-favicon.ico"
@@ -896,85 +995,43 @@ def test_runtime_config_falls_back_when_billing_context_build_fails(
     }
 
 
-@pytest.mark.parametrize(
-    (
-        "custom_wechat_enabled",
-        "public_integrations",
-        "expected_app_id",
-        "expected_code",
-    ),
-    [
-        (
-            False,
-            {"wechatpay": {"app_id": "wx-creator-app", "mch_id": "mch-test"}},
-            "",
-            False,
-        ),
-        (
-            True,
-            {
-                "wechat_oauth": {"app_id": "wx-other-oauth"},
-                "wechatpay": {"app_id": "wx-creator-app", "mch_id": "mch-test"},
-            },
-            "",
-            False,
-        ),
-        (
-            True,
-            {
-                "wechat_oauth": {"app_id": "wx-creator-app"},
-                "wechatpay": {"app_id": "wx-creator-app", "mch_id": "mch-test"},
-            },
-            "wx-creator-app",
-            True,
-        ),
-    ],
-    ids=[
-        "custom_wechatpay_without_oauth_disables_platform_jsapi",
-        "custom_wechatpay_with_mismatched_oauth_disables_jsapi",
-        "custom_wechatpay_with_matching_oauth_keeps_creator_jsapi",
-    ],
-)
-def test_runtime_config_gates_wechat_code_for_custom_wechatpay_on_main_host(
-    runtime_config_client: object,
-    monkeypatch: object,
-    custom_wechat_enabled: bool,
-    public_integrations: dict[str, dict[str, str]],
-    expected_app_id: str,
-    expected_code: bool,
+@pytest.mark.parametrize("host", ["app.example.com", "creator.example.com"])
+@pytest.mark.parametrize("creator_oauth_app", ["", "wx-other", "wx-creator-app"])
+def test_wechat_oauth_follows_the_site_even_with_creator_wechat_pay(
+    runtime_config_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    creator_oauth_app: str,
 ) -> None:
-    app = runtime_config_client.application
-    with app.app_context():
+    with runtime_config_client.application.app_context():
         entitlement = BillingEntitlement.query.filter_by(creator_bid="creator-1").one()
         entitlement.feature_payload = {
             **(entitlement.feature_payload or {}),
             "custom_payment_enabled": True,
-            "custom_wechat_enabled": custom_wechat_enabled,
+            "custom_wechat_enabled": bool(creator_oauth_app),
         }
         dao.db.session.commit()
 
+    integrations = {"wechatpay": {"app_id": "wx-creator-app"}}
+    if creator_oauth_app:
+        integrations["wechat_oauth"] = {"app_id": creator_oauth_app}
     monkeypatch.setattr(
-        "flaskr.service.billing.customization.is_creator_customization_enabled",
-        lambda: True,
+        config_route, "resolve_creator_public_integrations", lambda _bid: integrations
     )
-    monkeypatch.setattr(
-        config_route,
-        "is_creator_customization_enabled",
-        lambda: True,
-    )
-    monkeypatch.setattr(
-        config_route,
-        "resolve_creator_public_integrations",
-        lambda creator_bid: public_integrations if creator_bid == "creator-1" else {},
-    )
-
-    response = runtime_config_client.get(
+    payload = runtime_config_client.get(
         "/api/runtime-config?shifu_bid=shifu-1",
-        headers={"Host": "app.example.com"},
-    )
-    payload = response.get_json(force=True)["data"]
+        headers={"Host": "internal.example.com", "X-Forwarded-Host": f"{host}, proxy"},
+    ).get_json(force=True)["data"]
 
-    assert payload["domain"]["is_custom_domain"] is False
-    assert payload["paymentChannels"] == ["wechatpay"]
-    assert payload["wechatAppId"] == expected_app_id
-    assert payload["enableWechatCode"] is expected_code
+    assert payload["entitlements"]["custom_wechat_enabled"] is bool(creator_oauth_app)
+    if host == "creator.example.com":
+        assert payload["paymentChannels"] == ["wechatpay"]
+        assert payload["stripeEnabled"] is False
+        assert payload["stripePublishableKey"] == ""
+        assert payload["paymentConfigurationReady"] is True
+        assert payload["wechatAppId"] == ""
+        assert payload["enableWechatCode"] is False
+    else:
+        assert payload["paymentChannels"] == ["alipay", "wechatpay", "stripe"]
+        assert payload["wechatAppId"] == "wechat-app-1"
+        assert payload["enableWechatCode"] is True

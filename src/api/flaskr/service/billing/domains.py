@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import dns.resolver
+from flaskr.common.shifu_context import get_request_host
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import raise_error, raise_param_error
@@ -39,6 +40,7 @@ from .dtos import (
 )
 from .entitlements import resolve_creator_entitlement_state
 from .models import BillingDomainBinding
+from .primitives import is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .value_objects import JsonObjectMap
 
@@ -331,6 +333,15 @@ def resolve_runtime_domain_result(
                 "pending",
             ),
         )
+
+
+def resolve_checkout_creator_bid(app: Flask) -> str:
+    """Select the effective domain account, leaving platform checkout unscoped."""
+    host = get_request_host()
+    if not host or not is_billing_enabled():
+        return ""
+    domain = resolve_runtime_domain_result(app, host)
+    return str(domain.creator_bid or "") if domain.is_custom_domain else ""
 
 
 def _is_official_host(host: str) -> bool:
