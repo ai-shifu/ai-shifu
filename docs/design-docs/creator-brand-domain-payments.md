@@ -75,9 +75,10 @@ learner's order. Denials return course not found. Visitors retain their own
 preview and payment requirements.
 
 The effective request host selects the payment channels, Stripe publishable
-key and checkout credentials. Ingress must overwrite `X-Forwarded-Host` with
-the original public host. Direct requests use `Host`. Neither a course ID nor
-the legacy `creator_bid` selector can choose a merchant.
+key and checkout credentials. The API reads the first `X-Forwarded-Host`
+value when present and otherwise uses `Host`. An incorrect forwarded host
+can select the wrong merchant. Neither a course ID nor the legacy
+`creator_bid` selector can choose a merchant.
 
 | Request site | Learner checkout |
 | --- | --- |

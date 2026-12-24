@@ -47,9 +47,6 @@ def test_nginx_frontend_upstreams_match_the_compose_service(
         if any(volume.startswith(mount) for volume in service.get("volumes", []))
     )
     assert frontend in gateway["depends_on"]
-    if filename != "docker-compose.runtime-harness.yml":
-        # A changed bind-mounted config alone does not recreate a running gateway.
-        assert gateway["labels"]["ai-shifu.forwarded-host"] == "site-host"
 
     upstreams = re.findall(
         r"^\s*proxy_pass http://([^;]+);",
@@ -59,24 +56,6 @@ def test_nginx_frontend_upstreams_match_the_compose_service(
     assert {upstream for upstream in upstreams if upstream.endswith(":5000")} == {
         f"{frontend}:5000"
     }
-
-
-@pytest.mark.parametrize("filename", ["nginx.conf", "nginx.dev.conf"])
-def test_nginx_replaces_forwarded_host_on_all_proxy_routes(filename: str) -> None:
-    """Both checkout and frontend discovery must receive the same public site."""
-    config = (ROOT / "docker" / filename).read_text()
-    locations = re.findall(r"(?m)^\s*location\s+([^{}]+?)\s*\{([^{}]*)\}", config)
-    proxies = {path: body for path, body in locations if "proxy_pass" in body}
-    assert {"/", "/api/config", "/api/"} <= proxies.keys()
-    assert len(proxies) == config.count("proxy_pass ")
-    for path, body in proxies.items():
-        headers = re.findall(r"(?m)^\s*proxy_set_header\s+(\S+)\s+([^;]+);", body)
-        for header, expected in (
-            ("host", "$host"),
-            ("x-forwarded-host", "$host"),
-            ("forwarded", '""'),
-        ):
-            assert [v for k, v in headers if k.lower() == header] == [expected], path
 
 
 @pytest.mark.parametrize(

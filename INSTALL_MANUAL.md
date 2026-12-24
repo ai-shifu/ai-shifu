@@ -122,19 +122,6 @@ These variables are essential for the application to run:
 
 #### Trusted reverse proxies and client IPs
 
-The public hostname selects the site brand and the learner checkout account.
-Configure each external reverse proxy or CDN to validate the public host
-against the sites it serves and preserve it in `Host` when forwarding to
-the bundled nginx gateway. For example, use `proxy_set_header Host $host`
-on a public nginx virtual host that accepts only those sites. Restrict access
-to the gateway to that proxy when it terminates public traffic.
-
-The bundled gateway replaces `X-Forwarded-Host` with its normalized request
-host and removes `Forwarded` on both web and API routes. Sending an internal
-`Host` and supplying the public hostname only in `X-Forwarded-Host` will lose
-the customer domain. A custom ingress that replaces the bundled gateway must
-apply the same policy.
-
 The backend ignores `X-Forwarded-For` unless the immediate connection comes
 from a network listed in `TRUSTED_PROXY_CIDRS`. The backend default is empty
 because proxy addresses differ between deployments. The bundled Compose files
