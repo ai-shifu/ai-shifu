@@ -13,6 +13,9 @@ permissions, 15-second DSL timeout, grouping rules and billing calculations.
   DSL and Web statements on synthetic data.
 - [x] 2026-12-24 03:55 UTC: Verified the model and migration contracts,
   partial MySQL recovery, downgrade, re-upgrade and query result parity.
+- [x] 2026-12-24 04:13 UTC: Combined the five indexes into one revision.
+  The MySQL index inventory matched the previous two-step upgrade exactly.
+  A single downgrade restored the parent inventory and re-upgrade matched again.
 
 ## Surprises & Discoveries
 
@@ -24,7 +27,9 @@ the covering index. Both equality columns precede the grouping key.
 
 ## Decision Log
 
-Keep revision `e728d6ac21df` intact. Only add non-unique indexes that the
+Ship all five indexes in `13303dabc4dd` directly after `cd0e94cc68b1`.
+Keep the final revision ID so databases that tested the full branch already
+have the intended schema. Only add non-unique indexes that the
 optimizer selects on representative data without hints. Retain the individual
 lookup indexes and the course-memory locking index. Put status and channel
 before the time range for the progress funnel and payment breakdown,
@@ -62,13 +67,13 @@ Both surfaces share the backend models and Alembic history.
 
 ## Plan of Work
 
-Compare progress, payment channel, profile and ledger plans on synthetic data.
-Update the owning models and generate the next migration. Test model parity,
+Compare question, progress, payment channel, profile and ledger plans on
+synthetic data. Update the owning models and generate one migration. Test model parity,
 old writes, recovery and rollback. Keep SQL changes out of this work.
 
 ## Concrete Steps
 
-In `src/api`, upgrade an isolated MySQL database to the question revision,
+In `src/api`, upgrade an isolated MySQL database to `cd0e94cc68b1`,
 seed multiple courses, and capture results and `EXPLAIN ANALYZE` plans.
 Run `FLASK_APP=app.py flask db migrate -m "index creator dashboard aggregates"`
 and remove unrelated autogeneration differences. Test the resulting upgrade,
@@ -85,9 +90,9 @@ that downgrading removes only the added indexes. Check the Alembic head.
 Run one Alembic process during low traffic. MySQL commits DDL per statement.
 Check available space, metadata locks, replica lag and write latency.
 Revision `13303dabc4dd` recognizes completed operations on retry and stops
-on conflicting definitions. Inspect the conflict before retrying. Downgrade
-to `e728d6ac21df` to remove just the four additional indexes. Verify the
-plans again once the analytics replica has caught up.
+on conflicting definitions. Inspect the conflict before retrying. A downgrade
+to `cd0e94cc68b1` removes all five indexes in reverse order. Verify the plans
+again once the analytics replica has caught up.
 
 ## Interfaces and Dependencies
 

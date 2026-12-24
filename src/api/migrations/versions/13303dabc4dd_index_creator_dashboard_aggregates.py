@@ -1,7 +1,7 @@
 """Index creator dashboard aggregates.
 
 Revision ID: 13303dabc4dd
-Revises: e728d6ac21df
+Revises: cd0e94cc68b1
 Create Date: 2026-12-24 03:51:04.860085
 
 MySQL commits each ALTER separately. When a later build fails, retry only
@@ -12,11 +12,25 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "13303dabc4dd"
-down_revision = "e728d6ac21df"
+down_revision = "cd0e94cc68b1"
 branch_labels = None
 depends_on = None
 
 _INDEXES = (
+    (
+        "learn_generated_blocks",
+        "ix_learn_generated_blocks_analytics",
+        (
+            "shifu_bid",
+            "deleted",
+            "status",
+            "type",
+            "created_at",
+            "outline_item_bid",
+            "user_bid",
+            "role",
+        ),
+    ),
     (
         "learn_progress_records",
         "ix_learn_progress_records_analytics",

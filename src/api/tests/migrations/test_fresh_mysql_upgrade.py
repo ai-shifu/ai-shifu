@@ -47,7 +47,7 @@ def test_alembic_migrations_have_single_head() -> None:
 def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
     """Resume either direction without accepting an incompatible existing index."""
     from flaskr.service.billing.models import CreditLedgerEntry
-    from flaskr.service.learn.models import LearnProgressRecord
+    from flaskr.service.learn.models import LearnGeneratedBlock, LearnProgressRecord
     from flaskr.service.order.models import Order
     from flaskr.service.profile.models import VariableValue
 
@@ -55,6 +55,7 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
     scripts = ScriptDirectory(str(API_ROOT / "migrations"))
     migration = scripts.get_revision("13303dabc4dd").module
     targets = {
+        LearnGeneratedBlock: "ix_learn_generated_blocks_analytics",
         LearnProgressRecord: "ix_learn_progress_records_analytics",
         Order: "ix_order_orders_analytics",
         VariableValue: "ix_var_variable_values_analytics",
@@ -73,7 +74,7 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
                 model.__tablename__: inspect(conn).get_indexes(model.__tablename__)
                 for model in targets
             }
-            # Simulate interruption after the first two online builds.
+            # Simulate interruption after the first three online builds.
             conn.exec_driver_sql(
                 "DROP INDEX ix_var_variable_values_analytics ON var_variable_values"
             )
@@ -97,9 +98,9 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
                 ]
 
             conn.exec_driver_sql(
-                "CREATE INDEX ix_learn_progress_records_analytics "
-                "ON learn_progress_records (shifu_bid(8), deleted, status, "
-                "created_at, user_bid, outline_item_bid)"
+                "CREATE INDEX ix_learn_generated_blocks_analytics "
+                "ON learn_generated_blocks (shifu_bid(8), deleted, status, type, "
+                "created_at, outline_item_bid, user_bid, role)"
             )
             for change in (migration.upgrade, migration.downgrade):
                 with pytest.raises(RuntimeError, match="Unexpected index definition"):
