@@ -114,11 +114,19 @@ definition before retrying. Downgrading to `0f4a71a8f317` removes all five
 indexes in reverse order and preserves `order_orders.payment_creator_bid`.
 Verify the plans again once the analytics replica has caught up.
 
-For a private test database still on an earlier PR-only revision
-(`e728d6ac21df` or `13303dabc4dd`) without the payment owner migration, use
-the matching old checkout to roll back the index changes to `cd0e94cc68b1`
-before switching branches. Then upgrade normally. Never roll back the payment
-owner migration to remove dashboard indexes.
+For private test databases on retired PR revisions, keep the original
+database intact and test the current branch on a separate fresh database.
+If the fixture data is needed, choose the recovery path by revision.
+
+- For `e728d6ac21df`, restore a pre-test snapshot into the separate database
+  and upgrade it normally. The old downgrade unconditionally drops an index
+  and can fail on retry if MySQL already committed the drop.
+- For `13303dabc4dd` without the payment owner column, use the
+  [guarded single-revision checkout](https://github.com/ai-shifu/ai-shifu/commit/c9b8911d9304c720baaa793f09bbf348a82ac0f0)
+  on a copy to downgrade to `cd0e94cc68b1`. It skips already removed indexes.
+  Switch to the current checkout and upgrade the copy normally.
+
+Never roll back the payment owner migration to remove dashboard indexes.
 
 ## Interfaces and Dependencies
 
