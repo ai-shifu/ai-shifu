@@ -740,7 +740,10 @@ def _resume_or_close_pending_charge(
             Order.order_bid == record_id,
             Order.deleted == 0,
         ).first()
-        if not order or order.status != ORDER_STATUS_TO_BE_PAID:
+        if not order or order.status not in {
+            ORDER_STATUS_TO_BE_PAID,
+            ORDER_STATUS_REPRICING,
+        }:
             return None
         if expected_user and order.user_bid != expected_user:
             raise_error("server.order.orderNotFound")
@@ -748,31 +751,32 @@ def _resume_or_close_pending_charge(
             app, order.shifu_bid, get_shifu_creator_bid(app, order.shifu_bid) or ""
         )
         provider_scope = _domain_payment_providers(account)
-        target_provider, target_channel = _resolve_payment_channel(
-            payment_channel_hint=payment_channel,
-            channel_hint=channel,
-            stored_channel=str(order.payment_channel or "") or None,
-            provider_scope=provider_scope,
-        )
-        if target_provider == order.payment_channel:
-            active = resolve_payment_integration_for_new_order(
-                app, account, target_provider
+        if order.status == ORDER_STATUS_TO_BE_PAID:
+            target_provider, target_channel = _resolve_payment_channel(
+                payment_channel_hint=payment_channel,
+                channel_hint=channel,
+                stored_channel=str(order.payment_channel or "") or None,
+                provider_scope=provider_scope,
             )
-            active_owner = active.creator_bid if active else ""
-            active_version = active.integration_bid if active else ""
-            if (
-                order.payment_owner_bid == active_owner
-                and order.payment_integration_bid == active_version
-            ):
-                resumed = _resume_pending_charge(
-                    app,
-                    order,
-                    payment_channel=target_provider,
-                    provider_channel=target_channel,
-                    checkout_origin=checkout_origin,
+            if target_provider == order.payment_channel:
+                active = resolve_payment_integration_for_new_order(
+                    app, account, target_provider
                 )
-                if resumed is not None:
-                    return resumed
+                active_owner = active.creator_bid if active else ""
+                active_version = active.integration_bid if active else ""
+                if (
+                    order.payment_owner_bid == active_owner
+                    and order.payment_integration_bid == active_version
+                ):
+                    resumed = _resume_pending_charge(
+                        app,
+                        order,
+                        payment_channel=target_provider,
+                        provider_channel=target_channel,
+                        checkout_origin=checkout_origin,
+                    )
+                    if resumed is not None:
+                        return resumed
         # Once cancelled, the order returns to INIT where _generate_charge_locked
         # ignores the previous stored_channel; preflight the same replacement
         # provider/channel that creation will actually select.
@@ -786,7 +790,7 @@ def _resume_or_close_pending_charge(
             app, account, replacement_provider
         )
         if replacement_provider == "wechatpay":
-            _validate_wechatpay_jsapi_eligibility(
+            replacement_wechat_app_id = _validate_wechatpay_jsapi_eligibility(
                 app,
                 creator_bid=replacement_integration.creator_bid
                 if replacement_integration
@@ -794,6 +798,20 @@ def _resume_or_close_pending_charge(
                 channel=replacement_channel,
                 integration=replacement_integration,
             )
+            if replacement_channel == "wx_pub":
+                user = load_user_aggregate(order.user_bid)
+                open_id = (
+                    str(
+                        user.wechat_open_id_for_app(
+                            replacement_wechat_app_id, strict=True
+                        )
+                        or ""
+                    ).strip()
+                    if user
+                    else ""
+                )
+                if not open_id:
+                    raise_error("server.pay.wechatOpenIdRequired")
         owner = str(expected_user or order.user_bid or "")
     cancel_pending_payment_for_repricing(app, record_id, expected_user=owner)
     return None
@@ -1108,6 +1126,7 @@ def cancel_pending_payment_for_repricing(
             return False
         if order.status not in {ORDER_STATUS_TO_BE_PAID, ORDER_STATUS_REPRICING}:
             raise_error("server.order.orderStatusError")
+        initial_status = order.status
         order.status = ORDER_STATUS_REPRICING
         order.updated_at = now_utc()
         db.session.add(order)
@@ -1176,7 +1195,12 @@ def cancel_pending_payment_for_repricing(
             order_bid,
             payment_channel,
         )
-        restore_repricing_order(app, order_bid, expected_user=expected_user)
+        restore_repricing_order(
+            app,
+            order_bid,
+            expected_user=expected_user,
+            target_status=initial_status,
+        )
         raise_error("server.order.orderStatusError")
 
     with _app_context_scope(app):

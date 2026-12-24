@@ -185,14 +185,21 @@ def require_domain_course_access(
 
 
 def get_request_host() -> str:
-    """Read the same ingress host for course access, runtime config and checkout."""
+    """Read the same ingress host for course access, runtime config and checkout.
+
+    Ignore ``X-Forwarded-Host`` unless the immediate TCP peer matches
+    ``TRUSTED_PROXY_CIDRS`` so untrusted clients cannot spoof the checkout site.
+    """
     from flask import has_request_context, request
+
+    from flaskr.common.client_ip import is_trusted_proxy_request
 
     if not has_request_context():
         return ""
-    forwarded_host = str(request.headers.get("X-Forwarded-Host", "") or "").strip()
-    if forwarded_host:
-        return forwarded_host.split(",", 1)[0].strip()
+    if is_trusted_proxy_request(request):
+        forwarded_host = str(request.headers.get("X-Forwarded-Host", "") or "").strip()
+        if forwarded_host:
+            return forwarded_host.split(",", 1)[0].strip()
     return str(request.host or "").strip()
 
 

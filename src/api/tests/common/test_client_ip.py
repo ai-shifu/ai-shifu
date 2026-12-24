@@ -3,6 +3,7 @@
 import pytest
 from flask import Flask, request
 from flaskr.common.client_ip import (
+    is_trusted_proxy_request,
     resolve_client_ip,
     validate_trusted_proxy_cidrs,
 )
@@ -151,3 +152,16 @@ def test_request_logging_exposes_the_same_resolved_client_ip(
         app.preprocess_request()
 
         assert request.client_ip == "198.51.100.20"
+
+
+def test_is_trusted_proxy_request_requires_configured_matching_peer(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.test_request_context(environ_base={"REMOTE_ADDR": "127.0.0.1"}):
+        assert not is_trusted_proxy_request()
+
+    monkeypatch.setitem(app.config, "TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+    with app.test_request_context(environ_base={"REMOTE_ADDR": "127.0.0.1"}):
+        assert is_trusted_proxy_request()
+    with app.test_request_context(environ_base={"REMOTE_ADDR": "198.51.100.9"}):
+        assert not is_trusted_proxy_request()

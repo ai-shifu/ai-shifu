@@ -1055,9 +1055,15 @@ def test_wechat_oauth_follows_the_site_even_with_creator_wechat_pay(
     monkeypatch.setattr(
         config_route, "resolve_creator_public_integrations", lambda _bid: integrations
     )
+    monkeypatch.setitem(
+        runtime_config_client.application.config,
+        "TRUSTED_PROXY_CIDRS",
+        "127.0.0.1/32",
+    )
     payload = runtime_config_client.get(
         "/api/runtime-config?shifu_bid=shifu-1",
         headers={"Host": "internal.example.com", "X-Forwarded-Host": f"{host}, proxy"},
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
     ).get_json(force=True)["data"]
 
     assert payload["entitlements"]["custom_wechat_enabled"] is bool(creator_oauth_app)
@@ -1072,3 +1078,34 @@ def test_wechat_oauth_follows_the_site_even_with_creator_wechat_pay(
         assert payload["paymentChannels"] == ["alipay", "wechatpay", "stripe"]
         assert payload["wechatAppId"] == "wechat-app-1"
         assert payload["enableWechatCode"] is True
+
+
+def test_runtime_config_ignores_untrusted_forwarded_host(
+    runtime_config_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with runtime_config_client.application.app_context():
+        entitlement = BillingEntitlement.query.filter_by(creator_bid="creator-1").one()
+        entitlement.feature_payload = {
+            **(entitlement.feature_payload or {}),
+            "custom_payment_enabled": True,
+        }
+        dao.db.session.commit()
+
+    monkeypatch.setattr(
+        config_route,
+        "resolve_creator_public_integrations",
+        lambda _bid: {"wechatpay": {"app_id": "wx-creator-app"}},
+    )
+    payload = runtime_config_client.get(
+        "/api/runtime-config?shifu_bid=shifu-1",
+        headers={
+            "Host": "app.example.com",
+            "X-Forwarded-Host": "creator.example.com",
+        },
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
+    ).get_json(force=True)["data"]
+
+    assert payload["domain"]["is_custom_domain"] is False
+    assert payload["paymentChannels"] == ["alipay", "wechatpay", "stripe"]
+    assert payload["paymentConfigurationReady"] is False

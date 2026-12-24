@@ -80,6 +80,32 @@ def _is_trusted(
     )
 
 
+def _resolve_trusted_networks(
+    trusted_proxy_cidrs: object | None = None,
+) -> tuple[IPNetwork, ...]:
+    configured_cidrs = trusted_proxy_cidrs
+    if configured_cidrs is None and has_app_context():
+        configured_cidrs = current_app.config.get("TRUSTED_PROXY_CIDRS", ())
+    try:
+        return _parse_networks(_config_items(configured_cidrs))
+    except ValueError:
+        return ()
+
+
+def is_trusted_proxy_request(
+    request_value: Request | None = None,
+    *,
+    trusted_proxy_cidrs: object | None = None,
+) -> bool:
+    """Return whether the immediate TCP peer is an explicitly trusted proxy."""
+    current_request = request_value or request
+    remote_address = _normalized_address(current_request.remote_addr)
+    if remote_address is None:
+        return False
+    trusted_networks = _resolve_trusted_networks(trusted_proxy_cidrs)
+    return bool(trusted_networks and _is_trusted(remote_address, trusted_networks))
+
+
 def resolve_client_ip(
     request_value: Request | None = None,
     *,
@@ -96,13 +122,7 @@ def resolve_client_ip(
         return "unknown"
     remote_ip = remote_address.compressed
 
-    configured_cidrs = trusted_proxy_cidrs
-    if configured_cidrs is None and has_app_context():
-        configured_cidrs = current_app.config.get("TRUSTED_PROXY_CIDRS", ())
-    try:
-        trusted_networks = _parse_networks(_config_items(configured_cidrs))
-    except ValueError:
-        return remote_ip
+    trusted_networks = _resolve_trusted_networks(trusted_proxy_cidrs)
     if not trusted_networks or not _is_trusted(remote_address, trusted_networks):
         return remote_ip
 

@@ -76,9 +76,11 @@ preview and payment requirements.
 
 The effective request host selects the payment channels, Stripe publishable
 key and checkout credentials. The API reads the first `X-Forwarded-Host`
-value when present and otherwise uses `Host`. An incorrect forwarded host
-can select the wrong merchant. Neither a course ID nor the legacy
-`creator_bid` selector can choose a merchant.
+value only when the immediate TCP peer is listed in `TRUSTED_PROXY_CIDRS`,
+and otherwise uses `Host`. Bundled Nginx gateways overwrite `X-Forwarded-Host`
+with `$host` and clear `Forwarded` so client headers cannot spoof the checkout
+merchant. Neither a course ID nor the legacy `creator_bid` selector can choose
+a merchant.
 
 | Request site | Learner checkout |
 | --- | --- |
@@ -105,7 +107,9 @@ Existing shared links are not rewritten. Payment callbacks and OAuth callback
 origins retain their separate configuration contracts.
 
 Custom WeChat identities use an App-ID-scoped credential identifier. The
-platform app keeps the legacy identifier shape for compatibility.
+platform app keeps the legacy identifier shape for compatibility. Platform
+JSAPI checkout requires a platform-scoped OpenID and does not substitute a
+custom-app binding.
 
 ## Payments And Callbacks
 

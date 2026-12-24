@@ -604,6 +604,7 @@ def shared_checkout(
         )
     provider = _RecordingAlipay()
     monkeypatch.setattr(order_funs, "get_payment_provider", lambda _name: provider)
+    monkeypatch.setitem(app.config, "TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
     return provider, integrations["school"]
 
 
@@ -612,6 +613,7 @@ def _pay_alipay(app: Flask, order_id: str, host: str) -> BuyRecordDTO:
         "/api/order/reqiure-to-pay",
         base_url="https://learn.example.com",
         headers={"X-Forwarded-Host": f"{host}, proxy.example.com"},
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
         json={"order_id": order_id, "shifu_bid": "shared", "creator_bid": "teacher"},
     ):
         return generate_charge(
@@ -650,6 +652,90 @@ def test_checkout_uses_site_merchant_and_keeps_course_owner(
         school_bid if merchant == "school" else ""
     )
     assert stored.payment_creator_bid == ("school" if merchant == "school" else "")
+
+
+@pytest.mark.parametrize(
+    ("trusted_cidrs", "remote_addr", "base_url", "spoofed_host", "expected_merchant"),
+    [
+        (
+            "",
+            "127.0.0.1",
+            "https://learn.example.com",
+            "school.example.com",
+            "platform",
+        ),
+        (
+            "10.0.0.1/32",
+            "198.51.100.9",
+            "https://learn.example.com",
+            "school.example.com",
+            "platform",
+        ),
+        ("", "127.0.0.1", "https://school.example.com", "learn.example.com", "school"),
+    ],
+)
+def test_untrusted_forwarded_host_cannot_override_checkout_merchant(
+    legacy_order_app: Flask,
+    shared_checkout: tuple[_RecordingAlipay, str],
+    monkeypatch: pytest.MonkeyPatch,
+    trusted_cidrs: str,
+    remote_addr: str,
+    base_url: str,
+    spoofed_host: str,
+    expected_merchant: str,
+) -> None:
+    provider, _ = shared_checkout
+    monkeypatch.setitem(legacy_order_app.config, "TRUSTED_PROXY_CIDRS", trusted_cidrs)
+    order = init_buy_record(legacy_order_app, "learner", "shared")
+
+    with legacy_order_app.test_request_context(
+        "/api/order/reqiure-to-pay",
+        base_url=base_url,
+        headers={"X-Forwarded-Host": spoofed_host},
+        environ_base={"REMOTE_ADDR": remote_addr},
+        json={"order_id": order.order_id, "shifu_bid": "shared"},
+    ):
+        generate_charge(
+            legacy_order_app,
+            order.order_id,
+            "alipay_qr",
+            remote_addr,
+            payment_channel="alipay",
+            expected_user="learner",
+        )
+
+    assert [app_id for _, app_id, _ in provider.calls] == [expected_merchant]
+
+
+def test_interrupted_repricing_order_recovers_on_charge_retry(
+    legacy_order_app: Flask,
+    shared_checkout: tuple[_RecordingAlipay, str],
+) -> None:
+    app = legacy_order_app
+    provider, school_bid = shared_checkout
+    order = init_buy_record(app, "learner", "shared")
+    _pay_alipay(app, order.order_id, "school.example.com")
+    first_attempt = AlipayOrder.query.filter_by(order_bid=order.order_id).one()
+
+    # Simulate a worker crash after claiming ORDER_STATUS_REPRICING.
+    with unit_of_work():
+        stored = Order.query.filter_by(order_bid=order.order_id).one()
+        stored.status = ORDER_STATUS_REPRICING
+
+    _pay_alipay(app, order.order_id, "learn.example.com")
+
+    assert provider.calls == [
+        ("create", "school", first_attempt.provider_attempt_id),
+        ("cancel", "school", first_attempt.provider_attempt_id),
+        ("create", "platform", provider.calls[-1][2]),
+    ]
+    refreshed_first = AlipayOrder.query.filter_by(id=first_attempt.id).one()
+    assert refreshed_first.status == 3
+    stored = Order.query.filter_by(order_bid=order.order_id).one()
+    assert stored.status == ORDER_STATUS_TO_BE_PAID
+    assert stored.payment_creator_bid == ""
+    assert stored.payment_integration_bid == ""
+    assert school_bid != ""
 
 
 def test_platform_checkout_cannot_inherit_course_plugin_credentials(
@@ -1318,3 +1404,47 @@ def test_custom_wechatpay_only_blocks_unmatched_jsapi_and_unconfigured_alipay(
         "channel": "wx_pub",
         "open_id": "openid-for-wx-creator-app",
     }
+
+    # 6. Switching a live pending attempt to JSAPI without a target-app OpenID
+    # must fail before cancelling the existing attempt.
+    order_missing_openid = init_buy_record(
+        legacy_order_app, "legacy-user-3", "legacy-course-1"
+    )
+    native_before = generate_charge(
+        legacy_order_app,
+        order_missing_openid.order_id,
+        "wx_pub_qr",
+        "127.0.0.1",
+        payment_channel="wechatpay",
+    )
+    assert native_before.channel == "wx_pub_qr"
+    seen_strict: list[tuple[str, bool]] = []
+
+    def _missing_open_id(app_id: str, *, strict: bool = False) -> str:
+        seen_strict.append((app_id, strict))
+        return ""
+
+    monkeypatch.setattr(
+        order_funs,
+        "load_user_aggregate",
+        lambda _user_bid: SimpleNamespace(wechat_open_id_for_app=_missing_open_id),
+    )
+    cancel_calls.clear()
+    with pytest.raises(AppError) as exc_missing_openid:
+        generate_charge(
+            legacy_order_app,
+            order_missing_openid.order_id,
+            "wx_pub",
+            "127.0.0.1",
+            payment_channel="wechatpay",
+        )
+    assert (
+        exc_missing_openid.value.code == ERROR_CODE["server.pay.wechatOpenIdRequired"]
+    )
+    assert seen_strict == [("wx-creator-app", True)]
+    assert cancel_calls == []
+    with legacy_order_app.app_context():
+        assert (
+            Order.query.filter_by(order_bid=order_missing_openid.order_id).one().status
+            == ORDER_STATUS_TO_BE_PAID
+        )
