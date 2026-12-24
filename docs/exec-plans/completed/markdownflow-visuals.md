@@ -1,8 +1,8 @@
 ---
 title: Improve MarkdownFlow lesson visuals
-status: in-progress
+status: completed
 owner_surface: learner
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-24
 ---
 
 # Improve MarkdownFlow lesson visuals
@@ -20,7 +20,7 @@ complete idea immediately, including on phones or when scripting is unavailable.
 - [x] 2026-12-20 08:01 UTC: Replaced script-only guidance with opt-in mark and path attributes after seven generated visuals used no animation scripts.
 - [x] 2026-12-20 08:38 UTC: Verified the new renderer with a local reading session on desktop and a 390px viewport. The token exercise advanced through all seven steps.
 - [x] 2026-12-20 10:55 UTC: Replayed a fresh five-step example on both viewports. Checked intermediate frames of the panels, token row and probability bars in the recordings.
-- [ ] 2026-12-20 07:56 UTC: Replace the development build with a released renderer before merging.
+- [x] 2026-12-24 06:12 UTC: Pinned markdown-flow-ui 0.3.16 from npm and verified the installed renderer after a clean install.
 
 ## Surprises & Discoveries
 
@@ -44,8 +44,10 @@ Keep the model responsible for teaching content and interaction logic.
 
 The offline engine suite passed 3,548 tests with one skip. The paired
 [renderer change](https://github.com/ai-shifu/markdown-flow-ui/pull/329) supplies
-the local assets. Two live-model lessons produced nine HTML visuals. A formal
-dependency pin requires a separately reviewed library release.
+the local assets. Two live-model lessons produced nine HTML visuals. The Web app now uses
+[markdown-flow-ui 0.3.16](https://www.npmjs.com/package/markdown-flow-ui/v/0.3.16).
+The installed renderer passed all 11 integration tests, including the version
+check and the regression for malformed Unicode in lesson HTML.
 
 ## Context and Orientation
 
