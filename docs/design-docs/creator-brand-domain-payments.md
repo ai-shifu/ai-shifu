@@ -100,6 +100,8 @@ platform app keeps the legacy identifier shape for compatibility.
 
 ## Payments And Callbacks
 
+Order initialization checks domain access against the same required JSON
+`course_id` used to create the order. Other course selectors cannot override it.
 Learner orders snapshot `creator_bid` and `payment_integration_bid`. Payment
 providers accept an optional credential context; absence means the current
 global environment configuration. Provider clients must not retain one

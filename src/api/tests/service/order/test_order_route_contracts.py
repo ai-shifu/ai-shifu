@@ -22,6 +22,62 @@ def routes(monkeypatch: pytest.MonkeyPatch, test_client: object) -> SimpleNamesp
     )
 
 
+@pytest.mark.parametrize("selector", ["shifu_bid", "shifu-bid", "body"])
+def test_init_order_authorizes_only_the_checkout_course(
+    routes: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    app: object,
+    selector: str,
+) -> None:
+    monkeypatch.setattr(
+        "flaskr.common.shifu_context._resolve_host_creator_bid",
+        lambda _app, _host: "school",
+    )
+    monkeypatch.setattr(
+        "flaskr.common.shifu_context._get_shifu_creator_bid_cached",
+        lambda _app, _bid: "teacher",
+    )
+    monkeypatch.setattr(
+        "flaskr.service.shifu.api.has_active_shifu_collaboration",
+        lambda user, course: user == "school" and course == "shared",
+    )
+    initialize = Mock(return_value={"order_bid": "order"})
+    monkeypatch.setattr(order, "init_buy_record", initialize)
+
+    def checkout(course_id: str, other: str) -> int:
+        payload = {"course_id": course_id}
+        query = {}
+        if selector == "body":
+            payload["shifu_bid"] = other
+        else:
+            query[selector] = other
+        response = routes.client.post(
+            "/api/order/init-order",
+            json=payload,
+            query_string=query,
+            headers=routes.headers,
+        )
+        return response.get_json()["code"]
+
+    assert checkout("private", "shared") == ERROR_CODE["server.shifu.shifuNotFound"]
+    initialize.assert_not_called()
+    assert checkout("shared", "private") == 0
+    initialize.assert_called_once_with(app, routes.user.user_id, "shared")
+
+
+@pytest.mark.parametrize("course_id", [None, " ", ["course"]])
+def test_init_order_requires_a_course_id(
+    routes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, course_id: object
+) -> None:
+    initialize = Mock(return_value={})
+    monkeypatch.setattr(order, "init_buy_record", initialize)
+    response = routes.client.post(
+        "/api/order/init-order", json={"course_id": course_id}, headers=routes.headers
+    )
+    assert response.get_json()["code"] == ERROR_CODE["server.common.paramsError"]
+    initialize.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("path", "service", "extra", "expected"),
     [
