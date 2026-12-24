@@ -84,9 +84,6 @@ class AiCourseAuth(db.Model):
     """Ai course auth."""
 
     __tablename__ = "ai_course_auth"
-    __table_args__ = (
-        Index("ix_ai_course_auth_user_course_status", "user_id", "course_id", "status"),
-    )
     id = Column(BIGINT, primary_key=True, autoincrement=True)
     course_auth_id = Column(
         String(36),

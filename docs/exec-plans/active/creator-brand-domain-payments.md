@@ -10,11 +10,8 @@ merchant credentials while preserving existing global behavior.
 
 ## Progress
 
-- [x] 2026-12-24 04:28 UTC: Identified both course checks and the separate
-      sources of domain branding and course payment settings.
-- [x] 2026-12-24 04:34 UTC: Applied the same active collaboration check to
-      course requests and runtime config. Verified revocation, preview isolation,
-      domain branding, course-owner checkout and the grant lookup index.
+- [x] 2026-12-24 05:15 UTC: Reused dashboard view permission for shared
+      courses on verified domains, including runtime config and checkout.
 - [ ] 2026-09-26: Implement and verify settlement-owner fields/filters for platform-domain orders using teacher-owned credentials, including exclusion from platform collection metrics. This requires a separate feature PR with order/dashboard regression coverage.
 - [ ] 2026-09-26: Re-run the current cross-surface gate for that implementation; the old TypeScript environment failure is historical, not a current diagnosis.
 
@@ -37,9 +34,6 @@ merchant credentials while preserving existing global behavior.
 
 ## Surprises & Discoveries
 
-- The grant lookup on every shared-course request required a full table scan.
-  A non-unique index on `ai_course_auth(user_id, course_id, status)` keeps
-  the live lookup selective without caching permissions across requests.
 - The repository already has `BillingEntitlement`, `BillingDomainBinding`,
   runtime logo overrides, domain verification helpers, and shared payment
   provider adapters. The implementation should extend these paths rather than
@@ -60,8 +54,7 @@ merchant credentials while preserving existing global behavior.
 - Decision: learner purchase funds go directly to the owner's merchant account.
 - Decision: paid product entitlements and manual grants can both unlock access.
 - Decision: expiry blocks new custom payments but not historic callbacks.
-- Decision: a verified domain can serve courses owned by or shared with its
-  account. Follow the [runtime resolution contract](../../design-docs/creator-brand-domain-payments.md#runtime-resolution).
+- Decision: custom domains follow their account's dashboard view access.
 - Decision: the two logo roles are wide and square.
 - Decision: platform-domain orders paid through teacher-owned credentials remain
   AI-Shifu platform orders for teacher and operator order management, but their
@@ -72,10 +65,6 @@ merchant credentials while preserving existing global behavior.
   follow-up from independent-payment reporting.
 
 ## Outcomes & Retrospective
-
-The December access change passed the learner and runtime regression tests.
-A disposable MySQL database with 26,001 grant rows used the new index for the
-two matching rows after upgrade and re-upgrade. Downgrade preserved all grants.
 
 The feature reuses `saas_user_configs` instead of adding customization tables.
 Branding is a mutable JSON row; each integration is an encrypted immutable
@@ -128,7 +117,7 @@ billing request/types modules.
 
 - Entitlements gate every write and every new custom checkout.
 - Site branding follows the domain account and checkout follows the course owner.
-- A domain without ownership or an active course grant receives course not found.
+- Courses outside the domain account's dashboard view access are rejected.
 - Secrets never appear in responses or logs.
 - New orders snapshot the integration version; historic callbacks survive rotation.
 - All four providers accept scoped credentials and retain global fallback.

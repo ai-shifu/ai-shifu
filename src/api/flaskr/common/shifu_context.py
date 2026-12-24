@@ -8,13 +8,14 @@ background threads spawned from that request.
 from __future__ import annotations
 
 import contextlib
-import logging
 import threading
 from functools import wraps
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from flask import Flask
 
 _context_local = threading.local()
 
@@ -151,9 +152,9 @@ def _resolve_host_creator_bid(app: object, host: str) -> str | None:
 
 
 def require_domain_course_access(
-    *, domain_owner_bid: str, course_creator_bid: str | None, shifu_bid: str
+    app: Flask, domain_owner_bid: str, course_creator_bid: str | None, shifu_bid: str
 ) -> None:
-    """Restrict a verified host to its account's own and shared courses."""
+    """Apply the dashboard's view permission to the account bound to the host."""
     if domain_owner_bid == course_creator_bid:
         return
 
@@ -162,13 +163,13 @@ def require_domain_course_access(
     if not course_creator_bid or not shifu_bid:
         raise_error("server.shifu.shifuNotFound")
     try:
-        from flaskr.service.shifu.api import has_active_shifu_collaboration
+        from flaskr.service.shifu.funcs import shifu_permission_verification
 
-        if has_active_shifu_collaboration(domain_owner_bid, shifu_bid):
+        if shifu_permission_verification(app, domain_owner_bid, shifu_bid, "view"):
             return
     except Exception:
         # Runtime config may fall back on optional billing errors, never on access.
-        logging.getLogger(__name__).exception("Failed to verify domain course access")
+        app.logger.exception("Failed to verify domain course access")
     raise_error("server.shifu.shifuNotFound")
 
 
@@ -190,8 +191,7 @@ def with_shifu_context(
       - query parameters: request.args["shifu_bid"]
       - JSON body: shifu_bid or course_id
 
-    A custom resolver can be provided via resolve_shifu_bid, which receives
-    the wrapped function's *args and **kwargs.
+    An explicit resolver determines the course and may reject invalid input.
     """
 
     def decorator(func: Callable) -> Callable:
@@ -205,14 +205,9 @@ def with_shifu_context(
 
             clear_shifu_context()
 
-            shifu_bid: str | None = None
             if resolve_shifu_bid is not None:
-                try:
-                    shifu_bid = resolve_shifu_bid(*args, **kwargs)
-                except Exception:
-                    shifu_bid = None
-
-            if not shifu_bid:
+                shifu_bid = resolve_shifu_bid(*args, **kwargs)
+            else:
                 view_args = getattr(request, "view_args", {}) or {}
                 shifu_bid = (
                     view_args.get("shifu_bid")
@@ -241,9 +236,7 @@ def with_shifu_context(
                     )
                     if host_creator_bid:
                         require_domain_course_access(
-                            domain_owner_bid=host_creator_bid,
-                            course_creator_bid=creator_bid,
-                            shifu_bid=shifu_bid,
+                            app, host_creator_bid, creator_bid, shifu_bid
                         )
             else:
                 # Host-based context is best effort for custom domain routing.

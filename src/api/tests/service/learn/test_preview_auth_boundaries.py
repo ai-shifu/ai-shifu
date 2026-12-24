@@ -7,7 +7,6 @@ import pytest
 from flask import Flask, request
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.learn import preview_permissions as permissions
-from flaskr.service.shifu import permissions as shifu_permissions
 
 
 @pytest.mark.parametrize(
@@ -79,9 +78,7 @@ def test_legacy_collaborator_values_map_only_to_known_permissions(
     raw: object, expected: set[str]
 ) -> None:
     assert (
-        shifu_permissions._auth_types_to_permissions(
-            shifu_permissions._normalize_auth_types(raw)
-        )
+        permissions._auth_types_to_permissions(permissions._normalize_auth_types(raw))
         == expected
     )
 

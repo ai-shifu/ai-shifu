@@ -49,9 +49,7 @@ def build_runtime_billing_context(
     domain_owner_bid = domain.creator_bid if domain.is_custom_domain else None
     if domain_owner_bid and (shifu_bid or normalized_course_creator_bid):
         require_domain_course_access(
-            domain_owner_bid=domain_owner_bid,
-            course_creator_bid=normalized_course_creator_bid,
-            shifu_bid=shifu_bid,
+            app, domain_owner_bid, normalized_course_creator_bid, shifu_bid
         )
     # A shared course retains its owner's entitlements and checkout.
     business_creator_bid = (

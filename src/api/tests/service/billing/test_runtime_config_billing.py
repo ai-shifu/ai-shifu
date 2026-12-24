@@ -11,7 +11,6 @@ from flask import Flask
 from flaskr import dao
 from flaskr.common import public_urls
 from flaskr.common.config import ENV_VARS
-from flaskr.dao.uow import unit_of_work
 from flaskr.route import config as config_route
 from flaskr.service.billing.consts import (
     BILLING_DOMAIN_BINDING_STATUS_PENDING,
@@ -116,7 +115,7 @@ def runtime_config_client(monkeypatch: object) -> Iterator[FlaskClient]:
     )
     monkeypatch.setattr(
         "flaskr.common.shifu_context._get_shifu_creator_bid_cached",
-        lambda _app, shifu_bid: "creator-1" if shifu_bid == "shifu-1" else None,
+        lambda _app, bid: {"shifu-1": "creator-1", "shared": "creator-2"}.get(bid),
     )
 
     config_route.register_config_handler(app, "/api")
@@ -481,14 +480,18 @@ def test_customer_site_branding_does_not_depend_on_the_requested_account(
 @pytest.mark.parametrize("creator_bid", ["creator-1", "creator-2"])
 @pytest.mark.parametrize("host", ["app.example.com", "creator.example.com"])
 @pytest.mark.parametrize("host_context_available", [True, False])
-@pytest.mark.parametrize("has_course_context", [True, False])
+@pytest.mark.parametrize(
+    ("course", "owner"),
+    [(None, None), ("shifu-1", "creator-1"), ("shared", "creator-2")],
+)
 def test_domain_branding_preserves_the_validated_payment_context(
     runtime_config_client: object,
     monkeypatch: object,
     creator_bid: str,
     host: str,
     host_context_available: bool,
-    has_course_context: bool,
+    course: str | None,
+    owner: str | None,
 ) -> None:
     if not host_context_available:
         # Best-effort bootstrap lookup can fail before the billing lookup succeeds.
@@ -497,6 +500,11 @@ def test_domain_branding_preserves_the_validated_payment_context(
             lambda _app, _host: None,
         )
     with runtime_config_client.application.app_context():
+        dao.db.session.add(
+            AiCourseAuth(
+                course_id="shared", user_id="creator-1", status=1, auth_type='["view"]'
+            )
+        )
         for row in BillingEntitlement.query.all():
             row.feature_payload = {
                 **(row.feature_payload or {}),
@@ -518,18 +526,16 @@ def test_domain_branding_preserves_the_validated_payment_context(
         config_route, "resolve_creator_public_integrations", integrations
     )
     query = {"creator_bid": creator_bid}
-    if has_course_context:
-        query["shifu_bid"] = "shifu-1"
+    if course:
+        query["shifu_bid"] = course
     payload = runtime_config_client.get(
         "/api/runtime-config",
         query_string=query,
         headers={"Host": host},
     ).get_json(force=True)["data"]
 
-    expected_creator_bid = (
-        "creator-1"
-        if host == "creator.example.com" or has_course_context
-        else creator_bid
+    expected_creator_bid = owner or (
+        "creator-1" if host == "creator.example.com" else creator_bid
     )
     assert requested_accounts == [expected_creator_bid]
     assert payload["stripePublishableKey"] == f"pk_{expected_creator_bid}"
@@ -557,96 +563,25 @@ def test_legacy_account_selector_cannot_override_the_requested_course_owner(
     assert payload["domain"]["creator_bid"] == "creator-1"
 
 
-@pytest.mark.parametrize("recover_host", [False, True])
-def test_shared_course_keeps_domain_brand_and_course_owner_checkout(
-    runtime_config_client: FlaskClient,
-    monkeypatch: pytest.MonkeyPatch,
-    recover_host: bool,
-) -> None:
-    monkeypatch.setattr(
-        "flaskr.common.shifu_context._get_shifu_creator_bid_cached",
-        lambda _app, _shifu_bid: "creator-2",
-    )
-    if recover_host:
-        monkeypatch.setattr(
-            "flaskr.common.shifu_context._resolve_host_creator_bid",
-            lambda _app, _host: None,
-        )
-    grant = AiCourseAuth(
-        course_id="shared", user_id="creator-1", status=1, auth_type='["view"]'
-    )
-    with unit_of_work():
-        owner = BillingEntitlement.query.filter_by(creator_bid="creator-2").one()
-        owner.feature_payload = {"custom_payment_enabled": True}
-        dao.db.session.add(grant)
-    monkeypatch.setattr(config_route, "is_creator_customization_enabled", lambda: True)
-    monkeypatch.setattr(
-        "flaskr.service.billing.customization.is_creator_customization_enabled",
-        lambda: True,
-    )
-    integrations = Mock(return_value={"stripe": {"publishable_key": "pk_owner"}})
-    monkeypatch.setattr(
-        config_route, "resolve_creator_public_integrations", integrations
-    )
-    headers = {"Host": "creator.example.com"}
-    url = "/api/runtime-config?shifu_bid=shared&creator_bid=creator-1"
-    payload = runtime_config_client.get(url, headers=headers).get_json()["data"]
-
-    assert payload["domain"]["creator_bid"] == "creator-1"
-    assert payload["logoWideUrl"] == "https://cdn.example.com/creator-wide.png"
-    assert payload["homeUrl"] == "https://creator.example.com/home"
-    assert payload["entitlements"]["branding_enabled"] is False
-    assert payload["paymentChannels"] == ["stripe"]
-    assert payload["stripePublishableKey"] == "pk_owner"
-    assert payload["enableWechatCode"] is False
-    integrations.assert_called_once_with("creator-2")
-
-    with unit_of_work():
-        grant.status = 0
-    with pytest.raises(AppError) as error:
-        runtime_config_client.get(url, headers=headers)
-    assert error.value.code == ERROR_CODE["server.shifu.shifuNotFound"]
-    integrations.assert_called_once()
-
-
-@pytest.mark.parametrize("recover_host", [False, True])
-def test_custom_domain_does_not_substitute_its_account_for_an_unknown_course_owner(
-    runtime_config_client: FlaskClient,
-    monkeypatch: pytest.MonkeyPatch,
-    recover_host: bool,
-) -> None:
-    if recover_host:
-        monkeypatch.setattr(
-            "flaskr.common.shifu_context._resolve_host_creator_bid",
-            lambda _app, _host: None,
-        )
-    with pytest.raises(AppError) as error:
-        runtime_config_client.get(
-            "/api/runtime-config?shifu_bid=unknown&creator_bid=creator-1",
-            headers={"Host": "creator.example.com"},
-        )
-    assert error.value.code == ERROR_CODE["server.shifu.shifuNotFound"]
-
-
-@pytest.mark.parametrize("grant_lookup_fails", [False, True])
-def test_recovered_host_lookup_requires_a_verified_course_grant(
+@pytest.mark.parametrize("reason", ["unshared", "unknown_owner", "lookup_failed"])
+def test_recovered_host_lookup_rejects_inaccessible_courses(
     runtime_config_client: object,
     monkeypatch: pytest.MonkeyPatch,
-    grant_lookup_fails: bool,
+    reason: str,
 ) -> None:
     monkeypatch.setattr(
         "flaskr.common.shifu_context._get_shifu_creator_bid_cached",
-        lambda _app, _shifu_bid: "creator-2",
+        lambda *_: None if reason == "unknown_owner" else "creator-2",
     )
+    if reason == "lookup_failed":
+        monkeypatch.setattr(
+            "flaskr.service.shifu.funcs.shifu_permission_verification",
+            Mock(side_effect=RuntimeError("Permission check failed")),
+        )
     monkeypatch.setattr(
         "flaskr.common.shifu_context._resolve_host_creator_bid",
         lambda _app, _host: None,
     )
-    if grant_lookup_fails:
-        monkeypatch.setattr(
-            "flaskr.service.shifu.api.has_active_shifu_collaboration",
-            Mock(side_effect=RuntimeError("Grant store unavailable")),
-        )
     fallback = Mock(wraps=build_default_runtime_billing_context)
     integrations = Mock()
     monkeypatch.setattr(config_route, "build_default_runtime_billing_context", fallback)

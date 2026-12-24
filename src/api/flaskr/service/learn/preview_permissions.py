@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from flask import Flask, request
 from flaskr.service.common import raise_error
 from flaskr.service.config import get_config
-from flaskr.service.shifu.models import DraftShifu, PublishedShifu
+from flaskr.service.shifu.models import AiCourseAuth, DraftShifu, PublishedShifu
 
 if TYPE_CHECKING:
     from flaskr.service.common.dtos import UserInfo
@@ -45,6 +46,39 @@ def resolve_preview_request_user(app: Flask) -> UserInfo:
     user = user_api.validate_user(app, token)
     request.user = user
     return user
+
+
+def _normalize_auth_types(raw_value: object) -> set[str]:
+    if raw_value is None:
+        return set()
+    if isinstance(raw_value, (set, list, tuple)):
+        return {str(item) for item in raw_value if str(item).strip()}
+    if isinstance(raw_value, str):
+        trimmed = raw_value.strip()
+        if not trimmed:
+            return set()
+        try:
+            parsed = json.loads(trimmed)
+        except json.JSONDecodeError:
+            return {trimmed}
+        if isinstance(parsed, (list, tuple, set)):
+            return {str(item) for item in parsed if str(item).strip()}
+        if isinstance(parsed, str):
+            return {parsed} if parsed.strip() else set()
+    return set()
+
+
+def _auth_types_to_permissions(auth_types: set[str]) -> set[str]:
+    permissions: set[str] = set()
+    for item in auth_types:
+        lowered = item.lower()
+        if lowered in {"view", "read", "readonly"} or lowered == "1":
+            permissions.add("view")
+        if lowered in {"edit", "write"} or lowered == "2":
+            permissions.update({"view", "edit"})
+        if lowered in {"publish", "4"}:
+            permissions.add("publish")
+    return permissions
 
 
 def _load_course_rows(shifu_bid: str) -> list[object]:
@@ -103,15 +137,21 @@ def _get_shifu_creator_bid(app: Flask, shifu_bid: str) -> str | None:
 
 def has_shifu_staff_permission(app: Flask, user_bid: str, shifu_bid: str) -> bool:
     """Return whether the user owns the course or holds any active collaboration."""
-    # The Shifu API also imports the learner preview adapter.
-    from flaskr.service.shifu.api import has_active_shifu_collaboration
-
     with app.app_context():
         creator_bid = _get_shifu_creator_bid(app, shifu_bid)
         if creator_bid and creator_bid == user_bid:
             return True
 
-        return has_active_shifu_collaboration(user_bid, shifu_bid)
+        auth = AiCourseAuth.query.filter(
+            AiCourseAuth.course_id == shifu_bid,
+            AiCourseAuth.user_id == user_bid,
+            AiCourseAuth.status == 1,
+        ).first()
+        if auth is None:
+            return False
+
+        permissions = _auth_types_to_permissions(_normalize_auth_types(auth.auth_type))
+        return bool(permissions.intersection({"view", "edit", "publish"}))
 
 
 def require_shifu_preview_permission(app: Flask, user_bid: str, shifu_bid: str) -> None:

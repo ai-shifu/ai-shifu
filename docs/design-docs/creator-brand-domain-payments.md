@@ -2,7 +2,7 @@
 title: Creator Brand Domain And Payments
 status: implemented
 owner_surface: shared
-last_reviewed: 2026-12-24
+last_reviewed: 2026-11-02
 canonical: true
 ---
 
@@ -73,16 +73,12 @@ course changes do not select a different site brand.
 
 The backend derives the business owner from the validated Shifu or domain
 context, with a legacy explicit account selector used only when neither is
-available. A verified custom host can serve each course its bound account
-owns or has an active view, edit, or publish grant for. The grant applies
-only to that course. Revocation takes effect on the next request. The
-visitor's own permissions still govern draft preview, editing and paid access.
-Runtime config enforces the same check even when the initial host lookup
-misses the binding. Missing or unverifiable grants for another owner's course
-return course not found and cannot fall back to global bootstrap configuration.
-
-For shared courses the domain account supplies the site brand and the actual
-course owner supplies the business context, including usage and checkout.
+available. A verified custom domain can serve courses its account owns or
+can view in the teacher dashboard. Runtime config enforces the same check
+if the initial host lookup missed the binding. Denials return course not
+found without falling back to global configuration. Visitors retain their
+own preview and payment requirements. Shared courses keep their original
+owner for usage and checkout.
 Runtime entitlements, WeChat App ID, ready payment channels, and the relevant
 Stripe publishable key remain tied to that business context independently of
 site branding. Secrets are never serialized. The legacy `creator_bid` query
