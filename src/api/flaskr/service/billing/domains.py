@@ -211,7 +211,7 @@ def verify_domain_binding(
 def resolve_creator_bid_by_host(app: Flask, host: object) -> str | None:
     """Resolve a verified creator custom domain back to creator_bid."""
     normalized_host = normalize_domain_host(host, strict=False)
-    if not normalized_host or _is_official_host(normalized_host):
+    if not normalized_host or is_official_host(normalized_host):
         return None
 
     with app.app_context():
@@ -278,7 +278,7 @@ def resolve_runtime_domain_result(
     """Return runtime-config domain metadata for the current request host."""
     normalized_host = normalize_domain_host(host, strict=False)
     normalized_creator_bid = _normalize_bid(creator_bid)
-    if not normalized_host or _is_official_host(normalized_host):
+    if not normalized_host or is_official_host(normalized_host):
         return RuntimeBillingDomainDTO(
             request_host=normalized_host or None,
             matched=False,
@@ -351,10 +351,13 @@ def resolve_checkout_creator_bid(app: Flask) -> str:
     return str(domain.creator_bid or "") if domain else ""
 
 
-def _is_official_host(host: str) -> bool:
-    """Keep the configured official origin outside customer domain routing."""
-    official_host = normalize_domain_host(get_config("HOST_URL", ""), strict=False)
-    return bool(official_host and host == official_host)
+def is_official_host(host: str) -> bool:
+    """Identify the configured platform site independently of course settings."""
+    with without_shifu_context():
+        official_host = normalize_domain_host(get_config("HOST_URL", ""), strict=False)
+    return bool(
+        official_host and normalize_domain_host(host, strict=False) == official_host
+    )
 
 
 def normalize_domain_host(value: object, *, strict: bool = True) -> str:
@@ -651,7 +654,7 @@ def _serialize_domain_binding(
             custom_domain_enabled
             and row.status == BILLING_DOMAIN_BINDING_STATUS_VERIFIED
             and row.ssl_status == BILLING_DOMAIN_SSL_STATUS_ACTIVE
-            and not _is_official_host(normalize_domain_host(row.host, strict=False))
+            and not is_official_host(row.host)
         ),
         metadata=metadata.to_metadata_json(),
     )

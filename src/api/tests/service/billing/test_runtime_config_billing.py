@@ -939,6 +939,27 @@ def test_runtime_config_reports_disabled_billing_flag(
     }
 
 
+def test_official_site_keeps_platform_checkout_when_course_entitlements_fail(
+    runtime_config_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "flaskr.service.billing.runtime_config.resolve_creator_entitlement_state",
+        Mock(side_effect=RuntimeError("course entitlements unavailable")),
+    )
+    response = runtime_config_client.get(
+        "/api/runtime-config?shifu_bid=shifu-1",
+        headers={"Host": "APP.EXAMPLE.COM:443"},
+    )
+    payload = response.get_json(force=True)["data"]
+
+    assert payload["domain"]["request_host"] == "app.example.com"
+    assert payload["entitlements"]["branding_enabled"] is False
+    assert payload["paymentChannels"] == ["alipay", "wechatpay", "stripe"]
+    assert payload["stripePublishableKey"] == "pk_test_global"
+    assert payload["stripeEnabled"] is True
+    assert payload["wechatAppId"] == "wechat-app-1"
+
+
 @pytest.mark.parametrize(
     "failure",
     [

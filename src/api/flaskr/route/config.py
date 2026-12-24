@@ -17,6 +17,7 @@ from flaskr.service.billing.customization import (
     has_any_active_payment_integration,
     resolve_creator_public_integrations,
 )
+from flaskr.service.billing.domains import is_official_host
 from flaskr.service.billing.dtos import (
     RuntimeConfigDTO,
     RuntimeLegalUrlsDTO,
@@ -163,7 +164,13 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
                     request_host or "-",
                 )
 
-        domain_lookup_failed = billing_enabled and runtime_billing is None
+        # The configured platform site never depends on a tenant lookup.
+        # For other hosts a failure leaves the payment account unknown.
+        domain_lookup_failed = (
+            billing_enabled
+            and runtime_billing is None
+            and not is_official_host(request_host)
+        )
         if runtime_billing is None:
             runtime_billing = build_default_runtime_billing_context(
                 creator_bid=creator_bid,
