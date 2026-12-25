@@ -2500,3 +2500,171 @@ class TestDashboardRoutes:
         assert resp.status_code == 200
         assert payload["code"] != 0
         assert payload["message"] == "Course not found"
+
+    def test_course_detail_learning_mode_metrics_handles_split_and_unsettled_ledgers(
+        self,
+        monkeypatch: object,
+        test_client: object,
+        app: object,
+    ) -> None:
+        self._mock_request_user(monkeypatch)
+        now = now_utc().replace(microsecond=0)
+        old_time = now - timedelta(days=10)
+
+        with app.app_context():
+            self._seed_dashboard_course(
+                shifu_bid="course-split-ledger",
+                title="Split Ledger Course",
+                user_id="teacher-1",
+            )
+            self._seed_dashboard_course(
+                shifu_bid="course-unrelated",
+                title="Unrelated Course",
+                user_id="teacher-1",
+            )
+            db.session.add_all(
+                [
+                    BillUsageRecord(
+                        usage_bid="split-usage-recent",
+                        user_bid="learner-1",
+                        shifu_bid="course-split-ledger",
+                        outline_item_bid="lesson-1",
+                        progress_record_bid="pr-1",
+                        usage_type=BILL_USAGE_TYPE_LLM,
+                        record_level=0,
+                        usage_scene=BILL_USAGE_SCENE_PROD,
+                        billable=1,
+                        status=0,
+                        extra={"learning_mode": "read"},
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    BillUsageRecord(
+                        usage_bid="split-usage-old-unsettled",
+                        user_bid="learner-2",
+                        shifu_bid="course-split-ledger",
+                        outline_item_bid="lesson-1",
+                        progress_record_bid="pr-2",
+                        usage_type=BILL_USAGE_TYPE_LLM,
+                        record_level=0,
+                        usage_scene=BILL_USAGE_SCENE_PROD,
+                        billable=1,
+                        status=0,
+                        extra={"learning_mode": "read"},
+                        created_at=old_time,
+                        updated_at=old_time,
+                    ),
+                    BillUsageRecord(
+                        usage_bid="unrelated-course-usage",
+                        user_bid="learner-99",
+                        shifu_bid="course-unrelated",
+                        outline_item_bid="lesson-99",
+                        progress_record_bid="pr-99",
+                        usage_type=BILL_USAGE_TYPE_LLM,
+                        record_level=0,
+                        usage_scene=BILL_USAGE_SCENE_PROD,
+                        billable=1,
+                        status=0,
+                        extra={"learning_mode": "read"},
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                ]
+            )
+            db.session.add_all(
+                [
+                    # Two bucket deductions for the same usage must sum without
+                    # double-counting the learner in participant_count.
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-part-1",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-part-1",
+                        amount="-4.50",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-part-2",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-2",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-part-2",
+                        amount="-2.50",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    # Soft-deleted, non-consume, and non-usage entries must be ignored.
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-deleted",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-deleted",
+                        amount="-100.00",
+                        balance_after="0",
+                        deleted=1,
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-non-consume",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME + 1,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-non-consume",
+                        amount="50.00",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    CreditLedgerEntry(
+                        ledger_bid="unrelated-course-ledger",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="unrelated-course-usage",
+                        idempotency_key="unrelated-course-ledger",
+                        amount="-500.00",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                ]
+            )
+            db.session.commit()
+
+        resp = test_client.get("/api/dashboard/shifus/course-split-ledger/detail")
+        payload = resp.get_json(force=True)
+
+        assert resp.status_code == 200
+        assert payload["code"] == 0
+        read_metric = next(
+            item
+            for item in payload["data"]["learning_mode_metrics"]
+            if item["mode"] == "read"
+        )
+        assert read_metric == {
+            "mode": "read",
+            "participant_count": 2,
+            "consumed_credits": "7.00",
+            "consumption_speed": "1.00",
+            "average_consumed_credits": "3.50",
+        }

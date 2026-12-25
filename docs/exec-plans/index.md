@@ -89,6 +89,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Market-aware course prices and free-course unlock](./completed/course-price-market-rules-and-free-unlock.md)
 - [Present course memory with contextual question and answer wording](./completed/course-question-answer-copy.md)
 - [One file size limit for course images](./completed/course-upload-size.md)
+- [Index creator dashboard aggregates](./completed/creator-analytics-indexes.md)
 - [Creator Dashboard Course Ownership Optimization](./completed/creator-dashboard-course-ownership-optimization.md)
 - [Creator Dashboard Course Ratings](./completed/creator-dashboard-course-ratings.md)
 - [Creator Dashboard Learners SQL Optimization](./completed/creator-dashboard-learners-sql-optimization.md)
