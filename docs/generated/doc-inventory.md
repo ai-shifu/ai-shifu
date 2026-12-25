@@ -426,6 +426,7 @@
 | `src/api/prompts/ask.md` | 回答规则 | `reference` | `reference` | `backend` | `-` | `false` |
 | `src/api/prompts/ask_knowledge.md` | 知识库资料 | `reference` | `reference` | `backend` | `-` | `false` |
 | `src/api/prompts/ask_knowledge_rule.md` | Ask_Knowledge_Rule | `reference` | `reference` | `backend` | `-` | `false` |
+| `src/api/prompts/ask_learning_requests.md` | Ask_Learning_Requests | `reference` | `reference` | `backend` | `-` | `false` |
 | `src/api/prompts/learner_profile_context.md` | Learner_Profile_Context | `reference` | `reference` | `backend` | `-` | `false` |
 | `src/api/prompts/learner_profile_optimizer.md` | Learner_Profile_Optimizer | `reference` | `reference` | `backend` | `-` | `false` |
 | `src/api/prompts/live_ask.md` | Live_Ask | `reference` | `reference` | `backend` | `-` | `false` |

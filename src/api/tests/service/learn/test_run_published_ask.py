@@ -9,9 +9,11 @@ from unittest.mock import MagicMock
 
 import pytest
 from flaskr.api.llm import markdownflow_model, model_selection
+from flaskr.common.i18n_utils import resolve_markdownflow_output_language
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.learn import routes
 from flaskr.service.learn.ask import ask_run
 from flaskr.service.learn.ask import handler as handle_input_ask
 from flaskr.service.learn.ask.providers import (
@@ -24,6 +26,7 @@ from flaskr.service.shifu import shifu_publish_funcs
 from flaskr.service.shifu.consts import ASK_MODE_ENABLE
 from flaskr.service.shifu.models import DraftOutlineItem, DraftShifu, PublishedShifu
 from flaskr.service.shifu.shifu_struct_manager import get_shifu_struct
+from flaskr.util.prompt_loader import load_prompt_template
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Query
 
@@ -135,13 +138,9 @@ def _bound(app: object, course: SimpleNamespace, *, preview: bool = False) -> ob
     )
 
 
-def _ask(
-    app: object,
-    monkeypatch: pytest.MonkeyPatch,
-    course: SimpleNamespace,
-    *,
-    preview: bool,
-) -> list:
+def _mock_ask_services(
+    monkeypatch: pytest.MonkeyPatch, course: SimpleNamespace
+) -> None:
     monkeypatch.setattr(
         ask_run,
         "create_trace_with_root_span",
@@ -161,6 +160,16 @@ def _ask(
             user_id=course.user_bid, mobile="", email="learner@example.com"
         ),
     )
+
+
+def _ask(
+    app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    course: SimpleNamespace,
+    *,
+    preview: bool,
+) -> list:
+    _mock_ask_services(monkeypatch, course)
     return list(
         ask_run.ask_events(
             app,
@@ -329,3 +338,90 @@ def test_ask_configuration_database_error_propagates(
                 app, course.course_bid, course.outline_bid, "", struct=context._struct
             )
         assert error.value is failure
+
+
+@pytest.mark.parametrize(
+    ("legacy", "locale", "question"),
+    [
+        (True, "zh-CN", "在哪里输入我学习 AI 的诉求"),
+        (False, "zh-CN", "在哪里输入我学习 AI 的诉求"),
+        (False, "en-US", "Where can I share my learning preferences?"),
+        (False, "fr-FR", "Où puis-je préciser mes objectifs d’apprentissage ?"),
+    ],
+)
+def test_learning_requests_reach_published_ask(
+    app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    ask_dependencies: SimpleNamespace,
+    test_client: object,
+    legacy: bool,
+    locale: str,
+    question: str,
+) -> None:
+    """Check the actual model input for existing and newly published lessons."""
+    course = revision._seed_course(app, publish=False)
+    _configure_ask(app, course, label="Old", model="1", temperature="0")
+    template = load_prompt_template("ask")
+    if legacy:
+        template = (
+            """**你的任务变更为只回答用户的问题**
+# 回答规则
+- 如果用户的提问与教学平台有关（比如：平台使用问题；售卖、订单、退费等；账号、密码、登录等），请耐心地告知用户在微信搜索并关注「AI师傅」服务号，联系人工客服处理。
+- 如果用户的提问与已学过的内容有关，请根据已学过的内容进行回答。已学过的内容在<learned></learned>两个标签中间
+{knowledge_rule}
+- 如果用户的提问与已学内容无关，但和尚未学习的内容有关，请做简单解答，并告知后续学习中可以了解这个问题。尚未学习的内容在<unlearned></unlearned>两个标签中间
+- 如果用户的提问和以上内容都无关，请友好地拒绝回答，并请用户专注在课程内容的学习上。
+- 如果用户要修改昵称、风格、背景等个性化信息，请在页面的个人中心手动设置。
+
+"""
+            + "# 课程内容"
+            + template.partition("# 课程内容")[2]
+        )
+    with app.app_context(), unit_of_work():
+        draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
+        draft.use_learner_language = 1
+        lesson = DraftOutlineItem.query.filter_by(
+            outline_item_bid=course.outline_bid
+        ).one()
+        lesson.ask_llm_system_prompt = shifu_publish_funcs._make_ask_prompt(
+            app, template, "Learned example", "Upcoming example"
+        )
+    shifu_publish_funcs.publish_shifu_draft(
+        app, course.user_bid, course.course_bid, "", sync_summary=True
+    )
+    _mock_ask_services(monkeypatch, course)
+    user = SimpleNamespace(
+        user_id=course.user_bid, is_creator=True, is_operator=False, language=locale
+    )
+    monkeypatch.setattr("flaskr.route.user.validate_user", lambda *_: user)
+    monkeypatch.setattr(routes, "is_builtin_demo_shifu", lambda *_: True)
+    response = test_client.put(
+        f"/api/learn/shifu/{course.course_bid}/run/{course.outline_bid}",
+        headers={"Token": "test-token", "Accept-Language": locale},
+        json={
+            "input_type": "ask",
+            "input": {"input": [question]},
+            "language": locale,
+            "listen": False,
+        },
+    )
+    assert "Answer" in response.get_data(as_text=True)
+    messages = ask_dependencies.llm[0]["messages"]
+    assert question in messages[-1]["content"]
+    prompt = messages[0]["content"]
+    language = resolve_markdownflow_output_language(locale)
+    assert f"IMPORTANT: You MUST respond in {language}." in prompt
+    assert "服务号" not in prompt
+    assert "微信" not in prompt
+    assert "昵称、风格" not in prompt
+    assert "服务号" not in ask_dependencies.guardrails[0].ask_prompt
+    assert "Learned example" in prompt
+    assert "Upcoming example" in prompt
+    assert "right here in a follow-up question" in prompt
+    assert "explicitly ask you to remember reasonable requests" in prompt
+    assert "remembered for this course" in prompt
+    assert "Never promise permanent or cross-course memory" in prompt
+    assert "Only confirm a save after a successful tool result" in prompt
+    assert "try to follow them in later lessons" in prompt
+    assert "Without the tool, do not promise storage" in prompt
+    assert "platform support" in prompt
