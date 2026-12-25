@@ -39,7 +39,10 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
         from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
         contracts = []
-        for model in ("gpt-5-pro", "gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"):
+        for model in (
+            "gpt-5-pro", "gpt-5.2-pro", "gpt-5.2-pro-2025-12-11",
+            "gpt-5.4-pro", "gpt-5.4-pro-2026-03-05", "gpt-5.5-pro",
+        ):
             for stream in (False, True):
                 captured = []
                 payload = {
@@ -185,7 +188,7 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     contracts = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert len(contracts) == 8
+    assert len(contracts) == 12
     for contract in contracts:
         body = contract["body"]
         assert contract["url"] == "https://llm.invalid/v1/responses"

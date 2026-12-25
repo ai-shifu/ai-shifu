@@ -131,6 +131,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Upgrade LiteLLM to 1.102.0 and retire covered compatibility patches](./completed/litellm-1-102-upgrade.md)
 - [Upgrade LiteLLM to 1.106.2 and assess redundant compatibility code](./completed/litellm-1-106-upgrade.md)
 - [Upgrade LiteLLM to 1.109.1 and retire covered compatibility code](./completed/litellm-1-109-upgrade.md)
+- [Upgrade LiteLLM to 1.115.1 and verify minimum reasoning](./completed/litellm-1-115-1.md)
 - [LiteLLM-First Minimum-Thinking Parameters](./completed/llm-provider-parameter-policies.md)
 - [Lobster Course Entry Analytics](./completed/lobster-course-entry-analytics.md)
 - [Local Interaction Criteria and Review](./completed/local-interaction-criteria.md)
