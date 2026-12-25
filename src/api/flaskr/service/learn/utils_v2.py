@@ -19,24 +19,6 @@ from flaskr.service.shifu.struct_utils import find_node_with_parents
 from flaskr.util.uuid import generate_id
 
 
-def _current_ask_prompt(prompt: str) -> str:
-    # Published lessons retain the old template. Match only its built-in
-    # platform rule before the lesson body, leaving authored content intact.
-    header, marker, body = prompt.partition("\n# 课程内容")
-    if not marker or not header.startswith("**你的任务变更为只回答用户的问题**"):
-        return prompt
-    lines = header.split("\n")
-    for index, line in enumerate(lines):
-        if line.startswith("- 如果用户的提问与教学平台有关") and "服务号" in line:
-            del lines[index]
-            return (
-                "\n".join(lines).replace("昵称、风格、背景", "昵称、背景", 1)
-                + marker
-                + body
-            )
-    return prompt
-
-
 class AskInfo:
     """Ask settings."""
 
@@ -61,7 +43,7 @@ class AskInfo:
     ) -> None:
         """Capture Ask model, prompt, and limit settings."""
         self.ask_model = ask_model
-        self.ask_prompt = _current_ask_prompt(str(ask_prompt or ""))
+        self.ask_prompt = ask_prompt
         self.ask_history_count = ask_history_count
         self.ask_limit_count = ask_limit_count
         self.model_args = model_args

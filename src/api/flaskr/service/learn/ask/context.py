@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from flaskr.common.i18n_utils import resolve_markdownflow_output_language
@@ -36,7 +35,6 @@ from flaskr.service.shifu.models import (
     PublishedOutlineItem,
     PublishedShifu,
 )
-from flaskr.util.prompt_loader import load_prompt_template
 from sqlalchemy import or_
 
 if TYPE_CHECKING:
@@ -44,11 +42,6 @@ if TYPE_CHECKING:
 
     from flask import Flask
     from flaskr.service.user.api import UserAggregate
-
-
-@lru_cache(maxsize=1)
-def _learning_request_rules() -> str:
-    return load_prompt_template("ask_learning_requests").strip()
 
 
 @dataclass(frozen=True)
@@ -499,8 +492,6 @@ def build_ask_conversation_context(
             f"\n\nIMPORTANT: You MUST respond in {resolved_output_language}."
         )
 
-    request_rules = _learning_request_rules()
-    system_instruction += "\n\n" + request_rules
     memory_prompt = render_ask_memory(profiles)
     if memory_prompt:
         system_instruction += "\n\n" + memory_prompt
@@ -518,7 +509,7 @@ def build_ask_conversation_context(
     llm_messages = [{"role": "system", "content": system_instruction}, *history]
     provider_messages = list(history)
     provider_system_prompt = "\n\n".join(
-        part for part in (base_system_prompt, request_rules, memory_prompt) if part
+        part for part in (base_system_prompt, memory_prompt) if part
     )
     if provider_system_prompt:
         provider_messages.insert(

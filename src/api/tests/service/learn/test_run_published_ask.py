@@ -24,9 +24,13 @@ from flaskr.service.learn.ask.providers import (
 from flaskr.service.learn.utils_v2 import get_ask_info_v2
 from flaskr.service.shifu import shifu_publish_funcs
 from flaskr.service.shifu.consts import ASK_MODE_ENABLE
-from flaskr.service.shifu.models import DraftOutlineItem, DraftShifu, PublishedShifu
+from flaskr.service.shifu.models import (
+    DraftOutlineItem,
+    DraftShifu,
+    PublishedOutlineItem,
+    PublishedShifu,
+)
 from flaskr.service.shifu.shifu_struct_manager import get_shifu_struct
-from flaskr.util.prompt_loader import load_prompt_template
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Query
 
@@ -341,12 +345,12 @@ def test_ask_configuration_database_error_propagates(
 
 
 @pytest.mark.parametrize(
-    ("legacy", "locale", "question"),
+    ("publication", "locale", "question"),
     [
-        (True, "zh-CN", "在哪里输入我学习 AI 的诉求"),
-        (False, "zh-CN", "在哪里输入我学习 AI 的诉求"),
-        (False, "en-US", "Where can I share my learning preferences?"),
-        (False, "fr-FR", "Où puis-je préciser mes objectifs d’apprentissage ?"),
+        ("existing", "zh-CN", "在哪里输入我学习 AI 的诉求"),
+        ("republished", "zh-CN", "在哪里输入我学习 AI 的诉求"),
+        ("new", "en-US", "Where can I share my learning preferences?"),
+        ("new", "fr-FR", "Où puis-je préciser mes objectifs d’apprentissage ?"),
     ],
 )
 def test_learning_requests_reach_published_ask(
@@ -354,41 +358,63 @@ def test_learning_requests_reach_published_ask(
     monkeypatch: pytest.MonkeyPatch,
     ask_dependencies: SimpleNamespace,
     test_client: object,
-    legacy: bool,
+    publication: str,
     locale: str,
     question: str,
 ) -> None:
     """Check the actual model input for existing and newly published lessons."""
     course = revision._seed_course(app, publish=False)
     _configure_ask(app, course, label="Old", model="1", temperature="0")
-    template = load_prompt_template("ask")
-    if legacy:
-        template = (
-            """**你的任务变更为只回答用户的问题**
-# 回答规则
-- 如果用户的提问与教学平台有关（比如：平台使用问题；售卖、订单、退费等；账号、密码、登录等），请耐心地告知用户在微信搜索并关注「AI师傅」服务号，联系人工客服处理。
-- 如果用户的提问与已学过的内容有关，请根据已学过的内容进行回答。已学过的内容在<learned></learned>两个标签中间
-{knowledge_rule}
-- 如果用户的提问与已学内容无关，但和尚未学习的内容有关，请做简单解答，并告知后续学习中可以了解这个问题。尚未学习的内容在<unlearned></unlearned>两个标签中间
-- 如果用户的提问和以上内容都无关，请友好地拒绝回答，并请用户专注在课程内容的学习上。
-- 如果用户要修改昵称、风格、背景等个性化信息，请在页面的个人中心手动设置。
-
-"""
-            + "# 课程内容"
-            + template.partition("# 课程内容")[2]
-        )
+    teacher = "Teacher original: preserve this text verbatim."
+    old_prompt = (
+        "**你的任务变更为只回答用户的问题**\n# 回答规则\n"
+        "- 如果用户的提问与教学平台有关，请耐心地告知用户在微信搜索并关注「AI师傅」服务号，联系人工客服处理。\n"
+        "- 如果用户要修改昵称、风格、背景等个性化信息，请在页面的个人中心手动设置。\n"
+        "# 课程内容\n" + teacher
+    )
     with app.app_context(), unit_of_work():
         draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
         draft.use_learner_language = 1
         lesson = DraftOutlineItem.query.filter_by(
             outline_item_bid=course.outline_bid
         ).one()
-        lesson.ask_llm_system_prompt = shifu_publish_funcs._make_ask_prompt(
-            app, template, "Learned example", "Upcoming example"
+        lesson.ask_llm_system_prompt = old_prompt
+
+    def publish() -> None:
+        shifu_publish_funcs.publish_shifu_draft(
+            app, course.user_bid, course.course_bid, "", sync_summary=True
         )
-    shifu_publish_funcs.publish_shifu_draft(
-        app, course.user_bid, course.course_bid, "", sync_summary=True
-    )
+
+    # The shared fixture disables summary generation for existing publications.
+    if publication != "new":
+        publish()
+    if publication != "existing":
+        # Supply the chapter around the fixture's single lesson. Run the real
+        # post-commit summary pipeline with a deterministic model response.
+        section = SimpleNamespace(bid=course.outline_bid, title="Lesson", children=[])
+        chapter = SimpleNamespace(bid="chapter", title="Chapter", children=[section])
+        monkeypatch.setattr(
+            shifu_publish_funcs,
+            "get_shifu_outline_tree",
+            lambda *_a, **_kw: SimpleNamespace(outline_items=[chapter]),
+        )
+        monkeypatch.setattr(
+            shifu_publish_funcs, "_get_summary", lambda *_a, **_kw: teacher
+        )
+        monkeypatch.setattr(
+            shifu_publish_funcs,
+            "_run_summary_with_error_handling",
+            lambda app, bid, _snapshot: shifu_publish_funcs.get_shifu_summary(app, bid),
+        )
+        publish()
+    with app.app_context():
+        stored = (
+            PublishedOutlineItem.query.filter_by(
+                outline_item_bid=course.outline_bid, deleted=0
+            )
+            .one()
+            .ask_llm_system_prompt
+        )
     _mock_ask_services(monkeypatch, course)
     user = SimpleNamespace(
         user_id=course.user_bid, is_creator=True, is_operator=False, language=locale
@@ -411,17 +437,21 @@ def test_learning_requests_reach_published_ask(
     prompt = messages[0]["content"]
     language = resolve_markdownflow_output_language(locale)
     assert f"IMPORTANT: You MUST respond in {language}." in prompt
-    assert "服务号" not in prompt
-    assert "微信" not in prompt
-    assert "昵称、风格" not in prompt
-    assert "服务号" not in ask_dependencies.guardrails[0].ask_prompt
-    assert "Learned example" in prompt
-    assert "Upcoming example" in prompt
-    assert "right here in a follow-up question" in prompt
-    assert "explicitly ask you to remember reasonable requests" in prompt
-    assert "remembered for this course" in prompt
-    assert "Never promise permanent or cross-course memory" in prompt
-    assert "Only confirm a save after a successful tool result" in prompt
-    assert "try to follow them in later lessons" in prompt
-    assert "Without the tool, do not promise storage" in prompt
-    assert "platform support" in prompt
+    assert ask_dependencies.guardrails[0].ask_prompt == stored
+    assert teacher in prompt
+    assert "right here in a follow-up question" not in prompt
+    if publication == "existing":
+        assert stored == old_prompt
+        assert old_prompt in prompt
+        assert "可以在追问里提出" not in prompt
+        return
+    for text in (stored, prompt):
+        assert "服务号" not in text
+        assert "微信" not in text
+        assert "可以在追问里提出学习目标、偏好和要求" in text
+        assert "仅询问入口时，不要调用 remember" in text
+        assert "仅当本次可用 remember 工具时" in text
+        assert "成功保存后，会在本课程中被记住" in text
+        assert "后续学习时会尽可能遵循" in text
+        assert "不要声称已经保存成功" in text
+        assert "不承诺保存" in text
