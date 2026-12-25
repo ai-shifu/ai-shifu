@@ -1490,7 +1490,6 @@ def test_gemini_uses_native_mapping_and_does_not_override_temperature(
         ("GEMINI-3.7-FLASH", "low", False),
         ("gemini-3.8-flash", "low", False),
         ("GEMINI-3.8-FLASH", "low", False),
-        ("gemini-2.5-pro", "minimal", True),
     ],
 )
 def test_gemini_exact_minimum_patches(
@@ -1526,10 +1525,6 @@ def test_gemini_exact_minimum_patches(
     [
         ("gpt-5-pro", "high"),
         ("gpt-5-pro-2025-10-06", "high"),
-        ("gpt-5.2-pro", "medium"),
-        ("gpt-5.2-pro-2025-12-11", "medium"),
-        ("gpt-5.4-pro", "medium"),
-        ("gpt-5.4-pro-2026-03-05", "medium"),
     ],
 )
 def test_openai_pro_patches_enforce_minimum_effort(
@@ -1552,8 +1547,18 @@ def test_openai_pro_patches_enforce_minimum_effort(
     assert "temperature" not in prepared
 
 
-@pytest.mark.parametrize("model_id", ["gpt-5.5-pro", "gpt-5.5-pro-2026-04-23"])
-def test_openai_55_pro_uses_native_minimum_without_patch(
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "gpt-5.2-pro",
+        "gpt-5.2-pro-2025-12-11",
+        "gpt-5.4-pro",
+        "gpt-5.4-pro-2026-03-05",
+        "gpt-5.5-pro",
+        "gpt-5.5-pro-2026-04-23",
+    ],
+)
+def test_openai_pro_uses_native_medium_without_patch(
     monkeypatch: pytest.MonkeyPatch, model_id: str
 ) -> None:
     monkeypatch.setattr(
@@ -1622,7 +1627,9 @@ def test_gpt_6_keeps_minimum_reasoning_and_compatible_temperature(
     monkeypatch.setattr(
         llm,
         "_litellm_minimum_thinking_params",
-        lambda *_args, **_kwargs: {"reasoning_effort": "none"},
+        lambda *_args, **_kwargs: {
+            "reasoning_effort": "low" if model_id == "gpt-6.2-sol" else "none"
+        },
     )
 
     prepared = llm._prepare_litellm_request_kwargs(
@@ -1650,7 +1657,6 @@ def test_openai_gpt_6_exact_request_patches() -> None:
     } == {
         ("openai", "gpt-6-astra"): {"reasoning_effort": "low"},
         ("openai", "gpt-6.1-sol"): {"reasoning_effort": "low"},
-        ("openai", "gpt-6.2-sol"): {"reasoning_effort": "low"},
     }
 
 
@@ -1673,7 +1679,7 @@ def test_openai_responses_route_uses_the_resolved_provider(provider: str) -> Non
         assert prepared is kwargs
 
 
-LITELLM_CONTRACT_VERSION = "1.112.0"
+LITELLM_CONTRACT_VERSION = "1.115.1"
 
 
 def _installed_litellm_version() -> str | None:
@@ -2164,7 +2170,7 @@ def test_litellm_native_adapter_contracts() -> None:
                 custom_llm_provider="gemini",
                 **prepared("gemini", "gemini", "gemini-2.5-pro"),
             ),
-            "unpatched_gemini_25_pro": litellm.get_optional_params(
+            "explicit_none_gemini_25_pro": litellm.get_optional_params(
                 model="gemini-2.5-pro",
                 custom_llm_provider="gemini",
                 reasoning_effort="none",
@@ -2294,6 +2300,8 @@ def test_litellm_native_adapter_contracts() -> None:
                     "extra_body": {"reasoning_effort": "max", "enable_thinking": True},
                 }),
             )
+        catalog = litellm.model_cost["dashscope/deepseek-v4.1-flash"]
+        assert (catalog["max_input_tokens"], catalog["max_output_tokens"]) == (1000000, 393216)
         baseline = copy.deepcopy(litellm.model_cost)
         configured_limits = {"gpt-6-sol": 16384, "gpt-6-luna": 8192}
         app_llm.get_config = lambda *_args: configured_limits
@@ -2422,7 +2430,7 @@ def test_litellm_native_adapter_contracts() -> None:
         "thinkingBudget": 128,
         "includeThoughts": True,
     }
-    assert contracts["unpatched_gemini_25_pro"]["thinkingConfig"] == {
+    assert contracts["explicit_none_gemini_25_pro"]["thinkingConfig"] == {
         "thinkingBudget": 0,
         "includeThoughts": False,
     }
@@ -2492,6 +2500,8 @@ def test_litellm_native_adapter_contracts() -> None:
     sol_capabilities = contracts["gpt_6_2_sol_native_capabilities"]
     assert sol_capabilities["supports_reasoning_effort"] is True
     assert sol_capabilities["supports_none"] is False
+    assert sol_capabilities["supports_minimal"] is False
+    assert sol_capabilities["supports_low"] is True
     for model, responses in contracts["openai_sol"].items():
         for response_object, sol_contract in responses.items():
             assert sol_contract["url"] == "https://api.openai.com/v1/responses"
@@ -3377,10 +3387,11 @@ def test_stream_retry_noop_when_exception_types_unavailable(
     _installed_litellm_version() is None,
     reason="install requirements.txt to run the native LiteLLM adapter contract",
 )
-def test_native_gateway_without_output_metadata_uses_both_completion_paths() -> None:
+def test_native_gateway_with_and_without_output_metadata() -> None:
     script = textwrap.dedent(
         """
         import json
+        import os
         from unittest.mock import MagicMock
 
         import httpx
@@ -3428,7 +3439,11 @@ def test_native_gateway_without_output_metadata_uses_both_completion_paths() -> 
                         "delta" if stream else "message": {"role": "assistant", "content": "ok"}}],
                     "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
                 }
-                content = "data: " + json.dumps(payload) + "\\n\\ndata: [DONE]\\n\\n"
+                usage_frame = {**payload, "choices": []}
+                content = "".join(
+                    "data: " + json.dumps(frame) + "\\n\\n"
+                    for frame in ({**payload, "usage": None}, usage_frame)
+                ) + "data: [DONE]\\n\\n"
             if stream:
                 return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=content)
             return httpx.Response(200, json=payload)
@@ -3438,23 +3453,40 @@ def test_native_gateway_without_output_metadata_uses_both_completion_paths() -> 
         runtime.has_complete_llm_rates = lambda model: True
         runtime._claim_gateway_request = lambda *args: None
         runtime._trace_for_request = lambda request: MagicMock()
-        llm.MODEL_MAX_OUTPUT_TOKENS = {}
+        os.environ["DASHSCOPE_API_KEY"] = "test"
+        routed = "dashscope/deepseek-v4.1-flash"
+        llm.MODEL_MAX_OUTPUT_TOKENS = {routed: 393216}
+        os.environ["OPENAI_API_KEY"] = "test"
+        complete = litellm.completion
         api_base = "https://llm.invalid/v1"
         messages = [{"role": "user", "content": "hello"}]
         for provider, model, upstream in [
+            ("dashscope", routed, "deepseek-v4.1-flash"),
             ("dashscope", "qwen/deepseek-v4.1-flash", "deepseek-v4.1-flash"),
             ("openai", "gpt-6-sol", "gpt-6-sol"),
         ]:
-            adapter = provider
-            for name in (model, upstream, f"{adapter}/{upstream}"):
-                litellm.model_cost.pop(name, None)
+            if model == routed:
+                try:
+                    runtime.prepare_gateway_chat_request(
+                        app, creator_bid="user", idempotency_key="over-budget",
+                        payload={"model": model, "messages": messages, "max_tokens": 393217},
+                    )
+                except runtime.GatewayRequestError as exc:
+                    assert (exc.status_code, exc.code) == (400, "model_not_available")
+                else:
+                    raise AssertionError("gateway accepted an oversized budget")
+            else:
+                for name in (model, upstream, f"{provider}/{upstream}"):
+                    litellm.model_cost.pop(name, None)
             if provider == "openai":
                 litellm.register_model({model: {
                     "litellm_provider": "openai", "supports_none_reasoning_effort": True,
                 }})
-            assert llm._get_llm_max_output_tokens(model, upstream) is None
+            ceiling = 393216 if model == routed else None
+            assert llm._get_llm_max_output_tokens(model, upstream) == ceiling
             for stream in (False, True):
-                for requested in (None, 8192):
+                for requested in (None, 8192, 393216):
+                    expected = ceiling if requested is None else requested
                     captured = []
                     recorded = []
 
@@ -3467,14 +3499,12 @@ def test_native_gateway_without_output_metadata_uses_both_completion_paths() -> 
                             HTTPHandler(client=http) if provider == "openai" else
                             OpenAI(api_key="test", base_url=api_base, http_client=http)
                         )
-                        params = {
-                            "api_key": "test", "api_base": api_base,
-                            "custom_llm_provider": adapter, "client": client,
-                        }
-                        llm.get_litellm_params_and_model = (
-                            lambda _requested, params=params, upstream=upstream, provider=provider:
-                            (params, upstream, provider)
-                        )
+                        def send(**kwargs):
+                            assert kwargs["custom_llm_provider"] == provider
+                            kwargs.update(api_key="test", api_base=api_base, client=client)
+                            return complete(**kwargs)
+
+                        litellm.completion = send
                         llm.record_llm_usage = lambda app, context, **kwargs: recorded.append((context, kwargs))
                         body = {"model": model, "messages": messages, "stream": stream, "max_tokens": requested}
                         request = runtime.prepare_gateway_chat_request(app, creator_bid="user", idempotency_key="native", payload=body)
@@ -3493,8 +3523,12 @@ def test_native_gateway_without_output_metadata_uses_both_completion_paths() -> 
                         assert ("max_output_tokens" in wire) == (requested is not None)
                     else:
                         assert path == "/v1/chat/completions"
-                        assert wire.get("max_tokens", wire.get("max_completion_tokens")) == requested
-                        if requested is None:
+                        assert wire.get("max_tokens", wire.get("max_completion_tokens")) == expected
+                        assert wire["enable_thinking"] is False
+                        assert not {"reasoning_effort", "reasoning", "thinking"} & wire.keys()
+                        if stream:
+                            assert wire["stream_options"] == {"include_usage": True}
+                        if expected is None:
                             assert "max_tokens" not in wire and "max_completion_tokens" not in wire
                     assert wire["model"] == upstream
                     assert wire.get("stream", False) is stream
