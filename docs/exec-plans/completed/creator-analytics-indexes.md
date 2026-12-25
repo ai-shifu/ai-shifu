@@ -148,7 +148,12 @@ Alembic can skip a request for the already recorded revision even when some DDL
 committed. Retry the interrupted direction first and verify the inventory before
 reversing direction: to abandon a partial upgrade, finish
 `flask db upgrade 90d978906df5` before running `flask db downgrade 0f4a71a8f317`;
-for a partial downgrade, finish the downgrade before upgrading again. Never
+for a partial downgrade, finish the downgrade before upgrading again. If a
+blocked downstream table prevents finishing a partial upgrade while Alembic
+remains at `0f4a71a8f317`, the database owner can instead remove only the
+confirmed indexes already committed in reverse `_INDEXES` order with
+`ALTER TABLE <table> DROP INDEX <name>, ALGORITHM=INPLACE, LOCK=NONE` and
+re-verify with `SHOW INDEX` (leaving `alembic_version` at `0f4a71a8f317`). Never
 stamp over a mismatch, and never roll back `0f4a71a8f317` to remove dashboard
 indexes.
 

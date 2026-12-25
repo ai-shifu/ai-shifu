@@ -78,6 +78,30 @@ def test_mysql_creator_indexes_recover_after_partial_ddl(
                 }
 
             conn.exec_driver_sql("SET SESSION lock_wait_timeout = 37")
+            with migration._mysql_ddl_guard():
+                assert (
+                    conn.exec_driver_sql(
+                        "SELECT @@SESSION.lock_wait_timeout"
+                    ).scalar_one()
+                    == 10
+                )
+            assert (
+                conn.exec_driver_sql("SELECT @@SESSION.lock_wait_timeout").scalar_one()
+                == 37
+            )
+            conn.exec_driver_sql("SET SESSION lock_wait_timeout = 3")
+            with migration._mysql_ddl_guard():
+                assert (
+                    conn.exec_driver_sql(
+                        "SELECT @@SESSION.lock_wait_timeout"
+                    ).scalar_one()
+                    == 3
+                )
+            assert (
+                conn.exec_driver_sql("SELECT @@SESSION.lock_wait_timeout").scalar_one()
+                == 3
+            )
+            conn.exec_driver_sql("SET SESSION lock_wait_timeout = 37")
             expected = current_indexes()
             # Simulate interruption after the first two online builds.
             conn.exec_driver_sql("DROP INDEX ix_order_orders_analytics ON order_orders")

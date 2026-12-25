@@ -105,21 +105,25 @@ def _mysql_ddl_guard() -> Iterator[None]:
         )
 
     previous_timeout: int | None = None
+    updated_timeout = False
     try:
         raw_timeout = bind.execute(
             sa.text("SELECT @@SESSION.lock_wait_timeout")
         ).scalar()
         if raw_timeout is not None:
             previous_timeout = int(raw_timeout)
-        bind.execute(
-            sa.text(
-                f"SET SESSION lock_wait_timeout = {int(_MYSQL_LOCK_WAIT_TIMEOUT_SECONDS)}"
+        effective_timeout = int(_MYSQL_LOCK_WAIT_TIMEOUT_SECONDS)
+        if previous_timeout is not None:
+            effective_timeout = min(previous_timeout, effective_timeout)
+        if previous_timeout is None or effective_timeout < previous_timeout:
+            bind.execute(
+                sa.text(f"SET SESSION lock_wait_timeout = {effective_timeout}")
             )
-        )
+            updated_timeout = True
         yield
     finally:
         try:
-            if previous_timeout is not None:
+            if updated_timeout and previous_timeout is not None:
                 bind.execute(
                     sa.text(f"SET SESSION lock_wait_timeout = {previous_timeout}")
                 )
