@@ -73,6 +73,17 @@ def test_visual_guidance_never_asks_the_model_to_infer_delivery(name: str) -> No
     )
 
 
+def test_sandbox_icons_can_go_beyond_bundled_lucide_names() -> None:
+    instructions = Prompts.default().html_display
+    assert "Choose only from:" not in instructions
+    assert "Omit the icon when none fits" not in instructions
+    assert "Draw any icon with inline SVG" in instructions
+    assert "symbol or emoji" in instructions
+    assert "visible label" in instructions
+    assert '<i data-lucide="brain"></i>' in instructions
+    assert "Unknown names render blank" in instructions
+
+
 def test_canvas_layout_and_motion_follow_the_content() -> None:
     instructions = Prompts.default().html_display
     assert "The root is the canvas itself" in instructions
@@ -86,7 +97,6 @@ def test_canvas_layout_and_motion_follow_the_content() -> None:
     assert "non-negative offsets" in instructions
     assert "complete low-density screen" in instructions
     assert "at least a simple title or key-point card" not in instructions
-    assert 'data-lucide="brain"' in instructions
     assert 'data-mf-mark="underline"' in instructions
     assert '<span data-mf-mark="circle"' in instructions
     assert "<path data-mf-draw" in instructions

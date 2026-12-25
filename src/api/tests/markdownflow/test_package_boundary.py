@@ -31,7 +31,7 @@ def test_bundled_prompts_only_update_reviewed_runtime_guidance() -> None:
     assert len(hashes) == 15
     # Record reviewed runtime guidance changes and keep the historical fixture intact.
     hashes["html_display"] = (
-        "f44e599b6a5f7dc05fb2a7979dfdb71aea726b06b47535576edc17cf204f249e"
+        "37ba843e8b0c4bba927324ae497b412a5f0918676c9f95df0f46f9205ea8173a"
     )
     hashes["html_display_generic"] = (
         "abc7f16577772cf645aa80650cca04a3b811d188d99ee927c59da041b1b3a100"
