@@ -9,9 +9,12 @@ while retiring overrides covered by the bundled SDK.
 
 ## Progress
 
-- [x] Compare SDK 1.112.0 and 1.115.1 against synthetic responses.
-- [x] Verify routed limits, tool calls, reasoning controls and usage.
-- [x] Run the focused release suite and repository checks.
+- [x] 2026-12-25 17:41 CST: Compared SDK 1.112.0 and 1.115.1 using synthetic responses.
+- [x] 2026-12-25 17:43 CST: Verified routed limits, tool calls, reasoning controls and usage.
+- [x] 2026-12-25 17:46 CST: Passed the focused release suite and repository checks.
+- [x] 2026-12-25 18:00 CST: Fixed Chat Latest and verified the OpenAI and Azure
+  reasoning rules with the expanded suite and commit checks.
+- [x] 2026-12-25 18:28 CST: Completed five short live streaming checks.
 
 ## Surprises & Discoveries
 
@@ -24,8 +27,13 @@ with those partial flags. Hydrogen still sends low with hidden thoughts.
 ## Decision Log
 
 - Drop GPT-5.2 Pro and GPT-5.4 Pro overrides, including their dated IDs.
-  All three lower capability flags are false. The existing resolver selects
-  medium. GPT-5 Pro still needs high because that rule would select medium.
+  All three lower capability flags are false. The resolver selects medium.
+- Prefer explicit effort levels over individual flags on OpenAI and Azure.
+  Both SDK catalogs list only medium for Chat Latest. The old adapter omitted
+  effort, but 1.115.1 advertised it and rejected the resulting none fallback.
+  With medium selected, temperature 0.3 also failed. Both streaming and
+  ordinary Responses requests now omit it. GPT-5 Pro declares high and keeps
+  its high override as a fallback for incomplete metadata.
 - Drop GPT-6.2 Sol's effort override. The first supported effort is low.
   Keep its temperature filter, Responses routing and store=false. Astra and
   6.1 Sol still resolve to none without their low overrides.
@@ -51,14 +59,20 @@ with those partial flags. Hydrogen still sends low with hidden thoughts.
 Compared the six removed entries with and without overrides for canonical
 and uppercase IDs, four caller option sets and three catalog states
 (bundled, registered limits and refresh). All 144 preparations matched.
-The 1.112.0 baseline passed 596 tests. All 595 final tests passed. We moved the mocked
-Gemini 2.5 Pro effort case into the real adapter tests. Five sampled
+The 1.112.0 baseline passed 596 tests. Moving the mocked Gemini 2.5 Pro
+case into real adapter coverage brought the count to 595. Eight additional
+effort-selection cases brought the final suite to 603 passing tests. Five sampled
 request bodies matched across versions, including JSON-mode generation
 on Ark, GLM, Qwen and DashScope DeepSeek. Each of those four streams
 reported 3 input, 1 cached input, 2 output and 5 total tokens.
-Mocked HTTP establishes serialization and usage accounting at the recorder
-boundary. Live provider acceptance, invoice amounts and generated output
-length remain unverified. Outside the six regional defaults, SDK probes
+
+Separate live checks on Ark DeepSeek, DashScope GLM and Qwen, Gemini Hydrogen
+and GPT-6.2 Sol each returned OK and stopped normally. Each call produced
+one usage record matching the provider counts. The US DashScope DeepSeek
+route has mock coverage only. The checks did not measure maximum generation
+length or reconcile invoices.
+
+Outside the six regional defaults, SDK probes
 showed a change for Vertex Gemini 2.5 Pro (budget 0 to 128) and Gemini
 Robotics preview (low to minimal). Vertex 3.6 Flash and 3.5 Flash Lite
 rejected default sampling in both versions. Those paths need separate
@@ -96,8 +110,9 @@ ordinary and streaming Responses tool calls and Gemini generationConfig.
 
 ## Idempotence and Recovery
 
-Tests use synthetic credentials and mocked transports. Revert the dependency,
-wrapper and tests together to restore the previous behavior.
+The automated suite uses synthetic credentials and mocked transports.
+Revert the dependency, wrapper and tests together to restore the previous
+behavior.
 
 ## Interfaces and Dependencies
 
