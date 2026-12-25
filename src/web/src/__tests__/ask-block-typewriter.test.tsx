@@ -41,6 +41,13 @@ jest.mock('@/hooks/use-tracking', () => ({
   useTracking: () => ({ trackEvent: jest.fn() }),
 }));
 
+jest.mock('@/lib/sse-client', () => ({
+  dispatchSseBusinessError: jest.fn(),
+  openSseStream: jest.fn(),
+  onSseData: jest.fn(),
+  onSseJson: jest.fn(),
+}));
+
 jest.mock('@/store/use-course-store', () => ({
   useCourseStore: jest.fn(() => ''),
 }));
