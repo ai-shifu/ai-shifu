@@ -51,20 +51,15 @@ _INDEXES = (
             "shifu_bid",
             "deleted",
             "status",
-            "payment_channel",
             "created_at",
+            "payment_channel",
             "paid_price",
         ),
     ),
     (
         VariableValue.__table__,
         "ix_var_variable_values_analytics",
-        ("deleted", "shifu_bid", "variable_bid", "user_bid"),
-    ),
-    (
-        CreditLedgerEntry.__table__,
-        "ix_credit_ledger_entries_usage_totals",
-        ("source_type", "entry_type", "deleted", "source_bid", "amount"),
+        ("shifu_bid", "deleted", "variable_bid", "user_bid"),
     ),
 )
 
@@ -84,20 +79,35 @@ def test_model_covers_creator_aggregate(
     assert not indexes[name].unique
 
 
+def test_credit_ledger_reuses_existing_source_lookup_index() -> None:
+    indexes = {index.name: index for index in CreditLedgerEntry.__table__.indexes}
+    assert "ix_credit_ledger_entries_source_type_source_bid" in indexes
+    assert "ix_credit_ledger_entries_usage_totals" not in indexes
+
+
 @pytest.mark.parametrize(
-    ("table", "dimension", "index"),
+    ("table", "dimension", "index", "expect_created_at_range"),
     [
         (
             LearnProgressRecord.__table__,
             "status",
             "ix_learn_progress_records_analytics",
+            False,
         ),
-        (Order.__table__, "payment_channel", "ix_order_orders_analytics"),
-        (VariableValue.__table__, "variable_bid", "ix_var_variable_values_analytics"),
+        (Order.__table__, "payment_channel", "ix_order_orders_analytics", True),
+        (
+            VariableValue.__table__,
+            "variable_bid",
+            "ix_var_variable_values_analytics",
+            False,
+        ),
     ],
 )
 def test_dsl_reports_can_use_covering_indexes(
-    table: Table, dimension: str, index: str
+    table: Table,
+    dimension: str,
+    index: str,
+    expect_created_at_range: bool,
 ) -> None:
     filters = []
     if table is not VariableValue.__table__:
@@ -128,7 +138,11 @@ def test_dsl_reports_can_use_covering_indexes(
     with engine.begin() as conn:
         table.create(conn)
         plan = conn.exec_driver_sql(f"EXPLAIN QUERY PLAN {sql}").all()
-        assert any(f"USING COVERING INDEX {index}" in row[-1] for row in plan), plan
+        assert any(
+            f"USING COVERING INDEX {index}" in row[-1]
+            and (not expect_created_at_range or "created_at>" in row[-1])
+            for row in plan
+        ), plan
 
 
 def test_model_covers_lesson_counts_in_the_requested_date_range() -> None:
@@ -195,16 +209,6 @@ def _write(table: Table, row_id: int) -> Insert:
             type=321,
             role=2,
             status=1,
-        )
-    if table is CreditLedgerEntry.__table__:
-        # A single usage can have multiple deductions with distinct ledger keys.
-        return statement.values(
-            ledger_bid=f"ledger-{row_id}",
-            idempotency_key=f"split-{row_id}",
-            entry_type=7402,
-            source_type=7414,
-            source_bid="usage",
-            amount=-1,
         )
     return statement.values(shifu_bid="course", user_bid="learner")
 

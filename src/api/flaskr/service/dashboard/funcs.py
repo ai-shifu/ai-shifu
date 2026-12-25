@@ -1895,22 +1895,12 @@ def _build_dashboard_learning_mode_metrics(
         ),
         else_=LEARNING_MODE_READ,
     )
-    ledger_credit_subquery = (
-        db.session.query(
-            CreditLedgerEntry.source_bid.label("usage_bid"),
-            db.func.coalesce(
-                db.func.sum(db.func.abs(CreditLedgerEntry.amount)), 0
-            ).label("consumed_credits"),
-        )
-        .filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
-            CreditLedgerEntry.source_type == CREDIT_SOURCE_TYPE_USAGE,
-        )
-        .group_by(CreditLedgerEntry.source_bid)
-        .subquery()
-    )
-    ledger_amount_expr = db.func.coalesce(ledger_credit_subquery.c.consumed_credits, 0)
+    # Join directly from this course's BillUsageRecord rows so MySQL probes
+    # credit_ledger_entries via (source_type, source_bid) per usage_bid instead
+    # of grouping every course's ledger entries in a global derived table.
+    # COUNT(DISTINCT user_bid) and SUM(ABS(amount)) remain exact when a single
+    # usage splits across multiple bucket deductions or has zero ledger rows.
+    ledger_amount_expr = db.func.coalesce(db.func.abs(CreditLedgerEntry.amount), 0)
     rows = (
         db.session.query(
             inferred_learning_mode_expr.label("learning_mode"),
@@ -1934,8 +1924,13 @@ def _build_dashboard_learning_mode_metrics(
             ).label("recent_consumed_credits"),
         )
         .outerjoin(
-            ledger_credit_subquery,
-            ledger_credit_subquery.c.usage_bid == BillUsageRecord.usage_bid,
+            CreditLedgerEntry,
+            and_(
+                CreditLedgerEntry.source_type == CREDIT_SOURCE_TYPE_USAGE,
+                CreditLedgerEntry.source_bid == BillUsageRecord.usage_bid,
+                CreditLedgerEntry.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                CreditLedgerEntry.deleted == 0,
+            ),
         )
         .filter(
             BillUsageRecord.shifu_bid == shifu_bid,

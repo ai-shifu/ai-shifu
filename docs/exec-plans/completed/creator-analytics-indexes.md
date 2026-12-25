@@ -2,8 +2,8 @@
 
 ## Purpose / Big Picture
 
-Keep course reports responsive as unrelated courses grow. Preserve the queries,
-permissions, 15-second DSL timeout, grouping rules and billing calculations.
+Keep course reports responsive as unrelated courses grow. Preserve permissions,
+the 15-second DSL timeout, grouping rules and billing calculations.
 
 ## Progress
 
@@ -13,83 +13,99 @@ permissions, 15-second DSL timeout, grouping rules and billing calculations.
   DSL and Web statements on synthetic data.
 - [x] 2026-12-24 03:55 UTC: Verified the model and migration contracts,
   partial MySQL recovery, downgrade, re-upgrade and query result parity.
-- [x] 2026-12-24 04:13 UTC: Combined the five indexes into one revision.
-  The MySQL index inventory matched the previous two-step upgrade exactly.
+- [x] 2026-12-24 04:13 UTC: Combined the report indexes into one revision.
   A single downgrade restored the parent inventory and re-upgrade matched again.
 - [x] 2026-12-24 06:12 UTC: Reproduced partial changes when the last index
   conflicted in each direction. Verified that both operations now reject
-  pre-existing conflicts without changing any of the five tables.
+  pre-existing conflicts without changing any table.
 - [x] 2026-12-24 22:34 UTC: Rebased the index migration onto the order payment
-  owner migration. Verified that a one-step downgrade preserves an existing
-  payment owner and restores the parent index inventory.
+  owner migration (`0f4a71a8f317`). Verified that a one-step downgrade preserves
+  `order_orders.payment_creator_bid` and restores the parent index inventory.
+- [x] 2026-12-25 00:35 UTC: Replaced the global ledger aggregate subquery in
+  `dashboard/funcs.py` with a direct `LEFT JOIN` using the existing
+  `ix_credit_ledger_entries_source_type_source_bid` index, removing the extra
+  `credit_ledger_entries` index. Reordered `order_orders` to prune by
+  `created_at` before `payment_channel`, aligned `var_variable_values` to
+  `(shifu_bid, deleted, ...)`, and added MySQL advisory lock and
+  `lock_wait_timeout` guards to the migration.
 
 ## Surprises & Discoveries
 
 MySQL can choose an index on the grouping column to avoid a sort even if it
 has to read every course. A selective time range alone does not ensure a small
-scan. On a sample with no deleted variables, placing the deletion flag before
-the course ID made the optimizer switch from the single-column flag index to
-the covering index. Both equality columns precede the grouping key.
+scan. For Web learning-mode credits, materializing a global
+`credit_ledger_entries` `GROUP BY source_bid` subquery scanned every course's
+ledger entries even with a covering index; rewriting the query as a direct
+`LEFT JOIN` from course-scoped `bill_usage` rows let MySQL probe the existing
+`(source_type, source_bid)` index per usage row instead.
 
 ## Decision Log
 
-Ship all five indexes in `90d978906df5` directly after `0f4a71a8f317`.
-The earlier PR revision shared a parent with the payment owner migration.
-Reusing its ID could let a test database skip the new payment owner column.
-Only add non-unique indexes that the
-optimizer selects on representative data without hints. Retain the individual
-lookup indexes and the course-memory locking index. Put status and channel
-before the time range for the progress funnel and payment breakdown,
-respectively. These queries group across statuses or channels. They still
-scan the matching course prefix to filter dates.
+- Ship all four non-unique covering indexes in `90d978906df5` directly after
+  `0f4a71a8f317`. Retain the existing single-column lookup indexes and the
+  course-memory locking index (`ix_var_variable_values_user_bid_shifu_bid`).
+- Do not add a new index on `credit_ledger_entries`: rewriting
+  `_build_dashboard_learning_mode_metrics` as a direct `LEFT JOIN` avoids
+  cross-course ledger scans altogether without adding write amplification on the
+  billing ledger table.
+- Keep `status` ahead of `created_at` on `learn_progress_records` so both
+  per-status equality filters (such as stuck lessons `status = 602`) and
+  status funnels stay covered, while placing `created_at` ahead of
+  `payment_channel` on `order_orders` so date-scoped revenue and channel
+  breakdowns prune the course prefix first.
+- Keep `(shifu_bid, deleted, ...)` as the consistent leading prefix across all
+  four analytics indexes, including `var_variable_values`.
+- Guard live MySQL runs with a database-scoped `GET_LOCK` and a 10-second
+  session `lock_wait_timeout` so concurrent migrators serialize cleanly and
+  online DDL fails fast instead of queuing behind long queries.
 
 ## Outcomes & Retrospective
 
-The initial question index reduced the local scan from 71,000 entries to 40.
-On MySQL 26.10, the four additional indexes produced the
-following local plans. Times are median milliseconds from nine paired runs
-alternating index availability after warmup. They do not predict production
-latency.
+Verified on MySQL 8.0.46 with multi-course synthetic datasets (`ANALYZE TABLE`
+applied):
 
-| Report | Original reads | Indexed reads | Before | After |
-| --- | --- | --- | ---: | ---: |
-| Progress by status | 200,000 | 69,661 | 260 | 56 |
-| In-progress learners by lesson | 71,000 | 1,799 | 95 | 11 |
-| Paid orders by channel | 100,000 | 30,276 | 107 | 19 |
-| Learners per profile field | 100,000 | 34,434 | 315 | 142 |
-| Learning-mode credits | Three ledger index scans | One covering scan | 653 | 535 |
-
-Fourteen result sets matched before and after migration and after a second
-upgrade. The course-memory locking query retained its user/course lookup.
-The ledger query still aggregates matching entries across courses. Restricting
-that intermediate result would require a separate query change. Likewise the
-question list still computes historical turn numbers before filtering by date.
+- All four analytics indexes are chosen automatically without index hints and
+  satisfy their target reports with `Using index` (covering scans).
+- Placing `created_at` before `payment_channel` on `order_orders` cuts a 7-day
+  paid-order channel breakdown from scanning the full course history (2,250
+  rows) to 102 index entries while keeping the unwindowed channel query covered.
+- Rewriting `_build_dashboard_learning_mode_metrics` to join directly onto
+  `credit_ledger_entries` reduced the 20-course synthetic query from ~95 ms
+  (materializing all 40,000 ledger entries across courses) to ~11 ms (2,000
+  course-scoped `ref` lookups on `ix_credit_ledger_entries_source_type_source_bid`).
+- The course-memory locking query retained its existing `(user_bid, shifu_bid)`
+  index. Historical question turn numbering remains separate work.
 
 ## Context and Orientation
 
 The creator analytics DSL builds filters and aggregates in
 `src/api/flaskr/service/creator_analytics/sql_builder.py`. Web learning-mode
-metrics in `dashboard/funcs.py` join a ledger aggregate grouped by usage ID.
-Both surfaces share the backend models and Alembic history.
+metrics live in `src/api/flaskr/service/dashboard/funcs.py`. Both surfaces share
+the backend models and Alembic history.
 
 ## Plan of Work
 
-Compare question, progress, payment channel, profile and ledger plans on
-synthetic data. Update the owning models and generate one migration. Test model parity,
-old writes, recovery and rollback. Keep SQL changes out of this work.
+Update the four owning models, rewrite the learning-mode credit join in
+`dashboard/funcs.py`, generate one guarded MySQL online-DDL migration, and
+verify model contracts, query parity, live MySQL plans, lock guards, partial
+recovery and rollback.
 
 ## Concrete Steps
 
-In `src/api`, upgrade an isolated MySQL database to `0f4a71a8f317`,
-seed multiple courses, and capture results and `EXPLAIN ANALYZE` plans.
-Run `FLASK_APP=app.py flask db migrate -m "index creator dashboard aggregates"`
-and remove unrelated autogeneration differences. Test the resulting upgrade,
-downgrade and re-upgrade, then run `python -m pytest -q`.
+From `src/api`, run the targeted SQLite contract and dashboard suites:
 
-The default run skips the live MySQL checks. To test fresh upgrades and
-recovery after partial DDL, set `DISPOSABLE_MYSQL_URI` to a SQLAlchemy URL
-for an isolated MySQL test server. The account must be able to create and
-drop temporary databases. From `src/api`, run
+```bash
+python -m pytest -q \
+  tests/migrations/test_creator_dashboard_indexes.py \
+  tests/migrations/test_billing_migration_schema.py \
+  tests/migrations/test_fresh_mysql_upgrade.py \
+  tests/service/dashboard/test_dashboard_routes.py
+```
+
+The default run skips the live MySQL checks. To run fresh upgrades, partial DDL
+recovery, lock guards and MySQL `EXPLAIN` assertions, set
+`DISPOSABLE_MYSQL_URI` to a SQLAlchemy URL for an isolated MySQL 8.0 server
+whose account can create and drop temporary databases:
 
 ```bash
 RUN_MYSQL_MIGRATION_SMOKE=1 \
@@ -99,53 +115,45 @@ python -m pytest -q tests/migrations/test_fresh_mysql_upgrade.py
 
 ## Validation and Acceptance
 
-Check unchanged counts and amounts, index selection for grouped reports,
-and unchanged locking reads for a single learner. Validate the MySQL DDL and
-that downgrading removes only the added indexes. Check the Alembic head.
+Check unchanged counts and amounts (including split-bucket and unsettled ledger
+cases), covering index selection on MySQL 8.0 without hints, direct `ref` join
+plans for learning-mode credits, advisory lock and `lock_wait_timeout` handling,
+single Alembic head, and clean downgrade back to `0f4a71a8f317`.
 
 ## Idempotence and Recovery
 
 Run one Alembic process during low traffic. MySQL commits DDL per statement.
-Check available space, metadata locks, replica lag and write latency.
-On a live MySQL connection, revision `90d978906df5` checks all five definitions
-before the first change in either direction. It rechecks each index before its
-own operation and skips completed work on retry. Inspect any conflicting
-definition before retrying. Downgrading to `0f4a71a8f317` removes all five
-indexes in reverse order and preserves `order_orders.payment_creator_bid`.
-Verify the plans again once the analytics replica has caught up.
+Check available space, metadata locks, replica lag and write latency. On a live
+MySQL connection, revision `90d978906df5`:
+
+1. Acquires a database-scoped advisory lock (`GET_LOCK`) and caps the session
+   `lock_wait_timeout` at 10 seconds (restoring the previous value on exit).
+2. Preflights all four index definitions before executing the first `ALTER TABLE`
+   in either direction, rejecting any incompatible same-named index.
+3. Rechecks each index immediately before its own `ALTER TABLE` and skips
+   already-completed steps on retry.
+
+Downgrading to `0f4a71a8f317` removes all four indexes in reverse order and
+preserves `order_orders.payment_creator_bid`. Verify plans again once the
+analytics replica has caught up.
 
 After an interruption on MySQL, stop other migrators and check both
 `flask db current` and `SHOW INDEX` on the writer for each table in the
 [migration's `_INDEXES`](../../../src/api/migrations/versions/90d978906df5_index_creator_dashboard_aggregates.py).
 Compare names, complete columns in sequence and index properties against
-`_mysql_index_exists`. Expect all five matching indexes at `90d978906df5`
-and none of those five at `0f4a71a8f317`. Stop on any conflicting definition.
+`_mysql_index_exists`. Expect all four matching indexes at `90d978906df5` and
+none of those four at `0f4a71a8f317`. Stop on any conflicting definition.
 
-Alembic can skip a request for the already recorded revision even when
-some DDL committed. Retry the interrupted direction first and verify the
-inventory before reversing direction. To abandon a partial upgrade, finish
-`flask db upgrade 90d978906df5` before `flask db downgrade 0f4a71a8f317`.
-For a partial downgrade, finish the downgrade before upgrading again.
-Recheck the revision and indexes after each step. If the original operation
-cannot finish, have the database owner reconcile only the confirmed partial
-changes against the recorded revision. Never stamp over a mismatch.
-
-For private test databases on retired PR revisions, keep the original
-database intact and test the current branch on a separate fresh database.
-If the fixture data is needed, choose the recovery path by revision.
-
-- For `e728d6ac21df`, restore a pre-test snapshot into the separate database
-  and upgrade it normally. The old downgrade unconditionally drops an index
-  and can fail on retry if MySQL already committed the drop.
-- For `13303dabc4dd` without the payment owner column, use the
-  [guarded single-revision checkout](https://github.com/ai-shifu/ai-shifu/commit/c9b8911d9304c720baaa793f09bbf348a82ac0f0)
-  on a copy to downgrade to `cd0e94cc68b1`. Only the live MySQL downgrade
-  skips already removed indexes. Switch to the current checkout and upgrade
-  the copy normally.
-
-Never roll back the payment owner migration to remove dashboard indexes.
+Alembic can skip a request for the already recorded revision even when some DDL
+committed. Retry the interrupted direction first and verify the inventory before
+reversing direction: to abandon a partial upgrade, finish
+`flask db upgrade 90d978906df5` before running `flask db downgrade 0f4a71a8f317`;
+for a partial downgrade, finish the downgrade before upgrading again. Never
+stamp over a mismatch, and never roll back `0f4a71a8f317` to remove dashboard
+indexes.
 
 ## Interfaces and Dependencies
 
-SQLAlchemy models and Alembic revisions are the only schema interfaces.
-MySQL must support online secondary index changes. No client update is required.
+SQLAlchemy models, `dashboard/funcs.py` and Alembic revision `90d978906df5` are
+the only interfaces touched. MySQL must support online secondary index changes
+(`ALGORITHM=INPLACE, LOCK=NONE`). No client update is required.

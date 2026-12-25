@@ -44,9 +44,10 @@ def test_alembic_migrations_have_single_head() -> None:
     assert len(heads) == 1
 
 
-def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
-    """Resume either direction without accepting an incompatible existing index."""
-    from flaskr.service.billing.models import CreditLedgerEntry
+def test_mysql_creator_indexes_recover_after_partial_ddl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resume either direction, guard lock waits, and reject conflicting indexes."""
     from flaskr.service.learn.models import LearnGeneratedBlock, LearnProgressRecord
     from flaskr.service.order.models import Order
     from flaskr.service.profile.models import VariableValue
@@ -59,7 +60,6 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
         LearnProgressRecord: "ix_learn_progress_records_analytics",
         Order: "ix_order_orders_analytics",
         VariableValue: "ix_var_variable_values_analytics",
-        CreditLedgerEntry: "ix_credit_ledger_entries_usage_totals",
     }
     temp_uri, database_name = _create_temp_database(base_uri)
     engine = create_engine(temp_uri)
@@ -77,20 +77,23 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
                     for model in targets
                 }
 
+            conn.exec_driver_sql("SET SESSION lock_wait_timeout = 37")
             expected = current_indexes()
-            # Simulate interruption after the first three online builds.
+            # Simulate interruption after the first two online builds.
+            conn.exec_driver_sql("DROP INDEX ix_order_orders_analytics ON order_orders")
             conn.exec_driver_sql(
                 "DROP INDEX ix_var_variable_values_analytics ON var_variable_values"
-            )
-            conn.exec_driver_sql(
-                "DROP INDEX ix_credit_ledger_entries_usage_totals ON credit_ledger_entries"
             )
             migration.upgrade()
             migration.upgrade()
             assert current_indexes() == expected
+            assert (
+                conn.exec_driver_sql("SELECT @@SESSION.lock_wait_timeout").scalar_one()
+                == 37
+            )
 
             conn.exec_driver_sql(
-                "DROP INDEX ix_credit_ledger_entries_usage_totals ON credit_ledger_entries"
+                "DROP INDEX ix_var_variable_values_analytics ON var_variable_values"
             )
             migration.downgrade()
             migration.downgrade()
@@ -99,9 +102,35 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
                 assert inspect(conn).get_indexes(table) == [
                     index for index in expected[table] if index["name"] != name
                 ]
+            assert (
+                conn.exec_driver_sql("SELECT @@SESSION.lock_wait_timeout").scalar_one()
+                == 37
+            )
+
+            # A concurrent migrator holding the database-scoped advisory lock
+            # must prevent overlapping DDL runs.
+            lock_name = migration._mysql_advisory_lock_name(conn)
+            with engine.connect() as holder:
+                assert (
+                    holder.execute(
+                        text("SELECT GET_LOCK(:name, 5)"), {"name": lock_name}
+                    ).scalar_one()
+                    == 1
+                )
+                try:
+                    monkeypatch.setattr(
+                        migration, "_MYSQL_ADVISORY_LOCK_TIMEOUT_SECONDS", 0
+                    )
+                    with pytest.raises(RuntimeError, match="migration lock"):
+                        migration.upgrade()
+                finally:
+                    holder.execute(
+                        text("SELECT RELEASE_LOCK(:name)"), {"name": lock_name}
+                    )
+            monkeypatch.setattr(migration, "_MYSQL_ADVISORY_LOCK_TIMEOUT_SECONDS", 300)
 
             # The last index in each direction conflicts. MySQL must not
-            # commit changes to the other four before detecting it.
+            # commit changes to the other three before detecting it.
             migration.upgrade()
             conn.exec_driver_sql(
                 "DROP INDEX ix_learn_generated_blocks_analytics ON learn_generated_blocks"
@@ -123,16 +152,262 @@ def test_mysql_creator_indexes_recover_after_partial_ddl() -> None:
             )
             migration.downgrade()
             conn.exec_driver_sql(
-                "CREATE INDEX ix_credit_ledger_entries_usage_totals "
-                "ON credit_ledger_entries (source_type, entry_type, deleted, "
-                "source_bid(8), amount)"
+                "CREATE INDEX ix_var_variable_values_analytics "
+                "ON var_variable_values (shifu_bid(8), deleted, variable_bid, user_bid)"
             )
             before = current_indexes()
-            with pytest.raises(
-                RuntimeError, match="ix_credit_ledger_entries_usage_totals"
-            ):
+            with pytest.raises(RuntimeError, match="ix_var_variable_values_analytics"):
                 migration.upgrade()
             assert current_indexes() == before
+    finally:
+        engine.dispose()
+        _drop_temp_database(base_uri, database_name)
+
+
+def test_mysql_creator_analytics_plans_select_covering_indexes_and_direct_ledger_join() -> (
+    None
+):
+    """Verify MySQL selects the new covering indexes and avoids global ledger scans."""
+    from datetime import datetime, timedelta
+
+    from flaskr.service.billing.models import CreditLedgerEntry
+    from flaskr.service.learn.models import LearnGeneratedBlock, LearnProgressRecord
+    from flaskr.service.metering.models import BillUsageRecord
+    from flaskr.service.order.models import Order
+    from flaskr.service.profile.models import VariableValue
+
+    base_uri = _get_base_mysql_uri()
+    temp_uri, database_name = _create_temp_database(base_uri)
+    engine = create_engine(temp_uri)
+    try:
+        with engine.begin() as conn:
+            for model in (
+                LearnGeneratedBlock,
+                LearnProgressRecord,
+                Order,
+                VariableValue,
+                BillUsageRecord,
+                CreditLedgerEntry,
+            ):
+                model.__table__.create(conn)
+
+            now = datetime(2026, 12, 1)
+            conn.execute(
+                LearnGeneratedBlock.__table__.insert(),
+                [
+                    {
+                        "generated_block_bid": f"gb-{course}-{idx}",
+                        "progress_record_bid": f"pr-{course}-{idx}",
+                        "user_bid": f"u-{idx % 100}",
+                        "block_bid": f"b-{idx % 20}",
+                        "outline_item_bid": f"l-{idx % 10}",
+                        "shifu_bid": f"course-{course}",
+                        "type": 321 if idx % 5 == 0 else 301,
+                        "role": 2 if idx % 5 == 0 else 1,
+                        "generated_content": "q",
+                        "position": idx % 10,
+                        "block_content_conf": "",
+                        "generation_prompt": "",
+                        "liked": 0,
+                        "deleted": 0,
+                        "status": 1,
+                        "created_at": now - timedelta(days=idx % 90),
+                        "updated_at": now - timedelta(days=idx % 90),
+                    }
+                    for course in range(8)
+                    for idx in range(400)
+                ],
+            )
+            conn.execute(
+                LearnProgressRecord.__table__.insert(),
+                [
+                    {
+                        "progress_record_bid": f"pr-{course}-{idx}",
+                        "shifu_bid": f"course-{course}",
+                        "outline_item_bid": f"l-{idx % 10}",
+                        "user_bid": f"u-{idx % 100}",
+                        "outline_item_updated": 0,
+                        "status": 602 if idx % 2 == 0 else 603,
+                        "block_position": 0,
+                        "deleted": 0,
+                        "created_at": now - timedelta(days=idx % 90),
+                        "updated_at": now - timedelta(days=idx % 90),
+                    }
+                    for course in range(8)
+                    for idx in range(400)
+                ],
+            )
+            channels = ("pingxx", "stripe", "manual", "wechat", "alipay")
+            conn.execute(
+                Order.__table__.insert(),
+                [
+                    {
+                        "order_bid": f"ord-{course}-{idx}",
+                        "shifu_bid": f"course-{course}",
+                        "user_bid": f"u-{idx % 100}",
+                        "creator_bid": f"creator-{course}",
+                        "payment_creator_bid": f"creator-{course}",
+                        "payment_integration_bid": "",
+                        "payable_price": 99,
+                        "paid_price": 99,
+                        "payment_channel": channels[idx % len(channels)],
+                        "granted_by_user_bid": "",
+                        "status": 502 if idx % 4 != 0 else 501,
+                        "deleted": 0,
+                        "created_at": now - timedelta(days=idx % 180),
+                        "updated_at": now - timedelta(days=idx % 180),
+                    }
+                    for course in range(8)
+                    for idx in range(400)
+                ],
+            )
+            conn.execute(
+                VariableValue.__table__.insert(),
+                [
+                    {
+                        "variable_value_bid": f"vv-{course}-{idx}",
+                        "variable_bid": f"var-{idx % 12}",
+                        "shifu_bid": f"course-{course}",
+                        "user_bid": f"u-{idx % 100}",
+                        "key": f"k-{idx % 12}",
+                        "value": "val",
+                        "deleted": 0,
+                        "created_at": now - timedelta(days=idx % 90),
+                        "updated_at": now - timedelta(days=idx % 90),
+                    }
+                    for course in range(8)
+                    for idx in range(400)
+                ],
+            )
+            conn.execute(
+                BillUsageRecord.__table__.insert(),
+                [
+                    {
+                        "usage_bid": f"use-{course}-{idx}",
+                        "parent_usage_bid": "",
+                        "user_bid": f"u-{idx % 50}",
+                        "shifu_bid": f"course-{course}",
+                        "outline_item_bid": f"l-{idx % 5}",
+                        "progress_record_bid": "",
+                        "generated_block_bid": "",
+                        "audio_bid": "",
+                        "request_id": "",
+                        "trace_id": "",
+                        "usage_type": 1101 if idx % 3 else 1102,
+                        "record_level": 0,
+                        "usage_scene": 1203,
+                        "provider": "openai",
+                        "model": "gpt-4o-mini",
+                        "is_stream": 0,
+                        "input": 10,
+                        "input_cache": 0,
+                        "output": 10,
+                        "total": 20,
+                        "word_count": 0,
+                        "duration_ms": 0,
+                        "latency_ms": 0,
+                        "segment_index": 0,
+                        "segment_count": 0,
+                        "billable": 1,
+                        "status": 0,
+                        "error_message": "",
+                        "extra": {"learning_mode": "read"} if idx % 3 else {},
+                        "deleted": 0,
+                        "created_at": now - timedelta(days=idx % 30),
+                        "updated_at": now - timedelta(days=idx % 30),
+                    }
+                    for course in range(10)
+                    for idx in range(200)
+                ],
+            )
+            conn.execute(
+                CreditLedgerEntry.__table__.insert(),
+                [
+                    {
+                        "ledger_bid": f"led-{course}-{idx}",
+                        "creator_bid": f"creator-{course}",
+                        "wallet_bid": f"w-{course}",
+                        "wallet_bucket_bid": f"wb-{course}",
+                        "entry_type": 7402,
+                        "source_type": 7414,
+                        "source_bid": f"use-{course}-{idx}",
+                        "idempotency_key": f"ik-{course}-{idx}",
+                        "amount": -1.5,
+                        "balance_after": 0,
+                        "deleted": 0,
+                        "created_at": now - timedelta(days=idx % 30),
+                        "updated_at": now - timedelta(days=idx % 30),
+                    }
+                    for course in range(10)
+                    for idx in range(200)
+                ],
+            )
+
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "ANALYZE TABLE learn_generated_blocks, learn_progress_records, "
+                "order_orders, var_variable_values, bill_usage, credit_ledger_entries"
+            )
+            plan_checks = (
+                (
+                    "SELECT outline_item_bid, COUNT(*), COUNT(DISTINCT user_bid) "
+                    "FROM learn_generated_blocks "
+                    "WHERE shifu_bid='course-1' AND deleted=0 AND status=1 AND type=321 "
+                    "AND created_at >= '2026-11-24' GROUP BY outline_item_bid",
+                    "ix_learn_generated_blocks_analytics",
+                ),
+                (
+                    "SELECT status, COUNT(DISTINCT user_bid) "
+                    "FROM learn_progress_records "
+                    "WHERE shifu_bid='course-1' AND deleted=0 AND created_at >= '2026-11-24' "
+                    "GROUP BY status",
+                    "ix_learn_progress_records_analytics",
+                ),
+                (
+                    "SELECT payment_channel, COUNT(*), SUM(paid_price) "
+                    "FROM order_orders "
+                    "WHERE shifu_bid='course-1' AND deleted=0 AND status=502 "
+                    "AND created_at >= '2026-11-24' GROUP BY payment_channel",
+                    "ix_order_orders_analytics",
+                ),
+                (
+                    "SELECT variable_bid, COUNT(DISTINCT user_bid) "
+                    "FROM var_variable_values "
+                    "WHERE shifu_bid='course-1' AND deleted=0 GROUP BY variable_bid",
+                    "ix_var_variable_values_analytics",
+                ),
+            )
+            for query, expected_index in plan_checks:
+                rows = conn.exec_driver_sql(f"EXPLAIN {query}").mappings().all()
+                assert rows[0]["key"] == expected_index, (query, rows)
+                assert "Using index" in str(rows[0]["Extra"]), (query, rows)
+
+            ledger_plan = (
+                conn.exec_driver_sql(
+                    "EXPLAIN SELECT "
+                    "CASE WHEN b.usage_type = 1102 THEN 'listen' ELSE 'read' END AS lm, "
+                    "COUNT(DISTINCT b.user_bid), "
+                    "COALESCE(SUM(COALESCE(ABS(l.amount), 0)), 0) "
+                    "FROM bill_usage b "
+                    "LEFT JOIN credit_ledger_entries l "
+                    "  ON l.source_type = 7414 "
+                    "  AND l.source_bid = b.usage_bid "
+                    "  AND l.entry_type = 7402 "
+                    "  AND l.deleted = 0 "
+                    "WHERE b.shifu_bid = 'course-1' AND b.deleted = 0 "
+                    "  AND b.billable = 1 AND b.status = 0 AND b.record_level = 0 "
+                    "  AND b.usage_scene = 1203 AND b.usage_type IN (1101, 1102) "
+                    "GROUP BY lm"
+                )
+                .mappings()
+                .all()
+            )
+            by_table = {row["table"]: row for row in ledger_plan}
+            assert (
+                by_table["l"]["key"]
+                == "ix_credit_ledger_entries_source_type_source_bid"
+            ), ledger_plan
+            assert by_table["l"]["type"] == "ref", ledger_plan
     finally:
         engine.dispose()
         _drop_temp_database(base_uri, database_name)

@@ -139,8 +139,8 @@ class VariableValue(db.Model):
         ),
         Index(
             "ix_var_variable_values_analytics",
-            "deleted",
             "shifu_bid",
+            "deleted",
             "variable_bid",
             "user_bid",
         ),
