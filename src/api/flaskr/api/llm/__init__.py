@@ -782,6 +782,16 @@ def _litellm_minimum_thinking_params(
             )
             model_info = {}
 
+        # OpenAI and Azure validate explicit levels before individual flags.
+        # A medium-only model such as chat-latest can omit all those flags.
+        levels = model_info.get("reasoning_effort_levels")
+        if custom_llm_provider in {"openai", "azure"} and isinstance(
+            levels, (list, tuple)
+        ):
+            for effort in ("none", "minimal", "low", "medium", "high", "xhigh", "max"):
+                if effort in levels:
+                    return {"reasoning_effort": effort}
+
         # Gemini Flash declares minimal but leaves none unspecified. Selecting
         # minimal enables thoughts and raises the 2.5 Flash budget from 0 to 1.
         if (
@@ -921,6 +931,17 @@ def _prepare_litellm_request_kwargs(
         # Google ignores sampling on these models; LiteLLM rejects the options.
         for param in _GEMINI_SAMPLING_PARAMS:
             prepared.pop(param, None)
+    elif (
+        custom_llm_provider in {"openai", "azure"}
+        and model_id.rsplit("/", 1)[-1].casefold()
+        in {"chat-latest", "gpt-chat-latest", "gpt-5-pro", "gpt-5-pro-2025-10-06"}
+        and policy_params.get("reasoning_effort") not in (None, "none")
+    ):
+        # Active reasoning only accepts temperature 1 on these models.
+        if "temperature" in prepared and float(prepared["temperature"]) == 1:
+            prepared["temperature"] = 1.0
+        else:
+            prepared.pop("temperature", None)
     elif provider_key == "openai" and model_id.casefold() in (
         "gpt-6-astra",
         "gpt-6.1-sol",

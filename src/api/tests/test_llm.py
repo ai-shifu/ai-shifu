@@ -1227,6 +1227,38 @@ def test_minimum_thinking_uses_litellm_reasoning_capabilities(
     }
 
 
+@pytest.mark.parametrize(
+    ("provider", "levels", "expected"),
+    [
+        ("openai", ["medium"], "medium"),
+        ("azure", ["high", "low", "medium"], "low"),
+        ("openai", ["high", "none"], "none"),
+        ("openai", ["xhigh"], "xhigh"),
+        ("openai", [], "minimal"),
+        ("openai", "medium", "minimal"),
+        ("openai", ["unknown"], "minimal"),
+        ("dashscope", ["medium"], "minimal"),
+    ],
+)
+def test_declared_efforts_take_priority_for_openai_and_azure(
+    monkeypatch: pytest.MonkeyPatch, provider: str, levels: object, expected: str
+) -> None:
+    monkeypatch.setattr(
+        llm.litellm, "get_supported_openai_params", lambda **_: ["reasoning_effort"]
+    )
+    monkeypatch.setattr(
+        llm.litellm,
+        "get_model_info",
+        lambda **_: {
+            "reasoning_effort_levels": levels,
+            "supports_minimal_reasoning_effort": True,
+        },
+    )
+    assert llm._litellm_minimum_thinking_params("model", provider) == {
+        "reasoning_effort": expected
+    }
+
+
 def test_minimum_thinking_uses_none_when_model_metadata_is_missing(
     monkeypatch: object,
 ) -> None:
@@ -1853,7 +1885,7 @@ def test_litellm_native_adapter_contracts() -> None:
                 kwargs or {},
             )
 
-        def openai_sol_responses_contract(model, stream):
+        def openai_responses_contract(model, stream):
             requests = []
             tool_item = {
                 "type": "function_call",
@@ -2251,12 +2283,12 @@ def test_litellm_native_adapter_contracts() -> None:
             "gpt_6_2_sol_native_capabilities": native_reasoning_capabilities(
                 "openai", "gpt-6.2-sol"
             ),
-            "openai_sol": {
+            "openai_responses": {
                 model: {
-                    "chat.completion": openai_sol_responses_contract(model, stream=False),
-                    "chat.completion.chunk": openai_sol_responses_contract(model, stream=True),
+                    "chat.completion": openai_responses_contract(model, stream=False),
+                    "chat.completion.chunk": openai_responses_contract(model, stream=True),
                 }
-                for model in ("gpt-6.1-sol", "gpt-6.2-sol")
+                for model in ("gpt-6.1-sol", "gpt-6.2-sol", "chat-latest")
             },
             "openai_responses_reasoning_conflict": (
                 openai_responses_reasoning_contract()
@@ -2300,6 +2332,20 @@ def test_litellm_native_adapter_contracts() -> None:
                     "extra_body": {"reasoning_effort": "max", "enable_thinking": True},
                 }),
             )
+        for model, effort in (
+            ("chat-latest", "medium"),
+            ("gpt-chat-latest", "medium"),
+            ("us/gpt-chat-latest", "medium"),
+            ("gpt-5-pro", "high"),
+        ):
+            for options in ({}, {"temperature": "0.3", "reasoning_effort": "none"}):
+                params = prepared("azure", "azure", model, options)
+                assert "temperature" not in params
+                mapped = litellm.get_optional_params(
+                    model=model, custom_llm_provider="azure", **params,
+                )
+                assert mapped["reasoning_effort"] == effort, model
+
         catalog = litellm.model_cost["dashscope/deepseek-v4.1-flash"]
         assert (catalog["max_input_tokens"], catalog["max_output_tokens"]) == (1000000, 393216)
         baseline = copy.deepcopy(litellm.model_cost)
@@ -2502,12 +2548,13 @@ def test_litellm_native_adapter_contracts() -> None:
     assert sol_capabilities["supports_none"] is False
     assert sol_capabilities["supports_minimal"] is False
     assert sol_capabilities["supports_low"] is True
-    for model, responses in contracts["openai_sol"].items():
+    for model, responses in contracts["openai_responses"].items():
         for response_object, sol_contract in responses.items():
             assert sol_contract["url"] == "https://api.openai.com/v1/responses"
             body = sol_contract["body"]
             assert body["model"] == model
-            assert body["reasoning"] == {"effort": "low"}
+            expected = "medium" if model == "chat-latest" else "low"
+            assert body["reasoning"] == {"effort": expected}
             assert body["store"] is False
             assert body["max_output_tokens"] == 128
             assert "temperature" not in body
