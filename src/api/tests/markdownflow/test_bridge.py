@@ -343,3 +343,73 @@ def test_a_finished_turn_gives_its_slot_back() -> None:
             assert bridge._InFlight.count == 0
     finally:
         bridge.MAX_TURNS_IN_FLIGHT = original
+
+
+def test_closing_before_first_read_releases_the_slot_without_calling_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = bridge._InFlight.count
+    monkeypatch.setattr(bridge, "MAX_TURNS_IN_FLIGHT", before + 1)
+    calls = []
+
+    async def events() -> AsyncIterator[str]:
+        calls.append(True)
+        yield "done"
+
+    reserved = bridge.iter_turn(events)
+    try:
+        with pytest.raises(bridge.TurnCapacityError):
+            bridge.iter_turn(events)
+    finally:
+        reserved.close()
+    assert bridge._InFlight.count == before
+    assert not calls
+    assert list(bridge.iter_turn(events)) == ["done"]
+    assert calls == [True]
+
+
+def test_loop_setup_failure_is_reported_and_releases_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A blocked consumer must also wake if the event loop could not start."""
+    before = bridge._InFlight.count
+
+    def fail() -> None:
+        message = "loop unavailable"
+        raise OSError(message)
+
+    async def events() -> AsyncIterator[int]:
+        yield 1
+
+    monkeypatch.setattr(bridge.asyncio, "new_event_loop", fail)
+    with pytest.raises(OSError, match="loop unavailable"):
+        list(bridge.iter_turn(events))
+    assert bridge._InFlight.count == before
+
+
+def test_close_while_the_buffer_is_full_reaches_generator_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A producer waiting for room must still accept cancellation."""
+    import threading
+
+    monkeypatch.setattr(bridge, "BUFFER_LIMIT", 1)
+    full = threading.Event()
+    closed = threading.Event()
+
+    async def events() -> AsyncIterator[int]:
+        try:
+            yield 0
+            yield 1
+            full.set()
+            yield 2
+        finally:
+            closed.set()
+
+    stream = bridge.iter_turn(events)
+    try:
+        assert next(stream) == 0
+        assert full.wait(2)
+    finally:
+        stream.close()
+    assert closed.is_set()

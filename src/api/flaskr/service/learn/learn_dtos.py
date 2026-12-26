@@ -943,7 +943,9 @@ class RunElementSSEMessageDTO(BaseModel):
 class RunMarkdownFlowDTO(BaseModel):
     """Represent the run markdown flow API payload."""
 
-    _mdflow_stream_parts: list[tuple[str, str, int]] = PrivateAttr(default_factory=list)
+    # Pydantic copies an empty private default for each event. A factory
+    # makes it inspect the built-in list signature for every text delta.
+    _mdflow_stream_parts: list[tuple[str, str, int]] = PrivateAttr(default=[])
 
     outline_bid: str = Field(..., description="outline id")
     generated_block_bid: str = Field(..., description="generated block id")
