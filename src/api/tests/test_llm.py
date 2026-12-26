@@ -2,6 +2,7 @@
 """Verify visible LLM models include stable credit-rate metadata."""
 
 import importlib.metadata
+import importlib.util
 import json
 import os
 import subprocess
@@ -116,8 +117,11 @@ def _install_openai_responses_stub() -> None:
     sys.modules["openai.types.responses.response_text_config_param"] = response_text_mod
 
 
-_install_litellm_stub()
-_install_openai_responses_stub()
+# Keep an installed SDK available for streaming contracts collected after this file.
+if "litellm" not in sys.modules and importlib.util.find_spec("litellm") is None:
+    _install_litellm_stub()
+if "openai" not in sys.modules and importlib.util.find_spec("openai") is None:
+    _install_openai_responses_stub()
 
 from flaskr.api import llm
 from flaskr.api.llm import model_selection
