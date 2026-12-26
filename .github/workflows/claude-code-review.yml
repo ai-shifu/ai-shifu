@@ -66,20 +66,53 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          # Call the built-in review through the Skill tool and post from here.
+          # As a direct slash command it printed its findings without posting
+          # them. Posting here also lets this prompt filter the findings.
           prompt: |
-            REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number }}
+            Use the Skill tool to run the built-in `code-review` skill with
+            the arguments `medium ${{ github.event.pull_request.number }}`.
 
-            Review this pull request. Read the root AGENTS.md and every
-            AGENTS.md between the root and the files you inspect, and follow
-            the repository rules there.
-            Evaluate only whether the PR solves its stated problem
-            correctly, safely, completely, and with adequate tests,
-            including regressions or contract effects it introduces. Do not
-            raise findings about unrelated or pre-existing problems.
+            This repository keeps its rules in AGENTS.md instead of CLAUDE.md.
+            Apply the root AGENTS.md and every AGENTS.md above a changed file
+            as the conventions for the review.
 
-            Post inline comments for concrete issues; do not post other
-            comments. Do not comment on style that linters already enforce.
+            Evaluate only whether the PR solves its stated problem correctly,
+            safely, completely, and with adequate tests, including regressions
+            or contract effects it introduces. Keep only findings with
+            severity `important`: every comment blocks the merge until someone
+            resolves it. Drop `nit` and `pre_existing` findings, unrelated
+            problems, style that linters already enforce, and lines outside
+            the PR diff. Do not raise a severity to keep a finding.
+
+            Then post each remaining finding once with
+            `mcp__github_inline_comment__create_inline_comment`
+            (`confirmed: true`). If none remain, post nothing. Do not post any
+            other comments.
+          # The action stores the job token in the Git remote URL, and Claude
+          # Code permits many read-only shell commands. This hook refuses
+          # every shell command except a single plain `gh pr diff` or
+          # `gh pr view`, so no other command can read the token.
+          settings: |
+            {
+              "hooks": {
+                "PreToolUse": [
+                  {
+                    "matcher": "Bash",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "jq -e '.tool_input.command | test(\"\\\\Agh pr (diff|view)( [A-Za-z0-9_./,=-]+)*\\\\z\")' >/dev/null || { echo 'Only a single plain gh pr diff or gh pr view command is allowed. Use Read, Grep and Glob for files.' >&2; exit 2; }"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          # File reads inside the checkout need no rule. Do not add a bare
+          # `Read`: it would also allow files outside the checkout. The Read
+          # deny rule also covers Grep.
           claude_args: |
             --permission-mode default
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Skill(code-review),Skill(code-review:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --disallowedTools "Read(./.git/**),Bash(git config:*),Bash(git remote:*)"
