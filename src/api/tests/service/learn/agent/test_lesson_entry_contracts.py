@@ -120,6 +120,10 @@ def test_all_lesson_models_send_the_current_attempt_and_block_to_the_gateway(
         "teaching",
         "memory_check",
     ]
+    for request in requests:
+        assert bool(request.get("lesson_stream")) == (
+            request["generation_name"] == "teaching"
+        )
 
 
 @pytest.fixture
@@ -450,6 +454,7 @@ def test_agent_turn_always_closes_its_trace_with_the_actual_outcome(
         user_id="learner",
         span=span,
         generation_name="teaching",
+        lesson_stream=True,
         usage_metadata=settings.usage_metadata,
         usage_scene=BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD,
         usage_context=UsageContext(
