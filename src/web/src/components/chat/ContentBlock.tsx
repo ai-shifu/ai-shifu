@@ -25,6 +25,7 @@ import {
 } from '@/lib/system-interaction';
 import { CHAT_TYPEWRITER_SPEED_MS } from '@/constants/ui-constants';
 import { resolveMarkdownFlowLocale } from '@/lib/markdown-flow-locale';
+import { LessonAnswerDictation } from '@/components/follow-up-dictation/LessonAnswerDictation';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,
@@ -47,6 +48,8 @@ interface ContentBlockProps {
   showAudioAction?: boolean;
   printMode?: boolean;
   learnerImagesEnabled?: boolean;
+  answerCourseId?: string;
+  answerLessonId?: string;
   previewMode?: boolean;
   onTypeFinished?: (blockBid: string, content: string) => void;
   enableStreamingTypewriter?: boolean;
@@ -71,6 +74,8 @@ const ContentBlock = memo(
     showAudioAction = true,
     printMode = false,
     learnerImagesEnabled = false,
+    answerCourseId,
+    answerLessonId,
     previewMode = true,
     onTypeFinished,
     enableStreamingTypewriter = false,
@@ -100,7 +105,7 @@ const ContentBlock = memo(
     const savedInput = learnerImagesEnabled
       ? splitInteractionImages(item.user_input)
       : { text: item.user_input, images: [] };
-    const { imageInput } = useLearnerImages(
+    const { imageInput, images } = useLearnerImages(
       blockBid,
       'answer',
       previewMode,
@@ -220,6 +225,25 @@ const ContentBlock = memo(
           }
           onTypeFinished={handleTypeFinished}
         />
+        {acceptsImages &&
+          item.isDictationAnchor === true &&
+          !item.user_input?.trim() &&
+          answerCourseId &&
+          answerLessonId &&
+          blockBid && (
+            <LessonAnswerDictation
+              root={mediaRootRef}
+              mode='read'
+              target={{
+                shifuBid: answerCourseId,
+                outlineBid: answerLessonId,
+                elementBid: blockBid,
+                preview: previewMode,
+              }}
+              attachments={images}
+              uploading={imagesUploading}
+            />
+          )}
         {shouldRenderExternalCustomButton && externalCustomButtonInnerHtml ? (
           <button
             type='button'
@@ -284,6 +308,9 @@ const ContentBlock = memo(
       prevProps.playbackActive === nextProps.playbackActive &&
       prevProps.onSend === nextProps.onSend &&
       prevProps.learnerImagesEnabled === nextProps.learnerImagesEnabled &&
+      prevProps.item.isDictationAnchor === nextProps.item.isDictationAnchor &&
+      prevProps.answerCourseId === nextProps.answerCourseId &&
+      prevProps.answerLessonId === nextProps.answerLessonId &&
       prevProps.previewMode === nextProps.previewMode &&
       prevProps.onPlaceholderAccepted === nextProps.onPlaceholderAccepted &&
       prevProps.onClickCustomButtonAfterContent ===

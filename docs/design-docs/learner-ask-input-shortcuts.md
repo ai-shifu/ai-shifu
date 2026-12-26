@@ -27,13 +27,17 @@ send button. IME composition never submits a question.
   credit-ineligible users, and submissions rejected because an answer is
   already streaming are excluded.
 - Trigger: immediately after local eligibility and non-empty validation accept
-  a submission, before starting the Ask request.
+  a submission, before starting the Ask request. An accepted dictation Send
+  contributes one `button` submission. Dictation Stop only edits the draft.
 - Count unit and deduplication: one accepted deliberate submission; no
   cross-session deduplication. The streaming guard prevents concurrent
   re-entry from adding events.
 - Consumers: product analytics uses the grouped counts to compare keyboard
-  adoption on desktop with the mobile send-button path.
-- Compatibility: new event family; no backfill.
+  adoption across learner surfaces. After dictation deployment, the button
+  count includes dictation Send.
+- Compatibility: existing event name and fields. The measured button
+  population expands at the dictation deployment timestamp per environment;
+  historical counts are unchanged.
 - Verification: focused component tests assert keyboard and button payloads,
   prohibit question/course fields, and prove tracking failure does not block
   the request.

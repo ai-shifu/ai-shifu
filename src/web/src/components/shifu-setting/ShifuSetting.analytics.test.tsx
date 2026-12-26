@@ -491,7 +491,13 @@ describe('ShifuSettingDialog analytics producer', () => {
       if (pendingCatalog) {
         mockGetAskModelCatalog.mockReturnValue(new Promise(() => {}));
       }
-      const save = createDeferred<void>();
+      const save = createDeferred<{
+        dictation_enabled: boolean;
+        dictation_model_slot: string;
+        dictation_model_index: string;
+        dictation_model_fallback: boolean;
+        dictation_model_display_name: string;
+      }>();
       mockSaveShifuDetail.mockReturnValue(save.promise);
       const { onSave } = renderOpenSettings();
 
@@ -503,7 +509,13 @@ describe('ShifuSettingDialog analytics producer', () => {
       expect(onSave).not.toHaveBeenCalled();
 
       await act(async () => {
-        save.resolve();
+        save.resolve({
+          dictation_enabled: pendingCatalog,
+          dictation_model_slot: '9',
+          dictation_model_index: '1',
+          dictation_model_fallback: true,
+          dictation_model_display_name: 'Private speech name',
+        });
         await save.promise;
       });
 
@@ -517,6 +529,9 @@ describe('ShifuSettingDialog analytics producer', () => {
             default_listen_mode_enabled: false,
             use_learner_language: true,
             follow_up_mode: 'text',
+            dictation_enabled: pendingCatalog,
+            dictation_model_index: '1',
+            dictation_model_fallback: true,
             price_tier: 'standard_paid',
             main_model_index: '1',
             main_model_fallback: false,
@@ -854,12 +869,10 @@ describe('ShifuSettingDialog analytics producer', () => {
       expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
         expect.objectContaining({
           name: edited ? 'Updated course name' : 'Private course name',
-          ask_provider_config: {
-            provider: 'llm',
-            mode: 'provider_only',
-            config: { api_key: 'private-provider-secret' },
-          },
         }),
+      );
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
       );
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'creator_shifu_setting_save',
@@ -935,14 +948,8 @@ describe('ShifuSettingDialog analytics producer', () => {
       fireEvent.click(screen.getByLabelText('close-settings'));
 
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
-      expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
-        expect.objectContaining({
-          ask_provider_config: {
-            provider: 'llm',
-            mode: 'provider_only',
-            config: { live_voice: 'Puck' },
-          },
-        }),
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
       );
       await waitFor(() => {
         expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -1178,11 +1185,9 @@ describe('ShifuSettingDialog analytics producer', () => {
       fireEvent.change(name, { target: { value: 'Updated title' } });
       fireEvent.submit(name.closest('form')!);
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
-      expect(mockSaveShifuDetail.mock.calls[0][0].ask_provider_config).toEqual({
-        provider: 'coze_workflow',
-        mode: 'provider_only',
-        config: persisted,
-      });
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
+      );
       await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
       expect(mockTrackEvent).toHaveBeenCalledWith(
         'creator_shifu_setting_save',
@@ -1284,14 +1289,8 @@ describe('ShifuSettingDialog analytics producer', () => {
       );
       fireEvent.click(screen.getByLabelText('close-settings'));
       await waitFor(() => expect(mockSaveShifuDetail).toHaveBeenCalledTimes(1));
-      expect(mockSaveShifuDetail.mock.calls[0][0]).toEqual(
-        expect.objectContaining({
-          ask_provider_config: {
-            provider: 'dify',
-            mode: 'provider_only',
-            config: { api_key: 'saved-secret', inputs: { lesson: 1 } },
-          },
-        }),
+      expect(mockSaveShifuDetail.mock.calls[0][0]).not.toHaveProperty(
+        'ask_provider_config',
       );
     },
   );
@@ -1661,6 +1660,11 @@ describe('ShifuSetting Live-to-text availability', () => {
       mockGetCourseModelOptions.mockResolvedValue([
         { index: '1', available: true },
       ]);
+      mockSaveShifuDetail.mockResolvedValue({
+        dictation_enabled: false,
+        dictation_model_index: '2',
+        dictation_model_fallback: false,
+      });
       if (trackingFails)
         mockTrackEvent.mockImplementation(() => {
           throw new Error('analytics unavailable');
@@ -1683,7 +1687,15 @@ describe('ShifuSetting Live-to-text availability', () => {
         expect.objectContaining({
           follow_up_mode: 'text',
           follow_up_model_index: '1',
+          dictation_enabled: false,
+          dictation_model_index: '2',
+          dictation_model_fallback: false,
         }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByLabelText('close-settings'),
+        ).not.toBeInTheDocument(),
       );
       expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
         /gemini|Private Live course|live_voice/,

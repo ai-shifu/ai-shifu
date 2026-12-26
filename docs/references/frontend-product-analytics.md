@@ -122,6 +122,11 @@ The dashboard and operations question pages accept both `/asks` and
 path so historical reports continue across releases. No course identifier,
 filter, query or fragment enters that path. Aliases do not emit an extra event.
 
+From the dictation deployment onward, an accepted dictation Send contributes
+one `submission_method=button` event to the active Ask series. Stop only
+edits the draft and contributes no submission event. Reports comparing button
+use across the deployment include the new input path from that date onward.
+
 ## Event Names and Semantics
 
 - Use stable lowercase `snake_case` names. Prefer
@@ -843,3 +848,57 @@ revision numbers, updater identity, URLs or errors.
 Measure the share of consent prompts that reach an approved or denied result. Only signed-in users who see the verified requester and scopes are eligible. `mcp_consent` accepts one low-cardinality string field, `phase`, with values `shown`, `approved` and `denied`. Count one exposure per ticket per mount and one terminal decision after the server accepts it. Dismissals and network failures have no terminal outcome. The metric is an aggregate ratio per period.
 
 The producer omits the ticket, redirect URL, requester, account, scopes and grant material. It emits through the shared tracker without waiting for delivery. The new event has no historical equivalent. The page tests cover signed-out and expired requests, repeated clicks, exact payloads and analytics delivery failures.
+
+## Learner follow-up dictation
+
+Use weekly Umami counts of attempts and terminal results to see whether
+dictation returns usable text and whether learners prefer editing or sending
+it. Review the funnel separately for text and Live-enabled Ask composers.
+
+- Emit `learner_follow_up_dictation_attempt` once for an accepted microphone
+  activation, before requesting browser permission. Eligible learners and
+  guests use a course and active lesson anchor that allow dictation. Exclude
+  teacher previews, inaccessible or disabled composers, print, repeated
+  activations during the same attempt, and voice chat.
+- Emit `learner_follow_up_dictation_result` once when the activation settles.
+  A usable transcript is `success` independently of the text submission
+  outcome. A capture, upload or transcription failure is `failed`, including
+  a newly disabled course or an unavailable transcription model.
+  Silence, short recordings, explicit cancellation and stale results are
+  `cancelled`. Learner replacement cancels the activation while the original
+  tracking identity still owns its terminal event.
+- The complete attempt payload is `mode` with `text` or `live_voice`.
+  The result adds `action` with `stop`, `send` or `none`, and `outcome`
+  with `success`, `failed` or `cancelled`. Automatic stop is `stop`.
+  Cancellation after Stop or Send retains that action. These fields are
+  low-cardinality enums. There are no identifiers, recordings, draft text,
+  transcripts, errors or navigation data.
+- Use the shared tracker on the user action and terminal transition.
+  Tracking failures leave the draft and submission flow unaffected. These
+  names match the unreleased prototype, with no backfill or dual write.
+
+## Learner answer dictation
+
+Review weekly Umami counts by reading and listening mode to measure how often
+dictating an answer yields usable text and whether learners ask to edit or
+send it. Count eligible learners and guests on active editable lesson answers.
+Exclude teacher previews, disabled or hidden inputs, print surfaces and voice
+chat. Follow-up permission has no bearing on eligibility.
+
+- `learner_answer_dictation_attempt` fires once per accepted microphone
+  activation before requesting permission. Repeated activations while that
+  operation is pending do not count.
+- `learner_answer_dictation_result` fires once when the operation settles.
+  A usable transcript is `success` independently of text submission. Capture,
+  upload and transcription errors are `failed`, including configuration
+  rejections. Silence, short recordings, cancellations and stale results
+  are `cancelled`. Learner replacement
+  cancels the activation while the original tracking identity still owns
+  its terminal event.
+- The attempt payload contains only `mode` with `read` or `listen`. Results
+  add `action` with `stop`, `send` or `none`, and `outcome` with `success`,
+  `failed` or `cancelled`. Automatic stop is `stop`. Cancellation after Stop
+  or Send retains that action. The producer excludes all other fields.
+- Use the shared tracker without waiting for delivery. A tracking failure
+  leaves draft editing and submission available. The event names match the
+  unreleased prototype and require no backfill or dual emission.
