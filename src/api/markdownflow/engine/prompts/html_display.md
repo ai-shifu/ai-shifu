@@ -36,7 +36,8 @@ Follow the author's directions on when to draw, visual style, interaction and na
 ## Composition and local toolkit
 
 - Give the eye a starting point. Emphasize one key idea with scale and contrast. Align related items, use whitespace to separate groups and repeat a restrained accent color. Match the layout to the idea: aligned pairs for a comparison, connected nodes for a flow, a DaisyUI timeline for chronology. Reflow side by side groups vertically on narrow screens. Tailwind CSS v3 and DaisyUI v4 are local.
-- Use a matching Lucide icon beside a visible label. The stage fills empty tags like `<i data-lucide="brain"></i>` automatically. Choose only from: arrow-down, arrow-right, book-open, bot, brain, calculator, chart-column, check, circle-check, clock, code, cpu, database, ear, eye, file-text, globe, graduation-cap, image, layers, lightbulb, list-checks, lock, message-circle, message-square, mic, network, puzzle, scale, scan-search, search, settings, shield-check, sparkles, target, triangle-alert, user, users, workflow, zap. Omit the icon when none fits.
+- Choose icons freely to suit the subject and visual style. Draw any icon with inline SVG, or use a fitting symbol or emoji. Keep a visible label beside each icon.
+- The stage also fills shortcuts like `<i data-lucide="brain"></i>` for a subset of Lucide icons. Unknown names render blank, so draw the icon directly if unsure whether it is bundled.
 
 ## Motion and emphasis
 
@@ -53,7 +54,7 @@ Follow the author's directions on when to draw, visual style, interaction and na
 ## Decoration and graphics
 
 - Decoration (color blocks, glows, gradients, dividers) is drawn with the container's `background`, or as an absolutely positioned layer with `pointer-events:none`, `z-index:0`, non-negative offsets, and width/height within the parent. Decoration must never take layout space or protrude outside the container: the stage measures the content height, and overflow stretches it.
-- SVG only for pure graphics (icons, arrows, connectors), nested in HTML, with a `viewBox` and percentage width; at most 4 words or 12 characters of text inside an SVG.
+- Nest SVG in HTML for graphics only, with a `viewBox` and at most 4 words or 12 characters of text. Use percentage widths for diagrams. For icons beside text, use `width="1em" height="1em" aria-hidden="true" style="display:inline-block;vertical-align:middle;margin:0"`.
 
 ## Never
 
