@@ -6,13 +6,8 @@ request thread reads the events it puts on a thread-safe queue. Keeping the loop
 thread means the request never has to run, share or tear down an event loop itself, and closing the
 stream early can ask the producer to unwind on its own loop.
 
-The consumer only polls the queue with nonblocking reads, so between events it can emit heartbeats
-and notice that the producer has finished.
-
-The polling interval is deliberately not the heartbeat interval. Sleeping a whole heartbeat when the
-queue is empty adds up to that much latency to every event: measured against a model emitting an
-event every 50ms, the gap between events at p95 was 0.503s with a 0.5s heartbeat and 0.060s once
-polling was decoupled from it.
+The consumer blocks until an event arrives or a heartbeat is due. A full buffer pauses the
+producer on its own loop until the consumer makes space.
 """
 
 from __future__ import annotations
@@ -22,16 +17,13 @@ import contextlib
 import contextvars
 import queue
 import threading
-import time
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterator
 
-# How often the consumer looks at the queue. Small enough that it does not add meaningfully to the
-# latency of an event, large enough not to spin.
-POLL_INTERVAL = 0.01
 # How many events may sit unread before the producer waits. A streaming client that reads slowly
 # pauses the consumer between events, and without a ceiling a fast turn would keep queueing into
 # memory for as long as it runs.
@@ -65,13 +57,6 @@ class _InFlight:
         """Give the slot back."""
         with cls.lock:
             cls.count = max(0, cls.count - 1)
-
-
-def _spawn(fn: Callable[[], None]) -> Callable[[], bool]:
-    """Start `fn` on a daemon thread and return a callable reporting whether it still runs."""
-    thread = threading.Thread(target=fn, daemon=True, name="mdf2-engine-turn")
-    thread.start()
-    return thread.is_alive
 
 
 class TurnCapacityError(RuntimeError):
@@ -113,7 +98,7 @@ class TurnStream:
 
     events: queue.SimpleQueue = field(default_factory=queue.SimpleQueue)
     stop: _Stop = field(default_factory=_Stop)
-    is_running: Callable[[], bool] | None = None
+    wake: Callable[[], None] | None = None
     error: BaseException | None = None
     # Set once the producer's loop and task exist, so the consumer can interrupt a turn that is
     # waiting on the model rather than only asking it to stop at its next event.
@@ -140,14 +125,11 @@ def iter_turn(
     not a generator: a generator body does not run until the first `next()`, and by then the caller
     has usually committed to a streaming response and can no longer turn a refusal into one.
     """
-    _InFlight.admit()
-    try:
-        return _iter_turn(
-            make_events, heartbeat_interval=heartbeat_interval, heartbeat=heartbeat
-        )
-    except BaseException:
-        _InFlight.release()
-        raise
+    events = _iter_turn(
+        make_events, heartbeat_interval=heartbeat_interval, heartbeat=heartbeat
+    )
+    next(events)  # Reserve the slot now, leaving thread startup to the first read.
+    return events
 
 
 def _iter_turn(
@@ -156,10 +138,10 @@ def _iter_turn(
     heartbeat_interval: float,
     heartbeat: Callable[[], Any] | None,
 ) -> Iterator[Any]:
-    """Drive one turn whose slot the caller has already taken."""
+    """Reserve a slot, then hand it to the producer when consumption starts."""
     stream = TurnStream()
 
-    def produce() -> None:
+    def drive_loop() -> None:
         loop = asyncio.new_event_loop()
         stop_token = _turn_stop.set(stream.stop)
         try:
@@ -169,15 +151,16 @@ def _iter_turn(
             async def pump() -> None:
                 try:
                     async for event in agen:
-                        # Back off while the consumer is behind. `asyncio.sleep` runs on this
-                        # producer's own loop and gives the turn somewhere to notice a stop
-                        # request. The queue size waited for here changes on the consumer's OS
-                        # thread, and an `asyncio.Event` is not safe to set from one.
-                        while (  # noqa: ASYNC110
-                            stream.events.qsize() >= BUFFER_LIMIT
-                            and not stream.stop.requested
-                        ):
-                            await asyncio.sleep(POLL_INTERVAL)
+                        if stream.events.qsize() >= BUFFER_LIMIT:
+                            # Publish the wakeup before rechecking: the consumer may have
+                            # already freed space. Only this task can refill the queue.
+                            space = asyncio.Event()
+                            stream.wake = partial(loop.call_soon_threadsafe, space.set)
+                            try:
+                                if stream.events.qsize() >= BUFFER_LIMIT:
+                                    await space.wait()
+                            finally:
+                                stream.wake = None
                         if stream.stop.requested:
                             break
                         stream.events.put(event)
@@ -196,12 +179,6 @@ def _iter_turn(
             if stream.stop.requested:
                 task.cancel()
             loop.run_until_complete(task)
-        except asyncio.CancelledError:
-            pass  # the consumer walked away; the generator was closed on the way out
-        except (
-            BaseException
-        ) as exc:  # reported to the consumer, which decides what to do
-            stream.error = exc
         finally:
             # Nothing useful to do if teardown itself fails; the loop is closed either way.
             with contextlib.suppress(Exception):
@@ -209,70 +186,53 @@ def _iter_turn(
             asyncio.set_event_loop(None)
             loop.close()
             _turn_stop.reset(stop_token)
+
+    def produce() -> None:
+        try:
+            drive_loop()
+        except asyncio.CancelledError:
+            pass  # the consumer walked away
+        except BaseException as exc:
+            stream.error = exc
+        finally:
+            # Even loop setup or teardown failure must wake a blocked reader.
             _InFlight.release()
             stream.events.put(_DONE)
 
+    _InFlight.admit()
     try:
-        stream.is_running = _spawn(produce)
+        # iter_turn consumes this yield. Closing even before reading an event
+        # now unwinds the reservation without starting a model request.
+        yield
+        thread = threading.Thread(target=produce, daemon=True, name="mdf2-engine-turn")
+        thread.start()
     except BaseException:
         _InFlight.release()
         raise
-    last_heartbeat = time.monotonic()
+    timeout = max(0.001, heartbeat_interval) if heartbeat is not None else None
     try:
         while True:
             try:
-                event = stream.events.get_nowait()
+                event = stream.events.get(timeout=timeout)
             except queue.Empty:
-                if not stream.is_running() and stream.events.empty():
-                    break
-                # Poll far more often than the heartbeat: sleeping a whole heartbeat here would add
-                # up to that much latency to every event the model produces.
-                time.sleep(POLL_INTERVAL)
-                now = time.monotonic()
-                if heartbeat is not None and now - last_heartbeat >= heartbeat_interval:
-                    last_heartbeat = now
+                if heartbeat is not None:
                     beat = heartbeat()
                     if beat is not None:
                         yield beat
                 continue
             if event is _DONE:
                 break
-            last_heartbeat = time.monotonic()
+            wake = stream.wake
+            if wake is not None and stream.events.qsize() == BUFFER_LIMIT - 1:
+                with contextlib.suppress(RuntimeError):  # producer already unwound
+                    wake()
             yield event
     finally:
         stream.stop.requested = True
-        _request_cancel(stream)
-        _drain_until_stopped(stream)
+        if thread.is_alive() and stream.cancel is not None:
+            with contextlib.suppress(RuntimeError):  # loop already closed
+                stream.cancel()
+        # A synchronous provider read may outlive the request.
+        thread.join(timeout=PRODUCER_EXIT_TIMEOUT)
     if stream.error is not None:
         raise stream.error
-
-
-def _request_cancel(stream: TurnStream) -> None:
-    """Interrupt a turn still waiting on the model, if there is one left to interrupt.
-
-    A turn that finished on its own has already closed its loop, and scheduling onto a closed loop
-    raises; there is nothing to cancel in that case anyway.
-    """
-    if stream.cancel is None or stream.is_running is None or not stream.is_running():
-        return
-    with contextlib.suppress(RuntimeError):
-        stream.cancel()
-
-
-def _drain_until_stopped(stream: TurnStream) -> None:
-    """Let the producer notice the stop request and unwind, without waiting on it indefinitely.
-
-    The queue is drained while waiting, so a producer backing off on a full buffer sees room and can
-    reach its own cleanup. Waiting is bounded: a turn blocked inside a synchronous provider read
-    cannot be interrupted until that read returns, and must not hold the request open meanwhile.
-    """
-    if stream.is_running is None:
-        return
-    deadline = time.monotonic() + PRODUCER_EXIT_TIMEOUT
-    while stream.is_running() and time.monotonic() < deadline:
-        try:
-            while True:
-                stream.events.get_nowait()
-        except queue.Empty:
-            pass
-        time.sleep(POLL_INTERVAL)
