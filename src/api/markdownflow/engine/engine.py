@@ -18,7 +18,6 @@ from pydantic_ai import (
     DeferredToolResults,
     ModelRetry,
     RunContext,
-    Tool,
     UsageLimits,
 )
 from pydantic_ai.capabilities import ProcessHistory
@@ -132,6 +131,7 @@ from .tools import (
     remember,
     script_options,
     script_pauses,
+    static_tool,
     validate_direction_call,
 )
 from .usage import accumulate_usage
@@ -821,7 +821,7 @@ class Engine:
             model,
             deps_type=Deps,
             output_type=[str, DeferredToolRequests],
-            instructions=self._instructions,
+            instructions=self._agent_instructions,
             capabilities=[
                 FinishAfterTools(),
                 ProcessHistory(self._feedback_retry_history),
@@ -831,7 +831,7 @@ class Engine:
             # Three, not two: a refused question (`interaction_check`) takes a retry to be asked
             # again, and a model rewriting options sometimes needs more than one attempt.
             tools=[
-                Tool(
+                static_tool(
                     interact,
                     # Navigation without a question must be able to omit the field.
                     strict=False,
@@ -841,7 +841,7 @@ class Engine:
                     + "\n"
                     + self.memory_instructions,
                 ),
-                Tool(
+                static_tool(
                     remember,
                     args_validator=validate_direction_call,
                     max_retries=FEEDBACK_TOOL_RETRIES,
@@ -850,7 +850,7 @@ class Engine:
                     + "\n"
                     + self.memory_instructions,
                 ),
-                Tool(
+                static_tool(
                     finish,
                     args_validator=validate_direction_call,
                     prepare=prepare_finish_tool,
@@ -858,12 +858,12 @@ class Engine:
                 ),
                 *(
                     [
-                        Tool(
+                        static_tool(
                             read_exercise_history,
                             args_validator=validate_direction_call,
                             max_retries=FEEDBACK_TOOL_RETRIES,
                         ),
-                        Tool(
+                        static_tool(
                             calculate_exercise_statistics,
                             args_validator=validate_direction_call,
                             max_retries=FEEDBACK_TOOL_RETRIES,
@@ -874,7 +874,7 @@ class Engine:
                 ),
                 *(
                     [
-                        Tool(
+                        static_tool(
                             recall,
                             args_validator=validate_direction_call,
                             max_retries=FEEDBACK_TOOL_RETRIES,
@@ -889,7 +889,11 @@ class Engine:
         )
         self.agent.output_validator(self._validate_output)
 
-    def _validate_output(
+    async def _agent_instructions(self, ctx: RunContext[Deps]) -> str:
+        """Compose in-memory instructions on the turn loop without a worker hop."""
+        return self._instructions(ctx)
+
+    async def _validate_output(
         self, ctx: RunContext[Deps], output: str | DeferredToolRequests
     ) -> str | DeferredToolRequests:
         """Require an actual tool call after an unexecuted textual interaction."""
@@ -1094,8 +1098,9 @@ class Engine:
             pending.spec = normalize_script_text_input(pending.spec, script_questions)
             if pending.spec.question_owns_memory or pending.spec.generated_control:
                 session.interaction_specs[pending.tool_call_id] = pending.spec
+        collected = collected_names(session.script.script)
         deps = Deps(
-            authored_text=session.script.all_text(),
+            authored_text=script_text,
             legacy_interact_args=self.legacy_interact_args,
             memory_deleted_keys=memory_deleted_keys,
             memory_current_inputs=(turn.text,)
@@ -1119,16 +1124,12 @@ class Engine:
             no_pauses=(
                 self.pauses_from_notation and script_pauses(session.script.script) == 0
             ),
-            memory_keys=(
-                collected_names(session.script.script)
-                if self.memory_admission
-                else None
-            ),
+            memory_keys=collected if self.memory_admission else None,
             memory_reserved_keys=self.memory_reserved_keys,
             allowed_authored_question_keys=self.allowed_authored_question_keys,
             memory_readonly_prefixes=self.memory_readonly_prefixes,
             memory_request_check=self.memory_request_check,
-            memory_recall_excluded_keys=collected_names(session.script.script),
+            memory_recall_excluded_keys=collected,
             answer_hashes=session.answer_hashes,
             memory_recall_blocked_keys=memory_deleted_keys
             if replaying_input
@@ -1150,14 +1151,13 @@ class Engine:
                 yield ErrorEvent(message="no interaction is pending on a new session")
                 return
             initial = session.all_memory()
+            names = substitution_names(session.script) if initial else ()
             session.initial_variables = {
-                key: initial[key]
-                for key in substitution_names(session.script)
-                if key in initial
+                key: initial[key] for key in names if key in initial
             }
             prompt = render_first_prompt(
                 session.script,
-                session.all_memory(),
+                initial,
                 memory_limit=self.memory_context_limit,
                 memory_priority=self.memory_reserved_keys,
             )

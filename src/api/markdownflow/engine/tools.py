@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from markdown_it import MarkdownIt
 from pydantic import ValidationError
-from pydantic_ai import CallDeferred, ModelRetry, RunContext
+from pydantic_ai import CallDeferred, ModelRetry, RunContext, Tool
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -18,9 +19,6 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from markdownflow.syntax.parser.marker_context import (
-    analyze_marker_context,
-)
 from markdownflow.syntax.variable_names import (
     normalize_variable_name,
     read_interaction_variable,
@@ -36,12 +34,42 @@ from .direction import (
 )
 from .interaction import InteractionSpec, InteractionType, Option
 from .interaction_markup import INTERACTION_MARKUP_RETRY, contains_interaction_markup
+from .script import script_markers
 from .session import answer_fingerprint
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
     from pydantic_ai.tools import ToolDefinition
+
+
+@lru_cache(maxsize=16)
+def _tool_template(function: Callable[..., Any]) -> tuple[Tool, str]:
+    """Compile the signature and serialize the static JSON schemas once."""
+    tool = Tool(function)
+    schema = tool.function_schema
+    return tool, json.dumps((schema.json_schema, schema.return_schema))
+
+
+def static_tool(function: Callable[..., Any], **options: object) -> Tool:
+    """Reuse validation for module-level tools, keeping each agent's schemas private.
+
+    Only pass static functions here. Request state belongs in RunContext.deps.
+    Toolsets can mutate Tool settings, and providers can edit nested JSON schemas.
+    """
+    template, data = _tool_template(function)
+    schema = template.function_schema
+    parameters, returns = json.loads(data)
+    return Tool(
+        function,
+        function_schema=replace(
+            schema,
+            json_schema=parameters,
+            return_schema=returns,
+            positional_fields=list(schema.positional_fields),
+        ),
+        **options,
+    )
 
 
 @dataclass
@@ -173,6 +201,12 @@ def _is_escape(text: str, index: int) -> bool:
 
 
 def _find_unescaped(text: str, needle: str, start: int = 0) -> int:
+    # Most authored options are plain words. Only escapes and opaque
+    # variable names require the grammar-aware walk.
+    if needle not in text:
+        return -1
+    if "\\" not in text and "{{" not in text:
+        return text.find(needle, start)
     index = start
     while index < len(text):
         if text.startswith("{{", index):
@@ -191,6 +225,10 @@ def _find_unescaped(text: str, needle: str, start: int = 0) -> int:
 
 
 def _split_unescaped(text: str, separator: str) -> list[str]:
+    if separator not in text:
+        return [text]
+    if "\\" not in text and "{{" not in text:
+        return text.split(separator)
     parts: list[str] = []
     start = 0
     while (found := _find_unescaped(text, separator, start)) >= 0:
@@ -202,6 +240,10 @@ def _split_unescaped(text: str, separator: str) -> list[str]:
 
 def _split_on_single_pipe(text: str) -> list[str]:
     """Split on each unescaped `|` that is not part of a `||`, as the grammar does."""
+    if "|" not in text:
+        return [text]
+    if "||" not in text and "\\" not in text and "{{" not in text:
+        return text.split("|")
     parts: list[str] = []
     start = 0
     index = 0
@@ -229,6 +271,8 @@ def _split_on_single_pipe(text: str) -> list[str]:
 
 def _unescape(text: str) -> str:
     """Resolve the grammar's escapes in `text`, leaving every other backslash alone."""
+    if "\\" not in text:
+        return text
     out: list[str] = []
     index = 0
     while index < len(text):
@@ -306,13 +350,15 @@ def _script_questions(script_text: str) -> list[_Question]:
 
 def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]:
     """Return each question with its source span, from the shared marker scanner."""
+    if "?[" not in script_text:
+        return []
     text = script_text
     questions: list[tuple[int, int, _Question]] = []
     lines = iter(text.splitlines(keepends=True))
     line = next(lines, "")
     line_start = 0
     preceding_line = ""
-    for start, end_exclusive in analyze_marker_context(text).controls:
+    for start, end_exclusive in script_markers(text).controls:
         while line and line_start + len(line) <= start:
             preceding_line = line.strip() or preceding_line
             line_start += len(line)
@@ -339,9 +385,10 @@ def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]
         # A single bar anywhere makes it single choice, with any `||` left inside an option;
         # otherwise `||` separates the choices of a multiple choice.
         choices = _split_on_single_pipe(body)
-        multi = len(choices) == 1 and len(_split_unescaped(body, "||")) > 1
+        multi = False
         if len(choices) == 1:
             choices = _split_unescaped(body, "||")
+            multi = len(choices) > 1
         questions.append(
             (
                 start,

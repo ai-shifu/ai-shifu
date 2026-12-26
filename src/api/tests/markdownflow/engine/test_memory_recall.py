@@ -15,8 +15,12 @@ from markdownflow.engine import (
     Session,
     ToolResult,
 )
-from markdownflow.engine.recall import recall
-from markdownflow.engine.tools import LESSON_OVER
+from markdownflow.engine.recall import (
+    oversized_value_recall_calls,
+    recall,
+    recall_key_pages,
+)
+from markdownflow.engine.tools import LESSON_OVER, Deps
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -29,6 +33,58 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 pytestmark = pytest.mark.anyio
 RESULT_BYTES = 8192
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        [],
+        [f"key-{i}" for i in range(40)],
+        ["k" * 8120, "z" * 8192, "a", "b" * 36, "zz"],
+        ['\\"' * 2000, "\x00" * 1352, "\U0001f9ea" * 2040, "\u6c49" * 2712],
+        [str(i) + "!" * 8200 for i in range(19)] + ["z", "zz", "zzz"],
+    ],
+)
+async def test_recall_page_budget_matches_the_actual_tool(names: list[str]) -> None:
+    deps = Deps(
+        memory={"hidden": "session"},
+        user_memory=dict.fromkeys([*names, "hidden", "blocked"], "value"),
+        memory_recall_excluded_keys=frozenset({"hidden"}),
+        memory_recall_blocked_keys=frozenset({"blocked"}),
+    )
+    ctx = SimpleNamespace(deps=deps)
+    pages = 0
+    offset = 0
+    while offset is not None:
+        result = json.loads(await recall(ctx, offset=offset))
+        pages += 1
+        offset = result["next_offset"]
+    assert recall_key_pages(deps) == pages
+
+
+@pytest.mark.parametrize("unit", ["\x00", "\n", "\\", '"', "a", "\u6c49", "\U0001f9ea"])
+async def test_recall_call_budget_at_encoded_byte_limit(unit: str) -> None:
+    available = RESULT_BYTES - len('{"status":"found","value":""}')
+    size = len(json.dumps(unit, ensure_ascii=False)[1:-1].encode("utf-8"))
+    value = unit * (available // size) + "x" * (available % size)
+    ctx = SimpleNamespace(deps=Deps(memory={}, user_memory={"fact": value}))
+    assert len((await recall(ctx, key="fact")).encode("utf-8")) == RESULT_BYTES
+    assert oversized_value_recall_calls(value, 4) == 0
+    ctx.deps.user_memory["fact"] += "x"
+    assert json.loads(await recall(ctx, key="fact"))["status"] == "too_large"
+    assert oversized_value_recall_calls(value + "x", 4) == 3
+    assert oversized_value_recall_calls(value + "x", 1) == 1
+
+
+async def test_budget_and_recall_report_same_encoding_error() -> None:
+    value = "bad\ud800"
+    assert oversized_value_recall_calls(value, 0) == 0
+    ctx = SimpleNamespace(deps=Deps(memory={}, user_memory={"fact": value}))
+    with pytest.raises(UnicodeEncodeError) as tool:
+        await recall(ctx, key="fact")
+    with pytest.raises(UnicodeEncodeError) as budget:
+        oversized_value_recall_calls(value, 4)
+    assert str(tool.value) == str(budget.value)
 
 
 async def _exercise(
