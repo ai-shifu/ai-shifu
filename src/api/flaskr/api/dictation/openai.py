@@ -19,7 +19,12 @@ from .contracts import (
     TranscriptionResult,
     TranscriptionUsage,
 )
-from .http import deadline_transcriber, private_http_exchange, status_category
+from .http import (
+    deadline_transcriber,
+    private_http_exchange,
+    status_category,
+    transcription_client,
+)
 
 
 def _token_count(value: object) -> int | None:
@@ -90,7 +95,7 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
     ) -> TranscriptionResult | TranscriptionError:
         try:
             async with (
-                httpx.AsyncClient(follow_redirects=False) as http_client,
+                transcription_client() as http_client,
                 openai.AsyncOpenAI(
                     api_key=key,
                     base_url=base_url,
@@ -134,4 +139,6 @@ def bind_openai(read: ConfigReader, model: str) -> Transcriber | None:
         except Exception:
             return TranscriptionError("unknown")
 
-    return deadline_transcriber(exchange)
+    return deadline_transcriber(
+        exchange, preload=("openai.resources.audio.transcriptions",)
+    )

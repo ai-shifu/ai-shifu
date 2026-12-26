@@ -20,11 +20,12 @@ from flaskr.api.dictation import (
 
 
 @pytest.fixture
-def recording() -> bytes:
+def recording(request: pytest.FixtureRequest) -> bytes:
+    samples = getattr(request, "param", 4000)
     with BytesIO() as buffer:
         with wave.open(buffer, "wb") as wav:
             wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-            wav.writeframes(b"\x01\x00" * 4000)
+            wav.writeframes(b"\xfb\xff" * samples)
         return buffer.getvalue()
 
 
@@ -44,6 +45,7 @@ def start_catalog(**settings: object) -> DictationCatalog:
     return get_dictation_catalog(app)
 
 
+@pytest.mark.parametrize("recording", [4000, 4001, 4002, 1_920_000], indirect=True)
 def test_configured_qwen_slot_sends_one_wav_and_returns_the_full_transcript(
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
@@ -106,6 +108,8 @@ def test_configured_qwen_slot_sends_one_wav_and_returns_the_full_transcript(
     assert request.extensions["timeout"] == dict.fromkeys(
         ["connect", "read", "write", "pool"], 4.25
     )
+    assert request.headers["Content-Type"] == "application/json"
+    assert int(request.headers["Content-Length"]) == len(request.content)
     body = json.loads(request.content)
     assert body["model"] == "qwen-audio-3.1-asr-flash"
     assert body["parameters"] == {"format": "wav", "sample_rate": "16000"}
@@ -336,9 +340,9 @@ def test_dashscope_slot_can_be_replaced_by_configuration_alone(
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     for catalog in (
         start_catalog(),
-        start_catalog(
-            DICTATION_MODEL_7_ID="dashscope/compatible/replacement",
-        ),
+        start_catalog(DICTATION_MODEL_7_ID="dashscope/compatible/replacement"),
+        start_catalog(DICTATION_MODEL_7_ID='dashscope/compatible/"v2"\\{wav}/é'),
+        start_catalog(DICTATION_MODEL_7_ID='dashscope/compatible/"data":""'),
     ):
         selected = catalog.resolve("7")
         assert selected.index == "7"
@@ -347,4 +351,9 @@ def test_dashscope_slot_can_be_replaced_by_configuration_alone(
         assert selected.model.transcribe(recording, 30) == TranscriptionResult(
             "Another transcript."
         )
-    assert models == ["qwen-audio-3.1-asr-flash", "compatible/replacement"]
+    assert models == [
+        "qwen-audio-3.1-asr-flash",
+        "compatible/replacement",
+        'compatible/"v2"\\{wav}/é',
+        'compatible/"data":""',
+    ]

@@ -530,6 +530,9 @@ timeouts, or cancellations after dispatch. The API admits one call and
 gives the bound adapter up to 30 seconds. Invalid uploads and denied access
 leave both allowances intact.
 
+Workers load the configured speech SDKs at startup to reduce the wait for
+the first recording. Allow for that work in readiness checks.
+
 ### Course publication
 
 Publishing applies the dictation switch and model slot to all learners,

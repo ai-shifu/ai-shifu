@@ -1,9 +1,10 @@
 """Transcribe WAV recordings through the native DashScope speech API."""
 
-import base64
+import json
 import re
 
 import httpx
+from pybase64 import b64encode
 
 from flaskr.common.llm_routing import config_value
 from flaskr.common.numbered_models import ConfigReader
@@ -14,7 +15,12 @@ from .contracts import (
     TranscriptionResult,
     TranscriptionUsage,
 )
-from .http import deadline_transcriber, private_http_exchange, status_category
+from .http import (
+    deadline_transcriber,
+    private_http_exchange,
+    status_category,
+    transcription_client,
+)
 
 _WORKSPACE_ID = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
 
@@ -34,6 +40,20 @@ def _reported_usage(value: object) -> TranscriptionUsage | None:
     return TranscriptionUsage(**quantities) if quantities else None
 
 
+def _wav_envelope(model: str) -> tuple[bytes, bytes]:
+    # Only the audio changes between calls. Standard Base64 never contains a
+    # JSON quote or backslash, so its bytes need no further escaping.
+    audio = {"type": "input_audio", "input_audio": {"data": ""}}
+    template = {
+        "model": model,
+        "input": {"messages": [{"role": "user", "content": [audio]}]},
+        "parameters": {"format": "wav", "sample_rate": "16000"},
+    }
+    body = json.dumps(template, ensure_ascii=False, separators=(",", ":")).encode()
+    before, after = body.split(b'"data":""')
+    return before + b'"data":"data:audio/wav;base64,', b'"' + after
+
+
 def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
     """Bind a locally valid key and Beijing workspace to the configured model."""
     key = config_value("DASHSCOPE_API_KEY", read)
@@ -45,28 +65,22 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
         f"https://{workspace}.cn-beijing.maas.aliyuncs.com"
         "/api/v1/services/aigc/multimodal-generation/generation"
     )
+    prefix, suffix = _wav_envelope(model)
 
     async def exchange(
         wav: bytes, io_timeout: float
     ) -> TranscriptionResult | TranscriptionError:
-        data = "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii")
-        audio = {"type": "input_audio", "input_audio": {"data": data}}
         try:
-            async with httpx.AsyncClient(follow_redirects=False) as client:
+            async with transcription_client() as client:
                 with private_http_exchange():
                     response = await client.post(
                         url,
                         headers={
                             "Authorization": f"Bearer {key}",
                             "X-DashScope-SSE": "disable",
+                            "Content-Type": "application/json",
                         },
-                        json={
-                            "model": model,
-                            "input": {
-                                "messages": [{"role": "user", "content": [audio]}]
-                            },
-                            "parameters": {"format": "wav", "sample_rate": "16000"},
-                        },
+                        content=b"".join((prefix, b64encode(wav), suffix)),
                         timeout=io_timeout,
                     )
         except httpx.TimeoutException:
