@@ -106,7 +106,11 @@
   "regenerate": "Regenerate",
   "regenerateConfirmDescription": "Regenerating will replace this content and all subsequent content. The current content will be cleared.",
   "regenerateConfirmTitle": "Confirm regenerate this content?",
+  "reportDestination": "Send feedback to the AI shifu team.",
+  "reportSubmitFailed": "Could not send feedback. Please try again.",
   "requestFailed": "Request failed. Please try again later.",
+  "retryAsk": "Retry question",
+  "sendReport": "Send feedback",
   "streamTimeoutRetry": "The service timed out. Please refresh and try again.",
   "thinking": "Thinking...",
   "ttsSynthesisPreview": "Listen Mode"

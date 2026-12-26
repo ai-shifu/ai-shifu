@@ -106,7 +106,11 @@
   "regenerate": "Régénérer",
   "regenerateConfirmDescription": "La régénération remplacera ce contenu et tout le contenu suivant. Le contenu actuel sera effacé.",
   "regenerateConfirmTitle": "Confirmer la régénération de ce contenu ?",
+  "reportDestination": "Envoyez vos commentaires à l’équipe d’AI Shifu.",
+  "reportSubmitFailed": "Impossible d’envoyer le commentaire. Réessayez.",
   "requestFailed": "La requête a échoué. Veuillez réessayer plus tard.",
+  "retryAsk": "Renvoyer la question",
+  "sendReport": "Envoyer le commentaire",
   "streamTimeoutRetry": "Le service a expiré. Veuillez actualiser et réessayer.",
   "thinking": "Réflexion…",
   "ttsSynthesisPreview": "Mode écoute"

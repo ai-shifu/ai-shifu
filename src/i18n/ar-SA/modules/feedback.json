@@ -4,5 +4,6 @@
   "feedbackPlaceholder": "أدخل محتوى الملاحظات",
   "feedbackSubmit": "إرسال",
   "feedbackSuccess": "تم إرسال الملاحظات بنجاح، شكرًا لملاحظاتك",
-  "feedbackTitle": "الملاحظات"
+  "feedbackTitle": "الملاحظات",
+  "feedbackTooLong": "لا يمكن أن تتجاوز الملاحظات {maxLength} حرفًا."
 }

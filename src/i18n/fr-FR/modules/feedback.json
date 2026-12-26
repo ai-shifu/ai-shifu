@@ -4,5 +4,6 @@
   "feedbackPlaceholder": "Veuillez saisir votre retour",
   "feedbackSubmit": "Envoyer",
   "feedbackSuccess": "Retour envoyé avec succès",
-  "feedbackTitle": "Retour"
+  "feedbackTitle": "Retour",
+  "feedbackTooLong": "Les commentaires doivent contenir au maximum {maxLength} caractères."
 }

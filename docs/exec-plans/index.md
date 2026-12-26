@@ -69,6 +69,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Agent-First Harness Phase 2](./completed/agent-first-harness-phase-2.md)
 - [API capacity observability](./completed/api-capacity-observability.md)
 - [Arabic and Thai Product i18n](./completed/arabic-thai-i18n.md)
+- [Resolve Ask feedback review findings](./completed/ask-feedback-review.md)
 - [Unify learner questions under Ask](./completed/ask-terminology.md)
 - [Atomic Sibling Reorder](./completed/atomic-sibling-reorder.md)
 - [Ask the question inside a MarkdownFlow control](./completed/authored-question-wording.md)

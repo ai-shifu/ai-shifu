@@ -122,6 +122,30 @@ The dashboard and operations question pages accept both `/asks` and
 path so historical reports continue across releases. No course identifier,
 filter, query or fragment enters that path. Aliases do not emit an extra event.
 
+### Feedback from Ask
+
+Use weekly Umami totals to measure how often learners submit feedback from Ask
+and the share of completed submissions that succeed. Count attempts with
+`learner_report_submit_attempt` and calculate success share as successful
+results divided by all `learner_report_submit_result` events in the period.
+These are aggregate event counts without a per-attempt join.
+
+- Eligible actors are learners and guests using the text Ask composer, subject
+  to the shared user exclusions. Preview, Live, and read-only surfaces are excluded.
+- Emit one attempt after local validation and immediately before the feedback
+  request, and one result when it resolves or rejects. An in-flight guard
+  suppresses duplicate submissions in the same composer. An explicit retry
+  after failure starts a new attempt.
+- Both events carry `submission_method` (`button` or `keyboard`). Only the
+  result carries `outcome` (`success` or `failed`). All fields are
+  low-cardinality non-personal strings. The feature payload omits report text,
+  identifiers, URLs, and errors. The shared transport associates events with
+  the eligible account identity when available and attaches the sanitized
+  route and prior route when present.
+- These events are additive. The existing Ask series still counts ordinary
+  questions. Composer tests verify eligibility, exact payloads, timing,
+  retries, and submission when tracking fails.
+
 ## Event Names and Semantics
 
 - Use stable lowercase `snake_case` names. Prefer

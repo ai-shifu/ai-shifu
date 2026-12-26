@@ -106,7 +106,11 @@
   "regenerate": "إعادة الإنشاء",
   "regenerateConfirmDescription": "بعد اختيار إعادة الإنشاء، سيُعاد إنشاء هذا المحتوى وكل ما يليه، وسيتم مسح المحتوى الحالي.",
   "regenerateConfirmTitle": "هل تريد بالتأكيد إعادة إنشاء هذا المحتوى؟",
+  "reportDestination": "أرسل ملاحظاتك إلى فريق AI Shifu.",
+  "reportSubmitFailed": "تعذّر إرسال الملاحظات. حاول مرة أخرى.",
   "requestFailed": "فشل الطلب، يرجى المحاولة مرة أخرى لاحقًا",
+  "retryAsk": "إعادة إرسال السؤال",
+  "sendReport": "إرسال الملاحظات",
   "streamTimeoutRetry": "انتهت مهلة خدمة النظام، يرجى التحديث والمحاولة مرة أخرى",
   "thinking": "جارٍ التفكير...",
   "ttsSynthesisPreview": "وضع الاستماع"

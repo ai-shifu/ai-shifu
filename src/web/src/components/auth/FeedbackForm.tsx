@@ -13,6 +13,10 @@ import { useToast } from '@/hooks/use-toast';
 import { Loader2 } from 'lucide-react';
 import apiService from '@/api';
 import { isValidEmail } from '@/lib/validators';
+import {
+  isProductFeedbackTooLong,
+  PRODUCT_FEEDBACK_MAX_LENGTH,
+} from '@/lib/product-feedback';
 import { useTranslation } from 'react-i18next';
 
 interface FeedbackFormProps {
@@ -50,6 +54,10 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
 
     if (content.length < 10) {
       setContentErrorKey('module.auth.contentError');
+      return false;
+    }
+    if (isProductFeedbackTooLong(content)) {
+      setContentErrorKey('module.feedback.feedbackTooLong');
       return false;
     }
 
@@ -167,7 +175,9 @@ export function FeedbackForm({ onComplete }: FeedbackFormProps) {
           }
         />
         {contentErrorKey && (
-          <p className='text-xs text-red-500'>{t(contentErrorKey)}</p>
+          <p className='text-xs text-red-500'>
+            {t(contentErrorKey, { maxLength: PRODUCT_FEEDBACK_MAX_LENGTH })}
+          </p>
         )}
       </div>
       <Button

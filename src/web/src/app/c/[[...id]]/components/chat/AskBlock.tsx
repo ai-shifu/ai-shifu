@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
 } from 'react';
 import { cn } from '@/lib/utils';
 import { lessonFeedbackInteractionDefaultValueOptions } from '@/lib/lesson-feedback-interaction-defaults';
@@ -12,10 +13,12 @@ import { useTranslation } from 'react-i18next';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { ContentRender, MarkdownFlowInput } from 'markdown-flow-ui/renderer';
 import { getRunMessage, SSE_INPUT_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
+import apiService from '@/api';
 import { fixMarkdownStream } from '@/lib/markdown-utils';
 import LoadingBar from './LoadingBar';
 import StreamingLoadingDotsBar from '@/components/chat/StreamingLoadingDotsBar';
 import styles from './AskBlock.module.scss';
+import FeedbackCommandHighlight from './FeedbackCommandHighlight';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import { AppContext } from '../app-context';
 import { BLOCK_TYPE } from '@/api/learning';
@@ -44,6 +47,11 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
+import { Button } from '@/components/ui/Button';
+import {
+  isProductFeedbackTooLong,
+  PRODUCT_FEEDBACK_MAX_LENGTH,
+} from '@/lib/product-feedback';
 import { useLiveReadinessAnalytics } from '@/components/live-ask/use-live-readiness-analytics';
 import {
   LiveVoiceAskControls,
@@ -56,9 +64,13 @@ import type {
 export type { AskMessage } from './ask-state';
 
 type AskSubmissionMethod = 'button' | 'keyboard';
+type AskDraft = { text: string; images: string[] };
+type AskRetry = { draft: AskDraft; submissionMethod: AskSubmissionMethod };
 
 // Keep the existing report series across the Ask rename.
 const ASK_SUBMIT_EVENT = 'learner_follow_up_submit';
+const FEEDBACK_COMMAND = '/feedback';
+const FEEDBACK_PREFIX = /^\/feedback(?=\s|$)/;
 
 export interface AskBlockProps {
   askMode?: 'text' | 'live_voice' | 'disabled';
@@ -142,6 +154,20 @@ export default function AskBlock({
   );
 
   const [inputValue, setInputValue] = useState('');
+  const draftEditRevision = useRef(0);
+  const [failedQuestions, setFailedQuestions] = useState<AskDraft[]>([]);
+  const failedQuestion = failedQuestions[0];
+  const reportEnabled = askMode === 'text' && !preview_mode;
+  const reportBody =
+    reportEnabled && FEEDBACK_PREFIX.test(inputValue)
+      ? inputValue.slice(FEEDBACK_COMMAND.length + 1)
+      : null;
+  const feedbackHint =
+    reportBody !== null && !reportBody.trim()
+      ? t('module.chat.reportDestination')
+      : undefined;
+  const reportSubmissionRef = useRef(false);
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const {
     images: attachedImages,
     setImages: setAttachedImages,
@@ -292,303 +318,383 @@ export default function AskBlock({
     [element_bid, setAskList],
   );
 
-  const handleSendCustomQuestion = useCallback(async () => {
-    const submissionMethod = pendingSubmissionMethodRef.current;
-    pendingSubmissionMethodRef.current = 'button';
-    const question = isLive
-      ? inputValue.trim()
-      : composeLearnerImages(inputValue.trim(), attachedImages);
-    if (imagesUploading) return;
-    if (askMode === 'disabled') return;
-    if (isLive) {
-      if (!question || !liveVoice || liveSubmissionRef.current) return;
-      if (question.length > 8000) {
+  const submitReport = useCallback(
+    async (body: string, submissionMethod: AskSubmissionMethod) => {
+      if (!body.trim()) {
+        toast({ title: t('module.auth.contentEmpty') });
+        return;
+      }
+      if (isProductFeedbackTooLong(body)) {
         toast({
+          title: t('module.feedback.feedbackTooLong', {
+            maxLength: PRODUCT_FEEDBACK_MAX_LENGTH,
+          }),
           'data-failure-category': 'input',
           variant: 'destructive',
-          title: t('module.chat.liveVoiceTextTooLong'),
         });
         return;
       }
-      liveSubmissionRef.current = true;
-      setShowMobileDialog(true);
+
+      reportSubmissionRef.current = true;
+      setIsSubmittingReport(true);
       try {
-        const sent = await liveVoice.sendText(
-          {
-            anchorElementBid: element_bid,
-            surface: preview_mode ? 'teacher_preview' : liveVoiceSurface,
-          },
-          question,
-          submissionMethod,
+        void trackEvent('learner_report_submit_attempt', {
+          submission_method: submissionMethod,
+        });
+      } catch {}
+
+      let outcome: 'success' | 'failed' = 'failed';
+      try {
+        await apiService.submitFeedback(
+          { feedback: body },
+          { skipErrorToast: true },
         );
-        if (sent) {
-          setInputValue(current =>
-            current.trim() === question ? '' : current,
-          );
-          dismissAskInputFocus();
-        }
+        outcome = 'success';
+        setInputValue(current => (current === inputValue ? '' : current));
+        toast({ title: t('module.auth.feedbackSubmitted') });
+      } catch (error) {
+        toast({
+          title: t('module.chat.reportSubmitFailed'),
+          'data-failure-category': requestFailureCategory(error),
+          variant: 'destructive',
+        });
       } finally {
-        liveSubmissionRef.current = false;
-      }
-      return;
-    }
-    if (creditInsufficientAudience === null) {
-      return;
-    }
-    if (isStreamingRef.current) {
-      showOutputInProgressToast();
-      return;
-    }
-
-    if (!question) {
-      return;
-    }
-
-    try {
-      void trackEvent(ASK_SUBMIT_EVENT, {
-        surface: mobileStyle ? 'learner_mobile' : 'learner_desktop',
-        submission_method: submissionMethod,
-      });
-    } catch {}
-
-    // Close any previous SSE connection
-    sseRef.current?.close();
-    setShowMobileDialog(true);
-
-    // Append the new question as a user message at the end
-    setAskList(element_bid, prev => [
-      ...prev,
-      {
-        type: BLOCK_TYPE.ASK,
-        content: question,
-      },
-    ]);
-
-    setInputValue('');
-    const submittedImages = attachedImages;
-    setAttachedImages([]);
-    dismissAskInputFocus();
-
-    // Add an empty teacher reply placeholder to receive streaming content
-    setAskList(element_bid, prev => [
-      ...prev,
-      {
-        type: BLOCK_TYPE.ANSWER,
-        content: '',
-        isStreaming: true,
-        element_bid: '',
-        shouldUseTypewriter: true,
-      },
-    ]);
-
-    // Reset the streaming content buffer
-    currentContentRef.current = '';
-    currentAnswerElementBidRef.current = '';
-    isStreamingRef.current = true;
-
-    let streamSettled = false;
-    const rollbackFailedExchange = () => {
-      if (streamSettled) {
-        return;
-      }
-
-      streamSettled = true;
-      isStreamingRef.current = false;
-      setAskList(element_bid, prev => {
-        const next = [...prev];
-        if (next.at(-1)?.type === BLOCK_TYPE.ANSWER) {
-          next.pop();
-        }
-        if (next.at(-1)?.type === BLOCK_TYPE.ASK) {
-          next.pop();
-        }
-        return next;
-      });
-      setInputValue(splitLearnerImages(question).text);
-      setAttachedImages(submittedImages);
-    };
-    const finishSuccessfulExchange = () => {
-      if (streamSettled) {
-        return;
-      }
-
-      streamSettled = true;
-      finalizeStreamingMessage();
-    };
-
-    // Initiate the SSE request
-    const source = getRunMessage(
-      shifu_bid,
-      outline_bid,
-      preview_mode,
-      {
-        input: question,
-        input_type: SSE_INPUT_TYPE.ASK,
-        reload_generated_block_bid: element_bid,
-        reload_element_bid: element_bid,
-        listen: false,
-      },
-      creditInsufficientAudience,
-      async response => {
+        reportSubmissionRef.current = false;
+        setIsSubmittingReport(false);
         try {
-          if (response.type === SSE_OUTPUT_TYPE.HEARTBEAT) {
-            return;
+          void trackEvent('learner_report_submit_result', {
+            submission_method: submissionMethod,
+            outcome,
+          });
+        } catch {}
+      }
+    },
+    [inputValue, t, trackEvent],
+  );
+
+  const handleSendCustomQuestion = useCallback(
+    async (retry?: AskRetry) => {
+      const submissionMethod =
+        retry?.submissionMethod ?? pendingSubmissionMethodRef.current;
+      pendingSubmissionMethodRef.current = 'button';
+      if (reportSubmissionRef.current || askMode === 'disabled') return;
+      if (!retry && reportBody !== null) {
+        await submitReport(reportBody, submissionMethod);
+        return;
+      }
+
+      const draft = retry?.draft ?? {
+        text: inputValue,
+        images: attachedImages,
+      };
+      const question = isLive
+        ? draft.text.trim()
+        : composeLearnerImages(draft.text.trim(), draft.images);
+      if (!retry && imagesUploading) return;
+      if (isLive) {
+        if (!question || !liveVoice || liveSubmissionRef.current) return;
+        if (question.length > 8000) {
+          toast({
+            'data-failure-category': 'input',
+            variant: 'destructive',
+            title: t('module.chat.liveVoiceTextTooLong'),
+          });
+          return;
+        }
+        liveSubmissionRef.current = true;
+        setShowMobileDialog(true);
+        try {
+          const sent = await liveVoice.sendText(
+            {
+              anchorElementBid: element_bid,
+              surface: preview_mode ? 'teacher_preview' : liveVoiceSurface,
+            },
+            question,
+            submissionMethod,
+          );
+          if (sent) {
+            setInputValue(current =>
+              current.trim() === question ? '' : current,
+            );
+            dismissAskInputFocus();
           }
+        } finally {
+          liveSubmissionRef.current = false;
+        }
+        return;
+      }
+      if (creditInsufficientAudience === null) {
+        return;
+      }
+      if (isStreamingRef.current) {
+        showOutputInProgressToast();
+        return;
+      }
 
-          if (response.type === SSE_OUTPUT_TYPE.ERROR) {
-            // Backend rejected the ask (commonly the parallel-ask semaphore
-            // was full, see runscript_v2._ask_sem_acquire). The ask is not
-            // persisted, so a stale placeholder would survive a page reload
-            // as a question without an answer. Roll back the local ASK +
-            // ANSWER we appended before opening the SSE, restore the user's
-            // text so they can retry, and surface the backend's localized
-            // reason via toast.
-            rollbackFailedExchange();
+      if (!question) {
+        return;
+      }
 
-            const backendMessage =
-              typeof response.content === 'string' ? response.content : '';
-            const businessCode =
-              typeof response.code === 'number'
-                ? response.code
-                : typeof response.content?.code === 'number'
-                  ? response.content.code
-                  : undefined;
-            if (isCreditInsufficientBusinessCode(businessCode)) {
-              showCreditInsufficientToast({
-                audience: creditInsufficientAudience,
-                code: businessCode,
-              });
-            } else {
-              const displayErrorToast = resolveAiServiceErrorToast({
-                message: backendMessage,
-                fallbackMessage: t('module.chat.outputInProgress'),
-                includeUnknown: true,
-              });
-              if (displayErrorToast.isAiServiceUnavailable) {
-                toastOnce({
-                  'data-failure-category': 'unavailable',
-                  dedupeKey: AI_SERVICE_ERROR_TOAST_KEY,
-                  dedupeWindowMs: AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
-                  title: displayErrorToast.message,
-                  variant: 'destructive',
+      try {
+        void trackEvent(ASK_SUBMIT_EVENT, {
+          surface: mobileStyle ? 'learner_mobile' : 'learner_desktop',
+          submission_method: submissionMethod,
+        });
+      } catch {}
+
+      // Close any previous SSE connection
+      sseRef.current?.close();
+      setShowMobileDialog(true);
+
+      // Append the new question as a user message at the end
+      setAskList(element_bid, prev => [
+        ...prev,
+        {
+          type: BLOCK_TYPE.ASK,
+          content: question,
+        },
+      ]);
+
+      const submittedAtRevision = draftEditRevision.current;
+      if (!retry) {
+        setInputValue('');
+        setAttachedImages([]);
+        dismissAskInputFocus();
+      }
+
+      // Add an empty teacher reply placeholder to receive streaming content
+      setAskList(element_bid, prev => [
+        ...prev,
+        {
+          type: BLOCK_TYPE.ANSWER,
+          content: '',
+          isStreaming: true,
+          element_bid: '',
+          shouldUseTypewriter: true,
+        },
+      ]);
+
+      // Reset the streaming content buffer
+      currentContentRef.current = '';
+      currentAnswerElementBidRef.current = '';
+      isStreamingRef.current = true;
+
+      let streamSettled = false;
+      const rollbackFailedExchange = () => {
+        if (streamSettled) {
+          return;
+        }
+
+        streamSettled = true;
+        isStreamingRef.current = false;
+        setAskList(element_bid, prev => {
+          const next = [...prev];
+          if (next.at(-1)?.type === BLOCK_TYPE.ANSWER) {
+            next.pop();
+          }
+          if (next.at(-1)?.type === BLOCK_TYPE.ASK) {
+            next.pop();
+          }
+          return next;
+        });
+        if (!retry) {
+          if (draftEditRevision.current === submittedAtRevision) {
+            setInputValue(draft.text);
+            setAttachedImages(draft.images);
+          } else {
+            setFailedQuestions(current => [...current, draft]);
+          }
+        }
+      };
+      const finishSuccessfulExchange = () => {
+        if (streamSettled) {
+          return;
+        }
+
+        streamSettled = true;
+        finalizeStreamingMessage();
+        if (retry) {
+          setFailedQuestions(current => current.filter(item => item !== draft));
+        }
+      };
+
+      // Initiate the SSE request
+      const source = getRunMessage(
+        shifu_bid,
+        outline_bid,
+        preview_mode,
+        {
+          input: question,
+          input_type: SSE_INPUT_TYPE.ASK,
+          reload_generated_block_bid: element_bid,
+          reload_element_bid: element_bid,
+          listen: false,
+        },
+        creditInsufficientAudience,
+        async response => {
+          try {
+            if (response.type === SSE_OUTPUT_TYPE.HEARTBEAT) {
+              return;
+            }
+
+            if (response.type === SSE_OUTPUT_TYPE.ERROR) {
+              // Backend rejected the ask (commonly the parallel-ask semaphore
+              // was full, see runscript_v2._ask_sem_acquire). The ask is not
+              // persisted, so a stale placeholder would survive a page reload
+              // as a question without an answer. Roll back the local ASK +
+              // ANSWER we appended before opening the SSE, preserve the draft
+              // for retry, and surface the backend's localized reason via toast.
+              rollbackFailedExchange();
+
+              const backendMessage =
+                typeof response.content === 'string' ? response.content : '';
+              const businessCode =
+                typeof response.code === 'number'
+                  ? response.code
+                  : typeof response.content?.code === 'number'
+                    ? response.content.code
+                    : undefined;
+              if (isCreditInsufficientBusinessCode(businessCode)) {
+                showCreditInsufficientToast({
+                  audience: creditInsufficientAudience,
+                  code: businessCode,
                 });
               } else {
-                toast({
-                  variant: 'destructive',
-                  'data-failure-category': requestFailureCategory(
-                    { code: businessCode },
-                    backendMessage ? 'operation' : 'pending',
-                  ),
-                  title: displayErrorToast.message,
+                const displayErrorToast = resolveAiServiceErrorToast({
+                  message: backendMessage,
+                  fallbackMessage: t('module.chat.outputInProgress'),
+                  includeUnknown: true,
                 });
+                if (displayErrorToast.isAiServiceUnavailable) {
+                  toastOnce({
+                    'data-failure-category': 'unavailable',
+                    dedupeKey: AI_SERVICE_ERROR_TOAST_KEY,
+                    dedupeWindowMs: AI_SERVICE_ERROR_TOAST_DEDUPE_MS,
+                    title: displayErrorToast.message,
+                    variant: 'destructive',
+                  });
+                } else {
+                  toast({
+                    variant: 'destructive',
+                    'data-failure-category': requestFailureCategory(
+                      { code: businessCode },
+                      backendMessage ? 'operation' : 'pending',
+                    ),
+                    title: displayErrorToast.message,
+                  });
+                }
+              }
+
+              sseRef.current?.close();
+              return;
+            }
+
+            if (response.type === SSE_OUTPUT_TYPE.CONTENT) {
+              updateStreamingAnswerMessage(response.content || '');
+              return;
+            }
+
+            if (response.type === SSE_OUTPUT_TYPE.ELEMENT) {
+              const elementRecord =
+                response.content && typeof response.content === 'object'
+                  ? response.content
+                  : null;
+              const elementType =
+                typeof elementRecord?.element_type === 'string'
+                  ? elementRecord.element_type
+                  : '';
+
+              if (elementType === BLOCK_TYPE.ANSWER) {
+                const answerElementBid =
+                  typeof elementRecord?.target_element_bid === 'string' &&
+                  elementRecord.target_element_bid
+                    ? elementRecord.target_element_bid
+                    : typeof elementRecord?.element_bid === 'string'
+                      ? elementRecord.element_bid
+                      : '';
+                const answerText =
+                  typeof elementRecord?.content === 'string'
+                    ? elementRecord.content
+                    : '';
+
+                replaceStreamingAnswerMessage(answerText, answerElementBid);
+                return;
               }
             }
 
-            sseRef.current?.close();
-            return;
-          }
-
-          if (response.type === SSE_OUTPUT_TYPE.CONTENT) {
-            updateStreamingAnswerMessage(response.content || '');
-            return;
-          }
-
-          if (response.type === SSE_OUTPUT_TYPE.ELEMENT) {
-            const elementRecord =
-              response.content && typeof response.content === 'object'
-                ? response.content
-                : null;
-            const elementType =
-              typeof elementRecord?.element_type === 'string'
-                ? elementRecord.element_type
-                : '';
-
-            if (elementType === BLOCK_TYPE.ANSWER) {
-              const answerElementBid =
-                typeof elementRecord?.target_element_bid === 'string' &&
-                elementRecord.target_element_bid
-                  ? elementRecord.target_element_bid
-                  : typeof elementRecord?.element_bid === 'string'
-                    ? elementRecord.element_bid
-                    : '';
-              const answerText =
-                typeof elementRecord?.content === 'string'
-                  ? elementRecord.content
-                  : '';
-
-              replaceStreamingAnswerMessage(answerText, answerElementBid);
-              return;
-            }
-          }
-
-          if (response.type === SSE_OUTPUT_TYPE.BREAK) {
-            return;
-          }
-
-          if (response.type === SSE_OUTPUT_TYPE.TEXT_END) {
-            if (response.is_terminal !== true) {
+            if (response.type === SSE_OUTPUT_TYPE.BREAK) {
               return;
             }
 
-            finishSuccessfulExchange();
+            if (response.type === SSE_OUTPUT_TYPE.TEXT_END) {
+              if (response.is_terminal !== true) {
+                return;
+              }
+
+              finishSuccessfulExchange();
+              sseRef.current?.close();
+              return;
+            }
+          } catch {
+            rollbackFailedExchange();
             sseRef.current?.close();
-            return;
           }
-        } catch {
-          rollbackFailedExchange();
-          sseRef.current?.close();
-        }
-      },
-    );
+        },
+      );
 
-    // A transport failure can leave a partial answer in the local store. Roll
-    // the incomplete exchange back so it cannot be mistaken for printable
-    // question content.
-    source.addEventListener('error', () => {
-      rollbackFailedExchange();
-      source.close();
-    });
-
-    source.addEventListener('readystatechange', () => {
-      // readyState: 0=CONNECTING, 1=OPEN, 2=CLOSED
-      if (source.readyState === 1) {
-        if (!streamSettled) {
-          isStreamingRef.current = true;
-        }
-      } else if (source.readyState === 2) {
+      // A transport failure can leave a partial answer in the local store. Roll
+      // the incomplete exchange back so it cannot be mistaken for printable
+      // question content.
+      source.addEventListener('error', () => {
         rollbackFailedExchange();
-      }
-    });
+        source.close();
+      });
 
-    sseRef.current = source;
-  }, [
-    shifu_bid,
-    outline_bid,
-    preview_mode,
-    creditInsufficientAudience,
-    element_bid,
-    inputValue,
-    dismissAskInputFocus,
-    showOutputInProgressToast,
-    finalizeStreamingMessage,
-    replaceStreamingAnswerMessage,
-    setAskList,
-    updateStreamingAnswerMessage,
-    t,
-    mobileStyle,
-    trackEvent,
-    askMode,
-    isLive,
-    liveVoice,
-    liveVoiceSurface,
-    attachedImages,
-    setAttachedImages,
-    imagesUploading,
-  ]);
+      source.addEventListener('readystatechange', () => {
+        // readyState: 0=CONNECTING, 1=OPEN, 2=CLOSED
+        if (source.readyState === 1) {
+          if (!streamSettled) {
+            isStreamingRef.current = true;
+          }
+        } else if (source.readyState === 2) {
+          rollbackFailedExchange();
+        }
+      });
+
+      sseRef.current = source;
+    },
+    [
+      shifu_bid,
+      outline_bid,
+      preview_mode,
+      creditInsufficientAudience,
+      element_bid,
+      inputValue,
+      reportBody,
+      submitReport,
+      dismissAskInputFocus,
+      showOutputInProgressToast,
+      finalizeStreamingMessage,
+      replaceStreamingAnswerMessage,
+      setAskList,
+      updateStreamingAnswerMessage,
+      t,
+      mobileStyle,
+      trackEvent,
+      askMode,
+      isLive,
+      liveVoice,
+      liveVoiceSurface,
+      attachedImages,
+      setAttachedImages,
+      imagesUploading,
+    ],
+  );
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
       if (isLive) liveVoice?.stopMicrophone();
+      draftEditRevision.current += 1;
       setInputValue(e.target.value);
     },
     [isLive, liveVoice],
@@ -622,6 +728,16 @@ export default function AskBlock({
     mobileStyle &&
     shouldShowMobileDialog &&
     (hasAskAnswerMessages || shouldForceSlideMobileDialog);
+
+  useLayoutEffect(() => {
+    if (!isSubmittingReport) return;
+
+    // MarkdownFlowInput exposes a whole-input disabled state only.
+    const sendButton =
+      inputWrapperRef.current?.querySelector('textarea + button');
+    sendButton?.setAttribute('aria-disabled', 'true');
+    return () => sendButton?.removeAttribute('aria-disabled');
+  }, [expanded, isSubmittingReport, shouldRenderMobileDialog]);
 
   useEffect(() => {
     ensureLessonScope(outline_bid);
@@ -922,7 +1038,11 @@ export default function AskBlock({
         ref={inputWrapperRef}
         onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
+        <div
+          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
+          aria-busy={isSubmittingReport || undefined}
+          className={styles.composer}
+        >
           {isLive && liveVoice ? (
             <LiveVoiceAskInput
               controller={liveVoice}
@@ -940,7 +1060,10 @@ export default function AskBlock({
               showImageInput={!isLive}
               imageInput={
                 !isLive
-                  ? { ...imageInput, disabled: isStreamingRef.current }
+                  ? {
+                      ...imageInput,
+                      disabled: isStreamingRef.current || reportBody !== null,
+                    }
                   : undefined
               }
               disabled={isLive}
@@ -948,17 +1071,71 @@ export default function AskBlock({
               lang=''
               placeholder={t('module.chat.liveVoicePlaceholder')}
               title={t('module.chat.askContent')}
+              sendButtonLabel={
+                isSubmittingReport
+                  ? t('module.auth.sending')
+                  : reportBody !== null
+                    ? t('module.chat.sendReport')
+                    : undefined
+              }
               value={inputValue}
               onChange={handleInputChange}
-              onSend={handleSendCustomQuestion}
+              onSend={() => void handleSendCustomQuestion()}
               sendShortcut={mobileStyle ? 'none' : 'enter'}
+              textareaClassName={
+                reportBody !== null ? styles.feedbackInput : undefined
+              }
               className={cn(
                 styles.inputGroup,
-                isStreamingRef.current ? styles.isSending : '',
+                isStreamingRef.current && styles.isSending,
+                isSubmittingReport && styles.reportPending,
               )}
             />
           )}
+          {reportBody !== null && (
+            <FeedbackCommandHighlight
+              command={FEEDBACK_COMMAND}
+              draft={inputValue}
+              hint={feedbackHint}
+              locale={markdownFlowLocale}
+            />
+          )}
         </div>
+        {reportEnabled && (
+          <span
+            className='sr-only select-none'
+            role='status'
+          >
+            {feedbackHint}
+          </span>
+        )}
+        {!isLive && failedQuestion && (
+          <div className='mt-2 flex min-w-0 items-center gap-2'>
+            <div className='min-w-0 flex-1'>
+              <div
+                className='truncate text-sm'
+                title={failedQuestion.text}
+              >
+                {failedQuestion.text}
+              </div>
+              <LearnerImagePreview images={failedQuestion.images} />
+            </div>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              disabled={isStreamingRef.current || isSubmittingReport}
+              onClick={event =>
+                void handleSendCustomQuestion({
+                  draft: failedQuestion,
+                  submissionMethod: event.detail === 0 ? 'keyboard' : 'button',
+                })
+              }
+            >
+              {t('module.chat.retryAsk')}
+            </Button>
+          </div>
+        )}
         {isLive && liveVoice ? (
           <LiveVoiceAskControls
             controller={liveVoice}
