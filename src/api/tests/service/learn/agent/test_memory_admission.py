@@ -79,3 +79,18 @@ async def test_cancellation_is_not_converted_into_permission_or_a_normal_refusal
         await make_request_check(FunctionModel(model))(
             "Please remember this", "pace", "slow"
         )
+
+
+async def test_unused_judge_is_lazy_and_setup_errors_refuse_permission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from flaskr.service.learn.agent import memory_admission
+
+    build = Mock(side_effect=RuntimeError("unavailable"))
+    monkeypatch.setattr(memory_admission, "Agent", build)
+    check = make_request_check(Mock())
+    build.assert_not_called()
+    assert not await check("Remember this.", "goal", "learn")
+    build.assert_called_once()
