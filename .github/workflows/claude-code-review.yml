@@ -79,9 +79,11 @@ jobs:
 
             Evaluate only whether the PR solves its stated problem correctly,
             safely, completely, and with adequate tests, including regressions
-            or contract effects it introduces. Drop findings about unrelated
-            problems, findings with severity `pre_existing`, style that linters
-            already enforce, and lines outside the PR diff.
+            or contract effects it introduces. Keep only findings with
+            severity `important`: every comment blocks the merge until someone
+            resolves it. Drop `nit` and `pre_existing` findings, unrelated
+            problems, style that linters already enforce, and lines outside
+            the PR diff. Do not raise a severity to keep a finding.
 
             Then post each remaining finding once with
             `mcp__github_inline_comment__create_inline_comment`
