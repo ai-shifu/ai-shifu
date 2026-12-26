@@ -87,10 +87,29 @@ jobs:
             `mcp__github_inline_comment__create_inline_comment`
             (`confirmed: true`). If none remain, post nothing. Do not post any
             other comments.
+          # The action stores the job token in the Git remote URL, and Claude
+          # Code permits many read-only shell commands. This hook refuses
+          # every shell command except a single plain `gh pr diff` or
+          # `gh pr view`, so no other command can read the token.
+          settings: |
+            {
+              "hooks": {
+                "PreToolUse": [
+                  {
+                    "matcher": "Bash",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "jq -e '.tool_input.command | test(\"\\\\Agh pr (diff|view)( [A-Za-z0-9_./,=-]+)*\\\\z\")' >/dev/null || { echo 'Only a single plain gh pr diff or gh pr view command is allowed. Use Read, Grep and Glob for files.' >&2; exit 2; }"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
           # File reads inside the checkout need no rule. Do not add a bare
-          # `Read`: it would also allow files outside the checkout. The deny
-          # rules keep the job token out of reach, because the action stores it
-          # in the Git remote URL. The Read rule also covers Grep and `cat`.
+          # `Read`: it would also allow files outside the checkout. The Read
+          # deny rule also covers Grep.
           claude_args: |
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Skill(code-review),Skill(code-review:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
