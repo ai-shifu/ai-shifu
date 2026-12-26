@@ -111,6 +111,7 @@ from .script import (
     collected_names,
     detect_syntax,
     final_preserved_line,
+    parsed_script,
     render_first_prompt,
     substitution_names,
 )
@@ -231,6 +232,9 @@ class Prompts:
     html_display: str = ""
     html_display_generic: str = ""
     answer_review: str = ""
+    # Replaces `syntax` in a lesson whose controls reach the model as parsed arguments.
+    # Last, so a host that builds `Prompts` by position keeps its fields.
+    syntax_controls: str = ""
 
     @classmethod
     def default(cls) -> Prompts:
@@ -238,6 +242,7 @@ class Prompts:
         return cls(
             base=load_prompt("system"),
             syntax=load_prompt("syntax"),
+            syntax_controls=load_prompt("syntax_controls"),
             html_display=load_prompt("html_display"),
             html_display_generic=load_prompt("html_display_generic"),
             answer_review=load_prompt("answer_review").strip(),
@@ -964,6 +969,7 @@ class Engine:
         self,
         *,
         uses_syntax: bool = False,
+        parsed_controls: bool = False,
         render: RenderProfile = "sandbox",
     ) -> str:
         """Build the single system message for a given host capability set.
@@ -994,7 +1000,11 @@ class Engine:
         elif render == "generic":
             parts.append(self.prompts.html_display_generic)
         if uses_syntax:
-            parts.append(self.prompts.syntax)
+            parts.append(
+                self.prompts.syntax_controls
+                if parsed_controls and self.prompts.syntax_controls
+                else self.prompts.syntax
+            )
         if self.extra_instructions:
             parts.append(self.extra_instructions)
         parts.append(self.exercise_instructions)
@@ -1004,6 +1014,7 @@ class Engine:
     def _instructions(self, ctx: RunContext[Deps]) -> str:
         instructions = self.compose_instructions(
             uses_syntax=ctx.deps.uses_syntax,
+            parsed_controls=ctx.deps.parsed_controls,
             render=self.render,
         )
         if self.memory_recall:
@@ -1016,7 +1027,14 @@ class Engine:
                 instructions += "\n\n" + notice
         if self.exercise_statistics:
             instructions += "\n\n" + exercise_report_notice(ctx)
-        if ctx.deps.resuming_interaction and self.prompts.answer_review:
+        if ctx.deps.navigation_click:
+            instructions += (
+                "\n\nThe learner selected the navigation button. Advance to the "
+                "next step. If it asks for an answer, write the full question "
+                "in visible prose before calling interact, even if the question "
+                "is the entire step."
+            )
+        elif ctx.deps.resuming_interaction and self.prompts.answer_review:
             instructions += "\n\n" + self.prompts.answer_review
         if ctx.deps.feedback_contract and ctx.deps.direction_sections:
             instructions += "\n\n" + self.feedback_instructions
@@ -1135,6 +1153,12 @@ class Engine:
             else frozenset(),
         )
         deps.history_len = len(session.messages) if session.started else 0
+        deps.turn_starts_unasked = isinstance(turn, (StartTurn, MessageTurn))
+        deps.parsed_controls = parsed_script(session.script) is not None
+        if deps.parsed_controls:
+            # The model was handed each option already read, so nothing it passes is notation:
+            # reading `a\.` again as `a.` would merge it with a sibling option written `a.`.
+            deps.script_options = {}
         if session.started and not session.pending:
             deps.interaction_markup_pending = _unanswered_interaction_markup(
                 session.messages,
@@ -1208,6 +1232,17 @@ class Engine:
                 yield TurnDone(reason="interaction", usage=session.usage)
                 return
             session.answers[pending.tool_call_id] = format_answer_for_model(answer)
+            # Only a standalone click opens a fresh step. Other deferred
+            # answers returned together may still require grading.
+            deps.navigation_click = (
+                deps.parsed_controls
+                and len(session.answers) == 1
+                and len(session.pending) == 1
+                and pending.spec.type == "single"
+                and len(pending.spec.options) == 1
+                and not pending.spec.question
+                and not pending.spec.variable
+            )
             if self.memory_admission:
                 session.request_inputs.extend(_free_text_inputs(pending.spec, answer))
                 if not replaying_input:
@@ -1376,6 +1411,7 @@ class Engine:
                     resumed,
                     memory_keys=deps.memory_keys,
                     interaction_specs=session.interaction_specs,
+                    translated_controls=deps.translated_controls,
                 )
             if self.memory_recall and prompt is not None:
                 notice = current_recall_notice(

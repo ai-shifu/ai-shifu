@@ -688,6 +688,13 @@ async def test_correction_requires_the_question_in_visible_prose(
             return
         assert calls == 3
         retry = next(p for p in messages[-1].parts if isinstance(p, RetryPromptPart))
+        if streaming:
+            assert "replace the rejected `question`" in str(retry.content)
+            assert "copy the visible question verbatim" in str(retry.content)
+            assert statement in str(retry.content)
+            assert (QUESTION in str(retry.content)) is (not statement_only)
+        else:
+            assert statement not in str(retry.content)
         if not streaming:
             yield DISPLAY
         elif statement_only:

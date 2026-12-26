@@ -106,8 +106,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
         if not deps.stream_answer_feedback:
             return request_context
         deps.feedback_repair_prose = False
-        missing_question = deps.correction_question_missing
-        deps.correction_question_missing = False
+        missing_prose = deps.feedback_prose_missing
+        deps.feedback_prose_missing = False
         last = request_context.messages[-1]
         retries = (
             [part for part in last.parts if isinstance(part, RetryPromptPart)]
@@ -117,7 +117,9 @@ class CompleteFeedback(AbstractCapability[Deps]):
         if not isinstance(last, ModelRequest) or not retries:
             deps.feedback_repair_tools = None
             return request_context
-        if deps.feedback_repairs >= MAX_FEEDBACK_REPAIRS:
+        if deps.feedback_repairs_remaining is None:
+            deps.feedback_repairs_remaining = MAX_FEEDBACK_REPAIRS
+        if deps.feedback_repairs_remaining == 0:
             message = (
                 "Answer feedback tool calls remain incomplete after "
                 f"{MAX_FEEDBACK_REPAIRS} repairs"
@@ -150,9 +152,16 @@ class CompleteFeedback(AbstractCapability[Deps]):
             if answer is not None
             else ""
         )
+        # A successful note or lookup does not supply the missing teaching
+        # or decide whether the lesson needs another attempt.
+        retry_silent_interaction = (
+            missing_prose
+            and rejected == ("interact",)
+            and not completed.intersection(_TERMINAL_TOOLS)
+        )
         if (
             len(retries) == 1
-            and not completed
+            and (not completed or retry_silent_interaction)
             and not (set(rejected) & (offered_tools - _TERMINAL_TOOLS))
         ):
             # Only a printed control commits the retry to interact. The rejected
@@ -164,7 +173,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
                 deps.feedback_repair_tools = ()
                 action = "interact or finish"
             # A streamed acknowledgement alone does not ask the question.
-            deps.feedback_repair_prose = missing_question or (
+            deps.feedback_repair_prose = missing_prose or (
                 not deps.feedback_text_delivered
                 and response is not None
                 and any(
@@ -174,7 +183,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
             )
             if deps.feedback_repair_prose:
                 instruction = (
-                    "If you already asked a question, correct only the tool's question to match. "
+                    "If you already asked, replace the rejected `question`: "
+                    "copy the visible question verbatim, without adding instructions. "
                     "Otherwise write only the missing question in prose. Never repeat earlier feedback."
                     if deps.feedback_text_delivered
                     else "Recheck the answer against the authored stage. "
@@ -186,6 +196,8 @@ class CompleteFeedback(AbstractCapability[Deps]):
                     "For a correction, call interact with the question asked in prose. "
                     "Do not skip a required learner action." + current
                 )
+                if completed:
+                    notice += " Do not repeat successful tools."
             else:
                 notice = (
                     f"Send only the actual {action} tool call for the next authored "
@@ -216,7 +228,7 @@ class CompleteFeedback(AbstractCapability[Deps]):
                     deps, response, retries, returned
                 )
                 notice += " Keep each rejected remember call's original key and scope."
-        deps.feedback_repairs += 1
+        deps.feedback_repairs_remaining -= 1
         parts = [
             replace(
                 part,

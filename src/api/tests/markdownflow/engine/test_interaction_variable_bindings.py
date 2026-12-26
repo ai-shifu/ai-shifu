@@ -30,7 +30,12 @@ from markdownflow.engine.tools import (
 )
 from markdownflow.interaction_rendering import QuestionLabels, QuestionRenderer
 from markdownflow.syntax import InteractionParser
-from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 if TYPE_CHECKING:
@@ -276,3 +281,46 @@ async def test_fresh_named_answer_survives_storage_and_legacy_wire_round_trip(
     assert restored.memory == {"goal": expected}
     assert restored.answered_memory_keys() == {"goal"}
     assert not restored.pending
+
+
+@pytest.mark.anyio
+async def test_input_without_a_hint_keeps_its_own_binding() -> None:
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        if any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
+            yield "Thanks for sharing your goal."
+            return
+        yield "What is your goal?"
+        yield {
+            0: DeltaToolCall(
+                name="interact",
+                tool_call_id="first",
+                json_args='{"type": "text", "question": "goal"}',
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(
+        ScriptBundle(
+            script=(
+                "What is your goal?\n?[{{goal}}]\n"
+                "What comes next?\n?[{{other}} ...Your next step]"
+            ),
+            parsed_controls=True,
+        )
+    )
+    (request,) = [
+        e async for e in engine.run_turn(session) if isinstance(e, InteractionRequest)
+    ]
+    assert request.spec.question == request.spec.variable == "goal"
+    assert request.spec.placeholder is None
+
+    answer = "Read a book."
+    events = [
+        e async for e in engine.run_turn(session, InteractionResponseTurn(text=answer))
+    ]
+    assert [(e.key, e.value) for e in events if isinstance(e, MemoryUpdated)] == [
+        ("goal", answer)
+    ]
+    assert session.memory == {"goal": answer}

@@ -18,6 +18,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from markdownflow.syntax.parser.interaction import InteractionParser
 from markdownflow.syntax.parser.marker_context import (
     analyze_marker_context,
 )
@@ -35,11 +36,15 @@ from .direction import (
     quoted_in,
 )
 from .interaction import InteractionSpec, InteractionType, Option
-from .interaction_markup import INTERACTION_MARKUP_RETRY, contains_interaction_markup
+from .interaction_markup import (
+    INTERACTION_MARKUP_RETRY,
+    InteractionMarkupFilter,
+    contains_interaction_markup,
+)
 from .session import answer_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from pydantic_ai.tools import ToolDefinition
 
@@ -57,8 +62,15 @@ class Deps:
     finished: str | None = None  # set by `finish`; the summary the model gave
     # len(message history) when this turn started; anything after it belongs to this turn.
     history_len: int = 0
+    # The turn opens the lesson or answers a learner's message, so nothing it asks is on screen
+    # yet. A turn the host carried on may open with the control of a question the previous one
+    # wrote, and a turn answering a submission may carry its feedback in the call alone.
+    turn_starts_unasked: bool = False
+    # The lesson's controls were handed over as parsed arguments rather than notation.
+    parsed_controls: bool = False
     # Transient request guidance; never persisted as learner evidence or a grade.
     resuming_interaction: bool = False
+    navigation_click: bool = False
     legacy_interact_args: bool = False
     authored_text: str = ""
     authored_answer_reference: str | None = None
@@ -74,7 +86,7 @@ class Deps:
     feedback_text_pending: bool = False
     feedback_text_delivered: bool = False
     delivered_chunks: list[str] = field(default_factory=list)
-    correction_question_missing: bool = False
+    feedback_prose_missing: bool = False
     stream_answer_feedback: bool = False
     feedback_response_displayed: bool = False
     # None outside repair; an empty tuple allows either next terminal tool.
@@ -83,7 +95,7 @@ class Deps:
     feedback_repair_memory_targets: dict[int, tuple[str, str]] = field(
         default_factory=dict
     )
-    feedback_repairs: int = 0
+    feedback_repairs_remaining: int | None = None
     feedback_remember_writes: dict[str, tuple[tuple[str, str], ...]] = field(
         default_factory=dict
     )
@@ -102,6 +114,7 @@ class Deps:
     translated_controls: bool = False
     literal_interaction_markup: frozenset[str] = frozenset()
     interaction_markup_pending: bool = False
+    answered_control_copies: list[ModelResponse] = field(default_factory=list)
     # Set when the host's scripts pause only where their notation puts a button and this lesson's
     # script has none: navigation is then answered without asking the learner. See
     # `script_pauses` and `Engine(pauses_from_notation=)`.
@@ -259,7 +272,7 @@ def script_options(script_text: str) -> dict[str, str]:
     options: dict[str, str] = {}
     for question in _script_questions(script_text):
         for choice in question.choices:
-            for half in _split_unescaped(choice, "//")[:2]:
+            for half in _choice_halves(choice):
                 written = half.strip()
                 if written:
                     options[written] = _unescape(written)
@@ -323,6 +336,7 @@ def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]
         end = end_exclusive - 1
         raw = text[start + 2 : end]
         variable = read_interaction_variable(raw)
+        name = variable.name if variable is not None else None
         body = raw[variable.end :].lstrip() if variable is not None else raw
         newline = min(
             (
@@ -347,8 +361,9 @@ def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]
                 start,
                 end_exclusive,
                 _Question(
-                    variable=variable.name if variable is not None else None,
-                    text=ellipsis >= 0,
+                    variable=name,
+                    # A binding by itself is a text input with no hint, e.g. ?[{{goal}}].
+                    text=ellipsis >= 0 or (name is not None and not body),
                     choices=choices,
                     placeholder=_unescape(first_line[ellipsis + 3 :].strip())
                     if ellipsis >= 0
@@ -364,6 +379,123 @@ def _script_question_spans(script_text: str) -> list[tuple[int, int, _Question]]
     return questions
 
 
+def _choice_halves(choice: str) -> list[str]:
+    """Split `display//value` at its first separator, as the syntax parser does.
+
+    Whatever follows belongs to the value: `Docs//https://example.org` stores the whole URL.
+    """
+    at = _find_unescaped(choice, "//")
+    return [choice] if at < 0 else [choice[:at], choice[at + 2 :]]
+
+
+def _arguments(
+    variable: str | None,
+    options: list[dict[str, str]],
+    *,
+    multi: bool,
+    text: bool,
+    placeholder: str | None,
+) -> dict[str, Any]:
+    if not options:
+        kind = "text"
+    elif text:
+        kind = "multi_or_text" if multi else "single_or_text"
+    else:
+        kind = "multi" if multi else "single"
+    # Lead text inputs with their question key. Some models stop copying
+    # after the widget type when it comes first.
+    arguments: dict[str, Any] = {}
+    if variable:
+        arguments["question"] = variable
+    if options:
+        arguments["options"] = options
+    if text and placeholder:
+        arguments["placeholder"] = placeholder
+    arguments["type"] = kind
+    return arguments
+
+
+def _grammar_arguments(notation: str) -> dict[str, Any] | None:
+    """Return the arguments the syntax parser reads from one `?[...]`, or None if it cannot."""
+    try:
+        parsed = InteractionParser().parse(notation)
+    except ValueError:
+        return None
+    if "error" in parsed or "type" not in parsed:
+        return None
+    options = [
+        {"display": button["display"]}
+        if button["value"] == button["display"]
+        else {"display": button["display"], "value": button["value"]}
+        for button in parsed.get("buttons", [])
+    ]
+    return _arguments(
+        parsed.get("variable"),
+        options,
+        multi=bool(parsed.get("is_multi_select")),
+        text="question" in parsed,
+        placeholder=parsed.get("question"),
+    )
+
+
+def control_arguments(question: _Question) -> dict[str, Any]:
+    """Return the `interact` arguments one authored control stands for."""
+    options: list[dict[str, str]] = []
+    for choice in question.choices:
+        if not choice.strip():
+            continue
+        halves = [_unescape(half.strip()) for half in _choice_halves(choice)]
+        option = {"display": halves[0]}
+        if len(halves) == 2 and halves[1] != halves[0]:
+            option["value"] = halves[1]
+        options.append(option)
+    return _arguments(
+        question.variable,
+        options,
+        multi=question.multi,
+        text=question.text,
+        placeholder=question.placeholder,
+    )
+
+
+def render_controls_as_arguments(
+    script_text: str, *, verbatim: Sequence[tuple[int, int]] = ()
+) -> str | None:
+    """Replace each live `?[...]` with the parsed `interact` arguments it stands for.
+
+    The host reads the notation, so the model copies ready arguments instead of interpreting
+    separators, escapes and bindings itself. Transcribing them was where a flash-tier model
+    went wrong: wrong arguments in 5 of 180 live conversations, none once they were handed
+    over (DeepSeek V4.1 Flash, 2026-12-04). Notation shown as literal Markdown is left alone.
+
+    Returns None when the host cannot stand behind every control, and the lesson then keeps
+    its notation throughout: a control inside a `verbatim` span the model must reproduce, one
+    whose options or placeholder contain legacy double-brace markers, or one this
+    module's scanner and the syntax parser read differently.
+    """
+    out: list[str] = []
+    at = 0
+    for start, end, question in _script_question_spans(script_text):
+        notation = script_text[start:end]
+        binding = read_interaction_variable(notation[2:-1])
+        arguments = control_arguments(question)
+        if (
+            any(begin < end and start < finish for begin, finish in verbatim)
+            or "{{" in notation[2 + (binding.end if binding else 0) :]
+            or arguments != _grammar_arguments(notation)
+        ):
+            return None
+        # For choice controls, sorting puts the required options first and
+        # type last without disturbing the order of choices in the array.
+        payload = json.dumps(
+            arguments, ensure_ascii=False, sort_keys="options" in arguments
+        )
+        out.extend((script_text[at:start], f"<control>{payload}</control>"))
+        at = end
+    out.append(script_text[at:])
+    return "".join(out)
+
+
 def script_text_inputs(script_text: str) -> tuple[_Question, ...]:
     """Read authored input hints; examples in code or comments are not questions."""
     return tuple(q for q in _script_questions(script_text) if q.placeholder)
@@ -376,7 +508,7 @@ def authored_interaction_questions(script_text: str) -> tuple[_Question, ...]:
 
 def _authored_choice_values(question: _Question) -> list[str]:
     return [
-        _unescape(_split_unescaped(choice, "//")[:2][-1].strip())
+        _unescape(_choice_halves(choice)[-1].strip())
         for choice in question.choices
         if choice.strip()
     ]
@@ -791,6 +923,31 @@ def _as_the_script_writes_it(option: Option, written: dict[str, str]) -> Option:
     )
 
 
+def _has_prose_before_call(ctx: RunContext[Deps]) -> bool:
+    """Count only learner-visible text before this call, including earlier retries.
+
+    A buffered host has not released the current response at tool validation
+    time. Apply the stream filter at the same part and response boundaries.
+    """
+    markup = InteractionMarkupFilter(ctx.deps.literal_interaction_markup)
+    for msg in ctx.messages[ctx.deps.history_len :]:
+        if (
+            not isinstance(msg, ModelResponse)
+            or id(msg) in ctx.deps.hidden_feedback_responses
+        ):
+            continue
+        for part in msg.parts:
+            if isinstance(part, ToolCallPart) and part.tool_call_id == ctx.tool_call_id:
+                return False
+            if (
+                isinstance(part, TextPart)
+                and (markup.feed(part.content) + markup.settle()).strip()
+            ):
+                return True
+        markup.flush()
+    return False
+
+
 def text_in_turn(ctx: RunContext[Deps]) -> int:
     """Non-whitespace characters of content the model produced so far in this turn.
 
@@ -993,6 +1150,104 @@ def asks_the_answered_question_again(
         return any(
             _turn_text_before(messages, index, call.tool_call_id) == now
             for call in matching
+        )
+    return False
+
+
+def _copies_only_this_control(
+    response: ModelResponse, spec: InteractionSpec, questions: tuple[_Question, ...]
+) -> bool:
+    """Recognize an exact copy of an answered control beside its real tool call."""
+    if (
+        sum(
+            isinstance(p, ToolCallPart) and p.tool_name in ("interact", "finish")
+            for p in response.parts
+        )
+        != 1
+    ):
+        return False
+    text = "".join(p.content for p in response.parts if isinstance(p, TextPart)).strip()
+    if not (text.startswith("<control>") and text.endswith("</control>")):
+        return False
+    try:
+        copied = json.loads(text[len("<control>") : -len("</control>")])
+    except (ValueError, RecursionError):
+        return False
+    shown = spec.model_dump(
+        include={"type", "question", "options", "placeholder"},
+        exclude_none=True,
+        exclude_defaults=True,
+    )
+    if copied == shown:
+        return True
+    # An unbound tag omits the question supplied by the model. Only a
+    # unique authored match can identify it without that wording.
+    shown.pop("question")
+    return copied == shown and [
+        control_arguments(q)
+        for q in questions
+        if _authored_controls_match(q, spec.type, spec.options, spec.placeholder)
+    ] == [copied]
+
+
+def _has_unanswered_markup(ctx: RunContext[Deps]) -> bool:
+    """Keep unrelated printed controls pending across feedback retries."""
+    return any(
+        contains_interaction_markup(
+            "".join(p.content for p in msg.parts if isinstance(p, TextPart)),
+            ctx.deps.literal_interaction_markup,
+        )
+        for msg in ctx.messages[ctx.deps.history_len :]
+        if isinstance(msg, ModelResponse)
+        and not any(msg is copy for copy in ctx.deps.answered_control_copies)
+    )
+
+
+def asks_the_answered_question_in_silence(
+    ctx: RunContext[Deps],
+    spec: InteractionSpec,
+) -> bool:
+    """Whether this call puts the question just answered again, with nothing said first.
+
+    Seen in live runs (DeepSeek V4.1 Flash, 2026-12-04): after the learner answered a text
+    question, the model's whole response was the same `interact` call again, carrying its
+    feedback on the answer as an argument -- 3 of 5 runs of one lesson with controls handed
+    over pre-parsed, 2 of 10 without. `asks_the_answered_question_again` needs text to compare
+    and so lets this through. To the learner the control simply reappears.
+    """
+    # A host continuation may supply the control for a question already
+    # asked in the preceding turn, after the learner received feedback.
+    if not ctx.deps.resuming_interaction:
+        return False
+    messages = ctx.messages
+    start = ctx.deps.history_len
+    if _has_prose_before_call(ctx):
+        return False
+    written = ctx.deps.script_options
+    # The resolved spec already has its displayed options and any restored input hint.
+    question = _question(
+        spec.type, spec.question, None, spec.options, spec.placeholder, {}
+    )
+    for index in range(min(start, len(messages)) - 1, -1, -1):
+        msg = messages[index]
+        if not isinstance(msg, ModelResponse):
+            continue
+        asked = {
+            p.tool_call_id
+            for p in msg.parts
+            if isinstance(p, ToolCallPart)
+            and p.tool_name == "interact"
+            and question in _asked_forms(p, written, ctx.deps.interaction_specs)
+        }
+        if not asked and not any(
+            isinstance(p, ToolCallPart) and p.tool_name == "interact" for p in msg.parts
+        ):
+            continue
+        return any(
+            isinstance(p, ToolReturnPart) and p.tool_call_id in asked
+            for later in messages[start:]
+            if isinstance(later, ModelRequest)
+            for p in later.parts
         )
     return False
 
@@ -1246,9 +1501,9 @@ async def interact(
     rule, and each criterion from the current authored section. Select only the
     genuinely unmatched focus or focuses allowed now. Copy the authored aspect
     positive limit; null is invalid. Never invent or relax it. Each focus
-    has an internal observed issue. Ask only about the allowed focus or focuses,
-    without worked reasoning, compound checks or a list of the other gaps. Quote
-    actual submitted evidence for a contradiction and use null for an omission.
+    has an internal observed issue. Keep all details of one explicitly prescribed
+    judgment together. Do not add independent checks, worked reasoning or other gaps.
+    Quote actual submitted evidence for a contradiction and use null for an omission.
     `accepted_quotes` contains unique exact correct answer excerpts or [].
     These fields are internal evidence only. Write any authored acknowledgement
     in the prose yourself. Use type `text`, the original authored placeholder and `generated_control=false`.
@@ -1312,6 +1567,22 @@ async def interact(
             variable = None
     else:
         question = (question or "").strip()
+        if (
+            ctx.deps.parsed_controls
+            and ctx.deps.script_questions
+            and not generated_control
+            and direction is None
+            and type != "text"
+            and not options
+        ):
+            # A type-only call also lacks a question. Ask for the whole
+            # object at once, before binding validation asks just for a key.
+            message = (
+                "This choice control is missing its options. Send the entire current "
+                "control in one interact call, including every option in order, "
+                "the question and input hint when supplied, and any required feedback."
+            )
+            raise ModelRetry(message)
         normalized_options = [
             _as_the_script_writes_it(option, ctx.deps.script_options)
             for option in options or []
@@ -1477,7 +1748,16 @@ async def interact(
         ):
             source_question = previous.source_question or previous.variable
             if question in (source_question, previous.variable, previous.question):
-                message = "Use the new correction question from your prose as question, distinct from the original and previous questions."
+                if ctx.deps.parsed_controls and ctx.deps.feedback_contract:
+                    message = (
+                        "Check which feedback the author requested. For an ordinary "
+                        "retry of the same answer, use authored_help with its exact "
+                        "rule and keep the original question key. For a structured "
+                        "direction, use the new guiding question from prose, distinct "
+                        "from the original and previous questions."
+                    )
+                else:
+                    message = "Use the new correction question from your prose as question, distinct from the original and previous questions."
                 raise ModelRetry(message)
     if any(
         asks_the_answered_question_again(
@@ -1549,6 +1829,61 @@ async def interact(
             )
         ):
             raise ModelRetry(_REPEATED_QUESTION_RETRY)
+    # A streamed answer can run out of feedback repairs before the tool
+    # exhausts its own retries, including after an earlier unrelated repair.
+    last_attempt = (
+        0 < ctx.max_retries <= ctx.retry or ctx.deps.feedback_repairs_remaining == 0
+    )
+    can_retry_silent_control = (
+        not legacy_call
+        and direction is None
+        and (spec.question or spec.can_store_answer)
+        and not last_attempt
+    )
+    if can_retry_silent_control and asks_the_answered_question_in_silence(ctx, spec):
+        # A copy of the control just answered leaves no new question pending.
+        # Any different printed control still requires an actual interaction.
+        if response is not None and _copies_only_this_control(
+            response, spec, ctx.deps.script_questions
+        ):
+            ctx.deps.answered_control_copies.append(response)
+        ctx.deps.interaction_markup_pending = _has_unanswered_markup(ctx)
+        # The retry needs new feedback, even for an ordinary authored hint.
+        # Tool-only repairs would suppress the very prose requested here.
+        ctx.deps.feedback_prose_missing = True
+        msg = (
+            "The learner has just answered this question, and you called it again without "
+            "writing anything -- to the learner the same control reappears with no response to "
+            "their answer. A control is called once, where the lesson reaches it. If their "
+            "answer completes this step, do not ask again: write the feedback the script calls "
+            "for and go on with the next step, or call `finish` if nothing in the script "
+            "remains. If the script has you ask again, first say what about this particular "
+            "answer falls short, then ask."
+        )
+        raise ModelRetry(msg)
+    if (
+        can_retry_silent_control
+        and ctx.deps.parsed_controls
+        and (
+            ctx.deps.navigation_click
+            or (ctx.deps.turn_starts_unasked and not ctx.deps.resuming_interaction)
+        )
+        and ctx.deps.feedback_repair_tools is None
+        and not _has_prose_before_call(ctx)
+    ):
+        # Nothing has been shown in this turn, so asking again repeats nothing on screen --
+        # unlike a retry over a question missing from prose that was already streamed.
+        # Seen live with controls handed over pre-parsed (DeepSeek V4.1 Flash, 2026-12-11):
+        # 6 of 10 runs of one lesson opened with the call alone and skipped its teaching.
+        msg = (
+            "You called `interact` without writing anything in this turn. The learner sees "
+            "only your content and the controls, never the tool's arguments, so this control "
+            "would appear with no question and without the teaching the script puts before "
+            "it. Deliver that part of the script as content, ask the question as its closing "
+            "sentence, then call `interact` again with the same controls. If you omitted "
+            "the question, supply it in `question`."
+        )
+        raise ModelRetry(msg)
     if (
         spec.type == "single"
         and len(spec.options) == 1
@@ -1630,8 +1965,14 @@ async def interact(
             elif not legacy_call:
                 wording = _correction_wording(spec.question)
                 if not wording or wording not in _correction_wording(prose):
-                    ctx.deps.correction_question_missing = True
+                    ctx.deps.feedback_prose_missing = True
                     problem = "The correction question must match the question asked in visible prose."
+                    if ctx.deps.stream_answer_feedback:
+                        # Keep a bounded copy source near the retry, even after tool-only attempts.
+                        tail = json.dumps(prose[-512:], ensure_ascii=False)
+                        problem += (
+                            f" End of your delivered prose (reference only): {tail}"
+                        )
         if problem:
             if not ctx.deps.stream_answer_feedback:
                 problem += "; correct the whole call before anything is displayed"
@@ -1815,6 +2156,35 @@ async def prepare_feedback_tool(
                 "omit this field. A nonempty value is the storage key for the accepted answer."
             ),
         }
+        if ctx.deps.parsed_controls and ctx.deps.script_questions:
+            # The script supplies JSON values already. Keep the tool schema and
+            # ordinary feedback branch aligned with the parsed script prompt.
+            properties["question"]["description"] = (
+                "Ask the complete question in prose before this call. "
+                "Copy the authored question key, including on another attempt at the same answer. "
+                "For a structured direction copy the new guiding question or questions verbatim from prose. "
+                "For an unbound answer use the complete question from prose. Omit for navigation."
+            )
+            properties["options"] = {
+                **properties["options"],
+                "description": "Required for every choice type, including single_or_text and multi_or_text. "
+                "Send the entire options array in order. "
+                + (
+                    "Translate display labels. For each value send the original value, "
+                    "or the original display label if no value was supplied."
+                    if ctx.deps.translated_controls
+                    else "Keep the original display and value fields."
+                ),
+            }
+            properties["placeholder"] = {
+                **properties["placeholder"],
+                "description": (
+                    "Translate the supplied input hint. Omit when absent."
+                    if ctx.deps.translated_controls
+                    else "Copy the supplied input hint without its enclosing JSON delimiters. "
+                    "Omit when absent."
+                ),
+            }
         if ctx.deps.translated_controls:
             properties["display_question"] = {
                 **properties["display_question"],
@@ -1997,13 +2367,7 @@ async def finish(
         review = feedback
     if review is not None:
         validate_direction_call(ctx, review=review)
-    current = [
-        m for m in ctx.messages[ctx.deps.history_len :] if isinstance(m, ModelResponse)
-    ]
-    if ctx.deps.interaction_markup_pending or contains_interaction_markup(
-        "".join(p.content for m in current for p in m.parts if isinstance(p, TextPart)),
-        ctx.deps.literal_interaction_markup,
-    ):
+    if ctx.deps.interaction_markup_pending or _has_unanswered_markup(ctx):
         ctx.deps.interaction_markup_pending = True
         raise ModelRetry(INTERACTION_MARKUP_RETRY)
     ctx.deps.finished = summary.strip() or "done"
