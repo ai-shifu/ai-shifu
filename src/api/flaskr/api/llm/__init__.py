@@ -521,7 +521,10 @@ def _iter_stream_with_precontent_retry(
                 lesson_stream=lesson_stream,
                 retry_cancelled=retry_cancelled,
             )
-            for res in response:
+            # Keep the reader alive until the explicit close below. Otherwise a
+            # disconnect can finalize the temporary iterator and lose its error.
+            frames = iter(response)
+            for res in frames:
                 # After the first output, retries and reasoning buffering are both
                 # disabled. Leave decoding subsequent frames to the consumer.
                 if saw_content:
@@ -1267,7 +1270,6 @@ def chat_llm(
     start_completion_time = None
     status = 0
     error_message = ""
-    response = None
     try:
         params, invoke_model, provider_key = get_litellm_params_and_model(model)
         if params:
@@ -1397,6 +1399,12 @@ def chat_llm(
                     len(tool_call_text),
                     exc,
                 )
+            finally:
+                # A failed close must reach the same accounting and trace
+                # finalization as a failure while reading the response.
+                close = getattr(response, "close", None)
+                if close is not None:
+                    close()
         else:
             raise_error_with_args(
                 "server.llm.modelNotSupported",
@@ -1409,9 +1417,6 @@ def chat_llm(
         error_message = type(exc).__name__
         raise
     finally:
-        close = getattr(response, "close", None)
-        if close is not None:
-            close()
         app.logger.info("chat_llm response_chars=%s", len(response_text))
         if usage is None:
             app.logger.info("chat_llm usage: None")

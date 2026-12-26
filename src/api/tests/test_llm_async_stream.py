@@ -8,12 +8,15 @@ from contextvars import ContextVar
 from threading import Event
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 from flaskr.api import llm
 from flaskr.api.llm import async_stream
 from flaskr.api.llm.async_stream import LessonStream
+
+from tests.common.fixtures.llm_routes import install_llm_routes
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -300,6 +303,64 @@ def test_completed_stream_does_not_wait_for_the_next_request(
             assert closed.is_set()
         finally:
             release.set()
+
+
+@pytest.mark.parametrize("with_usage", [True, False])
+def test_disconnect_records_usage_and_ends_trace_when_http_close_fails(
+    app: object, monkeypatch: pytest.MonkeyPatch, with_usage: bool
+) -> None:
+    """Close a suspended lesson before the SDK can deliver another frame."""
+    failure = ConnectionError("could not close HTTP response")
+    response = httpx.Response(200, stream=httpx.ByteStream(b""))
+    close_http = AsyncMock(side_effect=failure)
+    monkeypatch.setattr(response, "aclose", close_http)
+
+    class Reply:
+        completion_stream = SimpleNamespace(response=response)
+        aclose = AsyncMock()
+
+        async def __aiter__(self) -> AsyncIterator[object]:
+            yield SimpleNamespace(
+                id="lesson",
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="partial"), finish_reason=None
+                    )
+                ],
+                usage=SimpleNamespace(
+                    prompt_tokens=9, completion_tokens=3, total_tokens=12
+                )
+                if with_usage
+                else None,
+            )
+
+    reply = Reply()
+    completion = AsyncMock(return_value=reply)
+    record = Mock()
+    span = Mock(trace_id="trace", id="span")
+    install_llm_routes(monkeypatch, {"test-model": ("openai", "test-model")})
+    monkeypatch.setattr(llm.litellm, "acompletion", completion)
+    monkeypatch.setattr(llm, "record_llm_usage", record)
+    chunks = llm.chat_llm(app, "learner", span, "test-model", [], lesson_stream=True)
+    assert next(chunks).result == "partial"
+    with pytest.raises(ConnectionError) as caught:
+        chunks.close()
+    assert caught.value is failure
+    completion.assert_awaited_once()
+    reply.aclose.assert_awaited_once()
+    close_http.assert_awaited_once()
+    record.assert_called_once()
+    usage = record.call_args.kwargs
+    assert usage["status"] == 1
+    assert usage["error_message"] == "ConnectionError"
+    assert (usage["input"], usage["output"], usage["total"]) == (
+        (9, 3, 12) if with_usage else (0, 0, 0)
+    )
+    end = span.generation.return_value.end
+    end.assert_called_once()
+    assert end.call_args.kwargs["output"] == "partial"
+    assert end.call_args.kwargs["metadata"]["status"] == 1
+    assert end.call_args.kwargs["metadata"]["error_type"] == "ConnectionError"
 
 
 def test_success_is_only_reported_after_stream_cleanup(
