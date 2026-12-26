@@ -551,7 +551,9 @@ def _measure() -> None:
         return replay()
 
     def record(*_args: object, **kwargs: object) -> None:
-        recorded.append((kwargs["input"], kwargs["output"], kwargs["status"]))
+        recorded.append(
+            (kwargs["input"], kwargs["output"], kwargs["total"], kwargs["status"])
+        )
 
     def sample(kind: str, index: int) -> tuple[float, ...]:
         recorded.clear()
@@ -576,7 +578,7 @@ def _measure() -> None:
         if (
             not first
             or output.strip() != expected.strip()
-            or recorded != [(100, len(parts), 0)]
+            or recorded != [(100, len(parts), 100 + len(parts), 0)]
             or len(calls) != int(args.boundary == "http")
         ):
             message = f"Unexpected {kind} output or usage: {len(output)} characters, counts {recorded}"
