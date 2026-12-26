@@ -118,6 +118,11 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "Une fois activé, les apprenants commencent ce cours en mode écoute par défaut",
   "defaultListenModeTitle": "Ouvrir en écoute par défaut",
+  "dictation": {
+    "enable": "Activer la dictée",
+    "model": "Modèle de dictée",
+    "unavailable": "La dictée est actuellement indisponible sur ce site."
+  },
   "draftConflictDescription": "Ce cours a été mis à jour par {phone}. Chargez le contenu le plus récent pour continuer à modifier en sécurité.",
   "draftConflictRefresh": "Charger la dernière version",
   "draftConflictTitle": "Cours mis à jour",

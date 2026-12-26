@@ -65,6 +65,7 @@ pillow==13.0.0
 pydantic-graph==2.53.0
 pydub>=0.25.1
 protobuf==6.33.5
+pybase64==1.5.4
 pycryptodome==3.20.0
 pycryptodomex==3.20.0
 pydantic==2.13.5

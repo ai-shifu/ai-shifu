@@ -1,0 +1,181 @@
+.mic,
+.discard,
+.stop,
+.send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+}
+
+.mic {
+  align-self: flex-end;
+  color: #334155;
+
+  &:enabled:hover {
+    background-color: #f1f5f9;
+  }
+}
+
+// The editors already measure one row (line height plus vertical padding)
+// as their minimum. Cap only the visual height, leaving their inline autosize
+// intact for the first paint after cancellation or an edit.
+.frame:has(.mic) textarea:placeholder-shown,
+.frame > [inert] textarea,
+:global([data-slot='input-group']):has(> .answerControls)
+  textarea:placeholder-shown,
+:global([data-slot='input-group']):has(> .answerControls[data-recording])
+  textarea {
+  max-height: calc(1lh + 12px);
+  overflow-y: hidden;
+
+  &::placeholder {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.frame {
+  position: relative;
+
+  > [inert] {
+    pointer-events: none;
+
+    > .mic {
+      visibility: hidden;
+    }
+  }
+
+  &:focus-within > [inert] > :first-child {
+    border-color: var(--primary);
+  }
+}
+
+.textInput {
+  textarea {
+    padding-inline-end: 40px !important;
+  }
+
+  > .mic {
+    position: absolute;
+    inset-inline-end: 39px;
+    inset-block-end: 1px;
+  }
+}
+
+// Match the original 32px upload, mic and send slots including their margins.
+.bar {
+  position: absolute;
+  inset-inline: 1px;
+  inset-block-end: 1px;
+  display: flex;
+  align-items: center;
+  padding-inline: 4px 3px;
+  color: #0a0a0a;
+
+  button {
+    border: 4px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+.discard {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  color: #475569;
+  background-color: transparent;
+
+  &:hover {
+    background-color: #f1f5f9;
+  }
+}
+
+.wave {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  // MarkdownFlow gives embedded SVGs an automatic height based on width.
+  max-height: 24px;
+  margin-inline: 6px;
+}
+
+.stop {
+  background-color: #f1f5f9;
+
+  &:hover {
+    background-color: #e2e8f0;
+  }
+}
+
+.send {
+  margin-inline-start: 3px;
+  background-color: var(--primary);
+  color: white;
+
+  &:enabled:hover {
+    background-color: color-mix(in srgb, var(--primary), black 12%);
+  }
+}
+
+// Leave the renderer's border, authored width and attachment row in place.
+:global([data-slot='input-group']):has(> .answerControls) {
+  position: relative;
+
+  textarea {
+    padding-inline-end: 40px !important;
+  }
+}
+
+// Keep attachment previews visible above the bar, with editing disabled.
+.frame > [inert] > :first-child > *,
+:global([data-slot='input-group']):has(> .answerControls[data-recording])
+  > :not(.answerControls) {
+  visibility: hidden;
+
+  a > img {
+    visibility: visible;
+    pointer-events: none;
+  }
+}
+
+.answerControls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  > .mic,
+  > .bar {
+    pointer-events: auto;
+    position: absolute;
+    inset-block-end: 0;
+  }
+
+  > .mic {
+    inset-inline-end: 38px;
+  }
+
+  > .bar {
+    inset-inline: 0;
+  }
+}
+
+:global(.multi-select-input-row) {
+  .answerControls > .mic {
+    inset-inline-end: 3px;
+  }
+
+  &:has(.answerControls[data-recording])
+    :global(.multi-select-confirm-wrapper) {
+    visibility: hidden;
+  }
+}

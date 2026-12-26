@@ -210,11 +210,13 @@ def _normalize_learning_mode(value: object, *, listen: bool = False) -> str:
 def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
     """Register learn routes."""
     app.logger.info("register learn routes %s", path_prefix)
+    from flaskr.service.learn.dictation_routes import register_dictation_routes
     from flaskr.service.learn.live_ask_routes import (
         register_live_ask_routes,
     )
 
     register_live_ask_routes(app, path_prefix)
+    register_dictation_routes(app, path_prefix)
 
     @app.route(path_prefix + "/images", methods=["POST"])
     @sensitive_body(max_bytes=MAX_IMAGE_BYTES + 64 * 1024)

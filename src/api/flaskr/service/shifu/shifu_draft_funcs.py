@@ -13,13 +13,15 @@ from decimal import Decimal
 from time import perf_counter
 from typing import Any
 
-from flask import Flask
+from flask import Flask, current_app
+from flaskr.api.dictation import get_dictation_catalog
 from flaskr.api.llm.model_selection import (
     course_model_selection,
     get_configured_model_slots,
     normalize_course_model,
 )
 from flaskr.common.config import parse_nonnegative_cent_amount
+from flaskr.common.numbered_models import DEFAULT_MODEL_INDEX, MODEL_INDEXES
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.i18n import _
@@ -222,6 +224,9 @@ def return_shifu_draft_dto(
     raw_ask_model = getattr(shifu_draft, "ask_llm", "") or ""
     live_ask = is_live_ask_model(raw_ask_model)
     ask_selection = course_model_selection(raw_ask_model)
+    dictation_selection = get_dictation_catalog(current_app).resolve(
+        shifu_draft.dictation_model_slot
+    )
 
     return ShifuDetailDto(
         shifu_id=shifu_draft.shifu_bid,
@@ -267,6 +272,10 @@ def return_shifu_draft_dto(
         ask_system_prompt=getattr(shifu_draft, "ask_llm_system_prompt", "") or "",
         ask_provider_config=ask_provider_config,
         follow_up_mode="live_voice" if live_ask else "text",
+        dictation_enabled=bool(shifu_draft.dictation_enabled),
+        dictation_model_slot=shifu_draft.dictation_model_slot,
+        dictation_model_index=dictation_selection.index,
+        dictation_model_fallback=dictation_selection.fallback,
     )
 
 
@@ -479,6 +488,8 @@ def save_shifu_draft_info(
     ask_system_prompt: str | None = None,
     ask_provider_config: object = None,
     *,
+    dictation_enabled: bool | None = None,
+    dictation_model_slot: str | None = None,
     _prechecked_text: str | None = None,
 ) -> ShifuDetailDto:
     """Save shifu draft info.
@@ -510,6 +521,8 @@ def save_shifu_draft_info(
         ask_temperature: Ask model temperature
         ask_system_prompt: Ask model system prompt
         ask_provider_config: Ask provider config object or JSON string
+        dictation_enabled: Course dictation activation.
+        dictation_model_slot: Explicit numbered dictation choice.
         _prechecked_text: Exact text already checked by the MCP caller before locking.
 
     Returns:
@@ -528,6 +541,13 @@ def save_shifu_draft_info(
             if _prechecked_text is not None
             else get_latest_shifu_draft(shifu_id)
         )
+        if dictation_enabled is not None and not isinstance(dictation_enabled, bool):
+            raise_param_error("dictation_enabled")
+        if (
+            dictation_model_slot is not None
+            and dictation_model_slot not in MODEL_INDEXES
+        ):
+            raise_param_error("dictation_model_slot")
         if shifu_model is not None and is_live_ask_model(shifu_model):
             raise_param_error("model")
 
@@ -630,7 +650,9 @@ def save_shifu_draft_info(
             ask_system_prompt = shifu_draft.ask_llm_system_prompt if shifu_draft else ""
         ask_system_prompt = ask_system_prompt or ""
 
-        if ask_provider_config is None and not is_live_ask_model(ask_model):
+        if ask_provider_config is None and (
+            not ask_model_provided or not is_live_ask_model(ask_model)
+        ):
             serialized_ask_provider_config = (
                 getattr(shifu_draft, "ask_provider_config", "{}") or "{}"
                 if shifu_draft
@@ -683,6 +705,8 @@ def save_shifu_draft_info(
                 llm_system_prompt=shifu_system_prompt or "",
                 ask_enabled_status=ask_enabled_status,
                 ask_llm=ask_model,
+                dictation_enabled=int(bool(dictation_enabled)),
+                dictation_model_slot=dictation_model_slot or DEFAULT_MODEL_INDEX,
                 ask_llm_temperature=ask_temperature,
                 ask_llm_system_prompt=ask_system_prompt,
                 ask_provider_config=serialized_ask_provider_config,
@@ -726,6 +750,10 @@ def save_shifu_draft_info(
             new_shifu_draft.ask_enabled_status = ask_enabled_status
             if ask_model_provided:
                 new_shifu_draft.ask_llm = ask_model
+            if dictation_enabled is not None:
+                new_shifu_draft.dictation_enabled = int(dictation_enabled)
+            if dictation_model_slot is not None:
+                new_shifu_draft.dictation_model_slot = dictation_model_slot
             new_shifu_draft.ask_llm_temperature = ask_temperature
             new_shifu_draft.ask_llm_system_prompt = ask_system_prompt
             new_shifu_draft.ask_provider_config = serialized_ask_provider_config
