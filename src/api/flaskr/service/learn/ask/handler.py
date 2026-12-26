@@ -1,5 +1,6 @@
 """Handle learner questions and streamed answers."""
 
+import asyncio
 from collections.abc import Callable, Generator
 from typing import Any
 
@@ -533,19 +534,23 @@ def handle_input_ask(
         # External provider-only answers do not depend on LLM configuration.
         # Guardrail rejections resolve through invoke_llm in check_text instead.
         model, metadata = resolve_selection(ask_model, ask_usage_metadata)
+        stop = getattr(context, "_stop_event", None)
+        cancelled = stop.is_set if stop is not None else None
 
         def plain_stream(
             plain_messages: list[dict[str, Any]] | None = None,
         ) -> Generator[Any, None, None]:
             """Answer without memory tools."""
-            return chat_llm(
+            chunks = chat_llm(
                 app,
                 user_info.user_id,
                 span,
                 model=model,
                 usage_metadata=metadata,
                 json=True,
-                stream=True,  # Enable streaming output
+                stream=True,
+                lesson_stream=True,
+                retry_cancelled=cancelled,
                 temperature=ask_info.model_args[
                     "temperature"
                 ],  # Use configured temperature parameter
@@ -558,6 +563,14 @@ def handle_input_ask(
                 usage_context=usage_context,
                 usage_scene=usage_scene,
             )
+            try:
+                yield from chunks
+            except asyncio.CancelledError:
+                if cancelled is None or not cancelled():
+                    raise
+                # The synchronous follow-up host discards a disconnected
+                # exchange on GeneratorExit, just as for a memory turn.
+                raise GeneratorExit from None
 
         if memory_policy is not None and memory_patch is not None:
             from flaskr.api.markdownflow import GatewayModel
@@ -574,6 +587,7 @@ def handle_input_ask(
                 app,
                 model,
                 generation_name=generation_name,
+                lesson_stream=True,
                 **shared,
             )
             admission_model = GatewayModel(
@@ -598,11 +612,7 @@ def handle_input_ask(
                 reserved_keys=memory_policy.reserved_keys,
                 request_check=make_request_check(admission_model),
                 temperature=float(ask_info.model_args["temperature"]),
-                cancelled=(
-                    context._stop_event.is_set
-                    if getattr(context, "_stop_event", None) is not None
-                    else None
-                ),
+                cancelled=cancelled,
                 fallback=plain_stream,
             )
             return run.stream(stream_messages)

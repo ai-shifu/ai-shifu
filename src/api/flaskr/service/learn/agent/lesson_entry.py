@@ -467,7 +467,7 @@ def agent_lesson_events(
         try:
             system_keys = get_global_profile_keys()
             engine = Engine(
-                gateway(generation_name=TEACHING_GENERATION_NAME),
+                gateway(generation_name=TEACHING_GENERATION_NAME, lesson_stream=True),
                 # No memory store: the engine runs on the bridge's producer thread, which has no app
                 # context. The host consumes its `MemoryUpdated` events and writes them instead.
                 memory_store=None,
