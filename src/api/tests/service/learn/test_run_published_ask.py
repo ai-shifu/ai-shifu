@@ -9,7 +9,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from flaskr.api.llm import markdownflow_model, model_selection
-from flaskr.common.i18n_utils import resolve_markdownflow_output_language
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE, AppError
@@ -345,12 +344,17 @@ def test_ask_configuration_database_error_propagates(
 
 
 @pytest.mark.parametrize(
-    ("publication", "locale", "question"),
+    ("publication", "locale", "language", "question"),
     [
-        ("existing", "zh-CN", "在哪里输入我学习 AI 的诉求"),
-        ("republished", "zh-CN", "在哪里输入我学习 AI 的诉求"),
-        ("new", "en-US", "Where can I share my learning preferences?"),
-        ("new", "fr-FR", "Où puis-je préciser mes objectifs d’apprentissage ?"),
+        ("existing", "zh-CN", "简体中文", "在哪里输入我学习 AI 的诉求"),
+        ("republished", "zh-CN", "简体中文", "在哪里输入我学习 AI 的诉求"),
+        ("new", "en-US", "English", "Where can I share my learning preferences?"),
+        (
+            "new",
+            "fr-FR",
+            "Français",
+            "Où puis-je préciser mes objectifs d’apprentissage ?",
+        ),
     ],
 )
 def test_learning_requests_reach_published_ask(
@@ -360,6 +364,7 @@ def test_learning_requests_reach_published_ask(
     test_client: object,
     publication: str,
     locale: str,
+    language: str,
     question: str,
 ) -> None:
     """Check the actual model input for existing and newly published lessons."""
@@ -435,7 +440,6 @@ def test_learning_requests_reach_published_ask(
     messages = ask_dependencies.llm[0]["messages"]
     assert question in messages[-1]["content"]
     prompt = messages[0]["content"]
-    language = resolve_markdownflow_output_language(locale)
     assert f"IMPORTANT: You MUST respond in {language}." in prompt
     assert ask_dependencies.guardrails[0].ask_prompt == stored
     assert teacher in prompt
@@ -454,4 +458,7 @@ def test_learning_requests_reach_published_ask(
         assert "成功保存后，会在本课程中被记住" in text
         assert "后续学习时会尽可能遵循" in text
         assert "不要声称已经保存成功" in text
-        assert "不承诺保存" in text
+        assert "没有记忆工具时，不承诺保存" in text
+        assert "若用户明确要求记住，请直说这次未保存" in text
+        assert "若平台提供“联系我们”入口" in text
+        assert "向课程负责人询问联系方式" in text
