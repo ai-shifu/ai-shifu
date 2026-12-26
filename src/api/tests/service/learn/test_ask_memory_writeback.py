@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -28,6 +30,59 @@ MESSAGES = [
     {"role": "system", "content": "Course context."},
     {"role": "user", "content": REQUEST},
 ]
+
+
+def test_overlapping_questions_keep_quotes_and_write_limits_private() -> None:
+    """Both active agents can use the same schemas without sharing any evidence."""
+    overlap = Barrier(2, timeout=5)
+
+    def answer(learner: str) -> None:
+        patch = AskMemoryPatch()
+        original = f"An earlier message from {learner}"
+
+        async def stream(
+            messages: list[ModelMessage], _info: AgentInfo
+        ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+            parts = [p for p in messages[-1].parts if isinstance(p, ToolReturnPart)]
+            if not parts:
+                overlap.wait()
+                yield {0: DeltaToolCall(name="learner_quotes", json_args="{}")}
+            elif parts[0].tool_name == "learner_quotes":
+                quotes = json.loads(parts[0].content)["messages"]
+                assert [q["content"] for q in quotes] == [original]
+                yield {
+                    i: DeltaToolCall(
+                        name="remember",
+                        tool_call_id=f"note-{i}",
+                        json_args=json.dumps(
+                            {"key": f"note_{i}", "value": learner, "request": None}
+                        ),
+                    )
+                    for i in range(4)
+                }
+            else:
+                assert len(parts) == 4
+                assert sum("write limit reached" in p.content for p in parts) == 1
+                yield learner
+
+        run = AskMemoryRun(
+            FunctionModel(stream_function=stream),
+            patch=patch,
+            current_input=learner,
+            quotation_messages=(original,),
+            declared_keys=frozenset(f"note_{i}" for i in range(4)),
+            snapshot={},
+            deleted_keys=frozenset(),
+            generations={},
+            reserved_keys=frozenset(),
+            request_check=AsyncMock(return_value=False),
+        )
+        result = run.stream([{"role": "user", "content": learner}])
+        assert "".join(chunk.result for chunk in result) == learner
+        assert [item.value for item in patch.variables] == [learner] * 3
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(answer, ("Alex", "Kim")))
 
 
 def note_model(
