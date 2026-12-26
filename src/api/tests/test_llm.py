@@ -2,6 +2,7 @@
 """Verify visible LLM models include stable credit-rate metadata."""
 
 import importlib.metadata
+import importlib.util
 import json
 import os
 import subprocess
@@ -116,8 +117,11 @@ def _install_openai_responses_stub() -> None:
     sys.modules["openai.types.responses.response_text_config_param"] = response_text_mod
 
 
-_install_litellm_stub()
-_install_openai_responses_stub()
+# Keep an installed SDK available for streaming contracts collected after this file.
+if "litellm" not in sys.modules and importlib.util.find_spec("litellm") is None:
+    _install_litellm_stub()
+if "openai" not in sys.modules and importlib.util.find_spec("openai") is None:
+    _install_openai_responses_stub()
 
 from flaskr.api import llm
 from flaskr.api.llm import model_selection
@@ -4095,8 +4099,19 @@ def test_stream_gateway_completion_preserves_tool_call_chunks(
 
 
 def _use_fake_provider(monkeypatch: object) -> None:
-    """Point the model resolver at a stub provider so chat_llm reaches litellm."""
+    """Use the same stubbed provider frames on the synchronous and async SDK paths."""
     install_llm_routes(monkeypatch, {"gpt-test": ("openai", "gpt-test")})
+
+    async def acompletion(**kwargs: object) -> object:
+        frames = llm.litellm.completion(**kwargs)
+
+        async def replay() -> object:
+            for frame in frames:
+                yield frame
+
+        return replay()
+
+    monkeypatch.setattr(llm.litellm, "acompletion", acompletion, raising=False)
 
 
 @pytest.mark.parametrize("method", ["invoke_llm", "chat_llm"])
@@ -4867,7 +4882,7 @@ async def test_retry_deadline_finalizes_real_gateway_accounting_and_stops_retrie
     monkeypatch.setattr(
         llm,
         "_prepare_litellm_request_kwargs",
-        lambda _provider, _model, _params, kwargs: kwargs,
+        lambda _provider, _model, _params, kwargs, **_options: kwargs,
     )
     monkeypatch.setattr(
         llm, "record_llm_usage", lambda *_args, **kwargs: records.append(kwargs)
