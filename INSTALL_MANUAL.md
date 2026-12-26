@@ -571,6 +571,12 @@ The API returns uncached text and omits request and response bodies from
 diagnostics. Recordings and unsubmitted text stay out of durable history,
 traces and analytics. The provider's own retention terms apply on its side.
 
+For a custom reverse proxy, configure its address in `TRUSTED_PROXY_CIDRS`.
+Send the public hostname in `Host`, the external scheme in `X-Forwarded-Proto`
+and any nonstandard public port in `X-Forwarded-Port`. Replace incoming
+forwarding headers at the proxy. The production and development Compose files
+configure the nginx address.
+
 ### Transcription metering
 
 Each provider invocation can create one request-level `bill_usage` row with
