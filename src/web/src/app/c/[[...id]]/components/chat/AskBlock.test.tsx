@@ -12,8 +12,11 @@ import chineseCore from '@i18n/zh-CN/common/core.json';
 import AskBlock from './AskBlock';
 import { AppContext } from '../app-context';
 import { BLOCK_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
+import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
+import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import { useAskStateStore } from './use-ask-state-store';
+import { identifyUmamiUser } from '@/lib/tracking';
 import { mockLiveVoiceController } from '@/components/live-ask/live-voice-ask.test-support';
 
 const mockTrackEvent = jest.fn();
@@ -40,6 +43,16 @@ jest.mock('react-i18next', () => ({
     },
   }),
 }));
+
+jest.mock('@/store/use-user-store', () => {
+  const state = { userInfo: null };
+  return {
+    useUserStore: Object.assign(
+      (selector: (state: { userInfo: null }) => unknown) => selector(state),
+      { getState: () => state },
+    ),
+  };
+});
 
 jest.mock('i18next', () => ({
   t: (key: string) => key,
@@ -188,6 +201,7 @@ jest.mock('@/store/use-system-store', () => ({
 
 const mockCheckIsRunning = jest.fn();
 const mockGetRunMessage = jest.fn();
+const mockTranscribe = jest.fn();
 
 jest.mock('@/api/learning', () => ({
   BLOCK_TYPE: {
@@ -212,6 +226,7 @@ jest.mock('@/api/learning', () => ({
   },
   checkIsRunning: (...args: unknown[]) => mockCheckIsRunning(...args),
   getRunMessage: (...args: unknown[]) => mockGetRunMessage(...args),
+  transcribeFollowUp: (...args: unknown[]) => mockTranscribe(...args),
 }));
 
 type Listener = (event?: Event) => void;
@@ -1851,5 +1866,421 @@ describe('AskBlock', () => {
         }),
       );
     });
+  });
+});
+
+describe('AskBlock dictation', () => {
+  const props = {
+    shifu_bid: 'course',
+    outline_bid: 'lesson',
+    element_bid: 'teaching',
+    isExpanded: true,
+    hasDictationAnchor: true,
+  };
+  const micName = 'module.chat.dictationStart';
+  const stopName = 'module.chat.dictationStop';
+  const show = (
+    overrides: Partial<React.ComponentProps<typeof AskBlock>> = {},
+  ) => (
+    <DictationAvailability enabled>
+      <AskBlock
+        {...props}
+        {...overrides}
+      />
+    </DictationAvailability>
+  );
+  const events = () =>
+    mockTrackEvent.mock.calls.filter(([name]) =>
+      name.startsWith('learner_follow_up_dictation_'),
+    );
+  let frame: (pcm: ArrayBuffer) => void;
+
+  beforeEach(() => {
+    mockTrackEvent.mockReset();
+    mockTranscribe.mockReset();
+    mockGetRunMessage.mockClear();
+    mockCheckIsRunning.mockResolvedValue({ is_running: false });
+    jest.spyOn(LiveVoiceAskAudio, 'requestMicrophone').mockResolvedValue({
+      getTracks: () => [],
+      getAudioTracks: () => [],
+    } as unknown as MediaStream);
+    jest
+      .spyOn(LiveVoiceAskAudio, 'activate')
+      .mockImplementation(async callbacks => {
+        frame = callbacks.onInputFrame;
+        return {
+          attachMicrophone: jest.fn(),
+          stop: async () => {},
+          finishCapture: async () => {},
+          setAuthorizationDeadline: jest.fn(),
+        } as unknown as LiveVoiceAskAudio;
+      });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  const startSpeech = async () => {
+    await act(async () => {
+      const mic = screen.getByRole('button', { name: micName });
+      fireEvent.click(mic);
+      fireEvent.click(mic);
+    });
+    const samples = new Int16Array(16000);
+    samples.fill(1000);
+    act(() => frame(samples.buffer));
+  };
+
+  it('tracks one activation before permission and one allowlisted result even when tracking fails', async () => {
+    mockTrackEvent.mockImplementation(name => {
+      if (name.startsWith('learner_follow_up_dictation_')) {
+        throw new Error('Tracker offline');
+      }
+    });
+    jest
+      .mocked(LiveVoiceAskAudio.requestMicrophone)
+      .mockImplementation(async () => {
+        expect(events()).toEqual([
+          ['learner_follow_up_dictation_attempt', { mode: 'text' }],
+        ]);
+        return {
+          getTracks: () => [],
+          getAudioTracks: () => [],
+        } as unknown as MediaStream;
+      });
+    mockTranscribe.mockResolvedValue({ text: 'SYNTHETIC_TRANSCRIPT' });
+    render(show());
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'SYNTHETIC_DRAFT' },
+    });
+    await startSpeech();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: stopName })),
+    );
+    expect(screen.getByRole('textbox')).toHaveValue(
+      'SYNTHETIC_DRAFT SYNTHETIC_TRANSCRIPT',
+    );
+    expect(events()).toEqual([
+      ['learner_follow_up_dictation_attempt', { mode: 'text' }],
+      [
+        'learner_follow_up_dictation_result',
+        { mode: 'text', action: 'stop', outcome: 'success' },
+      ],
+    ]);
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalledWith(
+      'learner_follow_up_submit',
+      expect.anything(),
+    );
+  });
+
+  it('uploads the final partial frame drained by Stop', async () => {
+    mockTranscribe.mockResolvedValue({ text: 'Short dictation' });
+    render(show());
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: micName })),
+    );
+    act(() => frame(new Int16Array(3840).fill(1000).buffer));
+    await act(async () => {
+      // The worklet drains the partial frame before it acknowledges Stop.
+      fireEvent.click(screen.getByRole('button', { name: stopName }));
+      frame(new Int16Array(256).fill(1000).buffer);
+    });
+    expect(mockTranscribe).toHaveBeenCalledTimes(1);
+    expect(mockTranscribe.mock.calls[0][1]).toMatchObject({ size: 8192 });
+    expect(screen.getByRole('textbox')).toHaveValue('Short dictation');
+  });
+
+  it.each(['text', 'live_voice'] as const)(
+    'uses ordinary button submission when Send accepts a %s dictation',
+    async mode => {
+      mockTranscribe.mockResolvedValue({ text: 'Dictated question' });
+      const liveVoice = {
+        ...mockLiveVoiceController(),
+        readiness: 'ready' as const,
+        state: 'ended' as const,
+      };
+      render(show({ askMode: mode, liveVoice }));
+      await startSpeech();
+      await act(async () =>
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+        ),
+      );
+      if (mode === 'text') {
+        expect(
+          mockTrackEvent.mock.calls.filter(
+            ([event]) => event === 'learner_follow_up_submit',
+          ),
+        ).toEqual([
+          [
+            'learner_follow_up_submit',
+            {
+              surface: 'learner_desktop',
+              submission_method: 'button',
+            },
+          ],
+        ]);
+      } else {
+        expect(liveVoice.sendText).toHaveBeenCalledTimes(1);
+        expect(liveVoice.sendText).toHaveBeenCalledWith(
+          expect.objectContaining({ anchorElementBid: 'teaching' }),
+          'Dictated question',
+          'button',
+        );
+        expect(mockTrackEvent).not.toHaveBeenCalledWith(
+          'learner_follow_up_submit',
+          expect.anything(),
+        );
+      }
+    },
+  );
+
+  it('discards a late microphone grant after Escape during startup', async () => {
+    let grant!: (stream: MediaStream) => void;
+    const stop = jest.fn();
+    jest.mocked(LiveVoiceAskAudio.requestMicrophone).mockReturnValue(
+      new Promise(resolve => {
+        grant = resolve;
+      }),
+    );
+    render(show());
+    const draft = screen.getByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(draft, { target: { value: 'Keep this\nand this' } });
+    draft.setSelectionRange(1, 5, 'backward');
+    fireEvent.click(screen.getByRole('button', { name: micName }));
+    const cancel = screen.getByRole('button', {
+      name: 'module.chat.dictationCancel',
+    });
+    expect(cancel).toHaveFocus();
+    expect(screen.queryByRole('button', { name: stopName })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+    ).toBeDisabled();
+    fireEvent.keyDown(cancel, { key: 'Escape' });
+    await act(async () =>
+      grant({
+        getTracks: () => [{ stop }],
+      } as unknown as MediaStream),
+    );
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: micName })).toHaveFocus();
+    expect(draft).toHaveValue('Keep this\nand this');
+    expect([
+      draft.selectionStart,
+      draft.selectionEnd,
+      draft.selectionDirection,
+    ]).toEqual([1, 5, 'backward']);
+    expect(mockTranscribe).not.toHaveBeenCalled();
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'repairs a reset selection only until the learner refocuses the draft (focused %s)',
+    async focused => {
+      jest.useFakeTimers();
+      render(show());
+      const draft = screen.getByRole<HTMLTextAreaElement>('textbox');
+      fireEvent.change(draft, { target: { value: 'first\nsecond' } });
+      draft.setSelectionRange(1, 7, 'backward');
+      await startSpeech();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.chat.dictationCancel' }),
+      );
+      // Chromium may reset the unfocused editor immediately after the click.
+      if (focused) draft.focus();
+      draft.setSelectionRange(0, 0);
+      act(() => jest.advanceTimersToNextFrame());
+      expect([
+        draft.selectionStart,
+        draft.selectionEnd,
+        draft.selectionDirection,
+      ]).toEqual(focused ? [0, 0, 'none'] : [1, 7, 'backward']);
+    },
+  );
+
+  it('tracks permission failure without an upload or a raw error', async () => {
+    jest
+      .mocked(LiveVoiceAskAudio.requestMicrophone)
+      .mockRejectedValue(
+        new DOMException('SYNTHETIC_ERROR', 'NotAllowedError'),
+      );
+    render(show());
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: micName })),
+    );
+    expect(events()).toEqual([
+      ['learner_follow_up_dictation_attempt', { mode: 'text' }],
+      [
+        'learner_follow_up_dictation_result',
+        { mode: 'text', action: 'none', outcome: 'failed' },
+      ],
+    ]);
+    expect(mockTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('tracks a cancelled empty result and does not submit a draft', async () => {
+    mockTranscribe.mockResolvedValue({ text: ' ' });
+    render(show());
+    await startSpeech();
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+      ),
+    );
+    expect(events()).toEqual([
+      ['learner_follow_up_dictation_attempt', { mode: 'text' }],
+      [
+        'learner_follow_up_dictation_result',
+        { mode: 'text', action: 'send', outcome: 'cancelled' },
+      ],
+    ]);
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+  });
+
+  it('stops at 120 seconds and aborts a slow upload after 45 seconds without replay', async () => {
+    jest.useFakeTimers();
+    let uploadSignal: AbortSignal | undefined;
+    mockTranscribe.mockImplementation((_target, _pcm, signal: AbortSignal) => {
+      uploadSignal = signal;
+      return new Promise(() => {});
+    });
+    render(show());
+    await startSpeech();
+    await act(async () => {
+      jest.advanceTimersByTime(120_000);
+    });
+    expect(mockTranscribe).toHaveBeenCalledTimes(1);
+    expect(uploadSignal?.aborted).toBe(false);
+    await act(async () => {
+      jest.advanceTimersByTime(45_000);
+    });
+    expect(uploadSignal?.aborted).toBe(true);
+    expect(mockTranscribe).toHaveBeenCalledTimes(1);
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(events().at(-1)).toEqual([
+      'learner_follow_up_dictation_result',
+      { mode: 'text', action: 'stop', outcome: 'failed' },
+    ]);
+  });
+
+  it.each(['lesson', 'draft', 'learner', 'analytics identity'] as const)(
+    'drops a late transcript after a %s change',
+    async change => {
+      let deliver!: (result: { text: string }) => void;
+      mockTranscribe.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            deliver = resolve;
+          }),
+      );
+      if (change === 'analytics identity') {
+        identifyUmamiUser({ user_id: 'dictation-old-identity' });
+      }
+      const { rerender } = render(show());
+      fireEvent.change(screen.getByRole('textbox'), {
+        target: { value: 'Original draft' },
+      });
+      await startSpeech();
+      await act(async () =>
+        fireEvent.click(
+          screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+        ),
+      );
+      expect(mockTranscribe).toHaveBeenCalledTimes(1);
+      if (change === 'lesson') {
+        rerender(show({ outline_bid: 'next-lesson' }));
+      } else if (change === 'draft') {
+        fireEvent.change(screen.getByRole('textbox', { hidden: true }), {
+          target: { value: 'Edited draft' },
+        });
+      } else if (change === 'analytics identity') {
+        act(() => identifyUmamiUser({ user_id: 'dictation-new-identity' }));
+      } else {
+        localStorage.setItem('token', JSON.stringify('new-synthetic-learner'));
+        fireEvent(window, new StorageEvent('storage', { key: 'token' }));
+      }
+      try {
+        await act(async () => deliver({ text: 'Stale transcript' }));
+      } finally {
+        if (change === 'learner') localStorage.removeItem('token');
+      }
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox')).toHaveValue(
+        change === 'draft' ? 'Edited draft' : 'Original draft',
+      );
+      expect(events().slice(1)).toEqual([
+        [
+          'learner_follow_up_dictation_result',
+          { mode: 'text', action: 'send', outcome: 'cancelled' },
+        ],
+      ]);
+    },
+  );
+
+  it.each([
+    { state: 'connecting', microphonePending: true },
+    { state: 'reconnecting' },
+    { state: 'listening', microphoneMode: 'muted' },
+    { state: 'speaking', microphoneMode: 'off' },
+  ] as const)('does not compete with Live ownership in $state', voice => {
+    render(
+      show({
+        askMode: 'live_voice',
+        liveVoice: { ...mockLiveVoiceController(), ...voice },
+      }),
+    );
+    expect(
+      screen.queryByRole('button', { name: micName }),
+    ).not.toBeInTheDocument();
+    expect(events()).toEqual([]);
+  });
+
+  it('uses Live mode for dictated written questions and excludes teacher previews', async () => {
+    mockTranscribe.mockResolvedValue({ text: 'Speech' });
+    const controller = {
+      ...mockLiveVoiceController(),
+      readiness: 'ready' as const,
+      state: 'ended' as const,
+    };
+    const { rerender } = render(
+      show({ askMode: 'live_voice', liveVoice: controller }),
+    );
+    await startSpeech();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: stopName })),
+    );
+    expect(events()).toEqual([
+      ['learner_follow_up_dictation_attempt', { mode: 'live_voice' }],
+      [
+        'learner_follow_up_dictation_result',
+        { mode: 'live_voice', action: 'stop', outcome: 'success' },
+      ],
+    ]);
+    expect(controller.sendText).not.toHaveBeenCalled();
+    rerender(show({ preview_mode: true }));
+    mockTrackEvent.mockClear();
+    await startSpeech();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: stopName })),
+    );
+    expect(events()).toEqual([]);
+  });
+
+  it.each([
+    { readonlyHistory: true },
+    { printMode: true },
+    { hasDictationAnchor: false },
+    { isExpanded: false },
+    { askMode: 'disabled' as const },
+  ])('hides dictation on an ineligible Ask surface: %j', override => {
+    render(show(override));
+    expect(
+      screen.queryByRole('button', { name: micName }),
+    ).not.toBeInTheDocument();
+    expect(events()).toEqual([]);
   });
 });

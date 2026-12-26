@@ -156,18 +156,9 @@ def _project_repeated_controls(
                 repeated.setdefault(block.progress_record_bid, {})[identity] = original
 
 
-def project_interaction_inputs(
-    blocks: list[LearnGeneratedBlock],
+def _controls_by_block(
     rows: list[LearnGeneratedElement],
-    *,
-    repeated_controls: dict[str, dict[str, str]] | None = None,
-) -> dict[str, str]:
-    """Read answers from checkpoint inputs, keyed by the original interaction element.
-
-    A checkpoint names the pending controls when its request began. Match the preceding
-    turn's controls in emission order to that queue, retaining tool-call identities across
-    later turns that re-display remaining questions. Identical controls stay independent.
-    """
+) -> dict[str, dict[str, LearnGeneratedElement]]:
     controls: dict[str, dict[str, LearnGeneratedElement]] = {}
     for row in sorted(
         rows,
@@ -186,7 +177,31 @@ def project_interaction_inputs(
         )
         if identity:
             controls.setdefault(row.generated_block_bid, {})[identity] = row
+    return controls
 
+
+def repeated_control_aliases(
+    blocks: list[LearnGeneratedBlock], rows: list[LearnGeneratedElement]
+) -> dict[str, dict[str, str]]:
+    """Match redisplayed controls without reconstructing submitted answers."""
+    aliases: dict[str, dict[str, str]] = {}
+    _project_repeated_controls(blocks, _controls_by_block(rows), aliases)
+    return aliases
+
+
+def project_interaction_inputs(
+    blocks: list[LearnGeneratedBlock],
+    rows: list[LearnGeneratedElement],
+    *,
+    repeated_controls: dict[str, dict[str, str]] | None = None,
+) -> dict[str, str]:
+    """Read answers from checkpoint inputs, keyed by the original interaction element.
+
+    A checkpoint names the pending controls when its request began. Match the preceding
+    turn's controls in emission order to that queue, retaining tool-call identities across
+    later turns that re-display remaining questions. Identical controls stay independent.
+    """
+    controls = _controls_by_block(rows)
     if repeated_controls is not None:
         _project_repeated_controls(blocks, controls, repeated_controls)
 

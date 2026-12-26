@@ -118,6 +118,11 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "开启后，学员默认进入听课模式学习",
   "defaultListenModeTitle": "默认进入听课",
+  "dictation": {
+    "enable": "启用语音输入",
+    "model": "语音识别模型",
+    "unavailable": "此站点暂时无法使用语音输入。"
+  },
   "draftConflictDescription": "课程已被 {phone} 修改，请加载最新内容获取最新记录",
   "draftConflictRefresh": "加载最新内容",
   "draftConflictTitle": "课程已更新",

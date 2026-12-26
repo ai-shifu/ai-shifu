@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
-from flaskr.service.learn.agent.interaction_history import project_interaction_inputs
+from flaskr.service.learn.agent.interaction_history import (
+    project_interaction_inputs,
+    repeated_control_aliases,
+)
 from flaskr.service.learn.const import CONTEXT_INTERACTION_NEXT
 from flaskr.service.learn.elements.legacy_record_builder import (
     LegacyLearnRecord,
@@ -130,45 +133,51 @@ def _load_interaction_user_input_by_block_bid(
             if block.progress_record_bid
         )
     if scopes:
-        turn_blocks = (
-            LearnGeneratedBlock.query.filter(
-                or_(
-                    *[
-                        and_(
-                            LearnGeneratedBlock.user_bid == user,
-                            LearnGeneratedBlock.shifu_bid == course,
-                            LearnGeneratedBlock.outline_item_bid == lesson,
-                            LearnGeneratedBlock.progress_record_bid == progress,
-                        )
-                        for user, course, lesson, progress in sorted(scopes)
-                    ]
-                ),
-                LearnGeneratedBlock.type.notin_(
-                    [BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE]
-                ),
-                LearnGeneratedBlock.deleted == 0,
-                LearnGeneratedBlock.status == 1,
-            )
-            .options(
-                load_only(
-                    LearnGeneratedBlock.generated_block_bid,
-                    LearnGeneratedBlock.user_bid,
-                    LearnGeneratedBlock.shifu_bid,
-                    LearnGeneratedBlock.outline_item_bid,
-                    LearnGeneratedBlock.progress_record_bid,
-                    LearnGeneratedBlock.block_content_conf,
-                    LearnGeneratedBlock.position,
-                )
-            )
-            .order_by(LearnGeneratedBlock.position.asc(), LearnGeneratedBlock.id.asc())
-            .all()
-        )
+        turn_blocks = _load_turn_blocks(scopes)
         interaction_user_input_by_block_bid.update(
             project_interaction_inputs(
                 turn_blocks, rows, repeated_controls=repeated_controls
             )
         )
     return interaction_user_input_by_block_bid
+
+
+def _load_turn_blocks(
+    scopes: set[tuple[str, str, str, str]],
+) -> list[LearnGeneratedBlock]:
+    return (
+        LearnGeneratedBlock.query.filter(
+            or_(
+                *[
+                    and_(
+                        LearnGeneratedBlock.user_bid == user,
+                        LearnGeneratedBlock.shifu_bid == course,
+                        LearnGeneratedBlock.outline_item_bid == lesson,
+                        LearnGeneratedBlock.progress_record_bid == progress,
+                    )
+                    for user, course, lesson, progress in sorted(scopes)
+                ]
+            ),
+            LearnGeneratedBlock.type.notin_(
+                [BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE]
+            ),
+            LearnGeneratedBlock.deleted == 0,
+            LearnGeneratedBlock.status == 1,
+        )
+        .options(
+            load_only(
+                LearnGeneratedBlock.generated_block_bid,
+                LearnGeneratedBlock.user_bid,
+                LearnGeneratedBlock.shifu_bid,
+                LearnGeneratedBlock.outline_item_bid,
+                LearnGeneratedBlock.progress_record_bid,
+                LearnGeneratedBlock.block_content_conf,
+                LearnGeneratedBlock.position,
+            )
+        )
+        .order_by(LearnGeneratedBlock.position.asc(), LearnGeneratedBlock.id.asc())
+        .all()
+    )
 
 
 def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -> str:
@@ -178,6 +187,103 @@ def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -
         inputs.get(
             row.target_element_bid or "", inputs.get(row.generated_block_bid or "", "")
         ),
+    )
+
+
+def load_attempt_interaction_rows(
+    anchor: LearnGeneratedElement,
+) -> list[LearnGeneratedElement]:
+    """Load active saved interaction rows scoped to the anchor's attempt."""
+    return LearnGeneratedElement.query.filter_by(
+        progress_record_bid=anchor.progress_record_bid,
+        user_bid=anchor.user_bid,
+        shifu_bid=anchor.shifu_bid,
+        outline_item_bid=anchor.outline_item_bid,
+        event_type="element",
+        element_type=ElementType.INTERACTION.value,
+        deleted=0,
+        status=1,
+    ).all()
+
+
+def is_teaching_dictation_anchor(row: LearnGeneratedElement) -> bool:
+    """Recognize stored teaching elements, including final lesson controls."""
+    if row.role == "ui":
+        return row.element_type == ElementType.INTERACTION.value and bool(row.is_final)
+    return row.role == "teacher" and row.element_type not in {
+        ElementType.ASK.value,
+        ElementType.ANSWER.value,
+    }
+
+
+def is_pending_lesson_answer(anchor: LearnGeneratedElement) -> bool:
+    """Check that the retained lesson has not advanced past this answer."""
+    scope = {
+        "progress_record_bid": anchor.progress_record_bid,
+        "shifu_bid": anchor.shifu_bid,
+        "outline_item_bid": anchor.outline_item_bid,
+        "user_bid": anchor.user_bid,
+        "deleted": 0,
+        "status": 1,
+    }
+    latest = (
+        LearnGeneratedBlock.query.filter_by(**scope)
+        .filter(
+            LearnGeneratedBlock.type.notin_(
+                [BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE]
+            ),
+        )
+        .order_by(LearnGeneratedBlock.position.desc(), LearnGeneratedBlock.id.desc())
+        .first()
+    )
+    if latest is None:
+        if anchor.generated_block_bid:
+            return False
+        # Older standalone element history still has an ordered teaching position.
+        current = (
+            LearnGeneratedElement.query.with_entities(LearnGeneratedElement.id)
+            .filter_by(**scope, role="teacher", event_type="element")
+            .filter(
+                LearnGeneratedElement.element_type.notin_(
+                    [ElementType.ASK.value, ElementType.ANSWER.value]
+                )
+            )
+            .order_by(
+                LearnGeneratedElement.sequence_number.desc(),
+                LearnGeneratedElement.run_event_seq.desc(),
+                LearnGeneratedElement.id.desc(),
+            )
+            .first()
+        )
+        return current is not None and current.id == anchor.id
+    if latest.type == BLOCK_TYPE_MDINTERACTION_VALUE:
+        return (
+            latest.generated_block_bid == anchor.generated_block_bid
+            and not (latest.generated_content or "").strip()
+        )
+    if latest.generated_block_bid == anchor.generated_block_bid:
+        return True
+
+    # Reloaded history keeps the first element ID for a question that is
+    # reissued. Require a proven alias on the latest turn in this attempt.
+    controls = load_attempt_interaction_rows(anchor)
+    attempt = (
+        anchor.user_bid,
+        anchor.shifu_bid,
+        anchor.outline_item_bid,
+        anchor.progress_record_bid,
+    )
+    aliases = repeated_control_aliases(_load_turn_blocks({attempt}), controls).get(
+        anchor.progress_record_bid, {}
+    )
+    anchor_bid = anchor.target_element_bid or anchor.element_bid
+    original_bid = aliases.get(anchor_bid, anchor_bid)
+    return any(
+        row.generated_block_bid == latest.generated_block_bid
+        and is_teaching_dictation_anchor(row)
+        and row.is_final
+        and aliases.get(row.target_element_bid or row.element_bid) == original_bid
+        for row in controls
     )
 
 
@@ -908,9 +1014,21 @@ def get_listen_element_record(
             valid_navigation_bids = {
                 record.generated_block_bid for record in navigation_records
             }
+            # Merged history can include other attempts and synthetic controls.
+            active_anchor_bids = {
+                bid
+                for row in rows
+                if latest_progress is not None
+                and row.progress_record_bid == latest_progress.progress_record_bid
+                and row.event_type == "element"
+                and is_teaching_dictation_anchor(row)
+                for bid in (row.element_bid, row.target_element_bid)
+                if bid
+            }
             has_current_navigation = False
             current_elements: list[ElementDTO] = []
             for element in collected_elements:
+                element.is_dictation_anchor = element.element_bid in active_anchor_bids
                 is_navigation = (
                     element.element_type == ElementType.INTERACTION
                     and CONTEXT_INTERACTION_NEXT in element.content
@@ -927,10 +1045,10 @@ def get_listen_element_record(
                 navigation = build_record_from_legacy(
                     LegacyLearnRecord(records=navigation_records[:1])
                 )
-                current_elements.extend(
-                    _normalize_record_element(element)
-                    for element in navigation.elements
-                )
+                for element in navigation.elements:
+                    normalized = _normalize_record_element(element)
+                    normalized.is_dictation_anchor = False
+                    current_elements.append(normalized)
             return LearnElementRecordDTO(
                 elements=current_elements,
                 events=collected_events,
@@ -942,10 +1060,11 @@ def get_listen_element_record(
             latest_progress.progress_record_bid if latest_progress is not None else None
         )
     )
+    elements = [_normalize_record_element(element) for element in built_record.elements]
+    for element in elements:
+        element.is_dictation_anchor = False
     return LearnElementRecordDTO(
-        elements=[
-            _normalize_record_element(element) for element in built_record.elements
-        ],
+        elements=elements,
         events=built_record.events,
         last_progress_updated_at=latest_progress_updated_at,
     )

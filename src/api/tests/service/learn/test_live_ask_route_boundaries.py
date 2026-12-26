@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 from flask import Flask
 from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.learn import lesson_request
 from flaskr.service.learn import live_ask_routes as live
 from flaskr.service.learn.learn_dtos import OutlineType
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
@@ -31,7 +32,7 @@ runtime_dependencies = published_course.runtime_dependencies
     ],
 )
 def test_live_origin_rejects_non_origin_urls(origin: str) -> None:
-    assert live._normalize_origin(origin) == ""
+    assert lesson_request.normalize_origin(origin) == ""
 
 
 @pytest.mark.parametrize(
@@ -42,7 +43,7 @@ def test_development_accepts_loopback_browser_origins(
 ) -> None:
     app = Flask(__name__)
     app.config["ENV"] = "development"
-    monkeypatch.setattr(live, "is_allowed_oauth_origin", lambda *_: False)
+    monkeypatch.setattr(lesson_request, "is_allowed_oauth_origin", lambda *_: False)
     with app.test_request_context(
         base_url="https://api.example.com", headers={"Origin": origin}
     ):
@@ -55,7 +56,7 @@ def test_proxy_transport_and_explicit_allowlist_accept_only_matching_origins(
     app = Flask(__name__)
     app.config["ENV"] = "production"
     allowlist = Mock(return_value=False)
-    monkeypatch.setattr(live, "is_allowed_oauth_origin", allowlist)
+    monkeypatch.setattr(lesson_request, "is_allowed_oauth_origin", allowlist)
     with app.test_request_context(
         base_url="http://learn.example.com",
         headers={
@@ -157,7 +158,7 @@ def live_config(monkeypatch: object) -> object:
         ask_model=live.GEMINI_LIVE_MODEL_ID,
         ask_provider_config={"provider": "llm", "mode": "provider_only", "config": {}},
     )
-    monkeypatch.setattr(live, "get_ask_info_v2", lambda *_: info)
+    monkeypatch.setattr(lesson_request, "get_ask_info_v2", lambda *_: info)
     monkeypatch.setattr(
         live, "get_effective_ask_provider_config", lambda config: config
     )

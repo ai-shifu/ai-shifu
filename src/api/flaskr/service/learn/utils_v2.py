@@ -1,6 +1,9 @@
 """Build prompts, variables, Ask metadata, and generated blocks."""
 
-from flask import Flask
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from flaskr.api.llm.model_selection import selection_metadata, selection_model
 from flaskr.service.common import raise_error
 from flaskr.service.learn.models import LearnGeneratedBlock
@@ -17,6 +20,10 @@ from flaskr.service.shifu.shifu_draft_funcs import normalize_ask_provider_config
 from flaskr.service.shifu.shifu_struct_manager import HistoryItem, get_shifu_struct
 from flaskr.service.shifu.struct_utils import find_node_with_parents
 from flaskr.util.uuid import generate_id
+
+if TYPE_CHECKING:
+    from flask import Flask
+    from flaskr.service.learn.agent.lesson_source import ResolvedLessonSource
 
 
 class AskInfo:
@@ -145,6 +152,7 @@ def get_ask_info_v2(
     *,
     struct: HistoryItem | None = None,
     allow_retired_draft: bool = False,
+    resolved: ResolvedLessonSource | None = None,
 ) -> AskInfo:
     """Get Ask settings.
 
@@ -158,12 +166,18 @@ def get_ask_info_v2(
             retrieves data as it appears in the published state. Defaults to False.
         struct (HistoryItem, optional): The structure already bound to a learning run.
         allow_retired_draft: The caller authorized and resolved a retained draft source.
+        resolved: Teaching rows authorized and read in this request.
 
     Returns:
         AskInfo: The Ask settings for the given parameters.
 
     """
     _ = attend_id
+    if resolved is not None:
+        struct = resolved.structure
+        is_preview = resolved.source.preview_mode
+        if struct is None:
+            resolved = None
     struct_info = (
         struct if struct is not None else get_shifu_struct(app, shifu_bid, is_preview)
     )
@@ -193,7 +207,13 @@ def get_ask_info_v2(
             raise_error("server.shifu.shifuNotFound")
         shifu_filters.append(shifu_model.id == shifu_path[0].id)
         outline_filters.append(outline_model.shifu_bid == shifu_bid)
-        if is_preview and not allow_retired_draft:
+        if resolved is not None:
+            if (
+                resolved.course.id != shifu_path[0].id
+                or resolved.course.shifu_bid != shifu_bid
+            ):
+                raise_error("server.shifu.shifuNotFound")
+        elif is_preview and not allow_retired_draft:
             shifu_filters.append(shifu_model.deleted == 0)
             outline_filters.append(outline_model.deleted == 0)
         elif not shifu_model.query.filter(
@@ -205,7 +225,9 @@ def get_ask_info_v2(
     else:
         shifu_filters.append(shifu_model.deleted == 0)
     outline_infos: list[PublishedOutlineItem | DraftOutlineItem] = (
-        outline_model.query.filter(*outline_filters).all()
+        [resolved.outline]
+        if resolved is not None and outline_ids == [resolved.outline.id]
+        else outline_model.query.filter(*outline_filters).all()
     )
     if struct is not None:
         outline_by_id = {o.id: o for o in outline_infos}
@@ -219,7 +241,11 @@ def get_ask_info_v2(
     }
 
     shifu_info: PublishedShifu | DraftShifu = (
-        shifu_model.query.filter(*shifu_filters).order_by(shifu_model.id.desc()).first()
+        resolved.course
+        if resolved is not None
+        else shifu_model.query.filter(*shifu_filters)
+        .order_by(shifu_model.id.desc())
+        .first()
     )
     if struct is not None and shifu_info is None:
         raise_error("server.shifu.shifuNotFound")
