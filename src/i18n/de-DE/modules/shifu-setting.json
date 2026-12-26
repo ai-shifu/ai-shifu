@@ -118,6 +118,11 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "Wenn diese Option aktiviert ist, starten Lernende diesen Kurs standardmäßig im Hörmodus.",
   "defaultListenModeTitle": "Standardmäßig im Hörmodus starten",
+  "dictation": {
+    "enable": "Diktieren aktivieren",
+    "model": "Diktiermodell",
+    "unavailable": "Die Diktierfunktion ist auf dieser Website derzeit nicht verfügbar."
+  },
   "draftConflictDescription": "Dieser Kurs wurde von {phone} aktualisiert. Laden Sie den neuesten Inhalt, um die Bearbeitung sicher fortzusetzen.",
   "draftConflictRefresh": "Aktuellen Inhalt laden",
   "draftConflictTitle": "Kurs aktualisiert",

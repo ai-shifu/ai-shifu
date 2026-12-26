@@ -35,6 +35,7 @@ from flaskr.service.learn.agent.session_store import (
     stage_agent_session_discard,
 )
 from flaskr.service.learn.const import CONTEXT_INTERACTION_NEXT
+from flaskr.service.learn.dictation import dictation_available, supports_opus
 from flaskr.service.learn.elements.legacy_record_builder import (
     LegacyGeneratedBlockRecord,
     LegacyLearnRecord,
@@ -280,6 +281,7 @@ def get_shifu_info(
         if not shifu:
             raise_error("server.shifu.shifuNotFound")
         tts_enabled = bool(shifu.tts_enabled)
+        dictation_enabled = dictation_available(app, shifu)
         return LearnShifuInfoDTO(
             bid=shifu.shifu_bid,
             title=shifu.title,
@@ -288,6 +290,8 @@ def get_shifu_info(
             price=str(shifu.price),
             keywords=shifu.keywords.split(",") if shifu.keywords else [],
             tts_enabled=tts_enabled,
+            dictation_enabled=dictation_enabled,
+            dictation_opus=dictation_enabled and supports_opus(),
             default_listen_mode_enabled=bool(
                 getattr(shifu, "default_listen_mode_enabled", 0)
             ),

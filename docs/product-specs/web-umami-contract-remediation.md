@@ -147,6 +147,16 @@ keys, labels, personal information, answers and memory contents are excluded.
   it must keep historical `fast|balanced|ultimate|legacy` fixed-level rows separate,
   never reinterpret them as numbered choices or backfill missing flags as false.
   No checked-in dashboard or query consumes the retired selection fields.
+- The dictation settings revision adds `dictation_enabled`,
+  `dictation_model_index` and `dictation_model_fallback`. Group daily
+  successful course settings saves by activation first to measure opt-in,
+  then by the server-confirmed effective slot (string `1` through `9`) and
+  its fallback flag to measure reliance on the default binding. Both flags
+  are booleans. Effective selection describes the catalog resolution even
+  when activation is off or provider readiness prevents dictation.
+  Historical saves lacking these fields are `legacy_unknown` for dictation.
+  Existing event names, timing, eligibility and deduplication apply.
+  Never send the raw slot, labels, provider/model IDs, recordings or transcripts.
 - Eligible population is authenticated teachers editing writable courses,
   including drafts; learners, guest learners and learner preview are excluded.
   Failed validation, rejected API calls and read-only courses emit nothing.
@@ -285,7 +295,7 @@ New control values start at release with no backfill.
 
 | Event                          | Exact trigger                                                                | Complete payload                                                                                                                                                                                                               |
 | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback` |
+| `creator_shifu_setting_save`   | After the course-settings API succeeds                                       | `shifu_bid`, `save_type`, `tts_enabled`, `default_listen_mode_enabled`, `use_learner_language`, `follow_up_mode`, `price_tier`, `main_model_index`, `follow_up_model_index`, `main_model_fallback`, `follow_up_model_fallback`, `dictation_enabled`, `dictation_model_index`, `dictation_model_fallback` |
 | `creator_outline_setting_save` | After lesson settings save succeeds                                          | `shifu_bid`, `outline_bid`, `save_type`, `variant`, `learning_permission`, `hide_chapter`                                                                                                                                      |
 | `creator_chapter_setting_save` | After chapter settings save succeeds                                         | `shifu_bid`, `outline_bid`, `save_type`                                                                                                                                                                                        |
 | `creator_outline_create`       | After an outline unit is created                                             | `shifu_bid`, `outline_bid`, `parent_bid`                                                                                                                                                                                       |

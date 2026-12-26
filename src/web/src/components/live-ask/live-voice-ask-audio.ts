@@ -1,4 +1,4 @@
-import { LIVE_ASK_AUDIO_WORKLET_PATH } from '@/lib/live-voice-ask';
+const LIVE_ASK_AUDIO_WORKLET_PATH = '/worklets/live-follow-up-audio.js';
 
 export type LiveVoiceAudioCallbacks = {
   onInputFrame: (frame: ArrayBuffer) => void;
@@ -301,6 +301,28 @@ export class LiveVoiceAskAudio {
       // Optional visual feedback must never interrupt capture or playback.
       this.meterUnavailable = true;
       return 0;
+    }
+  }
+
+  /** Drain a recording's final partial frame before releasing capture. */
+  async finishCapture(signal: AbortSignal): Promise<void> {
+    const port = this.capture?.port;
+    if (!port || signal.aborted) throw new LiveVoiceAudioUnavailableError();
+    const acknowledge = (event: MessageEvent) => {
+      if (event.data?.type === 'capture_finished') settle();
+    };
+    let settle!: () => void;
+    const finished = new Promise<void>(resolve => {
+      settle = resolve;
+      port.addEventListener('message', acknowledge);
+      signal.addEventListener('abort', settle, { once: true });
+      port.postMessage({ type: 'finish_capture' });
+    });
+    try {
+      await waitForAudioState(finished, 1000);
+    } finally {
+      port.removeEventListener('message', acknowledge);
+      signal.removeEventListener('abort', settle);
     }
   }
 

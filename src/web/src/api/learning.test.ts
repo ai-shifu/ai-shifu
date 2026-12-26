@@ -3,8 +3,12 @@ import {
   clearPendingRequestLanguage,
   setPendingRequestLanguage,
 } from '@/lib/request-language';
-import { getRunMessage, streamGeneratedBlockAudio } from './learning';
-import { attachSseBusinessResponseFallback } from '@/lib/request';
+import {
+  getRunMessage,
+  streamGeneratedBlockAudio,
+  transcribeFollowUp,
+} from './learning';
+import request, { attachSseBusinessResponseFallback } from '@/lib/request';
 
 jest.mock('sse.js', () => ({
   SSE: jest.fn().mockImplementation(() => ({
@@ -178,4 +182,26 @@ describe('getRunMessage language snapshot', () => {
       );
     },
   );
+});
+
+test.each([
+  ['audio/pcm', 'dictation.pcm'],
+  ['audio/x-shifu-opus', 'dictation.opus'],
+])('posts one %s recording with the matching filename', (type, name) => {
+  jest.mocked(request.post).mockClear();
+  const signal = new AbortController().signal;
+  transcribeFollowUp(
+    {
+      shifuBid: 'course',
+      outlineBid: 'lesson',
+      elementBid: 'anchor',
+      preview: false,
+    },
+    new Blob(['sample'], { type }),
+    signal,
+  );
+  expect(request.post).toHaveBeenCalledTimes(1);
+  const [, body, options] = jest.mocked(request.post).mock.calls[0];
+  expect((body as FormData).get('file')).toMatchObject({ name, type, size: 6 });
+  expect(options?.signal).toBe(signal);
 });

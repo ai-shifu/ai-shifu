@@ -124,6 +124,8 @@ describe('C preview layout', () => {
     course_avatar: '',
     course_tts_enabled: true,
     default_listen_mode_enabled: false,
+    course_dictation_enabled: false,
+    course_dictation_opus: false,
     course_is_owner: isOwner,
   });
   const createDeferredCourseInfo = () => {

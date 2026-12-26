@@ -14,6 +14,7 @@ from flask import Config as FlaskConfig
 from flask import Flask
 
 from flaskr.common.client_ip import validate_trusted_proxy_cidrs
+from flaskr.common.numbered_models import DEFAULT_MODEL_INDEX, MODEL_INDEXES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -637,6 +638,15 @@ Default: "phone".""",
         ),
         group="llm",
     ),
+    "DASHSCOPE_WORKSPACE_ID": EnvVar(
+        name="DASHSCOPE_WORKSPACE_ID",
+        default="",
+        description=(
+            "Alibaba Cloud Model Studio Beijing workspace ID for DashScope "
+            "dictation. Use an API key from the same region in DASHSCOPE_API_KEY."
+        ),
+        group="dictation",
+    ),
     "VOLCENGINE_API_KEY": EnvVar(
         name="VOLCENGINE_API_KEY",
         default="",
@@ -900,6 +910,47 @@ Default: "phone".""",
         group="llm",
         required=False,
     ),
+    "DICTATION_ENABLED": EnvVar(
+        name="DICTATION_ENABLED",
+        default=False,
+        type=bool,
+        description="Offer dictation in courses that enable it. Requires a usable DICTATION_MODEL_1_ID.",
+        group="dictation",
+    ),
+    "DICTATION_USER_HOURLY_LIMIT": EnvVar(
+        name="DICTATION_USER_HOURLY_LIMIT",
+        default=30,
+        type=int,
+        description="Admitted transcription attempts per learner in a fixed UTC hour.",
+        group="dictation",
+    ),
+    "DICTATION_SITE_HOURLY_LIMIT": EnvVar(
+        name="DICTATION_SITE_HOURLY_LIMIT",
+        default=600,
+        type=int,
+        description="Admitted transcription attempts across the deployment in a fixed UTC hour.",
+        group="dictation",
+    ),
+    **{
+        f"DICTATION_MODEL_{index}_ID": EnvVar(
+            name=f"DICTATION_MODEL_{index}_ID",
+            description=(
+                "Default transcription binding in provider/model format. Required to enable dictation."
+                if index == DEFAULT_MODEL_INDEX
+                else f"Optional dictation binding {index} in provider/model format."
+            ),
+            group="dictation",
+        )
+        for index in MODEL_INDEXES
+    },
+    **{
+        f"DICTATION_MODEL_{index}_NAME": EnvVar(
+            name=f"DICTATION_MODEL_{index}_NAME",
+            description=f"Optional label for dictation slot {index}. Uses the configured ID when blank.",
+            group="dictation",
+        )
+        for index in MODEL_INDEXES
+    },
     "LLM_MODEL_1_NAME": EnvVar(
         name="LLM_MODEL_1_NAME",
         description="Optional display name for course model 1. Uses LLM_MODEL_1_ID when unset or blank.",

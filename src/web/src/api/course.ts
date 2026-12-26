@@ -97,6 +97,8 @@ export const getCourseInfo = async (
       course_teacher_avatar: res.avatar,
       course_avatar: res.avatar,
       course_tts_enabled: !!res?.tts_enabled,
+      course_dictation_enabled: res?.dictation_enabled === true,
+      course_dictation_opus: res?.dictation_opus === true,
       default_listen_mode_enabled: !!res?.default_listen_mode_enabled,
       course_is_owner: res?.is_owner === true,
     };
