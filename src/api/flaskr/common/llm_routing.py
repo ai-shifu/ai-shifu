@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -85,8 +86,15 @@ def register_extra_providers() -> list[str]:
 
 
 def _builtin_provider_names() -> frozenset[str]:
+    # LiteLLM exposes a mutable list of string enums. Key the derived names
+    # by its contents, so registrations are visible without caching routes.
+    return _provider_names(tuple(getattr(litellm, "provider_list", None) or ()))
+
+
+@lru_cache(maxsize=4)
+def _provider_names(providers: tuple[str, ...]) -> frozenset[str]:
     names = set()
-    for provider in getattr(litellm, "provider_list", None) or ():
+    for provider in providers:
         name = getattr(provider, "value", provider)
         if isinstance(name, str) and name:
             names.add(name)
@@ -195,13 +203,23 @@ def _normalize_credential_envs() -> None:
     """
     # Resolve every reference against one snapshot, so removing a blank
     # variable cannot leave a reference to it unexpanded.
-    snapshot = dict(os.environ)
+    # Snapshot only credential values. Noncredential settings only need
+    # decoding if a credential actually references them.
+    snapshot = {
+        name: value
+        for name in os.environ
+        if name.endswith(_CREDENTIAL_ENV_SUFFIXES)
+        and (value := os.environ.get(name)) is not None
+    }
     updates: dict[str, str | None] = {}
     for name, value in snapshot.items():
-        if not name.endswith(_CREDENTIAL_ENV_SUFFIXES):
-            continue
         expanded = _ENV_REFERENCE.sub(
-            lambda match: snapshot.get(match.group(1), match.group(0)), value
+            lambda match: (
+                snapshot[match.group(1)]
+                if match.group(1) in snapshot
+                else os.environ.get(match.group(1), match.group(0))
+            ),
+            value,
         ).strip()
         if not expanded:
             updates[name] = None
