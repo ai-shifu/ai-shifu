@@ -198,6 +198,9 @@ class LearnShifuInfoDTO(BaseModel):
     dictation_enabled: bool = Field(
         default=False, description="Course dictation is available"
     )
+    dictation_opus: bool = Field(
+        default=False, description="The course accepts compressed dictation uploads"
+    )
     tts_enabled: bool = Field(default=False, description="tts enabled")
     default_listen_mode_enabled: bool = Field(
         default=False,
@@ -217,6 +220,7 @@ class LearnShifuInfoDTO(BaseModel):
         default_listen_mode_enabled: bool = False,
         is_owner: bool = False,
         dictation_enabled: bool = False,
+        dictation_opus: bool = False,
     ) -> None:
         """Build the learner-facing course information payload."""
         super().__init__(
@@ -227,6 +231,7 @@ class LearnShifuInfoDTO(BaseModel):
             avatar=avatar,
             price=price,
             dictation_enabled=dictation_enabled,
+            dictation_opus=dictation_opus,
             tts_enabled=tts_enabled,
             default_listen_mode_enabled=default_listen_mode_enabled,
             is_owner=is_owner,
@@ -242,6 +247,7 @@ class LearnShifuInfoDTO(BaseModel):
             "avatar": self.avatar,
             "price": self.price,
             "dictation_enabled": self.dictation_enabled,
+            "dictation_opus": self.dictation_opus,
             "tts_enabled": self.tts_enabled,
             "default_listen_mode_enabled": self.default_listen_mode_enabled,
             "is_owner": self.is_owner,

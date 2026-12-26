@@ -25,6 +25,12 @@ from flaskr.service.metering.consts import (
 )
 from redis.exceptions import RedisError
 
+try:
+    import opuslib_next as _opus
+except Exception:
+    # The binding raises a plain Exception when native libopus is missing.
+    _opus = None
+
 if TYPE_CHECKING:
     from flask import Flask
     from flaskr.api.dictation import ResolvedDictationModel
@@ -35,6 +41,10 @@ SAMPLE_RATE = 16_000
 MAX_PCM_BYTES = SAMPLE_RATE * 2 * 120
 MAX_MULTIPART_BYTES = MAX_PCM_BYTES + 64 * 1024
 _MIN_PCM_BYTES = SAMPLE_RATE * 2 // 4
+_OPUS_SAMPLE_COUNT_BYTES = 4
+_OPUS_PACKET_BYTES = 50
+_OPUS_PACKET_SAMPLES = 640
+_OPUS_DELAY = 104  # 6.5 ms of encoder lookahead at 16 kHz
 _EXECUTION_SECONDS = 30
 # Timed-out adapters keep their slot until they return. No queued PCM uploads.
 _PROVIDER_CAPACITY = BoundedSemaphore(8)
@@ -112,11 +122,53 @@ def reserve_dictation(app: Flask, user_bid: str) -> None:
         raise_error("server.common.operationFailed")
 
 
+def supports_opus() -> bool:
+    """Advertise compressed uploads only where they can be decoded."""
+    return _opus is not None
+
+
+def _read_opus(recording: FileStorage) -> bytes:
+    if _opus is None:
+        raise_param_error("file")
+    samples = int.from_bytes(recording.read(_OPUS_SAMPLE_COUNT_BYTES), "little")
+    if not _MIN_PCM_BYTES <= 2 * samples <= MAX_PCM_BYTES:
+        raise_param_error("file")
+    packets = (samples + _OPUS_DELAY + _OPUS_PACKET_SAMPLES - 1) // _OPUS_PACKET_SAMPLES
+    size = packets * _OPUS_PACKET_BYTES
+    data = recording.read(size + 1)
+    if len(data) != size:
+        raise_param_error("file")
+
+    pcm = bytearray()
+    try:
+        decoder = _opus.Decoder(SAMPLE_RATE, 1)
+        for i in range(0, size, _OPUS_PACKET_BYTES):
+            packet = data[i : i + _OPUS_PACKET_BYTES]
+            if packet[0] & 4:  # Stereo flag in the Opus TOC byte.
+                raise_param_error("file")
+            frame = decoder.decode(packet, _OPUS_PACKET_SAMPLES)
+            if len(frame) != 2 * _OPUS_PACKET_SAMPLES:
+                raise_param_error("file")
+            pcm.extend(frame)
+    except _opus.OpusError:
+        raise_param_error("file")
+
+    # Remove codec priming and the final packet's padding. A silent input
+    # can decode to small nonzero samples due to quantization.
+    audio = memoryview(pcm)[2 * _OPUS_DELAY : 2 * (_OPUS_DELAY + samples)]
+    if not any(abs(sample) > 8 for sample in audio.cast("h")):
+        raise_param_error("file")
+    return bytes(audio)
+
+
 def _validated_wav(recording: FileStorage) -> bytes:
     try:
-        if recording.mimetype != "audio/pcm":
+        if recording.mimetype == "audio/x-shifu-opus":
+            pcm = _read_opus(recording)
+        elif recording.mimetype == "audio/pcm":
+            pcm = recording.read(MAX_PCM_BYTES + 1)
+        else:
             raise_param_error("file")
-        pcm = recording.read(MAX_PCM_BYTES + 1)
         if (
             not _MIN_PCM_BYTES <= len(pcm) <= MAX_PCM_BYTES
             or len(pcm) % 2
@@ -170,7 +222,7 @@ def transcribe_recording(
     recording: FileStorage,
     model: ResolvedDictationModel,
 ) -> str:
-    """Validate PCM, admit one invocation and deliver only trimmed text."""
+    """Validate a recording, admit one invocation and deliver only trimmed text."""
     wav = _validated_wav(recording)
     if not _PROVIDER_CAPACITY.acquire(blocking=False):
         raise_error("server.common.operationFailed")

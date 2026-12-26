@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { checkDictationLayout, layouts } from './dictation-layout';
+import { expectOpusUpload, startOpusRecording } from './dictation-opus';
 
 const courseId = 'fixture-course';
 const lessonId = 'fixture-lesson';
@@ -28,6 +29,7 @@ const lesson = {
 type Fixtures = {
   microphone?: 'speech' | 'silence' | 'denied';
   courseEnabled?: boolean;
+  opus?: boolean;
   lessonEnabled?: boolean;
   locale?: string;
   history?: (typeof record & { user_input?: string })[];
@@ -115,6 +117,7 @@ async function openAnswer(
       get dictation_enabled() {
         return options.courseEnabled ?? true;
       },
+      dictation_opus: options.opus,
       default_listen_mode_enabled: false,
       is_owner: false,
     },
@@ -257,6 +260,7 @@ for (const mode of ['read', 'listen'] as const) {
       /name="input_kind"\r\n\r\ninteraction/,
     );
     expect(uploads[0].toString()).toContain('fixture-interaction');
+    expect(uploads[0].toString()).toContain('audio/pcm');
     expect(answers).toEqual([]);
     expect(await capture()).toEqual({ opens: 1, stops: 1 });
   });
@@ -304,6 +308,23 @@ for (const mode of ['read', 'listen'] as const) {
     await expect(mic).toBeEnabled();
   });
 }
+
+test('a compatible course receives one compact recording after Stop', async ({
+  page,
+}) => {
+  const { draft, mic, stop, uploads, answers, capture } = await openAnswer(
+    page,
+    'read',
+    { opus: true },
+  );
+  await startOpusRecording(page, mic, stop);
+  expect(uploads).toHaveLength(0);
+  await stop.click();
+  await expect(draft).toHaveValue('spoken words');
+  expectOpusUpload(uploads);
+  expect(answers).toEqual([]);
+  expect(await capture()).toEqual({ opens: 1, stops: 1 });
+});
 
 test('reloading a resumed lesson reads each publication without resetting history', async ({
   page,

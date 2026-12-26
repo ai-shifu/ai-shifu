@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { checkDictationLayout, layouts } from './dictation-layout';
+import { expectOpusUpload, startOpusRecording } from './dictation-opus';
 
 const courseId = 'fixture-course';
 const lessonId = 'fixture-lesson';
@@ -28,6 +29,7 @@ type Fixtures = {
   live?: boolean;
   microphone?: 'speech' | 'silence' | 'denied';
   courseEnabled?: boolean;
+  opus?: boolean;
   lessonEnabled?: boolean;
   locale?: string;
   transcribe?: (route: Route) => Promise<void>;
@@ -107,6 +109,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
       price: 0,
       tts_enabled: true,
       dictation_enabled: options.courseEnabled ?? true,
+      dictation_opus: options.opus,
       default_listen_mode_enabled: false,
       is_owner: false,
     },
@@ -256,6 +259,22 @@ test('Send submits combined text once after repeated activation', async ({
       ],
     ]);
   expect(uploads).toHaveLength(1);
+  expect(await capture()).toEqual({ opens: 1, stops: 1 });
+});
+
+test('a compatible course receives one compact recording when sending a question', async ({
+  page,
+}) => {
+  const { draft, mic, stop, send, uploads, questions, capture } = await openAsk(
+    page,
+    { opus: true },
+  );
+  await draft.fill('My question');
+  await startOpusRecording(page, mic, stop);
+  expect(uploads).toHaveLength(0);
+  await send.click();
+  await expect.poll(() => questions).toEqual([['My question spoken words']]);
+  expectOpusUpload(uploads);
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });
 

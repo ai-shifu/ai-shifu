@@ -207,6 +207,7 @@ export default function ChatLayout({
   const urlModeParam = parseLearningModeQueryParam(queryMode);
   const hasListenModeOverride = listenModeParam !== null;
   const [courseDictationEnabled, setCourseDictationEnabled] = useState(false);
+  const [courseDictationOpus, setCourseDictationOpus] = useState(false);
   const hideCourseDictation = useCallback(
     () => setCourseDictationEnabled(false),
     [],
@@ -557,6 +558,7 @@ export default function ChatLayout({
             defaultListenModeEnabled: resp.default_listen_mode_enabled ?? null,
           });
           setCourseDictationEnabled(resp.course_dictation_enabled);
+          setCourseDictationOpus(resp.course_dictation_opus);
           setLoadedCourseVersion(courseVersion);
           updateIsCurrentUserCourseOwner(resp.course_is_owner === true);
           if (isPreviewMode) {
@@ -689,6 +691,7 @@ export default function ChatLayout({
       <UserProvider key={courseVersion}>
         <DictationAvailability
           enabled={courseSettingsMatchStorage && courseDictationEnabled}
+          opus={courseDictationOpus}
           onUnavailable={hideCourseDictation}
         >
           {children}

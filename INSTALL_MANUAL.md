@@ -557,10 +557,31 @@ explanation and never retries the upload.
 
 ### Audio handling
 
-The learner path accepts one recording of mono 16 kHz PCM16 from 250 milliseconds
-through 120 seconds. The browser uses the same origin as the lesson. For split
-deployments, set `HOST_URL` to the learner site's origin. The API wraps the
-samples in WAV and sends them to the provider selected for that request.
+The browser captures one mono 16 kHz PCM16 recording from 250 milliseconds
+through 120 seconds. Audio stays local until Stop, Send or the recording limit.
+The browser uses the same origin as the lesson. For split deployments, set
+`HOST_URL` to the learner site's origin.
+
+For recordings of at least one second, compatible browsers compress the audio
+locally with Opus at 10 kbit/s. This makes a ten-second upload about 12.6 kB
+instead of 320 kB. Compression is lossy and can change the transcription.
+The API checks the duration, packet sizes and decoded samples before quota
+admission. Both upload formats produce a mono 16 kHz WAV for the selected
+provider.
+
+Deploy all API workers before the Web update. The API image includes
+libopus through FFmpeg. For a native install, install `libopus0` on Debian
+or `opus` on macOS and update the Python requirements.
+
+Only an enabled course with a working decoder advertises
+`dictation_opus: true`. Keep decoder support consistent across workers. For
+rollback, revert the Web build first and let existing pages refresh before
+removing decoder support.
+
+Older clients, older APIs that omit the field, unsupported encoders and
+short recordings continue to use `audio/pcm`. Encoding failures fall back
+locally before upload. A failed upload is never retried in another format.
+
 nginx and the API can use bounded temporary files while receiving a
 multipart upload. They release the files as the request ends.
 An invocation already sent to a provider can finish after the learner leaves.

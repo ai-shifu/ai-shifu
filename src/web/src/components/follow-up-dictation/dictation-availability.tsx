@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
 type Availability = {
   enabled: boolean;
+  opus: boolean;
   onUnavailable?: () => void;
 };
 
@@ -9,10 +10,12 @@ const DictationContext = createContext<Availability | null>(null);
 
 export function DictationAvailability({
   enabled,
+  opus,
   onUnavailable,
   children,
 }: {
   enabled?: boolean | null;
+  opus?: boolean;
   onUnavailable?: () => void;
   children: ReactNode;
 }) {
@@ -22,9 +25,10 @@ export function DictationAvailability({
   const value = useMemo(
     () => ({
       enabled: course ? course.enabled && enabled !== false : enabled === true,
+      opus: course ? course.opus && opus !== false : opus === true,
       onUnavailable: course?.onUnavailable ?? onUnavailable,
     }),
-    [course, enabled, onUnavailable],
+    [course, enabled, opus, onUnavailable],
   );
   return (
     <DictationContext.Provider value={value}>
@@ -35,6 +39,10 @@ export function DictationAvailability({
 
 export function useDictationEnabled() {
   return useContext(DictationContext)?.enabled === true;
+}
+
+export function useDictationOpus() {
+  return useContext(DictationContext)?.opus === true;
 }
 
 export function useDictationRejectionHandler() {

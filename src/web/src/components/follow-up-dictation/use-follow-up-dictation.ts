@@ -14,7 +14,11 @@ import { toast } from '@/hooks/use-toast';
 import { useUserStore } from '@/store/use-user-store';
 import { tokenTool } from '@/lib/shifu/token-storage';
 import { subscribeToTrackingIdentityReplacement } from '@/lib/tracking';
-import { useDictationRejectionHandler } from './dictation-availability';
+import {
+  useDictationOpus,
+  useDictationRejectionHandler,
+} from './dictation-availability';
+import { createDictationOpusEncoder } from './dictation-opus';
 
 type Phase = 'idle' | 'starting' | 'recording' | 'transcribing';
 type Action = 'stop' | 'send';
@@ -29,6 +33,7 @@ const DICTATION_DISABLED = 4025;
 const DICTATION_UNAVAILABLE = 4026;
 const MAX_CAPTURE_SECONDS = 120;
 const PCM_BYTES_PER_SECOND = 16000 * 2;
+const PCM_CHUNK_BYTES = PCM_BYTES_PER_SECOND * 10;
 const MIN_PCM_BYTES = PCM_BYTES_PER_SECOND / 4;
 const MAX_PCM_BYTES = MAX_CAPTURE_SECONDS * PCM_BYTES_PER_SECOND;
 const UPLOAD_TIMEOUT_MS = 45000;
@@ -60,6 +65,7 @@ export function useFollowUpDictation({
 }) {
   const { t } = useTranslation();
   const onUnavailable = useDictationRejectionHandler();
+  const opusEnabled = useDictationOpus();
   const learnerId = useUserStore(state => state.userInfo?.user_id);
   const isAnswer = target.inputKind === 'interaction';
   const { trackEvent } = useTracking();
@@ -148,10 +154,13 @@ export function useFollowUpDictation({
     const controller = new AbortController();
     const { signal } = controller;
     let audio: LiveVoiceAskAudio | undefined;
+    let opus: ReturnType<typeof createDictationOpusEncoder>;
     let stream: MediaStream | undefined;
     let timer: number | undefined;
     let action: Action | 'none' = 'none';
+    const chunks: Blob[] = [];
     const parts: ArrayBuffer[] = [];
+    let stagedBytes = 0;
     let bytes = 0;
     let voiced = false;
     levels.current = [];
@@ -186,8 +195,11 @@ export function useFollowUpDictation({
       current.current = null;
       unsubscribeFromIdentity();
       controller.abort();
+      opus?.close();
+      opus = undefined;
       release();
       parts.length = 0;
+      chunks.length = 0;
       levels.current = [];
       setPhase('idle');
       track(outcome);
@@ -234,14 +246,21 @@ export function useFollowUpDictation({
       action = intent;
       setPhase('transcribing');
       try {
-        await audio.finishCapture(signal);
+        if (bytes < MAX_PCM_BYTES) await audio.finishCapture(signal);
         if (stale()) return;
         release();
         if (!voiced || bytes < MIN_PCM_BYTES) return end('cancelled');
-        const pcm = new Blob(parts, { type: 'audio/pcm' });
+        let recording: Blob | undefined;
+        if (opus) {
+          recording = await opus.finish();
+          opus = undefined;
+          if (stale()) return;
+        }
+        recording ??= new Blob([...chunks, ...parts], { type: 'audio/pcm' });
+        chunks.length = 0;
         parts.length = 0;
         timer = window.setTimeout(() => end('failed'), UPLOAD_TIMEOUT_MS);
-        const result = await transcribeFollowUp(target, pcm, signal);
+        const result = await transcribeFollowUp(target, recording, signal);
         if (stale()) return;
         if (typeof result?.text !== 'string') return end('failed');
         const text = result.text.trim();
@@ -264,6 +283,7 @@ export function useFollowUpDictation({
       const remaining = MAX_PCM_BYTES - bytes;
       if (frame.byteLength > remaining) frame = frame.slice(0, remaining);
       parts.push(frame);
+      opus?.push(frame);
       bytes += frame.byteLength;
       const samples = new Int16Array(frame);
       let energy = 0;
@@ -272,7 +292,23 @@ export function useFollowUpDictation({
       if (rms > 0.003) voiced = true;
       levels.current.push(Math.min(1, Math.sqrt(rms * 6)));
       if (levels.current.length > 64) levels.current.shift();
-      if (bytes >= MAX_PCM_BYTES) void finish('stop');
+      if (bytes >= MAX_PCM_BYTES) {
+        void finish('stop');
+        return;
+      }
+      if (
+        voiced &&
+        action === 'none' &&
+        bytes - stagedBytes >= PCM_CHUNK_BYTES
+      ) {
+        try {
+          chunks.push(new Blob(parts));
+          stagedBytes = bytes;
+          parts.length = 0;
+        } catch (error) {
+          return end('failed', error);
+        }
+      }
     };
     const abort = () => end('cancelled');
     const unsubscribeFromIdentity =
@@ -309,6 +345,7 @@ export function useFollowUpDictation({
         }),
       ]);
       if (stale() || !audio || !stream) return;
+      if (opusEnabled) opus = createDictationOpusEncoder(MAX_PCM_BYTES / 2);
       audio.attachMicrophone(stream);
       stream
         .getAudioTracks()[0]

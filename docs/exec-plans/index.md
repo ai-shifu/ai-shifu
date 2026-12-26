@@ -98,6 +98,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Creator Dashboard Request Splitting](./completed/creator-dashboard-request-splitting.md)
 - [Regenerate editor Debug from a selected step](./completed/debug-regenerate-from-step.md)
 - [Device Authorization Skill Analytics](./completed/device-auth-skill-analytics.md)
+- [Reduce the wait for a dictated answer or question](./completed/dictation-latency.md)
 - [Check direct JSX wording in frontend CI](./completed/direct-jsx-wording.md)
 - [Reuse production Web Docker dependencies](./completed/docker-web-dependency-reuse.md)
 - [Domain-Based Site Branding](./completed/domain-based-site-branding.md)

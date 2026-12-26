@@ -17,14 +17,20 @@ export type DictationTarget = {
 
 export const transcribeFollowUp = (
   target: DictationTarget,
-  pcm: Blob,
+  recording: Blob,
   signal: AbortSignal,
 ): Promise<{ text: string }> => {
   const body = new FormData();
   body.append('anchor_element_bid', target.elementBid);
   if (target.inputKind) body.append('input_kind', target.inputKind);
   body.append('preview_mode', String(target.preview));
-  body.append('file', pcm, 'dictation.pcm');
+  body.append(
+    'file',
+    recording,
+    recording.type === 'audio/x-shifu-opus'
+      ? 'dictation.opus'
+      : 'dictation.pcm',
+  );
   return request.post(
     `/api/learn/shifu/${encodeURIComponent(target.shifuBid)}/follow-up/${encodeURIComponent(target.outlineBid)}/transcription`,
     body,
