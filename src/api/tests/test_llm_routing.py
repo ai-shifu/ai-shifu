@@ -539,3 +539,14 @@ def test_billing_identity_uses_litellm_provider_names(
         "dashscope",
         ["qwen-max", "dashscope/qwen-max"],
     )
+
+
+def test_provider_name_cache_observes_in_place_registry_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An edited provider list must be visible on the next resolution."""
+    providers = ["alpha"]
+    monkeypatch.setattr(llm_routing.litellm, "provider_list", providers)
+    assert llm_routing._builtin_provider_names() == {"alpha"}
+    providers[0] = "beta"
+    assert llm_routing._builtin_provider_names() == {"beta"}
