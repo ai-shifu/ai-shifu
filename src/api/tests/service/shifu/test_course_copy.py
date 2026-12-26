@@ -15,7 +15,7 @@ from flaskr.common import config as config_module
 from flaskr.dao import db
 from flaskr.i18n import _
 from flaskr.service.common.models import ERROR_CODE, AppError, raise_error
-from flaskr.service.learn.live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from flaskr.service.learn.live_ask_config import GEMINI_LIVE_MODEL_ID
 from flaskr.service.profile.models import Variable
 from flaskr.service.shifu.admin_operations.courses_transfer_copy import (
     copy_operator_course,
@@ -148,7 +148,6 @@ def _seed_course_with_outlines(
                 parent_bid="",
                 position="01",
                 prerequisite_item_bids="",
-                llm_system_prompt="Retired chapter teaching instructions",
                 ask_enabled_status=5103,
                 ask_llm_system_prompt="chapter ask",
                 content="",
@@ -164,7 +163,6 @@ def _seed_course_with_outlines(
                 parent_bid=chapter_bid,
                 position="0101",
                 prerequisite_item_bids="",
-                llm_system_prompt="Retired first lesson teaching instructions",
                 ask_enabled_status=5103,
                 ask_llm_system_prompt="lesson ask 1",
                 content="## Title\n\nLesson A content",
@@ -180,7 +178,6 @@ def _seed_course_with_outlines(
                 parent_bid=chapter_bid,
                 position="0102",
                 prerequisite_item_bids=lesson_a_bid,
-                llm_system_prompt="Retired second lesson teaching instructions",
                 ask_enabled_status=5103,
                 ask_llm_system_prompt="lesson ask 2",
                 content="## Title\n\nLesson B content",
@@ -328,16 +325,12 @@ def test_copy_course_allows_same_creator_and_clones_latest_draft(app: object) ->
         assert copied_draft.use_learner_language == 1
 
         assert len(copied_outlines) == 3
-        assert all(item.llm_system_prompt == "" for item in copied_outlines)
+        assert all(not hasattr(item, "llm_system_prompt") for item in copied_outlines)
         assert [item.ask_llm_system_prompt for item in copied_outlines] == [
             "chapter ask",
             "lesson ask 1",
             "lesson ask 2",
         ]
-        assert all(
-            item.llm_system_prompt
-            for item in DraftOutlineItem.query.filter_by(shifu_bid=shifu_bid, deleted=0)
-        )
         assert copied_by_title["第一章"].outline_item_bid != source_bids["chapter_bid"]
         assert copied_by_title["第一节"].outline_item_bid != source_bids["lesson_a_bid"]
         assert copied_by_title["第二节"].outline_item_bid != source_bids["lesson_b_bid"]
@@ -835,12 +828,12 @@ def test_copy_course_rejects_invalid_live_provider_contract(
     "primary_model",
     ["ultimate", "3", GEMINI_LIVE_MODEL_ID, "gemini-3.1-flash-live-preview"],
 )
-@pytest.mark.parametrize("follow_up_model", ["fast", GEMINI_LIVE_MODEL_ID])
+@pytest.mark.parametrize("ask_model", ["fast", GEMINI_LIVE_MODEL_ID])
 def test_copy_course_preserves_original_model_selections(
     app: object,
     monkeypatch: pytest.MonkeyPatch,
     primary_model: str,
-    follow_up_model: str,
+    ask_model: str,
 ) -> None:
     """Validate effective teaching selections while copying the original values."""
     from flaskr.api.llm import model_selection
@@ -857,11 +850,9 @@ def test_copy_course_preserves_original_model_selections(
     )
     resolve_model = Mock(side_effect=AssertionError("Copy must not route models"))
     monkeypatch.setattr(model_selection, "resolve_model_slot", resolve_model)
-    normalize_config = Mock(wraps=module.normalize_live_follow_up_course_config)
-    monkeypatch.setattr(
-        module, "normalize_live_follow_up_course_config", normalize_config
-    )
-    provider = "llm" if follow_up_model == GEMINI_LIVE_MODEL_ID else "dify"
+    normalize_config = Mock(wraps=module.normalize_live_ask_course_config)
+    monkeypatch.setattr(module, "normalize_live_ask_course_config", normalize_config)
+    provider = "llm" if ask_model == GEMINI_LIVE_MODEL_ID else "dify"
     shifu_bid = uuid.uuid4().hex[:32]
     creator_bid = uuid.uuid4().hex[:32]
     owner_email = _unique_email("selection-copy-owner")
@@ -873,7 +864,7 @@ def test_copy_course_preserves_original_model_selections(
         )
         source = DraftShifu.query.filter_by(shifu_bid=shifu_bid).one()
         source.llm = primary_model
-        source.ask_llm = follow_up_model
+        source.ask_llm = ask_model
         source.ask_provider_config = json.dumps(
             {"provider": provider, "mode": "provider_only", "config": {}}
         )
@@ -894,17 +885,15 @@ def test_copy_course_preserves_original_model_selections(
         copied_config = json.loads(copied.ask_provider_config)
         assert copied_config["provider"] == provider
         assert copied_config["config"] == (
-            {"live_voice": "Kore"} if follow_up_model == GEMINI_LIVE_MODEL_ID else {}
+            {"live_voice": "Kore"} if ask_model == GEMINI_LIVE_MODEL_ID else {}
         )
         assert copied.llm == source.llm == primary_model
-        assert copied.ask_llm == source.ask_llm == follow_up_model
+        assert copied.ask_llm == source.ask_llm == ask_model
         assert source.updated_at == source_updated_at
         assert all(not hasattr(row, "llm") for row in copied_outlines)
         assert all(not hasattr(row, "ask_llm") for row in copied_outlines)
     assert normalize_config.call_args.kwargs["course_model"] == (
         "3" if primary_model == "3" else "1"
     )
-    assert normalize_config.call_args.kwargs["course_follow_up_model"] == (
-        follow_up_model
-    )
+    assert normalize_config.call_args.kwargs["course_ask_model"] == (ask_model)
     resolve_model.assert_not_called()

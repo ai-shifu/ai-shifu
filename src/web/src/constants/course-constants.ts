@@ -26,7 +26,7 @@ export const INTERACTION_TYPE = {
   PHONE: 'phone', // Enter phone number
   CHECKCODE: 'checkcode', // Enter verification code
   ORDER: 'order', // Purchase course
-  ASK: 'ask', // Follow-up question
+  ASK: 'ask', // Question
   REQUIRE_LOGIN: 'require_login', // Requires login
   NONBLOCK_ORDER: 'nonblock_order', // Purchase dialog that keeps the conversation going
 };
@@ -42,7 +42,7 @@ export const INTERACTION_OUTPUT_TYPE = {
   CHECKCODE: 'checkcode', // Enter SMS verification code
   ORDER: 'order', // Purchase course
   NONBLOCK_ORDER: 'nonblock_order', // Purchase dialog that keeps the conversation going
-  ASK: 'ask', // Follow-up question
+  ASK: 'ask', // Question
   REQUIRE_LOGIN: 'require_login', // Requires login
   LOGIN: 'login', // Log in
 };
@@ -62,7 +62,7 @@ export const RESP_EVENT_TYPE = {
   ORDER_SUCCESS: 'order_success',
   USER_LOGIN: 'user_login', // User login succeeded
   PROFILE_UPDATE: 'profile_update', // User profile updated
-  ASK_MODE: 'ask_mode', // Follow-up question mode
+  ASK_MODE: 'ask_mode', // Ask mode
   TEACHER_AVATOR: 'teacher_avator', // Teacher avatar
   REQUIRE_LOGIN: 'require_login', // need to login
   ACTIVE: 'active', // ask activity

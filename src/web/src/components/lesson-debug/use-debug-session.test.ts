@@ -749,7 +749,7 @@ describe('useDebugSession helpers and business error rendering', () => {
           result.current.startRun({
             shifuBid,
             outlineBid: 'lesson-2',
-            mdflow: '继续讲解 {{示范知识点}}',
+            mdflow: '继续讲解学员在上一课选定的知识点。',
             variableValues: prepared,
             systemVariableKeys,
           }),
@@ -928,7 +928,7 @@ describe('useDebugSession helpers and business error rendering', () => {
         result.current.startRun({
           shifuBid,
           outlineBid: 'lesson-1',
-          mdflow: '继续讲解 {{示范知识点}}',
+          mdflow: '继续讲解学员之前选定的知识点。',
           variableValues: saved,
         }),
       );

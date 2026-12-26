@@ -50,7 +50,6 @@ class Deps:
 
     memory: dict[str, Any]  # session scope (mutated in place)
     user_memory: dict[str, Any]  # user scope (mutated in place)
-    listen_mode: bool = False
     uses_syntax: bool = False
     memory_updates: list[tuple[str, str, Any]] = field(
         default_factory=list
@@ -251,7 +250,7 @@ def _unescape(text: str) -> str:
 def script_options(script_text: str) -> dict[str, str]:
     """Map every option of the script's `?[...]` questions, as written, to what it means.
 
-    Split the way MarkdownFlow splits them: a leading variable binding and a trailing `...`
+    Split the way MarkdownFlow splits them: a leading question binding and a trailing `...`
     placeholder are not options, `||` separates the choices of a multiple choice and `|` those of
     a single one, and `//` separates what is shown from what is stored. Questions shown inside a
     code fence are examples, not questions. Both halves of `display//value` are entries of their
@@ -270,7 +269,7 @@ def script_options(script_text: str) -> dict[str, str]:
 def script_pauses(script_text: str) -> int:
     """Count the places the script pauses the lesson: a `?[...]` that is a single button.
 
-    One choice, no variable to store it in and no text box -- `?[继续]`, `?[准备好了//continue]` --
+    One choice, no bound question and no text box -- `?[继续]`, `?[准备好了//continue]` --
     is how MarkdownFlow writes "wait here until the learner goes on". A 1.0 lesson pauses there
     and nowhere else.
     """
@@ -1198,10 +1197,11 @@ async def interact(
     and omit `question`. Give the option a label. Pause only where the script asks you to wait,
     and present any preceding teaching before the button.
     For an ordinary answer interaction, ask the learner-facing question in visible prose first.
-    With a nonempty leading `{{...}}` or `%{{...}}` binding, set `question` to only its exact
-    inner text, trimming outer whitespace. Without a binding, use the full question from prose
-    for an answer control and omit `question` for other controls. Decide whether the control
-    collects an answer from its purpose in the script. When localizing a bound question, use
+    With a nonempty leading `{{...}}` binding, ask that exact question and set
+    `question` to the text inside the braces, trimming only outer whitespace.
+    Without a binding, use the full question from prose for an answer control and omit
+    `question` for other controls. Decide whether the control collects an answer from
+    its purpose in the script. When localizing a bound question, use
     `display_question` for the translation you presented. An accepted submission to a control
     with a nonempty `question` is stored under that value.
     Set `generated_control=true` only for a new answer control you created as a follow-up. Leave
@@ -1302,11 +1302,11 @@ async def interact(
         if variable is not None:
             normalized_variable = normalize_variable_name(variable)
             if normalized_variable is None:
-                message = "Use a nonblank variable name without control characters or a closing brace pair."
+                message = "Use a nonblank memory key without control characters or a closing brace pair."
                 raise ModelRetry(message)
             variable = normalized_variable
         if variable and variable.startswith(ctx.deps.memory_readonly_prefixes):
-            message = "This variable is a read-only reference. Ask using a local variable instead."
+            message = "This key is a read-only reference. Ask a question local to this course."
             raise ModelRetry(message)
         if ctx.deps.memory_keys is not None and variable not in ctx.deps.memory_keys:
             variable = None
@@ -1642,8 +1642,8 @@ async def interact(
         # Sent back instead, it is asked again in a form the host can show.
         msg = (
             f"The learner cannot be shown this question: {problem}. Call `interact` again "
-            "with the same question, rewriting what the problem names: every option must be "
-            "non-empty single-line text that preserves its authored meaning, and the variable must preserve the script's exact name."
+            "with the same question. For a bound answer, preserve the exact authored question "
+            "in `question`. Keep each option on one line with nonempty text and its original meaning."
         )
         raise ModelRetry(msg)
     ctx.deps.interaction_markup_pending = False
@@ -1809,8 +1809,8 @@ async def prepare_feedback_tool(
             "type": "string",
             "description": (
                 "For a checking correction, use the new follow-up question from prose. "
-                "Otherwise, with a nonempty leading {{...}} or %{{...}} binding, copy only its exact "
-                "inner text, trimming outer whitespace. For an unbound answer control, use "
+                "Otherwise, a leading {{...}} contains the authored question. "
+                "Copy it exactly, trimming only outer whitespace. For an unbound answer control, use "
                 "the full learner-facing question from prose. For other unbound controls, "
                 "omit this field. A nonempty value is the storage key for the accepted answer."
             ),
@@ -1923,10 +1923,10 @@ async def remember(
 ) -> str:
     """Store something about the learner.
 
-    `key` preserves the declared name's exact internal text; only surrounding whitespace is
-    trimmed. Spaces and punctuation are allowed, but internal control characters and `}}` are
+    Preserve the exact text of a declared `key`, trimming only surrounding whitespace.
+    Spaces and punctuation are allowed, but internal control characters and `}}` are
     not. `value` is the learner's own words or the concrete fact.
-    `scope="session"` (default) is for this script run (answers, collected variables);
+    `scope="session"` (default) is for this script run (answers and notes);
     `scope="user"` is for things that should follow the learner into future sessions
     (preferences, stable facts, requests like "keep answers short"). Overwrites an existing key.
 

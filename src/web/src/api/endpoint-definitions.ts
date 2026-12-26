@@ -254,9 +254,10 @@ const api = {
     'GET /shifu/admin/operations/courses/{shifu_bid}/credit-usages/details',
   getAdminOperationCourseRatings:
     'GET /shifu/admin/operations/courses/{shifu_bid}/ratings',
-  getAdminOperationCourseFollowUps:
+  // Ask list and detail requests retain the original paths for older servers.
+  getAdminOperationCourseAsks:
     'GET /shifu/admin/operations/courses/{shifu_bid}/follow-ups',
-  getAdminOperationCourseFollowUpDetail:
+  getAdminOperationCourseAskDetail:
     'GET /shifu/admin/operations/courses/{shifu_bid}/follow-ups/{generated_block_bid}/detail',
   getAdminOperationCourseChapterDetail:
     'GET /shifu/admin/operations/courses/{shifu_bid}/chapters/{outline_item_bid}/detail',
@@ -276,8 +277,8 @@ const api = {
   getDashboardCourseDetail: 'GET /dashboard/shifus/{shifu_bid}/detail',
   getDashboardCourseLearners: 'GET /dashboard/shifus/{shifu_bid}/learners',
   getDashboardCourseRatings: 'GET /dashboard/shifus/{shifu_bid}/ratings',
-  getDashboardCourseFollowUps: 'GET /dashboard/shifus/{shifu_bid}/follow-ups',
-  getDashboardCourseFollowUpDetail:
+  getDashboardCourseAsks: 'GET /dashboard/shifus/{shifu_bid}/follow-ups',
+  getDashboardCourseAskDetail:
     'GET /dashboard/shifus/{shifu_bid}/follow-ups/{generated_block_bid}/detail',
 
   // billing creator api

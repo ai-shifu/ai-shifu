@@ -42,7 +42,7 @@ describe('LessonPdfDownloadButton', () => {
     render(
       <LessonPdfDownloadButton
         isContentReady={false}
-        isFollowUpStreaming={false}
+        isAskStreaming={false}
         isPreparing={false}
         onDownload={onDownload}
       />,
@@ -69,7 +69,7 @@ describe('LessonPdfDownloadButton', () => {
     render(
       <LessonPdfDownloadButton
         isContentReady={true}
-        isFollowUpStreaming={true}
+        isAskStreaming={true}
         isPreparing={false}
         onDownload={onDownload}
       />,
@@ -89,7 +89,7 @@ describe('LessonPdfDownloadButton', () => {
     });
     expect(button).toHaveFocus();
     expect(
-      await screen.findAllByText('module.chat.lessonPdfFollowUpInProgress'),
+      await screen.findAllByText('module.chat.lessonPdfAskInProgress'),
     ).not.toHaveLength(0);
   });
 
@@ -99,7 +99,7 @@ describe('LessonPdfDownloadButton', () => {
     render(
       <LessonPdfDownloadButton
         isContentReady={true}
-        isFollowUpStreaming={false}
+        isAskStreaming={false}
         isPreparing={false}
         onDownload={onDownload}
       />,
@@ -124,7 +124,7 @@ describe('LessonPdfDownloadButton', () => {
     render(
       <LessonPdfDownloadButton
         isContentReady={true}
-        isFollowUpStreaming={false}
+        isAskStreaming={false}
         isPreparing={true}
         onDownload={jest.fn()}
       />,
@@ -142,7 +142,7 @@ describe('compact header lesson PDF action', () => {
   const printLessonPdf = jest.fn();
   const readyAction: LessonPdfDownloadAction = {
     lessonId: 'lesson-1',
-    isFollowUpStreaming: false,
+    isAskStreaming: false,
     isPreparing: false,
     onDownload: printLessonPdf,
   };
@@ -184,9 +184,9 @@ describe('compact header lesson PDF action', () => {
       name: 'module.chat.lessonPdfDownload',
     },
     {
-      state: 'waiting for follow-up',
+      state: 'waiting for Ask',
       lessonId: 'lesson-1',
-      action: { ...readyAction, isFollowUpStreaming: true },
+      action: { ...readyAction, isAskStreaming: true },
       name: 'module.chat.lessonPdfDownload',
     },
     {

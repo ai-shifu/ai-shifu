@@ -72,18 +72,18 @@ def build_listen_elements_from_legacy_record(
             )
             continue
 
-        is_follow_up = block_type in (BlockType.ASK, BlockType.ANSWER)
+        is_ask = block_type in (BlockType.ASK, BlockType.ANSWER)
 
-        if is_follow_up and not last_anchor_element_bid:
-            # Follow-up blocks need a main-timeline anchor so the frontend can
+        if is_ask and not last_anchor_element_bid:
+            # Ask blocks need a main-timeline anchor so the frontend can
             # attach them to the ask drawer. If we don't have one yet, drop the
             # record rather than rendering it as stray main-timeline text.
             continue
 
         role = "student" if block_type == BlockType.ASK else "teacher"
 
-        if is_follow_up:
-            follow_up_element_type = _element_type_for_block(block_type)
+        if is_ask:
+            ask_element_type = _element_type_for_block(block_type)
             max_index += 1
             elements.append(
                 ElementDTO(
@@ -92,8 +92,8 @@ def build_listen_elements_from_legacy_record(
                     generated_block_bid=record.generated_block_bid,
                     element_index=max_index,
                     role=role,
-                    element_type=follow_up_element_type,
-                    element_type_code=_element_type_code(follow_up_element_type),
+                    element_type=ask_element_type,
+                    element_type_code=_element_type_code(ask_element_type),
                     change_type=ElementChangeType.RENDER,
                     is_renderable=False,
                     is_navigable=0,

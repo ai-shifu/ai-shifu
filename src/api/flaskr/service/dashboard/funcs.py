@@ -15,18 +15,18 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import CreditLedgerEntry
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.dashboard.dtos import (
+    DashboardCourseAskCurrentRecordDTO,
+    DashboardCourseAskDetailBasicInfoDTO,
+    DashboardCourseAskDetailDTO,
+    DashboardCourseAskItemDTO,
+    DashboardCourseAskListDTO,
+    DashboardCourseAskSummaryDTO,
+    DashboardCourseAskTimelineItemDTO,
     DashboardCourseDetailBasicInfoDTO,
     DashboardCourseDetailDTO,
     DashboardCourseDetailLearnerItemDTO,
     DashboardCourseDetailLearnersDTO,
     DashboardCourseDetailMetricsDTO,
-    DashboardCourseFollowUpCurrentRecordDTO,
-    DashboardCourseFollowUpDetailBasicInfoDTO,
-    DashboardCourseFollowUpDetailDTO,
-    DashboardCourseFollowUpItemDTO,
-    DashboardCourseFollowUpListDTO,
-    DashboardCourseFollowUpSummaryDTO,
-    DashboardCourseFollowUpTimelineItemDTO,
     DashboardCourseLearningModeMetricDTO,
     DashboardCourseRatingItemDTO,
     DashboardCourseRatingListDTO,
@@ -36,13 +36,13 @@ from flaskr.service.dashboard.dtos import (
     DashboardEntrySummaryDTO,
 )
 from flaskr.service.learn.api import (
-    build_course_follow_up_base_subquery,
-    build_follow_up_source_status_map,
-    build_follow_up_user_keyword_filter,
+    build_ask_source_status_map,
+    build_ask_user_keyword_filter,
+    build_course_ask_base_subquery,
+    load_ask_groups_for_progress_record,
     load_course_learned_lesson_count_map,
-    load_follow_up_groups_for_progress_record,
-    resolve_follow_up_answer_content,
-    resolve_follow_up_matching_outline_bids,
+    resolve_ask_answer_content,
+    resolve_ask_matching_outline_bids,
 )
 from flaskr.service.learn.const import ROLE_STUDENT
 from flaskr.service.learn.models import (
@@ -104,7 +104,7 @@ class _DashboardEntryMetrics:
 
 
 DASHBOARD_COURSE_LEARNER_PAGE_SIZE_MAX = 100
-DASHBOARD_COURSE_FOLLOW_UP_PAGE_SIZE_MAX = 100
+DASHBOARD_COURSE_ASK_PAGE_SIZE_MAX = 100
 DASHBOARD_COURSE_RATING_PAGE_SIZE_MAX = 100
 COURSE_STATUS_PUBLISHED = "published"
 COURSE_STATUS_UNPUBLISHED = "unpublished"
@@ -586,11 +586,11 @@ def _load_dashboard_course_completed_learner_bids(
         has_completed_record = any(
             record_status == LEARN_STATUS_COMPLETED for record_status in record_statuses
         )
-        has_reset_with_follow_up_record = any(
+        has_reset_with_ask_record = any(
             record_status == LEARN_STATUS_RESET
             for record_status in record_statuses[:-1]
         )
-        if not has_completed_record and not has_reset_with_follow_up_record:
+        if not has_completed_record and not has_reset_with_ask_record:
             continue
 
         completed_outline_bids = completed_leaf_bids_by_user.setdefault(
@@ -1055,10 +1055,10 @@ def _build_dashboard_course_learners(
         .group_by(LearnProgressRecord.user_bid)
         .subquery()
     )
-    follow_up_count_subquery = (
+    ask_count_subquery = (
         db.session.query(
             LearnGeneratedBlock.user_bid.label("user_bid"),
-            db.func.count(LearnGeneratedBlock.id).label("follow_up_count"),
+            db.func.count(LearnGeneratedBlock.id).label("ask_count"),
         )
         .filter(
             LearnGeneratedBlock.shifu_bid == normalized_shifu_bid,
@@ -1129,9 +1129,9 @@ def _build_dashboard_course_learners(
             joined_at_expression.label("joined_at"),
             learned_lesson_count_expression.label("learned_lesson_count"),
             db.func.coalesce(
-                follow_up_count_subquery.c.follow_up_count,
+                ask_count_subquery.c.ask_count,
                 0,
-            ).label("follow_up_count"),
+            ).label("ask_count"),
             learning_status_expression.label("learning_status"),
         )
         .select_from(learner_source)
@@ -1151,8 +1151,8 @@ def _build_dashboard_course_learners(
             joined_at_subquery.c.user_bid == learner_source.c.user_bid,
         )
         .outerjoin(
-            follow_up_count_subquery,
-            follow_up_count_subquery.c.user_bid == learner_source.c.user_bid,
+            ask_count_subquery,
+            ask_count_subquery.c.user_bid == learner_source.c.user_bid,
         )
         .outerjoin(
             learned_lesson_count_subquery,
@@ -1232,7 +1232,7 @@ def _build_dashboard_course_learners(
                 learned_lesson_count=int(getattr(row, "learned_lesson_count", 0) or 0),
                 total_lesson_count=total_lesson_count,
                 learning_status=str(getattr(row, "learning_status", "") or ""),
-                follow_up_count=int(getattr(row, "follow_up_count", 0) or 0),
+                follow_up_count=int(getattr(row, "ask_count", 0) or 0),
                 last_learning_at=last_learning_at,
                 joined_at=joined_at,
             )
@@ -1278,7 +1278,7 @@ def _validate_dashboard_date_range(
         raise_param_error(f"{start_param_name}/{end_param_name}")
 
 
-def build_dashboard_course_follow_ups(
+def build_dashboard_course_asks(
     app: Flask,
     user_id: str,
     shifu_bid: str,
@@ -1292,8 +1292,8 @@ def build_dashboard_course_follow_ups(
     start_time: str | None = None,
     end_time: str | None = None,
     timezone_name: str | None = None,
-) -> DashboardCourseFollowUpListDTO:
-    """Build dashboard course follow ups."""
+) -> DashboardCourseAskListDTO:
+    """Build dashboard course questions."""
     _ = timezone_name
     with app.app_context():
         normalized_shifu_bid = str(shifu_bid or "").strip()
@@ -1306,33 +1306,33 @@ def build_dashboard_course_follow_ups(
         safe_page_index = max(int(page_index or 1), 1)
         safe_page_size = min(
             max(int(page_size or 20), 1),
-            DASHBOARD_COURSE_FOLLOW_UP_PAGE_SIZE_MAX,
+            DASHBOARD_COURSE_ASK_PAGE_SIZE_MAX,
         )
         outline_items = _load_dashboard_course_outline_items(normalized_shifu_bid)
         outline_context_map = _build_course_outline_context_map(outline_items)
 
-        follow_up_base = build_course_follow_up_base_subquery(normalized_shifu_bid)
+        ask_base = build_course_ask_base_subquery(normalized_shifu_bid)
         full_summary_row = db.session.query(
-            db.func.count(follow_up_base.c.id).label("follow_up_count"),
+            db.func.count(ask_base.c.id).label("ask_count"),
             db.func.count(
-                db.func.distinct(db.func.nullif(follow_up_base.c.user_bid, ""))
+                db.func.distinct(db.func.nullif(ask_base.c.user_bid, ""))
             ).label("user_count"),
             db.func.count(
-                db.func.distinct(db.func.nullif(follow_up_base.c.outline_item_bid, ""))
+                db.func.distinct(db.func.nullif(ask_base.c.outline_item_bid, ""))
             ).label("lesson_count"),
-            db.func.max(follow_up_base.c.created_at).label("latest_follow_up_at"),
+            db.func.max(ask_base.c.created_at).label("latest_ask_at"),
         ).one()
-        full_summary = DashboardCourseFollowUpSummaryDTO(
-            follow_up_count=int(getattr(full_summary_row, "follow_up_count", 0) or 0),
+        full_summary = DashboardCourseAskSummaryDTO(
+            follow_up_count=int(getattr(full_summary_row, "ask_count", 0) or 0),
             user_count=int(getattr(full_summary_row, "user_count", 0) or 0),
             lesson_count=int(getattr(full_summary_row, "lesson_count", 0) or 0),
-            latest_follow_up_at=getattr(full_summary_row, "latest_follow_up_at", None),
+            latest_follow_up_at=getattr(full_summary_row, "latest_ask_at", None),
         )
-        user_keyword_filter = build_follow_up_user_keyword_filter(
-            follow_up_base.c.user_bid,
+        user_keyword_filter = build_ask_user_keyword_filter(
+            ask_base.c.user_bid,
             str(keyword or "").strip(),
         )
-        matching_outline_item_bids = resolve_follow_up_matching_outline_bids(
+        matching_outline_item_bids = resolve_ask_matching_outline_bids(
             outline_context_map,
             str(chapter_keyword or "").strip().lower(),
         )
@@ -1341,7 +1341,7 @@ def build_dashboard_course_follow_ups(
             raise_param_error("source_status")
 
         if chapter_keyword and not matching_outline_item_bids:
-            return DashboardCourseFollowUpListDTO(
+            return DashboardCourseAskListDTO(
                 summary=full_summary,
                 items=[],
                 page=safe_page_index,
@@ -1366,36 +1366,32 @@ def build_dashboard_course_follow_ups(
             end_param_name="end_time",
         )
 
-        filtered_query = db.session.query(follow_up_base)
+        filtered_query = db.session.query(ask_base)
         normalized_user_bid = str(user_bid or "").strip()
         if normalized_user_bid:
             filtered_query = filtered_query.filter(
-                follow_up_base.c.user_bid == normalized_user_bid
+                ask_base.c.user_bid == normalized_user_bid
             )
         if user_keyword_filter is not None:
             filtered_query = filtered_query.filter(user_keyword_filter)
         if matching_outline_item_bids is not None:
             filtered_query = filtered_query.filter(
-                follow_up_base.c.outline_item_bid.in_(
-                    sorted(matching_outline_item_bids)
-                )
+                ask_base.c.outline_item_bid.in_(sorted(matching_outline_item_bids))
             )
         if start_dt is not None:
-            filtered_query = filtered_query.filter(
-                follow_up_base.c.created_at >= start_dt
-            )
+            filtered_query = filtered_query.filter(ask_base.c.created_at >= start_dt)
         if end_dt_exclusive is not None:
             filtered_query = filtered_query.filter(
-                follow_up_base.c.created_at < end_dt_exclusive
+                ask_base.c.created_at < end_dt_exclusive
             )
 
         filtered_source_status_map: dict[str, bool] | None = None
         if normalized_source_status:
             filtered_rows = filtered_query.order_by(
-                follow_up_base.c.created_at.desc(),
-                follow_up_base.c.id.desc(),
+                ask_base.c.created_at.desc(),
+                ask_base.c.id.desc(),
             ).all()
-            filtered_source_status_map = build_follow_up_source_status_map(
+            filtered_source_status_map = build_ask_source_status_map(
                 shifu_bid=normalized_shifu_bid,
                 generated_block_bids=[
                     str(getattr(row, "generated_block_bid", "") or "")
@@ -1412,12 +1408,10 @@ def build_dashboard_course_follow_ups(
             ]
             total = len(filtered_rows)
         else:
-            filtered_follow_ups = filtered_query.subquery()
-            total = (
-                db.session.query(db.func.count(filtered_follow_ups.c.id)).scalar() or 0
-            )
+            filtered_asks = filtered_query.subquery()
+            total = db.session.query(db.func.count(filtered_asks.c.id)).scalar() or 0
         if total == 0:
-            return DashboardCourseFollowUpListDTO(
+            return DashboardCourseAskListDTO(
                 summary=full_summary,
                 items=[],
                 page=safe_page_index,
@@ -1435,10 +1429,10 @@ def build_dashboard_course_follow_ups(
             paged_rows = filtered_rows[start : start + safe_page_size]
         else:
             paged_rows = (
-                db.session.query(filtered_follow_ups)
+                db.session.query(filtered_asks)
                 .order_by(
-                    filtered_follow_ups.c.created_at.desc(),
-                    filtered_follow_ups.c.id.desc(),
+                    filtered_asks.c.created_at.desc(),
+                    filtered_asks.c.id.desc(),
                 )
                 .offset(start)
                 .limit(safe_page_size)
@@ -1456,7 +1450,7 @@ def build_dashboard_course_follow_ups(
         if normalized_source_status and filtered_source_status_map is not None:
             source_status_map = filtered_source_status_map
         else:
-            source_status_map = build_follow_up_source_status_map(
+            source_status_map = build_ask_source_status_map(
                 shifu_bid=normalized_shifu_bid,
                 generated_block_bids=[
                     str(getattr(row, "generated_block_bid", "") or "")
@@ -1464,7 +1458,7 @@ def build_dashboard_course_follow_ups(
                 ],
             )
 
-        items: list[DashboardCourseFollowUpItemDTO] = []
+        items: list[DashboardCourseAskItemDTO] = []
         for row in paged_rows:
             generated_block_bid = str(
                 getattr(row, "generated_block_bid", "") or ""
@@ -1481,7 +1475,7 @@ def build_dashboard_course_follow_ups(
             user = user_map.get(user_bid)
             contact = contact_map.get(user_bid, {})
             items.append(
-                DashboardCourseFollowUpItemDTO(
+                DashboardCourseAskItemDTO(
                     generated_block_bid=generated_block_bid,
                     progress_record_bid=str(
                         getattr(row, "progress_record_bid", "") or ""
@@ -1492,7 +1486,7 @@ def build_dashboard_course_follow_ups(
                     nickname=str(getattr(user, "nickname", "") or ""),
                     chapter_title=str(context.get("chapter_title", "") or ""),
                     lesson_title=str(context.get("lesson_title", "") or ""),
-                    follow_up_content=str(getattr(row, "follow_up_content", "") or ""),
+                    follow_up_content=str(getattr(row, "ask_content", "") or ""),
                     has_source_output=bool(
                         source_status_map.get(generated_block_bid, False)
                     ),
@@ -1501,7 +1495,7 @@ def build_dashboard_course_follow_ups(
                 )
             )
 
-        return DashboardCourseFollowUpListDTO(
+        return DashboardCourseAskListDTO(
             summary=full_summary,
             items=items,
             page=resolved_page,
@@ -1511,15 +1505,15 @@ def build_dashboard_course_follow_ups(
         )
 
 
-def build_dashboard_course_follow_up_detail(
+def build_dashboard_course_ask_detail(
     app: Flask,
     user_id: str,
     shifu_bid: str,
     generated_block_bid: str,
     *,
     timezone_name: str | None = None,
-) -> DashboardCourseFollowUpDetailDTO:
-    """Build dashboard course follow up detail."""
+) -> DashboardCourseAskDetailDTO:
+    """Build dashboard course question details."""
     _ = timezone_name
     with app.app_context():
         normalized_shifu_bid = str(shifu_bid or "").strip()
@@ -1552,7 +1546,7 @@ def build_dashboard_course_follow_up_detail(
             raise_param_error("generated_block_bid")
 
         progress_record_bid = str(ask_block.progress_record_bid or "").strip()
-        groups = load_follow_up_groups_for_progress_record(progress_record_bid)
+        groups = load_ask_groups_for_progress_record(progress_record_bid)
         selected_group_index = next(
             (
                 index
@@ -1577,12 +1571,12 @@ def build_dashboard_course_follow_up_detail(
             },
         )
 
-        timeline: list[DashboardCourseFollowUpTimelineItemDTO] = []
+        timeline: list[DashboardCourseAskTimelineItemDTO] = []
         for index, group in enumerate(groups):
             current_ask_block = group["ask_block"]
             is_current = index == selected_group_index
             timeline.append(
-                DashboardCourseFollowUpTimelineItemDTO(
+                DashboardCourseAskTimelineItemDTO(
                     role="student",
                     content=str(
                         getattr(current_ask_block, "generated_content", "") or ""
@@ -1592,10 +1586,10 @@ def build_dashboard_course_follow_up_detail(
                 )
             )
             answer_block = group.get("answer_block")
-            answer_content = resolve_follow_up_answer_content(answer_block)
+            answer_content = resolve_ask_answer_content(answer_block)
             if answer_content:
                 timeline.append(
-                    DashboardCourseFollowUpTimelineItemDTO(
+                    DashboardCourseAskTimelineItemDTO(
                         role="teacher",
                         content=answer_content,
                         created_at=getattr(answer_block, "created_at", None),
@@ -1604,8 +1598,8 @@ def build_dashboard_course_follow_up_detail(
                 )
 
         selected_answer_block = selected_group.get("answer_block")
-        return DashboardCourseFollowUpDetailDTO(
-            basic_info=DashboardCourseFollowUpDetailBasicInfoDTO(
+        return DashboardCourseAskDetailDTO(
+            basic_info=DashboardCourseAskDetailBasicInfoDTO(
                 generated_block_bid=normalized_generated_block_bid,
                 progress_record_bid=progress_record_bid,
                 user_bid=user_bid,
@@ -1617,11 +1611,11 @@ def build_dashboard_course_follow_up_detail(
                 created_at=getattr(ask_block, "created_at", None),
                 turn_index=selected_group_index + 1,
             ),
-            current_record=DashboardCourseFollowUpCurrentRecordDTO(
+            current_record=DashboardCourseAskCurrentRecordDTO(
                 follow_up_content=str(
                     getattr(ask_block, "generated_content", "") or ""
                 ),
-                answer_content=resolve_follow_up_answer_content(selected_answer_block),
+                answer_content=resolve_ask_answer_content(selected_answer_block),
             ),
             timeline=timeline,
         )
@@ -1901,22 +1895,12 @@ def _build_dashboard_learning_mode_metrics(
         ),
         else_=LEARNING_MODE_READ,
     )
-    ledger_credit_subquery = (
-        db.session.query(
-            CreditLedgerEntry.source_bid.label("usage_bid"),
-            db.func.coalesce(
-                db.func.sum(db.func.abs(CreditLedgerEntry.amount)), 0
-            ).label("consumed_credits"),
-        )
-        .filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
-            CreditLedgerEntry.source_type == CREDIT_SOURCE_TYPE_USAGE,
-        )
-        .group_by(CreditLedgerEntry.source_bid)
-        .subquery()
-    )
-    ledger_amount_expr = db.func.coalesce(ledger_credit_subquery.c.consumed_credits, 0)
+    # Join directly from this course's BillUsageRecord rows so MySQL probes
+    # credit_ledger_entries via (source_type, source_bid) per usage_bid instead
+    # of grouping every course's ledger entries in a global derived table.
+    # COUNT(DISTINCT user_bid) and SUM(ABS(amount)) remain exact when a single
+    # usage splits across multiple bucket deductions or has zero ledger rows.
+    ledger_amount_expr = db.func.coalesce(db.func.abs(CreditLedgerEntry.amount), 0)
     rows = (
         db.session.query(
             inferred_learning_mode_expr.label("learning_mode"),
@@ -1940,8 +1924,13 @@ def _build_dashboard_learning_mode_metrics(
             ).label("recent_consumed_credits"),
         )
         .outerjoin(
-            ledger_credit_subquery,
-            ledger_credit_subquery.c.usage_bid == BillUsageRecord.usage_bid,
+            CreditLedgerEntry,
+            and_(
+                CreditLedgerEntry.source_type == CREDIT_SOURCE_TYPE_USAGE,
+                CreditLedgerEntry.source_bid == BillUsageRecord.usage_bid,
+                CreditLedgerEntry.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                CreditLedgerEntry.deleted == 0,
+            ),
         )
         .filter(
             BillUsageRecord.shifu_bid == shifu_bid,
@@ -2034,7 +2023,7 @@ def build_dashboard_course_detail(
         )
         completed_learner_count = len(completed_learner_bids)
 
-        total_follow_up_count = (
+        total_ask_count = (
             db.session.query(db.func.count(LearnGeneratedBlock.id))
             .filter(
                 LearnGeneratedBlock.shifu_bid == normalized_shifu_bid,
@@ -2089,7 +2078,7 @@ def build_dashboard_course_detail(
                     completed_learner_count,
                     learner_count,
                 ),
-                total_follow_up_count=int(total_follow_up_count),
+                total_follow_up_count=int(total_ask_count),
                 rating_score=_format_average_score(rating_score),
             ),
             learning_mode_metrics=learning_mode_metrics,

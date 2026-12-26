@@ -14,8 +14,7 @@ from markdownflow.engine.script import substitution_names
 def test_detects_each_syntax_marker() -> None:
     assert detect_syntax("intro\n---\nnext")
     assert detect_syntax("ask ?[%{{x}} A | B]")
-    assert detect_syntax("hello {{name}}")
-    assert detect_syntax("keep %{{name}}")
+    assert detect_syntax("?[{{What is your name?}} ...Name]")
     assert detect_syntax("===verbatim===")
     assert detect_syntax("!===\nblock\n!===")
 
@@ -26,6 +25,8 @@ def test_plain_prose_has_no_syntax_markers() -> None:
     )
     assert not detect_syntax("a link ?[text](http://x) is not an interaction")
     assert not detect_syntax("escaped \\?[not one]")
+    assert not detect_syntax("A literal {{name}} in prose.")
+    assert not detect_syntax("A legacy %{{name}} alone.")
 
 
 def test_markers_inside_code_fences_are_ignored() -> None:
@@ -46,7 +47,7 @@ def test_substitute_list_and_fence() -> None:
 
 def test_first_prompt_layout() -> None:
     b = ScriptBundle(
-        script="Say hi to {{name}}", constraints="Be brief", extras={"ref": "R"}
+        script="Greet the learner by name.", constraints="Be brief", extras={"ref": "R"}
     )
     p = render_first_prompt(b, {"name": "Lin"})
     assert (
@@ -55,7 +56,7 @@ def test_first_prompt_layout() -> None:
         < p.index("<constraints>")
         < p.index('<extra name="ref">')
     )
-    assert "Say hi to {{name}}" in p
+    assert "Greet the learner by name." in p
     assert '"name": "Lin"' in p
 
 
@@ -126,55 +127,30 @@ def test_marker_outside_code_keeps_fence_and_comment_text_inside_its_name() -> N
     )
 
 
-# --- a variable this lesson collects ------------------------------------------------------
-
-_ECHOES_ITS_OWN_ANSWER = (
-    "- ask the learner why they are here\n"
-    "\n"
-    "?[%{{purpose}} not sure yet | ...why are you learning AI?]\n"
-    "\n"
-    "the learner's goal: {{purpose}}\n"
-    "- comment on whether that goal is realistic\n"
-)
+# The exported legacy template helper is separate from native lesson prompts.
 
 
-def test_a_variable_the_script_collects_is_not_filled_from_an_earlier_session() -> None:
-    """The script states the goal *after* asking for it, so a stale value reads as this run's.
-
-    A learner who chose "not sure yet" had a goal from weeks earlier recorded and read back to
-    them: the model was given the old answer as a statement in the script and believed it over
-    the tool result it had just received.
-    """
+def test_legacy_formatter_skips_collected_names() -> None:
+    template = "?[%{{purpose}} ...Goal]\n{{purpose}}"
     out = substitute_variables(
-        _ECHOES_ITS_OWN_ANSWER,
-        {"purpose": "find me a girlfriend"},
-        collected=collected_names(_ECHOES_ITS_OWN_ANSWER),
+        template, {"purpose": "An old answer"}, collected=collected_names(template)
     )
-
-    assert "find me a girlfriend" not in out
-    assert "the learner's goal: {{purpose}}" in out
-
-
-def test_a_variable_the_script_only_reads_is_still_filled() -> None:
-    """Nothing in the script asks for it, so memory is the only place it can come from."""
-    text = "greet {{nickname}} warmly\n"
-
-    out = substitute_variables(
-        text, {"nickname": "Lin"}, collected=collected_names(text)
-    )
-
-    assert out == "greet Lin warmly\n"
+    assert out == template
 
 
 def test_the_memory_block_drops_what_this_lesson_will_ask_for() -> None:
-    """Left in, an earlier answer is read as the current one even when the script no longer says so."""
-    bundle = ScriptBundle(script=_ECHOES_ITS_OWN_ANSWER)
-
-    prompt = render_first_prompt(
-        bundle, {"purpose": "find me a girlfriend", "nickname": "Lin"}
+    """The model needs the learner's new answer before it can discuss that goal."""
+    bundle = ScriptBundle(
+        script="?[{{ Why are you learning AI? }} Not sure yet | ...My goal]\n"
+        "Comment on whether the learner's goal is realistic."
     )
 
-    assert "find me a girlfriend" not in prompt
+    prompt = render_first_prompt(
+        bundle, {"Why are you learning AI?": "An old answer", "nickname": "Lin"}
+    )
+
+    assert "An old answer" not in prompt
+    assert bundle.script in prompt
     assert '"nickname": "Lin"' in prompt
 
 

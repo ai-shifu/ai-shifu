@@ -140,7 +140,7 @@ class _DummyLearnGeneratedElementModel:
     query = _DummyNoneQuery()
 
 
-class _DummyFollowUpInfo:
+class _DummyAskInfo:
     def __init__(self, ask_provider_config: object) -> None:
         self.ask_prompt = "ASK_PROMPT::{shifu_system_message}::{knowledge_section}"
         self.ask_model = "gpt-test"
@@ -235,7 +235,7 @@ class _Context:
         ("gpt-test", ASK_MODE_DISABLE),
     ],
 )
-def test_ineligible_follow_up_is_rejected_before_legacy_text_path_side_effects(
+def test_ineligible_ask_is_rejected_before_legacy_text_path_side_effects(
     app: object,
     monkeypatch: object,
     model: str,
@@ -246,16 +246,16 @@ def test_ineligible_follow_up_is_rejected_before_legacy_text_path_side_effects(
 
     monkeypatch.setattr(
         module,
-        "get_follow_up_info_v2",
+        "get_ask_info_v2",
         lambda *_args, **_kwargs: types.SimpleNamespace(
             ask_model=model, ask_mode=ask_mode
         ),
     )
     monkeypatch.setattr(
         module,
-        "build_follow_up_conversation_context",
+        "build_ask_conversation_context",
         lambda *_args, **_kwargs: pytest.fail(
-            "Ineligible follow-up entered legacy text conversation building"
+            "Ineligible question entered legacy text conversation building"
         ),
     )
 
@@ -266,7 +266,7 @@ def test_ineligible_follow_up_is_rejected_before_legacy_text_path_side_effects(
                 context=_Context(),
                 user_info=types.SimpleNamespace(user_id="user-1"),
                 attend_id="attend-1",
-                user_input="This text follow-up is unavailable",
+                user_input="This text question is unavailable",
                 outline_item_info=types.SimpleNamespace(
                     shifu_bid="shifu-1",
                     bid="outline-1",
@@ -306,8 +306,8 @@ def _setup_handle_input_ask_patches(
 
     monkeypatch.setattr(
         module,
-        "get_follow_up_info_v2",
-        lambda *_args, **_kwargs: _DummyFollowUpInfo(ask_provider_config),
+        "get_ask_info_v2",
+        lambda *_args, **_kwargs: _DummyAskInfo(ask_provider_config),
     )
     monkeypatch.setattr(
         module,
@@ -323,7 +323,7 @@ def _setup_handle_input_ask_patches(
     )
     monkeypatch.setattr(
         module,
-        "find_follow_up_element_rows",
+        "find_ask_element_rows",
         lambda *_args, **_kwargs: [],
     )
     monkeypatch.setattr(
@@ -667,7 +667,7 @@ def test_handle_input_ask_provider_response_skips_llm(
     assert "STORED NOTE MUST NOT BE LOGGED" not in repr(logged)
 
 
-def test_handle_input_ask_dify_uses_context_without_follow_up_prompt(
+def test_handle_input_ask_dify_uses_context_without_ask_prompt(
     app: object, monkeypatch: object
 ) -> None:
     from flaskr.service.learn.ask import handler as module
@@ -748,6 +748,9 @@ def test_handle_input_ask_dify_uses_context_without_follow_up_prompt(
     user_content = captured["messages"][1]["content"]
     assert user_content.endswith("hello")
     assert "plain text or standard Markdown" in user_content
+    assert "?[%" not in user_content
+    assert "?[A | B]" in user_content
+    assert "?[A || B]" in user_content
     provider_generation_input = dummy_trace.last_span.generations[0].kwargs["input"]
     assert learner_profile in provider_generation_input["messages"][0]["content"]
 
@@ -961,7 +964,7 @@ def test_guardrail_uses_answer_block_bid(app: object, monkeypatch: object) -> No
     assert ask_events[0].generated_block_bid == "gb-2"
 
 
-def test_handle_input_ask_nests_follow_up_span_under_parent_observation(
+def test_handle_input_ask_nests_ask_span_under_parent_observation(
     app: object, monkeypatch: object
 ) -> None:
     from flaskr.service.learn.ask import handler as module
@@ -1080,18 +1083,18 @@ def _run_numbered_ask(app: object, module: object, *, preview: bool = False) -> 
     )
 
 
-def _use_follow_up_selection(monkeypatch: object, module: object, config: dict) -> None:
-    info = _DummyFollowUpInfo(config)
+def _use_ask_selection(monkeypatch: object, module: object, config: dict) -> None:
+    info = _DummyAskInfo(config)
     info.ask_model = "fast"
     info.usage_metadata = {
         "model_selection_scope": "course",
         "model_selection_record_id": 42,
     }
-    monkeypatch.setattr(module, "get_follow_up_info_v2", lambda *_args: info)
+    monkeypatch.setattr(module, "get_ask_info_v2", lambda *_args: info)
 
 
 @pytest.mark.parametrize("provider", ["llm", "coze"])
-def test_image_follow_up_reaches_native_llm_or_rejects_before_writes(
+def test_image_ask_reaches_native_llm_or_rejects_before_writes(
     app: object, monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
     """Never degrade an image-only question into a URL-only provider question."""
@@ -1103,7 +1106,7 @@ def test_image_follow_up_reaches_native_llm_or_rejects_before_writes(
 
     config = {"provider": provider, "mode": "provider_only", "config": {}}
     _setup_handle_input_ask_patches(monkeypatch, module, config)
-    _use_follow_up_selection(monkeypatch, module, config)
+    _use_ask_selection(monkeypatch, module, config)
     monkeypatch.setattr(
         model_selection, "resolve_selection", lambda *_: ("vision-model", {})
     )
@@ -1131,7 +1134,7 @@ def test_image_follow_up_reaches_native_llm_or_rejects_before_writes(
         for digit in "abcd"
     ]
     older_url = "https://images.example/learner-images/" + "e" * 32 + ".png"
-    build_conversation = module.build_follow_up_conversation_context
+    build_conversation = module.build_ask_conversation_context
 
     def build_context(*args: object, **kwargs: object) -> object:
         conversation = build_conversation(*args, **kwargs)
@@ -1146,7 +1149,7 @@ def test_image_follow_up_reaches_native_llm_or_rejects_before_writes(
         )
         return conversation
 
-    monkeypatch.setattr(module, "build_follow_up_conversation_context", build_context)
+    monkeypatch.setattr(module, "build_ask_conversation_context", build_context)
 
     def run() -> list:
         return list(
@@ -1193,7 +1196,7 @@ def test_external_provider_keeps_history_text_without_image_urls(
 
     config = {"provider": "coze", "mode": "provider_only", "config": {}}
     _setup_handle_input_ask_patches(monkeypatch, module, config)
-    build_conversation = module.build_follow_up_conversation_context
+    build_conversation = module.build_ask_conversation_context
     url = "https://images.example/learner-images/" + "a" * 32 + ".png"
 
     def build_context(*args: object, **kwargs: object) -> object:
@@ -1221,7 +1224,7 @@ def test_external_provider_keeps_history_text_without_image_urls(
         assert messages[-1]["content"].endswith("hello")
         return iter([types.SimpleNamespace(content="external-answer")])
 
-    monkeypatch.setattr(module, "build_follow_up_conversation_context", build_context)
+    monkeypatch.setattr(module, "build_ask_conversation_context", build_context)
     monkeypatch.setattr(module, "stream_ask_provider_response", stream)
     with app.app_context():
         assert _collect_content_chunks(_run_numbered_ask(app, module)) == [
@@ -1245,7 +1248,7 @@ def test_external_answers_only_require_a_selection_for_actual_fallback(
 
     config = {"provider": provider, "mode": mode, "config": {}}
     _setup_handle_input_ask_patches(monkeypatch, module, config)
-    _use_follow_up_selection(monkeypatch, module, config)
+    _use_ask_selection(monkeypatch, module, config)
     monkeypatch.setattr(model_selection, "get_config", lambda *_args: "")
     provider_calls = []
 
@@ -1307,7 +1310,7 @@ def test_actual_llm_routes_snapshot_selection_model_and_metadata(
         "config": {},
     }
     _setup_handle_input_ask_patches(monkeypatch, module, config)
-    _use_follow_up_selection(monkeypatch, module, config)
+    _use_ask_selection(monkeypatch, module, config)
     resolve = Mock(return_value="mapped-fast")
     monkeypatch.setattr(model_selection, "resolve_model_slot", resolve)
     llm_calls = []
@@ -1379,7 +1382,7 @@ def test_guardrail_only_resolves_a_selection_when_it_needs_an_llm_response(
 
     config = {"provider": "dify", "mode": "provider_only", "config": {}}
     _setup_handle_input_ask_patches(monkeypatch, module, config)
-    _use_follow_up_selection(monkeypatch, module, config)
+    _use_ask_selection(monkeypatch, module, config)
     monkeypatch.setattr(model_selection, "get_config", lambda *_args: "")
     monkeypatch.setattr(
         module, "check_text_with_llm_response", check_text.check_text_with_llm_response
@@ -1419,7 +1422,7 @@ def test_guardrail_only_resolves_a_selection_when_it_needs_an_llm_response(
 
 
 @pytest.mark.parametrize("source", ["llm", "fallback", "get_biji_knowledge"])
-def test_actual_follow_up_factory_streams_remember_and_bills_admission_to_its_course(
+def test_actual_ask_factory_streams_remember_and_bills_admission_to_its_course(
     app: object, monkeypatch: object, source: str
 ) -> None:
     """Exercise the handler, native Agent, gateway mapping and completed patch handoff together."""
@@ -1429,8 +1432,8 @@ def test_actual_follow_up_factory_streams_remember_and_bills_admission_to_its_co
     from flaskr.api.llm import markdownflow_model as gateway_model
     from flaskr.service.learn.ask import handler as module
     from flaskr.service.learn.ask.memory_writer import (
-        FollowUpMemoryPatch,
-        FollowUpMemoryPolicy,
+        AskMemoryPatch,
+        AskMemoryPolicy,
     )
 
     request = "Please remember that my practice code is 7319."
@@ -1442,8 +1445,8 @@ def test_actual_follow_up_factory_streams_remember_and_bills_admission_to_its_co
     _setup_handle_input_ask_patches(monkeypatch, module, config)
     monkeypatch.setattr(
         module,
-        "load_follow_up_memory_policy",
-        lambda **_kwargs: FollowUpMemoryPolicy(
+        "load_ask_memory_policy",
+        lambda **_kwargs: AskMemoryPolicy(
             frozenset(), frozenset(), {"practice_code": 0}, frozenset()
         ),
     )
@@ -1507,7 +1510,7 @@ def test_actual_follow_up_factory_streams_remember_and_bills_admission_to_its_co
         return (types.SimpleNamespace(content=chunk.result) for chunk in stream)
 
     monkeypatch.setattr(module, "stream_ask_provider_response", provider)
-    patch = FollowUpMemoryPatch()
+    patch = AskMemoryPatch()
     request_context = _Context()
     request_context._learning_mode = "classroom"
     events = list(
@@ -1533,7 +1536,7 @@ def test_actual_follow_up_factory_streams_remember_and_bills_admission_to_its_co
     assert patch.generations == {"practice_code": 0}
     assert patch.value_versions == {}
     system = calls[0]["messages"][0]["content"]
-    assert system.index("COURSE_PROMPT") < system.index("Follow-up memory capability:")
+    assert system.index("COURSE_PROMPT") < system.index("Memory for learner questions:")
     assert "undeclared current-course facts CAN be saved" in system
     assert "never prohibit calling the available remember tool" in system
     tools = {t["function"]["name"]: t["function"] for t in calls[0]["tools"]}
@@ -1645,7 +1648,7 @@ def test_guardrail_reply_usage_belongs_to_the_current_answer(
     )
 
 
-def test_interleaved_follow_ups_keep_distinct_answer_usage_snapshots(
+def test_interleaved_asks_keep_distinct_answer_usage_snapshots(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from dataclasses import FrozenInstanceError
@@ -1699,7 +1702,7 @@ def test_interleaved_follow_ups_keep_distinct_answer_usage_snapshots(
     "original",
     ["Compare {cache} with RAM", "  Compare {{cache}} with {RAM}.\nKeep spacing.  "],
 )
-def test_two_follow_up_requests_preserve_literal_braces_for_quotations(
+def test_two_ask_requests_preserve_literal_braces_for_quotations(
     app: object,
     monkeypatch: object,
     original: str,
@@ -1725,7 +1728,7 @@ def test_two_follow_up_requests_preserve_literal_braces_for_quotations(
     )
     real_latest, real_sidecars = (
         module._load_latest_active_element_row,
-        module.find_follow_up_element_rows,
+        module.find_ask_element_rows,
     )
     _setup_llm_only_patches(monkeypatch, module, ["Assistant suggestion differs."])
     monkeypatch.setattr(db.session, "add", real_add)
@@ -1733,17 +1736,17 @@ def test_two_follow_up_requests_preserve_literal_braces_for_quotations(
     monkeypatch.setattr(module, "init_generated_block", real_init)
     monkeypatch.setattr(module, "LearnGeneratedBlock", LearnGeneratedBlock)
     monkeypatch.setattr(module, "_load_latest_active_element_row", real_latest)
-    monkeypatch.setattr(module, "find_follow_up_element_rows", real_sidecars)
+    monkeypatch.setattr(module, "find_ask_element_rows", real_sidecars)
     seen = []
     quote_contexts = []
-    real_context_builder = module.build_follow_up_conversation_context
+    real_context_builder = module.build_ask_conversation_context
 
     def build_context(*args: object, **kwargs: object) -> object:
         context = real_context_builder(*args, **kwargs)
         quote_contexts.append(context.quotation_messages)
         return context
 
-    monkeypatch.setattr(module, "build_follow_up_conversation_context", build_context)
+    monkeypatch.setattr(module, "build_ask_conversation_context", build_context)
 
     def provider(**kwargs: object) -> object:
         seen.append(kwargs["messages"])

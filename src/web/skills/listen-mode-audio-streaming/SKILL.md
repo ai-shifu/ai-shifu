@@ -96,7 +96,7 @@ adjacent `components/learning-mode-preference.ts`, `learning-mode-url.ts`,
   storage while capability data was pending. Deduplicate per course within the
   mounted layout using its existing refs. Do not classify a newly written value
   as a previously saved choice or change the existing payload/event names.
-- Base follow-up visibility on the resolved current mode, including a capability
+- Base Ask visibility on the resolved current mode, including a capability
   fallback from listen to read; use the [Ask placement skill](../chat-actionbar-ask-placement/SKILL.md)
   for shared state and action-row placement.
 

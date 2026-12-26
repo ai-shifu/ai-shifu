@@ -87,7 +87,7 @@ def test_leading_binding_is_not_an_option_or_input_hint(
         ("?[{{goal}} A | B]", {"goal"}),
         ("?[%{{goal}} A | B]", {"goal"}),
         ("Remember %{{goal}}.", {"goal"}),
-        ("Read {{goal}}.", set()),
+        ("Literal {{goal}}.", set()),
         ("?[Prefix {{goal}} A | B]", set()),
         ("```md\n?[{{goal}} A | B]\n```", set()),
         ("`?[{{goal}} A | B]`", set()),
@@ -112,17 +112,17 @@ def test_removing_a_fenced_example_cannot_create_a_binding() -> None:
 
 @pytest.mark.parametrize("prefix", ["", "%"])
 @pytest.mark.parametrize("example", _LITERAL_EXAMPLES)
-def test_old_memory_cannot_replace_a_binding_or_its_later_read(
+def test_legacy_formatter_and_native_prompt_preserve_the_question(
     prefix: str, example: str
 ) -> None:
     binding = prefix + "{{goal}}"
-    source = example + "?[" + binding + " A | B]\nGoal: {{goal}}; name: {{nickname}}."
+    source = example + "?[" + binding + " A | B]\n{{goal}} / {{nickname}}"
     memory = {"goal": "OLD_ANSWER", "nickname": "Lin"}
     assert collected_names(source) == {"goal"}
     assert substitute_variables(source, memory).startswith(example + "?[" + binding)
     assert substitute_variables(
         source, memory, collected=collected_names(source)
-    ).endswith("Goal: {{goal}}; name: Lin.")
+    ).endswith("{{goal}} / Lin")
     assert substitution_names(ScriptBundle(source)) == {"nickname"}
     prompt = render_first_prompt(ScriptBundle(source), memory)
     assert "OLD_ANSWER" not in prompt

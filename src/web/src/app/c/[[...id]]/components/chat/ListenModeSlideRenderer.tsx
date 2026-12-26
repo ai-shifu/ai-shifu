@@ -90,8 +90,8 @@ import {
 import { requestClassroomBrowserFullscreen } from '../learning-mode-url';
 import LearnerCourseShareButton from '../LearnerCourseShareButton';
 import { resolveMarkdownFlowLocale } from '@/lib/markdown-flow-locale';
-import type { FollowUpPresentationMode } from './live-voice-follow-up-mode';
-import type { LiveVoiceFollowUpController } from '@/components/live-follow-up/use-live-voice-follow-up';
+import type { AskPresentationMode } from './live-voice-ask-mode';
+import type { LiveVoiceAskController } from '@/components/live-ask/use-live-voice-ask';
 
 type ListenSlideElement = SlideElement & {
   blockBid?: string;
@@ -221,9 +221,9 @@ interface ListenModeSlideRendererProps {
   onLessonFeedbackPromptStateChange?: (ready: boolean) => void;
   onMobileViewModeChange?: (viewMode: MobileViewMode) => void;
   pausePlaybackWhen?: boolean;
-  liveVoice?: LiveVoiceFollowUpController;
+  liveVoice?: LiveVoiceAskController;
   disableInteractionEdits?: boolean;
-  followUpMode?: FollowUpPresentationMode;
+  askMode?: AskPresentationMode;
   pendingAudioBackfillElementBids?: ReadonlySet<string>;
   isNavOpen?: boolean;
 }
@@ -808,7 +808,7 @@ const ListenModeSlideRenderer = ({
   pausePlaybackWhen = false,
   liveVoice,
   disableInteractionEdits = false,
-  followUpMode = 'text',
+  askMode = 'text',
   pendingAudioBackfillElementBids = EMPTY_PENDING_AUDIO_BACKFILL_ELEMENT_BIDS,
   isNavOpen = false,
 }: ListenModeSlideRendererProps) => {
@@ -1418,7 +1418,7 @@ const ListenModeSlideRenderer = ({
     // that anchor's attempt. End it before the new input can be submitted;
     // the controller still owns credential expiry and admission guards.
     if (
-      followUpMode === 'live_voice' &&
+      askMode === 'live_voice' &&
       isAskPanelOpen &&
       hasLiveVoiceSession &&
       renderedAskElementBid &&
@@ -1429,7 +1429,7 @@ const ListenModeSlideRenderer = ({
     }
   }, [
     closeLiveVoice,
-    followUpMode,
+    askMode,
     hasLiveVoiceSession,
     isAskPanelOpen,
     liveVoiceAnchor,
@@ -1475,7 +1475,7 @@ const ListenModeSlideRenderer = ({
     resolvedAskElementBid,
   ]);
   const isAskActionDisabled = currentAskTargetElement?.type === 'interaction';
-  const isFollowUpDisabled = followUpMode === 'disabled';
+  const isAskDisabled = askMode === 'disabled';
 
   const handleInteractionSend = useCallback(
     (content: OnSendContentParams, element?: SlideElement) => {
@@ -2283,7 +2283,7 @@ const ListenModeSlideRenderer = ({
         />
       );
 
-      if (isFollowUpDisabled) {
+      if (isAskDisabled) {
         return playbackSpeedAction;
       }
 
@@ -2320,7 +2320,7 @@ const ListenModeSlideRenderer = ({
       handleListenPlaybackSpeedChange,
       handlePlayerCustomActionContextChange,
       isAskActionDisabled,
-      isFollowUpDisabled,
+      isAskDisabled,
       mobileStyle,
       playbackSpeed,
       t,
@@ -2329,7 +2329,7 @@ const ListenModeSlideRenderer = ({
 
   const shouldRenderMobileAskEntry =
     showMobileAskEntry &&
-    !isFollowUpDisabled &&
+    !isAskDisabled &&
     mobileStyle &&
     !shouldRenderEmptyPpt;
   const isMobileFullscreen = mobileViewMode === 'fullscreen';
@@ -2481,13 +2481,13 @@ const ListenModeSlideRenderer = ({
 
   const shouldRenderDesktopAskOverlay =
     showAskOverlays &&
-    !isFollowUpDisabled &&
+    !isAskDisabled &&
     isDesktopAskPanelMounted &&
     !mobileStyle &&
     !shouldRenderEmptyPpt;
   const shouldRenderMobileAskPanel =
     showAskOverlays &&
-    !isFollowUpDisabled &&
+    !isAskDisabled &&
     isMobileAskPanelMounted &&
     !shouldRenderEmptyPpt;
   const shouldRenderManualFullscreenButton =
@@ -2505,7 +2505,7 @@ const ListenModeSlideRenderer = ({
       <div className='slide-player__ask-card'>
         <div className='slide-player__ask-body'>
           <AskBlock
-            followUpMode={followUpMode}
+            askMode={askMode}
             liveVoice={liveVoice}
             liveVoiceSurface='listen_player'
             askList={playerCustomAskList}
@@ -2555,7 +2555,7 @@ const ListenModeSlideRenderer = ({
                   style={isMobileAskOpen ? undefined : { display: 'none' }}
                 >
                   <AskBlock
-                    followUpMode={followUpMode}
+                    askMode={askMode}
                     liveVoice={liveVoice}
                     liveVoiceSurface='listen_player'
                     askList={currentAskList}
@@ -2579,7 +2579,7 @@ const ListenModeSlideRenderer = ({
                 style={isMobileAskOpen ? undefined : { display: 'none' }}
               >
                 <AskBlock
-                  followUpMode={followUpMode}
+                  askMode={askMode}
                   liveVoice={liveVoice}
                   liveVoiceSurface='listen_player'
                   askList={currentAskList}

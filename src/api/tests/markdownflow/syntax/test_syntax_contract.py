@@ -103,7 +103,7 @@ INTERACTION_CASES = {
         "buttons": _buttons("Continue"),
         "is_multi_select": False,
     },
-    "?[%{{}} A | B]": {"type": None, "error": "Parsing error: Invalid variable name"},
+    "?[%{{}} A | B]": {"type": None, "error": "Parsing error: Invalid question text"},
 }
 
 

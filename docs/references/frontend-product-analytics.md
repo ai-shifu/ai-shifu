@@ -111,6 +111,17 @@ window. If click and result events cannot be correlated one to one, document
 that limitation rather than presenting their aggregate ratio as an exact
 conversion rate.
 
+## Ask reporting compatibility
+
+The Ask rename preserves the existing text, voice, image and course-settings
+series. Keep `learner_follow_up_submit`, the `learner_voice_follow_up_*` family,
+the image surface `follow_up` and model-selection payload keys unchanged.
+The dashboard and operations question pages accept both `/asks` and
+`/follow-ups`. Count each normal route view once using its existing sanitized
+`/admin/dashboard/:dynamic/follow-ups` or `/admin/operations/:dynamic/follow-ups`
+path so historical reports continue across releases. No course identifier,
+filter, query or fragment enters that path. Aliases do not emit an extra event.
+
 ## Event Names and Semantics
 
 - Use stable lowercase `snake_case` names. Prefer
@@ -695,7 +706,7 @@ context are handled separately by the shared transport.
   compact classroom header control and the desktop lesson header control.
 - Population: learners and teacher preview when the lesson PDF action is
   enabled. Guests are included when the action is shown. Generating lessons,
-  follow-up streaming, an in-progress preparation, a stale lesson action, and
+  Ask streaming, an in-progress preparation, a stale lesson action, and
   phone layouts that do not show the control are excluded.
 - Deduplication: one event per accepted click. A second accepted click counts
   again. Disabled clicks emit nothing. There is no persisted deduplication.

@@ -14,7 +14,7 @@ def _extract_tag_content(prompt: str, opening_tag: str, closing_tag: str) -> str
     return prompt.split(f"{opening_tag}\n", 1)[1].split(f"\n{closing_tag}", 1)[0]
 
 
-def test_course_prompt_contains_only_runtime_identity_variables() -> None:
+def test_course_prompt_reserves_host_identity_slots_without_brace_markup() -> None:
     course_prompt = "Keep the teacher's course design."
     variables = {
         "sys_user_nickname": "Alex",
@@ -29,11 +29,10 @@ def test_course_prompt_contains_only_runtime_identity_variables() -> None:
 
     assert prompt is not None
     assert f"<course_prompt>\n{course_prompt}\n</course_prompt>" in prompt
-    assert "<preferred_address>\n{{sys_user_nickname}}\n</preferred_address>" in prompt
-    assert "<learner_profile>\n{{sys_user_background}}\n</learner_profile>" in prompt
+    assert prompt.count("<preferred_address/>") == 1
+    assert prompt.count("<learner_profile/>") == 1
     assert "<learner_background>" not in prompt
-    assert prompt.count("{{sys_user_nickname}}") == 1
-    assert prompt.count("{{sys_user_background}}") == 1
+    assert "{{" not in prompt
     assert "Alex" not in prompt
     assert "I work in an office." not in prompt
     assert prompt.count(LEARNER_PROFILE_PROMPT_MARKER) == 1
@@ -97,11 +96,10 @@ def test_course_prompt_omits_unusable_nickname_but_keeps_profile_slot(
     )
 
     assert prompt is not None
-    assert "<preferred_address>" not in prompt
-    assert "{{sys_user_nickname}}" not in prompt
-    assert "<learner_profile>" in prompt
+    assert "<preferred_address/>" not in prompt
+    assert prompt.count("<learner_profile/>") == 1
     assert "<learner_background>" not in prompt
-    assert prompt.count("{{sys_user_background}}") == 1
+    assert "{{" not in prompt
     normalized_nickname = str(nickname).strip()
     if normalized_nickname:
         assert normalized_nickname not in prompt
@@ -122,8 +120,8 @@ def test_course_prompt_uses_effective_nickname_to_choose_template_shape() -> Non
 
     assert without_nickname is not None
     assert with_nickname is not None
-    assert "{{sys_user_nickname}}" not in without_nickname
-    assert with_nickname.count("{{sys_user_nickname}}") == 1
+    assert "<preferred_address/>" not in without_nickname
+    assert with_nickname.count("<preferred_address/>") == 1
     assert "Debug Alex" not in with_nickname
     assert "Debug background" not in with_nickname
     assert with_nickname.count(LEARNER_PROFILE_PROMPT_MARKER) == 1
@@ -140,6 +138,30 @@ def test_course_prompt_keeps_literal_composer_text_in_course_source() -> None:
     assert prompt is not None
     assert f"<course_prompt>\n{course_prompt}\n</course_prompt>" in prompt
     assert prompt.count(LEARNER_PROFILE_PROMPT_MARKER) == 2
+
+
+def test_composer_recognizes_old_identity_slots_only_in_the_host_section() -> None:
+    source = "Literal {{sys_user_background}} and <learner_profile/>."
+    profiles = {"sys_user_nickname": "Alex", "sys_user_background": "Teaching"}
+    current = build_course_prompt(source, variables=profiles)
+    assert current is not None
+    prefix, boundary, context = current.rpartition("<learner_context>")
+    legacy = (
+        prefix
+        + boundary
+        + context.replace(
+            "<preferred_address/>",
+            "<preferred_address>\n{{sys_user_nickname}}\n</preferred_address>",
+        ).replace(
+            "<learner_profile/>",
+            "<learner_profile>\n{{sys_user_background}}\n</learner_profile>",
+        )
+    )
+    assert build_course_prompt(legacy, variables=profiles) == current
+    rendered = render_course_prompt_identity_variables(current, profiles)
+    assert rendered is not None
+    assert source in rendered
+    assert '<learner_profile>\n"Teaching"\n</learner_profile>' in rendered
 
 
 def test_identity_is_not_injected_without_course_prompt() -> None:

@@ -60,7 +60,8 @@ def test_named_binding_rejects_other_keys_then_accepts_only_its_own_values(
 
     _app, runtime, _factories = _runtime(script)
     runtime._provider_factory = lambda *_args: summary
-    view = _start(runtime, f"Collect %{{{{{variable}}}}} and finish.")
+    choice = "Teacher//teacher | " if kind == "single_or_text" else ""
+    view = _start(runtime, f"?[{{{{{variable}}}}} {choice}...Your answer]\nFinish.")
     _run(runtime, view)
     original = runtime.store.load(view["session_id"]).engine_session
     count = len(calls)

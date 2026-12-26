@@ -215,7 +215,7 @@
       "usageMode": "Mode d’utilisation",
       "usageModeOptions": {
         "all": "Tout",
-        "ask": "Relance",
+        "ask": "Question",
         "learn": "Lecture",
         "listen": "Écoute"
       },

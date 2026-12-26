@@ -1,4 +1,4 @@
-"""Read exact learner wording from the already authorized follow-up window."""
+"""Read the learner's exact wording from the authorized conversation history."""
 
 from __future__ import annotations
 

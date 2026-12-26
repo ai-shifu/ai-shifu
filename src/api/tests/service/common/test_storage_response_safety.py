@@ -204,7 +204,7 @@ def test_course_upload_cannot_promote_image_filename_to_html_document(
     payload = b"<!doctype html><script>window.storageExecuted = true</script>"
     file = FileStorage(stream=BytesIO(payload), filename="cover.png")
 
-    url = funcs.upload_file(app, "storage-test-user", "storage-document.html", file)
+    url = funcs.upload_file(app, "storage-test-user", file)
     response = storage_app.test_client().get(url)
 
     assert response.status_code == 200
@@ -214,19 +214,22 @@ def test_course_upload_cannot_promote_image_filename_to_html_document(
     _assert_sandboxed(response)
 
 
-def test_course_image_replacement_preserves_cover_resource_round_trip(
+def test_each_course_cover_keeps_its_own_url_and_bytes(
     app: Flask, storage_app: Flask
 ) -> None:
-    resource_id = "storage-cover-resource"
+    images = {}
     for color in ("blue", "red"):
         stream = BytesIO()
         Image.new("RGB", (2, 2), color=color).save(stream, format="PNG")
         payload = stream.getvalue()
         file = FileStorage(stream=BytesIO(payload), filename="cover.png")
 
-        url = funcs.upload_file(app, "storage-test-user", resource_id, file)
+        url = funcs.upload_file(app, "storage-test-user", file)
+        images[url] = payload
 
-        assert parse_shifu_res_bid(url) == resource_id
+    assert len(images) == 2
+    for url, payload in images.items():
+        resource_id = parse_shifu_res_bid(url)
         with app.app_context():
             assert get_shifu_res_url(resource_id) == url
         response = storage_app.test_client().get(url)

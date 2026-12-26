@@ -11,10 +11,13 @@ import uuid
 
 from flask import Flask
 from flaskr.api.wechat import get_wechat_access_token
-from flaskr.common.shifu_context import get_shifu_creator_bid as get_context_creator_bid
+from flaskr.common.shifu_context import without_shifu_context
 from flaskr.dao import db, uow
 from flaskr.dao.uow import app_context_scope, unit_of_work
-from flaskr.service.billing.api import resolve_creator_wechat_oauth_app_id
+from flaskr.service.billing.api import (
+    resolve_checkout_creator_bid,
+    resolve_provider_credential_context,
+)
 from flaskr.service.common.dtos import USER_STATE_UNREGISTERED, UserToken
 from flaskr.service.common.models import raise_error
 from flaskr.service.common.oss_utils import (
@@ -68,15 +71,11 @@ def generate_temp_user(
             UserConversion.conversion_id == temp_id,
             UserConversion.conversion_source == user_source,
         ).first()
-        wx_openid = ""
-        wx_unionid = ""
+        wx_app_id = wx_openid = wx_unionid = ""
         if wx_code:
-            wx_data = get_wechat_access_token(app, wx_code)
-            if wx_data:
-                wx_openid = wx_data.get("openid", "")
-                wx_unionid = wx_data.get("unionid", "")
+            wx_app_id, wx_openid, wx_unionid = _exchange_wechat_code(app, wx_code)
         wx_open_identifier, wx_union_identifier = _wechat_identifiers(
-            _context_wechat_app_id(app), wx_openid, wx_unionid
+            wx_app_id, wx_openid, wx_unionid
         )
         if not convert_user:
             if wx_openid != "":
@@ -160,19 +159,16 @@ def update_user_open_id(app: Flask, user_id: str, wx_code: str) -> str:
             app.logger.error("user not found")
             return ""
 
-        wx_data = get_wechat_access_token(app, wx_code)
-        if not wx_data:
+        wx_app_id, wx_openid, wx_unionid = _exchange_wechat_code(app, wx_code)
+        if not wx_openid:
             return ""
 
-        wx_openid = wx_data.get("openid", "")
-        wx_unionid = wx_data.get("unionid", "")
-        wx_app_id = _context_wechat_app_id(app)
         wx_open_identifier, wx_union_identifier = _wechat_identifiers(
             wx_app_id, wx_openid, wx_unionid
         )
         # Compare within the same WeChat app: an open ID this account holds for
         # another app is a different binding, not a stale copy of this one.
-        if wx_openid and aggregate.wechat_open_id_for_app(wx_app_id) != wx_openid:
+        if aggregate.wechat_open_id_for_app(wx_app_id, strict=True) != wx_openid:
             upsert_wechat_credentials(
                 app,
                 user_bid=aggregate.user_bid,
@@ -186,19 +182,31 @@ def update_user_open_id(app: Flask, user_id: str, wx_code: str) -> str:
         return wx_openid
 
 
-def _context_wechat_app_id(app: Flask) -> str:
-    """Return the WeChat OAuth app the current shifu context signs learners in with."""
-    creator_bid = str(get_context_creator_bid() or "").strip()
+def _domain_wechat_credentials(app: Flask) -> tuple[str, str] | None:
+    """Use a complete verified OAuth integration or the platform credentials."""
+    creator_bid = resolve_checkout_creator_bid(app)
     if not creator_bid:
-        return ""
-    try:
-        return resolve_creator_wechat_oauth_app_id(creator_bid)
-    except Exception:
-        app.logger.exception(
-            "Failed to resolve WeChat OAuth integration for creator %s",
-            creator_bid,
-        )
-        raise
+        return None
+    context = resolve_provider_credential_context(
+        app, creator_bid=creator_bid, provider="wechat_oauth"
+    )
+    if context is None:
+        return None
+    app_id = str(context.public_config.get("app_id") or "").strip()
+    app_secret = str(context.secret_config.get("app_secret") or "").strip()
+    if not app_id or not app_secret:
+        message = "Incomplete WeChat OAuth integration"
+        raise RuntimeError(message)
+    return app_id, app_secret
+
+
+def _exchange_wechat_code(app: Flask, code: str) -> tuple[str, str, str]:
+    """Use one app for both the code exchange and the stored identifier."""
+    with without_shifu_context():
+        credentials = _domain_wechat_credentials(app)
+        data = get_wechat_access_token(app, code, credentials=credentials) or {}
+    app_id = credentials[0] if credentials else ""
+    return app_id, str(data.get("openid") or ""), str(data.get("unionid") or "")
 
 
 def _wechat_identifiers(app_id: str, open_id: str, union_id: str) -> tuple[str, str]:

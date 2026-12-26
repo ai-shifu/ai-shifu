@@ -24,7 +24,7 @@ import type {
   DashboardCourseDetailResponse,
 } from '@/types/dashboard';
 import {
-  buildAdminDashboardCourseFollowUpsUrl,
+  buildAdminDashboardCourseAsksUrl,
   buildAdminDashboardCourseRatingsUrl,
   buildAdminOrdersUrl,
 } from '../admin-dashboard-routes';
@@ -124,7 +124,7 @@ export default function AdminDashboardCourseDetailPage() {
     : params?.shifu_bid || '';
   const emptyValue = '--';
   const orderListUrl = buildAdminOrdersUrl(shifuBid);
-  const followUpListUrl = buildAdminDashboardCourseFollowUpsUrl(shifuBid);
+  const askListUrl = buildAdminDashboardCourseAsksUrl(shifuBid);
   const ratingsPageUrl = buildAdminDashboardCourseRatingsUrl(shifuBid);
   const displayIdentifierType = useMemo(
     () =>
@@ -330,12 +330,12 @@ export default function AdminDashboardCourseDetailPage() {
     router.push(orderListUrl);
   }, [orderListUrl, router]);
 
-  const handleFollowUpClick = useCallback(() => {
-    if (!followUpListUrl) {
+  const handleAskClick = useCallback(() => {
+    if (!askListUrl) {
       return;
     }
-    router.push(followUpListUrl);
-  }, [followUpListUrl, router]);
+    router.push(askListUrl);
+  }, [askListUrl, router]);
 
   const handleRatingClick = useCallback(() => {
     if (!ratingsPageUrl) {
@@ -344,9 +344,9 @@ export default function AdminDashboardCourseDetailPage() {
     router.push(ratingsPageUrl);
   }, [ratingsPageUrl, router]);
 
-  const handleLearnerFollowUpClick = useCallback(
+  const handleLearnerAskClick = useCallback(
     (learner: DashboardCourseDetailLearnerItem) => {
-      const followUpKeyword =
+      const askKeyword =
         displayIdentifierType === 'email'
           ? learner.email ||
             learner.mobile ||
@@ -356,9 +356,9 @@ export default function AdminDashboardCourseDetailPage() {
             learner.email ||
             learner.nickname ||
             learner.user_bid;
-      const targetUrl = buildAdminDashboardCourseFollowUpsUrl(shifuBid, {
+      const targetUrl = buildAdminDashboardCourseAsksUrl(shifuBid, {
         userBid: learner.user_bid,
-        keyword: followUpKeyword,
+        keyword: askKeyword,
       });
       if (!targetUrl) {
         return;
@@ -403,7 +403,7 @@ export default function AdminDashboardCourseDetailPage() {
         label: t('module.dashboard.detail.metrics.totalQuestions'),
         value: formatCount(detail.metrics.total_follow_up_count, emptyValue),
         tooltip: t('module.dashboard.detail.metricsTooltips.totalQuestions'),
-        onClick: followUpListUrl ? handleFollowUpClick : undefined,
+        onClick: askListUrl ? handleAskClick : undefined,
         actionLabel: t('module.dashboard.detail.metrics.totalQuestions'),
       },
       {
@@ -424,8 +424,8 @@ export default function AdminDashboardCourseDetailPage() {
       detail.metrics.rating_score,
       detail.metrics.total_follow_up_count,
       emptyValue,
-      followUpListUrl,
-      handleFollowUpClick,
+      askListUrl,
+      handleAskClick,
       handleOrderClick,
       handleRatingClick,
       orderListUrl,
@@ -606,7 +606,7 @@ export default function AdminDashboardCourseDetailPage() {
                   onSearch={handleLearnerSearch}
                   onReset={handleLearnerReset}
                   onPageChange={handleLearnerPageChange}
-                  onFollowUpClick={handleLearnerFollowUpClick}
+                  onAskClick={handleLearnerAskClick}
                 />
               </TabsContent>
 

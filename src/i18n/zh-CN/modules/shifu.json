@@ -25,7 +25,7 @@
     "unnamedLesson": "未命名课节",
     "unsavedTitle": "课节有未保存的修改",
     "useSaved": "使用已保存的草稿",
-    "validation": "「{lesson}」使用了保留变量名。请修改变量名，再重试保存。"
+    "validation": "「{lesson}」中的问题和新增记忆项不能以系统保留的 sys_ 开头。请修改后重试保存。"
   },
   "history": {
     "backToDocument": "返回文档",

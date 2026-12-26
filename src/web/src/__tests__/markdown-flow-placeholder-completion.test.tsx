@@ -189,13 +189,13 @@ it('accepts hints in standalone previews without a completion observer', async (
   expect(mockTrackEvent).not.toHaveBeenCalled();
 });
 
-it('preserves ordinary follow-up Tab navigation without enabling completion', async () => {
+it('preserves ordinary Ask Tab navigation without enabling completion', async () => {
   const user = userEvent.setup();
   const onSend = jest.fn();
   render(
     <>
       <MarkdownFlowInput
-        placeholder='Enter a follow-up question'
+        placeholder='Enter a question'
         value=''
         onSend={onSend}
       />

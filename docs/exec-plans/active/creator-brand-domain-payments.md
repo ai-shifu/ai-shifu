@@ -10,6 +10,10 @@ merchant credentials while preserving existing global behavior.
 
 ## Progress
 
+- [x] 2026-12-24 06:39 UTC: Routed learner checkout by the effective domain.
+      Verified domain switches, shared courses, channel selection and refunds.
+- [x] 2026-12-24 05:15 UTC: Reused dashboard view permission for shared
+      courses on verified domains, including runtime config and checkout.
 - [ ] 2026-09-26: Implement and verify settlement-owner fields/filters for platform-domain orders using teacher-owned credentials, including exclusion from platform collection metrics. This requires a separate feature PR with order/dashboard regression coverage.
 - [ ] 2026-09-26: Re-run the current cross-surface gate for that implementation; the old TypeScript environment failure is historical, not a current diagnosis.
 
@@ -32,6 +36,8 @@ merchant credentials while preserving existing global behavior.
 
 ## Surprises & Discoveries
 
+- The same learner can reopen one pending order from multiple domains. A QR
+  code or Stripe client secret must only resume for the same merchant.
 - The repository already has `BillingEntitlement`, `BillingDomainBinding`,
   runtime logo overrides, domain verification helpers, and shared payment
   provider adapters. The implementation should extend these paths rather than
@@ -49,12 +55,14 @@ merchant credentials while preserving existing global behavior.
 ## Decision Log
 
 - Decision: configuration is account-level by `creator_bid`, not course-level.
-- Decision: learner purchase funds go directly to the owner's merchant account.
+- Decision: the effective domain selects the learner payment merchant. The
+  official host uses platform credentials. Keep the course owner separate
+  from the payment owner and preserve the latter on each charge.
 - Decision: paid product entitlements and manual grants can both unlock access.
 - Decision: expiry blocks new custom payments but not historic callbacks.
-- Decision: custom domains strictly isolate courses by owner.
+- Decision: custom domains follow their account's dashboard view access.
 - Decision: the two logo roles are wide and square.
-- Decision: platform-domain orders paid through teacher-owned credentials remain
+- Decision: historical platform-domain orders paid through teacher-owned credentials remain
   AI-Shifu platform orders for teacher and operator order management, but their
   settlement owner is the teacher rather than the platform.
 - Decision: custom-domain order dashboards should filter by the matched
@@ -63,6 +71,12 @@ merchant credentials while preserving existing global behavior.
   follow-up from independent-payment reporting.
 
 ## Outcomes & Retrospective
+
+New learner charges keep the course owner and payment account separate.
+Offline provider tests exercised platform and independent checkout on the
+same course. An isolated SQLite migration rehearsal preserved an existing
+order on upgrade, downgrade and re-upgrade. Live merchant acceptance and
+dashboard reporting remain outside this checkout change.
 
 The feature reuses `saas_user_configs` instead of adding customization tables.
 Branding is a mutable JSON row; each integration is an encrypted immutable
@@ -104,7 +118,9 @@ billing request/types modules.
 2. Add a customization service and creator routes that never serialize secrets.
 3. Extend runtime config with capability and readiness fields.
 4. Add optional provider credential context with global fallback.
-5. Wire course-owner resolution into learner checkout and OAuth.
+5. Resolve the domain account for checkout and WeChat credentials. Check
+   access to the actual course and cancel incompatible pending attempts
+   under their original credentials before starting a replacement.
 6. Add focused pytest/Jest coverage, then run type, lint, harness, and boundary checks.
 7. For the next order-management pass, add settlement-owner DTO fields and
    filters to learner order list/detail APIs and operator order overview, using
@@ -114,12 +130,15 @@ billing request/types modules.
 ## Validation and Acceptance
 
 - Entitlements gate every write and every new custom checkout.
-- Runtime branding and public payment settings resolve by server-owned course data.
-- Custom host/course ownership mismatches are rejected.
+- Site branding and checkout follow the domain account. Course usage retains
+  the course owner. The platform handles checkout on its official host.
+- Courses outside the domain account's dashboard view access are rejected.
 - Secrets never appear in responses or logs.
 - New orders snapshot the integration version; historic callbacks survive rotation.
 - All four providers accept scoped credentials and retain global fallback.
-- Existing orders and non-entitled owners behave as before.
+- A domain without payment entitlement or an active merchant uses the
+  platform. Checkout stops if a merchant is still active after entitlement
+  loss or if the account has enabled independent payments without a channel.
 - Platform-domain orders paid through teacher-owned credentials appear in both
   teacher order menus and operator order management, while platform collection
   metrics exclude their paid amount.
@@ -130,6 +149,10 @@ Migrations add nullable/defaulted compatibility columns. Integration updates
 append versions, so a failed verification cannot replace the last active row.
 Disabling an integration changes only new-payment selection. The global kill
 switch leaves public callback routes active.
+
+Apply `0f4a71a8f317` before serving domain-based checkout. Keep the payment
+owner column and compatible callback handlers when rolling back after an
+independent merchant has collected funds for a shared course.
 
 ## Interfaces and Dependencies
 

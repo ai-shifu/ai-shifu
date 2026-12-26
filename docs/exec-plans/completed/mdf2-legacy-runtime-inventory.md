@@ -102,5 +102,5 @@ records. No environment recovery or database rollback is needed.
 Preserve engine selection, ASK, old/new preview, existing SSE/element contracts,
 TTS readiness, generated records, agent sessions, progress/navigation, metering,
 and course publication. The current
-[follow-up context contract](../../references/follow-up-classroom-context.md)
+[follow-up context contract](../../references/ask-classroom-context.md)
 remains authoritative; the inventory introduces no replacement interface.

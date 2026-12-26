@@ -45,7 +45,7 @@ class StreamingLinearResampler {
   }
 }
 
-class LiveFollowUpCaptureProcessor extends AudioWorkletProcessor {
+class LiveAskCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.muted = false;
@@ -98,7 +98,7 @@ class LiveFollowUpCaptureProcessor extends AudioWorkletProcessor {
   }
 }
 
-class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
+class LiveAskPlaybackProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.authorizedUntil = Infinity;
@@ -312,5 +312,5 @@ class LiveFollowUpPlaybackProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('live-follow-up-capture', LiveFollowUpCaptureProcessor);
-registerProcessor('live-follow-up-playback', LiveFollowUpPlaybackProcessor);
+registerProcessor('live-follow-up-capture', LiveAskCaptureProcessor);
+registerProcessor('live-follow-up-playback', LiveAskPlaybackProcessor);

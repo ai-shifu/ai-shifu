@@ -76,7 +76,7 @@ def course_memory_value_versions(
 def load_referenced_course_memory(
     user_bid: str, shifu_bid: str, keys: set[str]
 ) -> dict[str, str]:
-    """Read explicitly referenced questions, including older live answers."""
+    """Load older live answers for questions collected in the current course."""
     requested = [key.encode("utf-8") for key in keys if not is_course_reference(key)]
     if not shifu_bid or not requested:
         return {}

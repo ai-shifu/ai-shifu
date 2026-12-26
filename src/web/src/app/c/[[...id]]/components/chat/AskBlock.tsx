@@ -44,25 +44,26 @@ import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
 import { LearnerImagePreview } from '@/components/chat/LearnerImagePreview';
-import { useLiveReadinessAnalytics } from '@/components/live-follow-up/use-live-readiness-analytics';
+import { useLiveReadinessAnalytics } from '@/components/live-ask/use-live-readiness-analytics';
 import {
-  LiveVoiceFollowUpControls,
-  LiveVoiceFollowUpMicrophoneButton,
-} from '@/components/live-follow-up/LiveVoiceFollowUpControls';
+  LiveVoiceAskControls,
+  LiveVoiceAskInput,
+} from '@/components/live-ask/LiveVoiceAskControls';
 import type {
-  LiveVoiceFollowUpController,
-  LiveVoiceFollowUpTarget,
-} from '@/components/live-follow-up/use-live-voice-follow-up';
+  LiveVoiceAskController,
+  LiveVoiceAskTarget,
+} from '@/components/live-ask/use-live-voice-ask';
 export type { AskMessage } from './ask-state';
 
-type FollowUpSubmissionMethod = 'button' | 'keyboard';
+type AskSubmissionMethod = 'button' | 'keyboard';
 
-const FOLLOW_UP_SUBMIT_EVENT = 'learner_follow_up_submit';
+// Keep the existing report series across the Ask rename.
+const ASK_SUBMIT_EVENT = 'learner_follow_up_submit';
 
 export interface AskBlockProps {
-  followUpMode?: 'text' | 'live_voice' | 'disabled';
-  liveVoice?: LiveVoiceFollowUpController;
-  liveVoiceSurface?: LiveVoiceFollowUpTarget['surface'];
+  askMode?: 'text' | 'live_voice' | 'disabled';
+  liveVoice?: LiveVoiceAskController;
+  liveVoiceSurface?: LiveVoiceAskTarget['surface'];
   askList?: AskMessage[];
   className?: string;
   isExpanded?: boolean;
@@ -78,10 +79,10 @@ export interface AskBlockProps {
 
 /**
  * AskBlock
- * Follow-up area component that contains the Q&A list and custom input box with streaming support
+ * Ask area component that contains the Q&A list and custom input box with streaming support
  */
 export default function AskBlock({
-  followUpMode = 'text',
+  askMode = 'text',
   liveVoice,
   liveVoiceSurface = 'read_content',
   askList = [],
@@ -97,8 +98,8 @@ export default function AskBlock({
   onToggleAskExpanded,
 }: AskBlockProps) {
   const { t, i18n } = useTranslation();
-  const isLive = followUpMode === 'live_voice';
-  const liveTarget: LiveVoiceFollowUpTarget = {
+  const isLive = askMode === 'live_voice';
+  const liveTarget: LiveVoiceAskTarget = {
     anchorElementBid: element_bid,
     surface: preview_mode ? 'teacher_preview' : liveVoiceSurface,
   };
@@ -146,16 +147,12 @@ export default function AskBlock({
     setImages: setAttachedImages,
     uploading: imagesUploading,
     imageInput,
-  } = useLearnerImages(
-    `${outline_bid}:${element_bid}`,
-    'follow_up',
-    preview_mode,
-  );
+  } = useLearnerImages(`${outline_bid}:${element_bid}`, 'ask', preview_mode);
   const sseRef = useRef<any>(null);
   const currentContentRef = useRef<string>('');
   const currentAnswerElementBidRef = useRef<string>('');
   const isStreamingRef = useRef(false);
-  const pendingSubmissionMethodRef = useRef<FollowUpSubmissionMethod>('button');
+  const pendingSubmissionMethodRef = useRef<AskSubmissionMethod>('button');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showMobileDialog, setShowMobileDialog] = useState(hasDisplayMessages);
   const mobileContentRef = useRef<HTMLDivElement | null>(null);
@@ -302,7 +299,7 @@ export default function AskBlock({
       ? inputValue.trim()
       : composeLearnerImages(inputValue.trim(), attachedImages);
     if (imagesUploading) return;
-    if (followUpMode === 'disabled') return;
+    if (askMode === 'disabled') return;
     if (isLive) {
       if (!question || !liveVoice || liveSubmissionRef.current) return;
       if (question.length > 8000) {
@@ -348,7 +345,7 @@ export default function AskBlock({
     }
 
     try {
-      void trackEvent(FOLLOW_UP_SUBMIT_EVENT, {
+      void trackEvent(ASK_SUBMIT_EVENT, {
         surface: mobileStyle ? 'learner_mobile' : 'learner_desktop',
         submission_method: submissionMethod,
       });
@@ -546,7 +543,7 @@ export default function AskBlock({
 
     // A transport failure can leave a partial answer in the local store. Roll
     // the incomplete exchange back so it cannot be mistaken for printable
-    // follow-up content.
+    // question content.
     source.addEventListener('error', () => {
       rollbackFailedExchange();
       source.close();
@@ -580,7 +577,7 @@ export default function AskBlock({
     t,
     mobileStyle,
     trackEvent,
-    followUpMode,
+    askMode,
     isLive,
     liveVoice,
     liveVoiceSurface,
@@ -779,7 +776,7 @@ export default function AskBlock({
   }, []);
 
   const focusAskInput = useCallback(() => {
-    // Auto focus the follow-up textarea so the cursor is ready after expanding
+    // Auto focus the Ask textarea so the cursor is ready after expanding
     // if (!inputWrapperRef.current) {
     //   return null;
     // }
@@ -915,12 +912,7 @@ export default function AskBlock({
   };
 
   const renderInput = (extraClass?: string) => {
-    if (
-      readonlyHistory ||
-      printMode ||
-      !expanded ||
-      followUpMode === 'disabled'
-    ) {
+    if (readonlyHistory || printMode || !expanded || askMode === 'disabled') {
       return null;
     }
 
@@ -928,52 +920,47 @@ export default function AskBlock({
       <div
         className={cn(extraClass)}
         ref={inputWrapperRef}
-        onKeyDownCapture={handleInputKeyDownCapture}
+        onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div
-          className={isLive && liveVoice ? styles.liveInput : undefined}
-          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
-        >
-          <MarkdownFlowInput
-            showImageInput={!isLive}
-            imageInput={
-              !isLive
-                ? { ...imageInput, disabled: isStreamingRef.current }
-                : undefined
-            }
-            disabled={
-              isLive &&
-              liveVoice?.readiness !== 'ready' &&
-              !(
-                liveVoice?.anchorElementBid === element_bid &&
-                liveVoice.state !== 'ended'
-              )
-            }
-            locale={markdownFlowLocale}
-            lang=''
-            placeholder={t('module.chat.askContent')}
-            value={inputValue}
-            onChange={handleInputChange}
-            onSend={handleSendCustomQuestion}
-            sendShortcut={mobileStyle ? 'none' : 'enter'}
-            className={cn(
-              styles.inputGroup,
-              isStreamingRef.current ? styles.isSending : '',
-            )}
-            textareaClassName={
-              isLive && liveVoice ? styles.liveTextarea : undefined
-            }
-          />
+        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
           {isLive && liveVoice ? (
-            <LiveVoiceFollowUpMicrophoneButton
+            <LiveVoiceAskInput
               controller={liveVoice}
               target={liveTarget}
-              className={styles.liveMicrophone}
+              value={inputValue}
+              onChange={handleInputChange}
+              onSend={method => {
+                pendingSubmissionMethodRef.current = method;
+                void handleSendCustomQuestion();
+              }}
+              mobile={mobileStyle}
             />
-          ) : null}
+          ) : (
+            <MarkdownFlowInput
+              showImageInput={!isLive}
+              imageInput={
+                !isLive
+                  ? { ...imageInput, disabled: isStreamingRef.current }
+                  : undefined
+              }
+              disabled={isLive}
+              locale={markdownFlowLocale}
+              lang=''
+              placeholder={t('module.chat.liveVoicePlaceholder')}
+              title={t('module.chat.askContent')}
+              value={inputValue}
+              onChange={handleInputChange}
+              onSend={handleSendCustomQuestion}
+              sendShortcut={mobileStyle ? 'none' : 'enter'}
+              className={cn(
+                styles.inputGroup,
+                isStreamingRef.current ? styles.isSending : '',
+              )}
+            />
+          )}
         </div>
         {isLive && liveVoice ? (
-          <LiveVoiceFollowUpControls
+          <LiveVoiceAskControls
             controller={liveVoice}
             target={liveTarget}
           />

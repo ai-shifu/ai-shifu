@@ -4,6 +4,7 @@ import { I18nextProvider } from 'react-i18next';
 import englishNavigation from '@i18n/en-US/components/navigation.json';
 import frenchNavigation from '@i18n/fr-FR/components/navigation.json';
 import englishChat from '@i18n/en-US/modules/chat.json';
+import chineseChat from '@i18n/zh-CN/modules/chat.json';
 import frenchChat from '@i18n/fr-FR/modules/chat.json';
 import frenchCore from '@i18n/fr-FR/common/core.json';
 import InteractionBlock from '@/components/chat/InteractionBlock';
@@ -23,6 +24,7 @@ const createPicker = async () => {
           module: { chat: englishChat },
         },
       },
+      'zh-CN': { translation: { module: { chat: chineseChat } } },
       'fr-FR': {
         translation: {
           component: { navigation: frenchNavigation },
@@ -65,7 +67,7 @@ it('updates breadcrumb and pagination landmark names as the interface language c
   ).toBeInTheDocument();
 });
 
-it('names the ask button once after the interface language changes', async () => {
+it('names the Ask button once as the interface language changes', async () => {
   const i18n = await createPicker();
   render(
     <I18nextProvider i18n={i18n}>
@@ -76,14 +78,16 @@ it('names the ask button once after the interface language changes', async () =>
     </I18nextProvider>,
   );
 
-  const askButton = screen.getByRole('button', { name: 'Ask', exact: true });
+  const askButton = screen.getByRole('button', { name: 'Ask' });
   expect(askButton.querySelector('img')).toHaveAttribute('alt', '');
+  await act(async () => {
+    await i18n.changeLanguage('zh-CN');
+  });
+  expect(screen.getByRole('button', { name: '追问' })).toBe(askButton);
   await act(async () => {
     await i18n.changeLanguage('fr-FR');
   });
-  expect(
-    screen.getByRole('button', { name: 'Demander', exact: true }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Demander' })).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Ask Ask' }),
   ).not.toBeInTheDocument();

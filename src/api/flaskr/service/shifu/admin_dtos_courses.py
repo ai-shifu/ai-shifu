@@ -1,6 +1,7 @@
 """DTOs for operator course admin endpoints.
 
 Split mechanically out of the former giant module (backend overhaul B5).
+Question metrics and records retain their original follow_up field names on the wire.
 """
 
 from __future__ import annotations
@@ -187,7 +188,7 @@ class AdminOperationCourseDetailMetricsDTO(BaseModel):
         ...,
         description="Collected amount for successful orders using paid price when paid_price > 0, otherwise payable price when payable_price > 0",
     )
-    follow_up_count: int = Field(..., description="Follow-up question count")
+    follow_up_count: int = Field(..., description="Number of questions asked")
     rating_score: str = Field(..., description="Average lesson rating score")
     credit_consumed_total: int | float = Field(
         default=0, description="Total consumed credits for this course"
@@ -315,7 +316,7 @@ class AdminOperationCourseDetailChapterDTO(BaseModel):
     learning_permission: str = Field(..., description="guest, free, or paid")
     is_visible: bool = Field(..., description="Visibility flag")
     content_status: str = Field(..., description="has or empty")
-    follow_up_count: int = Field(..., description="Follow-up question count")
+    follow_up_count: int = Field(..., description="Number of questions asked")
     rating_score: str = Field(
         ...,
         description="Lesson-level average rating score; empty for chapter nodes",
@@ -432,31 +433,31 @@ class AdminOperationCourseDetailDTO(BaseModel):
 
 
 @register_schema_to_swagger
-class AdminOperationCourseFollowUpSummaryDTO(BaseModel):
-    """Operator-facing course follow-up summary."""
+class AdminOperationCourseAskSummaryDTO(BaseModel):
+    """Summary of learner questions for course operators."""
 
     follow_up_count: int = Field(
-        default=0, description="Filtered follow-up record count"
+        default=0, description="Number of questions matching the filters"
     )
-    user_count: int = Field(default=0, description="Distinct follow-up user count")
-    lesson_count: int = Field(
-        default=0, description="Distinct lesson count with follow-ups"
+    user_count: int = Field(
+        default=0, description="Number of learners who asked questions"
     )
+    lesson_count: int = Field(default=0, description="Number of lessons with questions")
     latest_follow_up_at: datetime | None = Field(
-        default=None, description="Latest follow-up timestamp"
+        default=None, description="When the most recent question was asked"
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course follow-up summary as JSON-compatible data."""
+        """Return the question summary as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
-class AdminOperationCourseFollowUpItemDTO(BaseModel):
-    """Operator-facing course follow-up row."""
+class AdminOperationCourseAskItemDTO(BaseModel):
+    """One learner question in the operator view."""
 
     generated_block_bid: str = Field(
-        ..., description="Follow-up generated block business identifier"
+        ..., description="Business identifier of the question block"
     )
     progress_record_bid: str = Field(
         ..., description="Progress record business identifier"
@@ -475,29 +476,29 @@ class AdminOperationCourseFollowUpItemDTO(BaseModel):
         description="Lesson outline item business identifier",
     )
     lesson_title: str = Field(default="", description="Lesson title")
-    follow_up_content: str = Field(default="", description="Student follow-up content")
+    follow_up_content: str = Field(default="", description="Question the learner asked")
     has_source_output: bool = Field(
         default=False,
         description="Whether the original output source could be resolved",
     )
-    turn_index: int = Field(default=0, description="1-based follow-up turn index")
+    turn_index: int = Field(default=0, description="1-based turn index of the question")
     created_at: datetime | None = Field(default=None, description="Created at")
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course follow-up item as JSON-compatible data."""
+        """Return the question as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
-class AdminOperationCourseFollowUpListDTO(BaseModel):
-    """Operator-facing course follow-up list payload."""
+class AdminOperationCourseAskListDTO(BaseModel):
+    """Paginated learner questions for course operators."""
 
-    summary: AdminOperationCourseFollowUpSummaryDTO = Field(
-        ..., description="Follow-up summary"
+    summary: AdminOperationCourseAskSummaryDTO = Field(
+        ..., description="Question summary"
     )
-    items: list[AdminOperationCourseFollowUpItemDTO] = Field(
+    items: list[AdminOperationCourseAskItemDTO] = Field(
         default_factory=list,
-        description="Paginated follow-up rows",
+        description="Questions on this page",
     )
     page: int = Field(..., description="Page index")
     page_size: int = Field(..., description="Page size")
@@ -505,7 +506,7 @@ class AdminOperationCourseFollowUpListDTO(BaseModel):
     page_count: int = Field(..., description="Page count")
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course follow-up list as JSON-compatible data."""
+        """Return the list of questions as JSON-compatible data."""
         return {
             "summary": self.summary.__json__(),
             "items": [item.__json__() for item in self.items],
@@ -740,11 +741,11 @@ class AdminOperationCourseCreditUsageDetailListDTO(BaseModel):
 
 
 @register_schema_to_swagger
-class AdminOperationCourseFollowUpDetailBasicInfoDTO(BaseModel):
-    """Operator-facing course follow-up detail basic information."""
+class AdminOperationCourseAskDetailBasicInfoDTO(BaseModel):
+    """Learner and lesson details for the selected question."""
 
     generated_block_bid: str = Field(
-        ..., description="Follow-up generated block business identifier"
+        ..., description="Business identifier of the question block"
     )
     progress_record_bid: str = Field(
         ..., description="Progress record business identifier"
@@ -758,22 +759,22 @@ class AdminOperationCourseFollowUpDetailBasicInfoDTO(BaseModel):
     chapter_title: str = Field(default="", description="Chapter title")
     lesson_title: str = Field(default="", description="Lesson title")
     created_at: datetime | None = Field(default=None, description="Created at")
-    turn_index: int = Field(default=0, description="1-based follow-up turn index")
+    turn_index: int = Field(default=0, description="1-based turn index of the question")
 
     def __json__(self) -> dict[str, object]:
-        """Return basic follow-up information as JSON-compatible data."""
+        """Return basic question information as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
-class AdminOperationCourseFollowUpCurrentRecordDTO(BaseModel):
-    """Operator-facing current follow-up record payload."""
+class AdminOperationCourseAskCurrentRecordDTO(BaseModel):
+    """The selected question, its answer and the original lesson content."""
 
-    follow_up_content: str = Field(default="", description="Student follow-up content")
+    follow_up_content: str = Field(default="", description="Question the learner asked")
     answer_content: str = Field(default="", description="System answer content")
     source_output_content: str = Field(
         default="",
-        description="Original output content being followed up",
+        description="Original output the learner asked about",
     )
     source_output_type: str = Field(
         default="",
@@ -793,13 +794,13 @@ class AdminOperationCourseFollowUpCurrentRecordDTO(BaseModel):
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return the current follow-up record as JSON-compatible data."""
+        """Return the current question and answer as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
-class AdminOperationCourseFollowUpTimelineItemDTO(BaseModel):
-    """Operator-facing follow-up timeline item."""
+class AdminOperationCourseAskTimelineItemDTO(BaseModel):
+    """One message in the conversation history."""
 
     role: str = Field(..., description="student or teacher")
     content: str = Field(default="", description="Timeline content")
@@ -810,27 +811,27 @@ class AdminOperationCourseFollowUpTimelineItemDTO(BaseModel):
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return a follow-up timeline item as JSON-compatible data."""
+        """Return a conversation message as JSON-compatible data."""
         return self.model_dump()
 
 
 @register_schema_to_swagger
-class AdminOperationCourseFollowUpDetailDTO(BaseModel):
-    """Operator-facing course follow-up detail payload."""
+class AdminOperationCourseAskDetailDTO(BaseModel):
+    """Question details for course operators."""
 
-    basic_info: AdminOperationCourseFollowUpDetailBasicInfoDTO = Field(
-        ..., description="Follow-up basic info"
+    basic_info: AdminOperationCourseAskDetailBasicInfoDTO = Field(
+        ..., description="Learner and lesson details"
     )
-    current_record: AdminOperationCourseFollowUpCurrentRecordDTO = Field(
-        ..., description="Current follow-up record"
+    current_record: AdminOperationCourseAskCurrentRecordDTO = Field(
+        ..., description="Current question and answer"
     )
-    timeline: list[AdminOperationCourseFollowUpTimelineItemDTO] = Field(
+    timeline: list[AdminOperationCourseAskTimelineItemDTO] = Field(
         default_factory=list,
-        description="Follow-up timeline",
+        description="Conversation history",
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return the operator course follow-up detail as JSON-compatible data."""
+        """Return question details as JSON-compatible data."""
         return {
             "basic_info": self.basic_info.__json__(),
             "current_record": self.current_record.__json__(),

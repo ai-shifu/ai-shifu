@@ -67,7 +67,7 @@ There is no database migration. Debug cache entries expire after 30 minutes.
 A classroom lesson can redisplay a pending question while the learner answers
 another question from the same turn. Durable turn records associate emitted
 controls and accepted input with the engine's question identities. History
-shows the original control and its answer, and attaches follow-ups from later
+shows the original control and its answer, and attaches questions from later
 displays to that control in the page, event replay and model history. This
 requires evidence that the same question was still pending in the same learner,
 course, lesson and progress record. Distinct questions remain separate even

@@ -120,7 +120,8 @@ services:
 
   ai-shifu-nginx-dev-dev:
     labels:
-      # Recreate the gateway when its statically resolved Web upstream changes.
+      # Recreate running gateways to load the bound host policy and Web upstream.
+      ai-shifu.forwarded-host: site-host
       ai-shifu.web-upstream: ai-shifu-web-dev
     image: nginx:latest
     ports:

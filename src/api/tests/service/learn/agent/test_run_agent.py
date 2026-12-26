@@ -673,7 +673,7 @@ def test_memory_is_staged_before_the_session_that_commits_it(calls: list) -> Non
         ),
         # `remember` defaults to session scope: a turn's working notes are not facts about a
         # learner, and written through the profile they would leak into preview, Ask and
-        # follow-up prompts and outlive the session that made sense of them.
+        # Ask prompts and outlive the session that made sense of them.
         pytest.param(
             [
                 MemoryUpdated(
@@ -684,10 +684,7 @@ def test_memory_is_staged_before_the_session_that_commits_it(calls: list) -> Non
             [("pace", "slow")],
             id="only-what-outlives-the-session",
         ),
-        # A script collects `%{{purpose}}` in one lesson and uses `{{purpose}}` in the next.
-        # 1.0 writes every answer a question collects to the profile, which a later lesson
-        # reads. Kept only in the session, the second lesson of the general-education course
-        # showed "你的学习目标是 {{purpose}}" word for word and asked for the purpose again.
+        # The next lesson needs the learner's goal even after this session ends.
         pytest.param(
             [
                 MemoryUpdated(key="purpose", value="还没想好", source="interaction"),

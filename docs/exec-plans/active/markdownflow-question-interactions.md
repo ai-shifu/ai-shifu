@@ -2,7 +2,7 @@
 title: Use one question for MarkdownFlow answers
 status: active
 owner_surface: learner
-last_reviewed: 2026-11-11
+last_reviewed: 2026-12-19
 canonical: false
 ---
 
@@ -13,12 +13,14 @@ canonical: false
 Use the learner-facing question from `interact.question` as both the displayed
 question and the key under which the course records the answer. A lesson can
 ask an exercise without declaring a key in its source and still record the
-response. Preserve earlier named answers, short references and pending turns.
+response. Preserve earlier named answers and pending turns. Describe which prior
+answer to use in plain language.
 
 ## Progress
 
 - [x] 2026-11-08 08:27 UTC: Confirmed that all answer interactions record course
-  memory and that historical short references must continue to resolve.
+  memory. The subsequent question-only authoring rules supersede the old
+  approach to finding answers in prose.
 - [x] 2026-11-08 08:47 UTC: Implemented the engine, presentation, storage and
   editor Debug alias path. Verified the portable suite, the focused frontend
   tests, and upgrade and downgrade of the alias table on SQLite.
@@ -83,7 +85,7 @@ body caused the already streamed introduction and options to appear twice.
   on first display and replay. The model's prose remains the original question
   and source of audio.
 - 2026-11-08: Exact recall keeps its existing byte limit. A later lesson can
-  read an explicitly referenced long text answer by offset. Identical bound and
+  read an available long text answer by offset. Identical bound and
   unbound controls still require exact authored evidence to identify the bound
   control without guessing the intended question.
 
@@ -91,7 +93,8 @@ body caused the already streamed introduction and options to appear twice.
 
 The engine trims outer whitespace inside a binding and uses the remaining
 text as the question and memory key.
-Explicit references can read earlier course answers by their original text.
+Teachers describe earlier answers in prose. The model uses the conversation
+and available memory, including [bounded recall](../../references/markdownflow-memory-recall.md).
 
 ## Context and Orientation
 

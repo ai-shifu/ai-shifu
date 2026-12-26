@@ -8,7 +8,7 @@ import pytest
 from flask import Flask, Response, request
 from flaskr.common.http import make_common_response
 from flaskr.route import order
-from flaskr.service.learn.live_follow_up_routes import _make_live_response
+from flaskr.service.learn.live_ask_routes import _make_live_response
 
 
 @pytest.mark.parametrize(
@@ -91,7 +91,7 @@ def test_legacy_stripe_route_preserves_provider_status(
     handler.assert_called_once_with(app, b'{"signed":true}', "signature")
 
 
-def test_live_follow_up_response_retains_json_and_no_sniff_headers() -> None:
+def test_live_ask_response_retains_json_and_no_sniff_headers() -> None:
     response = _make_live_response({"session_bid": "session"})
 
     assert response.mimetype == "application/json"

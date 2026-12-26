@@ -1,3 +1,4 @@
+import { addAskTranslationAliases } from '@/lib/ask-translation-aliases';
 import { NextResponse } from 'next/server';
 import path from 'path';
 import { promises as fs } from 'fs';
@@ -264,6 +265,7 @@ export async function GET(request: Request) {
     missingNamespaces.push(namespace);
   });
 
+  addAskTranslationAliases(translations);
   if (!includeMetadata) {
     return NextResponse.json(translations);
   }

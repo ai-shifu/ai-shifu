@@ -531,7 +531,7 @@ def test_only_legacy_preview_starts_a_new_attempt_without_retaking(
         assert all(row.deleted and row.active_key is None for row in rows)
 
 
-def test_retaking_legacy_preview_with_follow_up_starts_fresh(
+def test_retaking_legacy_preview_with_ask_starts_fresh(
     app: Flask, draft_only: _DraftOnly
 ) -> None:
     course, lesson, user, _owner, _turns = draft_only
@@ -553,7 +553,7 @@ def test_retaking_legacy_preview_with_follow_up_starts_fresh(
                     **scope,
                     progress_record_bid=progress_bid,
                     generated_block_bid=answer_bid,
-                    generated_content="An old preview follow-up reply.",
+                    generated_content="An old preview answer.",
                     role=ROLE_TEACHER,
                     type=BLOCK_TYPE_MDANSWER_VALUE,
                     status=1,
@@ -574,8 +574,8 @@ def test_retaking_legacy_preview_with_follow_up_starts_fresh(
                     anchor_element_bid=anchor.element_bid,
                 )
                 for event_type, content in (
-                    (GeneratedType.ASK, "An old preview follow-up."),
-                    (GeneratedType.CONTENT, "An old preview follow-up reply."),
+                    (GeneratedType.ASK, "An old preview question."),
+                    (GeneratedType.CONTENT, "An old preview answer."),
                     (GeneratedType.BREAK, ""),
                 )
             )

@@ -267,7 +267,7 @@ def preprocess_for_tts(text: str) -> str:
     # `LINK`/`BOLD_ITALIC` cannot rewrite a block into speakable-looking text.
     text = MDFLOW_INTERACTION.sub("", text)
 
-    # Remove unresolved variable placeholders (`%{{var}}` / `{{var}}`).
+    # Keep stray legacy markers out of narration.
     text = MDFLOW_VARIABLE.sub("", text)
 
     # Remove markdown headers (keep the text)

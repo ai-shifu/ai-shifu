@@ -1,6 +1,6 @@
 import {
   type AudioCompleteData,
-  type LessonFollowUpMode,
+  type LessonAskMode,
   type SSE_INPUT_TYPE,
 } from '@/api/learning';
 import { type ChatContentItem } from '@/types/chat-ui';
@@ -79,7 +79,7 @@ export interface UseChatSessionParams {
 
 export interface UseChatSessionResult {
   items: ChatContentItem[];
-  attemptFollowUpMode?: LessonFollowUpMode;
+  attemptAskMode?: LessonAskMode;
   isLoading: boolean;
   isOutputInProgress: boolean;
   hasRunFailed: boolean;

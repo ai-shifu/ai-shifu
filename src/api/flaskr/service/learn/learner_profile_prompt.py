@@ -1,4 +1,4 @@
-"""Compose course instructions and runtime learner variables into one prompt."""
+"""Keep teacher instructions and runtime learner data in separate prompt sections."""
 
 from __future__ import annotations
 
@@ -28,8 +28,12 @@ _LEARNER_PROFILE_OPEN = "<learner_profile>"
 _LEARNER_PROFILE_CLOSE = "</learner_profile>"
 _NICKNAME_VARIABLE = "sys_user_nickname"
 _LEARNER_PROFILE_COMPAT_VARIABLE = "sys_user_background"
-_NICKNAME_VARIABLE_REFERENCE = f"{{{{{_NICKNAME_VARIABLE}}}}}"
-_LEARNER_PROFILE_COMPAT_REFERENCE = f"{{{{{_LEARNER_PROFILE_COMPAT_VARIABLE}}}}}"
+_ADDRESS_SLOT = "<preferred_address/>"
+_PROFILE_SLOT = "<learner_profile/>"
+# Recognize previously composed prompts without treating the teacher's text as a template.
+_LEGACY_ADDRESS = "<preferred_address>\n{{sys_user_nickname}}\n</preferred_address>"
+_LEGACY_PROFILE = "<learner_profile>\n{{sys_user_background}}\n</learner_profile>"
+_CONTEXT_BOUNDARY = f"\n{_COURSE_PROMPT_CLOSE}\n\n{_LEARNER_CONTEXT_OPEN}\n"
 
 
 @lru_cache(maxsize=1)
@@ -65,20 +69,9 @@ def _variable_learner_context(
     variables: Mapping[str, object] | None,
     nickname_identifiers: Iterable[object] = (),
 ) -> str:
-    effective_variables = variables or {}
-    sections: list[str] = []
-    if _has_preferred_address(effective_variables, nickname_identifiers):
-        sections.append(
-            f"{_PREFERRED_ADDRESS_OPEN}\n"
-            f"{_NICKNAME_VARIABLE_REFERENCE}\n"
-            f"{_PREFERRED_ADDRESS_CLOSE}"
-        )
-    sections.append(
-        f"{_LEARNER_PROFILE_OPEN}\n"
-        f"{_LEARNER_PROFILE_COMPAT_REFERENCE}\n"
-        f"{_LEARNER_PROFILE_CLOSE}"
-    )
-    return "\n".join(sections)
+    if _has_preferred_address(variables or {}, nickname_identifiers):
+        return f"{_ADDRESS_SLOT}\n{_PROFILE_SLOT}"
+    return _PROFILE_SLOT
 
 
 def _encode_learner_variable(value: object) -> str:
@@ -106,17 +99,31 @@ def render_course_prompt_identity_variables(
     if not course_prompt:
         return course_prompt
     effective_variables = variables or {}
-    rendered_prompt = str(course_prompt)
-    for variable, reference in (
-        (_NICKNAME_VARIABLE, _NICKNAME_VARIABLE_REFERENCE),
-        (_LEARNER_PROFILE_COMPAT_VARIABLE, _LEARNER_PROFILE_COMPAT_REFERENCE),
+    # Only the final host-owned learner context contains identity slots. The
+    # teacher may have written identical text in a lesson or code example.
+    source, boundary, learner_context = course_prompt.rpartition(_CONTEXT_BOUNDARY)
+    if not boundary:
+        return course_prompt
+    for slot, key, opening, closing in (
+        (
+            _ADDRESS_SLOT,
+            _NICKNAME_VARIABLE,
+            _PREFERRED_ADDRESS_OPEN,
+            _PREFERRED_ADDRESS_CLOSE,
+        ),
+        (
+            _PROFILE_SLOT,
+            _LEARNER_PROFILE_COMPAT_VARIABLE,
+            _LEARNER_PROFILE_OPEN,
+            _LEARNER_PROFILE_CLOSE,
+        ),
     ):
-        if reference in rendered_prompt:
-            rendered_prompt = rendered_prompt.replace(
-                reference,
-                _encode_learner_variable(effective_variables.get(variable)),
+        if slot in learner_context:
+            value = _encode_learner_variable(effective_variables.get(key))
+            learner_context = learner_context.replace(
+                slot, f"{opening}\n{value}\n{closing}"
             )
-    return rendered_prompt
+    return source + boundary + learner_context
 
 
 def _split_envelope(prompt: str) -> tuple[str, str] | None:
@@ -138,9 +145,8 @@ def _parse_composed_course_prompt(prompt: str | None) -> str | None:
     if split_envelope is None:
         return None
     _, course_and_context = split_envelope
-    course_separator = f"\n{_COURSE_PROMPT_CLOSE}\n\n{_LEARNER_CONTEXT_OPEN}\n"
     course_prompt, separator, trailing_content = course_and_context.rpartition(
-        course_separator
+        _CONTEXT_BOUNDARY
     )
     if not separator or not course_prompt.strip():
         return None
@@ -148,12 +154,10 @@ def _parse_composed_course_prompt(prompt: str | None) -> str | None:
         return None
     learner_context = trailing_content.removesuffix(f"\n{_LEARNER_CONTEXT_CLOSE}")
     allowed_contexts = {
-        _variable_learner_context({}),
-        _variable_learner_context(
-            {
-                _NICKNAME_VARIABLE: "value",
-            }
-        ),
+        _PROFILE_SLOT,
+        f"{_ADDRESS_SLOT}\n{_PROFILE_SLOT}",
+        _LEGACY_PROFILE,
+        f"{_LEGACY_ADDRESS}\n{_LEGACY_PROFILE}",
     }
     if learner_context not in allowed_contexts:
         return None

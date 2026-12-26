@@ -43,7 +43,7 @@ compatible with existing browser and external API consumers.
 - 2026-11-01: Enforce the media type at the shared response producer, retaining
   `json.dumps(default=fmt, ensure_ascii=False)` rather than changing DTO, decimal,
   Unicode, or UTC serialization through Flask's separate JSON provider.
-- 2026-11-01: Add `nosniff`, following the existing live follow-up response
+- 2026-11-01: Add `nosniff`, following the existing Live Ask response
   precedent. Keep file and SSE response creation unchanged.
 - 2026-11-01: Keep export-path, regex, and diagnostic findings in independent PRs.
 - 2026-11-01: Do not resolve CodeQL #183 merely because its source fix exists in
@@ -73,13 +73,13 @@ Return a `Response` with the existing JSON body and explicit JSON headers.
 Update direct helper consumers, including nested response construction and
 annotations, and document the internal return contract. Test hostile HTML
 without altering decoded payloads, then verify normal serialization, webhook
-statuses, activation imports, direct view invocation, and live follow-up output.
+statuses, activation imports, direct view invocation, and Live Ask output.
 
 ## Concrete Steps
 
 1. Inspect every helper reference and enclosing function's return paths.
 2. Change the producer and remove redundant body wrappers in legacy order and
-   live follow-up routes; preserve statuses and cookies.
+   Live Ask routes; preserve statuses and cookies.
 3. Add `tests/common/test_http_json_response.py` and adapt direct-body tests.
 4. Run focused tests with the configured Python environment from `src/api`,
    then run affected backend suites and repository harness checks.
@@ -92,7 +92,7 @@ statuses, activation imports, direct view invocation, and live follow-up output.
 - The envelope, null behavior, Unicode, nested DTOs, decimals, dates, and UTC
   timestamps retain their previous JSON representation.
 - Stripe webhook responses retain their provider-selected 202/400/409 statuses;
-  activation imports and live follow-up responses remain parseable JSON.
+  activation imports and Live Ask responses remain parseable JSON.
 - Existing affected backend tests, lint, architecture, and repository harness
   checks pass. Record exact commands and results before completing this plan.
 - PR CodeQL results must be checked separately from default-branch alert state.
@@ -101,7 +101,7 @@ Focused result: from `src/api`, `PYTHONPATH=. python -m pytest -q
 tests/common/test_http_json_response.py tests/service/billing/test_value_objects.py
 tests/service/order/test_order_route_contracts.py
 tests/service/learn/test_listen_elements.py
-tests/service/learn/test_live_follow_up_route_boundaries.py
+tests/service/learn/test_live_ask_route_boundaries.py
 tests/service/learn/test_learn_stream_response_cleanup.py` passed all 130 tests.
 An isolated baseline-helper route returned `text/html`; the candidate returned
 `application/json` with the same bytes and the `nosniff` header.

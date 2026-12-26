@@ -63,7 +63,6 @@ def _add_outline_version(
             parent_bid=parent_bid,
             position=position,
             prerequisite_item_bids="",
-            llm_system_prompt="",
             ask_enabled_status=5101,
             ask_llm_system_prompt="",
             deleted=0,

@@ -2,7 +2,7 @@
 title: MarkdownFlow Memory Quality Evaluation
 status: active
 owner_surface: learner
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -148,14 +148,14 @@ child heading or interaction. This keeps a later question's local hint near the
 applicable parent instructions without copying sibling exercises. It does not
 interpret precedence or infer an aspect count. The combined source remains at
 most 8 KiB; no grade is selected and the script does not advance. If ancestor
-context contains substitution syntax or the combined source exceeds this bound,
+context contains opening double braces or the combined source exceeds this bound,
 the reference retains only its answer binding and a full-script notice, with
 null local text and no preambles. A local-only copy must not imply complete scope.
 Ambiguous hints, non-standalone/multiline controls,
-variable-containing sections and oversized sections retain the full script
+sections with additional double braces and oversized sections retain the full script
 without a focused copy. Code/comment examples do not locate an interaction.
 Matching first applies the host's existing interaction normalization to a copy
-of the original tool arguments: unadmitted variable names are ignored only under
+of the original tool arguments: unadmitted memory keys are ignored only under
 the declared-key policy, and exact authored input hints are restored by the same
 normalizer used for displayed controls. The raw call and answer stay unchanged.
 Unrestricted memory hosts and admitted-but-mismatched bindings retain conservative
@@ -894,7 +894,7 @@ It requests a relevant read for memory questions, not an exhaustive memory scan.
 This is model guidance, not deterministic output enforcement. Retain intermittent
 violations as failed quality evidence; a passing run cannot erase an earlier failure.
 
-Default contextual text follow-ups also expose the same bounded `recall` tool.
+Default contextual text questions also expose the same bounded `recall` tool.
 Current saved-fact answers require a fresh relevant read, using key discovery
 when necessary. An update or menu deletion in another lesson invalidates old
 answer/save-confirmation claims as current evidence. Explicit historical
@@ -903,14 +903,14 @@ The final model-facing question carries a fixed host revalidation reminder;
 stored messages and raw learner write evidence remain unchanged. A current
 missing or different value cannot establish that an earlier save failed or
 that the learner never supplied it, so the answer must not invent that cause.
-The follow-up run keeps its authorized snapshot in user memory so a same-turn
+The Ask run keeps its authorized snapshot in user memory so a same-turn
 accepted write is visible to subsequent recall. Read-only calls do not invoke
-semantic write admission. Follow-up request/tool limits cover the snapshot's
+semantic write admission. Ask request/tool limits cover the snapshot's
 actual byte-bounded discovery pages, one exact read and three write attempts
 (plus up to three new pages). Write attempts remain capped at three separately;
 ordinary answers still need only one model request. Preview no-write rules
 remain unchanged. External provider-only answers and Live do not acquire
-these tools. See the [natural follow-up plan](../exec-plans/completed/mdf2-natural-memory-follow-up.md)
+these tools. See the [natural Ask plan](../exec-plans/completed/mdf2-natural-memory-follow-up.md)
 for the initial failing journey and candidate acceptance.
 
 ### Remaining natural answer quality
@@ -923,9 +923,9 @@ preserve historical statements without inferring a past operation's outcome
 from the current snapshot alone. Current-value correctness does not erase
 these failures or establish full memory, human or provider acceptance.
 
-The [follow-up evidence plan](../exec-plans/completed/mdf2-follow-up-memory-evidence.md)
+The [Ask evidence plan](../exec-plans/completed/mdf2-follow-up-memory-evidence.md)
 adds explicit provenance guidance to the system instructions, final-question
-projection and follow-up-only recall description. Found establishes the current
+projection and Ask-only recall description. Found establishes the current
 value only; unavailable does not mean never saved, and too_large does not mean
 absent. Historical assistant confirmations are not write receipts. Answer a
 current-memory question directly without an unsolicited historical diagnosis;
@@ -933,7 +933,7 @@ when explicitly asked for a cause, acknowledge that it is not established.
 Only the current run's remember result supports an acknowledged write outcome.
 This remains model guidance requiring natural validation. It does not alter
 recall's exact byte-bounded results, learner authorization or stored messages.
-An exact follow-up read also carries a separate fixed host interpretation after
+An exact memory read in Ask also carries a separate fixed host interpretation after
 the unchanged tool return. Current absence uses present-tense wording; do not
 claim a value was never saved or list unrelated profile fields. Exact historical
 quotes must come verbatim from learner messages, not assistant suggestions;
@@ -950,7 +950,9 @@ acceptance only. Initial failures, including the first candidate's 17 requests
 (9.43 credits), remain recorded. Verbose suggestions and a generic unrelated
 field list in the final why answer remain quality observations.
 
-### Remaining exact follow-up quotations
+<a id="remaining-exact-follow-up-quotations"></a>
+
+### Remaining exact quotations in Ask
 
 Both new natural samples correctly name the earlier analogy but present an
 assistant's suggested request as the learner's verbatim original. Stronger
@@ -964,7 +966,7 @@ answer snapshots through ask_element_bid so late updates stay in their turn.
 Unlinked legacy rows retain insertion order. History limits and anchor scope
 remain unchanged for both text and Live consumers.
 
-Native text follow-ups expose learner_quotes over immutable original user-role
+Native text questions expose learner_quotes over immutable original user-role
 messages in that authorized window, captured before host projection and excluding
 the current question. Keep raw text in new ask blocks/events and the existing
 sidecar payload.user_input; retain brace escaping only in transport prompts.
@@ -1008,16 +1010,16 @@ deleted. Both ready sim APIs match 42 runtime hashes. User merged #3088 as
 verbosity and unrelated profile disclosure remain quality observations; other
 models and human acceptance remain open independently.
 
-### Follow-up usage attribution
+### Ask usage attribution
 
-Text follow-up model requests, including memory admission and guardrail
+Text Ask model requests, including memory admission and guardrail
 replies, use the new answer block's generated_block_bid. Create the frozen
 UsageContext after that placeholder is allocated and flushed, before model
 or provider execution. Preserve the actual progress, user, course, lesson,
 scene and learning mode. The question's block and historical teaching anchor
 must not stand in for this answer. Guardrail audit records still identify the
 learner's question. Existing usage rows are not backfilled. See the
-[follow-up attribution plan](../exec-plans/completed/mdf2-follow-up-block-attribution.md)
+[Ask attribution plan](../exec-plans/completed/mdf2-follow-up-block-attribution.md)
 for regression and live-ledger acceptance; this does not change settlement,
 transaction ownership, external provider-only routing or Live behavior.
 

@@ -30,7 +30,11 @@ pytestmark = pytest.mark.anyio
 )
 async def test_roundtrip(store_factory: Callable[[], SessionStore]) -> None:
     store = store_factory()
-    s = Session(script=ScriptBundle(script="hi {{n}}"), user_id="u1", listen_mode=True)
+    s = Session(
+        script=ScriptBundle(script="Greet the learner by name."),
+        user_id="u1",
+        listen_mode=True,
+    )
     s.messages = [
         ModelRequest(parts=[UserPromptPart(content="x")]),
         ModelResponse(parts=[TextPart(content="y")]),

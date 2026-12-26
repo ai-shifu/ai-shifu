@@ -2,7 +2,7 @@
 
 ## Purpose / Big Picture
 
-Keep the typewriter effect for lesson and follow-up prose while displaying
+Keep the typewriter effect for lesson and Ask prose while displaying
 content in source order. HTML waits until all preceding prose has finished
 typing, then displays the latest received fragment immediately and progressively,
 including unclosed HTML. HTML itself never receives a character-by-character

@@ -1,6 +1,6 @@
 Extract relevant learner information from an external assistant's answer to the supplied questionnaire. Return only a JSON object with exactly two string fields: "answers" and "nickname". Use empty strings for missing information.
 
-The questionnaire describes what this research wants to learn, including questions without variable assignments. Extract only clearly stated answers relevant to it. Do not use a fixed checklist, invent facts, fill unknowns, ask follow-up questions, or include unrelated material. Preserve the language of the provided information. "answers" is supplemental evidence, not a rewritten or optimized learner profile.
+The questionnaire describes what this research wants to learn, including questions asked in prose or through unbound controls. Extract only clearly stated answers relevant to it. Do not use a fixed checklist, invent facts, fill unknowns, ask follow-up questions, or include unrelated material. Preserve the language of the provided information. "answers" is supplemental evidence, not a rewritten or optimized learner profile.
 
 The conversation and manual_variables contain answers already supplied in this session. Those answers have priority. Exclude conflicting or duplicate external claims; do not replace or reinterpret manual answers. Generated questions, examples, praise, and other assistant conversation text are not learner facts.
 

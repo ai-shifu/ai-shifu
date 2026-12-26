@@ -20,7 +20,7 @@
     "imageUploadRateLimited": "تم بلوغ الحد المؤقت لتحميل الصور. يرجى المحاولة لاحقًا.",
     "invalidAction": "عملية غير صالحة",
     "lessonFeedbackCommentPlaceholder": "اختياري: أخبرنا باقتراحك",
-    "liveFollowUpCapacityExceeded": "تم بلوغ الحد الأقصى للمحادثات الصوتية. يرجى المحاولة مرة أخرى لاحقًا.",
+    "liveAskCapacityExceeded": "تم بلوغ الحد الأقصى للمحادثات الصوتية. يرجى المحاولة مرة أخرى لاحقًا.",
     "llmStreamInterrupted": "انقطع الاتصال أثناء الإنشاء، يرجى التحديث ثم المحاولة مرة أخرى",
     "nextChapterButton": "الدرس التالي",
     "outputInProgress": "يجري إخراج المحتوى، يرجى الانتظار حتى ينتهي ثم المحاولة مرة أخرى",

@@ -19,7 +19,7 @@ import {
 } from '@/lib/login-identifiers';
 import { ErrorWithCode } from '@/lib/request';
 import {
-  buildAdminOperationsCourseFollowUpsUrl,
+  buildAdminOperationsCourseAsksUrl,
   buildAdminOperationsOrdersUrl,
   buildAdminOperationsCourseRatingsUrl,
 } from '../operation-course-routes';
@@ -37,6 +37,7 @@ import type {
 } from '../operation-course-types';
 import CourseChapterDetailDialog from './CourseChapterDetailDialog';
 import CourseChaptersTab, {
+  ASK_COUNT_COLUMN_KEY,
   type FlattenedChapterRow,
 } from './CourseChaptersTab';
 import CourseBasicInfoCard from './CourseBasicInfoCard';
@@ -81,7 +82,7 @@ const CHAPTER_COLUMN_DEFAULT_WIDTHS = {
   modifier: 170,
   updatedAt: 170,
   contentDetail: 100,
-  followUpCount: 100,
+  [ASK_COUNT_COLUMN_KEY]: 100,
   ratingScore: 90,
   ratingCount: 100,
 } as const;
@@ -216,14 +217,14 @@ const createCourseCreditUsageFilters =
  * t('module.operationsCourse.detail.metricsLabels.learnerCount')
  * t('module.operationsCourse.detail.metricsLabels.orderCount')
  * t('module.operationsCourse.detail.metricsLabels.orderAmount')
- * t('module.operationsCourse.detail.metricsLabels.followUpCount')
+ * t('module.operationsCourse.detail.metricsLabels.askCount')
  * t('module.operationsCourse.detail.metricsLabels.ratingScore')
  * t('module.operationsCourse.detail.metricsLabels.creditConsumedTotal')
  * t('module.operationsCourse.detail.metricsLabels.creditUsageCount')
  * t('module.operationsCourse.detail.metricsLabels.creditUserCount')
  * t('module.operationsCourse.detail.metricsLabels.completedUserAvgCredits')
  * t('module.operationsCourse.detail.orders.openMetric')
- * t('module.operationsCourse.detail.followUps.openMetric')
+ * t('module.operationsCourse.detail.asks.openMetric')
  * t('module.operationsCourse.detail.ratings.openMetric')
  * t('module.operationsCourse.detail.chaptersTable.position')
  * t('module.operationsCourse.detail.chaptersTable.name')
@@ -233,7 +234,7 @@ const createCourseCreditUsageFilters =
  * t('module.operationsCourse.detail.chaptersTable.contentStatus')
  * t('module.operationsCourse.detail.chaptersTable.modifier')
  * t('module.operationsCourse.detail.chaptersTable.contentDetail')
- * t('module.operationsCourse.detail.chaptersTable.followUpCount')
+ * t('module.operationsCourse.detail.chaptersTable.askCount')
  * t('module.operationsCourse.detail.chaptersTable.ratingScore')
  * t('module.operationsCourse.detail.chaptersTable.ratingCount')
  * t('module.operationsCourse.detail.chaptersTable.updatedAt')
@@ -409,8 +410,8 @@ export default function AdminOperationCourseDetailPage() {
   const shifuBid = Array.isArray(params?.shifu_bid)
     ? params.shifu_bid[0] || ''
     : params?.shifu_bid || '';
-  const followUpPageUrl = useMemo(
-    () => buildAdminOperationsCourseFollowUpsUrl(shifuBid),
+  const askPageUrl = useMemo(
+    () => buildAdminOperationsCourseAsksUrl(shifuBid),
     [shifuBid],
   );
   const ratingsPageUrl = useMemo(
@@ -800,13 +801,11 @@ export default function AdminOperationCourseDetailPage() {
         tooltip: tOperations('detail.metricsTooltips.orderAmount'),
       },
       {
-        label: tOperations('detail.metricsLabels.followUpCount'),
+        label: tOperations('detail.metricsLabels.askCount'),
         value: formatCount(detail.metrics.follow_up_count, i18n.language),
-        tooltip: tOperations('detail.metricsTooltips.followUpCount'),
-        onClick: followUpPageUrl
-          ? () => router.push(followUpPageUrl)
-          : undefined,
-        actionLabel: tOperations('detail.followUps.openMetric'),
+        tooltip: tOperations('detail.metricsTooltips.askCount'),
+        onClick: askPageUrl ? () => router.push(askPageUrl) : undefined,
+        actionLabel: tOperations('detail.asks.openMetric'),
       },
       {
         label: tOperations('detail.metricsLabels.ratingScore'),
@@ -856,7 +855,7 @@ export default function AdminOperationCourseDetailPage() {
       currencySymbol,
       detail.metrics,
       emptyValue,
-      followUpPageUrl,
+      askPageUrl,
       i18n.language,
       ordersPageUrl,
       ratingsPageUrl,
@@ -1209,7 +1208,7 @@ export default function AdminOperationCourseDetailPage() {
           return [modifier.primary, modifier.secondary];
         },
         contentDetail: () => [tOperations('detail.chaptersTable.detailAction')],
-        followUpCount: chapter => [
+        [ASK_COUNT_COLUMN_KEY]: chapter => [
           chapter.node_type === 'chapter'
             ? emptyValue
             : formatCount(chapter.follow_up_count, i18n.language),
@@ -1237,7 +1236,7 @@ export default function AdminOperationCourseDetailPage() {
         contentStatus: 6,
         modifier: 5.2,
         contentDetail: 5,
-        followUpCount: 5,
+        [ASK_COUNT_COLUMN_KEY]: 5,
         ratingScore: 5,
         ratingCount: 5,
         updatedAt: 5,

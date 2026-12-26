@@ -6,12 +6,12 @@ export type ShifuSettingSaveAnalyticsInput = {
   ttsEnabled: boolean;
   defaultListenModeEnabled: boolean;
   useLearnerLanguage: boolean;
-  followUpMode: 'text' | 'live_voice';
+  askMode: 'text' | 'live_voice';
   price: number;
   mainModelIndex?: ModelIndex | null;
-  followUpModelIndex?: ModelIndex | null;
+  askModelIndex?: ModelIndex | null;
   mainModelFallback?: boolean;
-  followUpModelFallback?: boolean;
+  askModelFallback?: boolean;
 };
 
 const normalizeIndex = (value: unknown): ModelIndex =>
@@ -25,27 +25,25 @@ export const buildShifuSettingSaveAnalytics = ({
   ttsEnabled,
   defaultListenModeEnabled,
   useLearnerLanguage,
-  followUpMode,
+  askMode,
   price,
   mainModelIndex,
-  followUpModelIndex,
+  askModelIndex,
   mainModelFallback = false,
-  followUpModelFallback = false,
+  askModelFallback = false,
 }: ShifuSettingSaveAnalyticsInput) => ({
   shifu_bid: shifuBid,
   save_type: saveType,
   tts_enabled: ttsEnabled,
   default_listen_mode_enabled: ttsEnabled && defaultListenModeEnabled,
   use_learner_language: useLearnerLanguage,
-  follow_up_mode: followUpMode,
+  // Preserve the existing Umami payload for saved reports.
+  follow_up_mode: askMode,
   main_model_index: normalizeIndex(mainModelIndex),
   follow_up_model_index:
-    followUpMode === 'live_voice'
-      ? 'not_applicable'
-      : normalizeIndex(followUpModelIndex),
+    askMode === 'live_voice' ? 'not_applicable' : normalizeIndex(askModelIndex),
   main_model_fallback: mainModelFallback,
-  follow_up_model_fallback:
-    followUpMode === 'live_voice' ? false : followUpModelFallback,
+  follow_up_model_fallback: askMode === 'live_voice' ? false : askModelFallback,
   price_tier:
     price === 0 ? 'free' : price < 0.5 ? 'micro_paid' : 'standard_paid',
 });

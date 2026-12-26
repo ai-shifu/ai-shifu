@@ -6,7 +6,7 @@ const askButtonMarkup =
 
 describe('chatUiModeProjection', () => {
   it.each(['live', 'history'])(
-    'does not synthesize a second narration for %s Live follow-up answers',
+    'does not synthesize a second narration for %s Live answers',
     source => {
       const answer: ChatContentItem = {
         type: 'answer',
@@ -330,7 +330,7 @@ describe('chatUiModeProjection', () => {
     );
   });
 
-  it('does not project regular follow-up answers as listen-mode narration', () => {
+  it('does not project regular answers as listen-mode narration', () => {
     const items: ChatContentItem[] = [
       {
         type: ChatContentItemType.CONTENT,
@@ -347,15 +347,15 @@ describe('chatUiModeProjection', () => {
         ask_list: [
           {
             type: ChatContentItemType.ASK,
-            element_bid: 'follow-up-ask-1',
-            generated_block_bid: 'follow-up-ask-generated-1',
+            element_bid: 'ask-1',
+            generated_block_bid: 'ask-generated-1',
             content: 'Can you explain this again?',
           },
           {
             type: 'answer',
-            element_bid: 'follow-up-answer-1',
-            generated_block_bid: 'follow-up-answer-generated-1',
-            content: 'Sure, here is a follow-up explanation.',
+            element_bid: 'ask-answer-1',
+            generated_block_bid: 'ask-answer-generated-1',
+            content: 'Sure, here is a further explanation.',
           },
         ],
       },
@@ -371,7 +371,7 @@ describe('chatUiModeProjection', () => {
       '',
     ]);
     expect(
-      projectedItems.some(item => item.element_bid === 'follow-up-answer-1'),
+      projectedItems.some(item => item.element_bid === 'ask-answer-1'),
     ).toBe(false);
   });
 

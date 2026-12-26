@@ -20,11 +20,11 @@
     "imageUploadRateLimited": "图片上传已达到频率上限，请稍后再试。",
     "invalidAction": "无效的操作",
     "lessonFeedbackCommentPlaceholder": "选填：告诉我们你的建议",
-    "liveFollowUpCapacityExceeded": "当前语音会话已达上限，请稍后重试。",
+    "liveAskCapacityExceeded": "当前语音会话已达上限，请稍后重试。",
     "llmStreamInterrupted": "生成过程中连接中断，请刷新后重试",
     "nextChapterButton": "下一节",
     "outputInProgress": "正在有内容输出中，请等待输出结束后再重试",
-    "resetLimitReached": "本节重修次数已用完，无法再次重新生成。你仍可继续学习、回看已有内容或提问。",
+    "resetLimitReached": "本节重修次数已用完，无法再次重新生成。你仍可继续学习、回看已有内容或追问。",
     "ttsRateLimited": "语音服务当前繁忙，请稍后重试"
   }
 }

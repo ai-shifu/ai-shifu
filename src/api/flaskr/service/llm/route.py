@@ -2,12 +2,12 @@
 
 from flask import Flask, Response
 from flaskr.api.llm import (
+    get_ask_models,
     get_course_model_options,
-    get_follow_up_models,
     get_legacy_course_model_options,
 )
 from flaskr.route.common import make_common_response
-from flaskr.service.llm.dtos import FollowUpModelOptionDTO
+from flaskr.service.llm.dtos import AskModelOptionDTO
 
 
 def register_llm_routes(app: Flask, path_prefix: str = "/api/llm") -> Flask:
@@ -41,8 +41,9 @@ def register_llm_routes(app: Flask, path_prefix: str = "/api/llm") -> Flask:
         return make_common_response(get_legacy_course_model_options(app))
 
     @app.route(path_prefix + "/follow-up-model-list", methods=["GET"])
-    def follow_up_model_list_api() -> Response:
-        """Get follow-up model options with interaction capabilities.
+    @app.route(path_prefix + "/ask-model-list", methods=["GET"])
+    def ask_model_list_api() -> Response:
+        """Get Ask model options with interaction capabilities.
 
         ---
         tags:
@@ -50,16 +51,16 @@ def register_llm_routes(app: Flask, path_prefix: str = "/api/llm") -> Flask:
             - web
         responses:
             200:
-                description: follow-up model list
+                description: Ask model list
                 content:
                     application/json:
                         schema:
                             type: array
                             items:
-                                $ref: "#/components/schemas/FollowUpModelOptionDTO"
+                                $ref: "#/components/schemas/AskModelOptionDTO"
         """
         return make_common_response(
-            [FollowUpModelOptionDTO(**option) for option in get_follow_up_models(app)]
+            [AskModelOptionDTO(**option) for option in get_ask_models(app)]
         )
 
     @app.route(path_prefix + "/course-model-options", methods=["GET"])

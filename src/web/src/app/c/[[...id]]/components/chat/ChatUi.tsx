@@ -45,7 +45,7 @@ interface ChatUiProps {
   onPurchased: () => void;
   lessonTitle?: string;
   lessonStatus?: string;
-  followUpMode?: 'text' | 'live_voice' | 'disabled';
+  askMode?: 'text' | 'live_voice' | 'disabled';
   runtimeReady?: boolean;
   onRetryOutline?: () => void;
   titleLanguage?: string;
@@ -75,7 +75,7 @@ export const ChatUi = ({
   onPurchased,
   lessonTitle = '',
   lessonStatus = '',
-  followUpMode = 'text',
+  askMode = 'text',
   runtimeReady = true,
   onRetryOutline,
   titleLanguage,
@@ -242,7 +242,7 @@ export const ChatUi = ({
           titleLanguage={titleLanguage}
           contentLanguage={contentLanguage}
           lessonStatus={lessonStatus}
-          followUpMode={followUpMode}
+          askMode={askMode}
           className={styles.chatComponents}
           previewMode={previewMode}
           onPurchased={onPurchased}

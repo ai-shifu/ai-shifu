@@ -6,9 +6,8 @@ import {
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 
 /**
- * Pure list helpers of the learner lesson conversation: follow-up (ask)
- * blocks under their anchor element and the element they belong to, listen-mode slide merging, and the
- * identity bids an element record is cached under.
+ * Helpers for attaching Ask blocks to lesson elements, merging slides in
+ * listen mode, and identifying the cache keys for element records.
  */
 
 export const upsertAskMessageByParent = (

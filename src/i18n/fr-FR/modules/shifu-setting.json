@@ -109,7 +109,7 @@
     "volc_knowledge": "Base de connaissances Volcengine"
   },
   "askProviderSelect": "Choisir comment générer les réponses",
-  "askTitle": "Source de connaissances pour les questions de suivi",
+  "askTitle": "Source de connaissances pour les questions",
   "courseActionBlocked": {
     "courseAccessRequired": "Cette action nécessite l’accès à l’administration de ce cours.",
     "ownerRequired": "Seul le responsable du cours peut effectuer cette action.",

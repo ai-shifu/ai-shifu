@@ -12,7 +12,7 @@ import { useTracking } from './use-tracking';
 
 export const useLearnerImages = (
   scope: string,
-  surface: 'answer' | 'follow_up',
+  surface: 'answer' | 'ask',
   previewMode = false,
   initialImages: string[] = [],
 ) => {
@@ -37,7 +37,7 @@ export const useLearnerImages = (
     if (previewMode) return;
     try {
       void trackEvent(name, {
-        surface,
+        surface: surface === 'ask' ? 'follow_up' : surface,
         ...(outcome ? { outcome } : {}),
       })?.catch(() => {});
     } catch {}

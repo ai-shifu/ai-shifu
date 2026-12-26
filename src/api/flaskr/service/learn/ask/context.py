@@ -1,4 +1,4 @@
-"""Build the shared course and conversation context for learner follow-ups."""
+"""Build the shared course and conversation context for learner questions."""
 
 from __future__ import annotations
 
@@ -8,18 +8,19 @@ from typing import TYPE_CHECKING, Any
 from flaskr.common.i18n_utils import resolve_markdownflow_output_language
 from flaskr.service.common import raise_error
 from flaskr.service.learn.agent.rewind import read_turn_learner_values
-from flaskr.service.learn.ask.memory import render_follow_up_memory
+from flaskr.service.learn.ask.memory import render_ask_memory
 from flaskr.service.learn.elements.payloads import _deserialize_payload
 from flaskr.service.learn.elements.queries import (
     _load_latest_active_element_row,
-    find_follow_up_element_rows,
+    find_ask_element_rows,
 )
 from flaskr.service.learn.learner_profile_prompt import (
     build_course_prompt,
     render_course_prompt_identity_variables,
 )
 from flaskr.service.learn.models import LearnGeneratedBlock, LearnGeneratedElement
-from flaskr.service.learn.utils_v2 import FollowUpInfo, get_fmt_prompt
+from flaskr.service.learn.prompt_fields import safe_format_template
+from flaskr.service.learn.utils_v2 import AskInfo, get_fmt_prompt
 from flaskr.service.memory.api import load_memory
 from flaskr.service.shifu.api import find_node_with_parents, get_shifu_struct
 from flaskr.service.shifu.consts import (
@@ -34,7 +35,6 @@ from flaskr.service.shifu.models import (
     PublishedOutlineItem,
     PublishedShifu,
 )
-from markdownflow import replace_variables_in_text
 from sqlalchemy import or_
 
 if TYPE_CHECKING:
@@ -45,8 +45,8 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class FollowUpConversationContext:
-    """Prompt and history shared by text and Live follow-up transports."""
+class AskConversationContext:
+    """Prompt and history shared by text and Live Ask transports."""
 
     system_instruction: str
     llm_messages: list[dict[str, str]]
@@ -125,7 +125,7 @@ def resolve_course_system_prompt(
     return prompt if prompt.strip() else None
 
 
-def is_complete_follow_up_asks(asks: object) -> bool:
+def is_complete_ask_history(asks: object) -> bool:
     """Return whether a legacy embedded history contains both conversation roles."""
     if not isinstance(asks, list) or not asks:
         return False
@@ -138,14 +138,14 @@ def is_complete_follow_up_asks(asks: object) -> bool:
     return has_student and has_teacher
 
 
-def build_legacy_follow_up_history(
+def build_legacy_ask_history(
     anchor_element: object,
     ask_element: object,
     max_history_messages: int,
 ) -> list[dict[str, str]] | None:
     """Build anchor-bound history from a legacy embedded ASK payload."""
     payload = _deserialize_payload(getattr(ask_element, "payload", "") or "")
-    if not is_complete_follow_up_asks(payload.asks):
+    if not is_complete_ask_history(payload.asks):
         return None
     messages: list[dict[str, str]] = []
     anchor_content = str(getattr(anchor_element, "content_text", "") or "")
@@ -166,17 +166,17 @@ def build_legacy_follow_up_history(
     return messages
 
 
-def build_follow_up_element_history(
+def build_ask_element_history(
     anchor_element: object,
-    follow_up_elements: object,
+    ask_elements: object,
     max_history_messages: int,
     *,
     quotation_messages: list[str] | None = None,
 ) -> list[dict[str, str]] | None:
     """Build anchor-bound history from canonical or legacy sidecar elements."""
-    if anchor_element is None or not isinstance(follow_up_elements, (list, tuple)):
+    if anchor_element is None or not isinstance(ask_elements, (list, tuple)):
         return None
-    if not follow_up_elements:
+    if not ask_elements:
         return None
 
     history_limit = max(0, int(max_history_messages))
@@ -188,10 +188,10 @@ def build_follow_up_element_history(
     row_messages: list[dict[str, str]] = []
     quote_sources: dict[int, str] = {}
     legacy_ask_element = None
-    for row in follow_up_elements:
+    for row in ask_elements:
         element_type = str(getattr(row, "element_type", "") or "")
         payload = _deserialize_payload(getattr(row, "payload", "") or "")
-        if element_type == "ask" and is_complete_follow_up_asks(payload.asks):
+        if element_type == "ask" and is_complete_ask_history(payload.asks):
             legacy_ask_element = row
             continue
         content = str(getattr(row, "content_text", "") or "")
@@ -225,7 +225,7 @@ def build_follow_up_element_history(
                 )
         return messages
     if legacy_ask_element is not None:
-        return build_legacy_follow_up_history(
+        return build_legacy_ask_history(
             anchor_element,
             legacy_ask_element,
             history_limit,
@@ -233,7 +233,7 @@ def build_follow_up_element_history(
     return None
 
 
-def claim_follow_up_anchor(
+def claim_ask_anchor(
     anchor_element_bid: str,
     *,
     user_bid: str,
@@ -304,7 +304,7 @@ def load_prior_classroom_history(
     if remaining <= 0:
         return anchor_input
     # Use the selected element for this turn: its block can also contain text
-    # after the anchor, which is outside this follow-up's classroom context.
+    # after the anchor, which is outside this question's classroom context.
     rows = (
         block_model.query.filter(
             *scope,
@@ -335,7 +335,7 @@ def load_prior_classroom_history(
     return [*messages, *anchor_input][-max_history_messages:]
 
 
-def load_follow_up_history(
+def load_ask_history(
     *,
     progress_record_bid: str,
     anchor_element_bid: str,
@@ -348,25 +348,25 @@ def load_follow_up_history(
     """Load prior classroom turns, the selected anchor and its recent sidecar."""
     history_limit = max(0, int(max_history_messages))
     load_latest = latest_element_loader or _load_latest_active_element_row
-    load_element_rows = element_rows_loader or find_follow_up_element_rows
+    load_element_rows = element_rows_loader or find_ask_element_rows
     block_model = generated_block_model or LearnGeneratedBlock
     anchor_element = None
-    follow_up_elements: list[object] = []
+    ask_elements: list[object] = []
     if anchor_element_bid:
         anchor_element = load_latest(anchor_element_bid)
         if anchor_element is not None:
             if anchor_element.progress_record_bid != progress_record_bid:
                 return []
-            follow_up_elements = list(
+            ask_elements = list(
                 load_element_rows(
                     progress_record_bid,
                     anchor_element_bid,
                 )
             )
 
-    element_history = build_follow_up_element_history(
+    element_history = build_ask_element_history(
         anchor_element,
-        follow_up_elements,
+        ask_elements,
         history_limit,
         quotation_messages=quotation_messages,
     )
@@ -407,14 +407,14 @@ def load_follow_up_history(
     return history
 
 
-def build_follow_up_conversation_context(
+def build_ask_conversation_context(
     app: Flask,
     *,
     user_info: UserAggregate,
     shifu_bid: str,
     outline_item_bid: str,
     progress_record_bid: str,
-    follow_up_info: FollowUpInfo,
+    ask_info: AskInfo,
     course_system_prompt: str | None,
     use_learner_language: bool,
     runtime_language: str,
@@ -427,10 +427,10 @@ def build_follow_up_conversation_context(
     format_prompt: Callable[..., str] | None = None,
     output_language: str | None = None,
     fallback_system_prompt: str | None = None,
-) -> FollowUpConversationContext:
-    """Compose the effective prompt and history for either follow-up transport."""
+) -> AskConversationContext:
+    """Compose the effective prompt and history for either Ask transport."""
     if not str(outline_item_bid or "").strip():
-        message = "Follow-up context requires an outline item BID"
+        message = "Ask context requires an outline item BID"
         raise ValueError(message)
     context_prompt = course_system_prompt or fallback_system_prompt
     profiles = dict(
@@ -466,29 +466,23 @@ def build_follow_up_conversation_context(
             variable_course_prompt,
             profiles,
         )
-        markdownflow_prompt = replace_variables_in_text(
-            variable_course_prompt or "",
-            profiles,
-        )
         format_course_prompt = format_prompt or get_fmt_prompt
         base_system_prompt = format_course_prompt(
             app,
             user_info.user_id,
             shifu_bid,
-            markdownflow_prompt,
+            variable_course_prompt or "",
             resolved_profiles=profiles,
         )
     else:
         base_system_prompt = None
 
-    ask_prompt = str(follow_up_info.ask_prompt or "")
-    # Blank follow-up prompts use the transport's base instruction: inherited
+    ask_prompt = str(ask_info.ask_prompt or "")
+    # Blank Ask prompts use the transport's base instruction: inherited
     # course instructions for text, or an explicit voice fallback for Live.
-    system_instruction = (
-        ask_prompt if ask_prompt.strip() else "{shifu_system_message}"
-    ).replace(
-        "{shifu_system_message}",
-        base_system_prompt or "",
+    system_instruction = safe_format_template(
+        ask_prompt if ask_prompt.strip() else "{shifu_system_message}",
+        {"shifu_system_message": base_system_prompt or ""},
     )
     resolved_output_language = output_language or resolve_markdownflow_output_language(
         runtime_language
@@ -498,12 +492,12 @@ def build_follow_up_conversation_context(
             f"\n\nIMPORTANT: You MUST respond in {resolved_output_language}."
         )
 
-    memory_prompt = render_follow_up_memory(profiles)
+    memory_prompt = render_ask_memory(profiles)
     if memory_prompt:
         system_instruction += "\n\n" + memory_prompt
 
     quotation_messages: list[str] = []
-    history = load_follow_up_history(
+    history = load_ask_history(
         progress_record_bid=progress_record_bid,
         anchor_element_bid=anchor_element_bid,
         max_history_messages=max_history_messages,
@@ -521,7 +515,7 @@ def build_follow_up_conversation_context(
         provider_messages.insert(
             0, {"role": "system", "content": provider_system_prompt}
         )
-    return FollowUpConversationContext(
+    return AskConversationContext(
         system_instruction=system_instruction,
         llm_messages=llm_messages,
         provider_messages=provider_messages,

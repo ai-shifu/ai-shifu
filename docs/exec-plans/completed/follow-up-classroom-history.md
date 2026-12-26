@@ -12,7 +12,7 @@ last_reviewed: 2026-10-08
 Continue merged PRs 3035/3036 with the next follow-up increment. A follow-up about
 a 2.0 explanation must also see the recent preceding teaching and actual learner
 answers. Keep the existing inserted sidecar, provider adapters and voice boundary.
-The durable contract is [Follow-up Classroom Context](../../references/follow-up-classroom-context.md).
+The durable contract is [Follow-up Classroom Context](../../references/ask-classroom-context.md).
 
 ## Progress
 

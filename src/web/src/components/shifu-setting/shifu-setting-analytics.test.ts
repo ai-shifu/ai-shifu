@@ -8,7 +8,7 @@ describe('buildShifuSettingSaveAnalytics', () => {
       ttsEnabled: true,
       defaultListenModeEnabled: true,
       useLearnerLanguage: false,
-      followUpMode: 'live_voice',
+      askMode: 'live_voice',
       price: 0,
     });
 
@@ -60,7 +60,7 @@ describe('buildShifuSettingSaveAnalytics', () => {
         ttsEnabled: false,
         defaultListenModeEnabled: true,
         useLearnerLanguage: true,
-        followUpMode: 'text',
+        askMode: 'text',
         price: 0.01,
       }),
     ).toEqual({
@@ -86,7 +86,7 @@ describe('buildShifuSettingSaveAnalytics', () => {
         ttsEnabled: false,
         defaultListenModeEnabled: false,
         useLearnerLanguage: false,
-        followUpMode: 'text',
+        askMode: 'text',
         price: 0.5,
       }).price_tier,
     ).toBe('standard_paid');

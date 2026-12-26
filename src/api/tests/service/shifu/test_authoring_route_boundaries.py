@@ -386,7 +386,7 @@ def test_course_details_normalize_explicit_settings_but_preserve_omitted_fields(
 
 
 @pytest.mark.parametrize(
-    ("teaching_temperature", "follow_up_temperature"),
+    ("teaching_temperature", "ask_temperature"),
     [(Decimal("0.00"), Decimal("0.00")), (Decimal("0.35"), Decimal("0.75"))],
 )
 @pytest.mark.parametrize(
@@ -402,7 +402,7 @@ def test_course_details_save_preserves_stored_temperatures_and_ignores_legacy_fi
     app: object,
     monkeypatch: pytest.MonkeyPatch,
     teaching_temperature: Decimal,
-    follow_up_temperature: Decimal,
+    ask_temperature: Decimal,
     legacy_parameters: dict,
 ) -> None:
     shifu_bid = uuid.uuid4().hex
@@ -412,7 +412,7 @@ def test_course_details_save_preserves_stored_temperatures_and_ignores_legacy_fi
                 shifu_bid=shifu_bid,
                 title="Original title",
                 llm_temperature=teaching_temperature,
-                ask_llm_temperature=follow_up_temperature,
+                ask_llm_temperature=ask_temperature,
                 created_user_bid="teacher",
                 updated_user_bid="teacher",
             )
@@ -449,7 +449,7 @@ def test_course_details_save_preserves_stored_temperatures_and_ignores_legacy_fi
         saved = shifu_draft_funcs.get_latest_shifu_draft(shifu_bid)
         assert saved.title == "Updated title"
         assert saved.llm_temperature == teaching_temperature
-        assert saved.ask_llm_temperature == follow_up_temperature
+        assert saved.ask_llm_temperature == ask_temperature
 
 
 def test_course_details_reject_provider_specific_invalid_fields(
@@ -770,19 +770,19 @@ def test_mdflow_history_forwards_limit_and_version_validation(
     )
 
 
-def test_file_upload_forwards_uploaded_bytes_and_defaults_resource_identifier(
+def test_file_upload_forwards_the_file_without_a_client_selected_key(
     test_client: object, app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    handler = Mock(return_value={"resource_id": "uploaded"})
+    handler = Mock(return_value="https://storage.example/new-image")
     monkeypatch.setattr(shifu_routes, "upload_file", handler)
     response = test_client.post(
         f"{PREFIX}/upfile",
         headers=HEADERS,
         data={"file": (BytesIO(b"content"), "notes.txt")},
     )
-    assert response.get_json(force=True)["data"] == {"resource_id": "uploaded"}
-    assert handler.call_args.args[:3] == (app, "teacher", "")
-    assert handler.call_args.args[3].filename == "notes.txt"
+    assert response.get_json(force=True)["data"] == "https://storage.example/new-image"
+    assert handler.call_args.args[:2] == (app, "teacher")
+    assert handler.call_args.args[2].filename == "notes.txt"
 
 
 @pytest.mark.parametrize("extra_bytes", [0, 1])
@@ -791,7 +791,7 @@ def test_course_file_upload_enforces_default_file_limit(
 ) -> None:
     file_bytes = b"x" * (10 * 1024 * 1024 + extra_bytes)
 
-    def upload(_app: object, _user: str, _resource: str, file: object) -> str:
+    def upload(_app: object, _user: str, file: object) -> str:
         assert not hasattr(request, "_cached_data")
         assert file.stream.read() == file_bytes
         return "uploaded"
@@ -1154,7 +1154,7 @@ def test_ask_preview_rejects_live_audio_models(
     test_client: object, monkeypatch: pytest.MonkeyPatch, preview_model: Mock
 ) -> None:
     monkeypatch.setattr(
-        "flaskr.service.learn.api.is_live_follow_up_model", lambda _model: True
+        "flaskr.service.learn.api.is_live_ask_model", lambda _model: True
     )
     response = test_client.post(
         f"{PREFIX}/ask/preview",

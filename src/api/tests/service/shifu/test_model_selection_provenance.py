@@ -28,8 +28,8 @@ def test_selection_metadata_needs_no_sql_after_loading_course_revisions(
             # before observing SQL so the test measures metadata extraction.
             db.session.refresh(record)
             expected.extend(
-                (record, follow_up, selection_metadata(record, follow_up=follow_up))
-                for follow_up in (False, True)
+                (record, ask, selection_metadata(record, ask=ask))
+                for ask in (False, True)
             )
         queries = []
 
@@ -48,11 +48,8 @@ def test_selection_metadata_needs_no_sql_after_loading_course_revisions(
             for _request in range(2):
                 with app.test_request_context():
                     for _repeat in range(3):
-                        for record, follow_up, metadata in expected:
-                            assert (
-                                selection_metadata(record, follow_up=follow_up)
-                                == metadata
-                            )
+                        for record, ask, metadata in expected:
+                            assert selection_metadata(record, ask=ask) == metadata
             assert queries == []
         finally:
             event.remove(db.engine, "before_cursor_execute", record_query)

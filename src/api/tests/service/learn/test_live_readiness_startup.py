@@ -11,9 +11,9 @@ import pytest
 from flask import Flask
 from flaskr.common.cache_provider import InMemoryCacheProvider
 from flaskr.service.config import funcs
-from flaskr.service.learn import live_follow_up_admission as admission
-from flaskr.service.learn import live_follow_up_config as config
-from flaskr.service.learn import live_follow_up_routes as routes
+from flaskr.service.learn import live_ask_admission as admission
+from flaskr.service.learn import live_ask_config as config
+from flaskr.service.learn import live_ask_routes as routes
 from redis import Redis
 
 
@@ -25,10 +25,10 @@ def test_non_http_app_never_prepares_live_before_or_after_fork(
     monkeypatch.setattr(routes, "Thread", workers)
     app = Flask("celery-live-startup")
     app.extensions["serving_http"] = False
-    routes.register_live_follow_up_routes(app)
+    routes.register_live_ask_routes(app)
     for pid in (1000, 2000):
         monkeypatch.setattr(routes.os, "getpid", lambda pid=pid: pid)
-        routes.init_live_follow_up_readiness(app, refresh=True)
+        routes.init_live_ask_readiness(app, refresh=True)
     workers.assert_not_called()
     assert app.extensions == {"serving_http": False}
 
@@ -50,20 +50,20 @@ def test_stalled_configuration_task_does_not_delay_http_or_duplicate_threads(
         tasks.append(worker)
         return worker
 
-    monkeypatch.setattr(routes, "_prepare_live_follow_up", prepare)
+    monkeypatch.setattr(routes, "_prepare_live_ask", prepare)
     monkeypatch.setattr(routes, "Thread", task)
     app = Flask("nonblocking-live-startup")
     app.add_url_rule("/health", view_func=lambda: {"ok": True})
     try:
         before = time.monotonic()
-        routes.init_live_follow_up_readiness(app)
+        routes.init_live_ask_readiness(app)
         assert time.monotonic() - before < 1
         assert started.wait(1)
-        routes.init_live_follow_up_readiness(app)
-        state = app.extensions[f"live_follow_up_startup:{routes.os.getpid()}"]
+        routes.init_live_ask_readiness(app)
+        state = app.extensions[f"live_ask_startup:{routes.os.getpid()}"]
         state.next_start_at = 0
         for _ in range(10):
-            routes.init_live_follow_up_readiness(app, refresh=True)
+            routes.init_live_ask_readiness(app, refresh=True)
         assert len(tasks) == 1
         assert app.test_client().get("/health").status_code == 200
     finally:
@@ -108,13 +108,13 @@ def test_unresponsive_redis_is_bounded_before_flag_lookup_and_recovery(
     app = Flask("blackhole-live-readiness")
     app.config["REDIS_KEY_PREFIX"] = "bounded:"
     try:
-        routes.register_live_follow_up_routes(app)
+        routes.register_live_ask_routes(app)
         before = time.monotonic()
         response = app.test_client().get("/api/learn/live-follow-up/readiness")
         assert response.get_json()["data"]["status"] == "unavailable"
         assert time.monotonic() - before < 3
         before = time.monotonic()
-        assert routes._prepare_live_follow_up(app) is False
+        assert routes._prepare_live_ask(app) is False
         assert time.monotonic() - before < 3
         shared.get.assert_not_called()
         assert source.connection_pool.connection_kwargs["socket_timeout"] is None
@@ -137,25 +137,25 @@ def test_readiness_never_reenters_shared_config_or_database(
     client = Mock()
     client.get.return_value = cached
     monkeypatch.setattr(
-        routes, "live_follow_up_readiness_client", lambda: nullcontext(client)
+        routes, "live_ask_readiness_client", lambda: nullcontext(client)
     )
     shared = Mock()
     monkeypatch.setattr(funcs, "redis", shared)
     monkeypatch.setattr(
         routes,
-        "live_follow_up_readiness",
+        "live_ask_readiness",
         lambda *_args, **_kwargs: {"status": "ready"},
     )
     # The actual flag resolver inside capability validation must use the
     # request-local resolved override, not shared Redis after its client closes.
     monkeypatch.setattr(
         routes,
-        "is_live_follow_up_model_available",
+        "is_live_ask_model_available",
         lambda _: config.is_gemini_live_enabled(),
     )
     app = Flask("cache-only-live-readiness")
     app.config["REDIS_KEY_PREFIX"] = ""
-    routes.register_live_follow_up_routes(app)
+    routes.register_live_ask_routes(app)
     response = app.test_client().get("/api/learn/live-follow-up/readiness")
     assert response.get_json()["data"]["status"] == (
         "ready" if cached is not None else "unavailable"
@@ -182,7 +182,7 @@ def test_expired_flag_repopulates_without_sync_db_or_duplicate_refresh(
     )
     client = InMemoryCacheProvider()
     monkeypatch.setattr(
-        routes, "live_follow_up_readiness_client", lambda: nullcontext(client)
+        routes, "live_ask_readiness_client", lambda: nullcontext(client)
     )
     model = Mock()
     query = model.query.filter.return_value.order_by.return_value.first
@@ -201,17 +201,17 @@ def test_expired_flag_repopulates_without_sync_db_or_duplicate_refresh(
     monkeypatch.setattr(funcs, "Config", model)
     monkeypatch.setattr(
         routes,
-        "live_follow_up_readiness",
+        "live_ask_readiness",
         lambda *_args, enabled: {"status": "ready" if enabled else "disabled"},
     )
     monkeypatch.setattr(
         routes,
-        "is_live_follow_up_model_available",
+        "is_live_ask_model_available",
         lambda _: config.is_gemini_live_enabled(),
     )
     app = Flask("expired-live-flag")
     app.config["REDIS_KEY_PREFIX"] = "test:"
-    routes.register_live_follow_up_routes(app)
+    routes.register_live_ask_routes(app)
 
     def run_background_task() -> None:
         call = workers.call_args.kwargs
@@ -266,10 +266,10 @@ def test_failed_task_start_has_a_refresh_cooldown(
     workers.return_value.start.side_effect = RuntimeError
     monkeypatch.setattr(routes, "Thread", workers)
     app = Flask("failed-readiness-task-start")
-    routes.init_live_follow_up_readiness(app)
+    routes.init_live_ask_readiness(app)
     for _ in range(10):
-        routes.init_live_follow_up_readiness(app, refresh=True)
+        routes.init_live_ask_readiness(app, refresh=True)
     assert workers.call_count == 1
     clock[0] += 31
-    routes.init_live_follow_up_readiness(app, refresh=True)
+    routes.init_live_ask_readiness(app, refresh=True)
     assert workers.call_count == 2

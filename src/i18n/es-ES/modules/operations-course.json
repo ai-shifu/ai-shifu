@@ -31,6 +31,80 @@
     "title": "Prompt del curso"
   },
   "detail": {
+    "asks": {
+      "drawer": {
+        "currentRecordHint": "Lee en este orden: salida original -> pregunta de seguimiento -> respuesta del sistema.",
+        "fields": {
+          "askTime": "Fecha de la pregunta",
+          "chapter": "Capítulo / Lección",
+          "currentAnswer": "Respuesta del sistema",
+          "currentAsk": "Pregunta de seguimiento",
+          "lesson": "Lección",
+          "nickname": "Apodo",
+          "sourceOutput": "Salida original",
+          "turnIndex": "Turno",
+          "user": "Usuario",
+          "userId": "ID de usuario"
+        },
+        "sections": {
+          "basicInfo": "Información básica",
+          "currentRecord": "Detalles de la pregunta de seguimiento",
+          "timeline": "Cronología del contexto"
+        },
+        "sourceUnavailable": "No se puede localizar la salida original correspondiente",
+        "timeline": {
+          "current": "Turno actual",
+          "student": "Estudiante",
+          "teacher": "Sistema"
+        },
+        "title": "Detalles de la pregunta de seguimiento"
+      },
+      "emptyValue": "--",
+      "filters": {
+        "askTime": "Fecha de la pregunta",
+        "chapterKeyword": "Buscar capítulo o lección",
+        "chapterKeywordPlaceholder": "Título del capítulo o la lección",
+        "lessonKeyword": "Buscar lección",
+        "lessonKeywordPlaceholder": "Título de la lección",
+        "reset": "Restablecer",
+        "resultCount": "{count, plural, one {# resultado} other {# resultados}}",
+        "search": "Buscar",
+        "sourceStatus": "Estado de la salida original",
+        "sourceStatusAll": "Todos los estados",
+        "sourceStatusMissing": "Salida original no localizada",
+        "sourceStatusResolved": "Salida original localizada",
+        "timePlaceholder": "Fecha de inicio ~ Fecha de fin",
+        "userKeyword": "Buscar usuario",
+        "userKeywordPlaceholder": "Móvil / Correo electrónico / Apodo",
+        "userKeywordPlaceholderEmail": "Correo electrónico / Apodo",
+        "userKeywordPlaceholderPhone": "Móvil / Apodo"
+      },
+      "openMetric": "Ver datos de preguntas de seguimiento",
+      "summary": {
+        "askCount": "Preguntas de seguimiento",
+        "latestAskAt": "Última pregunta",
+        "lessonCount": "Lecciones relacionadas",
+        "userCount": "Usuarios que han preguntado"
+      },
+      "table": {
+        "action": "Acción",
+        "chapter": "Capítulo",
+        "content": "Contenido de la pregunta",
+        "createdAt": "Fecha de la pregunta",
+        "detailAction": "Ver detalles",
+        "empty": "No hay preguntas de seguimiento",
+        "lesson": "Lección",
+        "scopeHint": "Revisa las preguntas de los estudiantes sobre el curso para detectar dificultades frecuentes y lecciones que conviene mejorar.",
+        "sourceMissing": "Salida original no localizada",
+        "sourceResolved": "Salida original localizada",
+        "title": "Lista de preguntas de seguimiento",
+        "turnIndex": "Turno",
+        "user": "Usuario"
+      },
+      "title": "Datos de preguntas de seguimiento",
+      "turnIndex": "Turno {count}",
+      "turnIndexHelp": "Los turnos se ordenan por fecha de la pregunta dentro del mismo registro de aprendizaje."
+    },
     "basicInfo": "Información básica",
     "boolean": {
       "no": "No",
@@ -42,12 +116,12 @@
     },
     "chapters": "Capítulos del curso",
     "chaptersTable": {
+      "askCount": "Preguntas de seguimiento",
       "chapterId": "ID del capítulo",
       "contentDetail": "Detalles del contenido",
       "contentStatus": "Estado del contenido",
       "detailAction": "Detalles",
       "empty": "No hay datos de capítulos",
-      "followUpCount": "Preguntas de seguimiento",
       "learningPermission": "Acceso",
       "modifier": "Modificado por",
       "name": "Nombre del capítulo",
@@ -160,80 +234,6 @@
       "status": "Estado",
       "updatedAt": "Fecha de actualización"
     },
-    "followUps": {
-      "drawer": {
-        "currentRecordHint": "Lee en este orden: salida original -> pregunta de seguimiento -> respuesta del sistema.",
-        "fields": {
-          "chapter": "Capítulo / Lección",
-          "currentAnswer": "Respuesta del sistema",
-          "currentFollowUp": "Pregunta de seguimiento",
-          "followUpTime": "Fecha de la pregunta",
-          "lesson": "Lección",
-          "nickname": "Apodo",
-          "sourceOutput": "Salida original",
-          "turnIndex": "Turno",
-          "user": "Usuario",
-          "userId": "ID de usuario"
-        },
-        "sections": {
-          "basicInfo": "Información básica",
-          "currentRecord": "Detalles de la pregunta de seguimiento",
-          "timeline": "Cronología del contexto"
-        },
-        "sourceUnavailable": "No se puede localizar la salida original correspondiente",
-        "timeline": {
-          "current": "Turno actual",
-          "student": "Estudiante",
-          "teacher": "Sistema"
-        },
-        "title": "Detalles de la pregunta de seguimiento"
-      },
-      "emptyValue": "--",
-      "filters": {
-        "chapterKeyword": "Buscar capítulo o lección",
-        "chapterKeywordPlaceholder": "Título del capítulo o la lección",
-        "followUpTime": "Fecha de la pregunta",
-        "lessonKeyword": "Buscar lección",
-        "lessonKeywordPlaceholder": "Título de la lección",
-        "reset": "Restablecer",
-        "resultCount": "{count, plural, one {# resultado} other {# resultados}}",
-        "search": "Buscar",
-        "sourceStatus": "Estado de la salida original",
-        "sourceStatusAll": "Todos los estados",
-        "sourceStatusMissing": "Salida original no localizada",
-        "sourceStatusResolved": "Salida original localizada",
-        "timePlaceholder": "Fecha de inicio ~ Fecha de fin",
-        "userKeyword": "Buscar usuario",
-        "userKeywordPlaceholder": "Móvil / Correo electrónico / Apodo",
-        "userKeywordPlaceholderEmail": "Correo electrónico / Apodo",
-        "userKeywordPlaceholderPhone": "Móvil / Apodo"
-      },
-      "openMetric": "Ver datos de preguntas de seguimiento",
-      "summary": {
-        "followUpCount": "Preguntas de seguimiento",
-        "latestFollowUpAt": "Última pregunta",
-        "lessonCount": "Lecciones relacionadas",
-        "userCount": "Usuarios que han preguntado"
-      },
-      "table": {
-        "action": "Acción",
-        "chapter": "Capítulo",
-        "content": "Contenido de la pregunta",
-        "createdAt": "Fecha de la pregunta",
-        "detailAction": "Ver detalles",
-        "empty": "No hay preguntas de seguimiento",
-        "lesson": "Lección",
-        "scopeHint": "Revisa las preguntas de los estudiantes sobre el curso para detectar dificultades frecuentes y lecciones que conviene mejorar.",
-        "sourceMissing": "Salida original no localizada",
-        "sourceResolved": "Salida original localizada",
-        "title": "Lista de preguntas de seguimiento",
-        "turnIndex": "Turno",
-        "user": "Usuario"
-      },
-      "title": "Datos de preguntas de seguimiento",
-      "turnIndex": "Turno {count}",
-      "turnIndexHelp": "Los turnos se ordenan por fecha de la pregunta dentro del mismo registro de aprendizaje."
-    },
     "learningPermission": {
       "free": "Gratis",
       "guest": "Sin iniciar sesión",
@@ -242,22 +242,22 @@
     },
     "metrics": "Resumen de datos",
     "metricsLabels": {
+      "askCount": "Preguntas de seguimiento",
       "completedUserAvgCredits": "Consumo medio de créditos por alumno que termina",
       "creditConsumedTotal": "Total de créditos consumidos",
       "creditUsageCount": "Número de consumos de créditos",
       "creditUserCount": "Usuarios que consumieron créditos",
-      "followUpCount": "Preguntas de seguimiento",
       "learnerCount": "Número de estudiantes",
       "orderAmount": "Importe de pedidos (incluidos códigos de canje)",
       "orderCount": "Número de pedidos",
       "ratingScore": "Valoración"
     },
     "metricsTooltips": {
+      "askCount": "Número de preguntas de seguimiento sobre el contenido del curso. Haz clic para verlas.",
       "completedUserAvgCredits": "Media de créditos consumidos por quienes completaron el curso y tienen registros de consumo facturado.",
       "creditConsumedTotal": "Total de créditos consumidos al usar este curso, incluidas las lecciones y las preguntas de seguimiento.",
       "creditUsageCount": "Número de veces que este curso generó una deducción de créditos; indica la frecuencia de uso.",
       "creditUserCount": "Número de usuarios que consumieron créditos en este curso.",
-      "followUpCount": "Número de preguntas de seguimiento sobre el contenido del curso. Haz clic para verlas.",
       "learnerCount": "Número de usuarios que empezaron o se apuntaron al curso; indica su alcance.",
       "orderAmount": "Importe de los pedidos según el total a pagar, incluidos los pedidos con códigos de canje y las activaciones. No equivale al dinero cobrado.",
       "orderCount": "Pedidos completados de este curso, incluidos los de pago, los canjes y las activaciones gratuitas.",
@@ -384,14 +384,14 @@
   },
   "messages": {
     "copyCourseFailed": "No se ha podido copiar el curso. Inténtalo más tarde.",
+    "loadAskDetailFailed": "No se han podido cargar los detalles de la pregunta de seguimiento. Inténtalo más tarde.",
+    "loadAsksFailed": "No se han podido cargar los datos de preguntas de seguimiento. Actualiza la página e inténtalo de nuevo.",
     "loadChapterDetailFailed": "No se han podido cargar los detalles del capítulo. Inténtalo más tarde.",
     "loadCourseDetailFailed": "No se han podido cargar los detalles del curso. Inténtalo más tarde.",
     "loadCourseUsersFailed": "No se han podido cargar los datos de usuarios del curso. Inténtalo más tarde.",
     "loadCoursesFailed": "No se ha podido cargar la lista de cursos. Actualiza la página e inténtalo de nuevo.",
     "loadCreditUsageDetailsFailed": "No se han podido cargar los detalles del consumo de créditos. Inténtalo más tarde.",
     "loadCreditUsageFailed": "No se han podido cargar los datos de consumo de créditos. Inténtalo más tarde.",
-    "loadFollowUpDetailFailed": "No se han podido cargar los detalles de la pregunta de seguimiento. Inténtalo más tarde.",
-    "loadFollowUpsFailed": "No se han podido cargar los datos de preguntas de seguimiento. Actualiza la página e inténtalo de nuevo.",
     "loadPromptDetailFailed": "No se ha podido cargar el prompt del curso. Inténtalo más tarde.",
     "loadRatingsFailed": "No se han podido cargar los datos de valoraciones. Actualiza la página e inténtalo de nuevo.",
     "transferCreatorFailed": "No se ha podido transferir la responsabilidad del curso. Inténtalo más tarde."

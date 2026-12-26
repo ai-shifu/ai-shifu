@@ -1,1 +1,1 @@
-"""Tests for follow-up questions answered beside a lesson."""
+"""Tests for questions answered beside a lesson."""

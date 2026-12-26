@@ -6,7 +6,7 @@ title: Tab hint completion in MarkdownFlow interactions
 
 Allow learners to accept a MarkdownFlow input hint with Tab, edit it, and submit
 it explicitly. Cover course reading, listening, Profile onboarding and their
-previews, while preserving ordinary follow-up inputs and other forms.
+previews, while preserving ordinary Ask inputs and other forms.
 
 ## Progress
 
@@ -48,7 +48,7 @@ previews, while preserving ordinary follow-up inputs and other forms.
   the hint and in existing input. Shift+Tab, modifiers, IME and key code 229 do
   not accept it. Keep focus and place the caret at the end; never submit.
 - Enable completion in MarkdownFlow interactions. Standalone MarkdownFlowInput
-  requires an explicit acceptance callback, so ordinary follow-up inputs retain
+  requires an explicit acceptance callback, so ordinary Ask inputs retain
   native Tab behavior. No backend, syntax or answer-schema changes are needed.
 - Observer callbacks receive no authored text and cannot prevent completion.
 - Classroom mode retains hint completion but is excluded from the listening
@@ -143,7 +143,7 @@ existing application regression and build checks.
 Cover text-only, single-select plus text, and multi-select plus text. Verify full
 hint insertion, edit/submit, selected-value preservation, focus and caret, normal
 Tab after filling, clearing/refilling, restored answers, changing questions,
-rerenders and all guarded inputs. Verify ordinary follow-up inputs remain native.
+rerenders and all guarded inputs. Verify ordinary Ask inputs remain native.
 Test analytics at its producers and the shared transport, including failures.
 Local failures must be fixed or explicitly recorded; never claim a published
 release or deployed behavior based solely on local checks.

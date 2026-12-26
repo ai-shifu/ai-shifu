@@ -1,26 +1,13 @@
 {
   "__namespace__": "module.dashboard",
   "detail": {
-    "basicInfo": {
-      "chapterCount": "Nombre de chapitres",
-      "courseName": "Nom du cours",
-      "createdAt": "Créé le",
-      "learnerCount": "Participants au total",
-      "status": "Statut du cours",
-      "statusLabels": {
-        "published": "Publié",
-        "unpublished": "Non publié"
-      },
-      "title": "Informations de base"
-    },
-    "courseIdLabel": "ID du cours",
-    "followUps": {
+    "asks": {
       "drawer": {
         "currentRecordHint": "Consultez la question actuelle de l’apprenant et la réponse associée pour repérer les points de blocage et vérifier si le contenu du cours est clair.",
         "fields": {
+          "askTime": "Heure de la question",
           "currentAnswer": "Réponse actuelle",
-          "currentFollowUp": "Question actuelle",
-          "followUpTime": "Heure de la question",
+          "currentAsk": "Question actuelle",
           "lesson": "Leçon liée",
           "nickname": "Pseudo",
           "turnIndex": "Tour",
@@ -39,9 +26,9 @@
         "title": "Détail de la question"
       },
       "filters": {
+        "askTime": "Heure de la question",
         "chapterKeyword": "Chapitre",
         "chapterKeywordPlaceholder": "Nom du chapitre / de la leçon",
-        "followUpTime": "Heure de la question",
         "lessonKeyword": "Leçon",
         "lessonKeywordPlaceholder": "Nom de la leçon",
         "reset": "Réinitialiser",
@@ -57,8 +44,8 @@
         "userKeywordPlaceholderPhone": "Mobile / Pseudonyme"
       },
       "summary": {
-        "followUpCount": "Total des questions",
-        "latestFollowUpAt": "Dernière question",
+        "askCount": "Total des questions",
+        "latestAskAt": "Dernière question",
         "lessonCount": "Leçons concernées",
         "scopeHint": "Consultez les questions des apprenants liées au contenu du cours afin d’identifier les blocages fréquents et les leçons à améliorer.",
         "userCount": "Apprenants ayant posé des questions"
@@ -69,7 +56,7 @@
         "content": "Contenu de la question",
         "createdAt": "Heure de la question",
         "detailAction": "Détail",
-        "empty": "Aucune donnée de question",
+        "empty": "Aucune question pour le moment",
         "lesson": "Leçon",
         "sourceMissing": "Sortie d’origine introuvable",
         "sourceResolved": "Sortie d’origine localisée",
@@ -77,10 +64,23 @@
         "turnIndex": "Tour",
         "user": "Apprenant"
       },
-      "title": "Données de questions",
+      "title": "Questions des apprenants",
       "turnIndex": "Tour {count}",
-      "turnIndexHelp": "L’ordre des tours repose sur l’heure de suivi dans le même enregistrement d’apprentissage."
+      "turnIndexHelp": "Les questions sont numérotées dans l’ordre où elles ont été posées au cours de la même session."
     },
+    "basicInfo": {
+      "chapterCount": "Nombre de chapitres",
+      "courseName": "Nom du cours",
+      "createdAt": "Créé le",
+      "learnerCount": "Participants au total",
+      "status": "Statut du cours",
+      "statusLabels": {
+        "published": "Publié",
+        "unpublished": "Non publié"
+      },
+      "title": "Informations de base"
+    },
+    "courseIdLabel": "ID du cours",
     "learners": {
       "columns": {
         "joinedAt": "Date d’inscription",
@@ -107,8 +107,8 @@
       },
       "title": "Liste des apprenants",
       "totalCount": "Total : {count} apprenants",
-      "viewFollowUps": "Voir les questions",
-      "viewFollowUpsForLearner": "Voir les questions de {learner}"
+      "viewAsks": "Voir les questions",
+      "viewAsksForLearner": "Voir les questions de {learner}"
     },
     "learningModePerformance": {
       "columns": {
@@ -135,7 +135,7 @@
       "orderCount": "Commandes",
       "rating": "Note du cours",
       "title": "Données clés",
-      "totalQuestions": "Questions de suivi"
+      "totalQuestions": "Questions"
     },
     "metricsTooltips": {
       "completedLearners": "Personnes ayant terminé toutes les leçons de ce cours.",
@@ -144,7 +144,7 @@
       "orderAmount": "Montant total payé par les utilisateurs pour ce cours. Les commandes avec code d’échange ne sont pas incluses.",
       "orderCount": "Commandes réussies de ce cours, y compris les commandes payées et celles avec code d’échange.",
       "rating": "Note moyenne donnée aux leçons par les apprenants, sur 5.",
-      "totalQuestions": "Nombre total de questions de suivi posées à l’IA pendant l’apprentissage. Ouvrez pour voir le détail."
+      "totalQuestions": "Nombre total de questions posées à l’IA pendant l’apprentissage. Ouvrez pour voir le détail."
     },
     "ratings": {
       "emptyValue": "--",
@@ -215,10 +215,10 @@
     "reset": "Réinitialiser"
   },
   "messages": {
+    "loadAskDetailFailed": "Échec du chargement du détail de la question. Veuillez réessayer plus tard.",
+    "loadAsksFailed": "Échec du chargement des questions. Veuillez actualiser puis réessayer.",
     "loadCourseDetailFailed": "Échec du chargement du détail du cours. Veuillez réessayer plus tard.",
     "loadCoursesFailed": "Échec du chargement de la liste des cours. Veuillez actualiser puis réessayer.",
-    "loadFollowUpDetailFailed": "Échec du chargement du détail du suivi. Veuillez réessayer plus tard.",
-    "loadFollowUpsFailed": "Échec du chargement des données de suivi. Veuillez actualiser puis réessayer.",
     "loadLearnersFailed": "Échec du chargement de la liste des apprenants. Veuillez réessayer plus tard.",
     "loadRatingsFailed": "Échec du chargement des données de notation. Veuillez actualiser puis réessayer."
   },

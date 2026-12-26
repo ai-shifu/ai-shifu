@@ -1,4 +1,4 @@
-"""Handle learner follow-up questions and streamed answers."""
+"""Handle learner questions and streamed answers."""
 
 from collections.abc import Callable, Generator
 from typing import Any
@@ -22,12 +22,12 @@ from flaskr.dao.uow import unit_of_work
 from flaskr.i18n import _, get_current_language
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.learn.ask.context import (
-    build_follow_up_conversation_context,
+    build_ask_conversation_context,
 )
 from flaskr.service.learn.ask.memory_writer import (
-    FollowUpMemoryPatch,
-    FollowUpMemoryRun,
-    load_follow_up_memory_policy,
+    AskMemoryPatch,
+    AskMemoryRun,
+    load_ask_memory_policy,
 )
 from flaskr.service.learn.ask.provider_langfuse import stream_provider_with_langfuse
 from flaskr.service.learn.ask.providers import (
@@ -45,7 +45,7 @@ from flaskr.service.learn.check_text import check_text_with_llm_response
 from flaskr.service.learn.const import ROLE_STUDENT, ROLE_TEACHER
 from flaskr.service.learn.elements.queries import (
     _load_latest_active_element_row,
-    find_follow_up_element_rows,
+    find_ask_element_rows,
 )
 from flaskr.service.learn.langfuse_naming import (
     build_langfuse_generation_name,
@@ -55,13 +55,13 @@ from flaskr.service.learn.learn_dtos import (
     GeneratedType,
     RunMarkdownFlowDTO,
 )
-from flaskr.service.learn.live_follow_up_config import is_live_follow_up_model
+from flaskr.service.learn.live_ask_config import is_live_ask_model
 from flaskr.service.learn.llmsetting import LLMSettings
 from flaskr.service.learn.models import LearnGeneratedBlock
 from flaskr.service.learn.utils_v2 import (
-    FollowUpInfo,
+    AskInfo,
+    get_ask_info_v2,
     get_fmt_prompt,
-    get_follow_up_info_v2,
     init_generated_block,
 )
 from flaskr.service.metering import UsageContext
@@ -136,8 +136,8 @@ def _run_guardrail(
     span: object,
     outline_item_info: object,
     last_position: object,
-    follow_up_model: object,
-    follow_up_info: object,
+    ask_model: object,
+    ask_info: object,
     attend_id: object,
     usage_context: object,
     chapter_title: object,
@@ -155,12 +155,12 @@ def _run_guardrail(
         shifu_bid=outline_item_info.shifu_bid,
         block_position=last_position,
         llm_settings=LLMSettings(
-            model=follow_up_model,
-            usage_metadata=getattr(follow_up_info, "usage_metadata", {}),
-            temperature=follow_up_info.model_args["temperature"],
+            model=ask_model,
+            usage_metadata=getattr(ask_info, "usage_metadata", {}),
+            temperature=ask_info.model_args["temperature"],
         ),
         attend_id=attend_id,
-        fmt_prompt=follow_up_info.ask_prompt,
+        fmt_prompt=ask_info.ask_prompt,
         usage_context=usage_context,
         chapter_title=chapter_title,
         scene=ask_scene,
@@ -203,28 +203,28 @@ def _finalize_ask_trace(
     )
 
 
-def _follow_up_source_preview(context: object, is_preview: bool) -> bool:
+def _ask_source_preview(context: object, is_preview: bool) -> bool:
     source_mode = getattr(context, "_source_preview_mode", is_preview)
     return source_mode if isinstance(source_mode, bool) else is_preview
 
 
-def resolve_text_follow_up_info(
+def resolve_text_ask_info(
     app: Flask,
     context: object,
     outline_item_info: ShifuOutlineItemDto,
     *,
     is_preview: bool,
     attend_id: str = "",
-) -> FollowUpInfo:
-    """Resolve text follow-up configuration from the authorized lesson source."""
+) -> AskInfo:
+    """Resolve text Ask settings from the authorized lesson source."""
     retained_struct = getattr(context, "_struct", None)
-    source_preview = _follow_up_source_preview(context, is_preview)
+    source_preview = _ask_source_preview(context, is_preview)
     struct_options = (
         {"struct": retained_struct} if isinstance(retained_struct, HistoryItem) else {}
     )
     if source_preview and getattr(context, "_source", None) is not None:
         struct_options["allow_retired_draft"] = True
-    return get_follow_up_info_v2(
+    return get_ask_info_v2(
         app,
         outline_item_info.shifu_bid,
         outline_item_info.bid,
@@ -234,10 +234,10 @@ def resolve_text_follow_up_info(
     )
 
 
-def require_follow_up_enabled(follow_up_info: FollowUpInfo) -> None:
-    """Refuse follow-ups disabled by the effective course or lesson setting."""
-    if follow_up_info.ask_mode == ASK_MODE_DISABLE:
-        raise_param_error("follow_up")
+def require_ask_enabled(ask_info: AskInfo) -> None:
+    """Refuse questions disabled by the effective course or lesson setting."""
+    if ask_info.ask_mode == ASK_MODE_DISABLE:
+        raise_param_error("ask")
 
 
 def handle_input_ask(
@@ -254,8 +254,8 @@ def handle_input_ask(
     anchor_element_bid: str = "",
     parent_observation: object | None = None,
     runtime_profiles: dict | None = None,
-    memory_patch: FollowUpMemoryPatch | None = None,
-    follow_up_info: FollowUpInfo | None = None,
+    memory_patch: AskMemoryPatch | None = None,
+    ask_info: AskInfo | None = None,
     *,
     defer_block: Callable[[LearnGeneratedBlock], None] | None = None,
 ) -> Generator[str, None, None]:
@@ -263,24 +263,24 @@ def handle_input_ask(
 
     Process user questions in the shifu and return AI tutor responses.
     """
-    source_preview = _follow_up_source_preview(context, is_preview)
+    source_preview = _ask_source_preview(context, is_preview)
     has_bound_source = getattr(context, "_source", None) is not None
-    if follow_up_info is None:
-        follow_up_info = resolve_text_follow_up_info(
+    if ask_info is None:
+        ask_info = resolve_text_ask_info(
             app, context, outline_item_info, is_preview=is_preview, attend_id=attend_id
         )
-    require_follow_up_enabled(follow_up_info)
-    if is_live_follow_up_model(follow_up_info.ask_model):
+    require_ask_enabled(ask_info)
+    if is_live_ask_model(ask_info.ask_model):
         # Live voice has a dedicated authenticated WebSocket transport. The
         # legacy text/SSE path must never invoke it through LiteLLM or create a
         # text fallback history turn.
-        raise_param_error("follow_up_model")
+        raise_param_error("ask_model")
 
     usage_scene = BILL_USAGE_SCENE_PREVIEW if is_preview else BILL_USAGE_SCENE_PROD
     learning_mode = getattr(context, "_learning_mode", None)
     if learning_mode not in {"read", "listen", "classroom"}:
         learning_mode = "listen" if getattr(context, "_listen", False) else "read"
-    app.logger.info("follow_up_info:%s", follow_up_info.__json__())
+    app.logger.info("ask_info:%s", ask_info.__json__())
     chapter_title = outline_item_info.title
     ask_scene = "lesson_preview_ask" if is_preview else "lesson_ask"
 
@@ -292,7 +292,7 @@ def handle_input_ask(
 
     raw_input = user_input
     ask_provider_config = get_effective_ask_provider_config(
-        getattr(follow_up_info, "ask_provider_config", {})
+        getattr(ask_info, "ask_provider_config", {})
     )
     if (
         split_learner_images(raw_input)[1]
@@ -307,13 +307,13 @@ def handle_input_ask(
     )  # Escape braces to avoid formatting conflicts
     use_learner_language = bool(getattr(context._shifu_info, "use_learner_language", 0))
     runtime_language = str(get_current_language() or "").strip()
-    conversation_context = build_follow_up_conversation_context(
+    conversation_context = build_ask_conversation_context(
         app,
         user_info=user_info,
         shifu_bid=outline_item_info.shifu_bid,
         outline_item_bid=outline_item_info.bid,
         progress_record_bid=attend_id,
-        follow_up_info=follow_up_info,
+        ask_info=ask_info,
         course_system_prompt=context.get_system_prompt(outline_item_info.bid),
         use_learner_language=use_learner_language,
         runtime_language=runtime_language,
@@ -321,7 +321,7 @@ def handle_input_ask(
         anchor_element_bid=anchor_element_bid,
         max_history_messages=ask_max_history_len,
         latest_element_loader=_load_latest_active_element_row,
-        element_rows_loader=find_follow_up_element_rows,
+        element_rows_loader=find_ask_element_rows,
         generated_block_model=LearnGeneratedBlock,
         format_prompt=get_fmt_prompt,
         output_language=(
@@ -339,9 +339,11 @@ def handle_input_ask(
     format_constraint = (
         "IMPORTANT — Reply ONLY in plain text or standard Markdown. "
         "Do NOT emit HTML tags (<button>, <input>, <select>, <form>, <div>, etc.). "
-        "Do NOT emit MarkdownFlow interactive syntax such as `?[%... | ...]`, "
-        "`?[%... || ...]`, `===...===` or `!===...!===` fences. "
-        "Do NOT emit double-brace template placeholders. "
+        "Do NOT emit MarkdownFlow controls such as `?[A | B]` or `?[A || B]`, "
+        "or verbatim fences such as `===...===` or `!===...!===`. "
+        "Double braces only define questions at the start of lesson controls. "
+        "Use the learner responses described in ordinary language. "
+        "Do NOT look up or insert answers based on braces in prose. "
         "Earlier lesson content in this conversation may contain such syntax — "
         "DO NOT mimic its format.\n\n"
         "User question:\n"
@@ -358,22 +360,21 @@ def handle_input_ask(
     llm_messages.append(user_message)
     provider_messages.append(user_message)
     app.logger.info(
-        "Follow-up context built: llm_message_count=%s provider_message_count=%s",
+        "Ask context built: llm_message_count=%s provider_message_count=%s",
         len(llm_messages),
         len(provider_messages),
     )
 
-    # Get model for follow-up Q&A
-    follow_up_model = follow_up_info.ask_model
+    ask_model = ask_info.ask_model
     from flaskr.api.llm.model_selection import resolve_selection
 
-    follow_up_usage_metadata = dict(getattr(follow_up_info, "usage_metadata", {}))
+    ask_usage_metadata = dict(getattr(ask_info, "usage_metadata", {}))
 
     memory_policy = None
     if memory_patch is not None:
         row_loader = getattr(context, "_get_outline_row_id", None)
         retained_script = getattr(context, "_legacy_script", None)
-        memory_policy = load_follow_up_memory_policy(
+        memory_policy = load_ask_memory_policy(
             user_bid=user_info.user_id,
             shifu_bid=outline_item_info.shifu_bid,
             outline_bid=outline_item_info.bid,
@@ -459,8 +460,8 @@ def handle_input_ask(
         span,
         outline_item_info,
         last_position,
-        follow_up_model,
-        follow_up_info,
+        ask_model,
+        ask_info,
         attend_id,
         usage_context,
         chapter_title,
@@ -531,7 +532,7 @@ def handle_input_ask(
         """Resolve the contextual model only when a provider invokes its factory."""
         # External provider-only answers do not depend on LLM configuration.
         # Guardrail rejections resolve through invoke_llm in check_text instead.
-        model, metadata = resolve_selection(follow_up_model, follow_up_usage_metadata)
+        model, metadata = resolve_selection(ask_model, ask_usage_metadata)
 
         def plain_stream(
             plain_messages: list[dict[str, Any]] | None = None,
@@ -545,7 +546,7 @@ def handle_input_ask(
                 usage_metadata=metadata,
                 json=True,
                 stream=True,  # Enable streaming output
-                temperature=follow_up_info.model_args[
+                temperature=ask_info.model_args[
                     "temperature"
                 ],  # Use configured temperature parameter
                 generation_name=generation_name,
@@ -584,7 +585,7 @@ def handle_input_ask(
                 num_retries=0,
                 **shared,
             )
-            run = FollowUpMemoryRun(
+            run = AskMemoryRun(
                 answer_model,
                 patch=memory_patch,
                 current_input=raw_input,
@@ -596,7 +597,7 @@ def handle_input_ask(
                 value_versions=memory_policy.value_versions,
                 reserved_keys=memory_policy.reserved_keys,
                 request_check=make_request_check(admission_model),
-                temperature=float(follow_up_info.model_args["temperature"]),
+                temperature=float(ask_info.model_args["temperature"]),
                 cancelled=(
                     context._stop_event.is_set
                     if getattr(context, "_stop_event", None) is not None

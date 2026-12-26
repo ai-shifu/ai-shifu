@@ -254,7 +254,7 @@ def test_limit_and_offset_present() -> None:
 def test_generated_blocks_status_auto_injected() -> None:
     """auto_filter_status_active=True on the spec must emit AND status = 1 even when the DSL has no status clause.
 
-    Rerolled-history rows (status=0) must never leak into a creator's follow-up count.
+    Rerolled-history rows (status=0) must never leak into a creator's Ask count.
     """
     sql = _compile_sqlite(
         {

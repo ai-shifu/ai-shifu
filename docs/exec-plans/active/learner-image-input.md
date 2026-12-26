@@ -5,14 +5,14 @@ title: Learner image input
 ## Purpose / Big Picture
 
 Learners can attach up to four JPEG, PNG or WebP images (5 MiB each) to a
-lesson answer or text follow-up, with or without text. Images appear in saved
+lesson answer or a question in Ask, with or without text. Images appear in saved
 history and reach the configured vision-capable LLM as native image parts.
 
 ## Progress
 
 - [x] 2026-11-06: Implemented uploads, composition, history and vision model
-      mapping for reading, listening, previews and text follow-ups.
-- [x] 2026-11-07: Verified image-only answers, follow-ups with a different image,
+      mapping for reading, listening, previews and text questions.
+- [x] 2026-11-07: Verified image-only answers, questions with a different image,
       history reload and the mobile layout against a real vision model.
 - [x] 2026-11-11: Ported the feature to current main and passed the focused
       backend regression suite.
@@ -63,14 +63,14 @@ MarkdownFlow UI 0.3.12 release.
 
 ## Context and Orientation
 
-`ContentBlock` owns shared lesson controls, `AskBlock` owns text follow-ups,
+`ContentBlock` owns shared lesson controls, `AskBlock` owns text questions,
 `learn/routes.py` owns authenticated learner endpoints, and
 `api/llm/markdownflow_model.py` maps engine messages to the shared gateway.
 
 ## Plan of Work
 
 Add a verified upload endpoint and shared image-marker mapping. Add reusable
-attachment controls to lesson and follow-up inputs, preserving text-only behavior.
+attachment controls to lesson and Ask inputs, preserving text-only behavior.
 Test upload refusal, native model payloads, history, retries and analytics isolation.
 
 ## Concrete Steps
@@ -92,12 +92,12 @@ shows thumbnails instead of marker source. Analytics failure never prevents uplo
 See [Frontend Product Analytics](../../references/frontend-product-analytics.md).
 
 - Business question: Can learners successfully attach images to answers and questions?
-- Metric: daily upload success / attempts, grouped by answer versus follow-up.
+- Metric: daily upload success / attempts, grouped by learner answers and questions.
   This measures uploads, not model-answer quality or sent-message conversion.
 - Events: `learner_image_upload_started`, `learner_image_upload_finished`.
 - Trigger: after a valid file is accepted for upload; exactly one terminal event
   on success or failure. Validation refusals emit neither event.
-- Population: learner members and guests using editable lesson or text follow-up
+- Population: learner members and guests using editable lesson or Ask
   controls. Exclude previews, readonly/print history and live voice controls.
 - Count unit/deduplication: one file upload invocation, guarded against concurrent
   batches; no render or history events. No persisted cross-tab deduplication.

@@ -258,6 +258,14 @@ export const normalizeTrackingRoute = (url?: string): string => {
         return ':dynamic';
       }
       const normalized = segment.toLowerCase();
+      // Keep bookmarked and current Ask pages in the same Umami series.
+      if (
+        index === 3 &&
+        normalized === 'asks' &&
+        isKnownDynamicRouteSegment(rawSegments, 2)
+      ) {
+        return 'follow-ups';
+      }
       return SAFE_ROUTE_SEGMENTS.has(normalized) ? normalized : ':dynamic';
     });
   if (hasOverflow) {

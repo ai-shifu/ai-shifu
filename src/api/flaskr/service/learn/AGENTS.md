@@ -8,20 +8,20 @@ Entry files in this directory: `routes.py`, `learn_funcs.py`,
 `ask/providers/registry.py`.
 
 Element building, streaming, persistence and history readers live in
-`elements/`, which must not import routes, the run host or follow-up modules
+`elements/`, which must not import routes, the run host or Ask modules
 (`scripts/check_architecture_boundaries.py` enforces this).
 
 The lesson host lives in `host/`: `run.py` takes the run lock or ask slot and
-streams SSE, `lesson.py` picks the lesson turn or follow-up for a request,
+streams SSE, `lesson.py` picks the lesson turn or question for a request,
 `db_session.py` owns the streamed run's database session and `sse.py` shapes
 terminal events. `host/` must not import `routes.py`.
 
-Follow-up questions live in `ask/`: `follow_up_run.py` resolves the lesson,
+Learner questions live in `ask/`: `ask_run.py` resolves the lesson,
 progress record and trace before `handler.py` answers through `providers/`;
 `context.py` builds the conversation history and `memory_writer.py` stages
 course-memory updates. The host calls in with an `AskContext`; `ask/` must not
 import the host or `routes.py`. `ask/__init__.py` stays import-free so provider
-constants can be imported without the follow-up runtime.
+constants can be imported without the Ask runtime.
 
 ## Do
 

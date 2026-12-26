@@ -1,8 +1,8 @@
 name: Claude Code Review
 
-# Runs an automated Claude code review on every pull request, billed against a
-# Claude subscription through CLAUDE_CODE_OAUTH_TOKEN (generate it locally with
-# `claude setup-token`) instead of a pay-per-use API key.
+# Runs Claude code review on eligible pull requests when the repository has
+# CLAUDE_CODE_OAUTH_TOKEN. Use `claude setup-token` to configure subscription
+# billing for the review.
 #
 # Bot-triggered runs (Dependabot and other apps) are skipped: GitHub withholds
 # Actions secrets from Dependabot runs and the action rejects bot actors, so
@@ -28,12 +28,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  review:
+  check-token:
+    name: Check Claude review token
     # Skip drafts, fork PRs and bot-triggered runs (no access to secrets).
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      available: ${{ steps.token.outputs.available }}
+    steps:
+      - name: Check whether the OAuth token is available
+        id: token
+        env:
+          TOKEN_AVAILABLE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' && 'true' || 'false' }}
+        run: printf 'available=%s\n' "$TOKEN_AVAILABLE" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: check-token
+    if: needs.check-token.outputs.available == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

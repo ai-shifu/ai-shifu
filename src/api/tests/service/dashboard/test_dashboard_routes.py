@@ -184,7 +184,6 @@ class TestDashboardRoutes:
                 position=position,
                 hidden=hidden,
                 type=0,
-                llm_system_prompt="",
                 ask_enabled_status=0,
                 ask_llm_system_prompt="",
                 content="",
@@ -1626,12 +1625,12 @@ class TestDashboardRoutes:
                 "page_size",
             ),
             (
-                "/api/dashboard/shifus/course-pagination-check/follow-ups"
+                "/api/dashboard/shifus/course-pagination-check/asks"
                 "?page_index=invalid&page_size=20",
                 "page_index",
             ),
             (
-                "/api/dashboard/shifus/course-pagination-check/follow-ups"
+                "/api/dashboard/shifus/course-pagination-check/asks"
                 "?page_index=1&page_size=invalid",
                 "page_size",
             ),
@@ -1862,7 +1861,28 @@ class TestDashboardRoutes:
         assert response.status_code == 200
         assert payload["message"] == f"Params Error {expected_param}"
 
-    def test_course_follow_ups_routes_return_creator_facing_data(
+    @pytest.mark.parametrize("path", ["asks", "follow-ups"])
+    @pytest.mark.parametrize("suffix", ["", "/ask-1/detail"])
+    def test_course_asks_require_course_access(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        test_client: object,
+        app: object,
+        path: str,
+        suffix: str,
+    ) -> None:
+        self._mock_request_user(monkeypatch, user_id="teacher-2")
+        with app.app_context():
+            self._seed_dashboard_course(shifu_bid="private-course", title="Private")
+            db.session.commit()
+
+        response = test_client.get(
+            f"/api/dashboard/shifus/private-course/{path}{suffix}"
+        )
+        assert response.status_code == 200
+        assert response.get_json()["code"] == 4008
+
+    def test_course_asks_routes_return_creator_facing_data(
         self,
         monkeypatch: object,
         test_client: object,
@@ -1873,22 +1893,22 @@ class TestDashboardRoutes:
         now = now_utc().replace(microsecond=0)
         with app.app_context():
             self._seed_dashboard_user(
-                user_bid="learner-followup-1",
+                user_bid="learner-ask-1",
                 nickname="Alice",
                 mobile="13800138000",
             )
             self._seed_dashboard_course(
-                shifu_bid="course-followups",
-                title="Follow-up Course",
+                shifu_bid="course-asks",
+                title="Ask Course",
             )
             self._seed_outline_item(
-                shifu_bid="course-followups",
+                shifu_bid="course-asks",
                 outline_item_bid="chapter-1",
                 title="Chapter 1",
                 position="1",
             )
             self._seed_outline_item(
-                shifu_bid="course-followups",
+                shifu_bid="course-asks",
                 outline_item_bid="lesson-1",
                 title="Lesson 1",
                 parent_bid="chapter-1",
@@ -1896,10 +1916,10 @@ class TestDashboardRoutes:
             )
             db.session.add(
                 make_progress_record(
-                    progress_record_bid="followup-progress-1",
-                    shifu_bid="course-followups",
+                    progress_record_bid="ask-progress-1",
+                    shifu_bid="course-asks",
                     outline_item_bid="lesson-1",
-                    user_bid="learner-followup-1",
+                    user_bid="learner-ask-1",
                     status=LEARN_STATUS_IN_PROGRESS,
                     created_at=now - timedelta(days=1),
                     updated_at=now,
@@ -1908,11 +1928,11 @@ class TestDashboardRoutes:
             db.session.add_all(
                 [
                     make_generated_block(
-                        generated_block_bid="followup-source-1",
-                        progress_record_bid="followup-progress-1",
-                        user_bid="learner-followup-1",
+                        generated_block_bid="ask-source-1",
+                        progress_record_bid="ask-progress-1",
+                        user_bid="learner-ask-1",
                         outline_item_bid="lesson-1",
-                        shifu_bid="course-followups",
+                        shifu_bid="course-asks",
                         type=BLOCK_TYPE_MDCONTENT_VALUE,
                         role=ROLE_TEACHER,
                         generated_content="Start by reviewing the lesson objective.",
@@ -1922,11 +1942,11 @@ class TestDashboardRoutes:
                         updated_at=now - timedelta(hours=2, minutes=5),
                     ),
                     make_generated_block(
-                        generated_block_bid="followup-ask-1",
-                        progress_record_bid="followup-progress-1",
-                        user_bid="learner-followup-1",
+                        generated_block_bid="ask-1",
+                        progress_record_bid="ask-progress-1",
+                        user_bid="learner-ask-1",
                         outline_item_bid="lesson-1",
-                        shifu_bid="course-followups",
+                        shifu_bid="course-asks",
                         type=BLOCK_TYPE_MDASK_VALUE,
                         role=ROLE_STUDENT,
                         generated_content="How should I start lesson 1?",
@@ -1936,11 +1956,11 @@ class TestDashboardRoutes:
                         updated_at=now - timedelta(hours=2),
                     ),
                     make_generated_block(
-                        generated_block_bid="followup-answer-1",
-                        progress_record_bid="followup-progress-1",
-                        user_bid="learner-followup-1",
+                        generated_block_bid="ask-answer-1",
+                        progress_record_bid="ask-progress-1",
+                        user_bid="learner-ask-1",
                         outline_item_bid="lesson-1",
-                        shifu_bid="course-followups",
+                        shifu_bid="course-asks",
                         type=BLOCK_TYPE_MDCONTENT_VALUE,
                         role=ROLE_TEACHER,
                         generated_content="Start with the first exercise.",
@@ -1950,11 +1970,11 @@ class TestDashboardRoutes:
                         updated_at=now - timedelta(hours=1, minutes=55),
                     ),
                     make_generated_block(
-                        generated_block_bid="followup-ask-2",
-                        progress_record_bid="followup-progress-1",
-                        user_bid="learner-followup-1",
+                        generated_block_bid="ask-2",
+                        progress_record_bid="ask-progress-1",
+                        user_bid="learner-ask-1",
                         outline_item_bid="lesson-1",
-                        shifu_bid="course-followups",
+                        shifu_bid="course-asks",
                         type=BLOCK_TYPE_MDASK_VALUE,
                         role=ROLE_STUDENT,
                         generated_content="What if I still do not understand?",
@@ -1964,11 +1984,11 @@ class TestDashboardRoutes:
                         updated_at=now - timedelta(hours=1),
                     ),
                     make_generated_block(
-                        generated_block_bid="followup-answer-2",
-                        progress_record_bid="followup-progress-1",
-                        user_bid="learner-followup-1",
+                        generated_block_bid="ask-answer-2",
+                        progress_record_bid="ask-progress-1",
+                        user_bid="learner-ask-1",
                         outline_item_bid="lesson-1",
-                        shifu_bid="course-followups",
+                        shifu_bid="course-asks",
                         type=BLOCK_TYPE_MDCONTENT_VALUE,
                         role=ROLE_TEACHER,
                         generated_content="Review the worked example once more.",
@@ -1982,23 +2002,25 @@ class TestDashboardRoutes:
             db.session.commit()
 
         list_resp = test_client.get(
-            "/api/dashboard/shifus/course-followups/follow-ups?timezone=Asia/Shanghai"
+            "/api/dashboard/shifus/course-asks/asks?timezone=Asia/Shanghai"
         )
         list_payload = list_resp.get_json(force=True)
 
         assert list_resp.status_code == 200
         assert list_payload["code"] == 0
+        legacy_list = test_client.get(
+            "/api/dashboard/shifus/course-asks/follow-ups?timezone=Asia/Shanghai"
+        )
+        assert legacy_list.get_json(force=True)["data"] == list_payload["data"]
         assert list_payload["data"]["summary"]["follow_up_count"] == 2
         assert list_payload["data"]["summary"]["user_count"] == 1
         assert list_payload["data"]["summary"]["lesson_count"] == 1
         assert list_payload["data"]["summary"]["latest_follow_up_at"] == (
             now - timedelta(hours=1)
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
-        assert (
-            list_payload["data"]["items"][0]["generated_block_bid"] == "followup-ask-2"
-        )
+        assert list_payload["data"]["items"][0]["generated_block_bid"] == "ask-2"
         assert list_payload["data"]["items"][0]["has_source_output"] is False
-        assert list_payload["data"]["items"][0]["user_bid"] == "learner-followup-1"
+        assert list_payload["data"]["items"][0]["user_bid"] == "learner-ask-1"
         assert list_payload["data"]["items"][0]["mobile"] == "13800138000"
         assert list_payload["data"]["items"][0]["nickname"] == "Alice"
         assert list_payload["data"]["items"][0]["chapter_title"] == "Chapter 1"
@@ -2010,14 +2032,11 @@ class TestDashboardRoutes:
         assert list_payload["data"]["items"][0]["created_at"] == (
             now - timedelta(hours=1)
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
-        assert (
-            list_payload["data"]["items"][1]["generated_block_bid"] == "followup-ask-1"
-        )
+        assert list_payload["data"]["items"][1]["generated_block_bid"] == "ask-1"
         assert list_payload["data"]["items"][1]["has_source_output"] is True
 
         filtered_list_resp = test_client.get(
-            "/api/dashboard/shifus/course-followups/follow-ups"
-            "?user_bid=learner-followup-1"
+            "/api/dashboard/shifus/course-asks/asks?user_bid=learner-ask-1"
         )
         filtered_list_payload = filtered_list_resp.get_json(force=True)
 
@@ -2028,11 +2047,11 @@ class TestDashboardRoutes:
         assert filtered_list_payload["data"]["summary"]["lesson_count"] == 1
         assert filtered_list_payload["data"]["total"] == 2
         assert filtered_list_payload["data"]["items"][0]["user_bid"] == (
-            "learner-followup-1"
+            "learner-ask-1"
         )
 
         resolved_list_resp = test_client.get(
-            "/api/dashboard/shifus/course-followups/follow-ups?source_status=resolved"
+            "/api/dashboard/shifus/course-asks/asks?source_status=resolved"
         )
         resolved_list_payload = resolved_list_resp.get_json(force=True)
 
@@ -2040,11 +2059,11 @@ class TestDashboardRoutes:
         assert resolved_list_payload["code"] == 0
         assert resolved_list_payload["data"]["total"] == 1
         assert resolved_list_payload["data"]["items"][0]["generated_block_bid"] == (
-            "followup-ask-1"
+            "ask-1"
         )
 
         missing_list_resp = test_client.get(
-            "/api/dashboard/shifus/course-followups/follow-ups?source_status=missing"
+            "/api/dashboard/shifus/course-asks/asks?source_status=missing"
         )
         missing_list_payload = missing_list_resp.get_json(force=True)
 
@@ -2052,18 +2071,22 @@ class TestDashboardRoutes:
         assert missing_list_payload["code"] == 0
         assert missing_list_payload["data"]["total"] == 1
         assert missing_list_payload["data"]["items"][0]["generated_block_bid"] == (
-            "followup-ask-2"
+            "ask-2"
         )
 
         detail_resp = test_client.get(
-            "/api/dashboard/shifus/course-followups/follow-ups/followup-ask-1/detail"
-            "?timezone=Asia/Shanghai"
+            "/api/dashboard/shifus/course-asks/asks/ask-1/detail?timezone=Asia/Shanghai"
         )
         detail_payload = detail_resp.get_json(force=True)
 
         assert detail_resp.status_code == 200
         assert detail_payload["code"] == 0
-        assert detail_payload["data"]["basic_info"]["user_bid"] == "learner-followup-1"
+        legacy_detail = test_client.get(
+            "/api/dashboard/shifus/course-asks/follow-ups/ask-1/detail"
+            "?timezone=Asia/Shanghai"
+        )
+        assert legacy_detail.get_json(force=True)["data"] == detail_payload["data"]
+        assert detail_payload["data"]["basic_info"]["user_bid"] == "learner-ask-1"
         assert detail_payload["data"]["basic_info"]["nickname"] == "Alice"
         assert detail_payload["data"]["basic_info"]["turn_index"] == 1
         assert detail_payload["data"]["current_record"]["follow_up_content"] == (
@@ -2086,7 +2109,7 @@ class TestDashboardRoutes:
             now - timedelta(hours=1, minutes=55)
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    def test_course_follow_ups_clamps_page_index_to_last_page(
+    def test_course_asks_clamps_page_index_to_last_page(
         self,
         monkeypatch: object,
         test_client: object,
@@ -2097,22 +2120,22 @@ class TestDashboardRoutes:
         now = now_utc().replace(microsecond=0)
         with app.app_context():
             self._seed_dashboard_user(
-                user_bid="learner-followup-page",
+                user_bid="learner-ask-page",
                 nickname="Paged Learner",
                 mobile="13800138001",
             )
             self._seed_dashboard_course(
-                shifu_bid="course-followups-pages",
-                title="Follow-up Paging Course",
+                shifu_bid="course-asks-pages",
+                title="Ask Paging Course",
             )
             self._seed_outline_item(
-                shifu_bid="course-followups-pages",
+                shifu_bid="course-asks-pages",
                 outline_item_bid="chapter-1",
                 title="Chapter 1",
                 position="1",
             )
             self._seed_outline_item(
-                shifu_bid="course-followups-pages",
+                shifu_bid="course-asks-pages",
                 outline_item_bid="lesson-1",
                 title="Lesson 1",
                 parent_bid="chapter-1",
@@ -2120,10 +2143,10 @@ class TestDashboardRoutes:
             )
             db.session.add(
                 make_progress_record(
-                    progress_record_bid="followup-page-progress-1",
-                    shifu_bid="course-followups-pages",
+                    progress_record_bid="ask-page-progress-1",
+                    shifu_bid="course-asks-pages",
                     outline_item_bid="lesson-1",
-                    user_bid="learner-followup-page",
+                    user_bid="learner-ask-page",
                     status=LEARN_STATUS_IN_PROGRESS,
                     created_at=now - timedelta(days=1),
                     updated_at=now,
@@ -2132,11 +2155,11 @@ class TestDashboardRoutes:
             db.session.add_all(
                 [
                     make_generated_block(
-                        generated_block_bid="followup-page-ask-1",
-                        progress_record_bid="followup-page-progress-1",
-                        user_bid="learner-followup-page",
+                        generated_block_bid="ask-page-ask-1",
+                        progress_record_bid="ask-page-progress-1",
+                        user_bid="learner-ask-page",
                         outline_item_bid="lesson-1",
-                        shifu_bid="course-followups-pages",
+                        shifu_bid="course-asks-pages",
                         type=BLOCK_TYPE_MDASK_VALUE,
                         role=ROLE_STUDENT,
                         generated_content="First question",
@@ -2146,11 +2169,11 @@ class TestDashboardRoutes:
                         updated_at=now - timedelta(hours=2),
                     ),
                     make_generated_block(
-                        generated_block_bid="followup-page-ask-2",
-                        progress_record_bid="followup-page-progress-1",
-                        user_bid="learner-followup-page",
+                        generated_block_bid="ask-page-ask-2",
+                        progress_record_bid="ask-page-progress-1",
+                        user_bid="learner-ask-page",
                         outline_item_bid="lesson-1",
-                        shifu_bid="course-followups-pages",
+                        shifu_bid="course-asks-pages",
                         type=BLOCK_TYPE_MDASK_VALUE,
                         role=ROLE_STUDENT,
                         generated_content="Second question",
@@ -2164,7 +2187,7 @@ class TestDashboardRoutes:
             db.session.commit()
 
         response = test_client.get(
-            "/api/dashboard/shifus/course-followups-pages/follow-ups?page_index=99&page_size=1"
+            "/api/dashboard/shifus/course-asks-pages/asks?page_index=99&page_size=1"
         )
         payload = response.get_json(force=True)
 
@@ -2173,7 +2196,7 @@ class TestDashboardRoutes:
         assert payload["data"]["page"] == 2
         assert payload["data"]["page_count"] == 2
         assert [item["generated_block_bid"] for item in payload["data"]["items"]] == [
-            "followup-page-ask-1"
+            "ask-page-ask-1"
         ]
 
     @pytest.mark.parametrize(
@@ -2184,7 +2207,7 @@ class TestDashboardRoutes:
             ("start_time=2026-04-06&end_time=2026-04-05", "start_time/end_time"),
         ],
     )
-    def test_course_follow_ups_reject_invalid_date_filters(
+    def test_course_asks_reject_invalid_date_filters(
         self,
         monkeypatch: object,
         test_client: object,
@@ -2196,21 +2219,20 @@ class TestDashboardRoutes:
 
         with app.app_context():
             self._seed_dashboard_course(
-                shifu_bid="course-followups-invalid-date",
-                title="Follow-up Invalid Date Course",
+                shifu_bid="course-asks-invalid-date",
+                title="Ask Invalid Date Course",
             )
             db.session.commit()
 
         response = test_client.get(
-            "/api/dashboard/shifus/course-followups-invalid-date/follow-ups"
-            f"?{query_string}"
+            f"/api/dashboard/shifus/course-asks-invalid-date/asks?{query_string}"
         )
         payload = response.get_json(force=True)
 
         assert response.status_code == 200
         assert payload["message"] == f"Params Error {expected_param}"
 
-    def test_course_follow_ups_reject_invalid_source_status(
+    def test_course_asks_reject_invalid_source_status(
         self,
         monkeypatch: object,
         test_client: object,
@@ -2220,13 +2242,13 @@ class TestDashboardRoutes:
 
         with app.app_context():
             self._seed_dashboard_course(
-                shifu_bid="course-followups-invalid-source",
-                title="Follow-up Invalid Source Course",
+                shifu_bid="course-asks-invalid-source",
+                title="Ask Invalid Source Course",
             )
             db.session.commit()
 
         response = test_client.get(
-            "/api/dashboard/shifus/course-followups-invalid-source/follow-ups"
+            "/api/dashboard/shifus/course-asks-invalid-source/asks"
             "?source_status=invalid"
         )
         payload = response.get_json(force=True)
@@ -2478,3 +2500,171 @@ class TestDashboardRoutes:
         assert resp.status_code == 200
         assert payload["code"] != 0
         assert payload["message"] == "Course not found"
+
+    def test_course_detail_learning_mode_metrics_handles_split_and_unsettled_ledgers(
+        self,
+        monkeypatch: object,
+        test_client: object,
+        app: object,
+    ) -> None:
+        self._mock_request_user(monkeypatch)
+        now = now_utc().replace(microsecond=0)
+        old_time = now - timedelta(days=10)
+
+        with app.app_context():
+            self._seed_dashboard_course(
+                shifu_bid="course-split-ledger",
+                title="Split Ledger Course",
+                user_id="teacher-1",
+            )
+            self._seed_dashboard_course(
+                shifu_bid="course-unrelated",
+                title="Unrelated Course",
+                user_id="teacher-1",
+            )
+            db.session.add_all(
+                [
+                    BillUsageRecord(
+                        usage_bid="split-usage-recent",
+                        user_bid="learner-1",
+                        shifu_bid="course-split-ledger",
+                        outline_item_bid="lesson-1",
+                        progress_record_bid="pr-1",
+                        usage_type=BILL_USAGE_TYPE_LLM,
+                        record_level=0,
+                        usage_scene=BILL_USAGE_SCENE_PROD,
+                        billable=1,
+                        status=0,
+                        extra={"learning_mode": "read"},
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    BillUsageRecord(
+                        usage_bid="split-usage-old-unsettled",
+                        user_bid="learner-2",
+                        shifu_bid="course-split-ledger",
+                        outline_item_bid="lesson-1",
+                        progress_record_bid="pr-2",
+                        usage_type=BILL_USAGE_TYPE_LLM,
+                        record_level=0,
+                        usage_scene=BILL_USAGE_SCENE_PROD,
+                        billable=1,
+                        status=0,
+                        extra={"learning_mode": "read"},
+                        created_at=old_time,
+                        updated_at=old_time,
+                    ),
+                    BillUsageRecord(
+                        usage_bid="unrelated-course-usage",
+                        user_bid="learner-99",
+                        shifu_bid="course-unrelated",
+                        outline_item_bid="lesson-99",
+                        progress_record_bid="pr-99",
+                        usage_type=BILL_USAGE_TYPE_LLM,
+                        record_level=0,
+                        usage_scene=BILL_USAGE_SCENE_PROD,
+                        billable=1,
+                        status=0,
+                        extra={"learning_mode": "read"},
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                ]
+            )
+            db.session.add_all(
+                [
+                    # Two bucket deductions for the same usage must sum without
+                    # double-counting the learner in participant_count.
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-part-1",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-part-1",
+                        amount="-4.50",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-part-2",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-2",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-part-2",
+                        amount="-2.50",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    # Soft-deleted, non-consume, and non-usage entries must be ignored.
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-deleted",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-deleted",
+                        amount="-100.00",
+                        balance_after="0",
+                        deleted=1,
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    CreditLedgerEntry(
+                        ledger_bid="split-ledger-non-consume",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME + 1,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="split-usage-recent",
+                        idempotency_key="split-ledger-non-consume",
+                        amount="50.00",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                    CreditLedgerEntry(
+                        ledger_bid="unrelated-course-ledger",
+                        creator_bid="teacher-1",
+                        wallet_bid="wallet-1",
+                        wallet_bucket_bid="bucket-1",
+                        entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                        source_type=CREDIT_SOURCE_TYPE_USAGE,
+                        source_bid="unrelated-course-usage",
+                        idempotency_key="unrelated-course-ledger",
+                        amount="-500.00",
+                        balance_after="0",
+                        created_at=now - timedelta(days=1),
+                        updated_at=now - timedelta(days=1),
+                    ),
+                ]
+            )
+            db.session.commit()
+
+        resp = test_client.get("/api/dashboard/shifus/course-split-ledger/detail")
+        payload = resp.get_json(force=True)
+
+        assert resp.status_code == 200
+        assert payload["code"] == 0
+        read_metric = next(
+            item
+            for item in payload["data"]["learning_mode_metrics"]
+            if item["mode"] == "read"
+        )
+        assert read_metric == {
+            "mode": "read",
+            "participant_count": 2,
+            "consumed_credits": "7.00",
+            "consumption_speed": "1.00",
+            "average_consumed_credits": "3.50",
+        }

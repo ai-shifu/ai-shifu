@@ -1,4 +1,5 @@
 import React from 'react';
+import userEvent from '@testing-library/user-event';
 import {
   act,
   fireEvent,
@@ -13,7 +14,7 @@ import { AppContext } from '../app-context';
 import { BLOCK_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import { useAskStateStore } from './use-ask-state-store';
-import { mockLiveVoiceController } from '@/components/live-follow-up/live-voice-follow-up.test-support';
+import { mockLiveVoiceController } from '@/components/live-ask/live-voice-ask.test-support';
 
 const mockTrackEvent = jest.fn();
 let mockLanguage = 'zh-CN';
@@ -70,7 +71,7 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     typingSpeed?: number;
   }) => (
     <div
-      data-testid='follow-up-answer'
+      data-testid='ask-answer'
       data-locale={locale}
       lang={lang}
       data-typewriter={String(Boolean(enableTypewriter))}
@@ -312,7 +313,7 @@ describe('AskBlock', () => {
       outline_bid: 'lesson-1',
       element_bid: 'element-1',
       isExpanded: true,
-      followUpMode: 'live_voice' as const,
+      askMode: 'live_voice' as const,
     };
     const { rerender } = render(
       <AskBlock
@@ -350,7 +351,7 @@ describe('AskBlock', () => {
     { preview_mode: true },
     { isExpanded: false },
     { liveVoice: undefined },
-    { followUpMode: 'disabled' as const },
+    { askMode: 'disabled' as const },
   ])('does not count unexposed or excluded readiness (%j)', overrides => {
     render(
       <AskBlock
@@ -358,7 +359,7 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         liveVoice={mockLiveVoiceController({ readiness: 'warming' })}
         {...overrides}
       />,
@@ -373,7 +374,7 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         liveVoiceSurface='listen_player'
         liveVoice={mockLiveVoiceController({
           readiness: 'warming',
@@ -397,29 +398,26 @@ describe('AskBlock', () => {
   });
 
   it.each([
-    { followUpMode: 'text' as const },
-    { followUpMode: 'live_voice' as const, readonlyHistory: true },
-    { followUpMode: 'live_voice' as const, printMode: true },
-  ])(
-    'does not probe ordinary or readonly follow-up surfaces (%j)',
-    overrides => {
-      const controller = mockLiveVoiceController();
-      render(
-        <AskBlock
-          shifu_bid='course-1'
-          outline_bid='lesson-1'
-          element_bid='element-1'
-          isExpanded
-          liveVoice={controller}
-          {...overrides}
-        />,
-      );
-      expect(controller.prepare).not.toHaveBeenCalled();
-      expect(mockTrackEvent).not.toHaveBeenCalled();
-    },
-  );
+    { askMode: 'text' as const },
+    { askMode: 'live_voice' as const, readonlyHistory: true },
+    { askMode: 'live_voice' as const, printMode: true },
+  ])('does not probe ordinary or readonly Ask surfaces (%j)', overrides => {
+    const controller = mockLiveVoiceController();
+    render(
+      <AskBlock
+        shifu_bid='course-1'
+        outline_bid='lesson-1'
+        element_bid='element-1'
+        isExpanded
+        liveVoice={controller}
+        {...overrides}
+      />,
+    );
+    expect(controller.prepare).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
   it.each(['ar-SA', 'ur-PK'])(
-    'mirrors the in-input microphone with the existing Send action in %s',
+    'mirrors the shared Live action in %s',
     language => {
       mockLanguage = language;
       render(
@@ -428,11 +426,11 @@ describe('AskBlock', () => {
           outline_bid='lesson-1'
           element_bid='element-1'
           isExpanded
-          followUpMode='live_voice'
+          askMode='live_voice'
           liveVoice={mockLiveVoiceController()}
         />,
       );
-      const composer = screen.getByTestId('ask-input-wrapper').parentElement;
+      const composer = screen.getByRole('textbox').closest('[dir]');
       expect(composer).toHaveAttribute('dir', 'rtl');
       expect(composer).toContainElement(
         screen.getByRole('button', {
@@ -452,7 +450,9 @@ describe('AskBlock', () => {
       />,
     );
     expect(screen.getAllByRole('textbox')).toHaveLength(1);
-    expect(screen.getByRole('textbox')).not.toHaveClass('liveTextarea');
+    expect(screen.getByTestId('ask-input-wrapper')).toContainElement(
+      screen.getByRole('textbox'),
+    );
     expect(
       screen.queryByRole('button', {
         name: 'module.chat.liveVoiceStartMicrophone',
@@ -460,7 +460,7 @@ describe('AskBlock', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('leaves unknown follow-up language unset with Spanish MarkdownFlow controls', () => {
+  it('leaves unknown Ask language unset with Spanish MarkdownFlow controls', () => {
     mockLanguage = 'es-ES';
     render(
       <AskBlock
@@ -477,15 +477,15 @@ describe('AskBlock', () => {
       'es-ES',
     );
     expect(screen.getByTestId('ask-input-wrapper')).toHaveAttribute('lang', '');
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-locale',
       'es-ES',
     );
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute('lang', '');
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute('lang', '');
   });
 
   it.each([false, true])(
-    'uses the original input for Live without opening the microphone (mobile=%s)',
+    'switches one Live action between voice and text without opening the microphone (mobile=%s)',
     async mobileStyle => {
       const liveVoice = mockLiveVoiceController();
       render(
@@ -495,7 +495,7 @@ describe('AskBlock', () => {
             outline_bid='lesson-1'
             element_bid='element-1'
             isExpanded
-            followUpMode='live_voice'
+            askMode='live_voice'
             liveVoice={liveVoice}
           />
         </AppContext.Provider>,
@@ -505,23 +505,55 @@ describe('AskBlock', () => {
       expect(liveVoice.start).not.toHaveBeenCalled();
       expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
       expect(liveVoice.prepare).toHaveBeenCalledTimes(1);
-      const composer = screen.getByTestId('ask-input-wrapper').parentElement;
-      expect(composer).toHaveClass('liveInput');
+      const composer = screen.getByRole('textbox').closest('[dir]');
+      expect(composer).toHaveAttribute('dir', 'ltr');
       expect(composer).toContainElement(
         screen.getByRole('button', {
           name: 'module.chat.liveVoiceStartMicrophone',
         }),
       );
-      expect(composer).toContainElement(
-        screen.getByRole('button', { name: 'send' }),
+      const action = screen.getByRole('button');
+      const draft = screen.getByRole('textbox');
+      fireEvent.keyDown(draft, { key: 'Enter' });
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+      action.focus();
+      const user = userEvent.setup();
+      await user.keyboard('{Enter}');
+      await user.keyboard(' ');
+      expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
+      expect(liveVoice.startMicrophone).toHaveBeenCalledWith({
+        anchorElementBid: 'element-1',
+        surface: 'read_content',
+      });
+      // A repeated Enter would click again in Chrome unless this keydown is cancelled.
+      if (fireEvent.keyDown(action, { key: 'Enter', repeat: true })) {
+        fireEvent.click(action);
+      }
+      expect(liveVoice.startMicrophone).toHaveBeenCalledTimes(2);
+      jest.mocked(liveVoice.startMicrophone).mockClear();
+      fireEvent.change(draft, { target: { value: '   ' } });
+      fireEvent.keyDown(draft, { key: 'Enter' });
+      expect(liveVoice.sendText).not.toHaveBeenCalled();
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+      expect(action).toHaveAccessibleName(
+        'module.chat.liveVoiceStartMicrophone',
       );
-      expect(screen.getByRole('textbox')).toHaveClass('liveTextarea');
+      fireEvent.change(draft, { target: { value: 'Draft' } });
+      expect(action).toHaveAccessibleName('module.chat.liveVoiceSend');
+      fireEvent.keyDown(draft, { key: 'Enter', shiftKey: true });
+      fireEvent.keyDown(draft, { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(draft, { key: 'Enter', keyCode: 229 });
+      if (mobileStyle) fireEvent.keyDown(draft, { key: 'Enter' });
+      expect(liveVoice.sendText).not.toHaveBeenCalled();
+      fireEvent.change(draft, { target: { value: '' } });
+      expect(action).toHaveAccessibleName(
+        'module.chat.liveVoiceStartMicrophone',
+      );
       fireEvent.change(screen.getByRole('textbox'), {
         target: { value: 'Typed question' },
       });
       expect(liveVoice.stopMicrophone).toHaveBeenCalled();
-      if (mobileStyle)
-        fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      if (mobileStyle) fireEvent.click(action);
       else
         fireEvent.keyDown(screen.getByRole('textbox'), {
           key: 'Enter',
@@ -548,6 +580,106 @@ describe('AskBlock', () => {
         },
       );
       await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+      expect(screen.getByRole('button')).toBe(action);
+      expect(action).toHaveAccessibleName(
+        'module.chat.liveVoiceStartMicrophone',
+      );
+      expect(liveVoice.startMicrophone).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { mobileStyle: false, slide: false },
+    { mobileStyle: true, slide: false },
+    { mobileStyle: false, slide: true },
+    { mobileStyle: true, slide: true },
+  ])(
+    'indicates only this active voice session through speech and silence (%j)',
+    ({ mobileStyle, slide }) => {
+      const controller = mockLiveVoiceController();
+      const surface = slide ? 'listen_player' : 'read_content';
+      const panel = (voice: typeof controller) => (
+        <AppContext.Provider value={{ mobileStyle } as any}>
+          <AskBlock
+            shifu_bid='course-1'
+            outline_bid='lesson-1'
+            element_bid='element-1'
+            className={slide ? 'listen-slide-ask-block' : undefined}
+            isExpanded
+            askList={[{ type: BLOCK_TYPE.ANSWER, content: 'Earlier reply' }]}
+            askMode='live_voice'
+            liveVoiceSurface={surface}
+            liveVoice={voice}
+          />
+        </AppContext.Provider>
+      );
+      const { rerender } = render(panel(controller));
+      const status = screen.getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+      expect(status).toHaveClass('sr-only');
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceStartMicrophone',
+        }),
+      );
+      expect(controller.startMicrophone).toHaveBeenCalledTimes(1);
+      expect(controller.startMicrophone).toHaveBeenCalledWith({
+        anchorElementBid: 'element-1',
+        surface,
+      });
+      const active = {
+        ...controller,
+        anchorElementBid: 'element-1',
+        open: true,
+        microphoneMode: 'live' as const,
+        state: 'listening' as const,
+      };
+      rerender(panel(active));
+      expect(status).toHaveTextContent('module.chat.liveVoiceActive');
+      expect(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      ).toHaveClass('voiceActive');
+      rerender(panel({ ...active, inputActive: true }));
+      expect(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      ).toHaveClass('voiceActive');
+      fireEvent.click(
+        screen.getByRole('button', { name: 'module.chat.liveVoiceMute' }),
+      );
+      expect(controller.toggleMuted).toHaveBeenCalledTimes(1);
+      rerender(
+        panel({ ...active, state: 'speaking', microphoneMode: 'muted' }),
+      );
+      expect(
+        screen.getByRole('button', { name: 'module.chat.liveVoiceUnmute' }),
+      ).toBeEnabled();
+      expect(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      ).toHaveClass('voiceActive');
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'module.chat.liveVoiceEnd',
+        }),
+      );
+      expect(controller.end).toHaveBeenCalledTimes(1);
+      for (const inactive of [
+        { ...active, paused: true },
+        { ...active, microphoneMode: 'off' as const },
+        { ...active, state: 'ended' as const },
+        { ...active, anchorElementBid: 'other' },
+        controller,
+      ]) {
+        rerender(panel(inactive));
+        expect(status).toBeEmptyDOMElement();
+        expect(status.parentElement?.querySelector('.voiceActive')).toBeNull();
+      }
+      expect(controller.startMicrophone).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -562,14 +694,16 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         liveVoice={liveVoice}
       />,
     );
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Keep this draft' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+    );
     await waitFor(() => expect(liveVoice.sendText).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('textbox')).toHaveValue('Keep this draft');
     expect(mockGetRunMessage).not.toHaveBeenCalled();
@@ -585,7 +719,7 @@ describe('AskBlock', () => {
       shifu_bid: 'course-1',
       outline_bid: 'lesson-1',
       element_bid: 'element-1',
-      followUpMode: 'live_voice' as const,
+      askMode: 'live_voice' as const,
       liveVoice,
     };
     const { rerender } = render(
@@ -611,7 +745,7 @@ describe('AskBlock', () => {
         outline_bid='lesson-1'
         element_bid='element-1'
         isExpanded
-        followUpMode='live_voice'
+        askMode='live_voice'
         readonlyHistory
         askList={[
           {
@@ -631,7 +765,7 @@ describe('AskBlock', () => {
       />,
     );
     expect(screen.getByText('Question')).toBeInTheDocument();
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-typewriter',
       'false',
     );
@@ -825,7 +959,7 @@ describe('AskBlock', () => {
   });
 
   it.each(['read', 'listen'] as const)(
-    'sends follow-up requests without TTS in %s mode',
+    'sends Ask requests without TTS in %s mode',
     async learningMode => {
       mockSystemState.learningMode = learningMode;
 
@@ -850,13 +984,13 @@ describe('AskBlock', () => {
       );
 
       fireEvent.change(screen.getByLabelText('ask-input'), {
-        target: { value: 'follow up question' },
+        target: { value: 'learner question' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
       await waitFor(() => expect(activeRun).toBeDefined());
       expect(mockGetRunMessage.mock.calls[0][3]).toMatchObject({
-        input: 'follow up question',
+        input: 'learner question',
         input_type: 'ask',
         listen: false,
         reload_generated_block_bid: 'block-1',
@@ -870,7 +1004,7 @@ describe('AskBlock', () => {
         });
       });
 
-      expect(screen.getByText('follow up question')).toBeInTheDocument();
+      expect(screen.getByText('learner question')).toBeInTheDocument();
       expect(screen.getByText('answer chunk')).toBeInTheDocument();
 
       await act(async () => {
@@ -887,7 +1021,7 @@ describe('AskBlock', () => {
     },
   );
 
-  it('does not start a preview follow-up before ownership is resolved', async () => {
+  it('does not start a preview question before ownership is resolved', async () => {
     mockIsCurrentUserCourseOwner = null;
 
     render(
@@ -912,7 +1046,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -923,7 +1057,7 @@ describe('AskBlock', () => {
     ).toHaveLength(0);
   });
 
-  it('rolls back a partial follow-up answer when the transport fails', async () => {
+  it('rolls back a partial answer when the transport fails', async () => {
     render(
       <AppContext.Provider
         value={{
@@ -945,7 +1079,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -971,11 +1105,11 @@ describe('AskBlock', () => {
     expect(screen.queryByText('partial answer')).not.toBeInTheDocument();
     expect(
       (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
-    ).toBe('follow up question');
+    ).toBe('learner question');
     expect(activeRun?.source.close).toHaveBeenCalled();
   });
 
-  it('rolls back and closes the follow-up stream when response handling throws', async () => {
+  it('rolls back and closes the Ask stream when response handling throws', async () => {
     render(
       <AppContext.Provider
         value={{
@@ -997,7 +1131,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(activeRun).toBeDefined());
@@ -1020,7 +1154,7 @@ describe('AskBlock', () => {
     expect(activeRun?.source.close).toHaveBeenCalled();
     expect(
       (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
-    ).toBe('follow up question');
+    ).toBe('learner question');
   });
 
   it('updates the live answer when the server emits answer element patches', async () => {
@@ -1045,7 +1179,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1085,7 +1219,7 @@ describe('AskBlock', () => {
     await waitFor(() => expect(activeRun?.source.close).toHaveBeenCalled());
   });
 
-  it('keeps typewriter enabled when follow-up done is non-terminal', async () => {
+  it('keeps typewriter enabled when Ask done is non-terminal', async () => {
     render(
       <AppContext.Provider
         value={{
@@ -1107,7 +1241,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1278,7 +1412,7 @@ describe('AskBlock', () => {
     const askList = [
       {
         type: 'ask',
-        content: 'follow up question',
+        content: 'learner question',
       },
       {
         type: 'answer',
@@ -1315,11 +1449,11 @@ describe('AskBlock', () => {
           ?.shouldUseTypewriter,
       ).toBe(true),
     );
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-typewriter-pacing',
       'content-aware',
     );
-    expect(screen.getByTestId('follow-up-answer')).toHaveAttribute(
+    expect(screen.getByTestId('ask-answer')).toHaveAttribute(
       'data-typing-speed',
       '30',
     );
@@ -1356,7 +1490,7 @@ describe('AskBlock', () => {
     const askList = [
       {
         type: 'ask',
-        content: 'follow up question',
+        content: 'learner question',
       },
       {
         type: 'answer',
@@ -1434,7 +1568,7 @@ describe('AskBlock', () => {
     );
 
     fireEvent.change(screen.getByLabelText('ask-input'), {
-      target: { value: 'follow up question' },
+      target: { value: 'learner question' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1483,7 +1617,7 @@ describe('AskBlock', () => {
     );
   });
 
-  it('renders every follow-up inline without controls or typewriter in print mode', () => {
+  it('renders every question inline without controls or typewriter in print mode', () => {
     render(
       <AppContext.Provider
         value={{
@@ -1525,7 +1659,7 @@ describe('AskBlock', () => {
     expect(screen.queryByLabelText('ask-input')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     screen
-      .getAllByTestId('follow-up-answer')
+      .getAllByTestId('ask-answer')
       .forEach(answer =>
         expect(answer).toHaveAttribute('data-typewriter', 'false'),
       );
@@ -1558,7 +1692,7 @@ describe('AskBlock', () => {
       renderAskBlock();
 
       fireEvent.change(screen.getByLabelText('ask-input'), {
-        target: { value: 'follow up question' },
+        target: { value: 'learner question' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'send' }));
 
@@ -1592,7 +1726,7 @@ describe('AskBlock', () => {
       expect(activeRun?.source.close).toHaveBeenCalled();
       expect(
         (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
-      ).toBe('follow up question');
+      ).toBe('learner question');
     });
 
     it('falls back to the local i18n message when the error event carries no content', async () => {

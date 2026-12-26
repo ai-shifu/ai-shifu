@@ -129,7 +129,7 @@ def test_import_remaps_relationships_and_exports_only_the_persisted_history_tree
         assert bid != "original"
         assert first.parent_bid == second.parent_bid == chapter.outline_item_bid
         assert second.prerequisite_item_bids == first.outline_item_bid
-        assert chapter.llm_system_prompt == ""
+        assert not hasattr(chapter, "llm_system_prompt")
         assert course.llm_system_prompt == "Course prompt"
         assert float(course.llm_temperature) == 0.7
         history = get_shifu_history(app, bid)
@@ -287,7 +287,7 @@ def test_import_rejects_system_declarations_before_risk_checks_or_persistence(
         )
 
 
-def test_import_preserves_system_variable_references(
+def test_import_preserves_legacy_system_markers_in_prose(
     app: object, import_owner: str
 ) -> None:
     payload = _payload()
@@ -357,7 +357,7 @@ def test_export_rejects_incompatible_live_configuration(
     bid = transfers.import_shifu(app, None, _file(_payload()), import_owner)
     monkeypatch.setattr(
         transfers,
-        "normalize_live_follow_up_course_config",
+        "normalize_live_ask_course_config",
         lambda **_kwargs: ({}, invalid_field),
     )
     target = tmp_path / "invalid.json"

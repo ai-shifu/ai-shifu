@@ -5,7 +5,7 @@
 MarkdownFlow 2.0 teaching, teaching-summary and memory-admission usage must
 identify the same learning attempt and generated block as the streamed turn.
 Fresh sim acceptance previously found seven teaching records with course and
-lesson IDs but no attempt ID, while follow-up usage was already complete.
+lesson IDs but no attempt ID, while Ask usage was already complete.
 
 ## Progress
 

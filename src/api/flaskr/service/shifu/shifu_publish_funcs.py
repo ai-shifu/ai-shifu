@@ -30,8 +30,8 @@ from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common import raise_error
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.learn.api import (
-    is_live_follow_up_model,
-    normalize_live_follow_up_course_config,
+    is_live_ask_model,
+    normalize_live_ask_course_config,
 )
 from flaskr.service.metering import UsageContext
 from flaskr.service.metering.consts import BILL_USAGE_SCENE_DEBUG
@@ -138,11 +138,11 @@ def publish_shifu_draft(
                 MarkdownFlowDocument(outline.content or "")
             )
         normalized_provider_config, live_contract_error = (
-            normalize_live_follow_up_course_config(
+            normalize_live_ask_course_config(
                 course_model=course_model_selection(selection_model(shifu_draft))[
                     "index"
                 ],
-                course_follow_up_model=selection_model(shifu_draft, follow_up=True),
+                course_ask_model=selection_model(shifu_draft, ask=True),
                 provider_config=getattr(shifu_draft, "ask_provider_config", "{}"),
             )
         )
@@ -344,11 +344,11 @@ class _SummaryInputs:
 def _resolve_summary_model(app: object, shifu: PublishedShifu) -> _SummaryModelChoice:
     """Pick the model that generates summaries and ask prompts."""
     _ = app
-    follow_up = not is_live_follow_up_model(selection_model(shifu, follow_up=True))
-    model_name = selection_model(shifu, follow_up=follow_up)
-    metadata = selection_metadata(shifu, follow_up=follow_up)
+    use_ask_model = not is_live_ask_model(selection_model(shifu, ask=True))
+    model_name = selection_model(shifu, ask=use_ask_model)
+    metadata = selection_metadata(shifu, ask=use_ask_model)
     temperature = (
-        shifu.ask_llm_temperature if follow_up else shifu.llm_temperature
+        shifu.ask_llm_temperature if use_ask_model else shifu.llm_temperature
     ) or 0.3
     return _SummaryModelChoice(
         model_name=model_name, temperature=temperature, usage_metadata=metadata

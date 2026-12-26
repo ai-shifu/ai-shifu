@@ -1,26 +1,13 @@
 {
   "__namespace__": "module.dashboard",
   "detail": {
-    "basicInfo": {
-      "chapterCount": "Número de capítulos",
-      "courseName": "Nombre del curso",
-      "createdAt": "Fecha de creación",
-      "learnerCount": "Total de participantes",
-      "status": "Estado del curso",
-      "statusLabels": {
-        "published": "Publicado",
-        "unpublished": "Sin publicar"
-      },
-      "title": "Información básica"
-    },
-    "courseIdLabel": "ID del curso",
-    "followUps": {
+    "asks": {
       "drawer": {
         "currentRecordHint": "Consulta la pregunta de seguimiento y su respuesta para detectar dónde tienen dificultades los alumnos y si el contenido del curso se explica con claridad.",
         "fields": {
+          "askTime": "Fecha de la pregunta",
           "currentAnswer": "Respuesta actual",
-          "currentFollowUp": "Pregunta de seguimiento actual",
-          "followUpTime": "Fecha de la pregunta",
+          "currentAsk": "Pregunta de seguimiento actual",
           "lesson": "Lección relacionada",
           "nickname": "Apodo",
           "turnIndex": "Turno",
@@ -39,9 +26,9 @@
         "title": "Detalle de la pregunta de seguimiento"
       },
       "filters": {
+        "askTime": "Fecha de la pregunta",
         "chapterKeyword": "Capítulo",
         "chapterKeywordPlaceholder": "Nombre del capítulo o la lección",
-        "followUpTime": "Fecha de la pregunta",
         "lessonKeyword": "Lección",
         "lessonKeywordPlaceholder": "Nombre de la lección",
         "reset": "Restablecer",
@@ -57,8 +44,8 @@
         "userKeywordPlaceholderPhone": "Móvil / apodo"
       },
       "summary": {
-        "followUpCount": "Total de preguntas de seguimiento",
-        "latestFollowUpAt": "Última pregunta de seguimiento",
+        "askCount": "Total de preguntas de seguimiento",
+        "latestAskAt": "Última pregunta de seguimiento",
         "lessonCount": "Lecciones con preguntas",
         "scopeHint": "Consulta las preguntas que hacen los alumnos sobre el curso para detectar dificultades frecuentes y capítulos que conviene mejorar.",
         "userCount": "Alumnos que han hecho preguntas"
@@ -81,6 +68,19 @@
       "turnIndex": "Turno {count}",
       "turnIndexHelp": "Los turnos se ordenan según la fecha de las preguntas de seguimiento dentro de un mismo registro de aprendizaje"
     },
+    "basicInfo": {
+      "chapterCount": "Número de capítulos",
+      "courseName": "Nombre del curso",
+      "createdAt": "Fecha de creación",
+      "learnerCount": "Total de participantes",
+      "status": "Estado del curso",
+      "statusLabels": {
+        "published": "Publicado",
+        "unpublished": "Sin publicar"
+      },
+      "title": "Información básica"
+    },
+    "courseIdLabel": "ID del curso",
     "learners": {
       "columns": {
         "joinedAt": "Fecha de incorporación",
@@ -107,8 +107,8 @@
       },
       "title": "Lista de alumnos",
       "totalCount": "{count} alumnos en total",
-      "viewFollowUps": "Ver preguntas de seguimiento",
-      "viewFollowUpsForLearner": "Ver las preguntas de seguimiento de {learner}"
+      "viewAsks": "Ver preguntas de seguimiento",
+      "viewAsksForLearner": "Ver las preguntas de seguimiento de {learner}"
     },
     "learningModePerformance": {
       "columns": {
@@ -215,10 +215,10 @@
     "reset": "Restablecer"
   },
   "messages": {
+    "loadAskDetailFailed": "No se ha podido cargar el detalle de la pregunta de seguimiento. Inténtalo de nuevo más tarde.",
+    "loadAsksFailed": "No se han podido cargar las preguntas de seguimiento. Actualiza la página e inténtalo de nuevo.",
     "loadCourseDetailFailed": "No se ha podido cargar el detalle del curso. Inténtalo de nuevo más tarde.",
     "loadCoursesFailed": "No se ha podido cargar la lista de cursos. Actualiza la página e inténtalo de nuevo.",
-    "loadFollowUpDetailFailed": "No se ha podido cargar el detalle de la pregunta de seguimiento. Inténtalo de nuevo más tarde.",
-    "loadFollowUpsFailed": "No se han podido cargar las preguntas de seguimiento. Actualiza la página e inténtalo de nuevo.",
     "loadLearnersFailed": "No se ha podido cargar la lista de alumnos. Inténtalo de nuevo más tarde.",
     "loadRatingsFailed": "No se han podido cargar las valoraciones. Actualiza la página e inténtalo de nuevo."
   },

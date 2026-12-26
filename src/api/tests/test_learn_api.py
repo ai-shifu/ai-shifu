@@ -19,6 +19,71 @@ from flaskr.service.shifu.shifu_history_manager import HistoryItem
 from tests.common.fixtures.model_factories import make_progress_record
 
 
+def test_ask_service_keeps_legacy_imports_and_live_model_keyword() -> None:
+    from flaskr.service.learn import api
+
+    for name in (
+        "build_ask_source_status_map",
+        "build_ask_user_keyword_filter",
+        "is_live_ask_model",
+        "load_ask_groups_for_progress_record",
+        "normalize_live_ask_provider_config",
+        "resolve_ask_answer_content",
+        "resolve_ask_matching_outline_bids",
+        "resolve_ask_source",
+    ):
+        legacy = name.replace("_ask_", "_follow_up_")
+        assert {legacy, name} <= set(api.__all__)
+        assert getattr(api, legacy) is getattr(api, name)
+
+    common = {"course_model": "text", "provider_config": {}}
+    old = api.normalize_live_follow_up_course_config(
+        **common, course_follow_up_model=api.GEMINI_LIVE_MODEL_ID
+    )
+    new = api.normalize_live_ask_course_config(
+        **common, course_ask_model=api.GEMINI_LIVE_MODEL_ID
+    )
+    assert old == new
+    assert old[1] is None
+    assert old[0]["config"]["live_voice"]
+
+
+def test_ask_reporting_preserves_legacy_column_without_duplicating_content(
+    app: object,
+) -> None:
+    from flaskr.dao.uow import unit_of_work
+    from flaskr.service.learn import api
+    from flaskr.service.learn.const import ROLE_STUDENT
+    from flaskr.service.shifu.consts import BLOCK_TYPE_MDASK_VALUE
+
+    from tests.common.fixtures.model_factories import make_generated_block
+
+    with app.app_context(), unit_of_work():
+        course = "ask-column-compat"
+        db.session.add(
+            make_generated_block(
+                shifu_bid=course,
+                generated_content="Could you give an example?",
+                role=ROLE_STUDENT,
+                type=BLOCK_TYPE_MDASK_VALUE,
+                status=1,
+            )
+        )
+        db.session.flush()
+        current = api.build_course_ask_base_subquery(course)
+        legacy = api.build_course_follow_up_base_subquery(course)
+        assert "follow_up_content" not in current.c
+        assert "ask_content" not in legacy.c
+        assert (
+            db.session.query(current.c.ask_content).scalar()
+            == "Could you give an example?"
+        )
+        assert (
+            db.session.query(legacy.c.follow_up_content).scalar()
+            == "Could you give an example?"
+        )
+
+
 def test_get_shifu_info_returns_dto(app: object) -> None:
     with app.app_context():
         shifu = PublishedShifu(
@@ -170,15 +235,15 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
 
     live_availability = {"enabled": True}
     monkeypatch.setattr(
-        "flaskr.service.learn.learn_funcs.is_live_follow_up_model_available",
+        "flaskr.service.learn.learn_funcs.is_live_ask_model_available",
         lambda model: live_availability["enabled"] and model == GEMINI_LIVE_MODEL_ID,
     )
 
-    shifu_bid = "shifu-live-follow-up-tree"
+    shifu_bid = "shifu-live-ask-tree"
     with app.app_context():
         course = DraftShifu(
             shifu_bid=shifu_bid,
-            title="Live Follow-up Course",
+            title="Live Ask Course",
             description="Desc",
             price=Decimal("1.00"),
             llm="gpt-main",
@@ -186,7 +251,7 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
             ask_enabled_status=5103,
         )
         text_chapter = DraftOutlineItem(
-            outline_item_bid="chapter-text-follow-up",
+            outline_item_bid="chapter-text-ask",
             shifu_bid=shifu_bid,
             title="Text Chapter",
             position="1",
@@ -195,7 +260,7 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
             ask_enabled_status=5103,
         )
         inherited_lesson = DraftOutlineItem(
-            outline_item_bid="lesson-inherited-text-follow-up",
+            outline_item_bid="lesson-inherited-text-ask",
             shifu_bid=shifu_bid,
             title="Inherited Text Lesson",
             position="1.1",
@@ -204,7 +269,7 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
             ask_enabled_status=5101,
         )
         live_lesson = DraftOutlineItem(
-            outline_item_bid="lesson-live-follow-up",
+            outline_item_bid="lesson-live-ask",
             shifu_bid=shifu_bid,
             title="Live Lesson",
             position="2",
@@ -213,7 +278,7 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
             ask_enabled_status=5101,
         )
         disabled_lesson = DraftOutlineItem(
-            outline_item_bid="lesson-disabled-follow-up",
+            outline_item_bid="lesson-disabled-ask",
             shifu_bid=shifu_bid,
             title="Disabled Lesson",
             position="3",
@@ -260,7 +325,7 @@ def test_get_outline_item_tree_uses_course_model_with_outline_ask_status(
         ).to_json()
         db.session.add(
             LogDraftStruct(
-                struct_bid="struct-live-follow-up-tree",
+                struct_bid="struct-live-ask-tree",
                 shifu_bid=shifu_bid,
                 struct=struct,
             )

@@ -8,6 +8,7 @@ import pytest
 from flask import Flask
 from flaskr.dao import db
 from flaskr.route import callback
+from flaskr.service.config import config_overrides, get_config
 from flaskr.service.order.models import AlipayOrder, Order, WechatPayOrder
 from flaskr.service.order.payment_providers.base import PaymentNotificationResult
 
@@ -109,6 +110,34 @@ def test_scoped_native_callback_routes_once_after_matching_integration(
         )
 
 
+def test_native_callback_releases_merchant_before_sibling_cleanup(
+    billing_callback_app: Flask,
+    services: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        callback,
+        "build_provider_config_overrides",
+        lambda _: {"ALIPAY_APP_ID": "school"},
+    )
+    observed = []
+
+    def verify(**_kwargs: object) -> PaymentNotificationResult:
+        observed.append(get_config("ALIPAY_APP_ID"))
+        return services.notification
+
+    services.provider.verify_webhook.side_effect = verify
+    services.legacy.side_effect = lambda *_: observed.append(
+        get_config("ALIPAY_APP_ID")
+    )
+    with config_overrides({"ALIPAY_APP_ID": "platform"}):
+        response = billing_callback_app.test_client().post(
+            "/api/order/webhooks/alipay/token", data=b"signed body"
+        )
+    assert response.get_data(as_text=True) == "success"
+    assert observed == ["school", "platform"]
+
+
 @pytest.mark.parametrize("provider_name", ["alipay", "wechatpay"])
 @pytest.mark.parametrize("failure_phase", ["verification", "integration"])
 def test_scoped_failure_hides_details_and_does_not_apply_payment(
@@ -190,10 +219,12 @@ def test_legacy_alipay_verification_failure_returns_retry_response(
 
 
 @pytest.mark.parametrize("provider_name", ["alipay", "wechatpay"])
+@pytest.mark.parametrize("merchant", ["", "school"])
 @pytest.mark.parametrize("mismatch", ["none", "creator", "integration", "missing"])
 def test_matching_integration_uses_latest_order_snapshot_and_exact_owner(
     billing_callback_app: Flask,
     provider_name: str,
+    merchant: str,
     mismatch: str,
 ) -> None:
     token = uuid4().hex
@@ -203,6 +234,7 @@ def test_matching_integration_uses_latest_order_snapshot_and_exact_owner(
             Order(
                 order_bid=order_bid,
                 creator_bid="owner",
+                payment_creator_bid=merchant,
                 payment_integration_bid="integration",
             )
         )
@@ -227,7 +259,9 @@ def test_matching_integration_uses_latest_order_snapshot_and_exact_owner(
         args = (
             provider_name,
             "absent" if mismatch == "missing" else token,
-            "foreign" if mismatch == "creator" else "owner",
+            ("owner" if merchant else "foreign")
+            if mismatch == "creator"
+            else (merchant or "owner"),
             "foreign" if mismatch == "integration" else "integration",
         )
         if mismatch == "none":

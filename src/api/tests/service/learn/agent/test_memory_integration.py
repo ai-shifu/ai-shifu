@@ -131,7 +131,7 @@ def _run(
         run_agent.run_agent_lesson(
             app,
             engine=engine,
-            script="Use {{goal}} and the learner's {{pace}} pace.",
+            script="Adapt the example to the learner's goal and preferred pace.",
             user_bid=user,
             shifu_bid=course,
             outline_bid=lesson,
@@ -175,7 +175,7 @@ def test_answer_and_durable_note_reach_the_next_lesson_but_working_notes_do_not(
     assert memory["pace"] == "slow"
     assert "scratch" not in memory
     script = seen[0].split("<script>\n", 1)[1]
-    assert "Use {{goal}} and the learner's {{pace}} pace." in script
+    assert "Adapt the example to the learner's goal and preferred pace." in script
     assert ANSWER not in script
     assert "slow" not in script
 

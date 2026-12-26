@@ -1910,7 +1910,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
     @app.route(path_prefix + "/upfile", methods=["POST"])
     @sensitive_body()
     def upfile_api() -> Response:
-        """Upfile to oss.
+        """Upload a new course image. Legacy resource_id values are ignored.
 
         ---
         tags:
@@ -1940,7 +1940,6 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         """
         try:
             file = request.files.get("file")
-            resource_id = request.values.get("resource_id") or ""
         except RequestEntityTooLarge as error:
             error.description = _("server.file.fileTooLarge")
             raise
@@ -1949,9 +1948,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         if file.stream.seek(0, SEEK_END) > course_upload_max_bytes:
             raise RequestEntityTooLarge(description=_("server.file.fileTooLarge"))
         file.stream.seek(0)
-        return make_common_response(
-            upload_file(app, request.user.user_id, resource_id, file)
-        )
+        return make_common_response(upload_file(app, request.user.user_id, file))
 
     @app.route(path_prefix + "/url-upfile", methods=["POST"])
     def upload_url_api() -> Response:
@@ -2229,20 +2226,20 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         ask_model = (
             json_data["ask_model"]
             if "ask_model" in json_data
-            else selection_model(preview_course, follow_up=True)
+            else selection_model(preview_course, ask=True)
         )
-        from flaskr.service.learn.api import is_live_follow_up_model
+        from flaskr.service.learn.api import is_live_ask_model
 
-        if is_live_follow_up_model(ask_model):
+        if is_live_ask_model(ask_model):
             # Live preview is handled by its separate voice session controller.
             raise_param_error("ask_model")
-        ask_usage_metadata = selection_metadata(preview_course, follow_up=True)
+        ask_usage_metadata = selection_metadata(preview_course, ask=True)
         if require_llm_model:
             ask_model, ask_usage_metadata = resolve_course_selection(
                 ask_model, ask_usage_metadata
             )
 
-        # Preview shares the saved follow-up generation settings.
+        # Preview shares the saved Ask generation settings.
         stored_ask_temperature = preview_course.ask_llm_temperature
         ask_temperature = (
             float(stored_ask_temperature) if stored_ask_temperature is not None else 0.0

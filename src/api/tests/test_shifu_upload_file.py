@@ -1,39 +1,74 @@
-"""Verify course uploads create missing resource records."""
+"""Check that a legacy image reference cannot select an upload destination."""
 
-from types import SimpleNamespace
+import uuid
+from io import BytesIO
+from pathlib import Path
 
+import pytest
+from flask import Flask
+from flask.testing import FlaskClient
 from flaskr.dao import db
+from flaskr.dao.uow import unit_of_work
+from flaskr.service.config import config_overrides
 from flaskr.service.resource.models import Resource
-from flaskr.service.shifu import funcs
+from flaskr.service.user.repository import create_user_entity
+from flaskr.service.user.utils import generate_token
+from PIL import Image
 
 
-def test_upload_file_creates_resource_when_resource_id_is_missing(
-    app: object, monkeypatch: object
+def _png(color: str) -> bytes:
+    stream = BytesIO()
+    Image.new("RGB", (3, 3), color).save(stream, "PNG")
+    return stream.getvalue()
+
+
+def _account(app: Flask) -> tuple[str, str]:
+    bid = uuid.uuid4().hex
+    with app.app_context(), unit_of_work():
+        create_user_entity(
+            user_bid=bid, identify=bid + "@test.local", nickname=bid, state=1
+        )
+        return bid, generate_token(app, bid)
+
+
+@pytest.mark.parametrize("same_user", [True, False])
+@pytest.mark.parametrize("query", [True, False])
+def test_legacy_id_keeps_old_image_and_creates_new_url(
+    app: Flask, test_client: FlaskClient, tmp_path: Path, same_user: bool, query: bool
 ) -> None:
-    class DummyFile:
-        filename = "avatar.png"
+    owner, first_token = _account(app)
+    uploader, second_token = (owner, first_token) if same_user else _account(app)
 
-    uploaded = SimpleNamespace(
-        bucket="bucket",
-        object_key="missing-resource-id",
-        url="https://example.test/avatar.png",
-    )
+    def upload(token: str, color: str, key: str = "") -> str:
+        fields = {"resource_id": key} if key else {}
+        response = test_client.post(
+            "/api/shifu/upfile",
+            headers={"Token": token},
+            query_string=fields if query else {},
+            data={
+                "file": (BytesIO(_png(color)), "cover.png"),
+                **({} if query else fields),
+            },
+        ).get_json(force=True)
+        assert response["code"] == 0
+        return response["data"]
 
-    monkeypatch.setattr(funcs, "get_image_content_type", lambda _filename: "image/png")
-    monkeypatch.setattr(funcs, "upload_to_storage", lambda *_args, **_kwargs: uploaded)
+    with config_overrides(
+        {"LOCAL_STORAGE_ROOT": str(tmp_path), "STORAGE_PROVIDER": "local"}
+    ):
+        first = upload(first_token, "red")
+        second = upload(second_token, "blue", first.rsplit("/", 1)[-1])
+        unused = uuid.uuid4().hex
+        third = upload(second_token, "green", unused)
+        assert len({first, second, third}) == 3
+        assert not (tmp_path / "courses" / unused).exists()
+        for url, color in [(first, "red"), (second, "blue"), (third, "green")]:
+            assert test_client.get(url).data == _png(color)
 
-    with app.app_context():
-        db.session.query(Resource).filter_by(resource_id="missing-resource-id").delete()
-        db.session.commit()
-
-        result = funcs.upload_file(app, "user-1", "missing-resource-id", DummyFile())
-
-        resource = Resource.query.filter_by(resource_id="missing-resource-id").first()
-        assert result == uploaded.url
-        assert resource is not None
-        assert resource.name == "avatar.png"
-        assert resource.oss_bucket == uploaded.bucket
-        assert resource.oss_name == uploaded.object_key
-        assert resource.url == uploaded.url
-        assert resource.created_by == "user-1"
-        assert resource.updated_by == "user-1"
+    with app.app_context(), unit_of_work():
+        assert Resource.query.filter_by(resource_id=unused).first() is None
+        for url, user in [(first, owner), (second, uploader), (third, uploader)]:
+            row = Resource.query.filter_by(url=url).one()
+            assert row.resource_id == row.oss_name == url.rsplit("/", 1)[-1]
+            assert row.created_by == row.updated_by == user
+            db.session.delete(row)

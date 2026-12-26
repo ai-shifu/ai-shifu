@@ -24,13 +24,14 @@ from flaskr.common.safe_outbound import (
     UnsafeOutboundUrlError,
 )
 from flaskr.dao import db
-from flaskr.dao.uow import unit_of_work
+from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import AppError, raise_error
 from flaskr.service.common.oss_utils import OSS_PROFILE_COURSES, get_image_content_type
 from flaskr.service.common.storage import upload_to_storage
 from flaskr.service.config import get_config
 from flaskr.service.resource.models import Resource
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
+from werkzeug.datastructures import FileStorage
 
 from .models import AiCourseAuth, FavoriteScenario
 from .utils import get_shifu_creator_bid
@@ -113,53 +114,20 @@ def mark_or_unmark_favorite_shifu(
     return unmark_favorite_shifu(app, user_id, shifu_id)
 
 
-def upload_file(app: object, user_id: str, resource_id: str, file: object) -> str:
-    """Upload a file to OSS.
-
-    Args:
-        app: Flask application instance
-        user_id: User ID
-        resource_id: Resource ID
-        file: The file to upload
-
-    Returns:
-        str: The URL of the uploaded file
-
-    """
-    with app.app_context():
-        is_update = False
-        if resource_id == "":
-            file_id = str(uuid.uuid4()).replace("-", "")
-            resource = None
-        else:
-            file_id = resource_id
-            resource = Resource.query.filter_by(resource_id=file_id).first()
-            if resource is not None:
-                is_update = True
-            else:
-                app.logger.warning(
-                    "upload_file received missing resource_id=%s; creating a new resource",
-                    file_id,
-                )
-
-        content_type = get_image_content_type(file.filename)
+def upload_file(app: "Flask", user_id: str, file: FileStorage) -> str:
+    """Store each course image under a fresh key so existing links stay unchanged."""
+    with app_context_scope(app):
+        file_id = uuid.uuid4().hex
         result = upload_to_storage(
             app,
-            file_content=file,
+            file_content=file.stream,
             object_key=file_id,
-            content_type=content_type,
+            content_type=get_image_content_type(file.filename),
             profile=OSS_PROFILE_COURSES,
         )
-
         with unit_of_work():
-            if is_update:
-                resource.name = file.filename
-                resource.oss_bucket = result.bucket
-                resource.oss_name = result.object_key
-                resource.url = result.url
-                resource.updated_by = user_id
-            else:
-                resource = Resource(
+            db.session.add(
+                Resource(
                     resource_id=file_id,
                     name=file.filename,
                     type=0,
@@ -171,8 +139,7 @@ def upload_file(app: object, user_id: str, resource_id: str, file: object) -> st
                     created_by=user_id,
                     updated_by=user_id,
                 )
-                db.session.add(resource)
-
+            )
         return result.url
 
 
@@ -188,7 +155,7 @@ def upload_url(app: "Flask", user_id: str, url: str) -> str:
         str: The URL of the uploaded file
 
     """
-    with app.app_context():
+    with app_context_scope(app):
         try:
             if not url or not url.strip():
                 raise_error("server.file.videoUrlRequired")
@@ -224,9 +191,6 @@ def upload_url(app: "Flask", user_id: str, url: str) -> str:
                     filename = f"{filename}.{ext}"
                 else:
                     filename = f"{filename}.jpg"
-
-            content_type = get_image_content_type(filename)
-            file_id = str(uuid.uuid4()).replace("-", "")
         except AppError:
             raise
         except (
@@ -240,34 +204,14 @@ def upload_url(app: "Flask", user_id: str, url: str) -> str:
             raise_error("server.file.fileDownloadFailed")
 
         try:
-            result = upload_to_storage(
-                app,
-                file_content=file_content,
-                object_key=file_id,
-                content_type=content_type,
-                profile=OSS_PROFILE_COURSES,
+            return upload_file(
+                app, user_id, FileStorage(stream=file_content, filename=filename)
             )
-
-            with unit_of_work():
-                resource = Resource(
-                    resource_id=file_id,
-                    name=filename,
-                    type=0,
-                    oss_bucket=result.bucket,
-                    oss_name=result.object_key,
-                    url=result.url,
-                    status=0,
-                    is_deleted=0,
-                    created_by=user_id,
-                    updated_by=user_id,
-                )
-                db.session.add(resource)
         except AppError:
             raise
         except Exception:
             app.logger.exception("Failed to store downloaded remote image")
             raise_error("server.file.fileUploadFailed")
-        return result.url
 
 
 def _get_response_header(headers: object, name: str) -> str:

@@ -235,7 +235,7 @@ _AFTER = {
 
 
 def _lesson() -> None:
-    """B1 asked the question, B2 received the answer "Left", B3 carried on; a follow-up between."""
+    """B1 asked a question, B2 received "Left", and the learner used Ask before B3."""
     _record()
     _block("B1", checkpoint=_BEFORE_B1, values=[])
     _block("B2", checkpoint=_WAITING, values=["Left"])
@@ -262,7 +262,7 @@ def test_answering_a_question_again_goes_back_to_the_turn_that_received_the_answ
     assert plan.checkpoint == _WAITING
     # The learner's new answer, not the old one.
     assert plan.replay_values is None
-    # From the answer's turn on; the follow-up is kept, as 1.0 keeps it.
+    # From the answer's turn on; the Ask exchange is kept, as in 1.0.
     assert plan.retired_block_bids == ["B2", "B3"]
 
 

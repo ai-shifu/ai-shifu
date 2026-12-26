@@ -103,10 +103,10 @@ def post_fork(server: object, worker: object) -> None:
     # Live readiness may launch bounded retries. Like the exporter above,
     # those threads belong to a worker, never to the preload master.
     try:
-        from flaskr.service.learn.live_follow_up_routes import (
-            init_live_follow_up_readiness,
+        from flaskr.service.learn.live_ask_routes import (
+            init_live_ask_readiness,
         )
 
-        init_live_follow_up_readiness(flask_app)
+        init_live_ask_readiness(flask_app)
     except Exception:  # pragma: no cover - defensive: never kill a booting worker
         worker.log.warning("post_fork Live readiness initialization unavailable")

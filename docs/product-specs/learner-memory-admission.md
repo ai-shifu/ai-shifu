@@ -2,7 +2,7 @@
 title: Learner Memory Admission
 status: implemented
 owner_surface: backend
-last_reviewed: 2026-11-17
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -16,8 +16,10 @@ profile writer and the session's unit of work remain responsible for persistence
 The model supplies `question` for each answer interaction. For a leading
 `?[{{question}} ...]` binding, trim leading and trailing whitespace inside the braces
 and use the resulting text as the exact question and as the storage key for
-eligible answers. This applies to short labels as well. A later `{{question}}`
-reference with the same question text reads that entry.
+eligible answers. This applies to short labels as well. Use double braces only
+to define a question in an interaction. In lesson prose, describe the answer
+to use in ordinary language, for example, “Adapt the exercise to the learner’s
+stated goal.”
 With a selected output language, the learner sees the translated question and
 the original question remains the memory key.
 For exercises without a binding, the model supplies the question from the
@@ -33,8 +35,9 @@ The rule applies when accepting submissions to restored controls as well.
 Earlier answers retain their stored keys and history.
 
 For writes through `remember`, a key declared by a leading binding in the main
-script is eligible. Briefs, reference documents, ordinary `{{key}}` references,
-and existing stored keys do not themselves grant permission for those writes.
+script is eligible. Mentioning an answer in prose, a brief or a reference
+document does not authorize a write. Existing stored keys alone do not
+grant permission either.
 Information saved by an explicit request remains course memory and does not
 acquire a fabricated question or answer provenance.
 
@@ -81,10 +84,12 @@ projection considers only the newest 100 unresolved course keys and includes who
 values fitting 32768 JSON characters, counting escaping. Existing canonical/defined
 variable resolution remains exact and does not consume this allowance. Oversized or
 older supplementary values remain stored and available through the existing memory
-inspection reader. A later lesson that explicitly references an oversized text
-answer can use [bounded recall pages](../references/markdownflow-memory-recall.md)
-to read its original text when needed. Normal-sized references retain their
-existing behavior.
+inspection reader. For questions in interactions and legacy declarations,
+the host also loads matching older rows in the same course. Double braces
+in ordinary prose cannot request this extra read. When a later lesson
+needs a long answer in its authorized
+memory snapshot, it can read the original text using
+[bounded recall pages](../references/markdownflow-memory-recall.md).
 
 Existing key/value/count and per-scope JSON growth limits also apply. After an
 asynchronous check, capacity and finished state are checked again before mutation.
@@ -93,11 +98,11 @@ commit or roll back together. Named answers and old snapshots are not truncated.
 
 Ordinary draft preview and published learning use the same admission and
 persistent memory for the signed-in account and course. Each turn uses the
-declarations from the script version it runs, including in free follow-up
+declarations from the script version it runs, including in free-form learner
 questions. A value saved from one version can be recalled by the other, and an
 admitted write to the same key can replace it. A draft-only key can stay in
 memory after the draft changes or is published. Retaking from either classroom
-entry point retires the shared attempt without deleting memory. A follow-up
+entry point retires the shared attempt without deleting memory. An Ask request
 started in a retired attempt cannot persist updates. The editor debug simulator retains independent state.
 
 See [Course Memory Management](course-memory-management.md) for viewing and

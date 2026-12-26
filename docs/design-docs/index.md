@@ -21,19 +21,19 @@ Implementation and architecture decisions that shape repository behavior live he
 - [Billing Subscription Purchase SMS Design](../design-docs/billing-subscription-purchase-sms.md)
   - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Creator Brand Domain And Payments](../design-docs/creator-brand-domain-payments.md)
-  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-02` | Canonical: `true`
+  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-24` | Canonical: `true`
 - [Check direct JSX wording in frontend CI](../design-docs/direct-jsx-wording.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-08` | Canonical: `true`
 - [Fresh MySQL Migration Replay Repair](../design-docs/fresh-mysql-migration.md)
   - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Langfuse Trace Association](../design-docs/langfuse-trace-association.md)
   - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-10-27` | Canonical: `true`
-- [Learner follow-up input shortcuts](../design-docs/learner-follow-up-input-shortcuts.md)
+- [Learner Ask input shortcuts](../design-docs/learner-ask-input-shortcuts.md)
   - Status: `implemented` | Owner: `learner-web` | Last reviewed: `2026-09-04` | Canonical: `true`
 - [MarkdownFlow engine library](../design-docs/markdownflow-engine-library.md)
-  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-10-26` | Canonical: `true`
+  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-12-24` | Canonical: `true`
 - [Native China Payments](../design-docs/native-cn-payments.md)
-  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-11-25` | Canonical: `true`
+  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-12-24` | Canonical: `true`
 - [Official Client Model Gateway](../design-docs/official-client-model-gateway.md)
   - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-09-27` | Canonical: `true`
 - [Operator Course/User Request Optimization](../design-docs/operator-course-user-request-optimization.md)

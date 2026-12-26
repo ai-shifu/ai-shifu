@@ -375,8 +375,8 @@ def _load_or_start(
             enabled=use_learner_language,
             editor_debug=debug_store is not None,
         )
-    # A blank canonical nickname is unknown to variable substitution and would leave its
-    # literal placeholder in the lesson. This address is presentation data, not a profile edit.
+    # Give the model a localized way to address a learner with no nickname.
+    # The fallback is presentation data and never changes the profile.
     if (
         SYS_USER_NICKNAME in user_memory
         and not str(user_memory[SYS_USER_NICKNAME] or "").strip()
@@ -1381,15 +1381,12 @@ def _persist(
             _require_draft_turn_permission(app, user_bid, shifu_bid)
 
         # Session-scoped facts stay in the session, which `save_agent_session` serializes. Writing
-        # them to the profile would leak a turn's working notes into preview, Ask and follow-up
+        # them to the profile would leak a turn's working notes into preview and Ask
         # prompts, and outlive the session that made sense of them. The `remember` tool defaults to
         # session scope, so this is the common case, not the rare one.
         #
-        # An answer to one of the script's questions is not a working note: it is what the author
-        # asked the learner, stored under the name the script gave it, and 1.0 writes every such
-        # answer to the profile. Later lessons read it from there -- a script that asks for
-        # `%{{purpose}}` in one lesson uses `{{purpose}}` in the next -- and a lesson whose
-        # answer stayed in its own session showed the next one's learner the placeholder itself.
+        # Persist eligible answers in course memory so later lessons can use
+        # them when the author describes the earlier answer they need.
         durable = [update for update in memory if _is_durable_memory_update(update)]
         for update in durable:
             if is_course_reference(update.key):

@@ -61,9 +61,9 @@ one space. Do not copy the original question or its binding into this field.
 
 Every ordinary feedback object includes the actual returned `answer_id`, an
 exact `submission_quote` from that input and a brief internal `reason`.
-The host reference supplies the opaque interaction ID explicitly. A course variable,
-question number or input placeholder is not that ID. Copy the same reference ID
-for either form. A checking direction omits ordinary feedback fields.
+The host reference supplies the opaque interaction ID explicitly. Question text,
+question numbers and input placeholders cannot replace that ID. Copy the same
+reference ID for either form. A checking direction omits ordinary feedback fields.
 These internal fields are not displayed. Do not label an incomplete answer as
 accepted, an attempted answer as clarification or a direction as later help to
 bypass the contract. The host checks sources and shape; you still choose the

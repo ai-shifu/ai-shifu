@@ -7,7 +7,7 @@ import {
 } from '@testing-library/react';
 import type React from 'react';
 import ListenModeSlideRenderer from './ListenModeSlideRenderer';
-import { mockLiveVoiceController } from '@/components/live-follow-up/live-voice-follow-up.test-support';
+import { mockLiveVoiceController } from '@/components/live-ask/live-voice-ask.test-support';
 import {
   readListenPlaybackSpeedFromStorage,
   writeListenPlaybackSpeedToStorage,
@@ -1535,7 +1535,6 @@ describe('ListenModeSlideRenderer', () => {
     expect(
       screen.getByRole('button', {
         name: 'module.chat.ask',
-        exact: true,
       }),
     ).toBeInTheDocument();
   });
@@ -2143,7 +2142,7 @@ describe('ListenModeSlideRenderer', () => {
     render(
       <ListenModeSlideRenderer
         variant='classroom'
-        followUpMode='disabled'
+        askMode='disabled'
         liveVoice={liveVoice}
         items={[
           {
@@ -2567,7 +2566,7 @@ describe('ListenModeSlideRenderer', () => {
     );
   });
 
-  it('hides listen-mode follow-up entries when configured Live is unavailable', () => {
+  it('hides listen-mode Ask entries when configured Live is unavailable', () => {
     const liveVoice = mockLiveVoiceController();
     const items = [
       {
@@ -2582,7 +2581,7 @@ describe('ListenModeSlideRenderer', () => {
         items={items}
         mobileStyle={false}
         chatRef={createChatRef()}
-        followUpMode='disabled'
+        askMode='disabled'
         liveVoice={liveVoice}
       />,
     );
@@ -2597,7 +2596,7 @@ describe('ListenModeSlideRenderer', () => {
         items={items}
         mobileStyle={true}
         chatRef={createChatRef()}
-        followUpMode='disabled'
+        askMode='disabled'
         liveVoice={liveVoice}
       />,
     );
@@ -2625,7 +2624,7 @@ describe('ListenModeSlideRenderer', () => {
           ]}
           mobileStyle={mobileStyle}
           chatRef={createChatRef()}
-          followUpMode='live_voice'
+          askMode='live_voice'
           liveVoice={liveVoice}
         />,
       );
@@ -2642,7 +2641,7 @@ describe('ListenModeSlideRenderer', () => {
       expect(screen.getAllByTestId('ask-block')).toHaveLength(1);
       expect(mockAskBlock).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          followUpMode: 'live_voice',
+          askMode: 'live_voice',
           liveVoice,
           liveVoiceSurface: 'listen_player',
           element_bid: 'content-1',
@@ -2699,7 +2698,7 @@ describe('ListenModeSlideRenderer', () => {
           items={[...items]}
           mobileStyle={mobileStyle}
           chatRef={chatRef}
-          followUpMode='live_voice'
+          askMode='live_voice'
           liveVoice={liveVoice}
         />
       );

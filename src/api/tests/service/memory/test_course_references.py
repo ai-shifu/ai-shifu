@@ -119,19 +119,19 @@ def _published_text(context: SimpleNamespace, content: str, **fields: object) ->
         )
 
 
-def _follow_up(context: SimpleNamespace, **kwargs: object) -> object:
-    """Build real follow-up prompts while isolating unrelated conversation queries."""
+def _ask(context: SimpleNamespace, **kwargs: object) -> object:
+    """Build real Ask prompts while isolating unrelated conversation queries."""
     from flaskr.service.learn.ask.context import (
-        build_follow_up_conversation_context,
+        build_ask_conversation_context,
     )
 
-    return build_follow_up_conversation_context(
+    return build_ask_conversation_context(
         context.app,
         user_info=SimpleNamespace(user_id=context.user),
         shifu_bid=context.target,
         outline_item_bid=context.outline,
-        progress_record_bid="reference-follow-up",
-        follow_up_info=SimpleNamespace(ask_prompt="{shifu_system_message}"),
+        progress_record_bid="reference-ask",
+        ask_info=SimpleNamespace(ask_prompt="{shifu_system_message}"),
         course_system_prompt=kwargs.pop("course_system_prompt", context.reference_text),
         use_learner_language=False,
         runtime_language="en-US",
@@ -230,7 +230,7 @@ def test_all_write_adapters_drop_retired_aliases(
 
 
 @pytest.mark.parametrize("prefix", ["course:", "share:"])
-def test_follow_up_and_voice_cannot_read_course_aliases(
+def test_ask_and_voice_cannot_read_course_aliases(
     context: SimpleNamespace, prefix: str
 ) -> None:
     c = context
@@ -239,12 +239,12 @@ def test_follow_up_and_voice_cannot_read_course_aliases(
     with unit_of_work():
         db.session.add(Variable(shifu_bid=c.target, key=key, variable_bid=uuid4().hex))
     _published_text(c, text)
-    result = _follow_up(c, course_system_prompt=text)
+    result = _ask(c, course_system_prompt=text)
     assert "Source goal" not in result.system_instruction
     assert all(
         "Source goal" not in item["content"] for item in result.provider_messages
     )
-    result = _follow_up(
+    result = _ask(
         c, course_system_prompt=None, fallback_system_prompt="Voice instruction"
     )
     assert "Source goal" not in result.system_instruction

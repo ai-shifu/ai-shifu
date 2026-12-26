@@ -1185,7 +1185,7 @@ export const useLessonPdfPrint = ({
     cleanupRef.current = cleanup;
 
     try {
-      // Give React time to reveal every collapsed follow-up before waiting for
+      // Give React time to reveal every collapsed question before waiting for
       // MarkdownFlow's asynchronous diagrams and embeds.
       await waitForNextPaint(abortController.signal);
       await waitForNextPaint(abortController.signal);

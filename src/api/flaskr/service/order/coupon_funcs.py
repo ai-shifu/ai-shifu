@@ -255,25 +255,16 @@ def use_coupon_code(
         payment_lifecycle_lock(str(order_id or "")),
         payment_lifecycle_lock(f"coupon:{coupon_code or ''!s}"),
     ):
-        # Validate before installing this request's recovery handler. An invalid
-        # retry must not clear a durable repricing claim left by earlier work.
+        # Validate before cancelling any live payment attempt. An invalid retry
+        # must not clear a durable repricing claim left by earlier work.
         _validate_coupon_before_closing_payment(app, user_id, coupon_code, order_id)
-        try:
-            return _use_coupon_code_locked(
-                app,
-                user_id,
-                coupon_code,
-                order_id,
-                prevalidated=True,
-            )
-        except Exception:
-            restore_repricing_order(
-                app,
-                str(order_id or ""),
-                expected_user=str(user_id or ""),
-                target_status=ORDER_STATUS_INIT,
-            )
-            raise
+        return _use_coupon_code_locked(
+            app,
+            user_id,
+            coupon_code,
+            order_id,
+            prevalidated=True,
+        )
 
 
 def _use_coupon_code_locked(
@@ -293,6 +284,24 @@ def _use_coupon_code_locked(
         expected_user=str(user_id or ""),
         keep_repricing_claim=True,
     )
+    try:
+        return _apply_coupon_after_cancellation(app, user_id, coupon_code, order_id)
+    except Exception:
+        # Release the repricing claim to INIT only after provider cancellation
+        # succeeded; failed cancellation must retain its guard against retries.
+        restore_repricing_order(
+            app,
+            str(order_id or ""),
+            expected_user=str(user_id or ""),
+            target_status=ORDER_STATUS_INIT,
+        )
+        raise
+
+
+def _apply_coupon_after_cancellation(
+    app: Flask, user_id: object, coupon_code: object, order_id: object
+) -> AICourseBuyRecordDTO | None:
+    """Apply a validated coupon after active payment attempts are closed."""
     with app_context_scope(app), unit_of_work():
         now = now_utc()
         buy_record: Order = (

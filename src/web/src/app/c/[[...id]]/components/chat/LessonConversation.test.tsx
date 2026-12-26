@@ -5,10 +5,10 @@ import {
 } from './chat-ui-mode-projection';
 import { findLastVisibleLessonFeedbackElementBid } from './lesson-feedback-prompt-state';
 import {
-  hasLiveVoiceFollowUpHistory,
-  resolveFollowUpPresentationMode,
-  resolveLiveVoiceFollowUpAvailability,
-} from './live-voice-follow-up-mode';
+  hasLiveVoiceAskHistory,
+  resolveAskPresentationMode,
+  resolveLiveVoiceAskAvailability,
+} from './live-voice-ask-mode';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 
 jest.mock('@/lib/lesson-feedback-interaction', () => ({
@@ -52,7 +52,7 @@ describe('LessonConversation mode projections', () => {
   const askButtonMarkup =
     '<custom-button-after-content><span>Ask</span></custom-button-after-content>';
 
-  it('adds mobile follow-up markup only in read mode projection', () => {
+  it('adds mobile Ask markup only in read mode projection', () => {
     const canonicalItems: ChatContentItem[] = [
       {
         element_bid: 'content-1',
@@ -84,39 +84,39 @@ describe('LessonConversation mode projections', () => {
     expect(listenItems[0].content).toBe('Lesson content');
   });
 
-  it('keeps classroom Live follow-up configured but unsupported without text fallback', () => {
-    const classroomLiveAvailability = resolveLiveVoiceFollowUpAvailability({
-      followUpMode: 'live_voice',
+  it('keeps classroom Live Ask configured but unsupported without text fallback', () => {
+    const classroomLiveAvailability = resolveLiveVoiceAskAvailability({
+      askMode: 'live_voice',
       isClassroomMode: true,
     });
     expect(classroomLiveAvailability).toEqual({
       configured: true,
       supported: false,
     });
-    expect(resolveFollowUpPresentationMode(classroomLiveAvailability)).toBe(
+    expect(resolveAskPresentationMode(classroomLiveAvailability)).toBe(
       'disabled',
     );
     expect(
-      resolveLiveVoiceFollowUpAvailability({
-        followUpMode: 'text',
+      resolveLiveVoiceAskAvailability({
+        askMode: 'text',
         isClassroomMode: true,
       }),
     ).toEqual({ configured: false, supported: false });
 
-    const unavailableLiveAvailability = resolveLiveVoiceFollowUpAvailability({
-      followUpMode: 'disabled',
+    const unavailableLiveAvailability = resolveLiveVoiceAskAvailability({
+      askMode: 'disabled',
       isClassroomMode: false,
     });
     expect(unavailableLiveAvailability).toEqual({
       configured: true,
       supported: false,
     });
-    expect(resolveFollowUpPresentationMode(unavailableLiveAvailability)).toBe(
+    expect(resolveAskPresentationMode(unavailableLiveAvailability)).toBe(
       'disabled',
     );
   });
 
-  it('removes the read-mode follow-up entry when Live is unavailable', () => {
+  it('removes the read-mode Ask entry when Live is unavailable', () => {
     const readItems = projectReadModeItems({
       items: [
         {
@@ -129,23 +129,23 @@ describe('LessonConversation mode projections', () => {
       askListByAnchorElementBid: {},
       mobileStyle: true,
       askButtonMarkup,
-      followUpDisabled: true,
+      askDisabled: true,
     });
 
     expect(readItems[0].content).toBe('Lesson content');
   });
 
-  it('shows only persisted Live follow-up history rows', () => {
-    expect(hasLiveVoiceFollowUpHistory(undefined)).toBe(false);
-    expect(hasLiveVoiceFollowUpHistory([])).toBe(false);
+  it('shows only persisted Live question history rows', () => {
+    expect(hasLiveVoiceAskHistory(undefined)).toBe(false);
+    expect(hasLiveVoiceAskHistory([])).toBe(false);
     expect(
-      hasLiveVoiceFollowUpHistory([
+      hasLiveVoiceAskHistory([
         { type: ChatContentItemType.ASK, content: 'Transcribed question' },
       ]),
     ).toBe(true);
   });
 
-  it('keeps desktop read projection free of mobile follow-up markup', () => {
+  it('keeps desktop read projection free of mobile Ask markup', () => {
     const canonicalItems: ChatContentItem[] = [
       {
         element_bid: 'content-1',

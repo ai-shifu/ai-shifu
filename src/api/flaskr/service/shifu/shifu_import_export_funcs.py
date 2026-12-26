@@ -11,8 +11,8 @@ from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.check_risk.funcs import check_text_with_risk_control
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.learn.api import (
-    is_live_follow_up_model,
-    normalize_live_follow_up_course_config,
+    is_live_ask_model,
+    normalize_live_ask_course_config,
 )
 from flaskr.service.shifu.models import DraftOutlineItem, DraftShifu
 from flaskr.service.shifu.question_validation import (
@@ -52,15 +52,15 @@ def _extract_import_ask_provider_config(
 
     Keep legacy imports compatible by defaulting to "{}" when missing.
     """
-    normalized, error_field = normalize_live_follow_up_course_config(
+    normalized, error_field = normalize_live_ask_course_config(
         course_model=course_model_selection(shifu_data.get("llm", ""))["index"],
-        course_follow_up_model=shifu_data.get("ask_llm", ""),
+        course_ask_model=shifu_data.get("ask_llm", ""),
         provider_config=shifu_data.get("ask_provider_config", {}),
     )
     if error_field is not None:
         raise_error("server.shifu.importFileInvalid")
-    has_live_follow_up = is_live_follow_up_model(shifu_data.get("ask_llm", ""))
-    if "ask_provider_config" not in shifu_data and not has_live_follow_up:
+    has_live_ask = is_live_ask_model(shifu_data.get("ask_llm", ""))
+    if "ask_provider_config" not in shifu_data and not has_live_ask:
         return "{}"
     return serialize_ask_provider_config(normalized)
 
@@ -104,9 +104,9 @@ def export_shifu(app: Flask, shifu_id: str, file_path: str) -> str:
                 DraftOutlineItem.deleted == 0,
             ).all()
         normalized_provider_config, live_contract_error = (
-            normalize_live_follow_up_course_config(
+            normalize_live_ask_course_config(
                 course_model=course_model_selection(shifu_draft.llm)["index"],
-                course_follow_up_model=shifu_draft.ask_llm,
+                course_ask_model=shifu_draft.ask_llm,
                 provider_config=getattr(shifu_draft, "ask_provider_config", "{}"),
             )
         )

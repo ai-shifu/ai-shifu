@@ -32,8 +32,8 @@ from flaskr.service.common.models import (
 )
 from flaskr.service.config import get_config
 from flaskr.service.learn.api import (
-    is_live_follow_up_model,
-    normalize_live_follow_up_provider_config,
+    is_live_ask_model,
+    normalize_live_ask_provider_config,
 )
 
 # Deprecation-window shim: the ask-provider constants moved to their canonical
@@ -207,7 +207,7 @@ def return_shifu_draft_dto(
         getattr(shifu_draft, "ask_provider_config", "")
     )
     resolved_ask_provider_config, live_config_error = (
-        normalize_live_follow_up_provider_config(
+        normalize_live_ask_provider_config(
             getattr(shifu_draft, "ask_llm", "") or "",
             ask_provider_config,
         )
@@ -220,7 +220,7 @@ def return_shifu_draft_dto(
     }
     main_selection = course_model_selection(shifu_draft.llm)
     raw_ask_model = getattr(shifu_draft, "ask_llm", "") or ""
-    live_follow_up = is_live_follow_up_model(raw_ask_model)
+    live_ask = is_live_ask_model(raw_ask_model)
     ask_selection = course_model_selection(raw_ask_model)
 
     return ShifuDetailDto(
@@ -259,18 +259,14 @@ def return_shifu_draft_dto(
         ask_enabled_status=int(
             getattr(shifu_draft, "ask_enabled_status", ASK_MODE_DEFAULT)
         ),
-        ask_model=raw_ask_model if live_follow_up else ask_selection["index"],
-        ask_model_fallback=False if live_follow_up else ask_selection["fallback"],
+        ask_model=raw_ask_model if live_ask else ask_selection["index"],
+        ask_model_fallback=False if live_ask else ask_selection["fallback"],
         ask_model_display_name=""
-        if live_follow_up
+        if live_ask
         else display_names.get(ask_selection["index"], ""),
         ask_system_prompt=getattr(shifu_draft, "ask_llm_system_prompt", "") or "",
         ask_provider_config=ask_provider_config,
-        follow_up_mode=(
-            "live_voice"
-            if is_live_follow_up_model(getattr(shifu_draft, "ask_llm", "") or "")
-            else "text"
-        ),
+        follow_up_mode="live_voice" if live_ask else "text",
     )
 
 
@@ -330,7 +326,7 @@ def create_shifu_draft(
             )
         if len(shifu_description) > 500:
             raise_error("server.shifu.shifuDescriptionTooLong")
-        if is_live_follow_up_model(shifu_model):
+        if is_live_ask_model(shifu_model):
             raise_param_error("model")
 
         # create a new DraftShifu object
@@ -532,7 +528,7 @@ def save_shifu_draft_info(
             if _prechecked_text is not None
             else get_latest_shifu_draft(shifu_id)
         )
-        if shifu_model is not None and is_live_follow_up_model(shifu_model):
+        if shifu_model is not None and is_live_ask_model(shifu_model):
             raise_param_error("model")
 
         # Resolve the effective TTS enabled flag: caller-provided value wins,
@@ -620,7 +616,7 @@ def save_shifu_draft_info(
         ask_model_provided = ask_model is not None
         if not ask_model_provided:
             ask_model = shifu_draft.ask_llm if shifu_draft else "1"
-        elif not is_live_follow_up_model(ask_model):
+        elif not is_live_ask_model(ask_model):
             ask_model = normalize_course_model(ask_model, "ask_model")
 
         if ask_temperature is None:
@@ -634,7 +630,7 @@ def save_shifu_draft_info(
             ask_system_prompt = shifu_draft.ask_llm_system_prompt if shifu_draft else ""
         ask_system_prompt = ask_system_prompt or ""
 
-        if ask_provider_config is None and not is_live_follow_up_model(ask_model):
+        if ask_provider_config is None and not is_live_ask_model(ask_model):
             serialized_ask_provider_config = (
                 getattr(shifu_draft, "ask_provider_config", "{}") or "{}"
                 if shifu_draft
@@ -652,7 +648,7 @@ def save_shifu_draft_info(
                 raw_ask_provider_config
             )
             normalized_ask_provider_config, live_config_error = (
-                normalize_live_follow_up_provider_config(
+                normalize_live_ask_provider_config(
                     ask_model,
                     normalized_ask_provider_config,
                 )

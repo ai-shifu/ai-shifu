@@ -149,7 +149,7 @@ def golden_llm(monkeypatch: object) -> None:
             ("invoke_llm", golden_invoke_llm),
             ("get_current_models", golden_get_current_models),
         ),
-        # The 2.0 gateway model (follow-up memory answers) binds chat_llm.
+        # The 2.0 gateway model (Ask memory answers) binds chat_llm.
         "flaskr.api.llm.markdownflow_model": (("chat_llm", golden_chat_llm),),
         # check_text binds invoke_llm at import time.
         "flaskr.service.learn.check_text": (("invoke_llm", golden_invoke_llm),),

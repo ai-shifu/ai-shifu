@@ -64,18 +64,26 @@ def normalize_course_model(model: object, field: str = "model") -> str:
     return str(course_model_selection(model)["index"])
 
 
-def selection_model(record: object, *, follow_up: bool = False) -> str:
+def selection_model(
+    record: object, *, ask: bool | None = None, follow_up: bool = False
+) -> str:
     """Read the original saved selection without contacting a provider."""
-    field = "ask_llm" if follow_up else "llm"
+    if ask is None:
+        ask = follow_up
+    field = "ask_llm" if ask else "llm"
     return str(getattr(record, field, "") or "")
 
 
-def selection_metadata(record: object, *, follow_up: bool = False) -> dict:
+def selection_metadata(
+    record: object, *, ask: bool | None = None, follow_up: bool = False
+) -> dict:
     """Carry original selection and revision identity through usage recording."""
-    from flaskr.service.learn.live_follow_up_config import is_live_follow_up_model
+    from flaskr.service.learn.live_ask_config import is_live_ask_model
 
-    field = "ask_llm" if follow_up else "llm"
-    model = selection_model(record, follow_up=follow_up)
+    if ask is None:
+        ask = follow_up
+    field = "ask_llm" if ask else "llm"
+    model = selection_model(record, ask=ask)
     values = {
         "model_selection_scope": "course",
         "model_selection_original": model,
@@ -83,7 +91,7 @@ def selection_metadata(record: object, *, follow_up: bool = False) -> dict:
         "model_selection_table": getattr(record, "__tablename__", ""),
         "model_selection_record_id": getattr(record, "id", None),
     }
-    if follow_up and is_live_follow_up_model(model):
+    if ask and is_live_ask_model(model):
         values["model_selection_scope"] = "live"
         return values
     selection = course_model_selection(model)
@@ -101,7 +109,7 @@ def resolve_model_slot(index: object) -> str:
         get_litellm_params_and_model,
         get_model_generation_methods,
     )
-    from flaskr.service.learn.live_follow_up_config import is_live_follow_up_model
+    from flaskr.service.learn.live_ask_config import is_live_ask_model
 
     slot = next(
         (slot for slot in get_configured_model_slots() if slot["index"] == index),
@@ -113,7 +121,7 @@ def resolve_model_slot(index: object) -> str:
     capabilities = get_model_generation_methods(model)
     if (
         model in MODEL_INDEXES
-        or is_live_follow_up_model(model)
+        or is_live_ask_model(model)
         or (capabilities and "generateContent" not in capabilities)
     ):
         raise_error("server.llm.modelUnavailable")
@@ -125,7 +133,7 @@ def resolve_model_slot(index: object) -> str:
         # Provider diagnostics can contain physical identities; keep them internal.
         raise_error("server.llm.modelUnavailable")
     # ``gemini/<live model>`` names a Live-only model even without metadata.
-    if not params or (provider == "gemini" and is_live_follow_up_model(invoke_model)):
+    if not params or (provider == "gemini" and is_live_ask_model(invoke_model)):
         raise_error("server.llm.modelUnavailable")
     return model
 

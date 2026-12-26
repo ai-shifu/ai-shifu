@@ -25,7 +25,7 @@
     "unnamedLesson": "Leçon sans titre",
     "unsavedTitle": "Modifications de leçons non enregistrées",
     "useSaved": "Utiliser le brouillon enregistré",
-    "validation": "« {lesson} » utilise un nom de variable réservé. Renommez la variable, puis réessayez d’enregistrer."
+    "validation": "Dans « {lesson} », les questions et les nouvelles entrées de mémoire ne peuvent pas commencer par le préfixe réservé sys_. Modifiez le préfixe, puis réessayez d’enregistrer."
   },
   "history": {
     "backToDocument": "Retour au document",

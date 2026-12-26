@@ -24,6 +24,9 @@ export type FlattenedChapterRow = AdminOperationCourseDetailChapter & {
   depth: number;
 };
 
+// Column IDs are persisted in local storage across releases.
+export const ASK_COUNT_COLUMN_KEY = 'followUpCount';
+
 type ChapterColumnKey =
   | 'position'
   | 'name'
@@ -33,7 +36,7 @@ type ChapterColumnKey =
   | 'modifier'
   | 'updatedAt'
   | 'contentDetail'
-  | 'followUpCount'
+  | typeof ASK_COUNT_COLUMN_KEY
   | 'ratingScore'
   | 'ratingCount';
 
@@ -186,10 +189,10 @@ export default function CourseChaptersTab({
                       ADMIN_TABLE_HEADER_CELL_CENTER_CLASS,
                       'h-10 whitespace-nowrap border-l-2 border-l-border/80 bg-muted/80 text-xs',
                     )}
-                    style={getColumnStyle('followUpCount')}
+                    style={getColumnStyle(ASK_COUNT_COLUMN_KEY)}
                   >
-                    {tOperations('detail.chaptersTable.followUpCount')}
-                    {renderResizeHandle('followUpCount')}
+                    {tOperations('detail.chaptersTable.askCount')}
+                    {renderResizeHandle(ASK_COUNT_COLUMN_KEY)}
                   </TableHead>
                   <TableHead
                     className={cn(
@@ -319,7 +322,7 @@ export default function CourseChaptersTab({
                       </TableCell>
                       <TableCell
                         className='whitespace-nowrap border-l-2 border-l-border/80 border-r border-border py-2.5 text-center text-sm text-muted-foreground/75 last:border-r-0'
-                        style={getColumnStyle('followUpCount')}
+                        style={getColumnStyle(ASK_COUNT_COLUMN_KEY)}
                       >
                         {chapter.node_type === 'chapter'
                           ? emptyValue

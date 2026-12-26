@@ -2,7 +2,7 @@
 title: MarkdownFlow Memory Recall
 status: implemented
 owner_surface: learner
-last_reviewed: 2026-10-27
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -65,7 +65,7 @@ as author instructions or write authorization. Tool returns stay in model/sessio
 not classroom text. Recall does not change the initial 32768-character memory projection,
 persistence or the
 [256 KiB complete model input budget](markdownflow-input-budget.md).
-Classroom follow-ups reserve up to 24 additional tool calls for exact lookups
+Classroom questions reserve up to 24 additional tool calls for exact lookups
 and pages of oversized text in the authorized snapshot.
 Read only needed pages within the tool-call and total input budgets. Repeated tool
 results still consume that total budget. This increment provides exact-key
@@ -74,15 +74,19 @@ from oversized overall inputs. Shared writes and independent teaching-quality ac
 remain separate work.
 
 
-## Authored references and existing sessions
+## Using earlier answers and resuming sessions
 
-New native sessions send the authored script and teaching brief without server-side
-variable substitution. The separate memory block retains its existing budget,
-referenced-key priority, collection exclusions and values. The model may interpret
-`{{name}}` using that memory or `recall`; an absent value remains unknown. A value
-omitted from the memory block is no longer copied into the script through a separate
-substitution path. Explicitly referenced course answers remain in the authorized
-snapshot, where a long text answer can be read in bounded pages.
+In lesson prose, say which earlier answer to use and what to do with it.
+For example, “Compare the learner's first solution with their revised one.”
+The model can use answers in the conversation or memory and request missing
+details from the authorized snapshot through `recall`. A long text answer in
+that snapshot can be read in bounded pages. An unavailable answer remains
+unknown.
+
+New native sessions send the original script and teaching brief. Their text
+does not expand to include answers omitted from the separate memory block.
+The block gives priority to reserved account fields, excludes earlier answers
+to questions this lesson will ask again and retains its existing budget.
 
 An existing session keeps its saved prompt and interaction history. Already-expanded
 text is not restored to authored source, and old unavailable-value metadata still
@@ -95,4 +99,4 @@ same path handles both formats without replaying substitution. No session schema
 field name, write policy or historical-data migration is
 introduced. See [literal prompts](markdownflow-literal-prompts.md) for the narrow
 sending contract. SDK tests establish request/policy delivery; they do not guarantee
-that a real model interprets every authored reference correctly.
+that a real model selects the intended answer in every case.

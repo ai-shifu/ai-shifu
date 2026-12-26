@@ -37,7 +37,7 @@ performed for this inventory.
 | `agent/legacy_protocol.py` | Active 2.0 protocol bridge | Converts agent events to the existing learner interaction/element protocol. Its name does not make it obsolete. |
 | `listen_elements.py` and `listen_element_*` | Shared history / stream / persistence | Both engines feed the element infrastructure. Backfill, playback, TTS readiness, and persisted interaction anchors remain coupled to it. |
 | `legacy_record_builder.py` / `listen_element_legacy.py` | Historical compatibility, still consumed | Existing history and listen helpers import them. A lack of newly generated 1.0 content would not prove old learners no longer need them. |
-| `handle_input_ask.py`, `follow_up_context.py`, and provider adapters | Shared follow-up path | Current-course memory, anchor history, provider dispatch, usage attribution, and privacy protections remain in force. See the [current follow-up contract](../references/follow-up-classroom-context.md). |
+| `handle_input_ask.py`, `follow_up_context.py`, and provider adapters | Shared follow-up path | Current-course memory, anchor history, provider dispatch, usage attribution, and privacy protections remain in force. See the [current follow-up contract](../references/ask-classroom-context.md). |
 
 Do not infer dead code from static imports alone. At startup,
 [`app.py`](../../src/api/app.py) invokes

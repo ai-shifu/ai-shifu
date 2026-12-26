@@ -303,7 +303,7 @@ def test_save_and_get_shifu_draft_info_roundtrip_ask_provider_config(
     assert detail.ask_provider_config == ask_provider_config
 
 
-def test_save_live_follow_up_defaults_voice_and_persists_provider_contract(
+def test_save_live_ask_defaults_voice_and_persists_provider_contract(
     app: object, monkeypatch: object
 ) -> None:
     from flaskr.api.llm.live_catalog import GEMINI_LIVE_MODEL_ID
@@ -370,7 +370,7 @@ def test_save_live_follow_up_defaults_voice_and_persists_provider_contract(
         ("llm", "provider_only", {"live_voice": "NotARealVoice"}),
     ],
 )
-def test_save_live_follow_up_rejects_external_or_invalid_config(
+def test_save_live_ask_rejects_external_or_invalid_config(
     app: object,
     monkeypatch: object,
     provider: str,
@@ -888,7 +888,7 @@ def test_numbered_save_uses_original_fields_and_supports_live_roundtrip(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flaskr.api.llm import model_selection
-    from flaskr.service.learn.live_follow_up_config import GEMINI_LIVE_MODEL_ID
+    from flaskr.service.learn.live_ask_config import GEMINI_LIVE_MODEL_ID
     from flaskr.service.shifu import shifu_draft_funcs as module
     from flaskr.service.shifu.models import DraftShifu
 

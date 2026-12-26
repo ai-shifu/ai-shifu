@@ -1,4 +1,4 @@
-"""Script bundle, script notation detection and variable substitution."""
+"""Script assembly, notation detection and legacy template helpers."""
 
 from __future__ import annotations
 
@@ -41,8 +41,6 @@ def _closes_fence(line: str, opening: str) -> bool:
     return len(stripped) >= len(opening) and stripped == opening[0] * len(stripped)
 
 
-# `%{{name}}` marks a variable this script collects during the lesson, in a question or an
-# instruction to remember something.
 _LITERAL_SPAN_RE = re.compile(r"(!===.*?!===|(?<!!)===(?!=).*?===)")
 _PRESERVED_LINE_RE = re.compile(r"^[ \t]*===(.+?)===[ \t]*$")
 
@@ -91,10 +89,7 @@ def detect_syntax(text: str) -> bool:
     """Report whether the text uses any MarkdownFlow notation outside fenced code blocks."""
     if "?[" in text and analyze_marker_context(text).controls:
         return True
-    source = _strip_fences(text)
-    return bool(SYNTAX_RE.search(source)) or any(
-        marker.name is not None for marker in analyze_marker_context(source).markers
-    )
+    return bool(SYNTAX_RE.search(_strip_fences(text)))
 
 
 def _project_variable_markers(
@@ -178,7 +173,7 @@ def collected_names(text: str) -> frozenset[str]:
 
 
 def substitution_names(bundle: ScriptBundle) -> frozenset[str]:
-    """Name values rendered into host script/constraints, excluding collected answers."""
+    """Identify legacy snapshot keys for session compatibility, excluding new answers."""
     return frozenset(
         marker.name
         for text in (bundle.script, bundle.constraints or "")
@@ -226,23 +221,11 @@ def substitute_variables(
     collected: frozenset[str] = frozenset(),
     unavailable: bool = False,
 ) -> str:
-    """Replace `{{name}}` with `values[name]` outside fenced code blocks.
+    """Render legacy templates for compatibility callers.
 
-    `%{{name}}` and unknown names are left untouched so the model can still see what the author
-    meant. Host prompt rendering opts into explicit unavailable-value metadata instead;
-    this is request guidance, never a learner fact or a memory write.
-
-    A name in `collected` is left untouched as well, whatever memory holds for it. Those are the
-    variables this script is about to ask the learner for, and substitution happens once, before
-    the lesson starts. A script that echoes one back -- a line reading "your goal is {{purpose}}"
-    placed after the question that fills `purpose` -- would otherwise carry the previous
-    session's answer into this one as a statement of fact, and a model given both that statement
-    and a fresh tool result believes the statement. One lesson recorded a goal the learner had
-    given weeks earlier while they were looking at the "not sure yet" they had just chosen.
-
-    Left as `{{purpose}}`, the model fills it from the answer it was actually given. The 1.0 run
-    never had this problem: it rendered each block when it reached it, after the interaction had
-    already written the variable.
+    The native lesson prompt passes author text through unchanged. This helper
+    is used separately for historical formats and Profile option values. Keep
+    collected questions, percent-prefixed markers and fenced code intact.
     """
     # Hide whole markers before Markdown line/literal handling. Their names are opaque;
     # neither a nested opener nor padding that splitlines treats as a line break is syntax.
@@ -307,7 +290,7 @@ def render_memory_section(
 ) -> tuple[str, bool]:
     """Project whole values into one bounded JSON payload without editing stored memory.
 
-    Referenced and host-priority keys come first; other keys retain input order. A value that
+    Host-priority keys come first. Other keys retain input order. A value that
     does not fit is omitted, never shortened.
     """
     collected = collected_names(bundle.script)
@@ -317,15 +300,8 @@ def render_memory_section(
         if limit < 2:
             message = "memory context limit must fit an empty JSON object"
             raise ValueError(message)
-        references = frozenset(
-            marker.name
-            for text in (bundle.script, bundle.constraints or "")
-            for marker in analyze_marker_context(_strip_fences(text)).markers
-            if marker.name is not None
-        )
-        preferred = references | priority
         selected = {}
-        for key in sorted(remembered, key=lambda k: k not in preferred):
+        for key in sorted(remembered, key=lambda k: k not in priority):
             candidate = {**selected, key: remembered[key]}
             if len(json.dumps(candidate, ensure_ascii=False, indent=2)) <= limit:
                 selected[key] = remembered[key]

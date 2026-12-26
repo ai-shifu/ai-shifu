@@ -606,11 +606,11 @@ def _group_elements_by_generated_block_bid(
     return grouped
 
 
-def _merge_follow_up_elements_after_anchor(
+def _merge_ask_elements_after_anchor(
     elements: list[ElementDTO],
 ) -> list[ElementDTO]:
-    follow_up_by_anchor_bid: dict[str, list[ElementDTO]] = {}
-    ordered_non_follow_up_elements: list[ElementDTO] = []
+    ask_by_anchor_bid: dict[str, list[ElementDTO]] = {}
+    ordered_non_ask_elements: list[ElementDTO] = []
 
     for element in elements:
         payload = element.payload or ElementPayloadDTO()
@@ -619,23 +619,23 @@ def _merge_follow_up_elements_after_anchor(
             element.element_type in {ElementType.ASK, ElementType.ANSWER}
             and anchor_element_bid
         ):
-            follow_up_by_anchor_bid.setdefault(anchor_element_bid, []).append(element)
+            ask_by_anchor_bid.setdefault(anchor_element_bid, []).append(element)
             continue
-        ordered_non_follow_up_elements.append(element)
+        ordered_non_ask_elements.append(element)
 
-    if not follow_up_by_anchor_bid:
+    if not ask_by_anchor_bid:
         return elements
 
     merged_elements: list[ElementDTO] = []
     appended_element_ids: set[int] = set()
 
-    for element in ordered_non_follow_up_elements:
+    for element in ordered_non_ask_elements:
         merged_elements.append(element)
         appended_element_ids.add(id(element))
         anchor_element_bid = element.element_bid or ""
-        for follow_up_element in follow_up_by_anchor_bid.get(anchor_element_bid, []):
-            merged_elements.append(follow_up_element)
-            appended_element_ids.add(id(follow_up_element))
+        for ask_element in ask_by_anchor_bid.get(anchor_element_bid, []):
+            merged_elements.append(ask_element)
+            appended_element_ids.add(id(ask_element))
 
     for element in elements:
         if id(element) in appended_element_ids:
@@ -645,7 +645,7 @@ def _merge_follow_up_elements_after_anchor(
     return merged_elements
 
 
-def _attach_follow_up_history_to_anchor_payload(
+def _attach_ask_history_to_anchor_payload(
     elements: list[ElementDTO],
 ) -> list[ElementDTO]:
     ask_history_by_anchor_bid: dict[str, list[dict[str, Any]]] = {}
@@ -683,7 +683,7 @@ def _attach_follow_up_history_to_anchor_payload(
     return elements
 
 
-def _remap_follow_up_anchor(element: ElementDTO, aliases: dict[str, str]) -> None:
+def _remap_ask_anchor(element: ElementDTO, aliases: dict[str, str]) -> None:
     if element.element_type not in {ElementType.ASK, ElementType.ANSWER}:
         return
     if element.payload and element.payload.anchor_element_bid in aliases:
@@ -740,10 +740,10 @@ def _merge_progress_elements(
             include_non_navigable=include_non_navigable,
         )
         for element in persisted_elements:
-            _remap_follow_up_anchor(element, aliases)
+            _remap_ask_anchor(element, aliases)
         for event in persisted_events or ():
             if isinstance(event.content, ElementDTO):
-                _remap_follow_up_anchor(event.content, aliases)
+                _remap_ask_anchor(event.content, aliases)
         persisted_block_bids = {
             row.generated_block_bid or ""
             for row in progress_rows
@@ -812,7 +812,7 @@ def _merge_progress_elements(
         for group_key in ordered_group_keys:
             merged_elements.extend(persisted_groups.get(group_key, []))
             merged_elements.extend(legacy_groups.get(group_key, []))
-        # Defer follow-up attaching/merging to a global pass below so that an
+        # Defer Ask history assembly to a global pass below so that an
         # ask whose progress_record_bid differs from its anchor's (a common
         # outcome when the main run had not yet committed and the ask session
         # created its own LearnProgressRecord under MVCC isolation) can still
@@ -822,8 +822,8 @@ def _merge_progress_elements(
             for event in persisted_events or []:
                 collected_events.append(event)
 
-    collected_elements = _attach_follow_up_history_to_anchor_payload(collected_elements)
-    collected_elements = _merge_follow_up_elements_after_anchor(collected_elements)
+    collected_elements = _attach_ask_history_to_anchor_payload(collected_elements)
+    collected_elements = _merge_ask_elements_after_anchor(collected_elements)
     return collected_elements, collected_events
 
 

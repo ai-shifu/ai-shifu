@@ -1,3 +1,4 @@
+import { addAskTranslationAliases } from '@/lib/ask-translation-aliases';
 type BackendCallback = (error: Error | null, resources: any) => void;
 
 type BackendMultiCallback = (
@@ -213,6 +214,7 @@ class UnifiedI18nBackend {
         const baseTranslations: Record<string, unknown> =
           payload.translations ?? payload;
 
+        addAskTranslationAliases(baseTranslations);
         const legacyNamespace: Record<string, unknown> = {};
         Object.entries(baseTranslations).forEach(([namespace, value]) => {
           if (namespace !== 'translation') {

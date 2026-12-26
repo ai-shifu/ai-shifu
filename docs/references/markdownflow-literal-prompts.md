@@ -2,39 +2,31 @@
 title: MarkdownFlow Literal Prompts
 status: implemented
 owner_surface: learner
-last_reviewed: 2026-10-27
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
 # MarkdownFlow Literal Prompts
 
-Native MarkdownFlow 2.0 sends a new session's authored script and teaching brief
-without server-side variable substitution. Script, brief and extra-document bodies
-retain their source text inside the existing request envelope. System instructions,
-separate memory, tools and learner input are still included through their existing
-paths. The model may interpret authored references using memory or recall; this
-contract does not require the model to display brace notation literally.
+Native MarkdownFlow 2.0 sends the original script, teaching brief and extra
+documents when starting a session. The request carries system instructions,
+memory, tools and learner input separately.
 
-The memory budget, referenced-key priority, collection rules, read/write permissions
-and recall limits stay unchanged. The existing variable and initial_variables fields,
-substitution utility and Profile interaction protocol also stay unchanged. In
-particular, a dynamic Profile option still uses its existing resolved machine value;
-this change does not introduce a literal-option protocol.
+Authors use double braces only to define a question at the start of an
+interaction. In lesson prose, describe the desired use of an answer in
+natural language. For example, “Explain the concept using an example from
+the industry the learner described earlier.” The model uses the learner's
+answer from the conversation or available memory and can request a missing
+answer through [recall](markdownflow-memory-recall.md).
 
-The initial prompt is assembled only for new sessions. Existing sessions keep saved
-prompts, pending controls, accepted answers and learner/tool history. Previously
-expanded text is not migrated back to source or recomputed from newer memory.
-Nickname/deletion refreshes update the independent memory envelope and preserve
-the entire saved script/brief/extra suffix. Both old expanded and new raw prompts
-use the same memory-only path, without detecting their text format. Initial
-substitution snapshots are not replayed or rewritten by those refreshes.
+The [memory projection](../product-specs/lesson-memory-context.md) gives
+priority to reserved account fields. Double braces in the script body or
+brief cannot promote an answer into the memory block. The memory budget,
+collection exclusions, read/write permissions and recall limits stay
+unchanged. A dynamic Profile option still uses its resolved machine value.
 
-Stopping substitution removes the path that previously embedded a complete memory
-value in the script even if it did not fit the bounded memory block. A model may
-need recall or may be unable to read an oversized value. Deterministic interpolation
-is no longer guaranteed. Existing option-value validation, completion guards and
-conservative answer-reference fallbacks remain unchanged.
-
-This work adds no field renaming, history matcher, cache/schema migration, frontend
-change, package release or deployment. It does not change the 1.0 SDK/runtime.
-Question-key migration remains separate work in PR #3181.
+Only new sessions assemble an initial prompt. Existing sessions keep saved
+prompts, pending controls, accepted answers and conversation and tool history.
+Nickname changes and memory deletions refresh the initial memory block and
+preserve the entire saved script, brief and extra documents. The same rule
+applies to historical prompts that already contain expanded text.

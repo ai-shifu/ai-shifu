@@ -82,6 +82,31 @@ describe('installed MarkdownFlow renderer', () => {
     );
   });
 
+  it('keeps lesson HTML readable around unpaired surrogates', () => {
+    // Exercise the parser bundled with ContentRender, independent of the app's parse5 override.
+    const view = render(
+      <ContentRender
+        enableTypewriter={false}
+        content={'<aside>Lesson &amp; practice 🚀</aside>'}
+      />,
+    );
+    expect(view.container.querySelector('aside')).toHaveTextContent(
+      'Lesson & practice 🚀',
+    );
+
+    view.rerender(
+      <ContentRender
+        enableTypewriter={false}
+        content={
+          '<aside>Lesson &amp; practice 🚀\uDC00\uDC00 continues</aside>'
+        }
+      />,
+    );
+    expect(view.container.querySelector('aside')).toHaveTextContent(
+      /^Lesson & practice 🚀.* continues$/,
+    );
+  });
+
   it.each([
     ['div', 'fixed'],
     ['div', 'content-aware'],

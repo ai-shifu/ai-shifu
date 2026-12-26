@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import requests
 from flaskr.util.datetime import now_utc, to_utc_iso
 
-from .live_follow_up_config import GEMINI_LIVE_MODEL_ID
+from .live_ask_config import GEMINI_LIVE_MODEL_ID
 
 if TYPE_CHECKING:
     from collections.abc import Callable

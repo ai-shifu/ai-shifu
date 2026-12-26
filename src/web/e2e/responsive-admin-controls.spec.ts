@@ -50,7 +50,7 @@ async function openAdminPage(page: Page, path: string, locale = 'en-US') {
     '/api/dashboard/shifus/course-1/follow-ups': {
       items: [
         {
-          generated_block_bid: 'follow-up-1',
+          generated_block_bid: 'ask-1',
           user_bid: 'learner-1',
           lesson_title: 'Understanding equations',
           chapter_title: 'Foundations',
@@ -287,6 +287,7 @@ const dashboardCases = [
   ['ratings', 820, 1180],
   ['ratings', 1180, 820],
   ['ratings', 1440, 900],
+  ['asks', 820, 1180],
   ['follow-ups', 820, 1180],
 ] as const;
 
@@ -315,11 +316,11 @@ for (const [locale, statusLabel, value, chapterHint] of [
   ['zh-CN', '原始输出定位', '全部状态', '章/节名称'],
   ['en-US', 'Original Output Status', 'All Statuses', 'Chapter / lesson name'],
 ] as const) {
-  test(`Follow-up status fits inside the phone filter panel in ${locale}`, async ({
+  test(`Ask status fits inside the phone filter panel in ${locale}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openAdminPage(page, '/admin/dashboard/course-1/follow-ups', locale);
+    await openAdminPage(page, '/admin/dashboard/course-1/asks', locale);
 
     const status = page.getByRole('combobox', {
       name: statusLabel,
@@ -358,19 +359,21 @@ async function expectTextFitsPhoneRow(control: Locator) {
   expect(widths.available, widths.text).toBeLessThanOrEqual(342);
 }
 
-test('English Follow-up List filter labels and hints fit on a phone', async ({
+test('English Question History filter labels and hints fit on a phone', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await openAdminPage(page, '/admin/dashboard/course-1/follow-ups');
-  await expect(page.getByText('Follow-up List', { exact: true })).toBeVisible();
+  await openAdminPage(page, '/admin/dashboard/course-1/asks');
+  await expect(
+    page.getByText('Question History', { exact: true }),
+  ).toBeVisible();
 
   const learner = page.getByPlaceholder('Mobile / Nickname', { exact: true });
   const chapter = page.getByPlaceholder('Chapter / lesson name', {
     exact: true,
   });
   const date = page.getByRole('button', {
-    name: 'Follow-up Time',
+    name: 'Time Asked',
     exact: true,
   });
   const field = (control: Locator) =>
@@ -378,7 +381,7 @@ test('English Follow-up List filter labels and hints fit on a phone', async ({
 
   const learnerLabel = field(learner).getByText('Learner', { exact: true });
   const chapterLabel = field(chapter).getByText('Chapter', { exact: true });
-  const dateLabel = field(date).getByText('Follow-up Time', { exact: true });
+  const dateLabel = field(date).getByText('Time Asked', { exact: true });
   const dateHint = date.getByText('Start time ~ End time', { exact: true });
   for (const control of [learnerLabel, chapterLabel, dateLabel, dateHint]) {
     await control.scrollIntoViewIfNeeded();

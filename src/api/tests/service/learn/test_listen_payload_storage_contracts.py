@@ -67,9 +67,7 @@ def test_unusable_stored_payload_does_not_break_history_replay(raw: str) -> None
     }
 
 
-def test_complete_payload_round_trip_preserves_live_follow_up_and_subtitle_fields() -> (
-    None
-):
+def test_complete_payload_round_trip_preserves_live_ask_and_subtitle_fields() -> None:
     payload = ElementPayloadDTO(
         audio=ElementAudioDTO(
             "https://example.test/a.mp3", "audio", 120, 2, [SubtitleCueDTO(**_cue())]

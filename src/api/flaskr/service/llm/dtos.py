@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 @register_schema_to_swagger
-class FollowUpVoiceOptionDTO(BaseModel):
+class AskVoiceOptionDTO(BaseModel):
     """Describe one provider-owned Live voice option."""
 
     voice_id: str = Field(..., description="Gemini prebuilt voiceName identifier")
@@ -19,21 +19,22 @@ class FollowUpVoiceOptionDTO(BaseModel):
 
 
 @register_schema_to_swagger
-class FollowUpModelOptionDTO(BaseModel):
+class AskModelOptionDTO(BaseModel):
     """Describe one model and its supported application roles."""
 
     model: str = Field(..., description="Model identifier")
     display_name: str = Field(..., description="Display label")
     interaction_mode: Literal["text", "live_voice"] = Field(
-        ..., description="Follow-up interaction mode"
+        ..., description="Ask interaction mode"
     )
+    # Older course editors use this role value to filter the Ask model picker.
     allowed_roles: list[Literal["main", "follow_up"]] = Field(
         ..., description="Model picker roles where this model is valid"
     )
     billing_mode: Literal["billable", "free_preview"] = Field(
         ..., description="Current product billing contract"
     )
-    voices: list[FollowUpVoiceOptionDTO] = Field(
+    voices: list[AskVoiceOptionDTO] = Field(
         default_factory=list, description="Available Live voices"
     )
     credit_multiplier: int | None = Field(
@@ -48,5 +49,5 @@ class FollowUpModelOptionDTO(BaseModel):
     )
 
     def __json__(self) -> dict[str, object]:
-        """Return this follow-up model option as a JSON-ready mapping."""
+        """Return this Ask model option as a JSON-ready mapping."""
         return self.model_dump()

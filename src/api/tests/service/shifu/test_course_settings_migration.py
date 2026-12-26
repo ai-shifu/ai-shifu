@@ -22,7 +22,7 @@ def test_migration_preserves_course_settings_and_outline_content() -> None:
     metadata = sa.MetaData()
     retained = {
         "llm_system_prompt": "Keep chapter teaching prompt",
-        "ask_llm_system_prompt": "Keep chapter follow-up prompt",
+        "ask_llm_system_prompt": "Keep chapter Ask prompt",
         "ask_enabled_status": 5102,
     }
     for name in migration._TABLES:

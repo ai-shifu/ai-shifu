@@ -8,17 +8,17 @@ canonical: true
 
 # Internal Course Temperature Settings
 
-Teaching and follow-up temperatures are server-owned course runtime settings.
+Teaching and Ask temperatures are server-owned course runtime settings.
 They are absent from every course settings interface, frontend response type,
 course detail response, and documented save/preview request schema.
 
 `GET` and `POST /api/shifu/shifus/<shifu_bid>/detail` do not return
 `temperature` or `ask_temperature`. Saving settings ignores these legacy input
-fields, preserving the stored teaching and follow-up values. First-time drafts
-keep the existing internal defaults: teaching `0.3`, follow-up `0.0`.
+fields, preserving the stored teaching and Ask values. First-time drafts
+keep the existing internal defaults: teaching `0.3`, Ask `0.0`.
 
 `POST /api/shifu/ask/preview` ignores a legacy `ask_temperature` override and
-reads the current draft's stored follow-up temperature. Explicit zero and
+reads the current draft's stored Ask temperature. Explicit zero and
 two-decimal values retain their precision; an absent stored value uses `0.0`.
 There is no browser-owned copy of the temperature value.
 

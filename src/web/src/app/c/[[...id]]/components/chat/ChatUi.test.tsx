@@ -123,7 +123,7 @@ jest.mock(
 
 const pdfAction = {
   lessonId: 'lesson-1',
-  isFollowUpStreaming: false,
+  isAskStreaming: false,
   isPreparing: false,
   onDownload: jest.fn(),
 };

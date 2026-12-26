@@ -134,9 +134,8 @@ def test_request_input_does_not_fill_missing_course_variables(
 
 
 @pytest.mark.parametrize("key", ["sys_user_input", "course_answer"])
-@pytest.mark.parametrize("braces", [1, 2])
 def test_request_input_does_not_override_explicit_course_values(
-    app: object, monkeypatch: object, key: str, braces: int
+    app: object, monkeypatch: object, key: str
 ) -> None:
     from flaskr.service.learn import utils_v2
 
@@ -144,10 +143,10 @@ def test_request_input_does_not_override_explicit_course_values(
     monkeypatch.setattr(
         utils_v2, "load_memory", lambda *_args: MemorySnapshot(variables=profiles)
     )
-    template = "Saved answer: " + "{" * braces + key + "}" * braces
+    template = "Saved answer: {" + key + "} and {{" + key + "}}"
     with app.app_context():
         result = utils_v2.get_fmt_prompt(
             app, "user-1", "course-1", template, user_input="Current user message"
         )
-    assert result == "Saved answer: Saved course answer"
+    assert result == "Saved answer: Saved course answer and {{" + key + "}}"
     assert profiles == {key: "Saved course answer"}

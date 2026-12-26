@@ -976,19 +976,19 @@ def test_bill_daily_creator_bid_grouping_shows_callers_own_wallet(
 # ---------------------------------------------------------------------------
 
 
-def test_followup_count_excludes_rerolled_history(
+def test_ask_count_excludes_rerolled_history(
     mock_request_user: object, test_client: object, app: object
 ) -> None:
-    """A learner can re-roll a follow-up question; the old block flips to status=0.
+    """Regenerating an answer to a question marks the old block with status=0.
 
-    The PDF §6 trap is "status=0 history rows must not be counted as live follow-ups".
+    The query guide (§6) excludes inactive history from the question count.
     sql_builder auto-injects status=1, so the count should stay at 2 even with a status=0
     row present.
     """
     mock_request_user(user_id="teacher-1")
     with app.app_context():
         seed_owned_course(shifu_bid="shifu-a", user_id="teacher-1")
-        # Two live follow-ups
+        # Two active learner questions
         seed_generated_block(
             shifu_bid="shifu-a",
             user_bid="u1",
@@ -1034,10 +1034,10 @@ def test_followup_count_excludes_rerolled_history(
     assert data["rows"] == [[2]]
 
 
-def test_followup_count_per_lesson_by_outline(
+def test_ask_count_per_lesson_by_outline(
     mock_request_user: object, test_client: object, app: object
 ) -> None:
-    """Group by outline_item_bid answers "follow-up questions per lesson".
+    """Group by outline_item_bid answers "learner questions per lesson".
 
     Requires both `outline_item_bid` selectable / filterable / groupable AND aggregate
     count_distinct support — added in this round.

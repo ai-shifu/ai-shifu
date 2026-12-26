@@ -15,14 +15,14 @@ AI-Shifu stores rich learning and conversation data for a published course (Shif
 1. Learner progress
 2. Course completion
 3. Participation and credit consumption by learning mode
-4. Follow-up questions and answers
+4. Learner questions and answers
 5. Lesson ratings and comments
 
 The current implementation:
 
 - Provide **detailed views** (tables + drill-down per learner)
 - Present aggregate values as reusable metric cards
-- Present courses, learners, follow-ups, and ratings through filterable, paginated tables
+- Present courses, learners, questions, and ratings through filterable, paginated tables
 - Prefer **additive changes** with minimal disturbance to existing business logic
 
 ## What We Have Today (Relevant Data Sources)
@@ -44,7 +44,11 @@ determine which visible items are leaves.
   - Multiple records can exist per `(user_bid, outline_item_bid)`. Preserve the
     metric-specific history rules below instead of selecting one latest row.
 
-### Follow-ups and ratings
+### Questions and ratings
+
+Use Ask in code and `/asks` for the course question page and API.
+The page, list and detail retain `/follow-ups` aliases for existing links and
+clients. See the [compatibility contract](../references/ask-classroom-context.md#compatibility).
 
 The [shared reporting helpers](../../src/api/flaskr/service/learn/course_reporting.py)
 select active, non-deleted `LearnGeneratedBlock` questions with
@@ -157,11 +161,11 @@ All endpoints live under `/api/dashboard` and are additive to existing routes.
 3. `GET /api/dashboard/shifus/{shifu_bid}/learners`
    - Returns filterable, paginated learner summaries.
 
-4. `GET /api/dashboard/shifus/{shifu_bid}/follow-ups`
-   - Returns a course-wide summary and a filterable, paginated follow-up table.
+4. `GET /api/dashboard/shifus/{shifu_bid}/asks`
+   - Returns a course-wide summary and a filterable, paginated question table.
 
-5. `GET /api/dashboard/shifus/{shifu_bid}/follow-ups/{generated_block_bid}/detail`
-   - Returns the selected follow-up, its answer, and the surrounding timeline.
+5. `GET /api/dashboard/shifus/{shifu_bid}/asks/{generated_block_bid}/detail`
+   - Returns the selected question, its answer, and the surrounding timeline.
 
 6. `GET /api/dashboard/shifus/{shifu_bid}/ratings`
    - Returns a course-wide summary and a filterable, paginated rating table.
@@ -175,11 +179,11 @@ All endpoints live under `/api/dashboard` and are additive to existing routes.
   query path requires them. Preserve one-row-per-learner or rating semantics
   and avoid multiplying counts when joining one-to-many records.
 - Apply SQL filtering and pagination before hydrating page-only display fields
-  where filters can be resolved in SQL. The follow-up `source_status` path is
+  where filters can be resolved in SQL. The question `source_status` path is
   an explicit exception: it resolves candidate source status in Python, applies
   that filter, then computes the filtered total and slices the page. Paginating
   before that filter would give incorrect totals and incomplete pages.
-  Follow-up and rating filters change the table rows and total. Both summaries
+  Question and rating filters change the table rows and total. Both summaries
   cover the entire course, even when the filtered table is empty.
 - Retain the metric-specific progress history rules above. In particular,
   completion needs ordered reset/completion history; activity and learned-lesson
@@ -209,7 +213,7 @@ The dashboard uses these admin routes:
 
 - `src/web/src/app/admin/dashboard/page.tsx`
 - `src/web/src/app/admin/dashboard/[shifu_bid]/page.tsx`
-- `src/web/src/app/admin/dashboard/[shifu_bid]/follow-ups/page.tsx`
+- `src/web/src/app/admin/dashboard/[shifu_bid]/asks/page.tsx`
 - `src/web/src/app/admin/dashboard/[shifu_bid]/ratings/page.tsx`
 
 ### API client integration
@@ -222,8 +226,8 @@ Then use the generated functions via `import api from '@/api'`.
 
 ### Metric card and table architecture
 
-- Use `CourseMetricsCardGrid` for course metrics and `CourseFeedbackSummaryCards` for follow-up and rating summaries.
-- Reuse `AdminTableShell` for course, learner, follow-up, and rating lists so loading, empty state, footnotes, pagination, and sticky action columns stay consistent with the rest of the admin UI.
+- Use `CourseMetricsCardGrid` for course metrics and `CourseFeedbackSummaryCards` for question and rating summaries.
+- Reuse `AdminTableShell` for course, learner, question, and rating lists so loading, empty state, footnotes, pagination, and sticky action columns stay consistent with the rest of the admin UI.
 - Keep route-specific filters and row actions in the corresponding dashboard page or focused child component.
 
 ### UI layout (V1)
@@ -236,10 +240,10 @@ Dashboard surfaces:
    - Paginated course table with course-detail and order actions
 2. Course detail
    - Basic course information and aggregate metric cards
-   - Learners tab with a filterable table of progress, status, follow-up count, and dates
+   - Learners tab with a filterable table of progress, status, question count, and dates
    - Learning mode tab with participant counts and credit consumption
-3. Follow-up detail
-   - Summary cards and a filterable follow-up table
+3. Question detail
+   - Summary cards and a filterable question table
    - A sheet for the current Q/A record and its conversation timeline
 4. Ratings
    - Summary cards and a filterable rating table
@@ -270,11 +274,11 @@ Backend:
 
 Frontend:
 
-- Render and interaction tests for the dashboard entry, course detail, follow-up list/detail, and ratings pages (Jest)
+- Render and interaction tests for the dashboard entry, course detail, question list/detail, and ratings pages (Jest)
 - Manual QA checklist:
   - load the dashboard and filter the course table
   - open a course detail and paginate/filter learners
-  - open follow-up and rating lists, exercise filters, and inspect a follow-up
+  - open question and rating lists, exercise filters, and inspect a question
 
 ## Risks / Open Questions
 

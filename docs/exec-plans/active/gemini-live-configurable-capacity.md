@@ -22,7 +22,7 @@ Keep defaults at 96 global credentials, 8 per user, 24 active owners, 4 user min
 API implementation is merged. US deployment configuration and all-worker runtime acceptance remain open; no production limit change is claimed.
 
 ## Context and Orientation
-`live_follow_up_admission.py` owns atomic admission. Environment definitions live in the central config registry. US deployment manifests are maintained in the separate deploy-config repository under k8s/us.
+`live_ask_admission.py` owns atomic admission. Environment definitions live in the central config registry. US deployment manifests are maintained in the separate deploy-config repository under k8s/us.
 
 ## Plan of Work
 Pass validated app-config limits into the existing Lua script. Expose five environment variables and regenerate Docker examples. Verify default and custom boundaries with isolated real Redis. Deploy only the US overrides after the compatible API image is available.

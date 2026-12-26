@@ -1,5 +1,5 @@
 /**
- * Display helpers shared by the course follow-up and rating pages on both
+ * Display helpers shared by the course Ask and rating pages on both
  * the teacher dashboard and the operator admin surfaces.
  */
 import type { LoginIdentifierType } from '@/lib/login-identifiers';

@@ -248,7 +248,7 @@ ENV_VARS: dict[str, EnvVar] = {
         name="MAX_PARALLEL_ASK_COUNT",
         default=3,
         type=int,
-        description="Maximum concurrent follow-up (ask) requests per (user, outline) that can run alongside the main lesson stream.",
+        description="Maximum concurrent Ask requests per (user, outline) that can run alongside the main lesson stream.",
         group="app",
     ),
     "SHIFU_PERMISSION_CACHE_EXPIRE": EnvVar(
@@ -778,7 +778,7 @@ Default: "phone".""",
         default=False,
         type=bool,
         description=(
-            "Expose the allowlisted Gemini Live model for voice follow-up sessions. "
+            "Expose the allowlisted Gemini Live model for voice conversations in Ask. "
             "Keep disabled until compatible workers and the Redis recovery gate "
             "are ready. Redis eviction can invalidate credential capacity "
             "accounting even when credential rotation is disabled."
@@ -1157,7 +1157,7 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         type=list,
         description=(
             "Comma-separated nginx/CDN proxy networks allowed to supply "
-            "X-Forwarded-For; empty trusts no proxy"
+            "X-Forwarded-For and X-Forwarded-Host; empty trusts no proxy"
         ),
         group="network",
         validator=validate_trusted_proxy_cidrs,

@@ -174,7 +174,7 @@ before committing. Record actual outcomes here after they complete.
   a revision change.
 - The first saved learning messages record the baseline; preview reservation
   does not.
-  Resume, follow-up and history reads never replace it. Old `NULL`, new
+  Resume, Ask and history reads never replace it. Old `NULL`, new
   unknown `0` and missing current metadata never prompt a retake.
 - Directory and records agree for in-progress/completed attempts, use current
   structure revisions, and keep formal/preview histories and resets isolated,

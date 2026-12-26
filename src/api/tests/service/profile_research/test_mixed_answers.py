@@ -59,9 +59,9 @@ def test_mixed_control_keeps_typed_text_in_model_memory_and_private_facts(
 
     _app, runtime, _factories = _runtime(script)
     runtime._provider_factory = lambda *_args: summary
-    view = _start(
-        runtime, "Collect %{{background}}, allowing choices and free text, then finish."
-    )
+    separator = " | " if kind == "single_or_text" else " || "
+    controls = separator.join(["Teacher//teacher", "Engineer//engineer", "...Other"])
+    view = _start(runtime, f"?[{{{{background}}}} {controls}]\nFinish.")
     _run(runtime, view)
     final = _run(
         runtime,

@@ -543,8 +543,9 @@ def test_natural_questionnaire_uses_native_controls_without_a_static_question_se
     None
 ):
     session = _session(
-        "Ask about %{{goal}} using a single choice of writing or speaking, then finish."
+        "Ask whether the learner wants to practice writing or speaking, then finish."
     )
+    question = "What would you like to practice?"
 
     async def script(messages: list[ModelMessage], _info: AgentInfo) -> Stream:
         if _returns(messages, "finish"):
@@ -553,28 +554,34 @@ def test_natural_questionnaire_uses_native_controls_without_a_static_question_se
             yield "Done."
             yield _finish()
         else:
+            yield question
             yield {
-                0: _question(
-                    "natural-goal",
-                    "goal",
-                    kind="single",
-                    options=[
-                        {"display": "Writing", "value": "writing"},
-                        {"display": "Speaking", "value": "speaking"},
-                    ],
+                0: DeltaToolCall(
+                    name="interact",
+                    tool_call_id="natural-goal",
+                    json_args=json.dumps(
+                        {
+                            "type": "single",
+                            "question": question,
+                            "options": [
+                                {"display": "Writing", "value": "writing"},
+                                {"display": "Speaking", "value": "speaking"},
+                            ],
+                        }
+                    ),
                 )
             }
 
     model = FunctionModel(stream_function=script)
     first = run_profile_turn(session, {}, model)
     assert first.chunks[-1].interaction_id == "natural-goal"
-    final = run_profile_turn(session, {"goal": ["writing"]}, model)
+    final = run_profile_turn(session, {question: ["writing"]}, model)
     assert final.finished
-    assert session.variables == {"goal": "writing"}
+    assert session.variables == {question: "writing"}
 
 
 @pytest.mark.parametrize("historical_prompt", [False, True])
-def test_raw_prompt_keeps_native_option_values_and_saved_pending_protocol(
+def test_legacy_option_markup_keeps_native_values_and_saved_pending_protocol(
     historical_prompt: bool,
 ) -> None:
     document = "?[%{{role}}Primary//{{primary}}|Other//other]"

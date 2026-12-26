@@ -18,7 +18,7 @@ from flaskr.service.profile.api import (
     global_profile_value_versions,
 )
 from flaskr.service.profile.dtos import ProfileToSave
-from markdownflow import MarkdownFlowDocument
+from markdownflow import collected_names
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -53,15 +53,16 @@ def load_memory(
         documents = (
             (reference_text,) if isinstance(reference_text, str) else reference_text
         )
-        referenced = {
+        # Only actual questions and legacy declarations can require older rows.
+        collected = {
             key
             for document in documents
             if document
-            for key in MarkdownFlowDocument(document=document).extract_variables()
+            for key in collected_names(document)
         }
         variables.update(
             load_referenced_course_memory(
-                user_bid, shifu_bid, referenced - variables.keys()
+                user_bid, shifu_bid, collected - variables.keys()
             )
         )
     _, deleted = course_memory_deletion_state(user_bid, shifu_bid)

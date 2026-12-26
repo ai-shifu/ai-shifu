@@ -46,7 +46,7 @@ provenance when saving a session. Drain old HTTP, SSE and live voice workers
 before admitting requests to the new deployment. While any shared draft
 attempt exists, roll back only to a version that checks retained draft
 permissions before serving draft content or writing learning data to those
-attempts, including streaming and follow-up, and preserves provenance on save.
+attempts, including streaming and Ask, and preserves provenance on save.
 Keep old records and usage receipts available for support.
 
 ## Editor Debug sessions

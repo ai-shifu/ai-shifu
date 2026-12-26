@@ -265,14 +265,14 @@ export type AdminOperationCourseCreditUsageDetailListResponse = {
   total: number;
 };
 
-export type AdminOperationCourseFollowUpSummary = {
+export type AdminOperationCourseAskSummary = {
   follow_up_count: number;
   user_count: number;
   lesson_count: number;
   latest_follow_up_at: string;
 };
 
-export type AdminOperationCourseFollowUpItem = {
+export type AdminOperationCourseAskItem = {
   generated_block_bid: string;
   progress_record_bid: string;
   user_bid: string;
@@ -289,9 +289,9 @@ export type AdminOperationCourseFollowUpItem = {
   created_at: string;
 };
 
-export type AdminOperationCourseFollowUpListResponse = {
-  summary: AdminOperationCourseFollowUpSummary;
-  items: AdminOperationCourseFollowUpItem[];
+export type AdminOperationCourseAskListResponse = {
+  summary: AdminOperationCourseAskSummary;
+  items: AdminOperationCourseAskItem[];
   page: number;
   page_size: number;
   total: number;
@@ -331,7 +331,7 @@ export type AdminOperationCourseRatingListResponse = {
   page_count: number;
 };
 
-export type AdminOperationCourseFollowUpDetailBasicInfo = {
+export type AdminOperationCourseAskDetailBasicInfo = {
   generated_block_bid: string;
   progress_record_bid: string;
   user_bid: string;
@@ -346,7 +346,7 @@ export type AdminOperationCourseFollowUpDetailBasicInfo = {
   turn_index: number;
 };
 
-export type AdminOperationCourseFollowUpCurrentRecord = {
+export type AdminOperationCourseAskCurrentRecord = {
   follow_up_content: string;
   answer_content: string;
   source_output_content: string;
@@ -356,20 +356,20 @@ export type AdminOperationCourseFollowUpCurrentRecord = {
   source_element_type: string;
 };
 
-export type AdminOperationCourseFollowUpTimelineRole =
+export type AdminOperationCourseAskTimelineRole =
   | 'student'
   | 'teacher'
   | LooseString;
 
-export type AdminOperationCourseFollowUpTimelineItem = {
-  role: AdminOperationCourseFollowUpTimelineRole;
+export type AdminOperationCourseAskTimelineItem = {
+  role: AdminOperationCourseAskTimelineRole;
   content: string;
   created_at: string;
   is_current: boolean;
 };
 
-export type AdminOperationCourseFollowUpDetailResponse = {
-  basic_info: AdminOperationCourseFollowUpDetailBasicInfo;
-  current_record: AdminOperationCourseFollowUpCurrentRecord;
-  timeline: AdminOperationCourseFollowUpTimelineItem[];
+export type AdminOperationCourseAskDetailResponse = {
+  basic_info: AdminOperationCourseAskDetailBasicInfo;
+  current_record: AdminOperationCourseAskCurrentRecord;
+  timeline: AdminOperationCourseAskTimelineItem[];
 };

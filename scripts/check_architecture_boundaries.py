@@ -37,12 +37,12 @@ FRONTEND_FETCH_ALLOWLIST = {
 BACKEND_SHARED_SERVICES = {"common", "config"}
 BACKEND_STABLE_MODULE_SUFFIXES = {"api", "dtos", "models", "consts"}
 LEARN_ELEMENTS_PACKAGE = "flaskr.service.learn.elements"
-# The lesson host and the follow-up path sit above learn/elements; elements must not reach up.
+# The lesson host and the Ask path sit above learn/elements; elements must not reach up.
 LEARN_ELEMENTS_FORBIDDEN_PREFIXES = (
     "flaskr.service.learn.routes",
     "flaskr.service.learn.host",
     "flaskr.service.learn.ask",
-    "flaskr.service.learn.live_follow_up_",
+    "flaskr.service.learn.live_ask_",
 )
 
 
@@ -408,7 +408,7 @@ def collect_learn_host_violations(backend_root: Path) -> list[Violation]:
 
 
 LEARN_ASK_PACKAGE = "flaskr.service.learn.ask"
-# The lesson host calls into learn/ask; follow-up code must not call back up
+# The lesson host calls into learn/ask; Ask code must not call back up
 # into the host or the learn routes.
 LEARN_ASK_FORBIDDEN_PREFIXES = (
     "flaskr.service.learn.routes",
@@ -436,7 +436,7 @@ def collect_learn_ask_violations(backend_root: Path) -> list[Violation]:
                     target=module,
                     message=f"{source} imports lesson host or route module {module}.",
                     remediation=(
-                        "Have the host pass what a follow-up needs through "
+                        "Have the host pass what Ask needs through "
                         "AskContext; keep learn/ask free of host and route modules."
                     ),
                 )
@@ -445,7 +445,7 @@ def collect_learn_ask_violations(backend_root: Path) -> list[Violation]:
 
 
 def collect_learn_elements_violations(backend_root: Path) -> list[Violation]:
-    """Keep learn/elements below the lesson host and the follow-up path."""
+    """Keep learn/elements below the lesson host and the Ask path."""
     violations: list[Violation] = []
     elements_root = backend_root / Path(*LEARN_ELEMENTS_PACKAGE.split("."))
     if not elements_root.is_dir():
@@ -462,10 +462,10 @@ def collect_learn_elements_violations(backend_root: Path) -> list[Violation]:
                     rule_id=rule_id,
                     source=source,
                     target=module,
-                    message=f"{source} imports lesson host or follow-up module {module}.",
+                    message=f"{source} imports lesson host or Ask module {module}.",
                     remediation=(
                         "Pass what the element layer needs in from the host; keep "
-                        "learn/elements free of run, route and follow-up modules."
+                        "learn/elements free of run, route and Ask modules."
                     ),
                 )
             )

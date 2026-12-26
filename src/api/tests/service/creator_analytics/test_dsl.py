@@ -681,7 +681,7 @@ def test_learn_generated_blocks_status_filterable() -> None:
 
 
 def test_learn_generated_blocks_outline_item_bid_groupable() -> None:
-    """Group by outline_item_bid answers "follow-up questions per lesson"."""
+    """Group by outline_item_bid answers "learner questions per lesson"."""
     payload = _generated_blocks_payload(
         select=["outline_item_bid"],
         where=[{"field": "type", "op": "=", "value": 321}],
@@ -693,7 +693,7 @@ def test_learn_generated_blocks_outline_item_bid_groupable() -> None:
 
 
 def test_learn_generated_blocks_position_selectable() -> None:
-    """Position is needed for the four-key follow-up pairing (progress_record_bid + shifu_bid + outline_item_bid + position).
+    """Position is needed for the four-key Ask pairing (progress_record_bid + shifu_bid + outline_item_bid + position).
 
     The conversation-replay path (generated_content in select) exempts user_bid from the
     group-by guard, so list mode is the right test.

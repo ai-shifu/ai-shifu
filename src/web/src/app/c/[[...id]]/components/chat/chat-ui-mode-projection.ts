@@ -11,7 +11,7 @@ interface ProjectReadModeItemsParams {
   askListByAnchorElementBid: Record<string, ProjectAskMessage[]>;
   mobileStyle: boolean;
   askButtonMarkup: string;
-  followUpDisabled?: boolean;
+  askDisabled?: boolean;
 }
 
 interface ProjectListenModeItemsParams {
@@ -251,7 +251,7 @@ export const projectReadModeItems = ({
   askListByAnchorElementBid,
   mobileStyle,
   askButtonMarkup,
-  followUpDisabled = false,
+  askDisabled = false,
 }: ProjectReadModeItemsParams) => {
   const hiddenContentElementBids = getHiddenContentElementBids(items);
   const projectableItems = items
@@ -307,7 +307,7 @@ export const projectReadModeItems = ({
       mobileStyle,
       askButtonMarkup,
       shouldShowButton:
-        !followUpDisabled &&
+        !askDisabled &&
         (Boolean(item.isHistory) ||
           finalizedParentElementBids.has(item.element_bid)),
     });

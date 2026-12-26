@@ -2,7 +2,7 @@
 title: Learner Listen Playback and Timeline
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-11-08
+last_reviewed: 2026-12-19
 canonical: true
 ---
 
@@ -28,7 +28,7 @@ canonical: true
 
 For an ordinary answer interaction, the model asks the question in visible
 Markdown prose and then calls `interact` with the same wording in `question`.
-When the control has a leading `{{...}}` binding, that question is the exact
+In `?[{{question}} ...]`, the question is the exact
 text inside the braces after trimming leading and trailing whitespace, even
 when it is a short label. The runtime uses `question` for memory and carries it
 with the interaction as `payload.interaction_question`. For structured

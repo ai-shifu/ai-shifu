@@ -70,7 +70,7 @@ from .live_catalog import (
     GEMINI_LIVE_MODEL_ALLOWLIST,
     get_gemini_live_voice_options,
     is_gemini_live_enabled,
-    is_live_follow_up_model,
+    is_live_ask_model,
 )
 
 logger = logging.getLogger(__name__)
@@ -236,15 +236,8 @@ def _load_and_register_model_max_output_tokens() -> dict[str, int]:
         model: {"max_output_tokens": max_output_tokens}
         for model, max_output_tokens in limits.items()
     }
-    register_model = getattr(litellm, "register_model", None)
-    if not callable(register_model):
-        _log_warning(
-            "LiteLLM register_model is unavailable; using configured model "
-            "output limits without extending LiteLLM metadata"
-        )
-        return limits
     try:
-        register_model(model_metadata)
+        litellm.register_model(model_metadata)
     except Exception as exc:
         _log_warning(f"Registering LiteLLM model metadata failed: {exc}")
     return limits
@@ -704,16 +697,10 @@ _LITELLM_COMPATIBILITY_PATCHES: dict[tuple[str, str | None], dict[str, object]] 
     ("dashscope", "glm-5.4"): {"reasoning_effort": "low"},
     ("gemini", "gemini-3.7-flash"): {"reasoning_effort": "low"},
     ("gemini", "gemini-3.8-flash"): {"reasoning_effort": "low"},
-    ("gemini", "gemini-2.5-pro"): {"reasoning_effort": "minimal"},
     ("openai", "gpt-5-pro"): {"reasoning_effort": "high"},
     ("openai", "gpt-5-pro-2025-10-06"): {"reasoning_effort": "high"},
-    ("openai", "gpt-5.2-pro"): {"reasoning_effort": "medium"},
-    ("openai", "gpt-5.2-pro-2025-12-11"): {"reasoning_effort": "medium"},
-    ("openai", "gpt-5.4-pro"): {"reasoning_effort": "medium"},
-    ("openai", "gpt-5.4-pro-2026-03-05"): {"reasoning_effort": "medium"},
     ("openai", "gpt-6-astra"): {"reasoning_effort": "low"},
     ("openai", "gpt-6.1-sol"): {"reasoning_effort": "low"},
-    ("openai", "gpt-6.2-sol"): {"reasoning_effort": "low"},
 }
 
 
@@ -795,6 +782,27 @@ def _litellm_minimum_thinking_params(
             )
             model_info = {}
 
+        # OpenAI and Azure validate explicit levels before individual flags.
+        # A medium-only model such as chat-latest can omit all those flags.
+        levels = model_info.get("reasoning_effort_levels")
+        if custom_llm_provider in {"openai", "azure"} and isinstance(
+            levels, (list, tuple)
+        ):
+            for effort in ("none", "minimal", "low", "medium", "high", "xhigh", "max"):
+                if effort in levels:
+                    return {"reasoning_effort": effort}
+
+        # Gemini Flash declares minimal but leaves none unspecified. Selecting
+        # minimal enables thoughts and raises the 2.5 Flash budget from 0 to 1.
+        if (
+            custom_llm_provider in {"gemini", "vertex_ai"}
+            and model_id.casefold().startswith("gemini-")
+            and model_info.get("mode") == "chat"
+            and model_info.get("supports_none_reasoning_effort") is None
+            and model_info.get("supports_minimal_reasoning_effort") is True
+        ):
+            return {"reasoning_effort": "none"}
+
         for effort, capability in _REASONING_EFFORT_CAPABILITIES:
             if model_info.get(capability) is True:
                 return {"reasoning_effort": effort}
@@ -848,29 +856,23 @@ def _keep_primary_thinking_control(
     return kept
 
 
+def _protected_thinking_paths(primary: tuple[str, str]) -> set[str]:
+    # Flat drops also filter extra_body. Adapters can move root thinking there.
+    location, key = primary
+    if location == "extra_body" or key == "thinking":
+        return {key, f"extra_body.{key}"}
+    return {key}
+
+
 def _thinking_conflict_drop_params(primary: tuple[str, str]) -> list[object]:
-    if primary[0] == "root":
-        protected_paths = {primary[1]}
-        if primary[1] == "thinking":
-            # OpenAI-compatible adapters can map standard thinking into
-            # extra_body, so dropping that path would remove the policy value.
-            protected_paths.add("extra_body.thinking")
-    else:
-        # A flat drop also removes an extra_body field with the same name.
-        protected_paths = {primary[1], f"extra_body.{primary[1]}"}
+    protected_paths = _protected_thinking_paths(primary)
     return [path for path in _THINKING_CONFLICT_PATHS if path not in protected_paths]
 
 
 def _drop_path_overlaps_primary(path: object, primary: tuple[str, str]) -> bool:
     if not isinstance(path, str):
         return False
-    target_path = primary[1] if primary[0] == "root" else f"extra_body.{primary[1]}"
-    protected_paths = {target_path}
-    if primary == ("root", "thinking"):
-        protected_paths.add("extra_body.thinking")
-    if primary[0] == "extra_body":
-        # LiteLLM also treats the flat field name as an extra_body filter.
-        protected_paths.add(primary[1])
+    protected_paths = _protected_thinking_paths(primary)
     return any(
         path == protected
         or path.startswith(f"{protected}.")
@@ -929,6 +931,17 @@ def _prepare_litellm_request_kwargs(
         # Google ignores sampling on these models; LiteLLM rejects the options.
         for param in _GEMINI_SAMPLING_PARAMS:
             prepared.pop(param, None)
+    elif (
+        custom_llm_provider in {"openai", "azure"}
+        and model_id.rsplit("/", 1)[-1].casefold()
+        in {"chat-latest", "gpt-chat-latest", "gpt-5-pro", "gpt-5-pro-2025-10-06"}
+        and policy_params.get("reasoning_effort") not in (None, "none")
+    ):
+        # Active reasoning only accepts temperature 1 on these models.
+        if "temperature" in prepared and float(prepared["temperature"]) == 1:
+            prepared["temperature"] = 1.0
+        else:
+            prepared.pop("temperature", None)
     elif provider_key == "openai" and model_id.casefold() in (
         "gpt-6-astra",
         "gpt-6.1-sol",
@@ -1996,7 +2009,7 @@ def get_current_models(app: Flask) -> list[dict[str, object]]:
     available_models = [
         model
         for model in dict.fromkeys(litellm_models)
-        if not is_live_follow_up_model(model)
+        if not is_live_ask_model(model)
         and (
             not get_model_generation_methods(model)
             or "generateContent" in get_model_generation_methods(model)
@@ -2005,7 +2018,7 @@ def get_current_models(app: Flask) -> list[dict[str, object]]:
     return _build_model_options(app, available_models)
 
 
-def is_live_follow_up_model_available(model: object) -> bool:
+def is_live_ask_model_available(model: object) -> bool:
     """Return whether an allowlisted Live model was capability-discovered."""
     normalized_model = str(model or "").strip()
     if (
@@ -2022,8 +2035,8 @@ def is_live_follow_up_model_available(model: object) -> bool:
     )
 
 
-def get_follow_up_models(app: Flask) -> list[dict[str, object]]:
-    """Return model options with stable follow-up interaction capabilities."""
+def get_ask_models(app: Flask) -> list[dict[str, object]]:
+    """Return model options with stable Ask interaction capabilities."""
     options = [
         {
             **option,
@@ -2035,7 +2048,7 @@ def get_follow_up_models(app: Flask) -> list[dict[str, object]]:
         for option in get_legacy_course_model_options(app)
     ]
     for model in GEMINI_LIVE_MODEL_ALLOWLIST:
-        if not is_live_follow_up_model_available(model):
+        if not is_live_ask_model_available(model):
             continue
         options.append(
             {
@@ -2051,6 +2064,12 @@ def get_follow_up_models(app: Flask) -> list[dict[str, object]]:
             }
         )
     return options
+
+
+# Keep the original model lookup names available to existing integrations.
+get_follow_up_models = get_ask_models
+is_live_follow_up_model = is_live_ask_model
+is_live_follow_up_model_available = is_live_ask_model_available
 
 
 def get_course_model_options(app: Flask) -> list[dict[str, object]]:

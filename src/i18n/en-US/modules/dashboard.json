@@ -1,26 +1,13 @@
 {
   "__namespace__": "module.dashboard",
   "detail": {
-    "basicInfo": {
-      "chapterCount": "Chapter Count",
-      "courseName": "Course Name",
-      "createdAt": "Created At",
-      "learnerCount": "Total Participants",
-      "status": "Course Status",
-      "statusLabels": {
-        "published": "Published",
-        "unpublished": "Unpublished"
-      },
-      "title": "Basic Information"
-    },
-    "courseIdLabel": "Course ID",
-    "followUps": {
+    "asks": {
       "drawer": {
         "currentRecordHint": "Review the current learner question and answer to spot where learners get stuck and whether the lesson wording is clear.",
         "fields": {
+          "askTime": "Time Asked",
           "currentAnswer": "Current Answer",
-          "currentFollowUp": "Current Follow-up",
-          "followUpTime": "Follow-up Time",
+          "currentAsk": "Current Question",
           "lesson": "Related Lesson",
           "nickname": "Nickname",
           "turnIndex": "Turn",
@@ -29,19 +16,19 @@
         "sections": {
           "basicInfo": "Basic Information",
           "currentRecord": "Current Record",
-          "timeline": "Follow-up Timeline"
+          "timeline": "Question Timeline"
         },
         "timeline": {
           "current": "Current",
           "student": "Learner",
           "teacher": "Course Reply"
         },
-        "title": "Follow-up Detail"
+        "title": "Question Details"
       },
       "filters": {
+        "askTime": "Time Asked",
         "chapterKeyword": "Chapter",
         "chapterKeywordPlaceholder": "Chapter / lesson name",
-        "followUpTime": "Follow-up Time",
         "lessonKeyword": "Lesson",
         "lessonKeywordPlaceholder": "Lesson name",
         "reset": "Reset",
@@ -57,30 +44,43 @@
         "userKeywordPlaceholderPhone": "Mobile / Nickname"
       },
       "summary": {
-        "followUpCount": "Total Follow-ups",
-        "latestFollowUpAt": "Latest Follow-up",
+        "askCount": "Questions Asked",
+        "latestAskAt": "Last Question Asked",
         "lessonCount": "Lessons Involved",
-        "scopeHint": "Review learner follow-ups around course content to identify frequent sticking points and lessons that need improvement.",
-        "userCount": "Learners With Follow-ups"
+        "scopeHint": "Review learners’ questions to see where they get stuck and which lessons need improvement.",
+        "userCount": "Learners Who Asked Questions"
       },
       "table": {
         "action": "Action",
         "chapter": "Chapter",
-        "content": "Follow-up Content",
-        "createdAt": "Follow-up Time",
+        "content": "Question",
+        "createdAt": "Time Asked",
         "detailAction": "Detail",
-        "empty": "No follow-up data yet",
+        "empty": "No questions yet",
         "lesson": "Lesson",
         "sourceMissing": "Original Output Missing",
         "sourceResolved": "Original Output Located",
-        "title": "Follow-up List",
+        "title": "Question History",
         "turnIndex": "Turn",
         "user": "Learner"
       },
-      "title": "Follow-up Data",
+      "title": "Learner Questions",
       "turnIndex": "Turn {count}",
-      "turnIndexHelp": "Turn order is based on follow-up time within the same learning record."
+      "turnIndexHelp": "Questions are numbered in the order they were asked within each learning record."
     },
+    "basicInfo": {
+      "chapterCount": "Chapter Count",
+      "courseName": "Course Name",
+      "createdAt": "Created At",
+      "learnerCount": "Total Participants",
+      "status": "Course Status",
+      "statusLabels": {
+        "published": "Published",
+        "unpublished": "Unpublished"
+      },
+      "title": "Basic Information"
+    },
+    "courseIdLabel": "Course ID",
     "learners": {
       "columns": {
         "joinedAt": "Joined At",
@@ -107,8 +107,8 @@
       },
       "title": "Learner List",
       "totalCount": "Total {count} learners",
-      "viewFollowUps": "View Follow-ups",
-      "viewFollowUpsForLearner": "View follow-ups for {learner}"
+      "viewAsks": "View Questions",
+      "viewAsksForLearner": "View questions asked by {learner}"
     },
     "learningModePerformance": {
       "columns": {
@@ -135,7 +135,7 @@
       "orderCount": "Orders",
       "rating": "Course Rating",
       "title": "Core Data",
-      "totalQuestions": "Follow-up Questions"
+      "totalQuestions": "Questions Asked"
     },
     "metricsTooltips": {
       "completedLearners": "People who completed every lesson in this course.",
@@ -144,7 +144,7 @@
       "orderAmount": "The total amount users paid for this course. Redemption-code orders are not included.",
       "orderCount": "Successful orders for this course, including paid and redemption-code orders.",
       "rating": "The average lesson rating from learners, out of 5.",
-      "totalQuestions": "The total follow-up questions learners asked AI while studying this course. Open to see the details."
+      "totalQuestions": "How many questions learners asked the AI during this course. Open to see the details."
     },
     "ratings": {
       "emptyValue": "--",
@@ -215,10 +215,10 @@
     "reset": "Reset"
   },
   "messages": {
+    "loadAskDetailFailed": "Could not load question details. Please try again later.",
+    "loadAsksFailed": "Could not load questions. Please refresh and try again.",
     "loadCourseDetailFailed": "Failed to load course detail. Please try again later.",
     "loadCoursesFailed": "Failed to load course list. Please refresh and try again.",
-    "loadFollowUpDetailFailed": "Failed to load follow-up detail. Please try again later.",
-    "loadFollowUpsFailed": "Failed to load follow-up data. Please refresh and try again.",
     "loadLearnersFailed": "Failed to load learner list. Please try again later.",
     "loadRatingsFailed": "Failed to load rating data. Please refresh and try again."
   },

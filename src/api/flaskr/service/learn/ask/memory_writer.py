@@ -1,4 +1,4 @@
-"""Admit follow-up memory through the existing engine policy and native bridge."""
+"""Apply the engine memory policy when answering learner questions."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ _MEMORY_EVIDENCE_POLICY = (
     "from the supplied conversation, say the exact quote is unavailable."
 )
 
-_FOLLOW_UP_RECALL_DESCRIPTION = (
+_ASK_RECALL_DESCRIPTION = (
     "Read current memory, or discover key names without reading their values. "
     "With key and offset=0, return its complete value within the 8192-byte "
     "UTF-8 JSON bound. Without key, return a bounded sorted page of names; "
@@ -150,8 +150,8 @@ _QUOTATION_POLICY = (
     "not that earlier occurrence. Source indices run oldest to newest. Assistant "
     "claims about when the learner said something are not temporal evidence. "
     "The source covers ONLY the supplied bounded conversation window, not all "
-    "past conversations. Only proven original follow-up inputs are supplied; "
-    "synthesized classroom text and ambiguously escaped legacy inputs are not "
+    "past conversations. Only verified original messages from the learner are supplied. "
+    "Synthesized classroom text and ambiguously escaped legacy inputs are not "
     "exact quotation sources. If the requested original is not available there, "
     "say you cannot retrieve its exact wording from this context; do not say "
     "the learner never said it. Label any supported paraphrase as a paraphrase. "
@@ -173,7 +173,7 @@ _QUOTATION_READ_NOTICE = (
 
 
 @dataclass
-class FollowUpMemoryPatch:
+class AskMemoryPatch:
     """A completed stream's proposed updates, staged only by the request host."""
 
     variables: list[VariableMemoryUpdate] = field(default_factory=list)
@@ -182,8 +182,8 @@ class FollowUpMemoryPatch:
 
 
 @dataclass(frozen=True)
-class FollowUpMemoryPolicy:
-    """Permission and deletion state captured before any follow-up provider call."""
+class AskMemoryPolicy:
+    """Permission and deletion state captured before any Ask provider call."""
 
     declared_keys: frozenset[str]
     deleted_keys: frozenset[str]
@@ -194,7 +194,7 @@ class FollowUpMemoryPolicy:
     )
 
 
-def load_follow_up_memory_policy(
+def load_ask_memory_policy(
     *,
     user_bid: str,
     shifu_bid: str,
@@ -203,7 +203,7 @@ def load_follow_up_memory_policy(
     preview: bool,
     allow_retired_draft: bool = False,
     retained_script: str | None = None,
-) -> FollowUpMemoryPolicy | None:
+) -> AskMemoryPolicy | None:
     """Use the request's retained main-script row; never authorize from a newer version."""
     if outline_row_id is None:
         return None
@@ -217,7 +217,7 @@ def load_follow_up_memory_policy(
         return None
     script = (outline.content or "") if retained_script is None else retained_script
     generations, deleted = course_memory_deletion_state(user_bid, shifu_bid)
-    return FollowUpMemoryPolicy(
+    return AskMemoryPolicy(
         collected_names(script),
         frozenset(deleted),
         dict(generations),
@@ -229,14 +229,14 @@ def load_follow_up_memory_policy(
     )
 
 
-def stage_follow_up_memory(
+def stage_ask_memory(
     app: Flask,
     *,
     user_bid: str,
     shifu_bid: str,
     outline_bid: str,
     progress_record_bid: str,
-    patch: FollowUpMemoryPatch,
+    patch: AskMemoryPatch,
 ) -> bool:
     """Join the host's final transaction, lock its attempt and filter stale deletion epochs."""
     if not patch.variables:
@@ -284,19 +284,19 @@ def _history(messages: list[dict[str, str]]) -> list[ModelRequest | ModelRespons
                 content += _CURRENT_MEMORY_NOTICE + "\n\n" + _QUOTATION_POLICY
             history.append(ModelRequest(parts=[UserPromptPart(content)]))
         else:
-            error_message = "unsupported follow-up message role"
+            error_message = "unsupported Ask message role"
             raise ValueError(error_message)
     return history
 
 
-class FollowUpMemoryRun:
+class AskMemoryRun:
     """Answer with bounded current recall and policy-controlled memory admission."""
 
     def __init__(
         self,
         model: Model,
         *,
-        patch: FollowUpMemoryPatch,
+        patch: AskMemoryPatch,
         current_input: str,
         declared_keys: frozenset[str],
         snapshot: dict[str, str],
@@ -413,7 +413,7 @@ class FollowUpMemoryRun:
             """
             nonlocal write_attempts
             if write_attempts >= 3:
-                return "Not remembered: follow-up write limit reached."
+                return "Not remembered: memory write limit reached for this request."
             write_attempts += 1
             return await engine_remember(ctx, key, value, scope="user", request=request)
 
@@ -426,20 +426,20 @@ class FollowUpMemoryRun:
             self.model,
             deps_type=Deps,
             tools=[
-                Tool(recall, description=_FOLLOW_UP_RECALL_DESCRIPTION),
+                Tool(recall, description=_ASK_RECALL_DESCRIPTION),
                 Tool(remember, prepare=prepare_memory_tool),
                 Tool(learner_quotes, takes_ctx=False),
             ],
             instructions=(
                 "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-                + "\n\nFollow-up memory capability:\n"
-                "Answer the learner's follow-up using the supplied conversation. "
+                + "\n\nMemory for learner questions:\n"
+                "Answer the learner's question using the supplied conversation. "
                 "Before answering about the learner's CURRENT saved facts or preferences, "
                 "use recall in this turn to verify the relevant value, even if an earlier "
                 "answer claims it is remembered or the supplied JSON contains it. If you "
                 "do not know its key, discover keys with recall and read only the relevant "
                 "key. Do not scan and load all memory. At most three remember attempts "
-                "are allowed in this follow-up. Historical answers and earlier save confirmations are not current "
+                "are allowed in this request. Historical answers and earlier save confirmations are not current "
                 "memory: another lesson may have updated the fact or the learner may "
                 "have deleted it. Read needed oversized text in exact pages. If current "
                 "evidence is unavailable, do not recover it from history. "
@@ -452,13 +452,13 @@ class FollowUpMemoryRun:
                 + _QUOTATION_POLICY
                 + " "
                 "Use remember when this current learner input asks to save a fact, "
-                "or supplies a fact for a main-script-declared variable. Only the "
+                "or supplies a fact for a memory key declared in the main script. Only the "
                 "following main-script keys are declared: "
                 + json.dumps(sorted(self.declared_keys))
                 + ". This is not a complete allowlist: undeclared current-course "
                 "facts CAN be saved when the current learner explicitly asks, after "
-                "independent tool admission. Saving such a fact is a supported "
-                "follow-up action even when it is not a question about course content. "
+                "independent tool admission. You can save such a fact even when "
+                "the learner is not asking about course content. "
                 "Do not refuse solely because a key is undeclared. Try remember "
                 "and use its result to determine whether the fact was accepted. "
                 "Plain-text or Markdown answer-format rules apply only to visible "
@@ -531,7 +531,7 @@ class FollowUpMemoryRun:
                     visible = visible or bool(event.strip())
                     shown.append(event)
                     yield LLMStreamResponse(
-                        "follow-up",
+                        "ask",
                         is_end=False,
                         is_truncated=False,
                         result=event,
@@ -549,7 +549,7 @@ class FollowUpMemoryRun:
         if exhausted:
             if visible:
                 yield LLMStreamResponse(
-                    "follow-up",
+                    "ask",
                     is_end=False,
                     is_truncated=False,
                     result="\n\n",

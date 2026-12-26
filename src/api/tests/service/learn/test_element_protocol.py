@@ -16,8 +16,8 @@ import types
 import pytest
 from flaskr.dao import db
 from flaskr.service.learn.ask.context import (
-    build_follow_up_element_history,
-    is_complete_follow_up_asks,
+    build_ask_element_history,
+    is_complete_ask_history,
 )
 from flaskr.service.learn.ask.providers import AskProviderError
 from flaskr.service.learn.elements.element_types import (
@@ -77,7 +77,7 @@ LIVE = ListenScope(
 )
 
 
-class _FollowUpDummyGeneration:
+class _AskDummyGeneration:
     def __init__(self, **kwargs: object) -> None:
         self.kwargs = kwargs
         self.end_kwargs = {}
@@ -86,19 +86,19 @@ class _FollowUpDummyGeneration:
         self.end_kwargs = kwargs
 
 
-class _FollowUpDummySpan:
+class _AskDummySpan:
     def __init__(self) -> None:
         self.generations = []
         self.updated = {}
         self.output = ""
 
     def generation(self, **kwargs: object) -> object:
-        generation = _FollowUpDummyGeneration(**kwargs)
+        generation = _AskDummyGeneration(**kwargs)
         self.generations.append(generation)
         return generation
 
     def span(self, **_kwargs: object) -> object:
-        return _FollowUpDummySpan()
+        return _AskDummySpan()
 
     def update(self, **kwargs: object) -> None:
         self.updated = kwargs
@@ -111,18 +111,18 @@ class _FollowUpDummySpan:
         self.end_kwargs = {"output": output, **kwargs}
 
 
-class _FollowUpDummyTrace:
+class _AskDummyTrace:
     def __init__(self) -> None:
         self.updated = {}
 
     def span(self, **_kwargs: object) -> object:
-        return _FollowUpDummySpan()
+        return _AskDummySpan()
 
     def update(self, **kwargs: object) -> None:
         self.updated = kwargs
 
 
-class _FollowUpContext:
+class _AskContext:
     def __init__(self) -> None:
         self._shifu_info = types.SimpleNamespace(use_learner_language=0)
         self.langfuse_outputs = []
@@ -134,7 +134,7 @@ class _FollowUpContext:
         self.langfuse_outputs.append(value)
 
 
-class _FollowUpInfo:
+class _AskInfo:
     ask_mode = ASK_MODE_ENABLE
 
     def __init__(self, ask_provider_config: object) -> None:
@@ -181,8 +181,8 @@ def _setup_handle_input_ask_test_doubles(
 
     monkeypatch.setattr(
         module,
-        "get_follow_up_info_v2",
-        lambda *_args, **_kwargs: _FollowUpInfo(ask_provider_config),
+        "get_ask_info_v2",
+        lambda *_args, **_kwargs: _AskInfo(ask_provider_config),
     )
     monkeypatch.setattr(
         module,
@@ -667,9 +667,9 @@ def test_records_ordered_by_sequence_number(app: object) -> None:
     assert [e.element_bid for e in result.elements] == ["el-a", "el-b", "el-c"]
 
 
-def test_records_merge_follow_up_history_after_anchor_element(app: object) -> None:
+def test_records_merge_ask_history_after_anchor_element(app: object) -> None:
     require_app(app)
-    scope = ListenScope("follow-up-order")
+    scope = ListenScope("ask-order")
 
     def row(seq: int, element_bid: str, block: str, **overrides: object) -> object:
         return scope.with_block(block).element(
@@ -715,7 +715,7 @@ def test_records_merge_follow_up_history_after_anchor_element(app: object) -> No
                 element_type="ask",
                 element_type_code=206,
                 is_navigable=0,
-                content_text="follow up question",
+                content_text="question",
                 payload=_serialize_payload(
                     ElementPayloadDTO(anchor_element_bid="anchor-1")
                 ),
@@ -727,7 +727,7 @@ def test_records_merge_follow_up_history_after_anchor_element(app: object) -> No
                 element_type="answer",
                 element_type_code=214,
                 is_navigable=0,
-                content_text="follow up answer",
+                content_text="answer",
                 payload=_serialize_payload(
                     ElementPayloadDTO(
                         anchor_element_bid="anchor-1",
@@ -744,12 +744,12 @@ def test_records_merge_follow_up_history_after_anchor_element(app: object) -> No
     assert result.elements[0].payload.asks == [
         {
             "role": "student",
-            "content": "follow up question",
+            "content": "question",
             "generated_block_bid": "block-ask",
         },
         {
             "role": "teacher",
-            "content": "follow up answer",
+            "content": "answer",
             "generated_block_bid": "block-answer",
         },
     ]
@@ -1036,7 +1036,7 @@ def _history_row(text: str, payload: ElementPayloadDTO, **fields: object) -> obj
 
 
 class TestAskContextLoading:
-    """Tests for the shared follow-up ask validation and history helpers."""
+    """Tests for the shared question validation and history helpers."""
 
     @pytest.mark.parametrize(
         ("asks", "expected"),
@@ -1057,11 +1057,11 @@ class TestAskContextLoading:
         ],
     )
     def test_is_valid_asks(self, asks: list[dict] | None, expected: bool) -> None:
-        assert is_complete_follow_up_asks(asks) is expected
+        assert is_complete_ask_history(asks) is expected
 
-    def test_load_context_from_follow_up_elements(self) -> None:
+    def test_load_context_from_ask_elements(self) -> None:
         anchor = _history_row("anchor text", ElementPayloadDTO())
-        follow_up_elements = [
+        ask_elements = [
             _history_row(
                 "q1",
                 ElementPayloadDTO(anchor_element_bid="anchor_elem_1"),
@@ -1076,7 +1076,7 @@ class TestAskContextLoading:
                 element_type="answer",
             ),
         ]
-        result = build_follow_up_element_history(anchor, follow_up_elements, 10)
+        result = build_ask_element_history(anchor, ask_elements, 10)
         assert result is not None
         assert result[0] == {"role": "assistant", "content": "anchor text"}
         assert result[1] == {"role": "user", "content": "q1"}
@@ -1088,10 +1088,10 @@ class TestAskContextLoading:
             {"role": "teacher", "content": "a1"},
         ]
         anchor = _history_row("text", ElementPayloadDTO())
-        follow_up_elements = [
+        ask_elements = [
             _history_row("", ElementPayloadDTO(asks=asks), element_type="ask")
         ]
-        result = build_follow_up_element_history(anchor, follow_up_elements, 10)
+        result = build_ask_element_history(anchor, ask_elements, 10)
         assert result is not None
         assert result[0] == {"role": "assistant", "content": "text"}
         assert result[1] == {"role": "user", "content": "q1"}
@@ -1099,13 +1099,13 @@ class TestAskContextLoading:
 
     def test_load_context_fallback_to_none(self) -> None:
         anchor = _history_row("text", ElementPayloadDTO())
-        assert build_follow_up_element_history(anchor, [], 10) is None
+        assert build_ask_element_history(anchor, [], 10) is None
 
     def test_load_context_none_element(self) -> None:
-        assert build_follow_up_element_history(None, [], 10) is None
+        assert build_ask_element_history(None, [], 10) is None
 
     def test_load_context_truncation(self) -> None:
-        follow_up_elements = [
+        ask_elements = [
             _history_row(
                 f"m{i}",
                 ElementPayloadDTO(anchor_element_bid="anchor"),
@@ -1114,19 +1114,19 @@ class TestAskContextLoading:
             for i in range(20)
         ]
         anchor = _history_row("anchor", ElementPayloadDTO())
-        result = build_follow_up_element_history(anchor, follow_up_elements, 4)
+        result = build_ask_element_history(anchor, ask_elements, 4)
         assert result is not None
-        # anchor content + last 4 follow-up messages
+        # anchor content + last 4 Ask messages
         assert len(result) == 5
 
 
 # ---------------------------------------------------------------------------
-# Follow-up ask and answer through ListenElementRunAdapter
+# Question and answer through ListenElementRunAdapter
 # ---------------------------------------------------------------------------
 
 
 def _add_anchor(element_bid: str, content_text: str, **overrides: object) -> None:
-    """Persist a final teacher text element that a follow-up ask can anchor to."""
+    """Persist a final teacher text element that a question can anchor to."""
     db.session.add(
         LIVE.element(
             element_bid=element_bid,
@@ -1241,7 +1241,7 @@ class TestHandleAskAdapter:
             assert payload["ask_element_bid"] == ask_row.element_bid
             assert "asks" not in payload
 
-    def test_process_streams_multi_chunk_follow_up_answer_but_persists_only_final_row(
+    def test_process_streams_multi_chunk_ask_answer_but_persists_only_final_row(
         self, adapter_app: object
     ) -> None:
         ask = LIVE.with_block("ask_gb_multi_chunk")
@@ -1442,7 +1442,7 @@ class TestHandleAskAdapter:
             events = list(
                 module.handle_input_ask(
                     app=adapter_app,
-                    context=_FollowUpContext(),
+                    context=_AskContext(),
                     user_info=types.SimpleNamespace(user_id="u1"),
                     attend_id="pr1",
                     user_input="hello",
@@ -1450,7 +1450,7 @@ class TestHandleAskAdapter:
                         shifu_bid="s1", bid="o1", title="Outline", position=1
                     ),
                     trace_args={"output": ""},
-                    trace=_FollowUpDummyTrace(),
+                    trace=_AskDummyTrace(),
                     anchor_element_bid=anchor_bid,
                 )
             )

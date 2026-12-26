@@ -4,7 +4,7 @@ The pool-level desync detector (flaskr/dao checkin/checkout probes) caught a
 production connection returned with unread protocol data after a closed stream
 rolled back on it. Rolling back on a connection whose protocol state is unknown
 consumes stale packets and re-pools a poisoned stream. The lesson producer and
-the follow-up path therefore discard the connection on these errors; these tests
+the Ask path therefore discard the connection on these errors; these tests
 pin the classifier and the discard helper they share.
 """
 

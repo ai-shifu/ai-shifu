@@ -19,33 +19,33 @@ User-facing workflow and page behavior specifications live here.
 - [Course activation import](../product-specs/course-activation-import.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-10-27` | Canonical: `true`
 - [Course Memory Management](../product-specs/course-memory-management.md)
-  - Status: `implemented` | Owner: `learner` | Last reviewed: `2026-11-08` | Canonical: `true`
+  - Status: `implemented` | Owner: `learner` | Last reviewed: `2026-12-19` | Canonical: `true`
 - [Course Prompts](../product-specs/course-prompts.md)
-  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-04` | Canonical: `true`
+  - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-12-19` | Canonical: `true`
 - [Internal Course Temperature Settings](../product-specs/course-temperature-settings.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-10-08` | Canonical: `true`
 - [Dashboard Entry Page Contract](../product-specs/dashboard-entry-page.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-09-26` | Canonical: `true`
-- [Embedded Gemini Live Follow-Up Analytics](../product-specs/gemini-live-follow-up-analytics.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-09-16` | Canonical: `true`
+- [Embedded Gemini Live Ask Analytics](../product-specs/gemini-live-ask-analytics.md)
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-16` | Canonical: `true`
 - [Language Selection Analytics](../product-specs/language-selection-analytics.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-30` | Canonical: `true`
 - [Learner Listen Playback and Timeline](../product-specs/learner-listen-playback.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-08` | Canonical: `true`
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-19` | Canonical: `true`
 - [Learner Memory Admission](../product-specs/learner-memory-admission.md)
-  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-11-17` | Canonical: `true`
+  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-12-19` | Canonical: `true`
 - [Lesson Content Update Recommendations](../product-specs/lesson-content-updates.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-08` | Canonical: `true`
 - [Lesson Memory Context](../product-specs/lesson-memory-context.md)
-  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-10-07` | Canonical: `true`
+  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-12-19` | Canonical: `true`
 - [Mobile 404 Follow-up: Sequencing Improvement Plan](../product-specs/mobile-404-sequencing-followup.md)
   - Status: `proposed` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Notification Management Analytics](../product-specs/notification-management-analytics.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
+- [Operator Course Questions Page](../product-specs/operator-course-ask-page.md)
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-19` | Canonical: `true`
 - [Operator Course Detail Page](../product-specs/operator-course-detail-page.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-11-09` | Canonical: `true`
-- [Operator Course Follow-Up Page](../product-specs/operator-course-follow-up-page.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Operator Course Users Section](../product-specs/operator-course-users.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Operator Order Management](../product-specs/operator-order-management.md)

@@ -161,7 +161,9 @@ class UserAggregate:
             return self.identify
         return ""
 
-    def _wechat_subject(self, subject_format: str, app_id: str) -> str:
+    def _wechat_subject(
+        self, subject_format: str, app_id: str, *, strict: bool = False
+    ) -> str:
         matches = [
             credential
             for credential in self.credentials
@@ -173,14 +175,14 @@ class UserAggregate:
         scoped = [credential for credential in matches if credential.app_id == app_id]
         if scoped:
             return _preferred_credential(scoped).subject_id
-        if app_id:
+        if app_id or strict:
             # A subject issued by a different app is not a usable substitute:
             # WeChat rejects it outright. Report nothing so the caller can say
             # so, rather than handing over a value that is certain to fail.
             return ""
         return _preferred_credential(matches).subject_id
 
-    def wechat_open_id_for_app(self, app_id: str = "") -> str:
+    def wechat_open_id_for_app(self, app_id: str = "", *, strict: bool = False) -> str:
         """Return the WeChat open ID issued by ``app_id``, if present.
 
         An account can legitimately hold one open ID per WeChat app: the
@@ -189,12 +191,11 @@ class UserAggregate:
         the open ID issued by the app it is charging through, so a caller that
         names an app gets that app's subject or nothing at all.
 
-        Passing an empty ``app_id`` asks a weaker question -- "is this account
-        bound to WeChat at all?" -- and prefers the platform app while accepting
-        any other subject. That is what the serialized profile answers, and what
-        callers with no app in hand need.
+        For checkout and binding, ``strict=True`` treats an empty ``app_id`` as
+        the platform app only. Profile reads default to preferring the platform
+        app and accepting any other subject when the platform binding is absent.
         """
-        return self._wechat_subject(WECHAT_OPEN_ID_FORMAT, app_id)
+        return self._wechat_subject(WECHAT_OPEN_ID_FORMAT, app_id, strict=strict)
 
     def wechat_union_id_for_app(self, app_id: str = "") -> str:
         """Return the WeChat union ID issued by ``app_id``, if present."""

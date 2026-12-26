@@ -582,7 +582,7 @@ export default function ChatPage() {
     return '';
   }, [resolvedLessonId, tree]);
 
-  const currentLessonFollowUpMode = useMemo(() => {
+  const currentLessonAskMode = useMemo(() => {
     if (!tree || !resolvedLessonId) {
       return 'text' as const;
     }
@@ -900,7 +900,7 @@ export default function ChatPage() {
             titleLanguage={tree?.titleLanguage}
             contentLanguage={tree?.contentLanguage}
             lessonStatus={currentLessonStatus}
-            followUpMode={currentLessonFollowUpMode}
+            askMode={currentLessonAskMode}
             lessonUpdate={onLessonUpdate}
             onGoChapter={onGoChapter}
             onPurchased={onPurchased}

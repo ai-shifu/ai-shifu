@@ -25,7 +25,7 @@
     "unnamedLesson": "Unbenannte Lektion",
     "unsavedTitle": "Ungespeicherte Änderungen an Lektionen",
     "useSaved": "Gespeicherten Entwurf verwenden",
-    "validation": "„{lesson}“ enthält einen reservierten Variablennamen. Benenne die Variable um und speichere erneut."
+    "validation": "Fragen und neue Gedächtniseinträge in „{lesson}“ dürfen nicht mit dem reservierten Präfix sys_ beginnen. Ändere das Präfix und speichere erneut."
   },
   "history": {
     "backToDocument": "Zurück zum Dokument",

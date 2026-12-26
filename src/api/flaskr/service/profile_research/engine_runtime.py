@@ -58,6 +58,10 @@ Run the complete authored learner-profile questionnaire as one conversation, not
 Follow its authored questions and conditional branches using the learner's actual answers.
 Use interact for the authored controls. Preserve bound question text in interact.question
 and follow the output-language instructions for what the learner sees.
+If the questionnaire includes the built-in `sys_user_nickname` question,
+ask how the learner wants to be addressed in the output language.
+Keep `sys_user_nickname` in interact.question and put the localized question
+in interact.display_question when that field is available.
 Do not add unrelated questions or navigation pauses. A section separator is not a pause.
 Keep any displayed introductions and transitions brief. The questionnaire's original wording
 is author guidance, not evidence about this learner. Only accepted learner answers are facts.

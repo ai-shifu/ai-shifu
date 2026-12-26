@@ -7,7 +7,7 @@ import json
 import re
 import threading
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from contextvars import ContextVar
 from typing import Any, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -17,13 +17,18 @@ from flask import Flask
 from flaskr.api.doc.feishu import send_notify
 from flaskr.common.cache_provider import cache as cache_provider
 from flaskr.common.public_urls import build_stripe_learner_result_url
-from flaskr.common.shifu_context import set_shifu_context
+from flaskr.common.shifu_context import (
+    require_domain_course_access,
+    set_shifu_context,
+    without_shifu_context,
+)
 from flaskr.common.swagger import register_schema_to_swagger
 from flaskr.dao import db, retry_on_deadlock, uow
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.i18n import _
 from flaskr.service.billing.api import (
     build_provider_config_overrides,
+    resolve_checkout_domain,
     resolve_creator_public_integrations,
     resolve_creator_wechat_oauth_app_id,
     resolve_payment_integration_for_new_order,
@@ -56,7 +61,9 @@ from flaskr.service.order.models import (
 )
 from flaskr.service.order.payment_channel_resolution import (
     resolve_market_payment_provider,
-    resolve_payment_channel,
+)
+from flaskr.service.order.payment_channel_resolution import (
+    resolve_payment_channel as _resolve_payment_channel,
 )
 from flaskr.service.order.payment_providers import PaymentRequest, get_payment_provider
 from flaskr.service.order.payment_providers.base import (
@@ -708,6 +715,17 @@ def payment_lifecycle_lock(order_bid: str) -> Iterator[_PaymentLifecycleLease]:
             _payment_lock_ownership_events.reset(ownership_token)
 
 
+def _checkout_site(app: Flask, course_id: str, course_owner: str) -> tuple[str, str]:
+    """Authorize the order's course and keep the verified site even for platform payments."""
+    domain = resolve_checkout_domain(app)
+    if not domain:
+        return "", ""
+    if not domain.creator_bid or not domain.host:
+        raise_error("server.shifu.shifuNotFound")
+    require_domain_course_access(app, domain.creator_bid, course_owner, course_id)
+    return domain.creator_bid, f"https://{domain.host}"
+
+
 def _resume_or_close_pending_charge(
     app: Flask,
     record_id: str,
@@ -722,27 +740,78 @@ def _resume_or_close_pending_charge(
             Order.order_bid == record_id,
             Order.deleted == 0,
         ).first()
-        if not order or order.status != ORDER_STATUS_TO_BE_PAID:
+        if not order or order.status not in {
+            ORDER_STATUS_TO_BE_PAID,
+            ORDER_STATUS_REPRICING,
+        }:
             return None
         if expected_user and order.user_bid != expected_user:
             raise_error("server.order.orderNotFound")
-        creator_bid = get_shifu_creator_bid(app, order.shifu_bid) or ""
-        target_provider, target_channel = _resolve_payment_channel(
+        account, checkout_origin = _checkout_site(
+            app, order.shifu_bid, get_shifu_creator_bid(app, order.shifu_bid) or ""
+        )
+        provider_scope = _domain_payment_providers(account)
+        if order.status == ORDER_STATUS_TO_BE_PAID:
+            target_provider, target_channel = _resolve_payment_channel(
+                payment_channel_hint=payment_channel,
+                channel_hint=channel,
+                stored_channel=str(order.payment_channel or "") or None,
+                provider_scope=provider_scope,
+            )
+            if target_provider == order.payment_channel:
+                active = resolve_payment_integration_for_new_order(
+                    app, account, target_provider
+                )
+                active_owner = active.creator_bid if active else ""
+                active_version = active.integration_bid if active else ""
+                if (
+                    order.payment_owner_bid == active_owner
+                    and order.payment_integration_bid == active_version
+                ):
+                    resumed = _resume_pending_charge(
+                        app,
+                        order,
+                        payment_channel=target_provider,
+                        provider_channel=target_channel,
+                        checkout_origin=checkout_origin,
+                    )
+                    if resumed is not None:
+                        return resumed
+        # Once cancelled, the order returns to INIT where _generate_charge_locked
+        # ignores the previous stored_channel; preflight the same replacement
+        # provider/channel that creation will actually select.
+        replacement_provider, replacement_channel = _resolve_payment_channel(
             payment_channel_hint=payment_channel,
             channel_hint=channel,
-            stored_channel=str(order.payment_channel or "") or None,
-            additional_enabled_providers=_resolve_custom_payment_provider_hints(
-                creator_bid
-            ),
+            stored_channel=None,
+            provider_scope=provider_scope,
         )
-        resumed = _resume_pending_charge(
-            app,
-            order,
-            payment_channel=target_provider,
-            provider_channel=target_channel,
+        replacement_integration = resolve_payment_integration_for_new_order(
+            app, account, replacement_provider
         )
-        if resumed is not None:
-            return resumed
+        if replacement_provider == "wechatpay":
+            replacement_wechat_app_id = _validate_wechatpay_jsapi_eligibility(
+                app,
+                creator_bid=replacement_integration.creator_bid
+                if replacement_integration
+                else "",
+                channel=replacement_channel,
+                integration=replacement_integration,
+            )
+            if replacement_channel == "wx_pub":
+                user = load_user_aggregate(order.user_bid)
+                open_id = (
+                    str(
+                        user.wechat_open_id_for_app(
+                            replacement_wechat_app_id, strict=True
+                        )
+                        or ""
+                    ).strip()
+                    if user
+                    else ""
+                )
+                if not open_id:
+                    raise_error("server.pay.wechatOpenIdRequired")
         owner = str(expected_user or order.user_bid or "")
     cancel_pending_payment_for_repricing(app, record_id, expected_user=owner)
     return None
@@ -756,7 +825,7 @@ def _generate_charge_locked(
     payment_channel: str | None = None,
     expected_user: str | None = None,
 ) -> BuyRecordDTO:
-    """Generate or resume a compatible provider payment attempt."""
+    """Create a charge after preflight has handled any pending attempt."""
     with _app_context_scope(app), unit_of_work():
         app.logger.info("generate charge for record:%s channel:%s", record_id, channel)
 
@@ -782,9 +851,6 @@ def _generate_charge_locked(
             raise_error("server.order.orderNotFound")
         if buy_record.status == ORDER_STATUS_REFUND:
             raise_error("server.order.orderStatusError")
-        creator_bid = get_shifu_creator_bid(app, buy_record.shifu_bid) or ""
-        set_shifu_context(buy_record.shifu_bid, creator_bid)
-        buy_record.creator_bid = creator_bid
         if buy_record.status == ORDER_STATUS_SUCCESS:
             app.logger.warning("buy record:%s status is not init", record_id)
             return BuyRecordDTO(
@@ -795,30 +861,21 @@ def _generate_charge_locked(
                 "",
                 payment_channel=buy_record.payment_channel,
             )
-        # Only treat stored payment channel as a hint once a payment attempt has
-        # been made. For newly initialized orders, we rely on explicit hints and
-        # configuration to choose the provider so that model defaults do not
-        # force an unintended channel.
-        stored_payment_channel = (
-            buy_record.payment_channel if buy_record.status != ORDER_STATUS_INIT else ""
+        # The preflight must have resumed or closed every pending attempt.
+        # Never replace a newly discovered live attempt under a different merchant.
+        if buy_record.status == ORDER_STATUS_TO_BE_PAID:
+            raise_error("server.order.orderStatusError")
+        creator_bid = get_shifu_creator_bid(app, buy_record.shifu_bid) or ""
+        set_shifu_context(buy_record.shifu_bid, creator_bid)
+        account, checkout_origin = _checkout_site(
+            app, buy_record.shifu_bid, creator_bid
         )
         payment_channel, provider_channel = _resolve_payment_channel(
             payment_channel_hint=payment_channel,
             channel_hint=channel,
-            stored_channel=stored_payment_channel or None,
-            additional_enabled_providers=_resolve_custom_payment_provider_hints(
-                creator_bid
-            ),
+            stored_channel=None,
+            provider_scope=_domain_payment_providers(account),
         )
-        if buy_record.status == ORDER_STATUS_TO_BE_PAID:
-            resumed_charge = _resume_pending_charge(
-                app,
-                buy_record,
-                payment_channel=payment_channel,
-                provider_channel=provider_channel,
-            )
-            if resumed_charge is not None:
-                return resumed_charge
         shifu_info: LearnShifuInfoDTO = get_shifu_info(
             app, buy_record.shifu_bid, preview_mode=False
         )
@@ -831,10 +888,12 @@ def _generate_charge_locked(
         if body is None or body == "":
             body = shifu_info.title
         order_no = str(get_uuid(app))
-        buy_record.payment_channel = payment_channel
         integration = resolve_payment_integration_for_new_order(
-            app, creator_bid, payment_channel
+            app, account, payment_channel
         )
+        buy_record.creator_bid = creator_bid
+        buy_record.payment_channel = payment_channel
+        buy_record.payment_creator_bid = integration.creator_bid if integration else ""
         buy_record.payment_integration_bid = (
             integration.integration_bid if integration else ""
         )
@@ -858,6 +917,7 @@ def _generate_charge_locked(
             with _order_credential_scope(app, buy_record, integration):
                 return _generate_stripe_charge(
                     app=app,
+                    checkout_origin=checkout_origin,
                     buy_record=buy_record,
                     course=shifu_info,
                     channel=provider_channel,
@@ -894,6 +954,7 @@ def _generate_charge_locked(
                     subject=subject,
                     body=body,
                     order_no=order_no,
+                    integration=integration,
                 )
 
         app.logger.error("payment channel not support: %s", payment_channel)
@@ -930,6 +991,7 @@ def _resume_pending_charge(
     *,
     payment_channel: str | None = None,
     provider_channel: str | None = None,
+    checkout_origin: str = "",
 ) -> BuyRecordDTO | None:
     """Return only a live attempt matching the requested payment contract."""
     payment_channel = (
@@ -961,6 +1023,10 @@ def _resume_pending_charge(
                 return None
             if not checkout_url and not client_secret:
                 return None
+            if mode == "checkout_session":
+                expected = _stripe_return_urls(buy_record.order_bid, checkout_origin)
+                if any(checkout.get(key) != url for key, url in expected.items()):
+                    return None
             return BuyRecordDTO(
                 buy_record.order_bid,
                 buy_record.user_bid,
@@ -1060,6 +1126,7 @@ def cancel_pending_payment_for_repricing(
             return False
         if order.status not in {ORDER_STATUS_TO_BE_PAID, ORDER_STATUS_REPRICING}:
             raise_error("server.order.orderStatusError")
+        initial_status = order.status
         order.status = ORDER_STATUS_REPRICING
         order.updated_at = now_utc()
         db.session.add(order)
@@ -1103,7 +1170,7 @@ def cancel_pending_payment_for_repricing(
             else:
                 attempts.append((str(snapshot.provider_attempt_id or ""), "trade"))
         credential_order = Order(
-            creator_bid=str(order.creator_bid or ""),
+            payment_creator_bid=order.payment_owner_bid,
             payment_channel=str(order.payment_channel or ""),
             payment_integration_bid=str(order.payment_integration_bid or ""),
         )
@@ -1128,7 +1195,12 @@ def cancel_pending_payment_for_repricing(
             order_bid,
             payment_channel,
         )
-        restore_repricing_order(app, order_bid, expected_user=expected_user)
+        restore_repricing_order(
+            app,
+            order_bid,
+            expected_user=expected_user,
+            target_status=initial_status,
+        )
         raise_error("server.order.orderStatusError")
 
     with _app_context_scope(app):
@@ -1186,38 +1258,33 @@ def restore_repricing_order(
             db.session.add(order)
 
 
+@contextmanager
+def _merchant_config(context: object) -> Iterator[None]:
+    """Keep the course owner's plugin settings out of provider operations."""
+    with without_shifu_context():
+        if context is None:
+            yield
+        else:
+            with config_overrides(build_provider_config_overrides(context)):
+                yield
+
+
 def _order_credential_scope(
     app: Flask, order: Order, context: object = None
 ) -> AbstractContextManager[None]:
     """Use the immutable credential version snapshotted on the order."""
     integration_bid = str(order.payment_integration_bid or "")
     if not integration_bid:
-        return nullcontext()
+        return _merchant_config(None)
     context = context or resolve_provider_credential_context(
         app,
-        creator_bid=str(order.creator_bid or ""),
+        creator_bid=order.payment_owner_bid,
         provider=str(order.payment_channel or ""),
         integration_bid=integration_bid,
     )
     if context is None or context.integration_bid != integration_bid:
         raise_error("server.pay.payChannelNotSupport")
-    return config_overrides(build_provider_config_overrides(context))
-
-
-def _resolve_payment_channel(
-    *,
-    payment_channel_hint: str | None,
-    channel_hint: str | None,
-    stored_channel: str | None,
-    additional_enabled_providers: set[str] | None = None,
-) -> tuple[str, str]:
-    """Resolve the provider and provider-specific channel based on hints."""
-    return resolve_payment_channel(
-        payment_channel_hint=payment_channel_hint,
-        channel_hint=channel_hint,
-        stored_channel=stored_channel,
-        additional_enabled_providers=additional_enabled_providers,
-    )
+    return _merchant_config(context)
 
 
 def assign_free_order_payment_channel(order: Order) -> None:
@@ -1231,9 +1298,9 @@ def assign_free_order_payment_channel(order: Order) -> None:
     order.payment_channel = resolve_market_payment_provider()
 
 
-def _resolve_custom_payment_provider_hints(creator_bid: str) -> set[str]:
+def _domain_payment_providers(creator_bid: str) -> set[str] | None:
     if not creator_bid:
-        return set()
+        return None
     try:
         public_integrations = resolve_creator_public_integrations(creator_bid)
     except Exception:
@@ -1244,23 +1311,16 @@ def _resolve_custom_payment_provider_hints(creator_bid: str) -> set[str]:
             creator_bid,
             exc_info=True,
         )
-        return set()
-    return {
-        provider
-        for provider in ("alipay", "wechatpay")
-        if provider in public_integrations
-    }
+        raise_error("server.pay.payChannelNotSupport")
+    # The integration resolver checks eligibility before allowing platform fallback.
+    return {"stripe", "alipay", "wechatpay"}.intersection(public_integrations) or None
 
 
 def _resolve_charge_wechat_app_id(app: Flask, creator_bid: str) -> str:
-    """Return the WeChat app whose open ID this order must be charged with.
+    """Resolve the payment merchant's WeChat app.
 
-    Learners of a creator running their own official account hold an open ID
-    scoped to that app, and WeChat rejects an open ID issued by a different one.
-    The creator comes from the order rather than the request-scoped shifu
-    context, which this endpoint does not set up. A creator without a WeChat
-    integration -- or a lookup that fails -- means the platform app, which is
-    also the safe answer for a money flow: never a new failure path.
+    An empty ID selects the platform identity for platform payments. The
+    JSAPI eligibility check rejects an empty ID for independent merchants.
     """
     if not creator_bid:
         return ""
@@ -1294,6 +1354,20 @@ def _sanitize_payment_text(value: str | None, *, fallback: str, max_length: int)
     return text[:max_length]
 
 
+def _stripe_return_urls(order_id: str, checkout_origin: str) -> dict[str, str]:
+    """Keep hosted checkout and retries on the site holding the learner session."""
+    with without_shifu_context():
+        return {
+            key: _inject_order_query(
+                build_stripe_learner_result_url(
+                    checkout_origin=checkout_origin, canceled=canceled
+                ),
+                order_id,
+            )
+            for key, canceled in (("success_url", False), ("cancel_url", True))
+        }
+
+
 def _generate_stripe_charge(
     *,
     app: Flask,
@@ -1305,6 +1379,7 @@ def _generate_stripe_charge(
     subject: str,
     body: str,
     order_no: str,
+    checkout_origin: str = "",
 ) -> BuyRecordDTO:
     """Boundary-joining helper: committed by generate_charge's unit of work."""
     _ = course
@@ -1328,11 +1403,8 @@ def _generate_stripe_charge(
     }
 
     if resolved_mode == "checkout_session":
-        provider_options["success_url"] = _inject_order_query(
-            build_stripe_learner_result_url(), buy_record.order_bid
-        )
-        provider_options["cancel_url"] = _inject_order_query(
-            build_stripe_learner_result_url(canceled=True), buy_record.order_bid
+        provider_options.update(
+            _stripe_return_urls(buy_record.order_bid, checkout_origin)
         )
         provider_options["line_items"] = [
             {
@@ -1505,6 +1577,28 @@ def _generate_alipay_charge(
     )
 
 
+def _validate_wechatpay_jsapi_eligibility(
+    app: Flask,
+    *,
+    creator_bid: str,
+    channel: str,
+    integration: object | None,
+) -> str:
+    """Validate JSAPI openid app matching for creator-owned WeChat Pay."""
+    if channel != "wx_pub":
+        return ""
+    wechat_app_id = _resolve_charge_wechat_app_id(app, creator_bid)
+    if integration is not None:
+        integration_app_id = str(
+            (getattr(integration, "public_config", None) or {}).get("app_id") or ""
+        ).strip()
+        if not wechat_app_id or (
+            integration_app_id and wechat_app_id != integration_app_id
+        ):
+            raise_error("server.pay.payChannelNotSupport")
+    return wechat_app_id
+
+
 def _generate_wechatpay_charge(
     *,
     app: Flask,
@@ -1516,6 +1610,7 @@ def _generate_wechatpay_charge(
     subject: str,
     body: str,
     order_no: str,
+    integration: object | None = None,
 ) -> BuyRecordDTO:
     """Boundary-joining helper: committed by generate_charge's unit of work."""
     provider = get_payment_provider("wechatpay")
@@ -1538,12 +1633,15 @@ def _generate_wechatpay_charge(
         "expires_at": _native_payment_expires_at(app, buy_record),
     }
     if channel == "wx_pub":
-        user = load_user_aggregate(buy_record.user_bid)
-        wechat_app_id = _resolve_charge_wechat_app_id(
-            app, str(buy_record.creator_bid or "")
+        wechat_app_id = _validate_wechatpay_jsapi_eligibility(
+            app,
+            creator_bid=buy_record.payment_owner_bid,
+            channel=channel,
+            integration=integration,
         )
+        user = load_user_aggregate(buy_record.user_bid)
         open_id = (
-            str(user.wechat_open_id_for_app(wechat_app_id) or "").strip()
+            str(user.wechat_open_id_for_app(wechat_app_id, strict=True) or "").strip()
             if user
             else ""
         )
@@ -1740,7 +1838,7 @@ def sync_native_payment_order(
             if integration_bid:
                 credential_context = resolve_provider_credential_context(
                     app,
-                    creator_bid=str(order.creator_bid or ""),
+                    creator_bid=order.payment_owner_bid,
                     provider=provider_name,
                     integration_bid=integration_bid,
                 )
@@ -1760,12 +1858,7 @@ def sync_native_payment_order(
         raise_error("server.pay.payChannelNotSupport")
 
     provider = get_payment_provider(provider_name)
-    credential_scope = (
-        config_overrides(build_provider_config_overrides(credential_context))
-        if credential_context is not None
-        else nullcontext()
-    )
-    with _app_context_scope(app), credential_scope:
+    with _app_context_scope(app), _merchant_config(credential_context):
         sync_result = provider.sync_reference(
             provider_reference=provider_attempt_id,
             reference_type="payment",
@@ -2424,7 +2517,7 @@ def refund_order_payment(
         if integration_bid:
             credential_context = resolve_provider_credential_context(
                 app,
-                creator_bid=str(order.creator_bid or ""),
+                creator_bid=order.payment_owner_bid,
                 provider="stripe",
                 integration_bid=integration_bid,
             )
@@ -2435,12 +2528,7 @@ def refund_order_payment(
                 raise_error("server.pay.payChannelNotSupport")
         _assert_payment_lifecycle_lock_owned()
 
-    credential_scope = (
-        config_overrides(build_provider_config_overrides(credential_context))
-        if credential_context is not None
-        else nullcontext()
-    )
-    with _app_context_scope(app), credential_scope:
+    with _app_context_scope(app), _merchant_config(credential_context):
         result = provider.refund_payment(request=refund_request, app=app)
 
     with _app_context_scope(app), unit_of_work(), payment_lifecycle_lock(order_bid):
@@ -2825,7 +2913,7 @@ def _close_native_attempts_after_payment(
                     )
                     continue
                 credential_order = Order(
-                    creator_bid=str(order.creator_bid or ""),
+                    payment_creator_bid=order.payment_owner_bid,
                     payment_channel=provider,
                     payment_integration_bid=integration_bid,
                 )

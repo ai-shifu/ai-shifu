@@ -1,4 +1,4 @@
-"""Send authored references unchanged while keeping learner memory separate."""
+"""Keep literal examples unchanged and learner memory separate from prose."""
 
 from collections.abc import AsyncIterator
 
@@ -7,11 +7,11 @@ from markdownflow.engine import ScriptBundle, render_first_prompt
 
 
 @pytest.mark.parametrize("memory", [{}, {"goal": None}, {"goal": ""}])
-def test_missing_read_stays_in_authored_source(memory: dict) -> None:
+def test_literal_example_survives_a_missing_value(memory: dict) -> None:
     """A skipped earlier lesson cannot turn a template into a learner fact."""
     bundle = ScriptBundle(
-        script="Show `{{goal}}` in a timeline; mark missing evidence unconfirmed.",
-        constraints="Connect the explanation to {{goal}}.",
+        script="Show `{{goal}}` as an example of template text.",
+        constraints="Use the goal the learner described, if known.",
     )
     prompt = render_first_prompt(bundle, memory)
     assert "<script>\n" + bundle.script + "\n</script>" in prompt
@@ -36,10 +36,10 @@ def test_known_values_are_not_inserted_when_memory_budget_omits_them() -> None:
 def test_collected_answers_and_literal_generated_code_are_not_replaced() -> None:
     """Fresh answers and fenced CSS/JS/template examples retain their own semantics."""
     literal = "```html\n<style>.card { color: blue; }</style>\n{{goal}}\n```"
-    script = "?[%{{goal}} ...Goal]\nAfter answering, use {{goal}}.\n" + literal
+    script = "?[{{goal}} ...Goal]\nDiscuss the goal the learner just gave.\n" + literal
     prompt = render_first_prompt(ScriptBundle(script=script), {"goal": "old answer"})
     assert "old answer" not in prompt
-    assert "After answering, use {{goal}}." in prompt
+    assert "Discuss the goal the learner just gave." in prompt
     assert literal in prompt
     assert "unavailable_learner_value" not in prompt
 
@@ -87,6 +87,7 @@ async def test_unexpanded_source_reaches_initial_and_resumed_sdk_requests(
         assert "<script>\n" + bundle.script + "\n</script>" in payload
         assert "<constraints>\n" + bundle.constraints + "\n</constraints>" in payload
         assert '<extra name="reference">\n{{goal}}\n</extra>' in payload
+        assert "Follow plain-language directions" in info.instructions
         assert "Never display this metadata" in info.instructions
         assert "generated visuals" in info.instructions
         assert "unavailable_learner_value" not in payload
@@ -114,8 +115,8 @@ async def test_unexpanded_source_reaches_initial_and_resumed_sdk_requests(
 
     engine = Engine(FunctionModel(stream_function=stream), request_limit=1)
     bundle = ScriptBundle(
-        script="Show {{goal}}, then ask ?[Next]. After selection, show {{goal}} again and ask ?[...Reflection].",
-        constraints="Use {{goal}} and preserve {{missing}}.",
+        script="Discuss the learner's stated goal. ?[Next] After selection, revisit their goal. ?[...Reflection].",
+        constraints="Mark any missing evidence as unconfirmed.",
         extras={"reference": "{{goal}}"},
     )
     session = await engine.new_session(
@@ -155,10 +156,10 @@ def test_unavailable_metadata_does_not_replace_verbatim_syntax_examples(
 ) -> None:
     """Authored literal placeholder examples must survive an absent learner value."""
     prompt = render_first_prompt(
-        ScriptBundle(script=verbatim + "\nPersonal fact: {{水平}}."), {}
+        ScriptBundle(script=verbatim + "\nLiteral example: {{水平}}."), {}
     )
     assert verbatim in prompt
-    assert "Personal fact: {{水平}}." in prompt
+    assert "Literal example: {{水平}}." in prompt
     assert "unavailable_learner_value" not in prompt
 
 

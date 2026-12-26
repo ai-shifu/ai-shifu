@@ -13,7 +13,7 @@ canonical: true
 `/admin/dashboard` shows course count, distinct learner count, successful order
 count, successful order amount, and a paginated course table. The View Course
 action opens `/admin/dashboard/{shifu_bid}`; the course name and row are not
-navigation triggers. Follow-ups and ratings are sibling detail
+navigation triggers. Questions and ratings are sibling detail
 pages below that course route. Build links through
 [admin-dashboard-routes.ts](../../src/web/src/app/admin/dashboard/admin-dashboard-routes.ts).
 The frontend detail path does not contain a `/shifu/` segment.
@@ -97,7 +97,7 @@ Existing regression evidence:
 - [Entry page tests](../../src/web/src/app/admin/dashboard/page.test.tsx)
   cover the UI request and navigation behavior.
 - [Query contract tests](../../src/api/tests/service/dashboard/test_dashboard_query_contracts.py)
-  cover invalid date ranges and activity filtering, alongside follow-up source
+  cover invalid date ranges and activity filtering, alongside question source
   and identity constraints. Page-scoped hydration is an implementation pattern,
   not a regression guarantee asserted by this test file.
 

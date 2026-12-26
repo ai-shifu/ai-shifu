@@ -274,7 +274,7 @@ describe('ContentBlock pay interaction overrides', () => {
     );
   });
 
-  it('renders rich-content follow-up buttons outside content render with stripped inner content', () => {
+  it('renders rich-content Ask buttons outside content render with stripped inner content', () => {
     render(
       <ContentBlock
         item={

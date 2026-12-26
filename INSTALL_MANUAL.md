@@ -41,7 +41,7 @@ Text models follow [LiteLLM's provider rules](https://docs.litellm.ai/docs/provi
 | Anthropic | `anthropic/claude-sonnet-4-5` | `ANTHROPIC_API_KEY` | |
 | OpenRouter | `openrouter/anthropic/claude-sonnet-4.5` | `OPENROUTER_API_KEY` | |
 
-The table lists common choices, not a limit. Baidu Qianfan and SiliconFlow are OpenAI-compatible providers the pinned LiteLLM does not ship yet; AI-Shifu registers them with LiteLLM under the names upstream proposals use, so they follow the same rules. Gemini Live voice follow-up and Gemini TTS read `GEMINI_API_KEY`.
+The table lists common choices, not a limit. Baidu Qianfan and SiliconFlow are OpenAI-compatible providers the pinned LiteLLM does not ship yet; AI-Shifu registers them with LiteLLM under the names upstream proposals use, so they follow the same rules. Gemini Live for Ask and Gemini TTS read `GEMINI_API_KEY`.
 
 ### Optional Services
 
@@ -122,8 +122,23 @@ These variables are essential for the application to run:
 
 #### Trusted reverse proxies and client IPs
 
-The backend ignores `X-Forwarded-For` unless the immediate connection comes
-from a network listed in `TRUSTED_PROXY_CIDRS`. The backend default is empty
+The public hostname selects the site brand and the learner checkout account.
+Configure each external reverse proxy or CDN to validate the public host
+against the sites it serves and preserve it in `Host` when forwarding to
+the bundled nginx gateway. For example, use `proxy_set_header Host $host`
+on a public nginx virtual host that accepts only those sites. Restrict access
+to the gateway to that proxy when it terminates public traffic.
+
+The bundled gateway replaces `X-Forwarded-Host` with its normalized request
+host and removes `Forwarded` on both web and API routes. Sending an internal
+`Host` and supplying the public hostname only in `X-Forwarded-Host` will lose
+the customer domain unless a trusted proxy listed in `TRUSTED_PROXY_CIDRS`
+forwards directly to the API. A custom ingress that replaces the bundled
+gateway must apply the same policy.
+
+The backend ignores `X-Forwarded-For` and `X-Forwarded-Host` unless the
+immediate connection comes from a network listed in `TRUSTED_PROXY_CIDRS`.
+The backend default is empty
 because proxy addresses differ between deployments. The bundled Compose files
 instead place nginx on a dedicated network with a stable address and trust only
 that address. If `AI_SHIFU_NGINX_IP` or `AI_SHIFU_PROXY_SUBNET` is overridden,
@@ -145,11 +160,13 @@ publishes the API directly, firewall it so clients cannot bypass the trusted
 proxy path. Verify the resolved address in request logs before enabling IP
 security thresholds.
 
-#### Optional Gemini Live Voice Follow-Up
+<a id="optional-gemini-live-voice-follow-up"></a>
+
+#### Optional Gemini Live Voice for Ask
 
 Gemini Live is disabled by default. Leave `GEMINI_LIVE_ENABLED=false` until
 the browser-direct flow has been verified in the target environment. To expose
-the allowlisted Live follow-up model, configure a valid `GEMINI_API_KEY`, keep
+the allowlisted Live model for Ask, configure a valid `GEMINI_API_KEY`, keep
 Redis available for authenticated session bindings and capacity leases, and
 then set:
 
@@ -157,10 +174,10 @@ then set:
 GEMINI_LIVE_ENABLED=true
 ```
 
-The supported Live follow-up model is `gemini-3.8-live` (Gemini 3.8 Live).
+The supported Live model for Ask is `gemini-3.8-live` (Gemini 3.8 Live).
 The Gemini model discovery response must advertise `bidiGenerateContent` for
 this model. Earlier Live models and the Extended Thinking variant are not
-supported; saved courses must select `Gemini Live` in their follow-up settings.
+supported; saved courses must select `Gemini Live` in their Ask settings.
 Known unsupported Live selections remain disabled and cannot invoke text/SSE
 generation or obtain a Live credential.
 Live session setup omits `thinkingConfig`, which this model does not support.
@@ -196,8 +213,9 @@ the existing DB lookup stays within that one background task. A stalled DB
 operation is not joined and does not create replacement tasks or block workers.
 
 Before announcing Live availability, query
-`GET /api/learn/live-follow-up/readiness` through the normal authenticated API
-transport and require `data.status == "ready"`. Other bounded statuses are
+`GET /api/learn/live-ask/readiness` through the normal authenticated API
+transport. Older clients can keep using `/api/learn/live-follow-up/readiness`.
+Require `data.status == "ready"`. Other bounded statuses are
 `warming`, `unavailable`, and `disabled`; `retry_after_ms` is a suggested probe
 interval, not a credential expiry. The probe allocates no user/session capacity
 and reads only explicit overrides or bounded cached configuration, with no DB
@@ -214,7 +232,7 @@ failures never create this marker. The normal config service's positive cache
 writes take precedence immediately when a flag is created or updated. The probe
 returns no credentials or Redis identifiers. Startup probing uses bounded
 Redis socket waits; a Live outage must not fail ordinary `/health` or text
-follow-ups. The original follow-up panel also probes before enabling new Live
+questions. The Ask panel also probes before enabling new Live
 input and refreshes while unavailable, without automatically connecting,
 requesting microphone permission, or exposing an internal countdown. Mint-time
 admission still enforces the same guard atomically after readiness succeeds.
@@ -238,7 +256,7 @@ course context. This setting never changes the browser's Gemini WebSocket
 destination. Token requests do not follow redirects or fall back to another
 host when the configured endpoint fails.
 Disable the flag to roll back Live without changing courses that use text
-follow-up models.
+models for Ask.
 
 ### Step 4: Build Latest Docker Images & Start the Stack
 
@@ -474,7 +492,7 @@ Blank selections, old model IDs, old fixed-level aliases and unconfigured number
 model 1 without modifying course rows. If a removed number is configured again,
 courses still referencing it automatically resume using it. Do not reuse numbers
 without considering those references. Existing physical-model callers and Live
-voice follow-up retain their separate contracts.
+voice sessions in Ask retain their separate contracts.
 
 See the [numbered-model deployment runbook](docs/exec-plans/completed/numbered-course-models.md#deployment-runbook).
 Do not roll back to a build that treats newly saved numeric choices as physical IDs.

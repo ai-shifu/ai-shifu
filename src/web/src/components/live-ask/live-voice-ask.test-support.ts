@@ -1,0 +1,33 @@
+import type { LiveVoiceAskController } from './use-live-voice-ask';
+
+export const mockLiveVoiceController = (
+  overrides: Partial<LiveVoiceAskController> = {},
+): LiveVoiceAskController => ({
+  open: false,
+  readiness: 'ready',
+  prepare: jest.fn(),
+  readVoiceLevel: () => 0,
+  paused: false,
+  state: 'ended',
+  microphoneMode: 'off',
+  inputActive: false,
+  warning: false,
+  microphonePending: false,
+  microphoneError: null,
+  textPending: false,
+  anchorElementBid: null,
+  errorCode: null,
+  retryable: false,
+  retryAvailableAt: null,
+  endReason: null,
+  start: jest.fn(),
+  startMicrophone: jest.fn(),
+  stopMicrophone: jest.fn(),
+  sendText: jest.fn().mockResolvedValue(true),
+  retry: jest.fn(),
+  toggleMuted: jest.fn(),
+  end: jest.fn(),
+  pause: jest.fn(),
+  close: jest.fn(),
+  ...overrides,
+});

@@ -396,7 +396,7 @@ describe('readModeTypewriterGate', () => {
     ).toStrictEqual([finalizedStaticText, secondHtml]);
   });
 
-  it('normalizes typewriter cache content by stripping mobile follow-up button markup', () => {
+  it('normalizes typewriter cache content by stripping mobile Ask button markup', () => {
     expect(
       normalizeReadModeTypewriterContent(
         appendCustomButtonAfterContent(
@@ -407,7 +407,7 @@ describe('readModeTypewriterGate', () => {
     ).toBe('First text');
   });
 
-  it('keeps finished state when mobile follow-up button markup is appended', () => {
+  it('keeps finished state when mobile Ask button markup is appended', () => {
     const finalizedText = createTextItem({
       is_final: true,
       shouldUseTypewriter: false,

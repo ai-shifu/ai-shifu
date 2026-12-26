@@ -8,7 +8,7 @@ jest.mock('remark-flow', () => ({
   ...jest.requireActual('remark-flow/dist/variable-name'),
 }));
 
-describe.each(['%', ''])('authored %s{{key}} compatibility', marker => {
+describe.each(['%', ''])('question ?[%s{{key}} ...]', marker => {
   const parser = createInteractionParser();
 
   it.each([
@@ -38,7 +38,7 @@ describe.each(['%', ''])('authored %s{{key}} compatibility', marker => {
     const source = `?[${marker}{{ ${key} }} 男 | 女 | 秘密]`;
     const interaction = parser.parseToRemarkFormat(source);
 
-    expect(extractVariableNames(`${source}\n{{ ${key} }}`)).toEqual([key]);
+    expect(extractVariableNames(`${source}\n${source}`)).toEqual([key]);
     expect(interaction).toEqual({
       variableName: key,
       buttonTexts: ['男', '女', '秘密'],
@@ -74,7 +74,7 @@ describe.each(['%', ''])('authored %s{{key}} compatibility', marker => {
     `Text <span title="{{">\n?[${marker}{{ q }} A|B]`,
     `Text <span title="before\n{{">\n?[${marker}{{ q }} A|B]`,
     `\\{{ example ?[${marker}{{ q }} A|B]`,
-    `Show \\{{ not a variable }} then ?[${marker}{{ q }} A|B]`,
+    `Show \\{{ literal example }} then ?[${marker}{{ q }} A|B]`,
   ])('extracts preview keys after a literal marker example: %s', source => {
     expect(extractVariableNames(source)).toEqual(['q']);
   });

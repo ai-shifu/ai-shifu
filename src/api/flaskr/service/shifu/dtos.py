@@ -170,7 +170,7 @@ class ShifuDetailDto(BaseModel):
     )
     model_display_name: str = Field("", description="Configured main model label")
     ask_model_display_name: str = Field(
-        "", description="Configured text follow-up model label"
+        "", description="Configured text Ask model label"
     )
     model_fallback: bool = Field(
         default=False,
@@ -178,7 +178,7 @@ class ShifuDetailDto(BaseModel):
     )
     ask_model_fallback: bool = Field(
         default=False,
-        description="Whether the text follow-up selection falls back to model 1",
+        description="Whether the text Ask selection falls back to model 1",
     )
     ask_model: str = Field(
         "",
@@ -192,9 +192,10 @@ class ShifuDetailDto(BaseModel):
         default_factory=dict,
         description='Ask provider config, e.g. {"provider":"llm","mode":"provider_then_llm","config":{}}',
     )
+    # Keep the deployed field name in course settings and exported JSON.
     follow_up_mode: Literal["text", "live_voice"] = Field(
         default="text",
-        description="Resolved follow-up interaction mode",
+        description="Resolved Ask interaction mode",
     )
 
     def __init__(

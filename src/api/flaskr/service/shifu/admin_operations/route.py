@@ -61,6 +61,10 @@ from flaskr.service.shifu.admin_operations.config_rates import (
     get_operator_rate_config,
     update_operator_rate_config,
 )
+from flaskr.service.shifu.admin_operations.courses_asks import (
+    get_operator_course_ask_detail,
+    get_operator_course_asks,
+)
 from flaskr.service.shifu.admin_operations.courses_credit_usage import (
     get_operator_course_credit_usage_details,
     get_operator_course_credit_usages,
@@ -69,10 +73,6 @@ from flaskr.service.shifu.admin_operations.courses_detail import (
     get_operator_course_chapter_detail,
     get_operator_course_detail,
     get_operator_course_prompt,
-)
-from flaskr.service.shifu.admin_operations.courses_follow_ups import (
-    get_operator_course_follow_up_detail,
-    get_operator_course_follow_ups,
 )
 from flaskr.service.shifu.admin_operations.courses_listing import (
     get_operator_course_overview,
@@ -2934,12 +2934,17 @@ def register_admin_operations_routes(
             )
         )
 
+    # Both URLs use the same access checks and response schema for older clients.
     @app.route(
         path_prefix + "/admin/operations/courses/<shifu_bid>/follow-ups",
         methods=["GET"],
     )
-    def admin_operation_course_follow_ups(shifu_bid: str) -> Response:
-        """Get operator course follow-up list.
+    @app.route(
+        path_prefix + "/admin/operations/courses/<shifu_bid>/asks",
+        methods=["GET"],
+    )
+    def admin_operation_course_asks(shifu_bid: str) -> Response:
+        """List learner questions for course operators.
 
         ---
         tags:
@@ -2992,7 +2997,7 @@ def register_admin_operations_routes(
               description: Whether to include expensive summary metrics
         responses:
             200:
-                description: Operator course follow-up list
+                description: Learner questions for this course
         """
         _require_operator()
         page_index = _parse_positive_query_int(
@@ -3031,7 +3036,7 @@ def register_admin_operations_routes(
             field_name="start_time",
         )
         return make_common_response(
-            get_operator_course_follow_ups(
+            get_operator_course_asks(
                 app,
                 shifu_bid=shifu_bid,
                 page_index=page_index,
@@ -3046,11 +3051,16 @@ def register_admin_operations_routes(
         + "/admin/operations/courses/<shifu_bid>/follow-ups/<generated_block_bid>/detail",
         methods=["GET"],
     )
-    def admin_operation_course_follow_up_detail(
+    @app.route(
+        path_prefix
+        + "/admin/operations/courses/<shifu_bid>/asks/<generated_block_bid>/detail",
+        methods=["GET"],
+    )
+    def admin_operation_course_ask_detail(
         shifu_bid: str,
         generated_block_bid: str,
     ) -> Response:
-        """Get operator course follow-up detail.
+        """Get details of a learner question for course operators.
 
         ---
         tags:
@@ -3065,14 +3075,14 @@ def register_admin_operations_routes(
               in: path
               type: string
               required: true
-              description: Follow-up generated block bid
+              description: Business identifier of the question block
         responses:
             200:
-                description: Operator course follow-up detail
+                description: Details of the selected question
         """
         _require_operator()
         return make_common_response(
-            get_operator_course_follow_up_detail(
+            get_operator_course_ask_detail(
                 app,
                 shifu_bid=shifu_bid,
                 generated_block_bid=generated_block_bid,

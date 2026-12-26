@@ -25,7 +25,20 @@ class Order(db.Model):
     """Order."""
 
     __tablename__ = "order_orders"
-    __table_args__: ClassVar[dict[str, str]] = {"comment": "Order orders"}
+    __table_args__: ClassVar[tuple] = (
+        # Keep the time range ahead of payment_channel so date-scoped revenue
+        # and channel breakdowns prune the course prefix without table lookups.
+        Index(
+            "ix_order_orders_analytics",
+            "shifu_bid",
+            "deleted",
+            "status",
+            "created_at",
+            "payment_channel",
+            "paid_price",
+        ),
+        {"comment": "Order orders"},
+    )
     id = Column(BIGINT, primary_key=True, autoincrement=True)
     order_bid = Column(
         String(36),
@@ -54,6 +67,13 @@ class Order(db.Model):
         default="",
         comment="Course owner identifier",
         index=True,
+    )
+    payment_creator_bid = Column(
+        String(36),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="Domain account owning the payment integration",
     )
     payment_integration_bid = Column(
         String(36),
@@ -107,6 +127,13 @@ class Order(db.Model):
         comment="Update time",
         onupdate=now_utc,
     )
+
+    @property
+    def payment_owner_bid(self) -> str:
+        """Use the course owner only for legacy independent-payment snapshots."""
+        if not self.payment_integration_bid:
+            return ""
+        return str(self.payment_creator_bid or self.creator_bid or "")
 
 
 class PingxxOrder(db.Model):

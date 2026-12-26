@@ -11,17 +11,10 @@ from flaskr.common.safe_outbound import OutboundUrlPolicy, SafeOutboundClient
 from flaskr.dao import db
 from flaskr.dao.uow import in_unit_of_work, unit_of_work
 from flaskr.service.config import get_config
+from flaskr.service.learn.prompt_fields import extract_variables, safe_format_template
 from flaskr.util.prompt_loader import load_prompt_template
 
 from .base import AskProviderError
-
-# Placeholders kept by the publish pipeline (prompts/ask.md via
-# _make_ask_prompt). At ask time knowledge_rule joins the answering-rules
-# list and knowledge_section carries the retrieved material; both are
-# removed entirely when there is no material, so the prompt carries neither
-# empty knowledge tags nor a dangling rule.
-KNOWLEDGE_RULE_PLACEHOLDER = "{knowledge_rule}"
-KNOWLEDGE_SECTION_PLACEHOLDER = "{knowledge_section}"
 
 
 @lru_cache(maxsize=1)
@@ -45,24 +38,14 @@ def render_knowledge_section(knowledge_context: str, include_rule: bool) -> str:
     ``include_rule`` keeps the answering rule inside the section for prompts
     that cannot host it in their answering-rules list.
     """
-    section = _knowledge_section_template().replace("{knowledge}", knowledge_context)
-    if include_rule:
-        section = section.replace(KNOWLEDGE_RULE_PLACEHOLDER, render_knowledge_rule())
-    else:
-        section = section.replace(KNOWLEDGE_RULE_PLACEHOLDER + "\n", "")
-    return section.strip()
-
-
-def _replace_placeholder(text: str, placeholder: str, replacement: str) -> str:
-    if replacement:
-        return text.replace(placeholder, replacement)
-    # Drop the placeholder together with its trailing blank line so the
-    # surrounding lines close up without leftover gaps.
-    return (
-        text.replace(placeholder + "\n\n", "")
-        .replace(placeholder + "\n", "")
-        .replace(placeholder, "")
-    )
+    return safe_format_template(
+        _knowledge_section_template(),
+        {
+            "knowledge_rule": render_knowledge_rule() if include_rule else "",
+            "knowledge": knowledge_context,
+        },
+        trim_empty_lines=True,
+    ).strip()
 
 
 def apply_knowledge_context(system_prompt: str, knowledge_context: str) -> str:
@@ -73,25 +56,23 @@ def apply_knowledge_context(system_prompt: str, knowledge_context: str) -> str:
     are never silently dropped.
     """
     knowledge_context = (knowledge_context or "").strip()
-    has_rule = KNOWLEDGE_RULE_PLACEHOLDER in system_prompt
-    has_section = KNOWLEDGE_SECTION_PLACEHOLDER in system_prompt
-
-    result = system_prompt
-    if has_rule:
-        rule = render_knowledge_rule() if knowledge_context else ""
-        result = _replace_placeholder(result, KNOWLEDGE_RULE_PLACEHOLDER, rule)
-    if has_section:
-        section = (
-            render_knowledge_section(knowledge_context, include_rule=not has_rule)
-            if knowledge_context
-            else ""
-        )
-        return _replace_placeholder(result, KNOWLEDGE_SECTION_PLACEHOLDER, section)
-    if not knowledge_context:
-        return result
-    return (
-        result + "\n\n" + render_knowledge_section(knowledge_context, include_rule=True)
+    fields = extract_variables(system_prompt)
+    has_rule = "knowledge_rule" in fields
+    has_section = "knowledge_section" in fields
+    rule = render_knowledge_rule() if knowledge_context and has_rule else ""
+    section = (
+        render_knowledge_section(knowledge_context, include_rule=not has_rule)
+        if knowledge_context
+        else ""
     )
+    result = safe_format_template(
+        system_prompt,
+        {"knowledge_rule": rule, "knowledge_section": section},
+        trim_empty_lines=True,
+    )
+    if knowledge_context and not has_section:
+        return result + "\n\n" + section
+    return result
 
 
 def apply_knowledge_to_messages(

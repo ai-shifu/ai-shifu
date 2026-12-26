@@ -1,7 +1,7 @@
 """Canonical ask-provider constants.
 
 These constants identify the external providers that can answer learner
-follow-up questions and the modes controlling how provider answers combine
+questions and the modes controlling how provider answers combine
 with the LLM. They are keyed off by both registry halves:
 
 - runtime dispatch: ``flaskr/service/learn/ask/providers/registry.py``

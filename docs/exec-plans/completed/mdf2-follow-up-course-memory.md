@@ -84,7 +84,7 @@ natural-course/long-term cost acceptance remain separate work.
 follow_up_context.py constructs text/provider/Live prompts. context_v2.py supplies
 text's resolved memory; follow_up_memory.py renders its bounded JSON data. Existing
 memory facade owns definition resolution, custom-course reads and deletion filtering.
-See [follow-up context](../../references/follow-up-classroom-context.md).
+See [follow-up context](../../references/ask-classroom-context.md).
 
 ## Plan of Work
 

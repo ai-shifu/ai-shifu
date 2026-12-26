@@ -293,9 +293,10 @@ class LearnOutlineItemInfoDTO(BaseModel):
         default=False,
         description="Whether the current lesson body differs from this user's active teaching baseline",
     )
+    # Preserve the public wire name for the resolved Ask mode.
     follow_up_mode: Literal["text", "live_voice", "disabled"] = Field(
         default="text",
-        description="Backend-resolved learner follow-up presentation mode",
+        description="Backend-resolved Ask presentation mode",
     )
     children: list[LearnOutlineItemInfoDTO] = Field(..., description="outline children")
 
@@ -658,7 +659,7 @@ class ElementPayloadDTO(BaseModel):
     )
     interaction_mode: Literal["text", "live_voice"] | None = Field(
         default=None,
-        description="Transport used for this follow-up turn",
+        description="Transport used for this Ask turn",
     )
     live_session_bid: str | None = Field(
         default=None,
@@ -1093,7 +1094,7 @@ class LearnElementRecordDTO(BaseModel):
 
     follow_up_mode: Literal["text", "live_voice", "disabled"] | None = Field(
         default=None,
-        description="Follow-up mode of the retained teaching attempt when known",
+        description="Ask mode of the retained teaching attempt when known",
     )
     outline_progress_updates: list[OutlineItemUpdateDTO] = Field(
         default_factory=list,

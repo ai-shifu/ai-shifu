@@ -72,7 +72,7 @@ def _this_turn_s_record(
 def find_active_progress_record(
     *, user_bid: str, shifu_bid: str, outline_bid: str
 ) -> LearnProgressRecord | None:
-    """Prefer the started attempt over a parallel follow-up's placeholder."""
+    """Prefer the started attempt over a parallel question's placeholder."""
     return (
         LearnProgressRecord.query.filter(
             LearnProgressRecord.user_bid == user_bid,

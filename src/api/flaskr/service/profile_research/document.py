@@ -52,7 +52,7 @@ def validate_profile_research_document(document: str) -> dict[str, Any]:
             isinstance(variable_name, str)
             and len(variable_name) > MAX_INPUT_KEY_CODEPOINTS
         ):
-            msg = "interaction variable name is too long"
+            msg = "interaction question is too long"
             raise ProfileResearchValidationError(msg)
         question = parsed_interaction.get("question")
         has_question = isinstance(question, str) and bool(question.strip())

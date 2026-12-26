@@ -626,7 +626,7 @@ describe('ShifuEdit draft conflict checks', () => {
 
   test('shows explicit input and style keys through ordinary preview variables', async () => {
     setLessonNode();
-    mockShifuState.mdflow = 'Hello {{sys_user_style}} {{sys_user_input}}';
+    mockShifuState.mdflow = 'Greet the learner in their preferred style.';
     mockShifuState.variables = ['sys_user_style', 'sys_user_input'];
     mockShifuState.hiddenVariables = ['hidden_topic'];
     mockShifuState.systemVariables = [
@@ -687,7 +687,7 @@ describe('ShifuEdit draft conflict checks', () => {
       'sys_user_background',
     ]);
     expect(baseActions.prepareDebugSession).toHaveBeenCalledWith(
-      'Hello {{sys_user_style}} {{sys_user_input}}',
+      'Greet the learner in their preferred style.',
       'shifu-1',
       'lesson-1',
     );
@@ -1529,7 +1529,9 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(getLatestEditorProps().content).toBe('initial content');
 
     act(() => {
-      getLatestEditorProps().onChange?.('initial content {{123}}');
+      getLatestEditorProps().onChange?.(
+        'initial content ?[{{ Ready? }} Yes|No]',
+      );
     });
 
     rerender(<ScriptEditor id='shifu-1' />);
@@ -1667,10 +1669,13 @@ describe('ShifuEdit draft conflict checks', () => {
 
   test.each<[string, boolean]>([
     ['Private lesson content', false],
-    ['?[%{{ learner_name }} A | B] {{性别_1}} {{café}}', false],
-    ['?[%{{ 你的性别是？ }} 男 | 女 | 秘密]', true],
-    ['Private prompt {{ user  name }} {{ learner_name }}', true],
-    ['?[%{{ Which [path] | level//hint...? }} A | B]', true],
+    ['?[{{ learner_name }} A | B]\n?[{{性别_1}} A|B]\n?[{{café}} A|B]', false],
+    ['?[{{ 你的性别是？ }} 男 | 女 | 秘密]', true],
+    [
+      'Private prompt ?[{{ user  name }} ...Name]\n?[{{ learner_name }} A|B]',
+      true,
+    ],
+    ['?[{{ Which [path] | level//hint...? }} A | B]', true],
   ])(
     'tracks an accepted preview of %s before saving with only IDs and a syntax flag',
     async (mdflow, hasTextVariableKeys) => {
@@ -1792,7 +1797,8 @@ describe('ShifuEdit draft conflict checks', () => {
 
   test('seeds a fresh Debug run with prepared values and explicit panel edits', async () => {
     setLessonNode();
-    mockShifuState.mdflow = 'Teach {{topic}} in {{language}}';
+    mockShifuState.mdflow =
+      'Teach the topic the learner chose in their preferred language.';
     mockDebugVariableValues = {
       topic: 'Session-only topic',
       language: 'Session language',
@@ -1857,7 +1863,8 @@ describe('ShifuEdit draft conflict checks', () => {
     'reopens Debug with $expectedTopic after a commit',
     async ({ supersededKeys, expectedTopic }) => {
       setLessonNode();
-      mockShifuState.mdflow = 'Teach {{topic}} in {{language}}';
+      mockShifuState.mdflow =
+        'Teach the topic the learner chose in their preferred language.';
       const prepared = {
         variableValues: { topic: 'Initial topic', language: 'English' },
         blockCount: 1,
@@ -2444,7 +2451,7 @@ describe('ShifuEdit draft conflict checks', () => {
   test('records a keyboard reopen separately from a Debug start', async () => {
     const user = userEvent.setup();
     setLessonNode();
-    const mdflow = '?[%{{ 你的性别是？ }} 男 | 女]';
+    const mdflow = '?[{{ 你的性别是？ }} 男 | 女]';
     mockShifuState.mdflow = mdflow;
     baseActions.getCurrentMdflow.mockReturnValue(mdflow);
     // The shared hook absorbs transport failures; an unavailable tracker must not gate the pane.
