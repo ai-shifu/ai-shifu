@@ -33,6 +33,8 @@ const mockCourseInfo = {
   course_price: 0,
   course_tts_enabled: false,
   default_listen_mode_enabled: false,
+  course_dictation_enabled: false,
+  course_dictation_opus: false,
   course_is_owner: false,
 };
 const mockI18n = {

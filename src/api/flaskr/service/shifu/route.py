@@ -787,6 +787,12 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                     ask_model:
                         type: string
                         description: Ask model name
+                    dictation_enabled:
+                        type: boolean
+                        description: Course dictation activation
+                    dictation_model_slot:
+                        type: string
+                        description: Explicit dictation slot, from "1" through "9"
                     ask_system_prompt:
                         type: string
                         description: Ask model system prompt
@@ -913,6 +919,8 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                 ask_enabled_status=ask_enabled_status,
                 ask_model=ask_model,
                 ask_temperature=None,
+                dictation_enabled=json_data.get("dictation_enabled"),
+                dictation_model_slot=json_data.get("dictation_model_slot"),
                 ask_system_prompt=ask_system_prompt,
                 ask_provider_config=ask_provider_config,
             )

@@ -10,6 +10,7 @@ from flaskr.service.learn.agent.session_store import (
     LessonAttemptSource,
     load_lesson_attempt_source,
 )
+from flaskr.service.learn.dictation import dictation_available
 from flaskr.service.learn.elements.history import (
     get_listen_element_record as _get_listen_element_record,
 )
@@ -363,6 +364,28 @@ def get_listen_element_record(
     if source is not None:
         record.follow_up_mode = _retained_ask_mode(app, shifu_bid, outline_bid, source)
     if started:
+        from flaskr.service.learn.agent.lesson_entry import (
+            require_requested_lesson_access,
+        )
+        from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
+
+        scope = {
+            "user_bid": user_bid,
+            "shifu_bid": shifu_bid,
+            "outline_bid": outline_bid,
+        }
+        try:
+            requested = require_requested_lesson_access(
+                app, **scope, preview_mode=preview_mode
+            )
+            # Verify the retained source is still readable, but use the current
+            # publication (or preview draft) for the microphone.
+            resolve_lesson_source(app, **scope, preview_mode=preview_mode)
+            record.dictation_enabled = dictation_available(app, requested.course)
+        except AppError:
+            # Old history may still be readable when the lesson is no longer runnable.
+            record.dictation_enabled = False
+
         current = get_current_lesson_outline(
             shifu_bid=shifu_bid, outline_bid=outline_bid, preview_mode=preview_mode
         )

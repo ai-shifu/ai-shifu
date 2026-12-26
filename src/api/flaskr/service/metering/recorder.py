@@ -1,6 +1,6 @@
 """Usage metering recorder.
 
-Provides best-effort helpers to persist LLM and TTS usage records.
+Provides best-effort helpers to persist LLM, TTS and transcription usage.
 Billing settlement stays asynchronous; request threads stop after raw
 `bill_usage` persistence and may only enqueue follow-up settlement work.
 """
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from flaskr.dao import db
 from flaskr.dao.uow import (
@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .consts import (
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
+    BILL_USAGE_TYPE_TRANSCRIPTION,
     BILL_USAGE_TYPE_TTS,
     normalize_usage_scene,
 )
@@ -31,6 +32,7 @@ from .models import BillUsageRecord
 
 if TYPE_CHECKING:
     from flask import Flask
+    from flaskr.api.dictation import TranscriptionErrorCategory, TranscriptionUsage
 
 
 @dataclass(frozen=True)
@@ -92,7 +94,9 @@ def _resolve_billable(app: Flask, *, context: UsageContext, usage_scene: int) ->
     return 1
 
 
-def _persist_usage_record(app: Flask, record: BillUsageRecord) -> bool:
+def _persist_usage_record(
+    app: Flask, record: BillUsageRecord, *, private: bool = False
+) -> bool:
     """Persist raw usage only; async settlement owns later credit mutations.
 
     The record lands on its own session (``autonomous_unit_of_work``): a
@@ -108,10 +112,67 @@ def _persist_usage_record(app: Flask, record: BillUsageRecord) -> bool:
             db.session.add(record)
     except Exception:
         # Never mask the persistence failure with a logging failure.
-        with contextlib.suppress(Exception):
-            app.logger.exception("Usage metering persist failed")
+        if private:
+            _log_transcription_metering_failure(app)
+        else:
+            with contextlib.suppress(Exception):
+                app.logger.exception("Usage metering persist failed")
         return False
     return True
+
+
+def _log_transcription_metering_failure(app: Flask) -> None:
+    # Database exceptions can include SQL parameters and driver response text.
+    with contextlib.suppress(Exception):
+        app.logger.error("Transcription usage metering persist failed")
+
+
+def record_transcription_usage(
+    app: Flask,
+    context: UsageContext,
+    *,
+    provider: str,
+    model: str,
+    outcome: Literal["transcribed", "no_speech"] | TranscriptionErrorCategory,
+    usage: TranscriptionUsage | None,
+) -> None:
+    """Store one nonbillable attempt, using JSON for nullable reported usage."""
+    try:
+        fields = (
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "input_audio_tokens",
+            "input_text_tokens",
+            "audio_duration_ms",
+        )
+        reported_usage = {}
+        for field in fields:
+            value = getattr(usage, field, None)
+            reported_usage[field] = value if type(value) is int and value >= 0 else None
+        extra = {"outcome": outcome, "reported_usage": reported_usage}
+        if len(model) > 100:
+            extra["configured_model"] = model
+        if len(provider) > 32:
+            extra["configured_provider"] = provider
+        record = BillUsageRecord(
+            usage_bid=generate_id(app),
+            user_bid=context.user_bid,
+            shifu_bid=context.shifu_bid,
+            outline_item_bid=context.outline_item_bid,
+            progress_record_bid=context.progress_record_bid,
+            usage_type=BILL_USAGE_TYPE_TRANSCRIPTION,
+            record_level=0,
+            usage_scene=normalize_usage_scene(context.usage_scene),
+            provider=provider[:32],
+            model=model[:100],
+            billable=0,
+            status=int(outcome not in {"transcribed", "no_speech"}),
+            extra=extra,
+        )
+        _persist_usage_record(app, record, private=True)
+    except Exception:
+        _log_transcription_metering_failure(app)
 
 
 def _should_enqueue_usage_settlement(

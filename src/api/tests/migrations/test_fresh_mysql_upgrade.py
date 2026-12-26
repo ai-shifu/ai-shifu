@@ -1,10 +1,12 @@
 """Verify a fresh MySQL database upgrades to the single Alembic head."""
 
 import os
+import re
 import subprocess
 import sys
 import textwrap
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -42,6 +44,66 @@ def test_alembic_migrations_have_single_head() -> None:
     heads = ScriptDirectory.from_config(config).get_heads()
 
     assert len(heads) == 1
+
+
+@pytest.mark.parametrize(
+    ("direction", "start", "end", "actions"),
+    [
+        (
+            "upgrade",
+            "85f01d003eae",
+            "4d717f6a35dc",
+            (
+                "ADD COLUMN dictation_enabled SMALLINT NOT NULL DEFAULT '0'",
+                "ADD COLUMN dictation_model_slot VARCHAR(9) NOT NULL DEFAULT '1'",
+                "DROP COLUMN dictation_model;",
+            ),
+        ),
+        (
+            "downgrade",
+            "4d717f6a35dc",
+            "85f01d003eae",
+            (
+                "ADD COLUMN dictation_model VARCHAR(64) NOT NULL DEFAULT ''",
+                "DROP COLUMN dictation_model_slot;",
+                "DROP COLUMN dictation_enabled;",
+            ),
+        ),
+    ],
+)
+def test_course_dictation_offline_mysql_sql(
+    direction: str, start: str, end: str, actions: tuple[str, ...]
+) -> None:
+    script = (
+        _migration_subprocess_script()
+        .replace(
+            "from flask_migrate import upgrade",
+            f"from flask_migrate import {direction}",
+        )
+        .replace(
+            'upgrade("migrations")',
+            f'{direction}("migrations", "{start}:{end}", sql=True)',
+        )
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=API_ROOT,
+        check=False,
+        env={
+            **os.environ,
+            "SQLALCHEMY_DATABASE_URI": "mysql+pymysql://offline:offline@127.0.0.1:9/offline",
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    sql = re.sub(r" COMMENT '[^']*'", "", result.stdout)
+    assert sql.count("ALTER TABLE shifu_") == 6
+    for table in ("shifu_draft_shifus", "shifu_published_shifus"):
+        for action in actions:
+            assert f"ALTER TABLE {table} {action}" in sql
+    assert f"SET version_num='{end}'" in sql
 
 
 def test_mysql_creator_indexes_recover_after_partial_ddl(
@@ -750,6 +812,87 @@ def test_mysql_outline_prompt_migration_recovers_between_alters() -> None:
             assert conn.exec_driver_sql(
                 "SELECT content, llm_system_prompt FROM shifu_published_outline_items"
             ).all() == [("published", ""), ("after", "")]
+    finally:
+        engine.dispose()
+        _drop_temp_database(base_uri, database_name)
+
+
+@pytest.mark.parametrize(
+    "starting_revision",
+    ["cd0e94cc68b1", "98954a1483d0", "90d978906df5", "4d717f6a35dc"],
+)
+def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) -> None:
+    """Preserve explicit settings and never interpret physical IDs as slots."""
+    has_settings = starting_revision == "4d717f6a35dc"
+    expected_settings = (1, "3") if has_settings else (0, "1")
+    base_uri = _get_base_mysql_uri()
+    temp_uri, database_name = _create_temp_database(base_uri)
+    env = {**os.environ, "SQLALCHEMY_DATABASE_URI": temp_uri}
+    script = _migration_subprocess_script()
+    engine = create_engine(temp_uri)
+    tables = ("shifu_draft_shifus", "shifu_published_shifus")
+
+    def upgrade(revision: str) -> None:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script.replace(
+                    'upgrade("migrations")', f'upgrade("migrations", "{revision}")'
+                ),
+            ],
+            cwd=API_ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+    try:
+        upgrade(starting_revision)
+        with engine.begin() as conn:
+            for table_name in tables:
+                courses = Table(table_name, MetaData(), autoload_with=conn)
+                row = {
+                    "shifu_bid": "dictation-migration",
+                    "title": "Keep course",
+                    "llm": "2",
+                    "ask_llm": "4",
+                }
+                if starting_revision == "98954a1483d0":
+                    row["dictation_model"] = "openai/synthetic-prototype"
+                if has_settings:
+                    row.update(dictation_enabled=1, dictation_model_slot="3")
+                # Supply placeholders for older columns lacking SQL defaults.
+                for column in courses.columns:
+                    if column.primary_key or column.nullable or column.server_default:
+                        continue
+                    kind = column.type.python_type
+                    row.setdefault(
+                        column.name,
+                        {str: "", datetime: datetime(2026, 12, 21, tzinfo=UTC)}.get(
+                            kind, 0
+                        ),
+                    )
+                conn.execute(courses.insert(), row)
+        upgrade("head")
+        with engine.connect() as conn:
+            assert conn.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalars().all() == [_get_expected_head()]
+            for table_name in tables:
+                courses = Table(table_name, MetaData(), autoload_with=conn)
+                assert "dictation_model" not in courses.c
+                assert conn.execute(
+                    select(
+                        courses.c.title,
+                        courses.c.llm,
+                        courses.c.ask_llm,
+                        courses.c.dictation_enabled,
+                        courses.c.dictation_model_slot,
+                    )
+                ).one() == ("Keep course", "2", "4", *expected_settings)
     finally:
         engine.dispose()
         _drop_temp_database(base_uri, database_name)

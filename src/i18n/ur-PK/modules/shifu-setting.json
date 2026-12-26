@@ -118,6 +118,11 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "اسے آن کرنے کے بعد، طلبا بطور ڈیفالٹ سیکھنے کے لیے لیکچر موڈ میں داخل ہوں گے۔",
   "defaultListenModeTitle": "بطور ڈیفالٹ سننے کے موڈ میں کھولیں",
+  "dictation": {
+    "enable": "بول کر لکھنے کی سہولت فعال کریں",
+    "model": "بول کر لکھنے کا ماڈل",
+    "unavailable": "اس سائٹ پر بول کر لکھنے کی سہولت فی الحال دستیاب نہیں ہے۔"
+  },
   "draftConflictDescription": "کورس میں {phone} کی طرف سے ترمیم کی گئی ہے، تازہ ترین ریکارڈز حاصل کرنے کے لیے براہ کرم تازہ ترین مواد لوڈ کریں",
   "draftConflictRefresh": "تازہ ترین مواد لوڈ کریں۔",
   "draftConflictTitle": "کورس اپ ڈیٹ ہو گیا۔",

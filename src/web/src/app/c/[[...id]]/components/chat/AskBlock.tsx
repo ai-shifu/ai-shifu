@@ -40,6 +40,12 @@ import {
   resolveCourseCreditInsufficientAudience,
   showCreditInsufficientToast,
 } from '@/lib/credit-insufficient-toast';
+import {
+  DictateButton,
+  DictationFrame,
+} from '@/components/follow-up-dictation/DictationBar';
+import { useDictationEnabled } from '@/components/follow-up-dictation/dictation-availability';
+import { useFollowUpDictation } from '@/components/follow-up-dictation/use-follow-up-dictation';
 import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
@@ -68,6 +74,7 @@ export interface AskBlockProps {
   className?: string;
   isExpanded?: boolean;
   readonlyHistory?: boolean;
+  hasDictationAnchor?: boolean;
   printMode?: boolean;
   forceDesktopSlidePanel?: boolean;
   shifu_bid: string;
@@ -89,6 +96,7 @@ export default function AskBlock({
   className,
   isExpanded = undefined,
   readonlyHistory = false,
+  hasDictationAnchor = false,
   printMode = false,
   forceDesktopSlidePanel = false,
   shifu_bid,
@@ -292,12 +300,12 @@ export default function AskBlock({
     [element_bid, setAskList],
   );
 
-  const handleSendCustomQuestion = useCallback(async () => {
+  async function submitQuestion(draft: string) {
     const submissionMethod = pendingSubmissionMethodRef.current;
     pendingSubmissionMethodRef.current = 'button';
     const question = isLive
-      ? inputValue.trim()
-      : composeLearnerImages(inputValue.trim(), attachedImages);
+      ? draft.trim()
+      : composeLearnerImages(draft.trim(), attachedImages);
     if (imagesUploading) return;
     if (askMode === 'disabled') return;
     if (isLive) {
@@ -561,30 +569,9 @@ export default function AskBlock({
     });
 
     sseRef.current = source;
-  }, [
-    shifu_bid,
-    outline_bid,
-    preview_mode,
-    creditInsufficientAudience,
-    element_bid,
-    inputValue,
-    dismissAskInputFocus,
-    showOutputInProgressToast,
-    finalizeStreamingMessage,
-    replaceStreamingAnswerMessage,
-    setAskList,
-    updateStreamingAnswerMessage,
-    t,
-    mobileStyle,
-    trackEvent,
-    askMode,
-    isLive,
-    liveVoice,
-    liveVoiceSurface,
-    attachedImages,
-    setAttachedImages,
-    imagesUploading,
-  ]);
+  }
+
+  const handleSendCustomQuestion = () => submitQuestion(inputValue);
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
@@ -597,6 +584,7 @@ export default function AskBlock({
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (
         mobileStyle ||
+        !(event.target instanceof HTMLTextAreaElement) ||
         event.key !== 'Enter' ||
         event.shiftKey ||
         event.nativeEvent.isComposing ||
@@ -911,6 +899,46 @@ export default function AskBlock({
     );
   };
 
+  const dictationEnabled = useDictationEnabled();
+  const canDictate =
+    dictationEnabled &&
+    hasDictationAnchor &&
+    expanded &&
+    !printMode &&
+    !readonlyHistory &&
+    askMode !== 'disabled' &&
+    (!isLive ||
+      (liveVoice?.readiness === 'ready' &&
+        liveVoice.state === 'ended' &&
+        !liveVoice.microphonePending &&
+        !liveVoice.textPending));
+  const dictation = useFollowUpDictation({
+    enabled: canDictate && !imagesUploading && !isStreamingRef.current,
+    container: inputWrapperRef,
+    mode: isLive ? 'live_voice' : 'text',
+    target: {
+      shifuBid: shifu_bid,
+      outlineBid: outline_bid,
+      elementBid: element_bid,
+      preview: preview_mode,
+    },
+    value: inputValue,
+    draftRevision: attachedImages,
+    onText: (draft, send) => {
+      setInputValue(draft);
+      if (send) {
+        pendingSubmissionMethodRef.current = 'button';
+        void submitQuestion(draft);
+      }
+    },
+  });
+  const dictateButton = canDictate ? (
+    <DictateButton
+      start={dictation.start}
+      disabled={imagesUploading || isStreamingRef.current}
+    />
+  ) : null;
+
   const renderInput = (extraClass?: string) => {
     if (readonlyHistory || printMode || !expanded || askMode === 'disabled') {
       return null;
@@ -922,7 +950,11 @@ export default function AskBlock({
         ref={inputWrapperRef}
         onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <div dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}>
+        <DictationFrame
+          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
+          textInput={!isLive && canDictate}
+          dictation={dictation}
+        >
           {isLive && liveVoice ? (
             <LiveVoiceAskInput
               controller={liveVoice}
@@ -934,6 +966,7 @@ export default function AskBlock({
                 void handleSendCustomQuestion();
               }}
               mobile={mobileStyle}
+              dictateButton={dictateButton}
             />
           ) : (
             <MarkdownFlowInput
@@ -958,7 +991,8 @@ export default function AskBlock({
               )}
             />
           )}
-        </div>
+          {!isLive && dictateButton}
+        </DictationFrame>
         {isLive && liveVoice ? (
           <LiveVoiceAskControls
             controller={liveVoice}

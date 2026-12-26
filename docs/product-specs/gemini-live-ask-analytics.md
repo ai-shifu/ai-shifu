@@ -152,7 +152,7 @@ with terminal cancellation events: closing before ready cannot prove abandonment
 | `learner_voice_follow_up_attempt`           | Once after discovery classifies accepted input, before minting; an earlier failure emits the attempt before its result | `connection_reason`                     |
 | `learner_voice_follow_up_result`            | Once per attempt: setup and playback ready, pre-connection failure, or cancellation                              | `connection_reason`, `outcome`, `error_code` |
 | `learner_voice_follow_up_session_end`       | Once per connected session after teardown and bounded local turn reconciliation, independent of HTTP persistence | `duration_ms`, `had_exchange`, `end_reason` |
-| `learner_voice_follow_up_text_submit`       | Once per locally accepted explicit text submit, before sending/queueing; not a delivery acknowledgement          | `submission_method`, `interrupted`          |
+| `learner_voice_follow_up_text_submit`       | Once per locally accepted explicit text submit, before sending or queueing, including accepted dictation Send | `submission_method`, `interrupted`          |
 | `learner_voice_follow_up_microphone_result` | Once when an explicit on/off operation settles; editing/navigation may cancel a pending on operation             | `enabled`, `outcome`, `error_code`          |
 | `learner_voice_follow_up_mute_change`       | Once after each deliberate input-only mute or unmute                                                               | `muted`                                     |
 | `learner_voice_follow_up_pause`             | Once when an already connected session transitions from active to paused and capture/playback are stopped        | `reason`                                    |
@@ -301,6 +301,10 @@ active learning attempt's content version. The selected catalog version
 provides the fallback before an attempt starts. This keeps text and Live
 events tied to the interaction the learner can actually start. Existing
 surface eligibility and payloads still apply.
+From dictation deployment, an accepted dictation Send adds one Live text
+submission with `submission_method=button`. Stop only edits the draft.
+Use the environment's dictation deployment timestamp when comparing button
+submission counts across this change.
 
 Readiness exposures begin at the actual readiness-telemetry deployment timestamp
 per environment, without backfill or dual write. Existing attempts still measure

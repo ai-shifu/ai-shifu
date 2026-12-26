@@ -32,6 +32,20 @@ describe('getCourseInfo owner context', () => {
     mockGet.mockReset();
   });
 
+  test.each([true, false, undefined, 'true'])(
+    'only selects compressed uploads for an explicit API capability (%s)',
+    async capability => {
+      mockGet.mockResolvedValue({
+        bid: 'course-1',
+        dictation_enabled: true,
+        dictation_opus: capability,
+      });
+      const course = await getCourseInfo('course-1', false);
+      expect(course.course_dictation_enabled).toBe(true);
+      expect(course.course_dictation_opus).toBe(capability === true);
+    },
+  );
+
   test.each([
     [true, true],
     [false, false],

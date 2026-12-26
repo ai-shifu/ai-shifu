@@ -493,3 +493,104 @@ def test_draft_cloning_and_equality_ignore_retired_teaching_override() -> None:
     assert clone.ask_llm_system_prompt == "Generated Ask context"
     assert clone.eq(outline)
     assert outline.get_str_to_check() == "Lesson Generated Ask context"
+
+
+def test_current_dictation_settings_change_independently_of_pinned_content(
+    app: object,
+    revision_course: tuple[str, str, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flaskr.dao.uow import unit_of_work
+    from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
+    from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
+    from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
+    from flaskr.service.shifu import shifu_draft_funcs as drafts
+
+    course, lesson, body_revision = revision_course
+    author, learner, new_learner = "revision-author", uuid4().hex, uuid4().hex
+    monkeypatch.setattr(drafts, "check_text_with_risk_control", lambda *_a: None)
+    with unit_of_work():
+        DraftShifu.query.filter_by(shifu_bid=course).one().created_user_bid = author
+
+    def save(**fields: object) -> None:
+        drafts.save_shifu_draft_info(
+            app,
+            author,
+            course,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "",
+            **fields,
+        )
+
+    def resolve(user: str, *, preview: bool = False) -> object:
+        return resolve_lesson_source(
+            app,
+            user_bid=user,
+            shifu_bid=course,
+            outline_bid=lesson,
+            preview_mode=preview,
+        )
+
+    def settings(resolved: object) -> tuple[bool, str]:
+        return bool(
+            resolved.course.dictation_enabled
+        ), resolved.course.dictation_model_slot
+
+    assert _publish(app, course, lesson) == body_revision
+    assert settings(resolve(learner)) == (False, "1")
+    assert settings(resolve(author, preview=True)) == (False, "1")
+
+    save(dictation_model_slot="3")
+    choice = resolve(author, preview=True)
+    assert settings(choice) == (False, "3")
+    save(dictation_enabled=True)
+    enabled = resolve(author, preview=True)
+    assert settings(enabled) == (True, "3")
+    assert enabled.source.course_row_id != choice.source.course_row_id
+    assert enabled.source.content_revision == body_revision
+    assert settings(resolve(learner)) == (False, "1")
+
+    _publish(app, course, lesson)
+    first_publication = resolve(learner)
+    assert settings(first_publication) == (True, "3")
+    with unit_of_work():
+        assert stage_lesson_attempt_source(
+            user_bid=learner,
+            shifu_bid=course,
+            outline_bid=lesson,
+            source=first_publication.source,
+        )
+        assert stage_lesson_attempt_source(
+            user_bid=author, shifu_bid=course, outline_bid=lesson, source=enabled.source
+        )
+
+    def current(user: str, *, preview: bool = False) -> tuple[bool, str]:
+        return settings(
+            require_requested_lesson_access(
+                app,
+                user_bid=user,
+                shifu_bid=course,
+                outline_bid=lesson,
+                preview_mode=preview,
+            )
+        )
+
+    save(dictation_enabled=False)
+    assert current(author, preview=True) == (False, "3")
+    assert current(learner) == (True, "3")
+    assert _publish(app, course, lesson) == body_revision
+    assert current(new_learner) == current(learner) == (False, "3")
+    save(dictation_model_slot="1", dictation_enabled=True)
+    assert current(author, preview=True) == (True, "1")
+    assert current(learner) == (False, "3")
+    assert _publish(app, course, lesson) == body_revision
+    assert current(new_learner) == current(learner) == (True, "1")
+    assert resolve(learner).source == first_publication.source
+    assert resolve(author, preview=True).source == enabled.source

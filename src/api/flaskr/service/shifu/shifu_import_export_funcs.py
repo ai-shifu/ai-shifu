@@ -6,6 +6,7 @@ from pathlib import Path
 
 from flask import Flask
 from flaskr.api.llm.model_selection import course_model_selection
+from flaskr.common.numbered_models import DEFAULT_MODEL_INDEX, MODEL_INDEXES
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.check_risk.funcs import check_text_with_risk_control
@@ -136,6 +137,8 @@ def export_shifu(app: Flask, shifu_id: str, file_path: str) -> str:
                 else 0,
                 "llm_system_prompt": shifu_draft.llm_system_prompt,
                 "ask_enabled_status": shifu_draft.ask_enabled_status,
+                "dictation_enabled": bool(shifu_draft.dictation_enabled),
+                "dictation_model_slot": shifu_draft.dictation_model_slot,
                 "ask_llm": shifu_draft.ask_llm,
                 "ask_llm_temperature": float(shifu_draft.ask_llm_temperature)
                 if shifu_draft.ask_llm_temperature
@@ -224,6 +227,15 @@ def import_shifu(
         _import_model_selection(shifu_data, "llm")
         _import_model_selection(shifu_data, "ask_llm")
         ask_provider_config = _extract_import_ask_provider_config(shifu_data)
+        dictation_enabled = shifu_data.get("dictation_enabled", False)
+        dictation_model_slot = shifu_data.get(
+            "dictation_model_slot", DEFAULT_MODEL_INDEX
+        )
+        if (
+            not isinstance(dictation_enabled, bool)
+            or dictation_model_slot not in MODEL_INDEXES
+        ):
+            raise_error("server.shifu.importFileInvalid")
 
         now_time = now_utc()
 
@@ -255,6 +267,10 @@ def import_shifu(
                     "ask_llm_system_prompt", ""
                 )
                 new_shifu.ask_provider_config = ask_provider_config
+                if "dictation_enabled" in shifu_data:
+                    new_shifu.dictation_enabled = dictation_enabled
+                if "dictation_model_slot" in shifu_data:
+                    new_shifu.dictation_model_slot = dictation_model_slot
                 new_shifu.price = Decimal(str(shifu_data.get("price", 0.0)))
                 new_shifu.updated_user_bid = user_id
                 new_shifu.updated_at = now_time
@@ -292,6 +308,8 @@ def import_shifu(
                     ),
                     ask_llm_system_prompt=shifu_data.get("ask_llm_system_prompt", ""),
                     ask_provider_config=ask_provider_config,
+                    dictation_enabled=dictation_enabled,
+                    dictation_model_slot=dictation_model_slot,
                     price=Decimal(str(shifu_data.get("price", 0.0))),
                     deleted=0,
                     created_user_bid=user_id,
@@ -328,6 +346,8 @@ def import_shifu(
                 ),
                 ask_llm_system_prompt=shifu_data.get("ask_llm_system_prompt", ""),
                 ask_provider_config=ask_provider_config,
+                dictation_enabled=dictation_enabled,
+                dictation_model_slot=dictation_model_slot,
                 price=Decimal(str(shifu_data.get("price", 0.0))),
                 deleted=0,
                 created_user_bid=user_id,

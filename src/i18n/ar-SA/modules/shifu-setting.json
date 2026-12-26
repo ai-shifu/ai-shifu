@@ -118,6 +118,11 @@
   "defaultKeyword": "AIGC",
   "defaultListenModeDescription": "عند التفعيل، يبدأ المتعلم هذه الدورة في وضع الاستماع افتراضيًا",
   "defaultListenModeTitle": "الفتح في وضع الاستماع افتراضيًا",
+  "dictation": {
+    "enable": "تفعيل الإملاء الصوتي",
+    "model": "نموذج الإملاء الصوتي",
+    "unavailable": "الإملاء الصوتي غير متاح حاليًا على هذا الموقع."
+  },
   "draftConflictDescription": "عُدّلت هذه الدورة بواسطة {phone}. حمّل أحدث محتوى للاطلاع على أحدث التغييرات.",
   "draftConflictRefresh": "تحميل الأحدث",
   "draftConflictTitle": "تم تحديث الدورة",

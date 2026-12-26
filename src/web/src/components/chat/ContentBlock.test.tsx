@@ -8,6 +8,10 @@ import { uploadLearnerImage } from '@/api/learning';
 import { waitFor } from '@testing-library/react';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 
+jest.mock('@/components/follow-up-dictation/LessonAnswerDictation', () => ({
+  LessonAnswerDictation: () => null,
+}));
+
 jest.mock('@/api/learning', () => ({
   uploadLearnerImage: jest.fn(),
   LESSON_FEEDBACK_INTERACTION_MARKER: 'sys_lesson_feedback_score',

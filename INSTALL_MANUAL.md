@@ -474,6 +474,224 @@ lefthook install
 python scripts/check_dev_tools.py
 ```
 
+## Course dictation
+
+Dictation defaults to off. In `docker/.env` for Compose or `src/api/.env` for
+manual installation, enable it and bind slot 1 to a transcription model.
+
+```dotenv
+DICTATION_ENABLED=true
+DICTATION_MODEL_1_ID=openai/gpt-4o-transcribe
+DICTATION_MODEL_1_NAME=Speech transcription
+DICTATION_MODEL_3_ID=openai/gpt-4o-mini-transcribe
+DICTATION_MODEL_3_NAME=Mini speech transcription
+```
+
+The OpenAI integration shares `OPENAI_API_KEY` and uses `OPENAI_BASE_URL` when
+configured. OpenAI dictation requires an HTTPS base URL, including for local
+proxies. A compatible endpoint must accept multipart WAV at
+`/audio/transcriptions`. An HTTP base URL makes OpenAI dictation slots
+unavailable. The API checks readiness locally, so verify that the vendor
+actually offers every model configured for your deployment.
+
+To offer Qwen dictation, add a slot for a model that supports DashScope's
+completed-recording HTTP API.
+
+```dotenv
+DICTATION_MODEL_2_ID=dashscope/qwen-audio-3.1-asr-flash
+DICTATION_MODEL_2_NAME=Qwen speech transcription
+DASHSCOPE_WORKSPACE_ID=your-beijing-workspace-id
+```
+
+Set `DASHSCOPE_API_KEY` to the shared Model Studio key from the Beijing
+region and `DASHSCOPE_WORKSPACE_ID` to the workspace ID alone. The speech
+endpoint is derived from the workspace ID. `DASHSCOPE_API_BASE` continues to
+configure the text API. To use DashScope by default, put the binding in slot
+1. Choose a compatible model and update its ID to replace the binding after
+the API restarts. See the [Qwen-Audio-ASR HTTP API
+reference](https://www.alibabacloud.com/help/en/model-studio/qwen-audio-asr-http-api).
+
+Slots 1–9 are independent of text and Live voice. Shared keys alone never
+enroll dictation models. Additional IDs can leave gaps or repeat a binding.
+Names are optional and blank names display the configured ID. An absent or
+unusable slot 1 disables dictation for the deployment. Removing another ID
+makes courses using that slot fall back to slot 1 while keeping their saved
+choice. A configured but unusable slot stays unavailable for courses that
+select it.
+
+Restart the API after changing the deployment configuration. Recreate Compose
+containers to load environment-file changes. Teachers then enable dictation
+on each course and may choose an available slot. The default limits are 30
+admitted attempts per learner and 600 across the site in a fixed UTC hour.
+They can be adjusted with `DICTATION_USER_HOURLY_LIMIT` and
+`DICTATION_SITE_HOURLY_LIMIT`, respectively. Dictation requires shared Redis.
+An admitted call uses both allowances, including silence, provider failures,
+timeouts, or cancellations after dispatch. The API admits one call and
+gives the bound adapter up to 30 seconds. Invalid uploads and denied access
+leave both allowances intact.
+
+### Course publication
+
+Publishing applies the dictation switch and model slot to all learners,
+including those who resume an earlier lesson. Teachers can preview draft
+settings with preview permission. Unpublished edits have no effect on the
+published course. Teacher changes take effect on publication without a
+server restart. Course content, progress, history and follow-up permissions
+remain tied to the learner's attempt.
+
+Course and lesson loads determine whether to show the microphone. An open
+page may show an outdated control until the next load or rejection. Every
+upload checks the current publication or authorized draft, even if the
+learner started recording before the change. An admitted request finishes
+with its original model.
+
+| API error | Meaning |
+| --- | --- |
+| `server.learn.dictationDisabled` (4025) | The teacher switched off dictation for the course. |
+| `server.learn.dictationUnavailable` (4026) | Dictation is enabled but the deployment cannot resolve a usable model after applying the slot fallback rules. |
+
+Both errors discard the recording, leave the draft editable and hide the
+dictation microphone until the course reloads. The server makes no provider
+call, reserves no quota and records no usage. The browser shows a localized
+explanation and never retries the upload.
+
+### Audio handling
+
+The browser captures one mono 16 kHz PCM16 recording from 250 milliseconds
+through 120 seconds. Audio stays local until Stop, Send or the recording limit.
+The browser uses the same origin as the lesson. For split deployments, set
+`HOST_URL` to the learner site's origin.
+
+For recordings of at least one second, compatible browsers compress the audio
+locally with Opus at 10 kbit/s. This makes a ten-second upload about 12.6 kB
+instead of 320 kB. Compression is lossy and can change the transcription.
+The API checks the duration, packet sizes and decoded samples before quota
+admission. Both upload formats produce a mono 16 kHz WAV for the selected
+provider.
+
+Deploy all API workers before the Web update. The API image includes
+libopus through FFmpeg. For a native install, install `libopus0` on Debian
+or `opus` on macOS and update the Python requirements.
+
+Only an enabled course with a working decoder advertises
+`dictation_opus: true`. Keep decoder support consistent across workers. For
+rollback, revert the Web build first and let existing pages refresh before
+removing decoder support.
+
+Older clients, older APIs that omit the field, unsupported encoders and
+short recordings continue to use `audio/pcm`. Encoding failures fall back
+locally before upload. A failed upload is never retried in another format.
+
+nginx and the API can use bounded temporary files while receiving a
+multipart upload. They release the files as the request ends.
+An invocation already sent to a provider can finish after the learner leaves.
+The API returns uncached text and omits request and response bodies from
+diagnostics. Recordings and unsubmitted text stay out of durable history,
+traces and analytics. The provider's own retention terms apply on its side.
+
+For a custom reverse proxy, configure its address in `TRUSTED_PROXY_CIDRS`.
+Send the public hostname in `Host`, the external scheme in `X-Forwarded-Proto`
+and any nonstandard public port in `X-Forwarded-Port`. Replace incoming
+forwarding headers at the proxy. The production and development Compose files
+configure the nginx address.
+
+### Transcription metering
+
+Each provider invocation can create one request-level `bill_usage` row with
+`usage_type = 1103` and `billable = 0`, including silence, failure and completion
+after the learner leaves. The row identifies the authorized course, learner,
+lesson attempt, scene and configured provider and model. Usage is recorded
+after the provider returns, including a return after the service deadline.
+If the write fails, the learner's result and quota reservation are independent
+of the write. The API logs `Transcription usage metering persist failed`.
+
+Read `extra.reported_usage` for the six provider quantities. `null` means the
+provider did not report that quantity. `0` is an explicitly reported zero.
+Duration is in milliseconds. The numeric columns used for text and speech
+synthesis billing keep their defaults for transcription. `extra.outcome`
+contains `transcribed`, `no_speech`, or a categorized failure such as `timeout`.
+`provider` and `model` contain configured values. When either exceeds the
+column width, the column contains its prefix and `extra.configured_provider`
+or `extra.configured_model` contains the full configured value.
+
+### Optional live smoke test
+
+Use an isolated test deployment and approved credentials. Publish one test
+lesson with dictation and written follow-ups enabled for each configured reference
+provider, OpenAI and DashScope. Select the corresponding slot in that course.
+With a test learner, start each lesson and obtain an active teaching element ID.
+Set `DICTATION_SMOKE_LEARNER_TOKEN` in the environment with that learner's session
+token. Install `espeak-ng` and `ffmpeg`, then run once for each test course.
+
+```bash
+cd src/api
+python scripts/smoke_dictation.py --live --origin https://dictation-test.example.com \
+  --course TEST_COURSE_ID --lesson TEST_LESSON_ID --anchor TEST_ELEMENT_ID
+```
+
+The script synthesizes the clip locally and checks for usable text without
+printing the transcript. After each run, use a read-only database session on
+the test deployment to inspect the latest row for the test course and learner.
+Confirm the timestamp matches the run, the provider and model match the slot,
+and the production scene is `1203` (`1202` with `--preview`). Allow a brief
+delay for the independent write. Check `reported_usage` for available values.
+
+```sql
+SELECT created_at, provider, model, usage_scene, record_level, billable, extra
+FROM bill_usage
+WHERE usage_type = 1103 AND deleted = 0
+  AND shifu_bid = 'TEST_COURSE_ID' AND user_bid = 'TEST_LEARNER_ID'
+ORDER BY id DESC
+LIMIT 1;
+```
+
+Each run can incur one paid call. The ordinary test suite uses simulated
+providers.
+
+### Copying and importing courses
+
+Course copies and JSON packages carry the draft's dictation switch and saved
+slot number, including when dictation is off or a slot is missing. The
+dictation fields contain only a Boolean switch and a slot string from
+`"1"` through `"9"`. Configure speech providers and credentials separately
+on the destination deployment.
+
+Imports use the destination's slot bindings. If an imported slot is missing,
+the course uses slot 1 while retaining the saved number. Restoring the slot
+and restarting the API restores that selection. A configured slot with an
+unusable binding stays unavailable. When a package omits a dictation field,
+creating a course defaults that field to off or slot 1. Updating a draft keeps
+the corresponding current value. An explicit `false` switches dictation off
+and preserves the saved slot if the package omits it.
+
+### Upgrade from upstream or a dictation prototype
+
+Run the normal database upgrade before starting the replacement API and Web
+services. It joins the upstream and prototype Alembic histories. All existing
+draft and published revisions start with dictation off and slot 1.
+
+For a prototype installation, back up the database before upgrading. If you
+want to restore trial choices, export the existing `id`, `shifu_bid` and
+`dictation_model` columns from `shifu_draft_shifus` and
+`shifu_published_shifus` and keep the old deployment configuration securely.
+The upgrade removes the physical ID column. A downgrade recreates that column
+with empty values. Restore the pre-upgrade backup for a full rollback.
+
+To review SQL for the course settings migration on MySQL, run these commands
+from `src/api` in the configured Flask environment. The starting database
+schema must match the first revision in the range.
+
+```bash
+FLASK_APP=app.py flask db upgrade 85f01d003eae:4d717f6a35dc --sql
+FLASK_APP=app.py flask db downgrade 4d717f6a35dc:85f01d003eae --sql
+```
+
+Replace `FOLLOW_UP_DICTATION_ENABLED` with the new switch and configure
+`DICTATION_MODEL_1_ID` explicitly in place of `FOLLOW_UP_DICTATION_MODEL`.
+Administrators can bind a physical model to several slots. Use the exported
+trial choices to review which slot each course should use, then enable
+dictation, choose the intended slot and publish from Course Settings.
+
 ## Upgrading to numbered models
 
 This applies to latest-image, pinned-release, development Compose and manual installations.

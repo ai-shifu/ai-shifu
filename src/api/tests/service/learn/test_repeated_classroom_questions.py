@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from io import BytesIO
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 import pytest
+from flaskr.api import dictation as adapters
 from flaskr.api import langfuse_markdownflow
+from flaskr.api.dictation import TranscriptionResult
 from flaskr.api.langfuse import MockClient
 from flaskr.dao.uow import unit_of_work
+from flaskr.service.learn import dictation
 from flaskr.service.learn.agent import lesson_entry
 from flaskr.service.learn.agent.rewind import read_turn_record
 from flaskr.service.learn.elements.run_adapter import (
@@ -18,7 +24,11 @@ from flaskr.service.learn.elements.run_adapter import (
 from flaskr.service.learn.host import lesson as host_lesson
 from flaskr.service.learn.learn_dtos import ElementDTO, ElementType
 from flaskr.service.learn.models import LearnGeneratedBlock
+from flaskr.service.shifu.consts import ASK_MODE_DISABLE
+from flaskr.service.shifu.models import DraftShifu
+from flaskr.service.shifu.shifu_publish_funcs import publish_shifu_draft
 from flaskr.service.user.repository import create_user_entity
+from flaskr.service.user.utils import generate_token
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
@@ -42,12 +52,48 @@ runtime_dependencies = published_course.runtime_dependencies
 def test_multiple_deferred_questions_keep_controls_and_individual_answers(
     app: Flask, monkeypatch: pytest.MonkeyPatch, prompts: tuple[str, str]
 ) -> None:
-    course = published_course._seed_course(app)
+    course = published_course._seed_course(app, publish=False)
     with app.app_context(), unit_of_work():
         create_user_entity(
             user_bid=course.user_bid, identify=course.user_bid, nickname="Learner"
         )
+        token = generate_token(app, course.user_bid)
+        draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
+        draft.dictation_enabled = True
+        draft.ask_enabled_status = ASK_MODE_DISABLE
+    publish_shifu_draft(app, course.user_bid, course.course_bid, "", sync_summary=True)
     monkeypatch.setattr(langfuse_markdownflow, "get_langfuse_client", MockClient)
+    send = Mock(
+        side_effect=[TranscriptionResult("Answer A"), TranscriptionResult("Answer B")]
+    )
+    monkeypatch.setitem(adapters._ADAPTERS, "simulated", lambda _read, _model: send)
+    monkeypatch.setitem(app.config, "DICTATION_ENABLED", "true")
+    monkeypatch.setitem(app.config, "DICTATION_MODEL_1_ID", "simulated/transcribe")
+    monkeypatch.setitem(
+        app.extensions, "dictation_catalog", app.extensions["dictation_catalog"]
+    )
+    adapters.register_dictation_catalog(app)
+    redis = Mock()
+    redis.eval.return_value = 1
+    monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)
+    monkeypatch.setattr(dictation, "bounded_redis_client", nullcontext)
+    origin = "https://learn.example.com"
+
+    def upload(element_bid: str, input_kind: str = "interaction") -> dict:
+        return (
+            app.test_client()
+            .post(
+                f"/api/learn/shifu/{course.course_bid}/follow-up/{course.outline_bid}/transcription",
+                data={
+                    "file": (BytesIO(b"\x01\x02" * 4000), "synthetic.pcm", "audio/pcm"),
+                    "anchor_element_bid": element_bid,
+                    "input_kind": input_kind,
+                },
+                base_url=origin,
+                headers={"Origin": origin, "Token": token},
+            )
+            .get_json()
+        )
 
     async def model(
         messages: list[ModelMessage], _info: AgentInfo
@@ -133,14 +179,20 @@ def test_multiple_deferred_questions_keep_controls_and_individual_answers(
                 e for e in history.elements if e.element_type == ElementType.INTERACTION
             ]
 
-    run()
+    streamed = run()
     first, second = controls()
     assert first.element_bid != second.element_bid
     assert [
         first.payload.interaction_question,
         second.payload.interaction_question,
     ] == list(prompts)
-    redisplayed = run("Answer A", anchor=first.element_bid)
+    assert streamed[0].element_bid == first.element_bid
+    assert upload(streamed[0].element_bid, "follow_up")["code"] != 0
+    send.assert_not_called()
+    fresh_transcription = upload(streamed[0].element_bid)
+    assert fresh_transcription.get("data") == {"text": "Answer A"}, fresh_transcription
+    send.assert_called_once()
+    redisplayed = run(fresh_transcription["data"]["text"], anchor=first.element_bid)
     assert len(redisplayed) == 1
     assert redisplayed[0].element_bid != second.element_bid
 
@@ -148,12 +200,22 @@ def test_multiple_deferred_questions_keep_controls_and_individual_answers(
     assert [e.element_bid for e in reloaded] == [first.element_bid, second.element_bid]
     assert json.loads(reloaded[0].payload.user_input)["inputText"] == "Answer A"
     assert not reloaded[1].payload.user_input
+    assert reloaded[1].is_dictation_anchor is True
 
-    run("Answer B", anchor=second.element_bid)
+    assert upload(reloaded[0].element_bid)["code"] != 0
+    redis.eval.assert_called_once()
+    send.assert_called_once()
+    transcription = upload(reloaded[1].element_bid)
+    assert transcription.get("data") == {"text": "Answer B"}, transcription
+    assert send.call_count == 2
+
+    run(transcription["data"]["text"], anchor=second.element_bid)
     assert [json.loads(e.payload.user_input)["inputText"] for e in controls()] == [
         "Answer A",
         "Answer B",
     ]
+    assert upload(second.element_bid)["code"] != 0
+    assert send.call_count == 2
     with app.app_context():
         blocks = (
             LearnGeneratedBlock.query.filter_by(

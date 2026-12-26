@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from threading import Lock, Thread
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit, urlunsplit
 
 from flask import Flask, Response, request
 from flaskr.api.langfuse import get_request_id
@@ -48,8 +47,23 @@ from flaskr.service.learn.gemini_live_token import (
     build_gemini_live_history_message,
     mint_gemini_live_ephemeral_token,
 )
-from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
+from flaskr.service.learn.learn_dtos import (
+    LearnOutlineItemInfoDTO,
+    OutlineType,
+)
 from flaskr.service.learn.learn_funcs import get_outline_item_tree
+from flaskr.service.learn.lesson_request import (
+    lesson_ask_info as _lesson_ask_info,
+)
+from flaskr.service.learn.lesson_request import (
+    load_lesson_anchor as _load_anchor,
+)
+from flaskr.service.learn.lesson_request import (
+    request_user_bid as _request_user_bid,
+)
+from flaskr.service.learn.lesson_request import (
+    require_allowed_origin as _require_allowed_origin,
+)
 from flaskr.service.learn.live_ask_admission import (
     AdmissionRequest,
     AdmissionResult,
@@ -104,17 +118,13 @@ from flaskr.service.learn.live_ask_session_store import (
     touch_live_ask_session,
 )
 from flaskr.service.learn.live_ask_trace import LiveAskTrace
-from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
-from flaskr.service.learn.utils_v2 import get_ask_info_v2
-from flaskr.service.order.consts import LEARN_STATUS_RESET
 from flaskr.service.shifu.api import get_effective_ask_provider_config
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
-from flaskr.service.user.api import is_allowed_oauth_origin, load_user_aggregate
+from flaskr.service.user.api import load_user_aggregate
 from flaskr.util.datetime import to_utc_iso
 from flaskr.util.prompt_loader import load_prompt_template
 from flaskr.util.uuid import generate_id
-from sqlalchemy import or_
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -147,53 +157,6 @@ def _validate_token_deadlines(
         seconds=GEMINI_LIVE_TOKEN_CONNECT_SECONDS
     ):
         raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
-
-
-def _request_user_bid() -> str:
-    user = getattr(request, "user", None)
-    return str(getattr(user, "user_id", "") or "").strip()
-
-
-def _normalize_origin(value: object) -> str:
-    raw = str(value or "").strip().rstrip("/")
-    try:
-        parsed = urlsplit(raw)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.netloc
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.path not in {"", "/"}
-            or parsed.query
-            or parsed.fragment
-        ):
-            return ""
-        return urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
-    except ValueError:
-        return ""
-
-
-def _request_transport_origin() -> str:
-    forwarded_proto = (
-        str(request.headers.get("X-Forwarded-Proto") or request.scheme or "")
-        .split(",", 1)[0]
-        .strip()
-    )
-    return _normalize_origin(f"{forwarded_proto}://{str(request.host or '').strip()}")
-
-
-def _require_allowed_origin(app: Flask) -> str:
-    origin = _normalize_origin(request.headers.get("Origin"))
-    if not origin:
-        raise_param_error("origin")
-    if origin == _request_transport_origin() or is_allowed_oauth_origin(app, origin):
-        return origin
-    if str(app.config.get("ENV", "production") or "").lower() == "development":
-        parsed = urlsplit(origin)
-        if parsed.hostname in {"localhost", "127.0.0.1", "[::1]", "::1"}:
-            return origin
-    raise_param_error("origin")
-    return origin
 
 
 def _find_outline_item(
@@ -230,48 +193,6 @@ def _require_course_access(
         raise_error("server.order.courseNotPaid")
 
 
-def _load_anchor(
-    *,
-    shifu_bid: str,
-    outline_bid: str,
-    user_bid: str,
-    anchor_element_bid: str,
-) -> LearnGeneratedElement:
-    row = (
-        LearnGeneratedElement.query.join(
-            LearnProgressRecord,
-            LearnProgressRecord.progress_record_bid
-            == LearnGeneratedElement.progress_record_bid,
-        )
-        .filter(
-            LearnProgressRecord.user_bid == user_bid,
-            LearnProgressRecord.shifu_bid == shifu_bid,
-            LearnProgressRecord.outline_item_bid == outline_bid,
-            LearnProgressRecord.deleted == 0,
-            LearnProgressRecord.status != LEARN_STATUS_RESET,
-            LearnGeneratedElement.shifu_bid == shifu_bid,
-            LearnGeneratedElement.outline_item_bid == outline_bid,
-            LearnGeneratedElement.user_bid == user_bid,
-            LearnGeneratedElement.event_type == "element",
-            or_(
-                LearnGeneratedElement.element_bid == anchor_element_bid,
-                LearnGeneratedElement.target_element_bid == anchor_element_bid,
-            ),
-            LearnGeneratedElement.deleted == 0,
-            LearnGeneratedElement.status == 1,
-        )
-        .order_by(
-            LearnGeneratedElement.sequence_number.desc(),
-            LearnGeneratedElement.run_event_seq.desc(),
-            LearnGeneratedElement.id.desc(),
-        )
-        .first()
-    )
-    if row is None or not str(row.progress_record_bid or "").strip():
-        raise_param_error("anchor_element_bid")
-    return row
-
-
 def _resolve_live_config(
     app: Flask,
     *,
@@ -281,18 +202,13 @@ def _resolve_live_config(
     preview_mode: bool,
     source: ResolvedLessonSource | None = None,
 ) -> tuple[object, str]:
-    source_options = (
-        {"struct": source.structure, "allow_retired_draft": source.source.preview_mode}
-        if source is not None and source.structure is not None
-        else {}
-    )
-    ask_info = get_ask_info_v2(
+    ask_info = _lesson_ask_info(
         app,
-        shifu_bid,
-        outline_bid,
-        progress_record_bid,
-        source.source.preview_mode if source is not None else preview_mode,
-        **source_options,
+        shifu_bid=shifu_bid,
+        outline_bid=outline_bid,
+        progress_record_bid=progress_record_bid,
+        preview_mode=preview_mode,
+        source=source,
     )
     if ask_info.ask_mode == ASK_MODE_DISABLE:
         raise_param_error("ask")
