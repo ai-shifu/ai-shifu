@@ -4099,8 +4099,19 @@ def test_stream_gateway_completion_preserves_tool_call_chunks(
 
 
 def _use_fake_provider(monkeypatch: object) -> None:
-    """Point the model resolver at a stub provider so chat_llm reaches litellm."""
+    """Use the same stubbed provider frames on the synchronous and async SDK paths."""
     install_llm_routes(monkeypatch, {"gpt-test": ("openai", "gpt-test")})
+
+    async def acompletion(**kwargs: object) -> object:
+        frames = llm.litellm.completion(**kwargs)
+
+        async def replay() -> object:
+            for frame in frames:
+                yield frame
+
+        return replay()
+
+    monkeypatch.setattr(llm.litellm, "acompletion", acompletion, raising=False)
 
 
 @pytest.mark.parametrize("method", ["invoke_llm", "chat_llm"])
@@ -4871,7 +4882,7 @@ async def test_retry_deadline_finalizes_real_gateway_accounting_and_stops_retrie
     monkeypatch.setattr(
         llm,
         "_prepare_litellm_request_kwargs",
-        lambda _provider, _model, _params, kwargs: kwargs,
+        lambda _provider, _model, _params, kwargs, **_options: kwargs,
     )
     monkeypatch.setattr(
         llm, "record_llm_usage", lambda *_args, **kwargs: records.append(kwargs)
