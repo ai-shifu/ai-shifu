@@ -1112,6 +1112,9 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
         pytest.skip(
             "Set RUN_DICTATION_GATEWAY_TESTS=1 to use local Docker and nginx:latest"
         )
+    # The test server listens on loopback and only receives the local gateway.
+    monkeypatch.setitem(lesson.app.config, "TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+    monkeypatch.setitem(lesson.app.config, "ENV", "production")
     docker = shutil.which("docker") or str(Path.home() / ".docker/bin/docker")
     upstream = make_server("127.0.0.1", 0, lesson.app, threaded=True)
     gateway_name = f"dictation-test-{uuid4().hex[:12]}"
@@ -1168,7 +1171,13 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
         origin = f"http://{address}"
         port = int(address.rsplit(":", 1)[1])
         url = f"{origin}/api/learn/shifu/{lesson.course}/follow-up/{lesson.outline}/transcription"
-        headers = {"Origin": origin, "Token": lesson.token}
+        headers = {
+            "Origin": origin,
+            "Token": lesson.token,
+            "Forwarded": "host=unrelated.example",
+            "X-Forwarded-Host": "unrelated.example",
+            "X-Forwarded-Port": "1",
+        }
         fields = {
             "anchor_element_bid": lesson.anchor,
             "preview_mode": "true",
