@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
 from flask import request
+from flaskr.common.client_ip import is_trusted_proxy_request
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.config import get_config
 from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
@@ -45,13 +46,30 @@ def normalize_origin(value: object) -> str:
         return ""
 
 
-def _request_transport_origin() -> str:
+def _request_transport_origin(*, dictation: bool) -> str:
+    if dictation and not is_trusted_proxy_request():
+        return normalize_origin(request.host_url)
     forwarded_proto = (
         str(request.headers.get("X-Forwarded-Proto") or request.scheme or "")
         .split(",", 1)[0]
         .strip()
     )
-    return normalize_origin(f"{forwarded_proto}://{str(request.host or '').strip()}")
+    host = request.host
+    if dictation:
+        # nginx forwards the validated hostname and public port separately.
+        port = request.headers.get("X-Forwarded-Port", "")
+        if port and not (
+            len(port) <= 5
+            and port.isascii()
+            and port.isdigit()
+            and 0 < int(port) <= 65535
+        ):
+            return ""
+        default_port = "443" if forwarded_proto == "https" else "80"
+        has_port = ":" in host and not host.endswith("]")
+        if port and port != default_port and not has_port:
+            host = f"{host}:{port}"
+    return normalize_origin(f"{forwarded_proto}://{host}")
 
 
 def require_allowed_origin(app: Flask, *, allow_oauth_origins: bool = True) -> str:
@@ -59,7 +77,7 @@ def require_allowed_origin(app: Flask, *, allow_oauth_origins: bool = True) -> s
     origin = normalize_origin(request.headers.get("Origin"))
     if not origin:
         raise_param_error("origin")
-    if origin == _request_transport_origin():
+    if origin == _request_transport_origin(dictation=not allow_oauth_origins):
         return origin
     if allow_oauth_origins and is_allowed_oauth_origin(app, origin):
         return origin
