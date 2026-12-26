@@ -15,7 +15,7 @@ from flaskr.api.dictation import TranscriptionResult
 from flaskr.api.langfuse import MockClient
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.learn import dictation
-from flaskr.service.learn.agent import lesson_entry
+from flaskr.service.learn.agent import interaction_history, lesson_entry
 from flaskr.service.learn.agent.rewind import read_turn_record
 from flaskr.service.learn.elements.run_adapter import (
     ListenElementRunAdapter,
@@ -202,10 +202,14 @@ def test_multiple_deferred_questions_keep_controls_and_individual_answers(
     assert not reloaded[1].payload.user_input
     assert reloaded[1].is_dictation_anchor is True
 
-    assert upload(reloaded[0].element_bid)["code"] != 0
-    redis.eval.assert_called_once()
-    send.assert_called_once()
-    transcription = upload(reloaded[1].element_bid)
+    with monkeypatch.context() as scoped:
+        answers = Mock(wraps=interaction_history.structured_user_input)
+        scoped.setattr(interaction_history, "structured_user_input", answers)
+        assert upload(reloaded[0].element_bid)["code"] != 0
+        redis.eval.assert_called_once()
+        send.assert_called_once()
+        transcription = upload(reloaded[1].element_bid)
+        answers.assert_not_called()
     assert transcription.get("data") == {"text": "Answer B"}, transcription
     assert send.call_count == 2
 

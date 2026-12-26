@@ -57,20 +57,34 @@ def resolve_lesson_source(
     shifu_bid: str,
     outline_bid: str,
     preview_mode: bool,
+    authorized_request: ResolvedLessonSource | None = None,
 ) -> ResolvedLessonSource:
-    """Resume the pinned source, or use the requested version for a fresh attempt."""
+    """Resume a pinned source or use current rows for a fresh attempt.
+
+    An authorized request has passed current lesson and preview access checks
+    for this learner in the same request. Never carry it across requests.
+    """
     scope = {"user_bid": user_bid, "shifu_bid": shifu_bid, "outline_bid": outline_bid}
     with app_context_scope(app):
         pinned = load_lesson_attempt_source(**scope)
         source_is_draft = pinned.preview_mode if pinned is not None else preview_mode
-        if source_is_draft:
-            require_shifu_preview_permission(app, user_bid, shifu_bid)
-        resolved = _read_source(
-            shifu_bid=shifu_bid,
-            outline_bid=outline_bid,
-            preview_mode=source_is_draft,
-            pinned=pinned,
-        )
+        if (
+            authorized_request is not None
+            and authorized_request.source.preview_mode == preview_mode
+            and authorized_request.course.shifu_bid == shifu_bid
+            and authorized_request.outline.outline_item_bid == outline_bid
+            and (pinned is None or pinned == authorized_request.source)
+        ):
+            resolved = authorized_request
+        else:
+            if source_is_draft:
+                require_shifu_preview_permission(app, user_bid, shifu_bid)
+            resolved = _read_source(
+                shifu_bid=shifu_bid,
+                outline_bid=outline_bid,
+                preview_mode=source_is_draft,
+                pinned=pinned,
+            )
         progress = find_active_progress_record(**scope)
         return (
             replace(resolved, progress_record_bid=progress.progress_record_bid)
@@ -132,8 +146,10 @@ def _read_source(
         if node is None or structure.bid != shifu_bid:
             raise_error("server.shifu.lessonNotFoundInCourse")
         if not exact:
-            outline = outlines.filter_by(id=node.id, deleted=0, hidden=0).first()
-            course = courses.filter_by(id=structure.id, deleted=0).first()
+            if node.id != outline.id:
+                outline = outlines.filter_by(id=node.id, deleted=0, hidden=0).first()
+            if structure.id != course.id:
+                course = courses.filter_by(id=structure.id, deleted=0).first()
         if (
             outline is None
             or course is None

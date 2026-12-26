@@ -23,12 +23,12 @@ from flaskr.service.learn.elements.history import (
 )
 from flaskr.service.learn.learn_dtos import ElementType
 from flaskr.service.learn.lesson_request import (
-    lesson_ask_info,
     load_lesson_anchor,
     request_user_bid,
     require_allowed_origin,
 )
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
+from flaskr.service.learn.utils_v2 import get_ask_info_v2
 from flaskr.service.order.consts import LEARN_STATUS_COMPLETED, LEARN_STATUS_IN_PROGRESS
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 from markdownflow import InteractionParser
@@ -98,7 +98,9 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
             app, **scope, preview_mode=preview_mode
         )
         # Input eligibility follows the teaching attempt, even after republication.
-        source = resolve_lesson_source(app, **scope, preview_mode=preview_mode)
+        source = resolve_lesson_source(
+            app, **scope, preview_mode=preview_mode, authorized_request=requested
+        )
         progress_statuses = (LEARN_STATUS_IN_PROGRESS,)
         if input_kind == "follow_up":
             progress_statuses += (LEARN_STATUS_COMPLETED,)
@@ -113,13 +115,8 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         if input_kind == "interaction":
             _require_answer_input(anchor)
         elif (
-            lesson_ask_info(
-                app,
-                shifu_bid=shifu_bid,
-                outline_bid=outline_bid,
-                progress_record_bid=anchor.progress_record_bid,
-                preview_mode=preview_mode,
-                source=source,
+            get_ask_info_v2(
+                app, shifu_bid, outline_bid, anchor.progress_record_bid, resolved=source
             ).ask_mode
             == ASK_MODE_DISABLE
         ):

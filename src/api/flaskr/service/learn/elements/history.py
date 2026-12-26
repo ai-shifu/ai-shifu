@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
-from flaskr.service.learn.agent.interaction_history import project_interaction_inputs
+from flaskr.service.learn.agent.interaction_history import (
+    project_interaction_inputs,
+    repeated_control_aliases,
+)
 from flaskr.service.learn.const import CONTEXT_INTERACTION_NEXT
 from flaskr.service.learn.elements.legacy_record_builder import (
     LegacyLearnRecord,
@@ -130,45 +133,51 @@ def _load_interaction_user_input_by_block_bid(
             if block.progress_record_bid
         )
     if scopes:
-        turn_blocks = (
-            LearnGeneratedBlock.query.filter(
-                or_(
-                    *[
-                        and_(
-                            LearnGeneratedBlock.user_bid == user,
-                            LearnGeneratedBlock.shifu_bid == course,
-                            LearnGeneratedBlock.outline_item_bid == lesson,
-                            LearnGeneratedBlock.progress_record_bid == progress,
-                        )
-                        for user, course, lesson, progress in sorted(scopes)
-                    ]
-                ),
-                LearnGeneratedBlock.type.notin_(
-                    [BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE]
-                ),
-                LearnGeneratedBlock.deleted == 0,
-                LearnGeneratedBlock.status == 1,
-            )
-            .options(
-                load_only(
-                    LearnGeneratedBlock.generated_block_bid,
-                    LearnGeneratedBlock.user_bid,
-                    LearnGeneratedBlock.shifu_bid,
-                    LearnGeneratedBlock.outline_item_bid,
-                    LearnGeneratedBlock.progress_record_bid,
-                    LearnGeneratedBlock.block_content_conf,
-                    LearnGeneratedBlock.position,
-                )
-            )
-            .order_by(LearnGeneratedBlock.position.asc(), LearnGeneratedBlock.id.asc())
-            .all()
-        )
+        turn_blocks = _load_turn_blocks(scopes)
         interaction_user_input_by_block_bid.update(
             project_interaction_inputs(
                 turn_blocks, rows, repeated_controls=repeated_controls
             )
         )
     return interaction_user_input_by_block_bid
+
+
+def _load_turn_blocks(
+    scopes: set[tuple[str, str, str, str]],
+) -> list[LearnGeneratedBlock]:
+    return (
+        LearnGeneratedBlock.query.filter(
+            or_(
+                *[
+                    and_(
+                        LearnGeneratedBlock.user_bid == user,
+                        LearnGeneratedBlock.shifu_bid == course,
+                        LearnGeneratedBlock.outline_item_bid == lesson,
+                        LearnGeneratedBlock.progress_record_bid == progress,
+                    )
+                    for user, course, lesson, progress in sorted(scopes)
+                ]
+            ),
+            LearnGeneratedBlock.type.notin_(
+                [BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE]
+            ),
+            LearnGeneratedBlock.deleted == 0,
+            LearnGeneratedBlock.status == 1,
+        )
+        .options(
+            load_only(
+                LearnGeneratedBlock.generated_block_bid,
+                LearnGeneratedBlock.user_bid,
+                LearnGeneratedBlock.shifu_bid,
+                LearnGeneratedBlock.outline_item_bid,
+                LearnGeneratedBlock.progress_record_bid,
+                LearnGeneratedBlock.block_content_conf,
+                LearnGeneratedBlock.position,
+            )
+        )
+        .order_by(LearnGeneratedBlock.position.asc(), LearnGeneratedBlock.id.asc())
+        .all()
+    )
 
 
 def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -> str:
@@ -258,11 +267,15 @@ def is_pending_lesson_answer(anchor: LearnGeneratedElement) -> bool:
     # Reloaded history keeps the first element ID for a question that is
     # reissued. Require a proven alias on the latest turn in this attempt.
     controls = load_attempt_interaction_rows(anchor)
-    repeated_controls: dict[str, dict[str, str]] = {}
-    _load_interaction_user_input_by_block_bid(
-        controls, repeated_controls=repeated_controls
+    attempt = (
+        anchor.user_bid,
+        anchor.shifu_bid,
+        anchor.outline_item_bid,
+        anchor.progress_record_bid,
     )
-    aliases = repeated_controls.get(anchor.progress_record_bid, {})
+    aliases = repeated_control_aliases(_load_turn_blocks({attempt}), controls).get(
+        anchor.progress_record_bid, {}
+    )
     anchor_bid = anchor.target_element_bid or anchor.element_bid
     original_bid = aliases.get(anchor_bid, anchor_bid)
     return any(

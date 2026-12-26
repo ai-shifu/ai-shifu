@@ -488,6 +488,135 @@ def _publish(lesson: Lesson) -> None:
     publish_shifu_draft(lesson.app, lesson.owner, lesson.course, "", sync_summary=True)
 
 
+@pytest.mark.parametrize("lesson", [False, True], indirect=True)
+@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
+def test_upload_reads_the_unchanged_lesson_structure_once(
+    lesson: Lesson, kind: str
+) -> None:
+    with lesson.app.app_context(), unit_of_work():
+        engine = db.engine
+        course = DraftShifu if lesson.preview else PublishedShifu
+        course.query.filter_by(
+            shifu_bid=lesson.course
+        ).one().ask_enabled_status = ASK_MODE_ENABLE
+    reads = []
+    outlines = []
+    permissions = []
+
+    def capture(
+        _connection: object, _cursor: object, statement: str, *_args: object
+    ) -> None:
+        sql = statement.lower()
+        if "shifu_log_draft_structs" in sql or "shifu_log_published_structs" in sql:
+            reads.append(sql)
+        if "shifu_draft_outline_items" in sql or "shifu_published_outline_items" in sql:
+            outlines.append(sql)
+        if "ai_course_auth" in sql:
+            permissions.append(sql)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert lesson.upload(input_kind=kind).get_json()["data"] == {
+            "text": "Editable text."
+        }
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert len(reads) == 1
+    assert len(outlines) == 1
+    assert len(permissions) == int(lesson.preview)
+    lesson.provider.assert_called_once()
+    lesson.redis.eval.assert_called_once()
+
+
+def test_follow_up_respects_the_retained_chapter_and_lesson_override(
+    lesson: Lesson,
+) -> None:
+    from flaskr.service.shifu.models import DraftOutlineItem, LogDraftStruct
+    from flaskr.service.shifu.shifu_history_manager import HistoryItem
+
+    with lesson.app.app_context(), unit_of_work():
+        chapter = DraftOutlineItem(
+            shifu_bid=lesson.course,
+            outline_item_bid=uuid4().hex,
+            ask_enabled_status=ASK_MODE_ENABLE,
+        )
+        db.session.add(chapter)
+        db.session.flush()
+        structure = LogDraftStruct.query.filter_by(shifu_bid=lesson.course).one()
+        root = HistoryItem.from_json(structure.struct)
+        root.children = [
+            HistoryItem(
+                type="outline",
+                id=chapter.id,
+                bid=chapter.outline_item_bid,
+                children=root.children,
+            )
+        ]
+        structure.struct = root.to_json()
+    assert lesson.upload(input_kind="follow_up").get_json()["code"] == 0
+    _usage_rows(lesson, 1)
+    with lesson.app.app_context(), unit_of_work():
+        leaf = DraftOutlineItem.query.filter_by(outline_item_bid=lesson.outline).one()
+        leaf.ask_enabled_status = ASK_MODE_DISABLE
+    assert lesson.upload(input_kind="follow_up").get_json()["code"] != 0
+    lesson.provider.assert_called_once()
+    lesson.redis.eval.assert_called_once()
+
+
+@pytest.mark.parametrize("hidden", ["neither", "latest", "bound"])
+def test_structured_lesson_keeps_its_bound_rows_and_checks_visibility(
+    lesson: Lesson, hidden: str
+) -> None:
+    from flaskr.service.shifu.models import DraftOutlineItem
+
+    with lesson.app.app_context(), unit_of_work():
+        bound = DraftOutlineItem.query.filter_by(shifu_bid=lesson.course).one()
+        bound.hidden = int(hidden == "bound")
+        db.session.add_all(
+            [
+                DraftShifu(
+                    shifu_bid=lesson.course,
+                    created_user_bid=lesson.owner,
+                    dictation_enabled=False,
+                ),
+                DraftOutlineItem(
+                    shifu_bid=lesson.course,
+                    outline_item_bid=lesson.outline,
+                    hidden=int(hidden == "latest"),
+                ),
+            ]
+        )
+    response = lesson.upload().get_json()
+    if hidden == "neither":
+        assert response.get("data") == {"text": "Editable text."}
+        assert lesson.provider.call_args.args[0] == "selected"
+    else:
+        assert response["code"] == ERROR_CODE["server.shifu.lessonNotFoundInCourse"]
+        lesson.provider.assert_not_called()
+        lesson.redis.eval.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
+def test_published_upload_still_checks_permission_for_a_retained_draft(
+    lesson: Lesson, kind: str
+) -> None:
+    with lesson.app.app_context(), unit_of_work():
+        course = DraftShifu.query.filter_by(shifu_bid=lesson.course).one()
+        course.ask_enabled_status = ASK_MODE_ENABLE
+    _publish(lesson)
+    assert lesson.upload(preview_mode="false", input_kind=kind).get_json()["code"] == 0
+    _usage_rows(lesson, 1)
+    with lesson.app.app_context(), unit_of_work():
+        auth = AiCourseAuth.query.filter_by(
+            course_id=lesson.course, user_id=lesson.learner
+        ).one()
+        auth.status = 0
+    rejected = lesson.upload(preview_mode="false", input_kind=kind).get_json()
+    assert rejected["code"] == ERROR_CODE["server.shifu.noPermission"]
+    lesson.redis.eval.assert_called_once()
+    lesson.provider.assert_called_once()
+
+
 @pytest.mark.parametrize("lesson", [False], indirect=True)
 @pytest.mark.parametrize("kind", ["interaction", "follow_up"])
 def test_publication_controls_both_inputs_without_restarting_the_attempt(
