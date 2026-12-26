@@ -109,6 +109,10 @@ def test_each_app_gets_its_own_open_id(app: Flask) -> None:
         try:
             aggregate = load_user_aggregate(user_bid)
             assert aggregate.wechat_open_id_for_app(PLATFORM_APP) == "o_platform"
+            assert (
+                aggregate.wechat_open_id_for_app(PLATFORM_APP, strict=True)
+                == "o_platform"
+            )
             assert aggregate.wechat_open_id_for_app(CREATOR_APP) == "o_creator"
             assert aggregate.wechat_open_id == "o_platform"
         finally:
@@ -147,6 +151,7 @@ def test_asking_about_any_binding_accepts_another_apps_subject(app: Flask) -> No
             aggregate = load_user_aggregate(user_bid)
             assert aggregate.wechat_open_id_for_app(PLATFORM_APP) == "o_creator"
             assert aggregate.wechat_open_id == "o_creator"
+            assert aggregate.wechat_open_id_for_app(PLATFORM_APP, strict=True) == ""
         finally:
             _cleanup(user_bid)
 

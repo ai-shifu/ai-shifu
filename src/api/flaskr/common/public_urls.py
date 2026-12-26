@@ -56,9 +56,12 @@ def build_wechatpay_notify_url() -> str:
     return build_public_url(_api_path("/callback/wechatpay-notify"))
 
 
-def build_stripe_learner_result_url(*, canceled: bool = False) -> str:
-    """Build stripe learner result URL."""
-    return _with_canceled(build_public_url(STRIPE_LEARNER_RESULT_PATH), canceled)
+def build_stripe_learner_result_url(
+    *, checkout_origin: str = "", canceled: bool = False
+) -> str:
+    """Return the browser to its verified checkout origin or the public site."""
+    origin = checkout_origin or resolve_public_origin()
+    return _with_canceled(f"{origin}{STRIPE_LEARNER_RESULT_PATH}", canceled)
 
 
 def build_stripe_billing_result_url(*, canceled: bool = False) -> str:

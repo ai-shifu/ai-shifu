@@ -50,7 +50,6 @@ class Deps:
 
     memory: dict[str, Any]  # session scope (mutated in place)
     user_memory: dict[str, Any]  # user scope (mutated in place)
-    listen_mode: bool = False
     uses_syntax: bool = False
     memory_updates: list[tuple[str, str, Any]] = field(
         default_factory=list

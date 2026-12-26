@@ -3,10 +3,15 @@ import { render } from '@testing-library/react';
 import RuntimeConfigInitializer from './RuntimeConfigInitializer';
 
 let mockFaviconUrl = '';
+let mockPathname: string | null = '/';
 const mockInitializeEnvData = jest.fn();
 
+jest.mock('next/navigation', () => ({
+  usePathname: () => mockPathname,
+}));
+
 jest.mock('@/lib/initialize-runtime-config', () => ({
-  initializeEnvData: () => mockInitializeEnvData(),
+  initializeEnvData: (pathname?: string) => mockInitializeEnvData(pathname),
 }));
 
 jest.mock('@/store', () => ({
@@ -17,6 +22,7 @@ jest.mock('@/store', () => ({
 describe('runtime site favicon', () => {
   beforeEach(() => {
     mockFaviconUrl = '';
+    mockPathname = '/';
     mockInitializeEnvData.mockReset();
     document.head.innerHTML = '';
   });
@@ -67,5 +73,31 @@ describe('runtime site favicon', () => {
     rerender(<RuntimeConfigInitializer />);
 
     expect(document.head.querySelector("link[rel='icon']")).toBeNull();
+  });
+
+  test('reinitializes runtime config when navigating between courses', () => {
+    mockPathname = '/';
+    const { rerender } = render(<RuntimeConfigInitializer />);
+    expect(mockInitializeEnvData).toHaveBeenCalledTimes(1);
+    expect(mockInitializeEnvData).toHaveBeenLastCalledWith('/');
+
+    mockPathname = '/admin';
+    rerender(<RuntimeConfigInitializer />);
+    expect(mockInitializeEnvData).toHaveBeenCalledTimes(1);
+
+    mockPathname = '/c/course-a';
+    rerender(<RuntimeConfigInitializer />);
+    expect(mockInitializeEnvData).toHaveBeenCalledTimes(2);
+    expect(mockInitializeEnvData).toHaveBeenLastCalledWith('/c/course-a');
+
+    mockPathname = '/c/course-b';
+    rerender(<RuntimeConfigInitializer />);
+    expect(mockInitializeEnvData).toHaveBeenCalledTimes(3);
+    expect(mockInitializeEnvData).toHaveBeenLastCalledWith('/c/course-b');
+
+    mockPathname = '/';
+    rerender(<RuntimeConfigInitializer />);
+    expect(mockInitializeEnvData).toHaveBeenCalledTimes(4);
+    expect(mockInitializeEnvData).toHaveBeenLastCalledWith('/');
   });
 });

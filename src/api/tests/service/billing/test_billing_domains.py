@@ -259,20 +259,31 @@ class TestBillingDomains:
         assert sibling.status == BILLING_DOMAIN_BINDING_STATUS_DISABLED
 
     def test_with_shifu_context_resolves_creator_from_custom_domain_host(
-        self, billing_domain_client: object
+        self, billing_domain_client: object, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         client = billing_domain_client["client"]
+        app = billing_domain_client["app"]
 
         direct_response = client.get(
             "/_domain-context",
             headers={"Host": "academy.example.com"},
         )
+        untrusted_forwarded_response = client.get(
+            "/_domain-context",
+            headers={
+                "Host": "localhost",
+                "X-Forwarded-Host": "ACADEMY.EXAMPLE.COM:443",
+            },
+            environ_base={"REMOTE_ADDR": "127.0.0.1"},
+        )
+        monkeypatch.setitem(app.config, "TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
         forwarded_response = client.get(
             "/_domain-context",
             headers={
                 "Host": "localhost",
                 "X-Forwarded-Host": "ACADEMY.EXAMPLE.COM:443",
             },
+            environ_base={"REMOTE_ADDR": "127.0.0.1"},
         )
         disabled_response = client.get(
             "/_domain-context",
@@ -280,6 +291,7 @@ class TestBillingDomains:
         )
 
         assert direct_response.get_json(force=True)["creator_bid"] == "creator-1"
+        assert untrusted_forwarded_response.get_json(force=True)["creator_bid"] is None
         assert forwarded_response.get_json(force=True)["creator_bid"] == "creator-1"
         assert disabled_response.get_json(force=True)["creator_bid"] is None
 

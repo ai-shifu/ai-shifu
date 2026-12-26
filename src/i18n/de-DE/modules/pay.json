@@ -44,5 +44,6 @@
   "wechatJsapiHint": "Die WeChat-Zahlung wird in der aktuellen WeChat-Sitzung gestartet.",
   "wechatJsapiPay": "Mit WeChat bezahlen",
   "wechatJsapiUnavailable": "WeChat Pay ist nur innerhalb von WeChat verfügbar.",
-  "wechatPay": "WeChat Pay"
+  "wechatPay": "WeChat Pay",
+  "wechatScanQrHint": "Scannen Sie diesen QR-Code mit WeChat auf einem anderen Gerät, um die Zahlung abzuschließen."
 }

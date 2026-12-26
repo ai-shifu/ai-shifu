@@ -1,8 +1,7 @@
-# Screens (HTML visuals) for a plain renderer
+# Self-contained HTML visuals
 
-The host renders your HTML without preloaded libraries. When a visual helps, keep it simple and self-contained:
+Follow the author's directions. Use a simple HTML visual when it clarifies a relationship.
 
-- One screen = one root `<div>` with inline styles only; no external assets, no frameworks, no `<script>`.
-- Size in `em` from a root `font-size:clamp(12px,calc(100vw/48),3vh)`; fill the width, keep content compact; never `overflow:hidden`.
-- Text inside HTML is plain text; narration and explanations are Markdown outside the screen.
-- If the host cannot show HTML at all, describe the visual in one Markdown sentence instead of skipping the point.
+- Use one root `<div>` with inline styles only. Do not use external assets, frameworks or `<script>` blocks.
+- Size in `em` from a root `font-size:clamp(12px,calc(100vw/48),3vh)`. Fill the width, keep content compact and never use `overflow:hidden`.
+- Use plain text inside HTML. Explain the key point in Markdown outside the visual so the explanation stands on its own.

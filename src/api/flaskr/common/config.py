@@ -1189,7 +1189,7 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         type=list,
         description=(
             "Comma-separated nginx/CDN proxy networks allowed to supply "
-            "X-Forwarded-For; empty trusts no proxy"
+            "X-Forwarded-For and X-Forwarded-Host; empty trusts no proxy"
         ),
         group="network",
         validator=validate_trusted_proxy_cidrs,

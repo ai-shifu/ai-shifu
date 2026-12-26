@@ -222,6 +222,15 @@ class ProductionImageTests(unittest.TestCase):
                 "platform": "linux/amd64",
                 "config_digest": CONFIG,
             }
+        daemon.assert_any_call(
+            "run",
+            "--rm",
+            "--entrypoint",
+            "python",
+            "local:api",
+            "-c",
+            "import flask, gunicorn, celery, greenlet, cryptography, pydantic_core",
+        )
         calls = [entry.args for entry in daemon.call_args_list]
         startup = next(args for args in calls if args[:2] == ("run", "-d"))
         assert startup[-1] == "local:api"

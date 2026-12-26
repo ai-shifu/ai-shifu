@@ -13,7 +13,9 @@ from functools import wraps
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
+
+    from flask import Flask
 
 _context_local = threading.local()
 
@@ -66,6 +68,17 @@ def apply_shifu_context_snapshot(snapshot: dict[str, object] | None) -> None:
         _context_local.shifu_bid = snapshot.get("shifu_bid")
     if "shifu_creator_bid" in snapshot:
         _context_local.shifu_creator_bid = snapshot.get("shifu_creator_bid")
+
+
+@contextlib.contextmanager
+def without_shifu_context() -> Iterator[None]:
+    """Keep course-scoped config extensions out of domain and platform reads."""
+    previous = get_shifu_context_snapshot()
+    clear_shifu_context()
+    try:
+        yield
+    finally:
+        apply_shifu_context_snapshot(previous)
 
 
 def _get_shifu_creator_bid_cached(app: object, shifu_bid: str) -> str | None:
@@ -149,12 +162,45 @@ def _resolve_host_creator_bid(app: object, host: str) -> str | None:
         return None
 
 
-def _extract_request_host(request: object) -> str | None:
-    forwarded_host = str(request.headers.get("X-Forwarded-Host", "") or "").strip()
-    if forwarded_host:
-        return forwarded_host.split(",", 1)[0].strip()
-    request_host = str(getattr(request, "host", "") or "").strip()
-    return request_host or None
+def require_domain_course_access(
+    app: Flask, domain_owner_bid: str, course_creator_bid: str | None, shifu_bid: str
+) -> None:
+    """Apply the dashboard's view permission to the account bound to the host."""
+    if domain_owner_bid == course_creator_bid:
+        return
+
+    from flaskr.service.common.models import raise_error
+
+    if not course_creator_bid or not shifu_bid:
+        raise_error("server.shifu.shifuNotFound")
+    try:
+        from flaskr.service.shifu.funcs import shifu_permission_verification
+
+        if shifu_permission_verification(app, domain_owner_bid, shifu_bid, "view"):
+            return
+    except Exception:
+        # Runtime config may fall back on optional billing errors, never on access.
+        app.logger.exception("Failed to verify domain course access")
+    raise_error("server.shifu.shifuNotFound")
+
+
+def get_request_host() -> str:
+    """Read the same ingress host for course access, runtime config and checkout.
+
+    Ignore ``X-Forwarded-Host`` unless the immediate TCP peer matches
+    ``TRUSTED_PROXY_CIDRS`` so untrusted clients cannot spoof the checkout site.
+    """
+    from flask import has_request_context, request
+
+    from flaskr.common.client_ip import is_trusted_proxy_request
+
+    if not has_request_context():
+        return ""
+    if is_trusted_proxy_request(request):
+        forwarded_host = str(request.headers.get("X-Forwarded-Host", "") or "").strip()
+        if forwarded_host:
+            return forwarded_host.split(",", 1)[0].strip()
+    return str(request.host or "").strip()
 
 
 def with_shifu_context(
@@ -167,8 +213,7 @@ def with_shifu_context(
       - query parameters: request.args["shifu_bid"]
       - JSON body: shifu_bid or course_id
 
-    A custom resolver can be provided via resolve_shifu_bid, which receives
-    the wrapped function's *args and **kwargs.
+    An explicit resolver determines the course and may reject invalid input.
     """
 
     def decorator(func: Callable) -> Callable:
@@ -182,14 +227,9 @@ def with_shifu_context(
 
             clear_shifu_context()
 
-            shifu_bid: str | None = None
             if resolve_shifu_bid is not None:
-                try:
-                    shifu_bid = resolve_shifu_bid(*args, **kwargs)
-                except Exception:
-                    shifu_bid = None
-
-            if not shifu_bid:
+                shifu_bid = resolve_shifu_bid(*args, **kwargs)
+            else:
                 view_args = getattr(request, "view_args", {}) or {}
                 shifu_bid = (
                     view_args.get("shifu_bid")
@@ -207,25 +247,24 @@ def with_shifu_context(
             if shifu_bid:
                 app = None
                 creator_bid = None
-                # Context population failures should not break the endpoint.
+                # Preserve the requested ID even when its owner cannot be resolved.
                 with contextlib.suppress(Exception):
                     app = current_app._get_current_object()
                     creator_bid = _get_shifu_creator_bid_cached(app, shifu_bid)
-                    set_shifu_context(shifu_bid, creator_bid)
-                if app is not None and creator_bid:
+                set_shifu_context(shifu_bid, creator_bid)
+                if app is not None:
                     host_creator_bid = _resolve_host_creator_bid(
-                        app, _extract_request_host(request) or ""
+                        app, get_request_host()
                     )
-                    if host_creator_bid and host_creator_bid != creator_bid:
-                        from flaskr.service.common.models import raise_error
-
-                        raise_error("server.shifu.shifuNotFound")
+                    if host_creator_bid:
+                        require_domain_course_access(
+                            app, host_creator_bid, creator_bid, shifu_bid
+                        )
             else:
                 # Host-based context is best effort for custom domain routing.
                 with contextlib.suppress(Exception):
                     app = current_app._get_current_object()
-                    host = _extract_request_host(request)
-                    creator_bid = _resolve_host_creator_bid(app, host or "")
+                    creator_bid = _resolve_host_creator_bid(app, get_request_host())
                     if creator_bid:
                         set_shifu_context(None, creator_bid)
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import dns.resolver
+from flaskr.common.shifu_context import get_request_host, without_shifu_context
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import raise_error, raise_param_error
@@ -39,6 +40,7 @@ from .dtos import (
 )
 from .entitlements import resolve_creator_entitlement_state
 from .models import BillingDomainBinding
+from .primitives import is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .value_objects import JsonObjectMap
 
@@ -209,7 +211,7 @@ def verify_domain_binding(
 def resolve_creator_bid_by_host(app: Flask, host: object) -> str | None:
     """Resolve a verified creator custom domain back to creator_bid."""
     normalized_host = normalize_domain_host(host, strict=False)
-    if not normalized_host or _is_official_host(normalized_host):
+    if not normalized_host or is_official_host(normalized_host):
         return None
 
     with app.app_context():
@@ -276,7 +278,7 @@ def resolve_runtime_domain_result(
     """Return runtime-config domain metadata for the current request host."""
     normalized_host = normalize_domain_host(host, strict=False)
     normalized_creator_bid = _normalize_bid(creator_bid)
-    if not normalized_host or _is_official_host(normalized_host):
+    if not normalized_host or is_official_host(normalized_host):
         return RuntimeBillingDomainDTO(
             request_host=normalized_host or None,
             matched=False,
@@ -333,37 +335,43 @@ def resolve_runtime_domain_result(
         )
 
 
-def _is_official_host(host: str) -> bool:
-    """Keep the configured official origin outside customer domain routing."""
-    official_host = normalize_domain_host(get_config("HOST_URL", ""), strict=False)
-    return bool(official_host and host == official_host)
+def resolve_checkout_domain(app: Flask) -> RuntimeBillingDomainDTO | None:
+    """Resolve the verified checkout host and its account from one binding."""
+    host = get_request_host()
+    with without_shifu_context():
+        if not host or not is_billing_enabled():
+            return None
+        domain = resolve_runtime_domain_result(app, host)
+    return domain if domain.is_custom_domain else None
+
+
+def resolve_checkout_creator_bid(app: Flask) -> str:
+    """Select the effective domain account, leaving platform checkout unscoped."""
+    domain = resolve_checkout_domain(app)
+    return str(domain.creator_bid or "") if domain else ""
+
+
+def is_official_host(host: str) -> bool:
+    """Identify the configured platform site independently of course settings."""
+    with without_shifu_context():
+        official_host = _normalized_hostname(get_config("HOST_URL", ""))
+    return bool(official_host and _normalized_hostname(host) == official_host)
+
+
+def _normalized_hostname(value: object) -> str:
+    """Extract the hostname even for official sites using localhost or an IP."""
+    raw = str(value or "").strip()
+    parsed = urlsplit(raw if "://" in raw else f"//{raw}")
+    host = (parsed.hostname or "").strip().rstrip(".").lower()
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return ""
 
 
 def normalize_domain_host(value: object, *, strict: bool = True) -> str:
     """Normalize a host string into a lowercase custom-domain host."""
-    raw = str(value or "").strip()
-    if not raw:
-        if strict:
-            raise_param_error("host")
-        return ""
-
-    candidate = raw
-    if "://" not in candidate:
-        candidate = f"//{candidate}"
-    parsed = urlsplit(candidate)
-    host = str(parsed.hostname or "").strip().rstrip(".").lower()
-    if not host:
-        if strict:
-            raise_param_error("host")
-        return ""
-
-    try:
-        normalized_host = host.encode("idna").decode("ascii")
-    except UnicodeError:
-        if strict:
-            raise_param_error("host")
-        return ""
-
+    normalized_host = _normalized_hostname(value)
     if _is_invalid_host(normalized_host):
         if strict:
             raise_param_error("host")
@@ -633,7 +641,7 @@ def _serialize_domain_binding(
             custom_domain_enabled
             and row.status == BILLING_DOMAIN_BINDING_STATUS_VERIFIED
             and row.ssl_status == BILLING_DOMAIN_SSL_STATUS_ACTIVE
-            and not _is_official_host(normalize_domain_host(row.host, strict=False))
+            and not is_official_host(row.host)
         ),
         metadata=metadata.to_metadata_json(),
     )

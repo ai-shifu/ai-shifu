@@ -50,22 +50,27 @@ def wechatpay_provider(monkeypatch: pytest.MonkeyPatch) -> _RecordingProvider:
     return provider
 
 
-def _make_order(creator_bid: str = "") -> Order:
+def _make_order(merchant: str = "") -> Order:
     return Order(
         order_bid="order-jsapi-openid",
         shifu_bid="shifu-jsapi-openid",
         user_bid="user-jsapi-openid",
-        creator_bid=creator_bid,
+        creator_bid="course-owner",
+        payment_creator_bid=merchant,
+        payment_integration_bid="integration" if merchant else "",
         payable_price=Decimal("10.00"),
         paid_price=Decimal("10.00"),
         status=ORDER_STATUS_INIT,
     )
 
 
-def _generate(app: Flask, creator_bid: str = "") -> object:
+def _generate(app: Flask, merchant: str = "") -> object:
     return order_funs._generate_wechatpay_charge(
         app=app,
-        buy_record=_make_order(creator_bid),
+        buy_record=_make_order(merchant),
+        integration=SimpleNamespace(public_config={"app_id": "wx-creator-app"})
+        if merchant
+        else None,
         course=SimpleNamespace(bid="shifu-jsapi-openid", title="Course"),
         channel="wx_pub",
         client_ip="127.0.0.1",
@@ -83,13 +88,12 @@ class _UserStub:
         self._open_ids = open_ids
         self.requested_app_ids: list[str] = []
 
-    def wechat_open_id_for_app(self, app_id: str = "") -> str | None:
+    def wechat_open_id_for_app(
+        self, app_id: str = "", *, strict: bool = False
+    ) -> str | None:
+        assert strict
         self.requested_app_ids.append(app_id)
         return self._open_ids.get(app_id)
-
-    @property
-    def wechat_open_id(self) -> str | None:
-        return self.wechat_open_id_for_app()
 
 
 @pytest.mark.parametrize("open_id", ["", "   ", None])
@@ -156,33 +160,34 @@ def test_jsapi_charge_uses_the_creator_own_wechat_app(
     monkeypatch.setattr(
         order_funs,
         "resolve_creator_wechat_oauth_app_id",
-        lambda _creator_bid: "wx-creator-app",
+        lambda creator_bid: (
+            "wx-creator-app" if creator_bid == "school" else "wrong-app"
+        ),
     )
 
     with app.app_context():
-        _generate(app, creator_bid="creator-with-wechat")
+        _generate(app, merchant="school")
 
     assert user.requested_app_ids == ["wx-creator-app"]
     assert wechatpay_provider.requests[0].extra["open_id"] == "o_creator"
 
 
-def test_jsapi_charge_falls_back_to_the_platform_app_when_resolution_fails(
+def test_platform_charge_ignores_the_course_owners_wechat_app(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     wechatpay_provider: _RecordingProvider,
 ) -> None:
-    """A broken lookup must not add a new failure path to a money flow."""
+    """Platform settlement requires a platform-issued OpenID."""
 
     def _explode(_creator_bid: str) -> str:
-        message = "integration lookup failed"
-        raise RuntimeError(message)
+        pytest.fail("Platform payments must not look up the course owner's app")
 
     user = _UserStub({"": "o_platform"})
     monkeypatch.setattr(order_funs, "load_user_aggregate", lambda _user_bid: user)
     monkeypatch.setattr(order_funs, "resolve_creator_wechat_oauth_app_id", _explode)
 
     with app.app_context():
-        _generate(app, creator_bid="creator-with-broken-integration")
+        _generate(app)
 
     assert user.requested_app_ids == [""]
     assert wechatpay_provider.requests[0].extra["open_id"] == "o_platform"
@@ -203,7 +208,7 @@ def test_jsapi_charge_refuses_a_foreign_apps_open_id(
     )
 
     with app.app_context(), pytest.raises(AppError) as excinfo:
-        _generate(app, creator_bid="creator-with-wechat")
+        _generate(app, merchant="school")
 
     assert excinfo.value.code == WECHAT_OPEN_ID_REQUIRED_CODE
     assert wechatpay_provider.requests == []

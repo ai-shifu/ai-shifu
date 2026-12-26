@@ -253,4 +253,152 @@ describe('runtime host branding', () => {
       });
     },
   );
+
+  test('reloads course-scoped payment channels and WeChat settings when navigating between courses', async () => {
+    Object.assign(window.location, { pathname: '/' });
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ apiBaseUrl: '' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            paymentChannels: ['alipay', 'wechatpay'],
+            wechatAppId: 'platform-wechat-app',
+            enableWechatCode: true,
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            paymentChannels: ['wechatpay'],
+            wechatAppId: '',
+            enableWechatCode: false,
+          },
+        }),
+      });
+
+    await jest.isolateModulesAsync(async () => {
+      const { useEnvStore } = await import('@/store/env-store');
+      const { initializeEnvData } = await import('./initialize-runtime-config');
+
+      await initializeEnvData('/');
+      expect(useEnvStore.getState()).toEqual(
+        expect.objectContaining({
+          paymentChannels: ['alipay', 'wechatpay'],
+          appId: 'platform-wechat-app',
+          enableWxcode: 'true',
+        }),
+      );
+
+      // Same non-course scope stays cached without extra fetches.
+      await initializeEnvData('/admin');
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+
+      // Navigating into a course with custom payment reloads its runtime config.
+      await initializeEnvData('/c/custom-course-1');
+      expect(global.fetch).toHaveBeenLastCalledWith(
+        '/api/runtime-config?shifu_bid=custom-course-1',
+        { cache: 'no-store' },
+      );
+      expect(useEnvStore.getState()).toEqual(
+        expect.objectContaining({
+          paymentChannels: ['wechatpay'],
+          appId: '',
+          enableWxcode: 'false',
+        }),
+      );
+    });
+  });
+
+  test('does not overwrite payment config or cache scope when course runtime-config falls back to discovery', async () => {
+    Object.assign(window.location, { pathname: '/c/stripe-course-1' });
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    global.fetch = jest
+      .fn()
+      // Initial discovery + authoritative runtime-config for course 1
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ apiBaseUrl: '' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            paymentChannels: ['stripe'],
+            stripeEnabled: true,
+            stripePublishableKey: 'pk_test_course_1',
+            wechatAppId: '',
+            enableWechatCode: false,
+          },
+        }),
+      })
+      // Course 2 runtime-config fails -> discovery fallback succeeds
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({}),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ apiBaseUrl: '' }),
+      })
+      // Retry for course 2 succeeds authoritatively
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            paymentChannels: ['wechatpay'],
+            stripeEnabled: false,
+            stripePublishableKey: '',
+            wechatAppId: '',
+            enableWechatCode: false,
+          },
+        }),
+      });
+
+    await jest.isolateModulesAsync(async () => {
+      const { useEnvStore } = await import('@/store/env-store');
+      const { initializeEnvData } = await import('./initialize-runtime-config');
+
+      await initializeEnvData('/c/stripe-course-1');
+      expect(useEnvStore.getState()).toEqual(
+        expect.objectContaining({
+          paymentChannels: ['stripe'],
+          stripeEnabled: 'true',
+          stripePublishableKey: 'pk_test_course_1',
+          enableWxcode: 'false',
+        }),
+      );
+
+      // Failed runtime-config with /api/config discovery fallback preserves existing settings.
+      await initializeEnvData('/c/wechat-course-2');
+      expect(useEnvStore.getState()).toEqual(
+        expect.objectContaining({
+          paymentChannels: ['stripe'],
+          stripeEnabled: 'true',
+          stripePublishableKey: 'pk_test_course_1',
+          enableWxcode: 'false',
+        }),
+      );
+
+      // Because the fallback was not cached as loaded, checkout retry loads authoritative config.
+      const { ensureCourseRuntimeConfigLoaded } =
+        await import('./initialize-runtime-config');
+      await ensureCourseRuntimeConfigLoaded('wechat-course-2');
+      expect(useEnvStore.getState()).toEqual(
+        expect.objectContaining({
+          paymentChannels: ['wechatpay'],
+          stripeEnabled: 'false',
+          stripePublishableKey: '',
+          enableWxcode: 'false',
+        }),
+      );
+    });
+  });
 });

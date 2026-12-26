@@ -44,5 +44,6 @@
   "wechatJsapiHint": "سيبدأ الدفع عبر WeChat في جلسة WeChat الحالية.",
   "wechatJsapiPay": "الدفع عبر WeChat",
   "wechatJsapiUnavailable": "لا يمكن إكمال الدفع عبر WeChat إلا من داخل WeChat.",
-  "wechatPay": "الدفع عبر WeChat"
+  "wechatPay": "الدفع عبر WeChat",
+  "wechatScanQrHint": "امسح رمز الاستجابة السريعة هذا باستخدام WeChat على جهاز آخر لإتمام الدفع."
 }

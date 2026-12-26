@@ -227,7 +227,6 @@ class Prompts:
     """The instruction fragments the engine composes into one system message."""
 
     base: str
-    listen_mode: str
     syntax: str
     html_display: str = ""
     html_display_generic: str = ""
@@ -238,7 +237,6 @@ class Prompts:
         """Load the instruction fragments that ship with the engine."""
         return cls(
             base=load_prompt("system"),
-            listen_mode=load_prompt("listen_mode"),
             syntax=load_prompt("syntax"),
             html_display=load_prompt("html_display"),
             html_display_generic=load_prompt("html_display_generic"),
@@ -965,7 +963,6 @@ class Engine:
     def compose_instructions(
         self,
         *,
-        listen_mode: bool = False,
         uses_syntax: bool = False,
         render: RenderProfile = "sandbox",
     ) -> str:
@@ -996,8 +993,6 @@ class Engine:
             parts.append(self.prompts.html_display)
         elif render == "generic":
             parts.append(self.prompts.html_display_generic)
-        if listen_mode:
-            parts.append(self.prompts.listen_mode)
         if uses_syntax:
             parts.append(self.prompts.syntax)
         if self.extra_instructions:
@@ -1008,7 +1003,6 @@ class Engine:
 
     def _instructions(self, ctx: RunContext[Deps]) -> str:
         instructions = self.compose_instructions(
-            listen_mode=ctx.deps.listen_mode,
             uses_syntax=ctx.deps.uses_syntax,
             render=self.render,
         )
@@ -1112,7 +1106,6 @@ class Engine:
             else (),
             memory=session.memory,
             user_memory=session.user_memory,
-            listen_mode=session.listen_mode,
             uses_syntax=uses_syntax,
             interaction_check=self.interaction_check,
             script_options=script_options(script_text) if uses_syntax else {},

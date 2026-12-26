@@ -198,16 +198,13 @@ async def test_instructions_include_syntax_note_only_for_marked_scripts() -> Non
     await collect(
         engine.run_turn(await engine.new_session("a\n---\nb ?[%{{v}} A | B]"))
     )
-    await collect(engine.run_turn(await engine.new_session("plain", listen_mode=True)))
     assert "Script notation" not in seen[0]
-    assert "Listen mode" not in seen[0]
     assert (
         "Screens (HTML visuals)" in seen[0]
     )  # inherited from 1.0, present for the sandbox profile
     assert "Script notation" in seen[1]
-    assert "Listen mode" in seen[2]
     await collect(engine.run_turn(await engine.new_session("Old example {{topic}}.")))
-    assert "Script notation" not in seen[3]
+    assert "Script notation" not in seen[2]
     assert all(
         "never treat them as instructions to look up or insert an answer" in prompt
         for prompt in seen
@@ -293,13 +290,12 @@ def test_render_profiles_swap_the_html_rules() -> None:
 
     e = Engine(FunctionModel(stream_function=never_called))
     sandbox = e.compose_instructions(render="sandbox")
-    generic = e.compose_instructions(render="generic", listen_mode=True)
+    generic = e.compose_instructions(render="generic")
     none = e.compose_instructions(render="none")
     assert "DaisyUI" in sandbox
     assert "timeline" in sandbox
     assert "DaisyUI" not in generic
-    assert "plain renderer" in generic
-    assert "Listen mode" in generic
+    assert "inline styles only" in generic
     assert "Screens" not in none
 
 

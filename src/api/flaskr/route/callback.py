@@ -34,8 +34,9 @@ def register_callback_handler(app: Flask, path_prefix: str) -> Flask:
         if context is None or context.provider != provider_name:
             return jsonify({"code": "FAIL", "message": "invalid callback"}), 400
         raw_body = request.get_data() or b""
-        with config_overrides(build_provider_config_overrides(context)):
-            if provider_name == "stripe":
+        overrides = build_provider_config_overrides(context)
+        if provider_name == "stripe":
+            with config_overrides(overrides):
                 payload, status = handle_stripe_webhook(
                     app,
                     raw_body,
@@ -44,8 +45,10 @@ def register_callback_handler(app: Flask, path_prefix: str) -> Flask:
                 )
                 return jsonify(payload), status
 
-            provider = get_payment_provider(provider_name)
-            try:
+        try:
+            # Sibling orders closed after commit may belong to another merchant.
+            with config_overrides(overrides):
+                provider = get_payment_provider(provider_name)
                 if provider_name == "alipay" and not raw_body and request.form:
                     notification = provider.handle_notification(
                         payload=request.form.to_dict(flat=True),
@@ -57,25 +60,25 @@ def register_callback_handler(app: Flask, path_prefix: str) -> Flask:
                         raw_body=raw_body,
                         app=app,
                     )
-                _require_matching_integration(
-                    provider_name,
-                    notification.order_bid,
-                    context.creator_bid,
-                    context.integration_bid,
-                )
-                billing_result = apply_billing_native_notification(
-                    app, provider_name, notification
-                )
-                if not billing_result.matched:
-                    success_buy_record_from_native(app, provider_name, notification)
-                if provider_name == "alipay":
-                    return _plain_text_response("success")
-                return jsonify({"code": "SUCCESS", "message": "成功"})
-            except Exception:
-                app.logger.exception("Scoped %s webhook failed", provider_name)
-                if provider_name == "alipay":
-                    return _plain_text_response("failure")
-                return jsonify({"code": "FAIL", "message": "processing error"}), 400
+            _require_matching_integration(
+                provider_name,
+                notification.order_bid,
+                context.creator_bid,
+                context.integration_bid,
+            )
+            billing_result = apply_billing_native_notification(
+                app, provider_name, notification
+            )
+            if not billing_result.matched:
+                success_buy_record_from_native(app, provider_name, notification)
+            if provider_name == "alipay":
+                return _plain_text_response("success")
+            return jsonify({"code": "SUCCESS", "message": "成功"})
+        except Exception:
+            app.logger.exception("Scoped %s webhook failed", provider_name)
+            if provider_name == "alipay":
+                return _plain_text_response("failure")
+            return jsonify({"code": "FAIL", "message": "processing error"}), 400
 
     @app.route(path_prefix + "/alipay-notify", methods=["POST"])
     @bypass_token_validation
@@ -180,7 +183,7 @@ def _require_matching_integration(
     order = Order.query.filter(Order.order_bid == local_order_bid).first()
     if (
         order is None
-        or order.creator_bid != creator_bid
+        or order.payment_owner_bid != creator_bid
         or order.payment_integration_bid != integration_bid
     ):
         message = "Payment integration does not match order"
