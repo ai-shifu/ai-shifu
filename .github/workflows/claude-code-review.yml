@@ -66,8 +66,6 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          # TEMPORARY diagnosis: print the full transcript. Remove before merge.
-          show_full_output: true
           # Call the built-in review through the Skill tool. As a direct slash
           # command it printed its findings without posting them, and it only
           # looks for CLAUDE.md, while this repository uses AGENTS.md.
