@@ -66,21 +66,22 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          # Call the built-in review through the Skill tool. As a direct slash
-          # command it printed its findings without posting them, and it only
-          # looks for CLAUDE.md, while this repository uses AGENTS.md.
+          # Call the built-in review through the Skill tool and post from here.
+          # As a direct slash command it printed its findings without posting
+          # them. Posting here also lets this prompt filter the findings.
           prompt: |
             Use the Skill tool to run the built-in `code-review` skill with
-            the arguments `medium ${{ github.event.pull_request.number }} --comment`.
+            the arguments `medium ${{ github.event.pull_request.number }}`.
 
             This repository keeps its rules in AGENTS.md instead of CLAUDE.md.
             Apply the root AGENTS.md and every AGENTS.md above a changed file
             as the conventions for the review.
 
-            When the skill returns, post each finding that it did not already
-            post with `mcp__github_inline_comment__create_inline_comment`
-            (`confirmed: true`). Leave out pre-existing problems. Do not post
-            any other comments.
+            Then post each remaining finding once with
+            `mcp__github_inline_comment__create_inline_comment`
+            (`confirmed: true`). Leave out unrelated or pre-existing problems
+            and style that linters already enforce. Do not post any other
+            comments.
           # File reads inside the checkout need no rule. Do not add a bare
           # `Read`: it would also allow files outside the checkout.
           claude_args: |
