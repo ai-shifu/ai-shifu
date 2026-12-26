@@ -347,10 +347,14 @@ validated and preserved.
 python3 scripts/prepare_env.py --output src/api/.env
 ```
 
-The Docker template includes demo authentication settings such as
-`UNIVERSAL_VERIFICATION_CODE`. The API and frontend commands below bind to
-loopback so those settings are not exposed through either development server.
-Before making the application remotely accessible, clear the universal code,
+The Docker template sets `ENV=production`, leaves `UNIVERSAL_VERIFICATION_CODE`
+empty and enables password login. To sign in by phone without an SMS provider
+during local development, set `ENV=development` and set
+`UNIVERSAL_VERIFICATION_CODE` to four digits of your own, because the sign-in
+form accepts no other code; the code is ignored whenever `ENV` is
+`production`. The API and frontend commands below bind to loopback so those
+settings are not exposed through either development server. Before making the
+application remotely accessible, set `ENV=production`, clear the universal code
 and configure a real login provider. Keep the generated `SECRET_KEY` unchanged.
 
 Edit `src/api/.env`, retaining the provider key and required `LLM_MODEL_1_ID`
@@ -530,6 +534,56 @@ Usage written before the upgrade still settles against the renamed rates.
 Historical usage records keep the provider name they were written with. Create
 new LLM rates with LiteLLM provider names.
 
+## Upgrading: universal verification code
+
+The API now accepts `UNIVERSAL_VERIFICATION_CODE` only when `ENV` is a
+development or test value such as `development`; the default, `production`,
+ignores it. An API image older than this change accepts the code in every
+environment. Earlier Docker bundles enabled it with the value `1024`, which
+let anyone sign in as any account. If your installation has no SMS provider
+and you only ever signed in by phone with that code, set a password once:
+
+1. Add `password` to `LOGIN_METHODS_ENABLED` in `docker/.env` and keep the
+   methods that are already listed. For example, change `phone` to
+   `phone,password`. If the setting is missing, add
+   `LOGIN_METHODS_ENABLED="phone,password"`.
+2. Temporarily add `ENV="development"` to `docker/.env`, and set
+   `UNIVERSAL_VERIFICATION_CODE` there to a temporary code of your own. Use
+   exactly four digits, because the sign-in form accepts no other code. The
+   bundle no longer supplies `1024`, so an empty or missing value leaves the
+   code switched off.
+3. Recreate the containers so that they load the changed `.env`: run
+   `docker compose up -d --force-recreate` with the same project and `-f`
+   arguments as your installation. `docker compose restart` keeps the old
+   environment, so it is not enough.
+4. Sign in by phone with your temporary code. Use the same phone number as
+   before, because a different number opens a different account. Then open the
+   account menu and choose **Set Password**, or **Change Password** if the
+   account already has a password, and confirm it with the same code.
+5. Set `ENV="production"` again, clear `UNIVERSAL_VERIFICATION_CODE`, and
+   recreate the containers with the same command. From now on, sign in with
+   password login.
+
+> **Warning:** from step 3 until step 5 is done, the temporary code signs in
+> to any account, and a four-digit code can be guessed by trying them all.
+> Make sure that only you can reach the instance during these steps, for
+> example by blocking it at the firewall. Keeping it off the public internet
+> is not enough when other people share its network. Do not leave `ENV` set to
+> `development`.
+
+These steps cover phone sign-in only. Email sign-in sends a real code before it
+accepts one, so it needs a working email provider and the temporary code does
+not help there. An account that has only an email address signs in with the
+code sent to that address.
+
+The pinned and latest Compose bundles no longer set the code themselves, so a
+value left in `docker/.env` is the only remaining source. Remove it on every
+installation, whether or not you followed the steps above: an older API image
+still accepts the code while `ENV` is `production`. The development bundle,
+`docker-compose.dev.yml`, is different: it always runs with `ENV=development`
+and a verification code, whatever `docker/.env` says, so step 5 does not switch
+the code off there. Use it only on your own machine.
+
 ## Upgrading existing profile-onboarding prompts for Spanish
 
 When upgrading an installation that already saved the profile-onboarding
@@ -632,10 +686,10 @@ An existing password is never replaced.
   first start. It needs 8 or more characters with a letter and a digit, and it
   is never printed.
 
-### Local Demo Login
-
-With the unmodified Docker template, phone login is enabled and
-`UNIVERSAL_VERIFICATION_CODE=1024` accepts the demo code without SMS delivery.
-Use a valid test phone number. This shortcut applies only while that setting
-is enabled; installations with it cleared require their configured login
-provider.
+`UNIVERSAL_VERIFICATION_CODE` is a development-only shortcut. Leave it empty on
+any instance that other people can reach, because anyone who knows it can sign
+in as any account. The API accepts it only when `ENV` is a development or test
+value such as `development`; an older API image accepts it in every
+environment, as
+[Upgrading: universal verification code](#upgrading-universal-verification-code)
+explains.
