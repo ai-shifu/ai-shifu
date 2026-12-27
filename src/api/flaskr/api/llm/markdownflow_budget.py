@@ -1,6 +1,7 @@
 """Bound complete mapped model inputs without changing learning evidence."""
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from markdownflow import InputBudgetExceededError
@@ -27,7 +28,7 @@ def input_budget_bytes_for(max_input_tokens: int | None) -> int:
 
 
 def check_input_budget(
-    messages: list[dict[str, Any]], tools: object, *, limit: int
+    messages: list[dict[str, Any]], tools: object, *, limit: int | Callable[[int], int]
 ) -> None:
     """Count a canonical UTF-8 envelope, including JSON escaping and tool schemas.
 
@@ -41,6 +42,8 @@ def check_input_budget(
             separators=(",", ":"),
         ).encode("utf-8")
     )
+    if callable(limit):
+        limit = limit(size)
     if size > limit:
         message = f"model input exceeds the application budget ({size} > {limit} bytes)"
         raise InputBudgetExceededError(message)

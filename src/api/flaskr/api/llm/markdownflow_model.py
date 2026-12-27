@@ -53,6 +53,7 @@ from flaskr.api.llm.learner_images import (
     split_learner_images,
 )
 from flaskr.api.llm.markdownflow_budget import (
+    INPUT_BUDGET_BYTES,
     check_input_budget,
     input_budget_bytes_for,
 )
@@ -370,14 +371,7 @@ class GatewayModel(Model):
         chunks. Supply a provider `timeout` too: synchronous reads cannot be preempted.
         """
         super().__init__()
-        if input_budget_bytes is None:
-            metadata = chat_llm_kwargs.get("usage_metadata")
-            input_budget_bytes = input_budget_bytes_for(
-                resolve_llm_max_input_tokens(
-                    model, metadata if isinstance(metadata, dict) else None
-                )
-            )
-        if input_budget_bytes <= 0:
+        if input_budget_bytes is not None and input_budget_bytes <= 0:
             message = "model input budget must be positive"
             raise ValueError(message)
         if retry_deadline_seconds is not None and retry_deadline_seconds <= 0:
@@ -391,6 +385,19 @@ class GatewayModel(Model):
         self._span = span
         self._generation_name = generation_name
         self._chat_llm_kwargs = chat_llm_kwargs
+
+    def _budget_for_size(self, size: int) -> int:
+        """Only consult catalog metadata when it can affect admission."""
+        if self._input_budget_bytes is None:
+            if size <= INPUT_BUDGET_BYTES:
+                return INPUT_BUDGET_BYTES
+            metadata = self._chat_llm_kwargs.get("usage_metadata")
+            self._input_budget_bytes = input_budget_bytes_for(
+                resolve_llm_max_input_tokens(
+                    self._model, metadata if isinstance(metadata, dict) else None
+                )
+            )
+        return self._input_budget_bytes
 
     def set_usage_context(self, context: UsageContext) -> None:
         """Bind this request-local model before the next turn's producer starts.
@@ -440,9 +447,7 @@ class GatewayModel(Model):
             # No `tool_choice`: some providers reject forcing a choice while reasoning, and the
             # engine relies on the model deciding when to call `interact` or `finish`.
         mapped = map_messages(messages)
-        check_input_budget(
-            mapped, kwargs.get("tools", []), limit=self._input_budget_bytes
-        )
+        check_input_budget(mapped, kwargs.get("tools", []), limit=self._budget_for_size)
         mapped = materialize_local_images(mapped)
         chunks = chat_llm(
             app=self._app,

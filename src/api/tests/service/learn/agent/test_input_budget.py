@@ -413,6 +413,44 @@ def test_budget_follows_the_model_input_token_ceiling() -> None:
     assert input_budget_bytes_for(32_768) == INPUT_BUDGET_BYTES
 
 
+async def test_lookup_only_when_the_model_can_raise_the_default_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lookups = []
+    calls = []
+
+    def resolve(model: str, metadata: dict | None) -> int | None:
+        lookups.append((model, metadata))
+        return 2 * INPUT_BUDGET_BYTES
+
+    def chat(**kwargs: object) -> Iterator[FakeChunk]:
+        calls.append(kwargs)
+        yield FakeChunk(result="Answer", finish_reason="stop")
+
+    monkeypatch.setattr(gw, "resolve_llm_max_input_tokens", resolve)
+    monkeypatch.setattr(gw, "chat_llm", chat)
+    course = {"model_selection_scope": "course"}
+    model = gw.GatewayModel(
+        app=None, model="1", user_id="learner", span=FakeSpan(), usage_metadata=course
+    )
+
+    async def ask(n: int) -> None:
+        await model.request(
+            [ModelRequest(parts=[UserPromptPart("x" * n)])],
+            None,
+            ModelRequestParameters(),
+        )
+
+    await ask(256)
+    assert not lookups
+    await ask(INPUT_BUDGET_BYTES)
+    await ask(INPUT_BUDGET_BYTES + 4)
+    with pytest.raises(InputBudgetExceededError):
+        await ask(2 * INPUT_BUDGET_BYTES)
+    assert lookups == [("1", course)]
+    assert len(calls) == 3
+
+
 def test_gateway_model_defaults_its_budget_from_the_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -430,14 +468,15 @@ def test_gateway_model_defaults_its_budget_from_the_model(
             app=None, model=name, user_id="learner", span=FakeSpan(), **kwargs
         )
 
-    assert model("qwen/glm-5.3")._input_budget_bytes == 1_048_576
-    assert model("unknown")._input_budget_bytes == INPUT_BUDGET_BYTES
+    large = INPUT_BUDGET_BYTES + 1
+    assert model("qwen/glm-5.3")._budget_for_size(large) == 1_048_576
+    assert model("unknown")._budget_for_size(large) == INPUT_BUDGET_BYTES
     # A course selection is resolved with the metadata the gateway will use.
     course = {"model_selection_scope": "course"}
     course_model = model("qwen/glm-5.3", usage_metadata=course)
-    assert course_model._input_budget_bytes == 1_048_576
+    assert course_model._budget_for_size(large) == 1_048_576
     assert seen[-1] == course
     # An explicit budget (a summary request, a private completion) still wins.
     assert (
-        model("qwen/glm-5.3", input_budget_bytes=40_960)._input_budget_bytes == 40_960
+        model("qwen/glm-5.3", input_budget_bytes=40_960)._budget_for_size(1) == 40_960
     )
