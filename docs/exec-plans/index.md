@@ -128,6 +128,8 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Learner Profile Foundation](./completed/learner-profile-foundation.md)
 - [Recover legacy Stripe billing timeouts](./completed/legacy-stripe-billing-timeout-recovery.md)
 - [Lesson Autosave Recovery](./completed/lesson-autosave-recovery.md)
+- [Measure teaching and text follow-up latency offline](./completed/lesson-llm-latency.md)
+- [Compare local LLM stream processing across providers](./completed/lesson-shared-stream-cost.md)
 - [Upgrade LiteLLM to 1.102.0 and retire covered compatibility patches](./completed/litellm-1-102-upgrade.md)
 - [Upgrade LiteLLM to 1.106.2 and assess redundant compatibility code](./completed/litellm-1-106-upgrade.md)
 - [Upgrade LiteLLM to 1.109.1 and retire covered compatibility code](./completed/litellm-1-109-upgrade.md)

@@ -2,6 +2,59 @@
 
 This directory contains utilities for developing and operating the AI-Shifu backend.
 
+## benchmark_lesson_llm.py
+
+Measure the local time to the first nonempty text and to the end of the stream.
+Run from `src/api` with Python 3.11 and the dependencies in `requirements.txt`.
+
+```bash
+python -m scripts.benchmark_lesson_llm --iterations 1 --chunks 4 --samples
+python -m scripts.benchmark_lesson_llm --lesson cn --boundary http --samples
+python -m scripts.benchmark_lesson_llm --boundary http --provider all --delivery separate --settle --cases teaching follow-up plain
+python -m scripts.benchmark_lesson_llm --unique-script --memory-entries 128 --cases teaching follow-up
+```
+
+Both modes run the shared gateway offline and replace external tracing and
+metering with local collectors. The default `frames` mode replays normalized
+LiteLLM chunks. The `http` mode runs the installed LiteLLM adapters and feeds
+their HTTP clients synthetic Responses, Chat Completions, Messages,
+GenerateContent or newline-delimited JSON events. OpenAI is the default.
+Pass one or more names to `--provider` to compare routes. Use `--provider all`
+for ten integrations including both Ollama endpoints. No local model server
+is needed. Both modes exclude model generation, live requests, database
+operations and browser rendering.
+
+The HTTP fixture defaults to `--delivery buffered`. Use `--delivery separate`
+for one read per event or `--delivery fragmented` to split events into
+47-byte reads. All replies are immediately available. For a live provider,
+gaps between tokens can leave fewer adjacent events available to combine.
+These measurements cannot predict latency over a network.
+
+The `teaching` and `follow-up` cases use real agents with their lesson and
+memory tools available. The fixture replies with text. The `plain` case models
+the text fallback without memory. The `tools` case measures the general gateway
+with tool forwarding enabled. Each observation checks the returned text and
+the single recorded usage entry. HTTP mode also checks that each call uses
+one synthetic provider reply.
+
+The first example is a smoke test. For timing, use the defaults of 50
+iterations and 128 chunks or set `--iterations` and `--chunks`. After three
+warm-ups, each case prints one JSON line with median and p95 times in
+milliseconds. Add `--samples` for the individual observations and
+`--unique-script` to exercise a fresh revision each time. Capture stdout
+for analysis. LiteLLM can log model catalog and tokenizer fallback warnings
+to stderr when replaying some routes offline.
+
+Use `--settle` when comparing revisions. It waits for the pinned SDK's
+background logging after each call. The `total` timer stops at the end of
+iteration. The additional `settled` and `cpu` timers include the wait
+and report elapsed time and process CPU time respectively.
+
+Compare revisions in separate processes with the same script, arguments
+and installed dependencies. The benchmark runs on the stock gateway. On
+revisions where the gateway exposes a `lesson_stream` option, the teaching,
+follow-up and plain cases enable it to match lesson calls.
+
 ## evaluate_mdf_interactions.py
 
 Use this evaluator when editing the MarkdownFlow prompts in
