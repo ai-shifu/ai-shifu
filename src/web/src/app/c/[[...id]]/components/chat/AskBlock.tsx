@@ -163,7 +163,11 @@ export default function AskBlock({
     setImages: setAttachedImages,
     uploading: imagesUploading,
     imageInput,
-  } = useLearnerImages(`${outline_bid}:${element_bid}`, 'ask', preview_mode);
+  } = useLearnerImages(
+    `${shifu_bid}:${outline_bid}:${element_bid}`,
+    'ask',
+    preview_mode,
+  );
   const sseRef = useRef<any>(null);
   const currentContentRef = useRef<string>('');
   const currentAnswerElementBidRef = useRef<string>('');

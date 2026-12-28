@@ -2010,6 +2010,39 @@ describe('AskBlock', () => {
       ).toBe('');
     });
 
+    it('clears attached images when only the course changes', async () => {
+      const url =
+        '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
+      mockUploadLearnerImage.mockResolvedValueOnce(url);
+      const { rerender, container } = render(
+        listenAsk({ elementBid: 'element-a' }),
+      );
+
+      fireEvent.change(container.querySelector('input[type=file]')!, {
+        target: {
+          files: [new File(['image'], 'course-1.png', { type: 'image/png' })],
+        },
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByRole('img', { name: 'uploaded image' }),
+        ).toBeInTheDocument(),
+      );
+
+      rerender(
+        listenAsk({
+          shifuBid: 'course-2',
+          elementBid: 'element-a',
+        }),
+      );
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('img', { name: 'uploaded image' }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
     it('does not restore a failed question after a lesson or course switch', async () => {
       const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
 
