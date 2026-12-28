@@ -689,6 +689,12 @@ def test_client_id_outlives_grants_and_stays_bound_to_requested_callbacks(
         ("Local", "http://127.0.0.1:2345/cb", "127.0.0.1:2345", ""),
         (
             "CodeBuddy",
+            "https://school.workbuddy.cn./one",
+            "school.workbuddy.cn.",
+            "school.workbuddy.cn.",
+        ),
+        (
+            "CodeBuddy",
             "https://sub.cloud.workbuddy.cn/oauth/one",
             "sub.cloud.workbuddy.cn",
             "*.workbuddy.cn",
@@ -1581,6 +1587,7 @@ def test_callback_options_reject_untrusted_hosts_and_non_loopback_http(
         "https://a.login.example.test/cb",
         "https://*.apps.test/cb",
         "https://a..apps.test/cb",
+        "https://a.apps.test./cb",
         "https://@login.example.test/cb",
         "https://user@login.example.test/cb",
         "https://a.apps.test:8443/cb",

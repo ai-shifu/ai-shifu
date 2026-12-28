@@ -156,9 +156,12 @@ def is_allowed_browser_origin(app: Flask, origin: str) -> bool:
 
 def _matches_callback_host(host: str, patterns: set[str]) -> bool:
     """Accept a DNS name or a complete subdomain of a trusted suffix."""
-    if len(host) > 253 or not all(
+    # Validate a fully qualified name without its root dot. Keep the dot
+    # for policy comparison so operators must explicitly allow that spelling.
+    dns_name = host.removesuffix(".")
+    if len(dns_name) > 253 or not all(
         re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-        for label in host.split(".")
+        for label in dns_name.split(".")
     ):
         return False
     return any(

@@ -38,12 +38,24 @@ def console() -> Flask:
     return app
 
 
+@pytest.mark.parametrize(
+    ("callback", "host_rule"),
+    [
+        (CALLBACK, "*.workbuddy.cn"),
+        ("https://school.workbuddy.cn./return", "school.workbuddy.cn."),
+    ],
+)
 def test_only_live_legacy_registrations_lose_their_expiry(
-    console: Flask, mock_redis_client: object, monkeypatch: pytest.MonkeyPatch
+    console: Flask,
+    mock_redis_client: object,
+    monkeypatch: pytest.MonkeyPatch,
+    callback: str,
+    host_rule: str,
 ) -> None:
+    console.config["MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS"] = host_rule
     cache = mock_redis_client
     name = "WorkBuddy Connector"
-    uris = [CALLBACK, "https://retired.test/return"]
+    uris = [callback, "https://retired.test/return"]
     key = _old_key(name, uris)
     value = json.dumps({"name": name, "uris": uris})
     ordinary = ["https://example.test/callback"]
@@ -58,8 +70,8 @@ def test_only_live_legacy_registrations_lose_their_expiry(
         key.replace(":client:", ":refresh:"): value,
         _old_key("invalid", uris): "{",
         _old_key("malformed", uris): '{"uris":[{}],"name":"malformed"}',
-        _old_key("unapproved", [CALLBACK]): json.dumps(
-            {"name": "unapproved", "uris": [CALLBACK]}
+        _old_key("unapproved", [callback]): json.dumps(
+            {"name": "unapproved", "uris": [callback]}
         ),
     }
     for candidate, contents in untouched.items():
