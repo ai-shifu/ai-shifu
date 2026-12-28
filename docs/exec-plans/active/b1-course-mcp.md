@@ -41,7 +41,7 @@ An older installation can keep its client ID longer than the previous Redis regi
 
 Automated checks cover permissions, discovery, draft creation and readback, and OAuth revocation. The cross-client test passed with the receipt table absent from the test database. WorkBuddy desktop authorization, course listing, draft creation, revision-aware lesson updates, and preview access passed on the development site. Course `106f54442d2c42aa97a85da1058d7f7a` had one chapter, two verified lesson bodies, and no published version. The receipt table was absent.
 
-Local tests verified that the old API's WorkBuddy grants can be used and refreshed by the new API. A previous API instance could also authorize a new client using the temporary registration copy. An isolated migration preserved eligible registrations and skipped token keys and the new copies. Live rollout remains pending.
+Local tests verified that the old API's WorkBuddy grants can be used and refreshed by the new API. A previous API instance could also authorize a new client using the temporary registration copy. An isolated migration preserved eligible registrations and skipped token keys and the new copies. When a new, old and new replica handled identical registrations in turn, the new replica returned the original signed ID and both grants refreshed. Live rollout remains pending.
 
 ## Context and Orientation
 
@@ -82,6 +82,10 @@ flask --app app.py console shifu persist-mcp-clients --dry-run
 ```
 
 The final dry run should show zero eligible entries. The command scans the current site's client keys, checks the historical ID against its saved metadata and keeps only existing registrations with an approved callback. It leaves grants and signed ID caches untouched. Valid authorization or re-registration also removes the old timeout for that individual client.
+
+Older replicas need the Redis copy to authorize a signed ID. The copy lasts 30 days. The window resets each time registration returns the signed ID or an older replica accepts that ID for authorization. Authorization on a new replica does not extend it. Route registrations to upgraded replicas and retire older replicas before these copies expire. If a copy is already gone, use an upgraded replica to authorize the saved signed ID.
+
+If both formats exist, upgraded replicas return the signed ID on repeat registration while its copy exists and renew the copy for 30 days. They also preserve the legacy ID. If only a legacy record remains, repeat registration returns that ID. Keep each refresh token paired with the client ID used for its original authorization.
 
 ## Validation and Acceptance
 
