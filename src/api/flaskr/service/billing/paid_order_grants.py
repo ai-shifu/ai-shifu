@@ -287,7 +287,7 @@ def _should_reserve_subscription_renewal_grant(
     *,
     effective_from: datetime,
 ) -> bool:
-    return (
+    return is_operator_plan_renewal(order) or (
         order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
         and effective_from > now_utc()
     )

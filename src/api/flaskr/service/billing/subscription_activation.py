@@ -163,6 +163,10 @@ def _should_defer_subscription_renewal_activation(
     *,
     effective_from: datetime,
 ) -> bool:
+    # Grant settlement writes the ledger after this decision. Only the
+    # boundary worker may activate an operator renewal with that ledger.
+    if is_operator_plan_renewal(order):
+        return True
     if (
         order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
         or order.paid_at is None
@@ -179,7 +183,6 @@ def _should_defer_subscription_renewal_activation(
         or _is_preorder_order(order)
         or _is_referral_invitation_renewal(order)
         or is_deferred_compensation_bonus_renewal(order)
-        or is_operator_plan_renewal(order)
     )
 
 

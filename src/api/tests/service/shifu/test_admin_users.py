@@ -4517,6 +4517,65 @@ def test_package_grant_route_immediate_same_plan_adds_credits_now(
     assert result["summary"]["available_credits"] == "10"
 
 
+@pytest.mark.parametrize("cross_before_reservation", [True, False])
+def test_operator_grant_crossing_expiry_waits_for_the_worker(
+    app: object,
+    package_grant_user: str,
+    monkeypatch: pytest.MonkeyPatch,
+    cross_before_reservation: bool,
+) -> None:
+    from flaskr.service.billing import paid_order_grants, renewal
+    from flaskr.service.billing.consts import BILLING_RENEWAL_EVENT_TYPE_EXPIRE
+
+    from tests.service.billing.module_patches import patch_subscription_clock
+
+    user_bid = package_grant_user
+    with app.app_context():
+        original = _grant_package(
+            app,
+            user_bid,
+            AdminOperationUserPackageGrantRequestDTO(
+                request_id="start-near-boundary",
+                product_bid="bill-product-plan-monthly",
+            ),
+        )
+        boundary = original.current_period_end_at
+        reserve = paid_order_grants._should_reserve_subscription_renewal_grant
+
+        def cross_boundary(order: BillingOrder, *, effective_from: datetime) -> bool:
+            if cross_before_reservation:
+                patch_subscription_clock(monkeypatch, lambda: boundary)
+            decision = reserve(order, effective_from=effective_from)
+            patch_subscription_clock(monkeypatch, lambda: boundary)
+            return decision
+
+        monkeypatch.setattr(
+            paid_order_grants,
+            "_should_reserve_subscription_renewal_grant",
+            cross_boundary,
+        )
+        queued = _grant_package(
+            app,
+            user_bid,
+            AdminOperationUserPackageGrantRequestDTO(
+                request_id="across-boundary",
+                product_bid="bill-product-plan-monthly-pro",
+            ),
+        )
+        assert BillingSubscription.query.one().current_period_end_at == boundary
+        assert CreditWalletBucket.query.one().reserved_credits == 100
+        event = BillingRenewalEvent.query.filter_by(
+            event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE, scheduled_at=boundary
+        ).one()
+        monkeypatch.setattr(renewal, "now_utc", lambda: boundary)
+        result = renewal.run_billing_renewal_event(
+            app, renewal_event_bid=event.renewal_event_bid
+        )
+        assert result.bill_order_bid == queued.bill_order_bid
+        assert CreditWallet.query.one().available_credits == 100
+        assert CreditWallet.query.one().reserved_credits == 0
+
+
 def test_package_grant_route_stacks_periods_and_replays_original_window(
     app: object, test_client: object, package_grant_user: str
 ) -> None:
