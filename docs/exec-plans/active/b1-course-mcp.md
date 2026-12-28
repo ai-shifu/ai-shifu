@@ -85,7 +85,7 @@ The final dry run should show zero eligible entries. The command scans the curre
 
 Older replicas need the Redis copy to authorize a signed ID. The copy lasts 30 days. The window resets each time registration returns the signed ID or an older replica accepts that ID for authorization. Authorization on a new replica does not extend it. Route registrations to upgraded replicas and retire older replicas before these copies expire. If a copy is already gone, use an upgraded replica to authorize the saved signed ID.
 
-If both formats exist, upgraded replicas return the signed ID on repeat registration while its copy exists and renew the copy for 30 days. They also preserve the legacy ID. If only a legacy record remains, repeat registration returns that ID. Keep each refresh token paired with the client ID used for its original authorization.
+On repeat registration, upgraded replicas prefer a signed ID while its copy exists or a new replica has issued a grant for that ID in the last 30 days. Reissuing the signed ID renews the copy. A temporary marker tracks this preference independently of token validation. When only a legacy record remains, repeat registration returns that ID. A saved signed ID remains valid for authorization even after both temporary entries expire. Keep each refresh token paired with the client ID used for its original authorization.
 
 ## Validation and Acceptance
 

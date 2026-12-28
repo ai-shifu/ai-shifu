@@ -392,8 +392,10 @@ def register_oauth(app: Flask) -> None:
         client = _signed_client_id(app, client_name, uris)
         client_key = _key(app, "client", client)
         # An older replica may have registered the same callbacks after us.
-        # Keep returning the signed ID while its compatibility copy exists.
-        if not cache.exists(client_key):
+        # A recent grant can outlive the signed ID's compatibility copy.
+        if not (
+            cache.exists(client_key) or cache.exists(_key(app, "signed-grant", client))
+        ):
             if has_legacy:
                 return _registration_response(legacy, uris)
             window = int(time.time()) // REGISTRATION_WINDOW
@@ -582,6 +584,10 @@ def register_oauth(app: Flask) -> None:
                 raise
             if not _db().set(family_key, "{}", xx=True, ex=REFRESH_TTL):
                 raise GrantError(INVALID_GRANT)
+            if data["client"].startswith(CLIENT_PREFIX):
+                # Prefer this ID on repeat registration for the lifetime of
+                # the newest grant. Older grants must not shorten this window.
+                _db().setex(_key(app, "signed-grant", data["client"]), REFRESH_TTL, "1")
             data.pop("challenge")
             data["family"] = family
         else:

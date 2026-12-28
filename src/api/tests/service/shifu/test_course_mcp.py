@@ -525,10 +525,12 @@ def test_registration_budget_and_temporary_compatibility_cache(
     assert 0 < mock_redis_client.ttl(client_key) <= oauth.REGISTRATION_CACHE_TTL
 
 
+@pytest.mark.parametrize("login_day", [0, 29, 31])
 def test_repeated_registration_on_mixed_replicas_keeps_signed_id(
     connected_site: ConnectedSite,
     monkeypatch: pytest.MonkeyPatch,
     mock_redis_client: object,
+    login_day: int,
 ) -> None:
     from flaskr.service.shifu.mcp import oauth
 
@@ -538,7 +540,16 @@ def test_repeated_registration_on_mixed_replicas_keeps_signed_id(
     monkeypatch.setattr(oauth, "NEW_CLIENTS_PER_WINDOW", 1)
     signed, tokens = grant(client, token, client_name=name)
     signed_key = oauth._key(app, "client", signed)
-    mock_redis_client.setex(signed_key, 60, mock_redis_client.get(signed_key))
+    start = mock_redis_client._now()
+    if login_day:
+        # A fresh login can happen before or after the temporary copy expires.
+        now = start + login_day * 86400
+        monkeypatch.setattr(mock_redis_client, "_now", lambda: now)
+        _, tokens = grant(client, token, registered_id=signed)
+        now = start + 32 * 86400
+        assert not mock_redis_client.exists(signed_key)
+    else:
+        mock_redis_client.setex(signed_key, 60, mock_redis_client.get(signed_key))
 
     # An older replica registers the same client during the rolling upgrade.
     legacy = hashlib.sha256(json.dumps([name, [CALLBACK]]).encode()).hexdigest()
@@ -565,6 +576,10 @@ def test_repeated_registration_on_mixed_replicas_keeps_signed_id(
         },
     )
     assert refreshed.status_code == 200
+    # Both IDs still authorize after all temporary markers have expired.
+    monkeypatch.setattr(mock_redis_client, "_now", lambda: start + 365 * 86400)
+    assert not mock_redis_client.exists(oauth._key(app, "signed-grant", signed))
+    assert grant(client, token, registered_id=signed)
     assert grant(client, token, registered_id=legacy)
 
 
