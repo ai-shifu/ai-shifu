@@ -361,7 +361,6 @@
       "package": "套餐",
       "packageCredits": "积分数",
       "packageExpireAt": "预计截止日期",
-      "packageValidity": "有效期",
       "referralCurrentCredits": "当前拉新奖励积分",
       "referralCurrentExpireAt": "当前拉新奖励有效期",
       "referralEstimatedCredits": "发放后预计积分",
@@ -398,15 +397,19 @@
       "package": "发放套餐",
       "referralReward": "拉新奖励"
     },
-    "packageConfirmDescription": "请确认本次套餐发放信息，确认后将立即生效。",
+    "packageConfirmDescription": "发放后立即生效，套餐积分同时到账。",
     "packageConfirmTitle": "确认发放套餐",
     "packageFields": {
+      "actualPeriod": "套餐有效期为 {start} 至 {end}。",
+      "afterCurrent": "到期后生效",
       "credits": "积分数",
-      "expiryHintPending": "发放成功后立即生效，截止日期将根据套餐有效期自动计算。",
-      "expiryHintResolved": "发放成功后立即生效，预计截止日期为 {dateTime}。",
+      "deferredHint": "到期后按顺序生效，届时发放新套餐积分。",
+      "immediate": "立即生效",
+      "immediateHint": "立即切换到新套餐，原套餐的剩余天数不顺延，剩余套餐积分并入新周期。",
       "packageName": "套餐名",
       "product": "套餐",
-      "validity": "有效期"
+      "timing": "生效时间",
+      "timingUnavailable": "暂时无法确认套餐生效时间，请稍后重新打开发放窗口。"
     },
     "placeholders": {
       "amount": "请输入积分数值",

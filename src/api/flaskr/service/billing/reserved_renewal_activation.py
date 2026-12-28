@@ -32,6 +32,7 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from .preorders import is_voided_preorder
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
 from .primitives import quantize_credit_amount as _quantize_credit_amount
@@ -234,6 +235,8 @@ def _load_paid_subscription_renewal_orders_for_cycle(
     normalized_effective_from = _normalize_utc_datetime(effective_from)
     due_orders: list[BillingOrder] = []
     for row in rows:
+        if is_voided_preorder(row):
+            continue
         cycle_start_at = _extract_resolved_order_cycle_start_at(row.metadata_json)
         if (
             cycle_start_at is None

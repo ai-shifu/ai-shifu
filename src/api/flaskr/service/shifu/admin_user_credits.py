@@ -15,6 +15,7 @@ from flaskr.dao import db
 from flaskr.service.billing.api import (
     load_primary_active_subscription,
     load_primary_active_subscription_end_map,
+    next_plan_grant_start,
 )
 from flaskr.service.billing.bucket_categories import (
     resolve_wallet_bucket_runtime_category,
@@ -192,18 +193,19 @@ def _build_course_credit_usage_learn_filter(
     )
 
 
-def _load_active_subscription_product_display_name_i18n_key(
+def _load_active_package_grant_context(
     creator_bid: str,
     *,
     as_of: datetime,
-) -> str:
+) -> tuple[str, datetime | None]:
     subscription = load_primary_active_subscription(creator_bid, as_of=as_of)
     if subscription is None:
-        return ""
+        return "", None
 
+    deferred_start_at = next_plan_grant_start(subscription)
     normalized_product_bid = str(subscription.product_bid or "").strip()
     if not normalized_product_bid:
-        return ""
+        return "", deferred_start_at
 
     product = (
         BillingProduct.query.filter(
@@ -213,7 +215,9 @@ def _load_active_subscription_product_display_name_i18n_key(
         .order_by(BillingProduct.id.desc())
         .first()
     )
-    return str(getattr(product, "display_name_i18n_key", "") or "").strip()
+    return str(
+        getattr(product, "display_name_i18n_key", "") or ""
+    ).strip(), deferred_start_at
 
 
 def _load_billing_order_map(source_bids: Sequence[str]) -> dict[str, BillingOrder]:

@@ -402,6 +402,10 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         default_factory=list,
         description="Grantable billing plans",
     )
+    package_deferred_start_at: datetime | None = Field(
+        default=None,
+        description="Earliest start after all committed subscription periods",
+    )
     current_subscription_product_display_name_i18n_key: str = Field(
         default="",
         description="Current active subscription product display name i18n key",
@@ -423,6 +427,7 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         """Return the operator user grant bootstrap as JSON-compatible data."""
         return {
             "plans": [item.__json__() for item in self.plans],
+            "package_deferred_start_at": self.package_deferred_start_at,
             "current_subscription_product_display_name_i18n_key": (
                 self.current_subscription_product_display_name_i18n_key
             ),
@@ -444,6 +449,10 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
         ...,
         description="Granted billing plan product identifier",
     )
+    effective_mode: Literal["after_current", "immediate"] = Field(
+        default="after_current",
+        description="Start after existing periods or activate now",
+    )
     note: str = Field(default="", description="Optional operator note")
 
     def __json__(self) -> dict[str, object]:
@@ -459,6 +468,9 @@ class AdminOperationUserPackageGrantResultDTO(BaseModel):
     product_bid: str = Field(..., description="Granted billing plan identifier")
     subscription_bid: str = Field(..., description="Active subscription identifier")
     bill_order_bid: str = Field(..., description="Created billing order identifier")
+    effective_mode: Literal["after_current", "immediate"] = Field(
+        ..., description="Resolved timing of the granted plan"
+    )
     current_period_start_at: datetime | None = Field(
         default=None,
         description="Resolved subscription effective start timestamp",

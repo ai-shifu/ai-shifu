@@ -52,9 +52,11 @@ from .cycles import (
 from .models import BillingOrder, BillingRenewalEvent, BillingSubscription
 from .order_sync import sync_billing_order
 from .payment_policy import is_manual_payment_provider
+from .plan_grant_schedule import is_operator_plan_renewal
 from .preorders import (
     is_preorder_order as _is_preorder_order,
 )
+from .preorders import is_voided_preorder
 from .preorders import (
     load_active_preorder_order as _load_active_preorder_order,
 )
@@ -683,7 +685,7 @@ def _stage_preorder_credit_release_notification(
     app: Flask,
     order: BillingOrder,
 ) -> tuple[str, ...]:
-    if not _is_preorder_order(order):
+    if not _is_preorder_order(order) and not is_operator_plan_renewal(order):
         return ()
     stage_result = _stage_credit_granted_notification_for_order(
         app,
@@ -753,6 +755,8 @@ def _load_primary_paid_renewal_order_for_cycle(
     )
     cycle_orders: list[BillingOrder] = []
     for row in rows:
+        if is_voided_preorder(row):
+            continue
         metadata = row.metadata_json if isinstance(row.metadata_json, dict) else {}
         if _extract_resolved_order_cycle_start_at(metadata) == boundary_at:
             cycle_orders.append(row)
@@ -852,7 +856,9 @@ def _execute_subscription_renewal(
         event.payload_json = payload_json
         db.session.add(event)
 
-        if is_paid_referral_invitation_renewal(order):
+        if is_paid_referral_invitation_renewal(order) or is_operator_plan_renewal(
+            order
+        ):
             _complete_renewal_event(event, now=now)
             return _result_from_event(
                 "queued_for_reconcile",

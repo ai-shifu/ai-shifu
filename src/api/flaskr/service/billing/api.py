@@ -53,6 +53,7 @@ from flaskr.service.billing.operation_credits import (
     reserve_operation_credits,
 )
 from flaskr.service.billing.ownership import resolve_shifu_creator_bid
+from flaskr.service.billing.plan_grant_schedule import next_plan_grant_start
 from flaskr.service.billing.preorders import is_active_preorder_order
 from flaskr.service.billing.queries import (
     load_primary_active_subscription,
@@ -173,6 +174,7 @@ __all__ = [
     "load_primary_active_subscription_end_map",
     "load_referral_reward_summary",
     "load_renewing_subscriptions",
+    "next_plan_grant_start",
     "normalize_domain_host",
     "persist_credit_wallet_snapshot",
     "quantize_credit_amount",

@@ -361,7 +361,6 @@
       "package": "แพ็กเกจ",
       "packageCredits": "จำนวนเครดิต",
       "packageExpireAt": "วันที่สิ้นสุดโดยประมาณ",
-      "packageValidity": "อายุการใช้งาน",
       "referralCurrentCredits": "เครดิตรางวัลเชิญปัจจุบัน",
       "referralCurrentExpireAt": "อายุรางวัลเชิญปัจจุบัน",
       "referralEstimatedCredits": "เครดิตโดยประมาณหลังมอบ",
@@ -398,15 +397,19 @@
       "package": "มอบแพ็กเกจ",
       "referralReward": "รางวัลเชิญ"
     },
-    "packageConfirmDescription": "โปรดยืนยันข้อมูลการมอบแพ็กเกจครั้งนี้ เมื่อยืนยันแล้วจะมีผลทันที",
+    "packageConfirmDescription": "แพ็กเกจมีผลทันทีที่มอบและใช้เครดิตได้ทันที",
     "packageConfirmTitle": "ยืนยันการมอบแพ็กเกจ",
     "packageFields": {
+      "actualPeriod": "แพ็กเกจมีผลตั้งแต่ {start} ถึง {end}",
+      "afterCurrent": "หลังหมดอายุ",
       "credits": "จำนวนเครดิต",
-      "expiryHintPending": "มีผลทันทีหลังมอบสำเร็จ วันที่สิ้นสุดจะคำนวณตามอายุแพ็กเกจโดยอัตโนมัติ",
-      "expiryHintResolved": "มีผลทันทีหลังมอบสำเร็จ วันที่สิ้นสุดโดยประมาณคือ {dateTime}",
+      "deferredHint": "แพ็กเกจจะเริ่มตามลำดับหลังแพ็กเกจเดิมหมดอายุ และจะใช้เครดิตได้ตั้งแต่เวลานั้น",
+      "immediate": "มีผลทันที",
+      "immediateHint": "แพ็กเกจใหม่เริ่มทันที เครดิตแพ็กเกจที่เหลือจะยกไปใช้ในรอบใหม่ แต่วันที่เหลือจะไม่ถูกทบไปด้วย",
       "packageName": "ชื่อแพ็กเกจ",
       "product": "แพ็กเกจ",
-      "validity": "อายุการใช้งาน"
+      "timing": "เวลาเริ่มใช้",
+      "timingUnavailable": "ยังยืนยันเวลาเริ่มใช้ไม่ได้ โปรดเปิดหน้าต่างการมอบอีกครั้งในภายหลัง"
     },
     "placeholders": {
       "amount": "กรอกจำนวนเครดิต",

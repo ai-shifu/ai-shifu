@@ -79,6 +79,14 @@ def preorder_state(order: BillingOrder | None) -> str:
     return str(metadata.get("preorder_state") or "").strip()
 
 
+def is_voided_preorder(order: BillingOrder) -> bool:
+    """Exclude superseded prepayments from renewal selection and activation."""
+    return preorder_state(order) in {
+        PREORDER_STATE_ABSORBED_BY_UPGRADE,
+        PREORDER_STATE_VOIDED_ADMIN_ONLY,
+    }
+
+
 def is_active_preorder_order(order: BillingOrder | None) -> bool:
     """Return whether active preorder order."""
     return (

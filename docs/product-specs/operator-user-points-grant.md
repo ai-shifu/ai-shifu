@@ -2,7 +2,7 @@
 title: Operator User Points Grant
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-11-09
+last_reviewed: 2026-12-28
 canonical: true
 ---
 
@@ -19,6 +19,36 @@ The dialog separates ordinary reward and compensation credits, referral
 reward credits, and package grants. A package grant follows the package
 endpoint and its own lifecycle. The ordinary credit flow does not create a
 commercial order.
+
+## Package timing
+
+Use the server's `package_deferred_start_at` in grant bootstrap, independent
+of the balance and of any manual credit expiry. With no active subscription
+there is no choice and the plan starts immediately. Otherwise default to
+`after_current` and allow an explicit `immediate` override. Show the timing
+again at confirmation. A deferred grant starts at the end of the last
+committed period. Credits stay reserved until that boundary. Immediate
+activation replaces the active period and carries available plan credits
+into the new period. Keep independently granted credits on their own dates.
+
+### Package timing analytics
+
+The operations team uses the weekly Umami event breakdown to decide whether
+to keep the default. Divide immediate attempts by all attempts with
+`has_active_plan=true` and compare error shares within each timing group.
+Emit `operator_package_grant_result` once when a confirmed package request
+settles in Operations > Users. Each invocation has one terminal outcome,
+including retries as separate attempts. Exclude cancellations, validation
+and bootstrap failures, other grant types, guests and previews. Count raw
+events, with no identifiers, joins, backfill or billing reconciliation.
+This is an additive event. Dialog tests check exact fields, exclusions,
+deduplication, both outcomes, and independence from tracking failures.
+
+| Field | Type | Allowed values | Cardinality | Privacy | Purpose |
+| --- | --- | --- | --- | --- | --- |
+| timing | string | after_current, immediate | low | non-personal | Confirmed choice or immediate for a new subscription |
+| has_active_plan | boolean | true, false | low | non-personal | Select attempts with a choice |
+| result | string | success, error | low | non-personal | Measure terminal errors |
 
 ## Ordinary Credit Grant
 
@@ -62,6 +92,18 @@ The referral-reward variant uses `grant_type=referral_reward` and
 service's own one-calendar-month rule. Package grants use
 `POST /shifu/admin/operations/users/{user_bid}/packages/grant`.
 
+The package request accepts `request_id`, `product_bid`, an optional `note`,
+and optional `effective_mode` (`after_current` by default or `immediate`).
+The server rechecks the active subscription at submission. The response
+reports the resolved `effective_mode`, `current_period_start_at` and
+`current_period_end_at` for the granted order. Retries return its stored
+window. The existing restriction on provider-managed plans still applies.
+
+The bootstrap field `package_deferred_start_at` is null without an active
+plan. It includes consecutive paid preorders and scheduled grants. A later
+paid preorder takes priority, and an immediate change resets the boundary
+for the remaining grants. Their reserved credits follow the revised dates.
+
 ## Credit Accounting and Display
 
 Ordinary grants create a credit bucket and corresponding ledger entry under
@@ -86,5 +128,7 @@ for the related contracts.
   refresh, and ledger classification.
 - `src/api/tests/service/billing/test_manual_credit_validity.py` covers expiry,
   input rejection, persisted metadata, and retry behavior.
+- `src/api/tests/service/billing/test_operator_plan_schedule.py` exercises
+  real renewal events, release notifications, preorders and referral grants.
 - `UserCreditGrantDialog.tsx` and its adjacent test cover input, confirmation,
   expiry estimates, and the submitted request.

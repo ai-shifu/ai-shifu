@@ -207,6 +207,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Operator Course Detail Tab Splitting](./completed/operator-course-detail-tab-splitting.md)
 - [Operator Credit Deduction](./completed/operator-credit-deduction.md)
 - [ExecPlan: Operator Credit Grant Package](./completed/operator-credit-grant-package.md)
+- [Operator package timing](./completed/operator-package-timing.md)
 - [ExecPlan: Operator Promotion Ops State Rules](./completed/operator-promotion-ops-state-rules.md)
 - [Operator User Contact Change](./completed/operator-user-contact-change.md)
 - [Operator User Detail Page Slimming](./completed/operator-user-detail-page-slimming.md)

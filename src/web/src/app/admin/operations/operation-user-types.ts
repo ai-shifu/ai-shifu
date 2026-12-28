@@ -324,21 +324,26 @@ export type AdminOperationUserReferralRewardSummary = {
 
 export type AdminOperationUserGrantBootstrapResponse = {
   plans: BillingPlan[];
+  package_deferred_start_at: string | null;
   current_subscription_product_display_name_i18n_key: string;
   notification_status: string;
   server_time: string;
   referral_reward_summary: AdminOperationUserReferralRewardSummary;
 };
 
+export type PackageGrantTiming = 'after_current' | 'immediate';
+
 export type AdminOperationUserPackageGrantRequest = {
   request_id: string;
   product_bid: string;
+  effective_mode?: PackageGrantTiming;
   note?: string;
 };
 
 export type AdminOperationUserPackageGrantResponse = {
   user_bid: string;
   product_bid: string;
+  effective_mode: PackageGrantTiming;
   subscription_bid: string;
   bill_order_bid: string;
   current_period_start_at: string;

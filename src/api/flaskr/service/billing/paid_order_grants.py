@@ -48,6 +48,7 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from .plan_grant_schedule import is_operator_plan_renewal
 from .preorders import (
     PREORDER_STATE_ABSORBED_BY_UPGRADE,
     PREORDER_STATE_PENDING_EFFECTIVE,
@@ -331,15 +332,18 @@ def _upsert_paid_order_credit_bucket(
     bucket.source_type = resolve_bucket_source_type_for_category(
         grant_context.bucket_category
     )
-    bucket.source_bid = order.bill_order_bid
     bucket.priority = grant_context.priority
     bucket.original_credits = _quantize_credit_amount(
         _to_decimal(bucket.original_credits) + amount
     )
-    bucket.metadata_json = {
-        **(bucket.metadata_json if isinstance(bucket.metadata_json, dict) else {}),
-        **_build_bucket_metadata_from_order(order),
-    }
+    # An operator reservation shares the current bucket. The release worker
+    # attributes that bucket to the new order only when its period begins.
+    if not is_operator_plan_renewal(order):
+        bucket.source_bid = order.bill_order_bid
+        bucket.metadata_json = {
+            **(bucket.metadata_json if isinstance(bucket.metadata_json, dict) else {}),
+            **_build_bucket_metadata_from_order(order),
+        }
 
     reserve_grant = False
     if grant_context.bucket_category == CREDIT_BUCKET_CATEGORY_TOPUP:

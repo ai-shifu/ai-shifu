@@ -361,7 +361,6 @@
       "package": "Paket",
       "packageCredits": "Credits",
       "packageExpireAt": "Geschätzte Gültigkeit bis",
-      "packageValidity": "Laufzeit",
       "referralCurrentCredits": "Aktuelle Credits aus Empfehlungsprämien",
       "referralCurrentExpireAt": "Aktuelle Empfehlungsprämie gültig bis",
       "referralEstimatedCredits": "Voraussichtliche Credits nach Vergabe",
@@ -398,15 +397,19 @@
       "package": "Tarif zuweisen",
       "referralReward": "Empfehlungsprämie"
     },
-    "packageConfirmDescription": "Prüfen Sie die Angaben zum Tarif. Nach der Bestätigung wird er sofort zugewiesen.",
+    "packageConfirmDescription": "Der Tarif wird sofort aktiv und die Credits sind direkt verfügbar.",
     "packageConfirmTitle": "Tarifzuweisung bestätigen",
     "packageFields": {
+      "actualPeriod": "Der Tarif gilt von {start} bis {end}.",
+      "afterCurrent": "Nach Ablauf",
       "credits": "Credits",
-      "expiryHintPending": "Der Tarif wird nach erfolgreicher Zuweisung sofort aktiv. Das Ablaufdatum wird anhand seiner Laufzeit berechnet.",
-      "expiryHintResolved": "Der Tarif wird nach erfolgreicher Zuweisung sofort aktiv. Voraussichtliches Ablaufdatum: {dateTime}.",
+      "deferredHint": "Der Tarif beginnt nach Ablauf aller bereits gebuchten Tarife. Die Credits sind ab dann verfügbar.",
+      "immediate": "Sofort",
+      "immediateHint": "Der neue Tarif beginnt sofort. Übrige Credits aus dem Tarif werden übernommen, ungenutzte Tage verfallen.",
       "packageName": "Paketname",
       "product": "Tarif",
-      "validity": "Laufzeit"
+      "timing": "Beginn",
+      "timingUnavailable": "Der Beginn lässt sich derzeit nicht ermitteln. Öffnen Sie das Fenster für die Zuweisung später erneut."
     },
     "placeholders": {
       "amount": "Geben Sie die Anzahl der Credits ein.",

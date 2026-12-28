@@ -361,7 +361,6 @@
       "package": "Plan",
       "packageCredits": "Créditos",
       "packageExpireAt": "Fecha estimada de caducidad",
-      "packageValidity": "Validez",
       "referralCurrentCredits": "Créditos actuales por invitaciones",
       "referralCurrentExpireAt": "Caducidad actual de la recompensa por invitaciones",
       "referralEstimatedCredits": "Créditos estimados tras la asignación",
@@ -398,15 +397,19 @@
       "package": "Asignar plan",
       "referralReward": "Recompensa por invitación"
     },
-    "packageConfirmDescription": "Comprueba los detalles de la asignación del plan. Se aplicará inmediatamente tras la confirmación.",
+    "packageConfirmDescription": "El plan se activa de inmediato y sus créditos quedan disponibles en ese momento.",
     "packageConfirmTitle": "Confirmar asignación del plan",
     "packageFields": {
+      "actualPeriod": "El plan estará vigente desde {start} hasta {end}.",
+      "afterCurrent": "Al vencer",
       "credits": "Créditos",
-      "expiryHintPending": "El plan se activará en cuanto se asigne; la fecha de caducidad se calculará automáticamente según su periodo de validez.",
-      "expiryHintResolved": "El plan se activará en cuanto se asigne. Fecha estimada de caducidad: {dateTime}.",
+      "deferredHint": "El plan se activará cuando venzan los planes ya asignados. Sus créditos estarán disponibles a partir de entonces.",
+      "immediate": "De inmediato",
+      "immediateHint": "El nuevo plan comienza ahora. Los créditos restantes del plan se trasladan al nuevo periodo, pero los días sin usar se pierden.",
       "packageName": "Nombre del plan",
       "product": "Plan",
-      "validity": "Validez"
+      "timing": "Activación",
+      "timingUnavailable": "No se puede confirmar la fecha de activación. Vuelve a abrir la ventana de asignación más tarde."
     },
     "placeholders": {
       "amount": "Introduce el número de créditos",

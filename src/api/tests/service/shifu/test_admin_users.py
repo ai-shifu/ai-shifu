@@ -37,6 +37,7 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
+    BillingRenewalEvent,
     BillingSubscription,
     CreditLedgerEntry,
     CreditWallet,
@@ -108,7 +109,7 @@ from flaskr.service.user.models import (
     UserInfo as UserEntity,
 )
 from flaskr.service.user.repository import create_user_entity, upsert_credential
-from flaskr.util.datetime import now_utc, to_utc_iso
+from flaskr.util.datetime import now_utc, to_naive_utc, to_utc_iso
 
 from tests.common.fixtures.billing_products import build_bill_products
 from tests.common.fixtures.model_factories import (
@@ -131,6 +132,7 @@ _TABLES = (
     BillUsageRecord,
     LearnGeneratedElement,
     LearnGeneratedBlock,
+    BillingRenewalEvent,
     BillingOrder,
     BillingSubscription,
     BillingProduct,
@@ -675,6 +677,23 @@ def _grant_package(app: object, user_bid: str, payload: object) -> object:
     return grant_operator_user_package(
         app, user_bid=user_bid, operator_user_bid="operator-1", payload=payload
     )
+
+
+@pytest.fixture
+def package_grant_user(app: object) -> str:
+    """Provide a paid creator and two monthly plans worth 5 and 100 credits."""
+    user_bid = "package-grant-creator"
+    with app.app_context():
+        db.session.add_all(
+            build_bill_products(
+                product_bids=[
+                    "bill-product-plan-monthly",
+                    "bill-product-plan-monthly-pro",
+                ]
+            )
+        )
+        _seed_paid_creator(app, user_bid, "package-grant@example.com", "Grant")
+    return user_bid
 
 
 def _deduct_credits(app: object, user_bid: str, payload: object) -> object:
@@ -3210,6 +3229,7 @@ def test_get_operator_user_grant_bootstrap_returns_active_plans(app: object) -> 
 
     assert len(result.plans) == 1
     assert result.plans[0].product_bid == "bill-product-plan-monthly"
+    assert result.package_deferred_start_at == datetime(2099, 5, 20, 23, 59, 59)
     assert (
         result.current_subscription_product_display_name_i18n_key
         == "module.billing.catalog.plans.creatorMonthly.title"
@@ -3278,6 +3298,7 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
 
     assert result.user_bid == "package-grant-target"
     assert result.product_bid == "bill-product-plan-monthly"
+    assert result.effective_mode == "immediate"
     assert result.notification_status == "template_pending"
     assert result.summary.available_credits == "5"
     assert result.summary.subscription_credits == "5"
@@ -3373,6 +3394,7 @@ def test_grant_operator_user_package_is_idempotent_for_repeated_request_id(
             product_bid="bill-product-plan-monthly",
             note="retry-safe package",
         )
+        assert payload.effective_mode == "after_current"
         first_result = _grant_package(app, "package-grant-idempotent", payload)
         second_result = _grant_package(app, "package-grant-idempotent", payload)
         orders = BillingOrder.query.filter_by(
@@ -3382,6 +3404,9 @@ def test_grant_operator_user_package_is_idempotent_for_repeated_request_id(
 
     assert second_result.bill_order_bid == first_result.bill_order_bid
     assert second_result.subscription_bid == first_result.subscription_bid
+    assert second_result.effective_mode == first_result.effective_mode == "immediate"
+    assert second_result.current_period_start_at == first_result.current_period_start_at
+    assert second_result.current_period_end_at == first_result.current_period_end_at
     assert len(orders) == 1
 
 
@@ -3421,6 +3446,64 @@ def test_manual_plan_grant_repeat_reports_the_same_plan_and_order(
     assert second_result.bill_order_bid == first_result.bill_order_bid
 
 
+@pytest.mark.parametrize(
+    ("active_plan", "granted_plan", "active_credits"),
+    [
+        ("monthly", "monthly", "5"),
+        ("monthly", "monthly-pro", "5"),
+        ("monthly-pro", "monthly", "100"),
+    ],
+    ids=["same-plan", "higher-tier", "lower-tier"],
+)
+def test_grant_operator_user_package_defers_by_default_without_changing_current_access(
+    app: object,
+    package_grant_user: str,
+    active_plan: str,
+    granted_plan: str,
+    active_credits: str,
+) -> None:
+    user_bid = package_grant_user
+    with app.app_context():
+        current = _grant_package(
+            app,
+            user_bid,
+            AdminOperationUserPackageGrantRequestDTO(
+                request_id="active-package",
+                product_bid=f"bill-product-plan-{active_plan}",
+            ),
+        )
+        result = _grant_package(
+            app,
+            user_bid,
+            AdminOperationUserPackageGrantRequestDTO(
+                request_id="deferred-package",
+                product_bid=f"bill-product-plan-{granted_plan}",
+            ),
+        )
+
+        assert result.current_period_start_at == current.current_period_end_at
+        assert (
+            result.current_period_end_at
+            == current.current_period_end_at + timedelta(days=30)
+        )
+        assert result.effective_mode == "after_current"
+        assert result.product_bid == f"bill-product-plan-{granted_plan}"
+        assert result.summary.available_credits == active_credits
+        assert result.summary.subscription_credits == active_credits
+        assert result.summary.credits_expire_at == current.current_period_end_at
+        subscription = BillingSubscription.query.filter_by(
+            creator_bid=user_bid, status=BILLING_SUBSCRIPTION_STATUS_ACTIVE
+        ).one()
+        assert subscription.product_bid == current.product_bid
+        assert subscription.current_period_start_at == current.current_period_start_at
+        assert subscription.current_period_end_at == current.current_period_end_at
+        wallet = CreditWallet.query.filter_by(creator_bid=user_bid).one()
+        assert wallet.available_credits == Decimal(active_credits)
+        ledger = _user_credits(app, user_bid)
+        assert ledger.total == 1
+        assert ledger.summary == result.summary
+
+
 def test_grant_operator_user_package_upgrades_active_pingxx_subscription(
     app: object,
 ) -> None:
@@ -3455,6 +3538,7 @@ def test_grant_operator_user_package_upgrades_active_pingxx_subscription(
             AdminOperationUserPackageGrantRequestDTO(
                 request_id="package-grant-pingxx-upgrade-request",
                 product_bid="bill-product-plan-yearly",
+                effective_mode="immediate",
                 note="ops package upgrade",
             ),
         )
@@ -3477,6 +3561,8 @@ def test_grant_operator_user_package_upgrades_active_pingxx_subscription(
         )
 
     assert result.product_bid == "bill-product-plan-yearly"
+    assert result.effective_mode == "immediate"
+    assert result.summary.available_credits == "10000"
     assert order is not None
     assert order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
     assert order.payment_provider == "manual"
@@ -3485,8 +3571,10 @@ def test_grant_operator_user_package_upgrades_active_pingxx_subscription(
     assert subscription.billing_provider == "pingxx"
 
 
+@pytest.mark.parametrize("effective_mode", ["after_current", "immediate"])
 def test_grant_operator_user_package_rejects_active_stripe_subscription(
     app: object,
+    effective_mode: str,
 ) -> None:
     with app.app_context():
         db.session.add_all(
@@ -3522,9 +3610,16 @@ def test_grant_operator_user_package_rejects_active_stripe_subscription(
                 AdminOperationUserPackageGrantRequestDTO(
                     request_id="package-grant-stripe-conflict-request",
                     product_bid="bill-product-plan-yearly",
+                    effective_mode=effective_mode,
                     note="ops package conflict",
                 ),
             )
+        assert (
+            BillingOrder.query.filter_by(
+                creator_bid="package-grant-stripe-conflict"
+            ).count()
+            == 0
+        )
 
     assert (
         exc_info.value.code
@@ -4331,6 +4426,7 @@ def test_admin_operation_user_grant_bootstrap_route_returns_active_plans(
         "/api/shifu/admin/operations/users/user-grant-bootstrap-route/credit-grant/bootstrap",
     )
     assert payload["data"]["notification_status"] == "template_pending"
+    assert payload["data"]["package_deferred_start_at"] == "2099-05-20T23:59:59Z"
     assert (
         payload["data"]["current_subscription_product_display_name_i18n_key"]
         == "module.billing.catalog.plans.creatorMonthly.title"
@@ -4338,8 +4434,9 @@ def test_admin_operation_user_grant_bootstrap_route_returns_active_plans(
     assert payload["data"]["plans"][0]["product_bid"] == "bill-product-plan-monthly"
 
 
+@pytest.mark.parametrize("expired", [False, True], ids=["new", "expired"])
 def test_admin_operation_user_package_grant_route_returns_payload(
-    app: object, test_client: object
+    app: object, test_client: object, expired: bool
 ) -> None:
     with app.app_context():
         db.session.add_all(
@@ -4356,7 +4453,21 @@ def test_admin_operation_user_package_grant_route_returns_payload(
             updated_at=datetime(2026, 4, 20, 12, 0, 0),
             login="email",
         )
+        if expired:
+            _seed_billing_subscription(
+                creator_bid="user-package-grant-route",
+                subscription_bid="expired-package",
+                product_bid="bill-product-plan-monthly",
+                current_period_start_at=now_utc() - timedelta(days=31),
+                current_period_end_at=now_utc() - timedelta(days=1),
+            )
 
+    bootstrap = get_ok(
+        test_client,
+        f"{_USERS_URL}/user-package-grant-route/credit-grant/bootstrap",
+    )
+    assert bootstrap["data"]["package_deferred_start_at"] is None
+    before_grant = now_utc().replace(microsecond=0)
     payload = post_ok(
         test_client,
         "/api/shifu/admin/operations/users/user-package-grant-route/packages/grant",
@@ -4370,9 +4481,112 @@ def test_admin_operation_user_package_grant_route_returns_payload(
     assert payload["data"]["product_bid"] == "bill-product-plan-monthly"
     assert payload["data"]["bill_order_bid"]
     assert payload["data"]["subscription_bid"]
+    assert payload["data"]["effective_mode"] == "immediate"
     assert payload["data"]["notification_status"] == "template_pending"
     assert payload["data"]["summary"]["available_credits"] == "5"
+    assert payload["data"]["current_period_start_at"].endswith("Z")
+    start = to_naive_utc(
+        datetime.fromisoformat(payload["data"]["current_period_start_at"])
+    )
+    assert before_grant <= start <= now_utc()
     assert payload["data"]["current_period_end_at"].endswith("Z")
+
+
+def test_package_grant_route_immediate_same_plan_adds_credits_now(
+    test_client: object, package_grant_user: str
+) -> None:
+    grant_url = f"{_USERS_URL}/{package_grant_user}/packages/grant"
+    first = post_ok(
+        test_client,
+        grant_url,
+        json={"request_id": "start-now", "product_bid": "bill-product-plan-monthly"},
+    )["data"]
+    before_grant = now_utc().replace(microsecond=0)
+    result = post_ok(
+        test_client,
+        grant_url,
+        json={
+            "request_id": "replace-now",
+            "product_bid": first["product_bid"],
+            "effective_mode": "immediate",
+        },
+    )["data"]
+    assert result["effective_mode"] == "immediate"
+    start = to_naive_utc(datetime.fromisoformat(result["current_period_start_at"]))
+    assert before_grant <= start <= now_utc()
+    assert result["summary"]["available_credits"] == "10"
+
+
+def test_package_grant_route_stacks_periods_and_replays_original_window(
+    app: object, test_client: object, package_grant_user: str
+) -> None:
+    user_bid = package_grant_user
+    url = f"{_USERS_URL}/{user_bid}"
+    with app.app_context():
+        _seed_billing_subscription(
+            creator_bid=user_bid,
+            subscription_bid="existing-stack",
+            product_bid="bill-product-plan-monthly",
+            current_period_start_at=datetime(2026, 1, 1),
+            current_period_end_at=datetime(2099, 1, 1, 15, 59, 59),
+        )
+
+    grant_url = f"{url}/packages/grant"
+    first_request = {
+        "request_id": "first-in-queue",
+        "product_bid": "bill-product-plan-monthly-pro",
+        "effective_mode": "after_current",
+    }
+    first = post_ok(test_client, grant_url, json=first_request)["data"]
+    assert first["current_period_start_at"] == "2099-01-01T15:59:59Z"
+    assert first["current_period_end_at"] == "2099-01-31T15:59:59Z"
+    assert first["effective_mode"] == "after_current"
+    second = post_ok(
+        test_client,
+        grant_url,
+        json={
+            "request_id": "second-in-queue",
+            "product_bid": "bill-product-plan-monthly",
+        },
+    )["data"]
+    assert second["effective_mode"] == "after_current"
+    assert second["current_period_start_at"] == first["current_period_end_at"]
+    assert second["current_period_end_at"] == "2099-03-02T15:59:59Z"
+    assert second["bill_order_bid"] != first["bill_order_bid"]
+
+    replay = post_ok(
+        test_client, grant_url, json={**first_request, "effective_mode": "immediate"}
+    )["data"]
+    assert replay == first
+    preview = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"]
+    assert preview["package_deferred_start_at"] == second["current_period_end_at"]
+    assert (
+        preview["current_subscription_product_display_name_i18n_key"]
+        == "module.billing.catalog.plans.creatorMonthly.title"
+    )
+    with app.app_context():
+        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 2
+
+
+@pytest.mark.parametrize("mode", ["later", "", None])
+def test_package_grant_route_rejects_invalid_mode_without_writes(
+    app: object, test_client: object, package_grant_user: str, mode: str | None
+) -> None:
+    user_bid = package_grant_user
+    payload = post_json(
+        test_client,
+        f"{_USERS_URL}/{user_bid}/packages/grant",
+        json={
+            "request_id": "invalid-package-mode",
+            "product_bid": "bill-product-plan-monthly",
+            "effective_mode": mode,
+        },
+    )
+    assert payload["code"] == ERROR_CODE["server.common.paramsError"]
+    with app.app_context():
+        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 0
+        assert BillingSubscription.query.filter_by(creator_bid=user_bid).count() == 0
+        assert CreditWallet.query.filter_by(creator_bid=user_bid).count() == 0
 
 
 def _auth_credential(

@@ -54,6 +54,7 @@ from .payment_policy import (
     WECHATPAY_PROVIDER,
     is_manual_payment_provider,
 )
+from .plan_grant_schedule import is_operator_plan_renewal
 from .preorders import (
     is_preorder_order as _is_preorder_order,
 )
@@ -467,6 +468,32 @@ def sync_subscription_lifecycle_events(
         subscription.grace_period_end_at = None
         _cancel_subscription_renewal_events(subscription.subscription_bid)
         return
+
+    # A paid operator renewal needs one boundary transition and no provider
+    # charge. This also honors a non-renewing subscription's remaining days.
+    if scheduled_at is not None and is_self_managed_billing_provider(provider_name):
+        boundary_order = _load_subscription_renewal_order_by_cycle(
+            subscription.subscription_bid,
+            cycle_start_at=scheduled_at,
+            statuses=(BILLING_ORDER_STATUS_PAID,),
+        )
+        if is_operator_plan_renewal(boundary_order):
+            _cancel_subscription_renewal_events(
+                subscription.subscription_bid,
+                event_types=(
+                    BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
+                    BILLING_RENEWAL_EVENT_TYPE_RETRY,
+                    BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+                    BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+                ),
+            )
+            _upsert_subscription_renewal_event(
+                app,
+                subscription,
+                event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+                scheduled_at=scheduled_at,
+            )
+            return
 
     if subscription.status == BILLING_SUBSCRIPTION_STATUS_PAST_DUE:
         grace_period_end_at = (

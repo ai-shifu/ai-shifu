@@ -249,12 +249,15 @@ def _latest_referral_renewal_cycle_end_after(
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
             BillingOrder.payment_provider == MANUAL_PROVIDER,
         )
+        .with_for_update()
         .order_by(BillingOrder.id.asc())
         .all()
     )
+    from .plan_grant_schedule import is_operator_plan_renewal
+
     latest_cycle_end_at: datetime | None = None
     for order in rows:
-        if not _is_referral_reward_order(order):
+        if not (_is_referral_reward_order(order) or is_operator_plan_renewal(order)):
             continue
         metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
         cycle_end_at = extract_order_metadata_datetime(
@@ -301,6 +304,7 @@ def _resolve_order_shape(
     active_subscription = load_primary_active_subscription(
         request.inviter_user_bid,
         as_of=now,
+        for_update=True,
     )
     metadata: dict[str, Any] = {
         BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD,

@@ -361,7 +361,6 @@
       "package": "الباقة",
       "packageCredits": "عدد الأرصدة",
       "packageExpireAt": "تاريخ الانتهاء المتوقع",
-      "packageValidity": "مدة الصلاحية",
       "referralCurrentCredits": "أرصدة مكافأة الدعوة الحالية",
       "referralCurrentExpireAt": "مدة صلاحية مكافأة الدعوة الحالية",
       "referralEstimatedCredits": "الأرصدة المتوقعة بعد المنح",
@@ -398,15 +397,19 @@
       "package": "منح الباقة",
       "referralReward": "مكافأة الدعوة"
     },
-    "packageConfirmDescription": "يرجى تأكيد معلومات منح هذه الباقة، إذ ستسري فور التأكيد.",
+    "packageConfirmDescription": "تسري الباقة فور منحها وتصبح أرصدتها متاحة في الحال.",
     "packageConfirmTitle": "تأكيد منح الباقة",
     "packageFields": {
+      "actualPeriod": "تسري الباقة من {start} إلى {end}.",
+      "afterCurrent": "بعد انتهاء الصلاحية",
       "credits": "عدد الأرصدة",
-      "expiryHintPending": "ستسري فور نجاح المنح، وسيُحسب تاريخ الانتهاء تلقائيًا وفق مدة صلاحية الباقة.",
-      "expiryHintResolved": "ستسري فور نجاح المنح، وتاريخ الانتهاء المتوقع هو {dateTime}.",
+      "deferredHint": "تسري الباقة بعد انتهاء الباقات الحالية والمجدولة وتصبح أرصدتها متاحة حينها.",
+      "immediate": "فورًا",
+      "immediateHint": "تبدأ الباقة الجديدة الآن. يُرحّل رصيد الباقة المتبقي إلى الفترة الجديدة، وتُفقد الأيام غير المستخدمة.",
       "packageName": "اسم الباقة",
       "product": "الباقة",
-      "validity": "مدة الصلاحية"
+      "timing": "بدء السريان",
+      "timingUnavailable": "يتعذّر تحديد وقت بدء السريان حاليًا. أعد فتح نافذة المنح لاحقًا."
     },
     "placeholders": {
       "amount": "أدخل عدد الأرصدة",
