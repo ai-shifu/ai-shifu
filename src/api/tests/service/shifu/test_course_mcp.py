@@ -626,6 +626,60 @@ def test_doubao_registration_outlives_grants_and_stays_bound_to_requested_callba
     assert refresh(current).status_code == 400
 
 
+@pytest.mark.parametrize("target", ["https://host.test/dedicated", CALLBACK])
+def test_doubao_pilot_registers_again_before_ordinary_callback_removal(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    client, _, token = connected_site
+    config = client.application.config
+    other = "https://host.test/unrelated"
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", f"{CALLBACK},{other}")
+    old_id, old = grant(client, token)
+    _, unrelated = grant(client, token, callback=other)
+
+    def refresh(cid: str, tokens: dict) -> TestResponse:
+        return client.post(
+            MCP + "/oauth/token",
+            base_url=BASE,
+            data={
+                "grant_type": "refresh_token",
+                "client_id": cid,
+                "refresh_token": tokens["refresh_token"],
+                "resource": BASE + MCP,
+            },
+        )
+
+    # Keep the ordinary callback until the pilot has a new ID and fresh consent.
+    monkeypatch.setitem(config, "MCP_OAUTH_DOUBAO_REDIRECT_URIS", target)
+    assert rpc(client, old["access_token"], "list_courses").status_code == 200
+    assert grant(client, token, registered_id=old_id)
+    renewed = refresh(old_id, old)
+    assert renewed.status_code == 200
+    new_id, current = grant(client, token, callback=target)
+    assert new_id != old_id
+    assert rpc(client, current["access_token"], "list_courses").status_code == 200
+
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", other)
+    denied = client.get(
+        MCP + "/oauth/authorize",
+        base_url=BASE,
+        query_string={
+            "client_id": old_id,
+            "redirect_uri": CALLBACK,
+            "response_type": "code",
+        },
+    )
+    assert denied.status_code == 400
+    assert denied.json == {"error": "invalid_client"}
+    assert denied.location is None
+    assert rpc(client, renewed.json["access_token"], "list_courses").status_code == 401
+    assert refresh(old_id, renewed.json).status_code == 400
+    assert rpc(client, current["access_token"], "list_courses").status_code == 200
+    assert refresh(new_id, current).status_code == 200
+    assert grant(client, token, callback=target, registered_id=new_id)
+    assert rpc(client, unrelated["access_token"], "list_courses").status_code == 200
+
+
 def test_doubao_registration_requires_exclusively_approved_https_callbacks(
     connected_site: ConnectedSite,
     monkeypatch: pytest.MonkeyPatch,
