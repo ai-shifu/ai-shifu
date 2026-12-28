@@ -31,7 +31,6 @@ def console() -> Flask:
         TESTING=True,
         SECRET_KEY="isolated-test-site",
         MCP_PUBLIC_ORIGIN=SITE,
-        MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS="*.workbuddy.cn",
         MCP_OAUTH_REDIRECT_URIS="https://example.test/callback",
     )
     register_shifu_commands(app.cli.group("console")(lambda: None), app)
@@ -52,7 +51,7 @@ def test_only_live_legacy_registrations_lose_their_expiry(
     callback: str,
     host_rule: str,
 ) -> None:
-    console.config["MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS"] = host_rule
+    console.config["MCP_OAUTH_REDIRECT_HOSTS"] = host_rule
     cache = mock_redis_client
     name = "WorkBuddy Connector"
     uris = [callback, "https://retired.test/return"]
@@ -64,14 +63,15 @@ def test_only_live_legacy_registrations_lose_their_expiry(
     cache.setex(other, 600, json.dumps({"name": "", "uris": ordinary}))
     # A new signed client mirror has the same value under a different key.
     signed = oauth._signed_client_id(console, name, uris)
+    retired = ["https://retired.test/return"]
     untouched = {
         oauth._key(console, "client", signed): value,
         key.replace(SITE, "https://other.test"): value,
         key.replace(":client:", ":refresh:"): value,
         _old_key("invalid", uris): "{",
         _old_key("malformed", uris): '{"uris":[{}],"name":"malformed"}',
-        _old_key("unapproved", [callback]): json.dumps(
-            {"name": "unapproved", "uris": [callback]}
+        _old_key("unapproved", retired): json.dumps(
+            {"name": "unapproved", "uris": retired}
         ),
     }
     for candidate, contents in untouched.items():

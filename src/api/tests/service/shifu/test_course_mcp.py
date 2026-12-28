@@ -743,7 +743,7 @@ def test_allowlisted_clients_reauthorize_after_idle_period(
         "MCP_OAUTH_REDIRECT_URIS",
         other if host_rule else f"{callback},{other}",
     )
-    monkeypatch.setitem(app.config, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS", host_rule)
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_HOSTS", host_rule)
     if legacy:
         # Use the exact ID and multi-callback JSON written by the previous API.
         uris = [callback, other]
@@ -1491,29 +1491,25 @@ def test_analytics_and_image_upload(
 
 
 @pytest.mark.parametrize(
-    ("setting", "value", "callback", "other"),
+    ("hosts", "callback", "other"),
     [
         (
-            "MCP_OAUTH_REDIRECT_HOSTS",
             "LOGIN.example.test,*.apps.test",
             "https://login.example.test:443/oauth",
             "https://login.example.test:443/other",
         ),
         (
-            "MCP_OAUTH_REDIRECT_HOSTS",
             "*.apps.test",
             "https://a.b.apps.test/one",
             "https://a.b.apps.test/two",
         ),
         (
-            "MCP_OAUTH_ALLOW_LOOPBACK",
-            True,
+            "127.0.0.1",
             "http://127.0.0.1:43101/cb",
             "http://127.0.0.1:43102/cb",
         ),
         (
-            "MCP_OAUTH_ALLOW_LOOPBACK",
-            True,
+            "[::1]",
             "http://[::1]:43102/cb",
             "http://[::1]:43101/cb",
         ),
@@ -1522,8 +1518,7 @@ def test_analytics_and_image_upload(
 def test_callback_options_allow_registration_but_bind_the_exact_uri(
     connected_site: ConnectedSite,
     monkeypatch: pytest.MonkeyPatch,
-    setting: str,
-    value: str | bool,
+    hosts: str,
     callback: str,
     other: str,
 ) -> None:
@@ -1531,8 +1526,7 @@ def test_callback_options_allow_registration_but_bind_the_exact_uri(
     config = client.application.config
     monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", "")
     assert client.post(MCP, base_url=BASE, json={}).status_code == 503
-    original = config.get(setting)
-    monkeypatch.setitem(config, setting, value)
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_HOSTS", hosts)
     assert client.post(MCP, base_url=BASE, json={}).status_code == 401
     cid, tokens = grant(
         client,
@@ -1560,7 +1554,7 @@ def test_callback_options_allow_registration_but_bind_the_exact_uri(
 
     # Keep the service on while withdrawing the original callback policy.
     monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", CALLBACK)
-    monkeypatch.setitem(config, setting, original)
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_HOSTS", "")
     assert rpc(client, tokens["access_token"], "list_courses").status_code == 401
     assert (
         client.post(
@@ -1590,11 +1584,23 @@ def test_callback_options_reject_untrusted_hosts_and_non_loopback_http(
 
     for uri in ("http://127.0.0.1:60123/cb", "https://login.example.test/cb"):
         assert register(uri).status_code == 400
+    ipv4 = "http://127.0.0.1:60123/cb"
+    ipv6 = "http://[::1]:60123/cb"
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", ipv4)
+    assert register(ipv4).status_code == 201
+    assert register("http://127.0.0.1:60124/cb").status_code == 400
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", CALLBACK)
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_HOSTS", "127.0.0.1")
+    assert register(ipv6).status_code == 400
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_HOSTS", "[::1]")
+    assert register(ipv4).status_code == 400
     monkeypatch.setitem(
-        config, "MCP_OAUTH_REDIRECT_HOSTS", "login.example.test, *.apps.test"
+        config,
+        "MCP_OAUTH_REDIRECT_HOSTS",
+        "login.example.test, *.apps.test, 127.0.0.1, [::1]",
     )
-    monkeypatch.setitem(config, "MCP_OAUTH_ALLOW_LOOPBACK", value=True)
-    monkeypatch.setitem(config, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS", "*.workbuddy.cn")
+    for uri in (ipv4, ipv6, "https://demo.apps.test/cb"):
+        assert register(uri).status_code == 201
     for uri in (
         "https://apps.test/cb",
         "https://otherapps.test/cb",
@@ -1613,7 +1619,10 @@ def test_callback_options_reject_untrusted_hosts_and_non_loopback_http(
         "http://login.example.test/cb",
         "http://localhost:5000/cb",
         "http://127.0.0.1.other.test:8000/cb",
+        "https://127.0.0.1/cb",
+        "https://[::1]:443/cb",
         "http://127.0.0.1/cb",
+        "http://127.0.0.1:00123/cb",
         "http://[::1]other:123/cb",
         "http://[::1]:0/cb",
         "http://127.0.0.1:65536/cb",
@@ -1670,7 +1679,7 @@ def test_workbuddy_discovery_and_dynamic_callback(
     monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", "")
     monkeypatch.setitem(
         app.config,
-        "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS",
+        "MCP_OAUTH_REDIRECT_HOSTS",
         "*.workbuddy.cn,copilot.tencent.com",
     )
     challenge = client.post(MCP, base_url=BASE, json={})
@@ -1688,7 +1697,6 @@ def test_workbuddy_discovery_and_dynamic_callback(
 
     callback = "https://sub.cloud.workbuddy.cn/oauth/callback"
     for name, uri in [
-        ("Unregistered Client", callback),
         ("CodeBuddy", callback + "?code=&state="),
         ("CodeBuddy", "https://workbuddy.cn.other.test/oauth/callback"),
         ("CodeBuddy", "https://sub.workbuddy.cn:444/oauth/callback"),
@@ -1701,14 +1709,15 @@ def test_workbuddy_discovery_and_dynamic_callback(
         )
         assert response.status_code == 400
 
-    _, tokens = grant(
-        client,
-        token,
-        callback=callback,
-        client_name="WorkBuddy Connector",
-        display_client="sub.cloud.workbuddy.cn",
-    )
-    assert rpc(client, tokens["access_token"], "list_courses").status_code == 200
+    for name in ("WorkBuddy Connector", "Other client"):
+        _, tokens = grant(
+            client,
+            token,
+            callback=callback,
+            client_name=name,
+            display_client="sub.cloud.workbuddy.cn",
+        )
+        assert rpc(client, tokens["access_token"], "list_courses").status_code == 200
 
 
 def test_workbuddy_desktop_requires_an_exact_configured_callback(

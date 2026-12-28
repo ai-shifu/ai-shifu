@@ -20,6 +20,7 @@ from redis.exceptions import RedisError
 
 PUBLIC_CLIENT_AUTH = "none"
 WORKBUDDY_CLIENT_NAMES = {"WorkBuddy Connector", "CodeBuddy"}
+LOOPBACK_HOSTS = {"127.0.0.1": "127.0.0.1", "::1": "[::1]"}
 DISCOVERY_PATH = "/api/mcp/oauth/protected-resource"
 BEARER_TYPE = "Bearer"
 SCOPES = ("courses:read", "courses:write", "courses:publish", "analytics:read")
@@ -200,25 +201,25 @@ def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
                 and not parsed.query
             )
         return parsed.scheme == "https" or (
-            parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"}
-        )
-    if parsed.scheme == "http":
-        return (
-            app.config.get("MCP_OAUTH_ALLOW_LOOPBACK") is True
-            and port is not None
-            and port > 0
-            and parsed.netloc in {f"127.0.0.1:{port}", f"[::1]:{port}"}
+            parsed.scheme == "http" and parsed.hostname in LOOPBACK_HOSTS
         )
     host = parsed.hostname
+    hosts = _config_list(app, "MCP_OAUTH_REDIRECT_HOSTS")
+    if host in LOOPBACK_HOSTS:
+        literal = LOOPBACK_HOSTS[host]
+        return (
+            parsed.scheme == "http"
+            and literal in hosts
+            and port is not None
+            and port > 0
+            and parsed.netloc == f"{literal}:{port}"
+        )
     if (
         parsed.scheme != "https"
         or not parsed.netloc.isascii()
         or parsed.netloc.lower() not in {host, f"{host}:443"}
     ):
         return False
-    hosts = _config_list(app, "MCP_OAUTH_REDIRECT_HOSTS")
-    if client_name in WORKBUDDY_CLIENT_NAMES:
-        hosts.update(_config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS"))
     return _matches_callback_host(host, hosts)
 
 
@@ -628,8 +629,6 @@ def register_oauth(app: Flask) -> None:
             if not (
                 _config_list(app, "MCP_OAUTH_REDIRECT_URIS")
                 or _config_list(app, "MCP_OAUTH_REDIRECT_HOSTS")
-                or app.config.get("MCP_OAUTH_ALLOW_LOOPBACK") is True
-                or _config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS")
             ):
                 return jsonify(error="temporarily_unavailable"), 503
             try:

@@ -15,13 +15,14 @@ A teacher can connect the AI-Shifu WorkBuddy expert, authorize once, find or cre
 - [ ] Read the development-site draft with the independent CLI after authorizing a development-site CLI profile.
 - [x] 2026-12-28 07:46 UTC: Verify reauthorization after a year of inactivity with the same signed client ID on HTTPS, loopback, WorkBuddy cloud and desktop. Exercise old and new API instances against an isolated shared store.
 - [x] 2026-12-28 08:27 UTC: Verify shared HTTPS host rules, dynamic IPv4 and IPv6 loopback ports, exact callback binding and removal during consent.
+- [x] 2026-12-28 09:51 UTC: Consolidate callback configuration into exact URI and shared host lists. Verify fixed ports, independent IPv4 and IPv6 rules, and upgrades from desktop and cloud callbacks.
 - [ ] 2026-12-28 07:46 UTC: Preserve existing registrations during rollout and check an existing WorkBuddy installation and a fresh OAuth client on the target site.
 
 ## Surprises & Discoveries
 
 The development site serves the frontend and API behind a shared web entry point. Metadata links under the API path work through that entry point. WorkBuddy generates callback URLs at runtime.
 
-WorkBuddy Desktop 5.11.3 loads the local expert and discovers OAuth successfully, but uses a native callback for the custom MCP connection. The development API rejected that callback during registration with `invalid_redirect_uri`, before the browser opened. The WorkBuddy HTTPS callback host list covers a separate cloud flow.
+WorkBuddy Desktop 5.11.3 loads the local expert and discovers OAuth successfully, but uses a native callback for the custom MCP connection. The development API rejected that callback during registration with `invalid_redirect_uri`, before the browser opened. The cloud flow uses HTTPS callbacks on the shared host list.
 
 The original MCP bulk import failed on the development database because its receipt table was missing. The migration chain also includes removing a course column still read by other environments sharing that database. The revised B1 authoring path uses the deployed course tools that work with the existing schema.
 
@@ -29,7 +30,7 @@ An older installation can keep its client ID longer than the previous Redis regi
 
 ## Decision Log
 
-- Apply the same optional HTTPS host and loopback rules to all clients. Keep the existing WorkBuddy host list scoped to its published client names. Bind each grant to an exact URI presented during registration.
+- Use one shared host list for HTTPS domains and HTTP loopback literals across all clients. Bind each grant to an exact URI presented during registration.
 - Accept a WorkBuddy desktop MCP deep link only when the exact URI is configured for the site. Do not use the HTTPS host allowlist for this scheme.
 - Use a site-specific resource identifier. Expose the individual course operations with the same per-operation write boundaries as the CLI and use the existing SQL schema. The WorkBuddy package coordinates these operations in order.
 - Require MCP lesson writes to supply the observed content revision. Check it against the current row under the course write lock, including when the newer content was saved by the same account. Course settings patches compare their baseline again after moderation. The existing web and CLI callers use their current save rules.
@@ -56,22 +57,23 @@ Deploy both API and Web on the development branch, verify ingress and metadata, 
 1. Set `MCP_PUBLIC_ORIGIN` to the HTTPS origin serving both the API and the web consent page. Choose the narrowest applicable callback settings below. If a client uses a browser Origin, configure its exact HTTPS origin in `MCP_ALLOWED_ORIGINS`.
 2. Configure the site's shared Redis and course database. Use the existing course and outline operations for the B1 acceptance run.
 3. Follow the resource metadata URL from the unauthenticated `/api/mcp` challenge and verify OAuth discovery. Configure WorkBuddy to use the HTTPS MCP endpoint.
-4. For the local expert whose MCP server key is `ai-shifu`, add `workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback` to the development API service's `MCP_OAUTH_REDIRECT_URIS`. Keep the WorkBuddy cloud HTTPS settings if that flow is also needed.
+4. For the local expert whose MCP server key is `ai-shifu`, add `workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback` to the development API service's `MCP_OAUTH_REDIRECT_URIS`. If the cloud flow is also needed, configure its approved HTTPS callbacks separately in the shared rules below.
 
 ### Callback settings
 
-All rules are opt-in and additive. Use comma-separated values for each list. Start with exact URIs when the callback is known.
+Both lists default to empty and accept comma-separated values. A match in either list is sufficient. Start with exact URIs when the callback is known.
 
-- `MCP_OAUTH_REDIRECT_URIS` accepts exact HTTPS URLs, exact HTTP loopback URLs and existing WorkBuddy desktop deep links.
+- `MCP_OAUTH_REDIRECT_URIS` accepts exact HTTPS URLs, fixed HTTP loopback URLs such as `http://127.0.0.1:43101/cb` and existing WorkBuddy desktop deep links.
 - `MCP_OAUTH_REDIRECT_HOSTS=login.example.org,*.apps.example.org` allows HTTPS callbacks for any client on the named host and on subdomains of `apps.example.org` at any depth. The wildcard excludes `apps.example.org` itself. Use only the default HTTPS port (omitted or 443). Trust every path on each allowed host before enabling it.
-- `MCP_OAUTH_ALLOW_LOOPBACK=true` allows any client to register an HTTP callback on `127.0.0.1` or `[::1]` with an explicit port from 1 to 65535. Choose the port before registration. This setting excludes `localhost` and LAN hosts.
-- `MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS` continues to allow HTTPS callbacks only for WorkBuddy Connector and CodeBuddy. Keep this list separate to preserve its existing scope.
+- For dynamic HTTP loopback ports, add `127.0.0.1`, `[::1]` or both to the same host list. For example, `MCP_OAUTH_REDIRECT_HOSTS=login.example.org,127.0.0.1,[::1]` enables one HTTPS host and both loopback addresses. Each literal enables only its own address, with an explicit port from 1 to 65535. Choose the port before registering. This does not allow HTTP on `localhost` or the LAN.
 
 Registration checks every supplied URI. Authorization and code exchange require the full registered URI, including path, port and query. Register a changed URL before using it. Removing a callback from every matching rule also blocks pending consent, refresh and access for that callback.
 
 ### Existing site upgrade
 
-Keep the current public origin, shared Redis, application `SECRET_KEY` and callback settings consistent across replicas. Add new clients' approved HTTPS callback URLs to `MCP_OAUTH_REDIRECT_URIS` alongside existing entries. Preserve the WorkBuddy host and desktop settings. Wait until all replicas support the new rules before relying on the shared HTTPS host list or dynamic loopback ports.
+Keep the public origin, shared Redis, application `SECRET_KEY` and exact callback list consistent across replicas. WorkBuddy desktop deep links can stay in `MCP_OAUTH_REDIRECT_URIS` unchanged.
+
+The upgraded API ignores the former WorkBuddy-only host setting. Before upgrading a site using that setting or running the migration, put fixed cloud callbacks in `MCP_OAUTH_REDIRECT_URIS`. For dynamic paths, review each HTTPS host before adding it to `MCP_OAUTH_REDIRECT_HOSTS` because the shared host list allows all clients. Retain the previous setting for older replicas during rollout. Remove it after the last older replica leaves service. Wait until all replicas support the shared list before relying on newly allowed hosts or dynamic loopback ports.
 
 From `src/api` with the site's configuration, run the new command before existing registrations expire. Inspect the dry run first. Repeat after the last older replica leaves service because an older replica can reapply a 30-day timeout.
 
@@ -93,7 +95,7 @@ Run `tests/service/shifu/test_course_mcp.py` and `tests/service/shifu/test_mcp_c
 
 ## Idempotence and Recovery
 
-Each successful CLI-style write persists before the next step. After a later failure, use the course BID and read the draft before resuming. After an uncertain create response, resolve the course before attempting another create. Grant handles live in the site's existing Redis, and clearing that store requires reconnection. Clear all three callback lists and set `MCP_OAUTH_ALLOW_LOOPBACK=false` to disable MCP access.
+Each successful CLI-style write persists before the next step. After a later failure, use the course BID and read the draft before resuming. After an uncertain create response, resolve the course before attempting another create. Grant handles live in the site's existing Redis, and clearing that store requires reconnection. Clear both callback lists to disable MCP access.
 
 With a valid client ID, an expired user grant only requires a fresh authorization. Reconnect and sign in if prompted. An expired refresh token returns `invalid_grant`. The client can keep the saved ID.
 
