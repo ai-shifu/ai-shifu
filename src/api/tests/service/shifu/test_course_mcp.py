@@ -778,6 +778,41 @@ def test_existing_workbuddy_grants_do_not_require_new_consent(
     assert rpc(client, access, "list_courses").status_code == 401
 
 
+def test_missing_registration_requires_fresh_client_before_login(
+    connected_site: ConnectedSite,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _, token = connected_site
+    name = "WorkBuddy Connector"
+    callback = "workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback"
+    monkeypatch.setitem(client.application.config, "MCP_OAUTH_REDIRECT_URIS", callback)
+    # The previous site issued this ID, but its registration expired before upgrade.
+    old = hashlib.sha256(json.dumps([name, [callback]]).encode()).hexdigest()
+    rejected = client.get(
+        MCP + "/oauth/authorize",
+        base_url=BASE,
+        query_string={
+            "client_id": old,
+            "redirect_uri": callback,
+            "response_type": "code",
+            "code_challenge_method": "S256",
+            "code_challenge": "a" * 43,
+            "resource": BASE + MCP,
+        },
+        headers={"Token": token},
+    )
+    assert rejected.status_code == 400
+    assert rejected.json == {"error": "invalid_client"}
+    assert rejected.location is None
+
+    # A host can re-register, then ask the same signed-in user for consent.
+    cid, tokens = grant(
+        client, token, callback=callback, client_name=name, display_client="WorkBuddy"
+    )
+    assert cid != old
+    assert rpc(client, tokens["access_token"], "list_courses").status_code == 200
+
+
 def test_registration_checks_every_callback_and_auth_method(
     connected_site: ConnectedSite,
 ) -> None:

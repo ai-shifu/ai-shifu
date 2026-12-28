@@ -71,7 +71,7 @@ Registration checks every supplied URI. Authorization and code exchange require 
 
 ### Existing site upgrade
 
-Keep the current public origin, shared Redis, application `SECRET_KEY` and callback settings consistent across replicas. Add new clients' approved HTTPS callback URLs to `MCP_OAUTH_REDIRECT_URIS` alongside existing entries. Preserve the WorkBuddy host and desktop settings.
+Keep the current public origin, shared Redis, application `SECRET_KEY` and callback settings consistent across replicas. Add new clients' approved HTTPS callback URLs to `MCP_OAUTH_REDIRECT_URIS` alongside existing entries. Preserve the WorkBuddy host and desktop settings. Wait until all replicas support the new rules before relying on the shared HTTPS host list or dynamic loopback ports.
 
 From `src/api` with the site's configuration, run the new command before existing registrations expire. Inspect the dry run first. Repeat after the last older replica leaves service because an older replica can reapply a 30-day timeout.
 
@@ -91,7 +91,11 @@ Run `tests/service/shifu/test_course_mcp.py` and `tests/service/shifu/test_mcp_c
 
 Each successful CLI-style write persists before the next step. After a later failure, use the course BID and read the draft before resuming. After an uncertain create response, resolve the course before attempting another create. Grant handles live in the site's existing Redis, and clearing that store requires reconnection. Clear all three callback lists and set `MCP_OAUTH_ALLOW_LOOPBACK=false` to disable MCP access.
 
-Existing opaque IDs depend on Redis persistence. Registrations lost before migration cannot be recovered from the ID alone. Register again if the record was already gone. A change of signing key or public origin also requires fresh registration for signed IDs. During a rollback the previous API can read a signed ID only while its temporary copy exists. Restore a compatible version or re-register if that copy expired. Repeat the migration after returning to the new API.
+With a valid client ID, an expired user grant only requires a fresh authorization. Reconnect and sign in if prompted. An expired refresh token returns `invalid_grant`. The client can keep the saved ID.
+
+If an old registration expired before migration, even a signed-in user cannot authorize that ID. The authorization endpoint returns `invalid_client` before login and does not redirect. Check the callback policy first. If the registration is missing, the host must register the approved callbacks again, save the returned client ID and start a fresh PKCE authorization. Reconnect can perform these steps if the host supports it. Recreating the connection is a fallback for hosts that keep retrying a stale ID.
+
+A change of signing key or public origin also requires fresh registration for signed IDs. During a rollback the previous API can read a signed ID only while its temporary copy exists. Restore a compatible version or re-register if that copy expired. Repeat the migration after returning to the new API.
 
 ## Interfaces and Dependencies
 

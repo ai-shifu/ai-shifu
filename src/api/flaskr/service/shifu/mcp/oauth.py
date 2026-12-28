@@ -43,6 +43,7 @@ PUBLIC_OAUTH_BROWSER_ENDPOINTS = frozenset(
 )
 
 
+INVALID_CLIENT = "invalid_client"
 INVALID_GRANT = "invalid_grant"
 INVALID_REQUEST = "invalid_request"
 TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
@@ -96,7 +97,7 @@ def _db() -> Redis:
 def _read(app: Flask, kind: str, token: str) -> dict:
     raw = _db().get(_key(app, kind, token))
     if not raw:
-        raise GrantError(INVALID_GRANT)
+        raise GrantError(INVALID_CLIENT if kind == "client" else INVALID_GRANT)
     return json.loads(raw)
 
 
@@ -253,16 +254,14 @@ def _registered_client_name(app: Flask, client: str, uri: str) -> str:
         try:
             registration = _client_serializer(app).loads(client[len(CLIENT_PREFIX) :])
         except BadData as exc:
-            msg = "invalid_client"
-            raise GrantError(msg) from exc
+            raise GrantError(INVALID_CLIENT) from exc
         if _callback_digest(uri) in registration["callbacks"]:
             return registration["name"]
     elif re.fullmatch(r"[a-f0-9]{64}", client):
         registered = _read(app, "client", client)
         if uri in registered["uris"]:
             return registered.get("name", "")
-    msg = "invalid_client"
-    raise GrantError(msg)
+    raise GrantError(INVALID_CLIENT)
 
 
 def _registration_response(client: str, uris: list[str]) -> ResponseReturnValue:
@@ -414,8 +413,7 @@ def register_oauth(app: Flask) -> None:
         client, uri = args.get("client_id", ""), args.get("redirect_uri", "")
         client_name = _registered_client_name(app, client, uri)
         if not _allowed_callback(app, uri, client_name):
-            msg = "invalid_client"
-            raise GrantError(msg)
+            raise GrantError(INVALID_CLIENT)
         scopes = args.get("scope", " ".join(SCOPES)).split()
         challenge = args.get("code_challenge", "")
         state = args.get("state")
@@ -483,8 +481,7 @@ def register_oauth(app: Flask) -> None:
         if not _allowed_callback(
             app, pending["redirect"], pending.get("client_name", "")
         ):
-            msg = "invalid_client"
-            raise GrantError(msg)
+            raise GrantError(INVALID_CLIENT)
         if request.method == "GET":
             callback = urlsplit(pending["redirect"])
             return jsonify(
