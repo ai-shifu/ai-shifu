@@ -171,3 +171,30 @@ def reschedule_reserved_plans(
                 "reserved_until": to_utc_iso(boundary),
             }
         boundary = end
+
+
+def has_reserved_operator_plan(subscription_bid: str) -> bool:
+    """Check every queued operator cycle before handing renewals to Stripe."""
+    rows = (
+        BillingOrder.query.join(
+            CreditLedgerEntry,
+            (CreditLedgerEntry.source_bid == BillingOrder.bill_order_bid)
+            & (CreditLedgerEntry.creator_bid == BillingOrder.creator_bid),
+        )
+        .filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.subscription_bid == subscription_bid,
+            BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+            BillingOrder.status == BILLING_ORDER_STATUS_PAID,
+            BillingOrder.payment_provider == "manual",
+            CreditLedgerEntry.deleted == 0,
+        )
+        .with_entities(BillingOrder, CreditLedgerEntry)
+        .populate_existing()
+        .with_for_update()
+        .all()
+    )
+    return any(
+        is_operator_plan_renewal(order) and reserved_grant_state(entry) == "reserved"
+        for order, entry in rows
+    )

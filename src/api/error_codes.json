@@ -130,6 +130,7 @@
   "server.billing.creditDeductionInsufficient": 7127,
   "server.billing.creditDeductionOriginAmbiguous": 7128,
   "server.billing.manualPlanGrantTimingChanged": 7129,
+  "server.billing.stripeUpgradePendingGrant": 7130,
 
   "server.file.fileUploadError": 6001,
   "server.file.fileTypeNotSupport": 6002,

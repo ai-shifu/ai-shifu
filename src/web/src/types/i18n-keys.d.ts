@@ -3841,6 +3841,7 @@ export type I18nKey =
   | 'server.billing.notificationPolicySaveFailed'
   | 'server.billing.rateConfigAlreadyExists'
   | 'server.billing.referralRewardProductMismatch'
+  | 'server.billing.stripeUpgradePendingGrant'
   | 'server.billing.subscriptionCheckoutBusy'
   | 'server.billing.subscriptionInactive'
   | 'server.billing.subscriptionPreorderAlreadyExists'

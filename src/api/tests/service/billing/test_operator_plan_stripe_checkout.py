@@ -1,0 +1,188 @@
+"""Keep queued operator grants and Stripe-managed renewals mutually exclusive."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import TYPE_CHECKING
+from unittest.mock import Mock
+
+import pytest
+from flaskr.dao import db
+from flaskr.service.billing import checkout, manual_plan_grants, renewal
+from flaskr.service.billing.consts import (
+    BILLING_ORDER_STATUS_PENDING,
+    BILLING_ORDER_STATUS_TIMEOUT,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+)
+from flaskr.service.billing.models import (
+    BillingOrder,
+    BillingRenewalEvent,
+    CreditWallet,
+)
+from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.util.datetime import now_utc, to_utc_iso
+
+from tests.service.billing import billing_write_routes_test_helpers
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from flask import Flask
+    from flask.testing import FlaskClient
+
+
+@pytest.fixture
+def billing_write_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[dict[str, object]]:
+    notifications = Mock(return_value={})
+    monkeypatch.setattr(
+        manual_plan_grants, "stage_credit_granted_notification_for_order", notifications
+    )
+    monkeypatch.setattr(
+        renewal, "_stage_credit_granted_notification_for_order", notifications
+    )
+    yield from billing_write_routes_test_helpers.billing_write_client(monkeypatch)
+
+
+def _grant(app: Flask, key: str) -> manual_plan_grants.ManualPlanGrantResult:
+    return manual_plan_grants.grant_manual_plan_to_user(
+        app,
+        user_bid="creator-1",
+        product_bid="bill-product-plan-monthly",
+        operator_user_bid="operator",
+        request_id=key,
+    )
+
+
+def _upgrade(client: FlaskClient, provider: str = "stripe") -> dict:
+    return client.post(
+        "/api/billing/subscriptions/checkout",
+        json={
+            "product_bid": "bill-product-plan-monthly-pro",
+            "payment_provider": provider,
+            "action": "upgrade_immediate",
+        },
+    ).get_json(force=True)
+
+
+def test_stripe_upgrade_waits_for_queued_grant_to_activate(
+    billing_write_client: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    current = _grant(app, "current")
+    queued = _grant(app, "queued")
+
+    blocked = _upgrade(client)
+    assert billing_write_client["stripe_requests"] == []
+    assert blocked["code"] == ERROR_CODE["server.billing.stripeUpgradePendingGrant"]
+    assert not BillingOrder.query.filter_by(
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
+    ).count()
+
+    boundary = current.current_period_end_at
+    event = BillingRenewalEvent.query.filter_by(
+        subscription_bid=current.subscription_bid,
+        event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+        scheduled_at=boundary,
+        status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    ).one()
+    monkeypatch.setattr(renewal, "now_utc", lambda: boundary)
+    monkeypatch.setattr(checkout, "now_utc", lambda: boundary)
+    result = renewal.run_billing_renewal_event(
+        app, renewal_event_bid=event.renewal_event_bid
+    )
+    assert result.bill_order_bid == queued.bill_order_bid
+    assert CreditWallet.query.one().reserved_credits == 0
+    assert _upgrade(client)["code"] == 0
+    assert len(billing_write_client["stripe_requests"]) == 1
+    assert (
+        BillingOrder.query.filter_by(
+            order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+            subscription_bid=current.subscription_bid,
+            status=BILLING_ORDER_STATUS_PENDING,
+        ).count()
+        == 1
+    )
+
+
+def test_native_upgrade_remains_available_with_queued_grant(
+    billing_write_client: dict[str, object],
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    _grant(app, "current")
+    _grant(app, "queued")
+    assert _upgrade(client, "alipay")["code"] == 0
+    assert len(billing_write_client["native_requests"]) == 1
+    assert _grant(app, "later").effective_mode == "after_current"
+
+
+def test_operator_cannot_queue_during_payable_stripe_upgrade(
+    billing_write_client: dict[str, object],
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    _grant(app, "current")
+    pending = _upgrade(client)
+    assert pending["code"] == 0
+    with pytest.raises(AppError) as exc:
+        _grant(app, "queued")
+    assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+    assert CreditWallet.query.one().reserved_credits == 0
+
+
+def test_expired_upgrade_allows_grant_but_cannot_be_reopened_over_it(
+    billing_write_client: dict[str, object],
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    _grant(app, "current")
+    pending = _upgrade(client)
+    assert pending["code"] == 0
+    order = BillingOrder.query.filter_by(
+        bill_order_bid=pending["data"]["bill_order_bid"]
+    ).one()
+    order.expires_at = now_utc() - timedelta(seconds=1)
+    db.session.commit()
+    assert _grant(app, "queued").effective_mode == "after_current"
+
+    # Simulate a checkout saved before the two operations became exclusive.
+    order.expires_at = now_utc() + timedelta(minutes=5)
+    db.session.commit()
+    reopened = client.post(
+        f"/api/billing/orders/{order.bill_order_bid}/checkout",
+        json={"channel": "checkout_session"},
+    ).get_json(force=True)
+    assert reopened["code"] == ERROR_CODE["server.billing.stripeUpgradePendingGrant"]
+    assert len(billing_write_client["stripe_requests"]) == 1
+    assert billing_write_client["stripe_expire_requests"] == []
+
+
+def test_payable_stripe_session_outlives_local_checkout_timeout(
+    billing_write_client: dict[str, object],
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    _grant(app, "current")
+    pending = _upgrade(client)
+    assert pending["code"] == 0
+    order = BillingOrder.query.filter_by(
+        bill_order_bid=pending["data"]["bill_order_bid"]
+    ).one()
+    order.expires_at = now_utc() - timedelta(seconds=1)
+    order.metadata_json = {
+        **order.metadata_json,
+        "checkout": {
+            **order.metadata_json["checkout"],
+            "expires_at": to_utc_iso(now_utc() + timedelta(hours=1)),
+        },
+    }
+    db.session.commit()
+    client.post(
+        f"/api/billing/orders/{order.bill_order_bid}/checkout",
+        json={"channel": "checkout_session"},
+    )
+    db.session.refresh(order)
+    assert order.status == BILLING_ORDER_STATUS_TIMEOUT
+    with pytest.raises(AppError) as exc:
+        _grant(app, "queued")
+    assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]

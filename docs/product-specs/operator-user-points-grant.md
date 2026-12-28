@@ -111,6 +111,11 @@ plan. It includes consecutive paid preorders and scheduled grants. A later
 paid preorder takes priority, and an immediate change resets the boundary
 for the remaining grants. Their reserved credits follow the revised dates.
 
+A Stripe upgrade would transfer renewal control to Stripe. Block that
+checkout and any reopen until all scheduled operator plans have started.
+Conversely, wait for a payable Stripe upgrade to settle or expire before
+reserving a new grant. Native one-time upgrades can keep the queue.
+
 ## Credit Accounting and Display
 
 Ordinary grants create a credit bucket and corresponding ledger entry under

@@ -103,6 +103,7 @@ from .payment_policy import (
     is_manual_payment_provider,
     manual_payments_are_compatible,
 )
+from .plan_grant_schedule import has_reserved_operator_plan
 from .preorders import (
     CHECKOUT_ACTION_PREORDER,
     CHECKOUT_ACTION_UPGRADE_IMMEDIATE,
@@ -440,6 +441,10 @@ def _prepare_subscription_checkout(
                     target_product=product,
                     active_preorder_order=paid_preorder_order,
                 )
+                if payment_provider == STRIPE_PROVIDER and has_reserved_operator_plan(
+                    subscription.subscription_bid
+                ):
+                    raise_error("server.billing.stripeUpgradePendingGrant")
                 replaced_preorder_order = paid_preorder_order
                 subscription.metadata_json = _normalize_json_object(
                     {
@@ -885,6 +890,12 @@ def _load_reopen_targets(
     # of the reopen flow; a settled order must not be reopened.
     if int(order.status or 0) != BILLING_ORDER_STATUS_PENDING:
         raise_error("server.order.orderStatusError")
+    if (
+        order.payment_provider == STRIPE_PROVIDER
+        and order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
+        and has_reserved_operator_plan(order.subscription_bid)
+    ):
+        raise_error("server.billing.stripeUpgradePendingGrant")
     product = _load_billing_product_by_bid(product_bid)
     if product is None:
         raise_error("server.order.orderNotFound")

@@ -15,14 +15,23 @@ from flaskr.service.common.native_payment_status import (
 from flaskr.service.order.payment_providers import get_payment_provider
 from flaskr.util.datetime import now_utc
 
-from .consts import BILLING_ORDER_STATUS_CANCELED, BILLING_ORDER_STATUS_PAID
+from .consts import (
+    BILLING_ORDER_STATUS_CANCELED,
+    BILLING_ORDER_STATUS_PAID,
+    BILLING_ORDER_STATUS_PENDING,
+    BILLING_ORDER_STATUS_TIMEOUT,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+)
 from .dtos import BillingCheckoutResultDTO
+from .models import BillingOrder
+from .order_expiry import is_billing_order_expired
 from .order_sync import retire_legacy_pingxx_attempt, sync_billing_order
 from .payment_policy import (
     STRIPE_PROVIDER,
     is_legacy_pingxx_provider,
     is_manual_payment_provider,
 )
+from .primitives import coerce_datetime
 from .primitives import normalize_bid as _normalize_bid
 from .provider_checkout import build_checkout_response_payload, inject_billing_query
 from .queries import load_billing_order_by_bid
@@ -31,9 +40,9 @@ from .serializers import (
 )
 
 if TYPE_CHECKING:
-    from flask import Flask
+    from datetime import datetime
 
-    from .models import BillingOrder
+    from flask import Flask
 
 
 class ManualPaymentNeedsClosureError(Exception):
@@ -189,6 +198,37 @@ def stored_stripe_checkout_session_id(order: BillingOrder) -> str:
         or _normalize_bid(order.provider_reference_id)
         or ""
     )
+
+
+def has_pending_stripe_upgrade(subscription_bid: str, *, as_of: datetime) -> bool:
+    """Protect a payable upgrade while the operator holds the subscription lock."""
+    orders = (
+        BillingOrder.query.filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.subscription_bid == subscription_bid,
+            BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+            BillingOrder.payment_provider == STRIPE_PROVIDER,
+            BillingOrder.status.in_(
+                (BILLING_ORDER_STATUS_PENDING, BILLING_ORDER_STATUS_TIMEOUT)
+            ),
+        )
+        .populate_existing()
+        .with_for_update()
+        .all()
+    )
+    for order in orders:
+        if order.status == BILLING_ORDER_STATUS_PENDING:
+            if not is_billing_order_expired(order, now=as_of):
+                return True
+        elif order.failure_code != "timeout":
+            continue
+        # A local timeout does not close Stripe Checkout. A still-open session
+        # can settle via webhook and switch this subscription to Stripe.
+        session = _as_plain_dict(_as_plain_dict(order.metadata_json).get("checkout"))
+        expires_at = coerce_datetime(session.get("expires_at"))
+        if expires_at is not None and expires_at > as_of:
+            return True
+    return False
 
 
 def reconcile_stored_stripe_checkout_before_replacement(

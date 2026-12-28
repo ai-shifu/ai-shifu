@@ -25,6 +25,7 @@
     "notificationPolicySaveFailed": "积分通知策略保存失败，请稍后重试。",
     "rateConfigAlreadyExists": "该费率已存在，请直接编辑已有费率。",
     "referralRewardProductMismatch": "邀请奖励套餐配置与计费商品不匹配，请联系管理员检查活动配置。",
+    "stripeUpgradePendingGrant": "已有待生效的赠送套餐，请等套餐生效后再通过 Stripe 升级。",
     "subscriptionCheckoutBusy": "当前套餐购买请求正在处理中，请稍后重试。",
     "subscriptionInactive": "请先购买积分套餐；账户下存在有效期内的积分套餐时，才可以使用积分包。",
     "subscriptionPreorderAlreadyExists": "当前套餐已有待生效的预购订单，请先处理后再发起新的预购",

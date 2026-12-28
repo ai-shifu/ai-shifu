@@ -14,6 +14,7 @@ from flaskr.util.datetime import now_utc, to_naive_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 from redis.exceptions import LockError
 
+from .checkout_replacement import has_pending_stripe_upgrade
 from .consts import (
     BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
     BILLING_METADATA_CHECKOUT_TYPE_KEY,
@@ -277,6 +278,10 @@ def grant_manual_plan_to_user(
                     if effective_mode == "after_current":
                         if deferred_start_at is None or deferred_start_at <= granted_at:
                             raise_error("server.billing.manualPlanGrantBusy")
+                        if has_pending_stripe_upgrade(
+                            existing_subscription.subscription_bid, as_of=granted_at
+                        ):
+                            raise_error("server.billing.subscriptionCheckoutBusy")
                         start_at = deferred_start_at
                         order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
                     else:

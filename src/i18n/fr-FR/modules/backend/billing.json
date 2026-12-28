@@ -25,6 +25,7 @@
     "notificationPolicySaveFailed": "Échec de l’enregistrement de la règle de notification des crédits. Veuillez réessayer plus tard.",
     "rateConfigAlreadyExists": "Un tarif existe déjà pour ce fournisseur et ce modèle. Modifiez plutôt le tarif existant.",
     "referralRewardProductMismatch": "La configuration du forfait de récompense d’invitation ne correspond pas au produit de facturation. Contactez un administrateur pour vérifier la campagne.",
+    "stripeUpgradePendingGrant": "Un forfait offert est en attente. Attendez son activation avant de passer à une offre supérieure via Stripe.",
     "subscriptionCheckoutBusy": "La demande d’achat du forfait est en cours de traitement. Veuillez réessayer plus tard.",
     "subscriptionInactive": "Veuillez d’abord acheter un forfait de crédits. Les packs de crédits ne peuvent être utilisés que lorsque le compte dispose d’un forfait de crédits actif.",
     "subscriptionPreorderAlreadyExists": "Ce forfait a déjà une précommande en attente d’activation. Traitez-la avant de passer une nouvelle précommande.",
