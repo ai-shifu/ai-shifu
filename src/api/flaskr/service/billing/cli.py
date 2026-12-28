@@ -112,6 +112,7 @@ from .payment_policy import (
     STRIPE_PROVIDER,
     WECHATPAY_PROVIDER,
 )
+from .plan_grant_schedule import has_overdue_plan_grant
 from .primitives import coerce_datetime
 from .provider_price_mappings import (
     ProviderPriceMappingError,
@@ -2207,10 +2208,15 @@ def grant_billing_plan_by_identify(
             creator_role_granted = True
             aggregate = load_user_aggregate(aggregate.user_bid) or aggregate
 
+        as_of = now_utc()
         existing_subscription = load_primary_active_subscription(
-            aggregate.user_bid,
-            as_of=now_utc(),
+            aggregate.user_bid, as_of=as_of, for_update=True
         )
+        if existing_subscription is None and has_overdue_plan_grant(
+            aggregate.user_bid, as_of=as_of
+        ):
+            message = "A scheduled plan is awaiting activation. Retry after it starts."
+            raise click.ClickException(message)
         order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
         if existing_subscription is not None:
             if (
