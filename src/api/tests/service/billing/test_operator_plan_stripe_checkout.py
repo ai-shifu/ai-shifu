@@ -19,6 +19,7 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingRenewalEvent,
+    BillingSubscription,
     CreditWallet,
 )
 from flaskr.service.common.models import ERROR_CODE, AppError
@@ -91,6 +92,13 @@ def test_stripe_upgrade_waits_for_queued_grant_to_activate(
     ).one()
     monkeypatch.setattr(renewal, "now_utc", lambda: boundary)
     monkeypatch.setattr(checkout, "now_utc", lambda: boundary)
+    for provider in ("stripe", "alipay"):
+        blocked = _upgrade(client, provider)
+        assert blocked["code"] == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+    assert BillingSubscription.query.count() == 1
+    assert BillingOrder.query.count() == 2
+    assert not billing_write_client["stripe_requests"]
+    assert not billing_write_client["native_requests"]
     result = renewal.run_billing_renewal_event(
         app, renewal_event_bid=event.renewal_event_bid
     )
@@ -106,6 +114,16 @@ def test_stripe_upgrade_waits_for_queued_grant_to_activate(
         ).count()
         == 1
     )
+
+
+def test_checkout_after_expiry_without_reservations_is_available(
+    billing_write_client: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    current = _grant(app, "current")
+    monkeypatch.setattr(checkout, "now_utc", lambda: current.current_period_end_at)
+    assert _upgrade(client)["code"] == 0
+    assert len(billing_write_client["stripe_requests"]) == 1
 
 
 def test_native_upgrade_remains_available_with_queued_grant(

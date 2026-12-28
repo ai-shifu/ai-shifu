@@ -103,7 +103,7 @@ from .payment_policy import (
     is_manual_payment_provider,
     manual_payments_are_compatible,
 )
-from .plan_grant_schedule import has_reserved_operator_plan
+from .plan_grant_schedule import has_overdue_plan_grant, has_reserved_operator_plan
 from .preorders import (
     CHECKOUT_ACTION_PREORDER,
     CHECKOUT_ACTION_UPGRADE_IMMEDIATE,
@@ -361,13 +361,18 @@ def _prepare_subscription_checkout(
 
         current_subscription = _load_primary_active_subscription(
             normalized_creator_bid,
-            as_of=now_utc(),
+            as_of=now,
+            for_update=True,
         )
         if current_subscription is not None:
             current_subscription = _lock_subscription_for_checkout(current_subscription)
         prepaid_offset_amount = 0
         replaced_preorder_order = None
         if current_subscription is None:
+            # A paid reserved cycle may be due before its worker runs.
+            # Do not open a second subscription against the same wallet.
+            if has_overdue_plan_grant(normalized_creator_bid, as_of=now):
+                raise_error("server.billing.subscriptionCheckoutBusy")
             subscription = BillingSubscription(
                 subscription_bid=generate_id(app),
                 creator_bid=normalized_creator_bid,
