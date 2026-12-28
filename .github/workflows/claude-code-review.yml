@@ -31,8 +31,10 @@ on:
 
 concurrency:
   # Both triggers fire for every pull request. Without the event name, the run
-  # that skips would cancel the one that reviews.
-  group: claude-code-review-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  # that skips would cancel the one that reviews. Fork runs also add the sender,
+  # because events from anyone but the author skip and must not cancel the
+  # author's review.
+  group: claude-code-review-${{ github.event_name }}-${{ github.event.pull_request.number }}-${{ github.event_name == 'pull_request_target' && github.event.sender.id || 'any' }}
   cancel-in-progress: true
 
 jobs:
