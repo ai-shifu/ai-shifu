@@ -16,7 +16,8 @@ A teacher can connect the AI-Shifu WorkBuddy expert, authorize once, find or cre
 - [x] 2026-12-28 07:46 UTC: Verify reauthorization after a year of inactivity with the same signed client ID on HTTPS, loopback, WorkBuddy cloud and desktop. Exercise old and new API instances against an isolated shared store.
 - [x] 2026-12-28 08:27 UTC: Verify shared HTTPS host rules, dynamic IPv4 and IPv6 loopback ports, exact callback binding and removal during consent.
 - [x] 2026-12-28 09:51 UTC: Consolidate callback configuration into exact URI and shared host lists. Verify fixed ports, independent IPv4 and IPv6 rules, and upgrades from desktop and cloud callbacks.
-- [ ] 2026-12-28 07:46 UTC: Preserve existing registrations during rollout and check an existing WorkBuddy installation and a fresh OAuth client on the target site.
+- [x] 2026-12-28 10:56 UTC: Verify that removing the timeout on one legacy registration leaves other registrations and grants unchanged in an isolated store.
+- [ ] At rollout, remove the timeout from the verified legacy registration, then check the saved WorkBuddy connection and a fresh OAuth client on the target site.
 
 ## Surprises & Discoveries
 
@@ -42,7 +43,7 @@ An older installation can keep its client ID longer than the previous Redis regi
 
 Automated checks cover permissions, discovery, draft creation and readback, and OAuth revocation. The cross-client test passed with the receipt table absent from the test database. WorkBuddy desktop authorization, course listing, draft creation, revision-aware lesson updates, and preview access passed on the development site. Course `106f54442d2c42aa97a85da1058d7f7a` had one chapter, two verified lesson bodies, and no published version. The receipt table was absent.
 
-Local tests verified that the old API's WorkBuddy grants can be used and refreshed by the new API. A previous API instance could also authorize a new client using the temporary registration copy. An isolated migration preserved eligible registrations and skipped token keys and the new copies. When a new, old and new replica handled identical registrations in turn, the new replica returned the original signed ID and both grants refreshed. Live rollout remains pending.
+Local tests verified that the old API's WorkBuddy grants can be used and refreshed by the new API. A previous API instance could also authorize a new client using the temporary registration copy. When a new, old and new replica handled identical registrations in turn, the new replica returned the original signed ID and both grants refreshed. Live rollout remains pending.
 
 ## Context and Orientation
 
@@ -73,17 +74,16 @@ Registration checks every supplied URI. Authorization and code exchange require 
 
 Keep the public origin, shared Redis, application `SECRET_KEY` and exact callback list consistent across replicas. WorkBuddy desktop deep links can stay in `MCP_OAUTH_REDIRECT_URIS` unchanged.
 
-The upgraded API ignores the former WorkBuddy-only host setting. Before upgrading a site using that setting or running the migration, put fixed cloud callbacks in `MCP_OAUTH_REDIRECT_URIS`. For dynamic paths, review each HTTPS host before adding it to `MCP_OAUTH_REDIRECT_HOSTS` because the shared host list allows all clients. Retain the previous setting for older replicas during rollout. Remove it after the last older replica leaves service. Wait until all replicas support the shared list before relying on newly allowed hosts or dynamic loopback ports.
+The upgraded API ignores the former WorkBuddy-only host setting. Before upgrading a site using that setting, put fixed cloud callbacks in `MCP_OAUTH_REDIRECT_URIS`. For dynamic paths, review each HTTPS host before adding it to `MCP_OAUTH_REDIRECT_HOSTS` because the shared host list allows all clients. Retain the previous setting for older replicas during rollout. Remove it after the last older replica leaves service. Wait until all replicas support the shared list before relying on newly allowed hosts or dynamic loopback ports.
 
-From `src/api` with the site's configuration, run the new command before existing registrations expire. Inspect the dry run first. Repeat after the last older replica leaves service because an older replica can reapply a 30-day timeout.
+#### Preserve the known legacy registration
 
-```sh
-flask --app app.py console shifu persist-mcp-clients --dry-run
-flask --app app.py console shifu persist-mcp-clients
-flask --app app.py console shifu persist-mcp-clients --dry-run
-```
+At rollout, before the registration expires, use the site's API Redis database. Only the verified legacy registration needs an operator action. User grants and temporary signed ID copies keep their normal expirations.
 
-The final dry run should show zero eligible entries. The command scans the current site's client keys, checks the historical ID against its saved metadata and keeps only existing registrations with an approved callback. It leaves grants and signed ID caches untouched. Valid authorization or re-registration also removes the old timeout for that individual client.
+1. Derive the exact key with `oauth._key(app, "client", legacy_id)` using the site's existing public origin and the saved 64-character legacy ID. If starting from the verified client name and complete callback list, use `oauth._legacy_client_id(name, uris)` to obtain that ID.
+2. Read `GET <key>` and [`TTL <key>`](https://redis.io/docs/latest/commands/ttl/). Confirm the saved name and callbacks match the approved registration and reproduce the same legacy ID. Stop on a mismatch or a missing key (`-2`). Do not recreate a missing registration.
+3. If the TTL is nonnegative, run [`PERSIST <key>`](https://redis.io/docs/latest/commands/persist/) for that key alone. Skip the write if the TTL is already `-1`. Check that the value is unchanged and the TTL is `-1`.
+4. Recheck that key after the last old API replica exits. Old replicas can restore a 30-day timeout. If necessary, repeat the same checks and remove it again. Verify the saved connection before attempting a new registration.
 
 Older replicas need the Redis copy to authorize a signed ID. The copy lasts 30 days. The window resets each time registration returns the signed ID or an older replica accepts that ID for authorization. Authorization on a new replica does not extend it. Route registrations to upgraded replicas and retire older replicas before these copies expire. If a copy is already gone, use an upgraded replica to authorize the saved signed ID.
 
@@ -91,7 +91,7 @@ On repeat registration, upgraded replicas prefer a signed ID while its copy exis
 
 ## Validation and Acceptance
 
-Run `tests/service/shifu/test_course_mcp.py` and `tests/service/shifu/test_mcp_client_migration.py` from the API checkout. Check an existing installation before registering a new one. Verify user consent after token expiry, refresh, revocation and removal of a formerly approved callback. The cross-client test runs a stepped MCP import and an independent CLI import against a schema without the receipt table. In WorkBuddy, cancel the first attempt, connect again, list courses, create a two-lesson draft, inspect its preview and read both lessons in the independent CLI. Interrupt between steps, read the draft and resume using its course BID. Check refresh, revocation and access as an unrelated account.
+Run `pytest -q tests/service/shifu/test_course_mcp.py` from the API checkout. Verify user consent after token expiry, refresh, revocation and removal of a formerly approved callback. The cross-client test runs a stepped MCP import and an independent CLI import against a schema without the receipt table. In WorkBuddy, cancel the first attempt, connect again, list courses, create a two-lesson draft, inspect its preview and read both lessons in the independent CLI. Interrupt between steps, read the draft and resume using its course BID. Check refresh, revocation and access as an unrelated account.
 
 ## Idempotence and Recovery
 
@@ -99,9 +99,9 @@ Each successful CLI-style write persists before the next step. After a later fai
 
 With a valid client ID, an expired user grant only requires a fresh authorization. Reconnect and sign in if prompted. An expired refresh token returns `invalid_grant`. The client can keep the saved ID.
 
-If an old registration expired before migration, even a signed-in user cannot authorize that ID. The authorization endpoint returns `invalid_client` before login and does not redirect. Check the callback policy first. If the registration is missing, the host must register the approved callbacks again, save the returned client ID and start a fresh PKCE authorization. Reconnect can perform these steps if the host supports it. Recreating the connection is a fallback for hosts that keep retrying a stale ID.
+If an old registration has already expired, even a signed-in user cannot authorize that ID. The authorization endpoint returns `invalid_client` before login and does not redirect. Check the callback policy first. If the registration is missing, the host must register the approved callbacks again, save the returned client ID and start a fresh PKCE authorization. Reconnect can perform these steps if the host supports it. Recreating the connection is a fallback for hosts that keep retrying a stale ID.
 
-A change of signing key or public origin also requires fresh registration for signed IDs. During a rollback the previous API can read a signed ID only while its temporary copy exists. Restore a compatible version or re-register if that copy expired. Repeat the migration after returning to the new API.
+A change of signing key or public origin also requires fresh registration for signed IDs. During a rollback the previous API can read a signed ID only while its temporary copy exists. Restore a compatible version or re-register if that copy expired. After returning to the new API, recheck the known legacy registration for a restored timeout.
 
 ## Interfaces and Dependencies
 
