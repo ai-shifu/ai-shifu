@@ -2798,6 +2798,7 @@ export type I18nKey =
   | 'module.operationsUser.grantDialog.packageFields.immediateHint'
   | 'module.operationsUser.grantDialog.packageFields.packageName'
   | 'module.operationsUser.grantDialog.packageFields.product'
+  | 'module.operationsUser.grantDialog.packageFields.retryUnconfirmed'
   | 'module.operationsUser.grantDialog.packageFields.timing'
   | 'module.operationsUser.grantDialog.packageFields.timingUnavailable'
   | 'module.operationsUser.grantDialog.placeholders.amount'

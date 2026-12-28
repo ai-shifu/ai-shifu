@@ -408,6 +408,7 @@
       "immediateHint": "Le nouveau forfait prend effet maintenant. Les crédits restants sont reportés, mais les jours inutilisés sont perdus.",
       "packageName": "Nom du forfait",
       "product": "Forfait",
+      "retryUnconfirmed": "L’attribution du forfait n’a pas pu être confirmée. Réessayez dans cette fenêtre pour éviter un doublon. Si vous la fermez, vérifiez les forfaits de l’utilisateur avant toute nouvelle attribution.",
       "timing": "Prise d’effet",
       "timingUnavailable": "La date de prise d’effet est indisponible. Rouvrez la fenêtre d’attribution plus tard."
     },

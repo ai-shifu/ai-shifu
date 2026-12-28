@@ -408,6 +408,7 @@
       "immediateHint": "The new plan starts now. Remaining plan credits carry over, but unused days are lost.",
       "packageName": "Package Name",
       "product": "Package",
+      "retryUnconfirmed": "We couldn’t confirm whether the plan was granted. Retry in this window to avoid a duplicate. If you close it, check the user’s plans before granting again.",
       "timing": "Start time",
       "timingUnavailable": "The start time is unavailable. Reopen the grant dialog later."
     },

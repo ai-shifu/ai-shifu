@@ -76,6 +76,17 @@ type GrantMode = 'credits' | 'package' | 'referralReward';
 
 const PACKAGE_TIMING_CHANGED_CODE = 7129;
 
+// A missing response or gateway failure can hide an already committed grant.
+// Only a known application rejection or a non-timeout 4xx is definitive.
+const isPackageGrantUnconfirmed = (error: unknown) => {
+  const { code, status } = (error ?? {}) as Partial<ErrorWithCode>;
+  const httpStatus = status ?? code ?? 0;
+  if (httpStatus >= 400 && httpStatus < 500 && httpStatus !== 408) {
+    return false;
+  }
+  return !code || code < 1000 || code === 9999;
+};
+
 type CreditFormState = {
   source: string;
   amount: string;
@@ -424,6 +435,10 @@ export default function UserCreditGrantDialog({
   const [bootstrapPayload, setBootstrapPayload] =
     useState<AdminOperationUserGrantBootstrapResponse | null>(null);
   const [staleTimingMessage, setStaleTimingMessage] = useState('');
+  const [unconfirmedPackage, setUnconfirmedPackage] =
+    useState<AdminOperationUserPackageGrantRequest | null>(null);
+  const packageRetry =
+    unconfirmedPackage?.request_id === requestId ? unconfirmedPackage : null;
   const bootstrapRequestedUserBidRef = useRef('');
   const [grantedAt, setGrantedAt] = useState<Date | null>(null);
   const currentUserBid = user?.user_bid || '';
@@ -433,6 +448,7 @@ export default function UserCreditGrantDialog({
     setCreditFormState(BASE_CREDIT_FORM_STATE);
     setPackageFormState(BASE_PACKAGE_FORM_STATE);
     setStaleTimingMessage('');
+    setUnconfirmedPackage(null);
     setReferralRewardFormState(BASE_REFERRAL_REWARD_FORM_STATE);
     setFormErrors({});
     setConfirmOpen(false);
@@ -637,6 +653,9 @@ export default function UserCreditGrantDialog({
     key: K,
     value: PackageFormState[K],
   ) => {
+    if (packageRetry) {
+      return;
+    }
     setPackageFormState(current => ({ ...current, [key]: value }));
     setFormErrors(current => ({
       ...current,
@@ -718,7 +737,9 @@ export default function UserCreditGrantDialog({
     }
     const now = new Date();
     setCreditPreviewAt(now);
-    setGrantedAt(now);
+    if (!packageRetry) {
+      setGrantedAt(now);
+    }
     setConfirmOpen(true);
   };
 
@@ -756,7 +777,7 @@ export default function UserCreditGrantDialog({
         }
         trackCreditGrant('result', 'success');
       } else if (grantMode === 'package') {
-        const payload: AdminOperationUserPackageGrantRequest = {
+        const payload: AdminOperationUserPackageGrantRequest = packageRetry ?? {
           request_id: requestId,
           product_bid: packageFormState.productBid,
           // Explicit null asserts that no plan existed at preview time.
@@ -772,6 +793,11 @@ export default function UserCreditGrantDialog({
           })) as AdminOperationUserPackageGrantResponse;
         } catch (error) {
           trackPackageResult('error');
+          if (isPackageGrantUnconfirmed(error)) {
+            setUnconfirmedPackage(payload);
+            setConfirmOpen(false);
+            return;
+          }
           throw error;
         }
         trackPackageResult('success');
@@ -829,6 +855,7 @@ export default function UserCreditGrantDialog({
         grantMode === 'package' &&
         resolvedError.code === PACKAGE_TIMING_CHANGED_CODE
       ) {
+        setUnconfirmedPackage(null);
         setStaleTimingMessage(
           resolvedError.message ||
             tOperationsUsers('grantDialog.packageFields.timingUnavailable'),
@@ -1043,7 +1070,10 @@ export default function UserCreditGrantDialog({
               </div>
             </div>
 
-            <div className='space-y-3'>
+            <fieldset
+              className='min-w-0 space-y-3 disabled:opacity-70'
+              disabled={Boolean(packageRetry)}
+            >
               <div className='space-y-2'>
                 <div className='grid gap-3 sm:grid-cols-[80px_minmax(0,1fr)] sm:items-center'>
                   <div className='text-sm font-semibold leading-9 text-foreground/90'>
@@ -1222,6 +1252,7 @@ export default function UserCreditGrantDialog({
                       </div>
                       <Select
                         value={packageFormState.productBid}
+                        disabled={Boolean(packageRetry)}
                         onValueChange={value =>
                           updatePackageField('productBid', value)
                         }
@@ -1496,8 +1527,17 @@ export default function UserCreditGrantDialog({
                   {formErrors.submit}
                 </div>
               ) : null}
-            </div>
+            </fieldset>
           </div>
+
+          {packageRetry ? (
+            <div
+              role='alert'
+              className='border-t border-border px-5 py-3 text-sm text-foreground'
+            >
+              {tOperationsUsers('grantDialog.packageFields.retryUnconfirmed')}
+            </div>
+          ) : null}
 
           <DialogFooter className='gap-2 border-t border-border bg-background px-5 py-4'>
             <Button
@@ -1513,7 +1553,9 @@ export default function UserCreditGrantDialog({
                 submitting || (grantMode === 'package' && timingUnavailable)
               }
             >
-              {tOperationsUsers('grantDialog.confirmButton')}
+              {packageRetry
+                ? t('common.core.retry')
+                : tOperationsUsers('grantDialog.confirmButton')}
             </Button>
           </DialogFooter>
         </DialogContent>

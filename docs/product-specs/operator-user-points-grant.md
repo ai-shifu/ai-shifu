@@ -106,6 +106,10 @@ write. Reopen the dialog to confirm the new dates. Clients that omit this
 field still use the current server state. An idempotent replay returns the
 original order even when its creation changed the queue.
 
+If the server response is lost, keep the package, timing and note locked
+for a retry in the same dialog with the original request ID. Closing the
+dialog ends that retry path. Check the account before issuing a fresh grant.
+
 The bootstrap field `package_deferred_start_at` is null without an active
 plan. It includes consecutive paid preorders and scheduled grants. A later
 paid preorder takes priority, and an immediate change resets the boundary

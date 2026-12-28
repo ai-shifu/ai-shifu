@@ -704,6 +704,12 @@ describe('UserCreditGrantDialog', () => {
     submitGrant();
     expect(await screen.findByText('plan conflict')).toBeInTheDocument();
     expect(onGranted).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: afterCurrent })).toBeEnabled();
+    expect(
+      screen.getByPlaceholderText(
+        'module.operationsUser.grantDialog.placeholders.note',
+      ),
+    ).toBeEnabled();
     confirmGrant();
     submitGrant();
     await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
@@ -727,6 +733,64 @@ describe('UserCreditGrantDialog', () => {
       'plan conflict',
     );
   });
+
+  test.each([
+    new TypeError('response lost'),
+    Object.assign(new Error('gateway timeout'), { code: 504, status: 504 }),
+  ])(
+    'freezes a package grant and retries the identical request after %s',
+    async error => {
+      mockGrantAdminOperationUserPackage.mockRejectedValueOnce(error);
+      const { onGranted } = await openPackage();
+      const note = screen.getByPlaceholderText(
+        'module.operationsUser.grantDialog.placeholders.note',
+      );
+      fireEvent.change(note, { target: { value: 'original note' } });
+      fireEvent.click(screen.getByRole('button', { name: immediate }));
+      confirmGrant();
+      submitGrant();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'module.operationsUser.grantDialog.packageFields.retryUnconfirmed',
+      );
+      expect(onGranted).not.toHaveBeenCalled();
+      expect(note).toBeDisabled();
+      for (const name of [
+        afterCurrent,
+        immediate,
+        'Growth module.billing.admin.providerPrices.billingLabel.monthly',
+        'module.operationsUser.grantDialog.modeOptions.credits',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      }
+      expect(
+        screen.getByRole('button', { name: 'common.core.cancel' }),
+      ).toBeEnabled();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'common.core.retry' }),
+      );
+      expect(screen.getAllByText('original note')).toHaveLength(2);
+      submitGrant();
+      await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+      const request = {
+        user_bid: 'user-1',
+        request_id: 'testrequestid',
+        product_bid: 'bill-product-plan-monthly',
+        expected_deferred_start_at: deferredStart,
+        effective_mode: 'immediate',
+        note: 'original note',
+      };
+      expect(mockGrantAdminOperationUserPackage.mock.calls).toEqual([
+        [request],
+        [request],
+      ]);
+      expect(mockTrackEvent.mock.calls).toEqual(
+        ['error', 'success'].map(result => [
+          'operator_package_grant_result',
+          { timing: 'immediate', has_active_plan: true, result },
+        ]),
+      );
+    },
+  );
 
   test('reopens with fresh timing if a plan became active after the no-plan preview', async () => {
     mockGetAdminOperationUserGrantBootstrap
