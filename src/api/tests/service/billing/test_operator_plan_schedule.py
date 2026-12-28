@@ -263,6 +263,63 @@ def test_operator_and_referral_rewards_append_in_both_directions(
     assert CreditWallet.query.one().reserved_credits == 0
 
 
+def test_longer_referral_overlapping_preorder_runs_before_operator_grant(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = billing_renewal_app
+    original = _grant(app, "original")
+    boundary = original.current_period_end_at
+    paid = _preorder_month(app, original)
+    referral = grant_referral_plan_reward(
+        app,
+        request=ReferralPlanRewardRequest(
+            reward_bid="annual-invitation",
+            inviter_user_bid=original.user_bid,
+            campaign_bid="campaign",
+            reward_rule_bid="one-year",
+            product_code="creator-plan-yearly",
+            cycle_count=1,
+            credit_amount=None,
+            credit_validity_days=365,
+            timing_policy="immediate_extend_or_defer",
+            rule_snapshot={},
+        ),
+    )
+    referral_entry = CreditLedgerEntry.query.filter_by(
+        source_bid=referral.bill_order_bid
+    ).one()
+    preview = next_plan_grant_start(BillingSubscription.query.one())
+    # The read-only preview must not change an existing queue.
+    assert referral_entry.consumable_from == boundary
+    queued = _grant(app, "queued", PRO)
+    prepaid_end = boundary + timedelta(days=30)
+    assert referral_entry.consumable_from == prepaid_end
+    referral_end = referral_entry.expires_at
+    assert referral_end - prepaid_end in (timedelta(days=365), timedelta(days=366))
+    assert queued.current_period_start_at == preview == referral_end
+
+    assert (
+        _run_boundary(
+            app,
+            monkeypatch,
+            boundary,
+            event_type=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+        )
+        == paid.bill_order_bid
+    )
+    assert CreditWallet.query.one().available_credits == 5
+    assert CreditWallet.query.one().reserved_credits == 10100
+    assert _run_boundary(app, monkeypatch, prepaid_end) == referral.bill_order_bid
+    assert BillingSubscription.query.one().product_bid == YEAR
+    assert BillingSubscription.query.one().current_period_end_at == referral_end
+    assert CreditWallet.query.one().available_credits == 10000
+    assert CreditWallet.query.one().reserved_credits == 100
+    assert _run_boundary(app, monkeypatch, referral_end) == queued.bill_order_bid
+    assert BillingSubscription.query.one().product_bid == PRO
+    assert CreditWallet.query.one().available_credits == 100
+    assert CreditWallet.query.one().reserved_credits == 0
+
+
 def test_absorbed_preorder_does_not_block_grant_at_same_boundary(
     billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:

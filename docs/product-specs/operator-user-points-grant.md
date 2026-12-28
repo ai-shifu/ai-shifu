@@ -110,6 +110,9 @@ The bootstrap field `package_deferred_start_at` is null without an active
 plan. It includes consecutive paid preorders and scheduled grants. A later
 paid preorder takes priority, and an immediate change resets the boundary
 for the remaining grants. Their reserved credits follow the revised dates.
+When a paid preorder and an existing referral grant share one start, the
+preview includes both full durations. Saving the operator grant puts the
+preorder first, followed by the reward and the new package.
 
 A Stripe upgrade would transfer renewal control to Stripe. Block that
 checkout and any reopen until all scheduled operator plans have started.

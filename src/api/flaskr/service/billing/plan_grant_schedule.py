@@ -54,14 +54,27 @@ def next_plan_grant_start(
     if for_update:
         query = query.populate_existing().with_for_update()
     periods = {}
+    overlapping = set()
     for order in query.all():
         if is_preorder_order(order) and not is_active_preorder_order(order):
             continue
         start = extract_resolved_order_cycle_start_at(order.metadata_json)
         end = extract_resolved_order_cycle_end_at(order.metadata_json)
         if start is not None and end is not None and end > start:
-            periods[start] = max(periods.get(start, end), end)
+            if start in periods:
+                overlapping.add(start)
+            periods[start] = end
     while boundary in periods:
+        if boundary in overlapping:
+            # Legacy referrals can share a start with a prepaid renewal.
+            # The worker can only use one product window per boundary.
+            # Preview a serial queue, then save it under the grant lock.
+            return reschedule_reserved_plans(
+                subscription,
+                boundary=subscription.current_period_end_at,
+                source_order=None,
+                persist=for_update,
+            )
         boundary = periods[boundary]
     return boundary
 
@@ -96,12 +109,16 @@ def has_overdue_plan_grant(creator_bid: str, *, as_of: datetime) -> bool:
 
 
 def reschedule_reserved_plans(
-    subscription: BillingSubscription, *, boundary: datetime, source_order: BillingOrder
-) -> None:
-    """Move pending grants with a new paid boundary, keeping paid preorders first."""
+    subscription: BillingSubscription,
+    *,
+    boundary: datetime,
+    source_order: BillingOrder | None,
+    persist: bool = True,
+) -> datetime:
+    """Project or save consecutive reservations with paid preorders first."""
     # The active and reserved amounts share a wallet bucket. Only unconsumed
     # grant entries identify which individual orders can still be moved.
-    rows = (
+    query = (
         BillingOrder.query.join(
             CreditLedgerEntry,
             (CreditLedgerEntry.source_bid == BillingOrder.bill_order_bid)
@@ -109,7 +126,6 @@ def reschedule_reserved_plans(
         )
         .filter(
             BillingOrder.deleted == 0,
-            BillingOrder.bill_order_bid != source_order.bill_order_bid,
             BillingOrder.creator_bid == subscription.creator_bid,
             BillingOrder.subscription_bid == subscription.subscription_bid,
             BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
@@ -118,16 +134,19 @@ def reschedule_reserved_plans(
         )
         .with_entities(BillingOrder, CreditLedgerEntry)
         .order_by(CreditLedgerEntry.consumable_from.asc(), BillingOrder.id.asc())
-        .all()
     )
+    if source_order is not None:
+        query = query.filter(BillingOrder.bill_order_bid != source_order.bill_order_bid)
+    if persist:
+        query = query.with_for_update()
     pending: dict[str, tuple[BillingOrder, list[CreditLedgerEntry]]] = {}
-    for order, entry in rows:
+    for order, entry in query.all():
         if reserved_grant_state(entry) != "reserved":
             continue
         if order.payment_provider != "manual" and not is_active_preorder_order(order):
             continue
         pending.setdefault(order.bill_order_bid, (order, []))[1].append(entry)
-    operator_change = (
+    operator_change = source_order is None or (
         isinstance(source_order.metadata_json, dict)
         and source_order.metadata_json.get("admin_manual_plan_grant") is True
     )
@@ -135,7 +154,7 @@ def reschedule_reserved_plans(
         operator_change
         or any(is_operator_plan_renewal(order) for order, _ in pending.values())
     ):
-        return
+        return boundary
 
     product_bids = {order.product_bid for order, _ in pending.values()}
     products = {
@@ -156,6 +175,9 @@ def reschedule_reserved_plans(
         )
         if end is None or end <= boundary:
             raise_error("server.billing.manualPlanGrantFailed")
+        if not persist:
+            boundary = end
+            continue
         metadata = dict(order.metadata_json or {})
         metadata["renewal_cycle_start_at"] = to_utc_iso(boundary)
         metadata["renewal_cycle_end_at"] = to_utc_iso(end)
@@ -171,6 +193,7 @@ def reschedule_reserved_plans(
                 "reserved_until": to_utc_iso(boundary),
             }
         boundary = end
+    return boundary
 
 
 def has_reserved_operator_plan(subscription_bid: str) -> bool:
