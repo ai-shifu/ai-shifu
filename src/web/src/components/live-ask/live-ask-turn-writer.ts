@@ -10,10 +10,7 @@ import {
   type LiveTurnCommit,
 } from './live-ask-turn-report';
 
-export type {
-  LiveSpeakerReply,
-  LiveTurnCommit,
-} from './live-ask-turn-report';
+export type { LiveSpeakerReply, LiveTurnCommit } from './live-ask-turn-report';
 
 const NORMAL_DRAIN_TIMEOUT_MS = 5_000;
 const RETAINED_TURN_TIMEOUT_MS = 10_000;

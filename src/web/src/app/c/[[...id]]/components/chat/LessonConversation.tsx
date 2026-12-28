@@ -520,9 +520,7 @@ export const LessonConversation = ({
   });
   const closeLiveVoiceAsk = liveVoiceAsk.close;
   const liveVoiceAnchor = liveVoiceAsk.anchorElementBid;
-  const askMode = isLoading
-    ? 'disabled'
-    : (attemptAskMode ?? catalogAskMode);
+  const askMode = isLoading ? 'disabled' : (attemptAskMode ?? catalogAskMode);
   const {
     configured: isLiveVoiceAskConfigured,
     supported: isLiveVoiceAskSupported,
@@ -643,7 +641,7 @@ export const LessonConversation = ({
         askListByAnchorElementBid: scopedAskListByAnchorElementBid,
         mobileStyle,
         askButtonMarkup,
-        followUpDisabled: isAskUnavailable,
+        askDisabled: isAskUnavailable,
       }),
     [
       askButtonMarkup,
@@ -1349,11 +1347,7 @@ export const LessonConversation = ({
       }
       toggleAskExpanded(blockBid);
     },
-    [
-      isLiveVoiceAskConfigured,
-      isLiveVoiceAskSupported,
-      toggleAskExpanded,
-    ],
+    [isLiveVoiceAskConfigured, isLiveVoiceAskSupported, toggleAskExpanded],
   );
 
   useEffect(() => {
@@ -1482,9 +1476,7 @@ export const LessonConversation = ({
                 configured: isLiveVoiceAskConfigured,
                 supported: isLiveVoiceAskSupported,
               })}
-              liveVoice={
-                isLiveVoiceAskSupported ? liveVoiceAsk : undefined
-              }
+              liveVoice={isLiveVoiceAskSupported ? liveVoiceAsk : undefined}
               pendingAudioBackfillElementBids={
                 pendingListenAudioBackfillElementBids
               }
@@ -1602,7 +1594,7 @@ export const LessonConversation = ({
                     }
                     return (
                       <div
-                        data-lesson-print-follow-up='true'
+                        data-lesson-print-ask='true'
                         key={`ask-${parentKey}`}
                         style={{
                           position: 'relative',
@@ -1614,14 +1606,11 @@ export const LessonConversation = ({
                         <AskBlock
                           isExpanded={item.isAskExpanded}
                           readonlyHistory={
-                            isLiveVoiceAskConfigured &&
-                            !isLiveVoiceAskSupported
+                            isLiveVoiceAskConfigured && !isLiveVoiceAskSupported
                           }
                           askMode={askMode}
                           liveVoice={
-                            isLiveVoiceAskSupported
-                              ? liveVoiceAsk
-                              : undefined
+                            isLiveVoiceAskSupported ? liveVoiceAsk : undefined
                           }
                           printMode={isPreparingLessonPdf}
                           shifu_bid={shifuBid}

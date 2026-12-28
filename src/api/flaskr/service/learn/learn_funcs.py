@@ -344,9 +344,7 @@ def available_ask_mode(
     if ask_mode == ASK_MODE_DISABLE:
         return "disabled"
     interaction_mode = get_ask_interaction_mode(model_id)
-    if interaction_mode == "live_voice" and not is_live_ask_model_available(
-        model_id
-    ):
+    if interaction_mode == "live_voice" and not is_live_ask_model_available(model_id):
         return "disabled"
     return interaction_mode
 

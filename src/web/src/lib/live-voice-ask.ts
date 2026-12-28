@@ -160,9 +160,7 @@ function ownerChanged<T>(response: T): T {
   return response;
 }
 
-export const getLiveAskOwner = (
-  signal?: AbortSignal,
-): Promise<LiveAskOwner> =>
+export const getLiveAskOwner = (signal?: AbortSignal): Promise<LiveAskOwner> =>
   request.post(
     '/api/learn/live-follow-up/owner',
     {},
@@ -258,9 +256,7 @@ export const createLiveAskSession = (
   outlineBid: string,
   payload: LiveAskSessionRequest,
   signal?: AbortSignal,
-): Promise<
-  LiveAskSession | GptLiveSession | LiveAskOperationResult
-> => {
+): Promise<LiveAskSession | GptLiveSession | LiveAskOperationResult> => {
   const sessionPath = `/api/learn/shifu/${encodeURIComponent(shifuBid)}/live-follow-up/${encodeURIComponent(outlineBid)}/session`;
   return request
     .post(sessionPath, payload, {
@@ -384,9 +380,7 @@ export const endLiveAskSession = (
     )
     .then(ownerChanged);
 
-export const getAskModelCatalog = (): Promise<
-  AskModelCatalogItem[]
-> =>
+export const getAskModelCatalog = (): Promise<AskModelCatalogItem[]> =>
   request.get(ASK_MODEL_CATALOG_API_PATH, {
     skipErrorToast: true,
   }) as Promise<AskModelCatalogItem[]>;

@@ -226,8 +226,7 @@ def test_readiness_uses_bounded_isolated_socket_timeouts(
 
     monkeypatch.setattr(admission, "ConnectionPool", pool)
     assert (
-        admission.live_ask_readiness(admission_app, enabled=True)["status"]
-        == "warming"
+        admission.live_ask_readiness(admission_app, enabled=True)["status"] == "warming"
     )
     assert created[0]["socket_connect_timeout"] == 1
     assert created[0]["socket_timeout"] == 1

@@ -246,10 +246,7 @@ export class LiveAskSessionAdmission {
     const serial = ++this.serial;
     const assertCurrent = () => {
       if (serial !== this.serial || !isCurrent()) {
-        throw new DOMException(
-          'Live Ask request cancelled',
-          'AbortError',
-        );
+        throw new DOMException('Live Ask request cancelled', 'AbortError');
       }
     };
     assertCurrent();

@@ -18,10 +18,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { FormLabel } from '@/components/ui/Form';
 import { useToast } from '@/hooks/use-toast';
 import type { ModelOption } from '@/types/shifu';
-import type {
-  AskModelCatalogItem,
-  AskVoice,
-} from '@/lib/live-voice-ask';
+import type { AskModelCatalogItem, AskVoice } from '@/lib/live-voice-ask';
 
 import { getLiveVoiceStyleI18nKey } from './live-voice-style';
 
@@ -162,9 +159,7 @@ export default function AskSettingsSection({
                   value='text'
                   disabled={
                     checkingTextMode ||
-                    (!textDebugAllowed &&
-                      !canRestoreText &&
-                      isLiveVoiceAsk)
+                    (!textDebugAllowed && !canRestoreText && isLiveVoiceAsk)
                   }
                 >
                   {t('module.shifuSetting.modelOptions.text')}

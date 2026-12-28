@@ -49,12 +49,9 @@ export const buildShifuSettingSaveAnalytics = ({
         : {}),
   main_model_index: normalizeIndex(mainModelIndex),
   follow_up_model_index:
-    askMode === 'live_voice'
-      ? 'not_applicable'
-      : normalizeIndex(askModelIndex),
+    askMode === 'live_voice' ? 'not_applicable' : normalizeIndex(askModelIndex),
   main_model_fallback: mainModelFallback,
-  follow_up_model_fallback:
-    askMode === 'live_voice' ? false : askModelFallback,
+  follow_up_model_fallback: askMode === 'live_voice' ? false : askModelFallback,
   price_tier:
     price === 0 ? 'free' : price < 0.5 ? 'micro_paid' : 'standard_paid',
 });

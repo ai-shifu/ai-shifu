@@ -1,8 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import {
-  getLiveAskOwner,
-  getLiveAskReadiness,
-} from '@/lib/live-voice-ask';
+import { getLiveAskOwner, getLiveAskReadiness } from '@/lib/live-voice-ask';
 import { useLiveAskReadiness } from './use-live-ask-readiness';
 
 jest.mock('@/lib/live-voice-ask', () => ({
@@ -49,9 +46,7 @@ it.each(['openai', 'google'] as const)(
       .mockRejectedValueOnce(new Error('owner refresh failed'))
       .mockResolvedValueOnce({ ...revision, operation_status: 'rejected' })
       .mockResolvedValueOnce({ ...revision, operation_status: 'retired' });
-    const { result } = renderHook(() =>
-      useLiveAskReadiness('scope', provider),
-    );
+    const { result } = renderHook(() => useLiveAskReadiness('scope', provider));
     await act(async () => result.current.prepare());
     expect(owner).toHaveBeenCalledTimes(1);
     expect(result.current.readiness).toBe('checking');
@@ -73,9 +68,7 @@ it('does not keep Start enabled after the owner lookup is rejected', async () =>
   owner
     .mockResolvedValueOnce({ ...empty, operation_status: 'missing' })
     .mockResolvedValueOnce({ ...empty, operation_status: 'rejected' });
-  const { result } = renderHook(() =>
-    useLiveAskReadiness('scope', 'openai'),
-  );
+  const { result } = renderHook(() => useLiveAskReadiness('scope', 'openai'));
   await act(async () => result.current.prepare());
   expect(result.current.readiness).toBe('ready');
   await act(async () => jest.advanceTimersByTime(30000));
@@ -117,9 +110,7 @@ it('aborts stalled requests after a bounded timeout and clears work on unmount',
         signal.addEventListener('abort', () => reject(new Error('aborted')));
       }),
   );
-  const { result, unmount } = renderHook(() =>
-    useLiveAskReadiness('scope'),
-  );
+  const { result, unmount } = renderHook(() => useLiveAskReadiness('scope'));
   await act(async () => result.current.prepare());
   await act(async () => jest.advanceTimersByTime(5000));
   expect(result.current.readiness).toBe('unavailable');
@@ -134,9 +125,7 @@ it('aborts on backgrounding and rechecks on foreground without stale response ra
         signal.addEventListener('abort', () => reject(new Error('aborted')));
       }),
   );
-  const { result, unmount } = renderHook(() =>
-    useLiveAskReadiness('scope'),
-  );
+  const { result, unmount } = renderHook(() => useLiveAskReadiness('scope'));
   await act(async () => result.current.prepare());
   await act(async () => {
     Object.defineProperty(document, 'hidden', {

@@ -280,9 +280,7 @@ def _resolve_live_config(
         raise_param_error("follow_up_model")
     if not live_providers.is_live_ask_model_available(ask_info.ask_model):
         raise LiveAskModelUnavailableError
-    provider_config = get_effective_ask_provider_config(
-        ask_info.ask_provider_config
-    )
+    provider_config = get_effective_ask_provider_config(ask_info.ask_provider_config)
     normalized, invalid_field = normalize_live_ask_provider_config(
         ask_info.ask_model,
         provider_config,
@@ -1263,14 +1261,10 @@ def register_live_ask_routes(
             )
         touch_direct_session(session, finalizing=True)
         try:
-            with live_ask_persistence_lock(
-                app, session.binding.progress_record_bid
-            ):
+            with live_ask_persistence_lock(app, session.binding.progress_record_bid):
                 session = require_direct_session(session_bid, allow_finalization=True)
                 if turn.turn_index <= session.turn_state.last_committed_index:
-                    result = load_persisted_live_ask_turn(
-                        session_bid, turn.turn_index
-                    )
+                    result = load_persisted_live_ask_turn(session_bid, turn.turn_index)
                 else:
                     reservation = reserve_live_ask_turn(
                         app,
@@ -1336,9 +1330,7 @@ def register_live_ask_routes(
         # Retain its binding now, without granting any later request admission.
         touch_direct_session(session, finalizing=True)
         try:
-            with live_ask_persistence_lock(
-                app, session.binding.progress_record_bid
-            ):
+            with live_ask_persistence_lock(app, session.binding.progress_record_bid):
                 # Admission applies to this already-validated, bounded batch.
                 # Reload its cursor under the DB lock using the admission time,
                 # not a new deadline check after each potentially slow write.
@@ -1440,9 +1432,7 @@ def register_live_ask_routes(
             admitted_at = admission_time()
             touch_direct_session(session, finalizing=True)
         try:
-            with live_ask_persistence_lock(
-                app, session.binding.progress_record_bid
-            ):
+            with live_ask_persistence_lock(app, session.binding.progress_record_bid):
                 if session.admission:
                     session = load_live_ask_session(
                         app,

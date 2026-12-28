@@ -5,12 +5,9 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { build } from 'esbuild';
 import { compile } from 'sass';
 import chat from '../../i18n/en-US/modules/chat.json';
-import { liveAskMessageId } from '@/lib/live-follow-up-message-ids';
+import { liveAskMessageId } from '@/lib/live-ask-message-ids';
 import { installVoicePeer } from './live-voice-gpt-peer';
-import type {
-  LiveAskSession,
-  LiveAskTurnReport,
-} from '@/lib/live-voice-ask';
+import type { LiveAskSession, LiveAskTurnReport } from '@/lib/live-voice-ask';
 
 test.use({
   launchOptions: async ({ launchOptions }, provide) => {
@@ -527,11 +524,7 @@ async function prepareGpt(page: Page, expiresIn = 900_000) {
         session_bid: sessionBid,
         turn_index: turn.turn_index,
         history_saved: true,
-        ask_element_bid: liveAskMessageId(
-          sessionBid,
-          turn.turn_index,
-          'user',
-        ),
+        ask_element_bid: liveAskMessageId(sessionBid, turn.turn_index, 'user'),
         message_id: turn.message_id,
         replies: turn.replies.map((reply: { message_id: string }) => ({
           message_id: reply.message_id,

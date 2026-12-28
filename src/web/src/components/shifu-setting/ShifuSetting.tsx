@@ -277,9 +277,7 @@ export default function ShifuSettingDialog({
     },
     [],
   );
-  const [askModels, setAskModels] = useState<
-    AskModelCatalogItem[]
-  >([]);
+  const [askModels, setAskModels] = useState<AskModelCatalogItem[]>([]);
   const initialAskConfigurationRef = useRef<InitialAskConfiguration | null>(
     null,
   );
@@ -730,9 +728,7 @@ export default function ShifuSettingDialog({
       })),
     [debugAllowed, askModels, savedAskModel],
   );
-  const selectedAskModel = askModels.find(
-    item => item.model === askModel,
-  );
+  const selectedAskModel = askModels.find(item => item.model === askModel);
   const preservedAskConfiguration = initialAskConfigurationRef.current;
   const isUncataloguedExistingAskModel = Boolean(
     // The empty Default alias also needs its saved config while no catalog
@@ -1227,8 +1223,7 @@ export default function ShifuSettingDialog({
         const includeMainModel =
           modelEditSnapshot.main > savedModelEditVersionRef.current.main;
         const includeAskModel =
-          modelEditSnapshot.ask >
-          savedModelEditVersionRef.current.ask;
+          modelEditSnapshot.ask > savedModelEditVersionRef.current.ask;
         // Omit temperatures so hidden settings keep their saved values.
         const payload = {
           description: data.description,
@@ -1242,9 +1237,7 @@ export default function ShifuSettingDialog({
           avatar: uploadedImageUrl,
           system_prompt: data.systemPrompt,
           ask_enabled_status: ASK_MODE_ENABLE,
-          ...(includeAskModel
-            ? { ask_model: modelSelectionSnapshot.ask }
-            : {}),
+          ...(includeAskModel ? { ask_model: modelSelectionSnapshot.ask } : {}),
           ask_system_prompt: '',
           ask_provider_config: {
             provider: shouldPreserveExistingAskConfiguration
@@ -1300,12 +1293,9 @@ export default function ShifuSettingDialog({
             if (savedDetail?.model_display_name)
               setMainModelDisplayName(savedDetail.model_display_name);
           }
-          if (
-            modelEditVersionRef.current.ask === modelEditSnapshot.ask
-          ) {
+          if (modelEditVersionRef.current.ask === modelEditSnapshot.ask) {
             if (!isLiveVoiceAsk) {
-              modelSelectionRef.current.ask =
-                effectiveAskIndex || '1';
+              modelSelectionRef.current.ask = effectiveAskIndex || '1';
               textModelIndexDraftRef.current = effectiveAskIndex || '1';
               setAskModelIndex(effectiveAskIndex || '1');
             }
@@ -1774,8 +1764,7 @@ export default function ShifuSettingDialog({
       !isDirty &&
       modelEditVersionRef.current.main ===
         savedModelEditVersionRef.current.main &&
-      modelEditVersionRef.current.ask ===
-        savedModelEditVersionRef.current.ask
+      modelEditVersionRef.current.ask === savedModelEditVersionRef.current.ask
     ) {
       return;
     }

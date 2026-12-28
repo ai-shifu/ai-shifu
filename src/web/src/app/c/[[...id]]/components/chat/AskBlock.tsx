@@ -1018,12 +1018,7 @@ export default function AskBlock({
   };
 
   const renderInput = (extraClass?: string) => {
-    if (
-      readonlyHistory ||
-      printMode ||
-      !expanded ||
-      askMode === 'disabled'
-    ) {
+    if (readonlyHistory || printMode || !expanded || askMode === 'disabled') {
       return null;
     }
 

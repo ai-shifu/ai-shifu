@@ -126,7 +126,7 @@ def resolve_model_slot(index: object) -> str:
     ):
         raise_error("server.llm.modelUnavailable")
     try:
-        params, invoke_model, provider = get_litellm_params_and_model(model)
+        params, invoke_model, _provider = get_litellm_params_and_model(model)
     except AppError as exc:
         if exc.code != ERROR_CODE["server.llm.specifiedLlmNotConfigured"]:
             raise

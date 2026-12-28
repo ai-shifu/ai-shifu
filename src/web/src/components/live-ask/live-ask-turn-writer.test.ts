@@ -54,11 +54,7 @@ describe('Live turn report handoff', () => {
       );
       const committed = jest.fn();
       const onError = jest.fn();
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        committed,
-        onError,
-      );
+      const writer = new LiveAskTurnWriter('session-1', committed, onError);
       writer.enqueue([turn(1), turn(2)]);
       const finished = writer.finish(reason);
       expect(writer.finish(reason)).toBe(finished);
@@ -91,11 +87,7 @@ describe('Live turn report handoff', () => {
   );
 
   it('clears the drain deadline when normal writes finish promptly', async () => {
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      jest.fn(),
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', jest.fn(), jest.fn());
     writer.enqueue([turn(1), turn(2)]);
     await writer.finish('ended_by_user');
     expect(endLiveAskSession).toHaveBeenCalledTimes(1);
@@ -109,11 +101,7 @@ describe('Live turn report handoff', () => {
     jest
       .mocked(endLiveAskSession)
       .mockRejectedValueOnce(new Error('Close response lost'));
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      jest.fn(),
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', jest.fn(), jest.fn());
     expect(writer.hasPendingTurns).toBe(false);
     writer.enqueue([turn(1)]);
     expect(writer.hasPendingTurns).toBe(true);
@@ -135,15 +123,9 @@ describe('Live turn report handoff', () => {
           completeFirst ??= () => resolve(acknowledgement);
         }),
     );
-    jest
-      .mocked(finalizeLiveAskSession)
-      .mockReturnValue(new Promise(() => {}));
+    jest.mocked(finalizeLiveAskSession).mockReturnValue(new Promise(() => {}));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue([turn(1), turn(2)]);
     const initial = writer.finish('connection_error');
     const rejected = expect(initial).rejects.toThrow('timed out');
@@ -158,9 +140,7 @@ describe('Live turn report handoff', () => {
     const retried = writer.retryFinish('connection_error');
     expect(writer.retryFinish('connection_error')).toBe(retried);
     await retried;
-    expect(finalizeLiveAskSession).toHaveBeenCalledTimes(
-      previousRequests + 1,
-    );
+    expect(finalizeLiveAskSession).toHaveBeenCalledTimes(previousRequests + 1);
     expect(finalizeLiveAskSession).toHaveBeenLastCalledWith(
       'session-1',
       [
@@ -182,14 +162,8 @@ describe('Live turn report handoff', () => {
 
   it('keeps an explicit failed recovery bounded without dropping reports', async () => {
     jest.mocked(commitLiveAskTurn).mockReturnValue(new Promise(() => {}));
-    jest
-      .mocked(finalizeLiveAskSession)
-      .mockReturnValue(new Promise(() => {}));
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      jest.fn(),
-      jest.fn(),
-    );
+    jest.mocked(finalizeLiveAskSession).mockReturnValue(new Promise(() => {}));
+    const writer = new LiveAskTurnWriter('session-1', jest.fn(), jest.fn());
     writer.enqueue([turn(1)]);
     const rejected = expect(writer.finish('connection_error')).rejects.toThrow(
       'timed out',
@@ -212,22 +186,14 @@ describe('Live turn report handoff', () => {
   });
 
   it('never reopens successful or finalized writers on explicit retry', async () => {
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      jest.fn(),
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', jest.fn(), jest.fn());
     writer.enqueue([turn(1)]);
     await writer.finish('ended_by_user');
     await writer.retryFinish('ended_by_user');
     expect(endLiveAskSession).toHaveBeenCalledTimes(1);
     expect(commitLiveAskTurn).toHaveBeenCalledTimes(1);
 
-    const unloaded = new LiveAskTurnWriter(
-      'session-2',
-      jest.fn(),
-      jest.fn(),
-    );
+    const unloaded = new LiveAskTurnWriter('session-2', jest.fn(), jest.fn());
     await unloaded.handOffForUnload([turn(1)], 'page_hidden');
     await unloaded.retryFinish('page_hidden');
     expect(finalizeLiveAskSession).toHaveBeenCalledTimes(1);
@@ -260,8 +226,7 @@ describe('Live turn report handoff', () => {
     await finished;
 
     expect(finalizeLiveAskSession).toHaveBeenCalledTimes(2);
-    for (const [, reports] of jest.mocked(finalizeLiveAskSession).mock
-      .calls) {
+    for (const [, reports] of jest.mocked(finalizeLiveAskSession).mock.calls) {
       expect(reports.map(report => report.turn_index)).toEqual([1, 2]);
     }
     expect(committed.mock.calls.map(([value]) => value.turnIndex)).toEqual([
@@ -286,11 +251,7 @@ describe('Live turn report handoff', () => {
         .mocked(finalizeLiveAskSession)
         .mockRejectedValue(new Error('offline'));
       const committed = jest.fn();
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        committed,
-        jest.fn(),
-      );
+      const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
       writer.enqueue([turn(1), turn(2), turn(3)]);
       const finished = writer.finish('ended_by_user');
       await jest.advanceTimersByTimeAsync(5000);
@@ -318,18 +279,10 @@ describe('Live turn report handoff', () => {
   );
 
   it('recovers retained turns without waiting for the original fetch to settle', async () => {
-    jest
-      .mocked(commitLiveAskTurn)
-      .mockReturnValueOnce(new Promise(() => {}));
-    jest
-      .mocked(finalizeLiveAskSession)
-      .mockRejectedValue(new Error('offline'));
+    jest.mocked(commitLiveAskTurn).mockReturnValueOnce(new Promise(() => {}));
+    jest.mocked(finalizeLiveAskSession).mockRejectedValue(new Error('offline'));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue([turn(1), turn(2), turn(3)]);
     const finished = writer.finish('ended_by_user');
     await jest.advanceTimersByTimeAsync(7000);
@@ -363,11 +316,7 @@ describe('Live turn report handoff', () => {
         .mocked(finalizeLiveAskSession)
         .mockRejectedValue(new Error('temporary finalizer failure'));
       const committed = jest.fn();
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        committed,
-        jest.fn(),
-      );
+      const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
       writer.enqueue([turn(1), turn(2)]);
       const finished = writer.finish('ended_by_user');
       const settled = jest.fn();
@@ -399,17 +348,11 @@ describe('Live turn report handoff', () => {
   it.each([false, true])(
     'bounds closing when finalizer requests never settle (clock jump=%s)',
     async clockJump => {
-      jest
-        .mocked(commitLiveAskTurn)
-        .mockReturnValue(new Promise(() => {}));
+      jest.mocked(commitLiveAskTurn).mockReturnValue(new Promise(() => {}));
       jest
         .mocked(finalizeLiveAskSession)
         .mockReturnValue(new Promise(() => {}));
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        jest.fn(),
-        jest.fn(),
-      );
+      const writer = new LiveAskTurnWriter('session-1', jest.fn(), jest.fn());
       writer.enqueue([turn(1)]);
       const finished = writer.finish('ended_by_user');
       const rejected = jest.fn();
@@ -424,8 +367,7 @@ describe('Live turn report handoff', () => {
       expect(rejected).toHaveBeenCalledTimes(1);
       await expect(finished).rejects.toThrow('timed out');
       expect(endLiveAskSession).not.toHaveBeenCalled();
-      const requests = jest.mocked(finalizeLiveAskSession).mock.calls
-        .length;
+      const requests = jest.mocked(finalizeLiveAskSession).mock.calls.length;
       await jest.advanceTimersByTimeAsync(45_000);
       expect(finalizeLiveAskSession).toHaveBeenCalledTimes(requests);
       expect(jest.getTimerCount()).toBe(0);
@@ -440,11 +382,7 @@ describe('Live turn report handoff', () => {
       .mockRejectedValueOnce(new Error('busy'))
       .mockRejectedValueOnce(new Error('busy'));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue([turn(1), turn(2)]);
     const finished = writer.finish('ended_by_user');
     const settled = jest.fn();
@@ -489,11 +427,7 @@ describe('Live turn report handoff', () => {
         .mockRejectedValue(new Error('offline'));
       const committed = jest.fn();
       const onError = jest.fn();
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        committed,
-        onError,
-      );
+      const writer = new LiveAskTurnWriter('session-1', committed, onError);
       writer.enqueue([turn(1), turn(2), turn(3)]);
       const finished = writer.finish('ended_by_user');
       void finished.catch(() => {});
@@ -521,15 +455,9 @@ describe('Live turn report handoff', () => {
   );
 
   it('does not finalize twice when pagehide overtakes the bounded drain', async () => {
-    jest
-      .mocked(commitLiveAskTurn)
-      .mockReturnValueOnce(new Promise(() => {}));
+    jest.mocked(commitLiveAskTurn).mockReturnValueOnce(new Promise(() => {}));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue([turn(1), turn(2)]);
     const finished = writer.finish('ended_by_user');
     await jest.advanceTimersByTimeAsync(1000);
@@ -555,11 +483,7 @@ describe('Live turn report handoff', () => {
       );
       const committed = jest.fn();
       const onError = jest.fn();
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        committed,
-        onError,
-      );
+      const writer = new LiveAskTurnWriter('session-1', committed, onError);
       writer.enqueue(
         [1, 2, 3].map(index => ({
           ...turn(index),
@@ -591,11 +515,7 @@ describe('Live turn report handoff', () => {
   it('bounds a stalled oversized retry without consuming a partial outbox', async () => {
     jest.mocked(commitLiveAskTurn).mockReturnValue(new Promise(() => {}));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue(
       [1, 2, 3].map(index => ({
         ...turn(index),
@@ -617,15 +537,9 @@ describe('Live turn report handoff', () => {
 
   it('does not acknowledge or consume unavailable finalization or recovery writes', async () => {
     jest.mocked(commitLiveAskTurn).mockReturnValue(new Promise(() => {}));
-    jest
-      .mocked(finalizeLiveAskSession)
-      .mockRejectedValue(new Error('offline'));
+    jest.mocked(finalizeLiveAskSession).mockRejectedValue(new Error('offline'));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue([turn(1), turn(2)]);
     const rejected = expect(writer.finish('ended_by_user')).rejects.toThrow(
       'timed out',
@@ -647,11 +561,7 @@ describe('Live turn report handoff', () => {
       }),
     );
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue([turn(1), turn(2)]);
     expect(commitLiveAskTurn).toHaveBeenCalledTimes(1);
 
@@ -681,11 +591,7 @@ describe('Live turn report handoff', () => {
     'does not publish usage-only turns to local history (unload=%s)',
     async unload => {
       const committed = jest.fn();
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        committed,
-        jest.fn(),
-      );
+      const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
       writer.enqueue([
         {
           ...turn(1),
@@ -709,11 +615,7 @@ describe('Live turn report handoff', () => {
 
   it('drains the original ordered GPT dialogue once before replacement', async () => {
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     const exchange = {
       ...turn(1),
       messageId: 's1',
@@ -763,11 +665,7 @@ describe('Live turn report handoff', () => {
 
   it('still publishes a final question with an empty interrupted answer', async () => {
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     const interrupted = {
       ...turn(1),
       playedAnswerTranscript: '',
@@ -779,11 +677,7 @@ describe('Live turn report handoff', () => {
   });
 
   it('rejects an individual report that cannot fit the API request bound', () => {
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      jest.fn(),
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', jest.fn(), jest.fn());
     expect(() =>
       writer.enqueue([{ ...turn(1), userTranscript: 'x'.repeat(60 * 1024) }]),
     ).toThrow('report');
@@ -801,11 +695,7 @@ describe('Live turn report handoff', () => {
       );
       const committed = jest.fn();
       const onError = jest.fn();
-      const writer = new LiveAskTurnWriter(
-        'session-1',
-        committed,
-        onError,
-      );
+      const writer = new LiveAskTurnWriter('session-1', committed, onError);
       const turns = [1, 2, 3].map(index => ({
         ...turn(index),
         userTranscript: 'x'.repeat(25_000),
@@ -835,15 +725,9 @@ describe('Live turn report handoff', () => {
   );
 
   it('retries all retained reports when a failed backlog exceeds the unload budget', async () => {
-    jest
-      .mocked(commitLiveAskTurn)
-      .mockRejectedValueOnce(new Error('network'));
+    jest.mocked(commitLiveAskTurn).mockRejectedValueOnce(new Error('network'));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue(
       [1, 2, 3].map(index => ({
         ...turn(index),
@@ -896,15 +780,9 @@ describe('Live turn report handoff', () => {
   });
 
   it('retains a failed normal report for idempotent finalization instead of discarding it', async () => {
-    jest
-      .mocked(commitLiveAskTurn)
-      .mockRejectedValueOnce(new Error('network'));
+    jest.mocked(commitLiveAskTurn).mockRejectedValueOnce(new Error('network'));
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue([turn(1)]);
     await writer.finish('connection_error');
     expect(finalizeLiveAskSession).toHaveBeenCalledWith(
@@ -920,31 +798,25 @@ describe('Live turn report handoff', () => {
     const durable = new Set<number>();
     const inserted: number[] = [];
     let calls = 0;
-    jest
-      .mocked(commitLiveAskTurn)
-      .mockImplementation(async (_, report) => {
-        calls += 1;
-        // The server acknowledges durable indices without another write.
-        if (!durable.has(report.turn_index)) {
-          expect(report.turn_index).toBe(durable.size + 1);
-          durable.add(report.turn_index);
-          inserted.push(report.turn_index);
-        }
-        if (calls === 1) {
-          throw new Error('response lost after commit');
-        }
-        return {
-          ...acknowledgement,
-          turn_index: report.turn_index,
-          history_saved: true,
-        };
-      });
+    jest.mocked(commitLiveAskTurn).mockImplementation(async (_, report) => {
+      calls += 1;
+      // The server acknowledges durable indices without another write.
+      if (!durable.has(report.turn_index)) {
+        expect(report.turn_index).toBe(durable.size + 1);
+        durable.add(report.turn_index);
+        inserted.push(report.turn_index);
+      }
+      if (calls === 1) {
+        throw new Error('response lost after commit');
+      }
+      return {
+        ...acknowledgement,
+        turn_index: report.turn_index,
+        history_saved: true,
+      };
+    });
     const committed = jest.fn();
-    const writer = new LiveAskTurnWriter(
-      'session-1',
-      committed,
-      jest.fn(),
-    );
+    const writer = new LiveAskTurnWriter('session-1', committed, jest.fn());
     writer.enqueue(
       [1, 2, 3].map(index => ({
         ...turn(index),

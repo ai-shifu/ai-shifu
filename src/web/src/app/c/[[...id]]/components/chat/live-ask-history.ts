@@ -1,4 +1,4 @@
-import { liveAskMessageId } from '@/lib/live-follow-up-message-ids';
+import { liveAskMessageId } from '@/lib/live-ask-message-ids';
 import type {
   LiveVoiceAskHistoryTurn,
   LiveVoiceTranscript,
