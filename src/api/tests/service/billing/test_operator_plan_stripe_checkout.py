@@ -8,7 +8,12 @@ from unittest.mock import Mock
 
 import pytest
 from flaskr.dao import db
-from flaskr.service.billing import checkout, manual_plan_grants, renewal
+from flaskr.service.billing import (
+    checkout,
+    checkout_replacement,
+    manual_plan_grants,
+    renewal,
+)
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
@@ -26,12 +31,15 @@ from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.service.billing import billing_write_routes_test_helpers
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from flask import Flask
     from flask.testing import FlaskClient
+
+    from tests.common.fixtures.fake_redis import FakeRedis
 
 
 @pytest.fixture
@@ -148,6 +156,72 @@ def test_operator_cannot_queue_during_payable_stripe_upgrade(
         _grant(app, "queued")
     assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
     assert CreditWallet.query.one().reserved_credits == 0
+
+
+@pytest.mark.parametrize("lease_lost", [False, True])
+def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
+    billing_write_client: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: FakeRedis,
+    lease_lost: bool,
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    _grant(app, "current")
+    # Leave the upgrade pending with no session, as after a provider outage.
+    pending = checkout._prepare_subscription_checkout(
+        app,
+        normalized_creator_bid="creator-1",
+        product_bid="bill-product-plan-monthly-pro",
+        checkout_action="upgrade_immediate",
+        payment_provider="stripe",
+        channel="checkout_session",
+    )
+    order = BillingOrder.query.filter_by(bill_order_bid=pending.bill_order_bid).one()
+    assert not order.provider_reference_id
+    deadline = order.expires_at
+    provider = checkout_replacement.get_payment_provider("stripe")
+    create_subscription = provider.create_subscription
+    expire_session = provider.expire_checkout_session
+
+    def create_across_deadline(*, request: object, app: Flask) -> object:
+        after_deadline = deadline + timedelta(seconds=31 if lease_lost else 1)
+        monkeypatch.setattr(checkout, "now_utc", lambda: after_deadline)
+        monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: after_deadline)
+        if lease_lost:
+            key = checkout.subscription_checkout_lock_key(app, "creator-1")
+            mock_redis_client._locks.pop(key)
+            assert _grant(app, "racing").effective_mode == "after_current"
+        else:
+            with pytest.raises(AppError) as exc:
+                _grant(app, "racing")
+            assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantBusy"]
+        return create_subscription(request=request, app=app)
+
+    def expire_conflict(*, session_id: str, app: Flask) -> object:
+        assert not db.session().in_transaction()
+        return expire_session(session_id=session_id, app=app)
+
+    monkeypatch.setattr(provider, "create_subscription", create_across_deadline)
+    monkeypatch.setattr(provider, "expire_checkout_session", expire_conflict)
+    patch_order_payment_provider(monkeypatch, lambda _: provider)
+    monkeypatch.setattr(checkout, "now_utc", lambda: deadline - timedelta(seconds=1))
+    reopened = client.post(
+        f"/api/billing/orders/{pending.bill_order_bid}/checkout",
+        json={"channel": "checkout_session"},
+    ).get_json(force=True)
+    assert len(billing_write_client["stripe_requests"]) == 1
+    if lease_lost:
+        assert (
+            reopened["code"] == ERROR_CODE["server.billing.stripeUpgradePendingGrant"]
+        )
+        assert billing_write_client["stripe_expire_requests"] == [
+            {"session_id": f"cs_{pending.bill_order_bid}"}
+        ]
+        assert CreditWallet.query.one().reserved_credits > 0
+    else:
+        assert reopened["code"] == 0
+        assert reopened["data"]["redirect_url"]
+        assert CreditWallet.query.one().reserved_credits == 0
 
 
 def test_expired_upgrade_allows_grant_but_cannot_be_reopened_over_it(

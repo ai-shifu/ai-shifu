@@ -217,7 +217,8 @@ def _is_managed_pending_subscription_checkout_order(order: BillingOrder) -> bool
     )
 
 
-def _build_subscription_checkout_lock_key(app: Flask, creator_bid: str) -> str:
+def subscription_checkout_lock_key(app: Flask, creator_bid: str) -> str:
+    """Serialize interactive checkout and operator grant requests per account."""
     prefix = str(app.config.get("REDIS_KEY_PREFIX", "ai-shifu") or "ai-shifu").rstrip(
         ":"
     )
@@ -228,7 +229,7 @@ def _build_subscription_checkout_lock_key(app: Flask, creator_bid: str) -> str:
 def _subscription_checkout_lock(app: Flask, creator_bid: str) -> Iterator[None]:
     """Serialize subscription checkout per creator to avoid duplicate pending orders without taking row locks on the pending-order query itself."""
     lock = cache_provider.cache.lock(
-        _build_subscription_checkout_lock_key(app, creator_bid),
+        subscription_checkout_lock_key(app, creator_bid),
         timeout=30,
         blocking_timeout=10,
     )
@@ -326,7 +327,12 @@ def create_billing_subscription_checkout(
             )
         if isinstance(prepared, BillingCheckoutResultDTO):
             return prepared
-        return run_provider_checkout(app, prepared)
+        return run_provider_checkout(
+            app,
+            prepared,
+            check_upgrade=_stripe_upgrade_conflicts_with_grant,
+            reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
+        )
 
 
 @dataclass(frozen=True)
@@ -728,7 +734,12 @@ def create_billing_topup_checkout(
             payment_provider=payment_provider,
             channel=channel,
         )
-        return run_provider_checkout(app, prepared)
+        return run_provider_checkout(
+            app,
+            prepared,
+            check_upgrade=_stripe_upgrade_conflicts_with_grant,
+            reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
+        )
 
 
 def _prepare_topup_checkout(
@@ -882,7 +893,24 @@ def create_billing_order_checkout(
         )
         if isinstance(prepared, BillingCheckoutResultDTO):
             return prepared
-        return run_provider_checkout(app, prepared)
+        return run_provider_checkout(
+            app,
+            prepared,
+            check_upgrade=_stripe_upgrade_conflicts_with_grant,
+            reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
+        )
+
+
+def _stripe_upgrade_conflicts_with_grant(order: BillingOrder) -> bool:
+    if (
+        order.payment_provider != STRIPE_PROVIDER
+        or order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
+    ):
+        return False
+    subscription = load_subscription_by_bid(order.subscription_bid)
+    if subscription is not None:
+        _lock_subscription_for_checkout(subscription)
+    return has_reserved_operator_plan(order.subscription_bid)
 
 
 def _load_reopen_targets(
@@ -895,11 +923,7 @@ def _load_reopen_targets(
     # of the reopen flow; a settled order must not be reopened.
     if int(order.status or 0) != BILLING_ORDER_STATUS_PENDING:
         raise_error("server.order.orderStatusError")
-    if (
-        order.payment_provider == STRIPE_PROVIDER
-        and order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
-        and has_reserved_operator_plan(order.subscription_bid)
-    ):
+    if _stripe_upgrade_conflicts_with_grant(order):
         raise_error("server.billing.stripeUpgradePendingGrant")
     product = _load_billing_product_by_bid(product_bid)
     if product is None:

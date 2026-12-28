@@ -49,6 +49,8 @@ from .provider_snapshots import (
 from .queries import load_billing_order_by_bid
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from flask import Flask
 
     from .models import BillingOrder, BillingProduct, BillingProductProviderPrice
@@ -303,7 +305,11 @@ def _persist_provider_checkout(
 
 
 def run_provider_checkout(
-    app: Flask, request: ProviderCheckoutRequest
+    app: Flask,
+    request: ProviderCheckoutRequest,
+    *,
+    check_upgrade: Callable[[BillingOrder], bool],
+    reconcile_session: Callable[..., None],
 ) -> BillingCheckoutResultDTO:
     """Call the provider outside any transaction, then persist in a new one."""
     result = _call_payment_provider(app, request)
@@ -311,10 +317,16 @@ def run_provider_checkout(
         order = load_billing_order_by_bid(request.bill_order_bid)
         if order is None:
             raise_error("server.order.orderNotFound")
-        if int(order.status or 0) == BILLING_ORDER_STATUS_PENDING:
+        # The account lock can expire during provider I/O. Recheck under
+        # the grant's database lock before exposing a payable Stripe URL.
+        conflicts_with_grant = check_upgrade(order)
+        if (
+            not conflicts_with_grant
+            and int(order.status or 0) == BILLING_ORDER_STATUS_PENDING
+        ):
             return _persist_provider_checkout(order, result, request)
 
-        # A callback settled the order while the charge was being created.
+        # A callback or a conflicting reservation won the race.
         # Keep the raw snapshot so the new charge stays reconcilable, but
         # never point a settled order at it. The snapshot is written here and
         # committed by this block; the error is raised only afterwards, so it
@@ -330,6 +342,14 @@ def run_provider_checkout(
             ],
         )
         settled_status = int(order.status or 0)
+
+    if conflicts_with_grant:
+        reconcile_session(
+            app,
+            bill_order_bid=request.bill_order_bid,
+            checkout_session_id=result.checkout_session_id or result.provider_reference,
+        )
+        raise_error("server.billing.stripeUpgradePendingGrant")
 
     app.logger.warning(
         "Billing order %s left status %s while its %s charge %s was being "
