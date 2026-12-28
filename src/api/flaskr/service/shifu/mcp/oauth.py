@@ -175,6 +175,8 @@ def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
     if any(char.isspace() or ord(char) < 32 or char == "\\" for char in uri):
         return False
     try:
+        # JSON can contain unpaired surrogates that cannot form a callback digest.
+        uri.encode("utf-8")
         parsed = urlsplit(uri)
         if (
             not parsed.hostname

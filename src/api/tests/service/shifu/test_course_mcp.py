@@ -1599,9 +1599,15 @@ def test_callback_options_reject_untrusted_hosts_and_non_loopback_http(
         "MCP_OAUTH_REDIRECT_HOSTS",
         "login.example.test, *.apps.test, 127.0.0.1, [::1]",
     )
-    for uri in (ipv4, ipv6, "https://demo.apps.test/cb"):
+    for uri in (
+        ipv4,
+        ipv6,
+        "https://demo.apps.test/cb",
+        "https://demo.apps.test/retour-école",
+    ):
         assert register(uri).status_code == 201
     for uri in (
+        "https://demo.apps.test/\ud800",
         "https://apps.test/cb",
         "https://otherapps.test/cb",
         "https://a.apps.test.other.test/cb",
