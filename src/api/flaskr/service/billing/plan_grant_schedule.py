@@ -81,6 +81,13 @@ def next_plan_grant_start(
 
 def has_overdue_plan_grant(creator_bid: str, *, as_of: datetime) -> bool:
     """Protect a due cycle while its expiry worker is still catching up."""
+    return load_overdue_plan_subscription(creator_bid, as_of=as_of) is not None
+
+
+def load_overdue_plan_subscription(
+    creator_bid: str, *, as_of: datetime
+) -> BillingSubscription | None:
+    """Lock the subscription waiting for its next reserved cycle to activate."""
     entries = (
         CreditLedgerEntry.query.join(
             BillingOrder, BillingOrder.bill_order_bid == CreditLedgerEntry.source_bid
@@ -102,10 +109,18 @@ def has_overdue_plan_grant(creator_bid: str, *, as_of: datetime) -> bool:
             CreditLedgerEntry.consumable_from
             == BillingSubscription.current_period_end_at,
         )
+        .with_entities(BillingSubscription, CreditLedgerEntry)
+        .order_by(
+            BillingSubscription.current_period_end_at.desc(),
+            BillingSubscription.id.desc(),
+        )
         .with_for_update()
         .all()
     )
-    return any(reserved_grant_state(entry) == "reserved" for entry in entries)
+    for subscription, entry in entries:
+        if reserved_grant_state(entry) == "reserved":
+            return subscription
+    return None
 
 
 def reschedule_reserved_plans(

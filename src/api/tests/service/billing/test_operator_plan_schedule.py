@@ -221,12 +221,18 @@ def test_paid_preorder_and_operator_grant_use_distinct_cycles(
     assert CreditWallet.query.one().available_credits == 100
 
 
+@pytest.mark.parametrize("worker_delayed", [False, True])
 def test_operator_and_referral_rewards_append_in_both_directions(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch, worker_delayed: bool
 ) -> None:
     app = billing_renewal_app
     original = _grant(app, "initial")
     second = _grant(app, "queued")
+    if worker_delayed:
+        monkeypatch.setattr(
+            "flaskr.service.billing.referral_plan_rewards.now_utc",
+            lambda: original.current_period_end_at + timedelta(minutes=1),
+        )
     referral = grant_referral_plan_reward(
         app,
         request=ReferralPlanRewardRequest(
@@ -242,13 +248,20 @@ def test_operator_and_referral_rewards_append_in_both_directions(
             rule_snapshot={},
         ),
     )
-    last = _grant(app, "last")
-    assert last.current_period_start_at == second.current_period_end_at + timedelta(
-        days=30
-    )
+    assert referral.subscription_bid == original.subscription_bid
+    assert BillingSubscription.query.count() == 1
     assert (
         _run_boundary(app, monkeypatch, original.current_period_end_at)
         == second.bill_order_bid
+    )
+    monkeypatch.setattr(
+        manual_plan_grants,
+        "now_utc",
+        lambda: original.current_period_end_at + timedelta(minutes=2),
+    )
+    last = _grant(app, "last")
+    assert last.current_period_start_at == second.current_period_end_at + timedelta(
+        days=30
     )
     assert (
         _run_boundary(app, monkeypatch, second.current_period_end_at)
