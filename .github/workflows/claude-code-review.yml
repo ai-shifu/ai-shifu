@@ -39,9 +39,13 @@ jobs:
   check-token:
     name: Check Claude review token
     # Skip drafts, bot-triggered runs and forks of authors who are not on the
-    # allowlist. To review another author's forks, add their GitHub login to the
-    # JSON array, with the exact capitalization. List only people you trust: each
-    # push of theirs starts a review that uses this repository's secrets.
+    # allowlist. To review another author's forks, add their numeric ID from
+    # `gh api users/LOGIN --jq .id` to the JSON array. Do not match logins: a
+    # renamed account's old login can be taken by someone else. List only people
+    # you trust: each push of theirs starts a review that uses this repository's
+    # secrets. The author must also have caused the event, because the action
+    # fails when another account without write access did.
+    # Allowlisted: 86947711 (LollaFox).
     if: >-
       github.event.pull_request.draft == false &&
       github.event.sender.type != 'Bot' &&
@@ -53,7 +57,8 @@ jobs:
         (
           github.event_name == 'pull_request_target' &&
           github.event.pull_request.head.repo.full_name != github.repository &&
-          contains(fromJSON('["LollaFox"]'), github.event.pull_request.user.login)
+          contains(fromJSON('[86947711]'), github.event.pull_request.user.id) &&
+          github.event.sender.id == github.event.pull_request.user.id
         )
       )
     runs-on: ubuntu-latest
