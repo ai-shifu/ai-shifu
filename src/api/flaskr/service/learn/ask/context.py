@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any
 from flaskr.common.i18n_utils import resolve_markdownflow_output_language
 from flaskr.service.common import raise_error
 from flaskr.service.learn.agent.rewind import read_turn_learner_values
-from flaskr.service.learn.ask.memory import render_follow_up_memory
+from flaskr.service.learn.ask.memory import render_ask_memory
 from flaskr.service.learn.elements.payloads import _deserialize_payload
 from flaskr.service.learn.elements.queries import (
     _load_latest_active_element_row,
-    find_follow_up_element_rows,
+    find_ask_element_rows,
 )
 from flaskr.service.learn.learner_profile_prompt import (
     build_course_prompt,
@@ -357,7 +357,7 @@ def load_ask_history(
     """Load prior classroom turns, the selected anchor and its recent sidecar."""
     history_limit = max(0, int(max_history_messages))
     load_latest = latest_element_loader or _load_latest_active_element_row
-    load_element_rows = element_rows_loader or find_follow_up_element_rows
+    load_element_rows = element_rows_loader or find_ask_element_rows
     block_model = generated_block_model or LearnGeneratedBlock
     anchor_element = None
     ask_elements: list[object] = []
@@ -525,7 +525,7 @@ def build_ask_conversation_context(
             f"\n\nIMPORTANT: You MUST respond in {resolved_output_language}."
         )
 
-    memory_prompt = render_follow_up_memory(profiles)
+    memory_prompt = render_ask_memory(profiles)
     if memory_prompt:
         system_instruction += "\n\n" + memory_prompt
 

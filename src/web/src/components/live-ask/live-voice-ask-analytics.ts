@@ -1,34 +1,32 @@
-import type {
-  LiveAskLearningMode,
-  LiveAskSurface,
-} from '@/lib/live-voice-ask';
+import type { LiveAskLearningMode, LiveAskSurface } from '@/lib/live-voice-ask';
 
-export const LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT =
+// Event names stay stable for existing Umami dashboards.
+export const LIVE_VOICE_ASK_ATTEMPT_EVENT =
   'learner_voice_follow_up_attempt' as const;
-export const LIVE_VOICE_FOLLOW_UP_RESULT_EVENT =
+export const LIVE_VOICE_ASK_RESULT_EVENT =
   'learner_voice_follow_up_result' as const;
-export const LIVE_VOICE_FOLLOW_UP_RENEWAL_ATTEMPT_EVENT =
+export const LIVE_VOICE_ASK_RENEWAL_ATTEMPT_EVENT =
   'learner_voice_follow_up_renewal_attempt' as const;
-export const LIVE_VOICE_FOLLOW_UP_RENEWAL_RESULT_EVENT =
+export const LIVE_VOICE_ASK_RENEWAL_RESULT_EVENT =
   'learner_voice_follow_up_renewal_result' as const;
-export const LIVE_VOICE_FOLLOW_UP_SESSION_END_EVENT =
+export const LIVE_VOICE_ASK_SESSION_END_EVENT =
   'learner_voice_follow_up_session_end' as const;
-export const LIVE_VOICE_FOLLOW_UP_TEXT_SUBMIT_EVENT =
+export const LIVE_VOICE_ASK_TEXT_SUBMIT_EVENT =
   'learner_voice_follow_up_text_submit' as const;
 export const LIVE_TEXT_REPLY = 'learner_voice_follow_up_text_reply';
 export const LIVE_TEXT_DELIVERY = 'learner_voice_follow_up_text_delivery';
 export const LIVE_RESTART_ATTEMPT = 'learner_voice_follow_up_restart_attempt';
 export const LIVE_RESTART_RESULT = 'learner_voice_follow_up_restart_result';
-export const LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT =
+export const LIVE_VOICE_ASK_MICROPHONE_RESULT_EVENT =
   'learner_voice_follow_up_microphone_result' as const;
-export const LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT =
+export const LIVE_VOICE_ASK_MUTE_CHANGE_EVENT =
   'learner_voice_follow_up_mute_change' as const;
-export const LIVE_VOICE_FOLLOW_UP_PAUSE_EVENT =
+export const LIVE_VOICE_ASK_PAUSE_EVENT =
   'learner_voice_follow_up_pause' as const;
-export const LIVE_VOICE_FOLLOW_UP_RESUME_EVENT =
+export const LIVE_VOICE_ASK_RESUME_EVENT =
   'learner_voice_follow_up_resume' as const;
 
-export const LIVE_VOICE_FOLLOW_UP_PAUSE_REASONS = [
+export const LIVE_VOICE_ASK_PAUSE_REASONS = [
   'panel_closed',
   'page_hidden',
   'audio_replaced',
@@ -36,7 +34,7 @@ export const LIVE_VOICE_FOLLOW_UP_PAUSE_REASONS = [
 ] as const;
 
 export type LiveVoiceAskPauseReason =
-  (typeof LIVE_VOICE_FOLLOW_UP_PAUSE_REASONS)[number];
+  (typeof LIVE_VOICE_ASK_PAUSE_REASONS)[number];
 
 export const buildLiveVoiceAskPauseAnalytics = (
   input: LiveVoiceAskBaseAnalyticsInput & {
@@ -90,7 +88,7 @@ export type LiveVoiceConnectionReason =
   | 'expiry'
   | 'connection_lost';
 
-export const LIVE_VOICE_FOLLOW_UP_ERROR_CODES = [
+export const LIVE_VOICE_ASK_ERROR_CODES = [
   'none',
   'microphone_denied',
   'microphone_unavailable',
@@ -110,10 +108,9 @@ export const LIVE_VOICE_FOLLOW_UP_ERROR_CODES = [
   'unknown',
 ] as const;
 
-export type LiveVoiceAskErrorCode =
-  (typeof LIVE_VOICE_FOLLOW_UP_ERROR_CODES)[number];
+export type LiveVoiceAskErrorCode = (typeof LIVE_VOICE_ASK_ERROR_CODES)[number];
 
-export const LIVE_VOICE_FOLLOW_UP_END_REASONS = [
+export const LIVE_VOICE_ASK_END_REASONS = [
   'user_end',
   'user_close',
   'timeout',
@@ -126,8 +123,7 @@ export const LIVE_VOICE_FOLLOW_UP_END_REASONS = [
   'replaced',
 ] as const;
 
-export type LiveVoiceAskEndReason =
-  (typeof LIVE_VOICE_FOLLOW_UP_END_REASONS)[number];
+export type LiveVoiceAskEndReason = (typeof LIVE_VOICE_ASK_END_REASONS)[number];
 
 type LiveVoiceAskBaseAnalyticsInput = {
   shifuBid: string;
@@ -164,9 +160,7 @@ export const normalizeLiveVoiceAskErrorCode = (
   if (serverCodeAliases[normalized]) {
     return serverCodeAliases[normalized];
   }
-  return (LIVE_VOICE_FOLLOW_UP_ERROR_CODES as readonly string[]).includes(
-    normalized,
-  )
+  return (LIVE_VOICE_ASK_ERROR_CODES as readonly string[]).includes(normalized)
     ? (normalized as LiveVoiceAskErrorCode)
     : 'unknown';
 };
@@ -175,9 +169,7 @@ export const normalizeLiveVoiceAskEndReason = (
   reason: unknown,
 ): LiveVoiceAskEndReason => {
   const normalized = String(reason || '').trim();
-  return (LIVE_VOICE_FOLLOW_UP_END_REASONS as readonly string[]).includes(
-    normalized,
-  )
+  return (LIVE_VOICE_ASK_END_REASONS as readonly string[]).includes(normalized)
     ? (normalized as LiveVoiceAskEndReason)
     : 'server_end';
 };

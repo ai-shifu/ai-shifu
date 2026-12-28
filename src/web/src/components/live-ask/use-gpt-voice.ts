@@ -10,10 +10,7 @@ import {
   type LiveAskTurnAcknowledgement,
 } from '@/lib/live-voice-ask';
 import { LiveAskOwnership } from './live-ask-ownership';
-import {
-  LiveAskTurnWriter,
-  type LiveTurnCommit,
-} from './live-ask-turn-writer';
+import { LiveAskTurnWriter, type LiveTurnCommit } from './live-ask-turn-writer';
 import {
   LiveAskSessionAdmission,
   UnconfirmedGptOfferError,
@@ -100,7 +97,7 @@ function reportAttempt(attempt: Attempt, reason: 'user_start' | 'takeover') {
   if (attempt.reason) return;
   attempt.reason = reason;
   attempt.track(
-    analytics.LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT,
+    analytics.LIVE_VOICE_ASK_ATTEMPT_EVENT,
     analytics.buildLiveVoiceAskAttemptAnalytics(attempt.base, reason),
   );
 }
@@ -112,7 +109,7 @@ function reportConnectionResult(
 ) {
   reportAttempt(attempt, 'user_start');
   attempt.track(
-    analytics.LIVE_VOICE_FOLLOW_UP_RESULT_EVENT,
+    analytics.LIVE_VOICE_ASK_RESULT_EVENT,
     analytics.buildLiveVoiceAskResultAnalytics({
       ...attempt.base,
       outcome,
@@ -129,7 +126,7 @@ function microphoneResult(
   errorCode: ErrorCode,
 ) {
   attempt.track(
-    analytics.LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT,
+    analytics.LIVE_VOICE_ASK_MICROPHONE_RESULT_EVENT,
     analytics.buildLiveVoiceAskMicrophoneAnalytics({
       ...attempt.base,
       outcome,
@@ -274,7 +271,7 @@ export function useGptVoice(
             error ?? 'none',
           );
         attempt.track(
-          analytics.LIVE_VOICE_FOLLOW_UP_SESSION_END_EVENT,
+          analytics.LIVE_VOICE_ASK_SESSION_END_EVENT,
           analytics.buildLiveVoiceAskSessionEndAnalytics({
             ...attempt.base,
             durationMs: performance.now() - attempt.readyAt,
@@ -343,7 +340,7 @@ export function useGptVoice(
       }));
       if (!wasPaused)
         attempt.track(
-          analytics.LIVE_VOICE_FOLLOW_UP_PAUSE_EVENT,
+          analytics.LIVE_VOICE_ASK_PAUSE_EVENT,
           analytics.buildLiveVoiceAskPauseAnalytics({
             ...attempt.base,
             reason,
@@ -357,7 +354,7 @@ export function useGptVoice(
     (attempt: Attempt, question: Question, interrupted: boolean) => {
       settleReply(attempt, 'cancelled');
       attempt.track(
-        analytics.LIVE_VOICE_FOLLOW_UP_TEXT_SUBMIT_EVENT,
+        analytics.LIVE_VOICE_ASK_TEXT_SUBMIT_EVENT,
         analytics.buildLiveVoiceAskTextAnalytics({
           ...attempt.base,
           submissionMethod: question.method,
@@ -837,7 +834,7 @@ export function useGptVoice(
       }));
       if (wasPaused)
         attempt.track(
-          analytics.LIVE_VOICE_FOLLOW_UP_RESUME_EVENT,
+          analytics.LIVE_VOICE_ASK_RESUME_EVENT,
           analytics.buildLiveVoiceAskResumeAnalytics(attempt.base),
         );
       return !microphoneError;
@@ -969,7 +966,7 @@ export function useGptVoice(
       inputActive: !muted,
     }));
     attempt.track(
-      analytics.LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT,
+      analytics.LIVE_VOICE_ASK_MUTE_CHANGE_EVENT,
       analytics.buildLiveVoiceAskMuteAnalytics(attempt.base, muted),
     );
   }, []);

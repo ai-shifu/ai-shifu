@@ -458,7 +458,7 @@ def test_live_entry_keeps_preceding_classroom_and_its_voice_boundary(
             ("user", "Earlier question"),
             ("assistant", "Earlier reply"),
         ]
-        assert routes.load_prompt_template("live_follow_up").strip() in instruction
+        assert routes.load_prompt_template("live_ask").strip() in instruction
         assert "PRIVATE MODEL PROMPT" not in instruction
 
 
@@ -585,9 +585,7 @@ def test_quote_sources_require_original_sidecar_provenance(
             element_type="answer", content_text="Assistant suggestion", payload=""
         ),
     ]
-    history = build_ask_element_history(
-        anchor, rows, 10, quotation_messages=quotes
-    )
+    history = build_ask_element_history(anchor, rows, 10, quotation_messages=quotes)
     assert quotes == expected
     assert history == [
         {"role": "assistant", "content": "Assistant anchor"},

@@ -67,7 +67,7 @@ class LiveAskTrace:
                     "interaction_mode": "live_voice",
                 },
             },
-            root_span_payload={"name": f"{self._provider}_live_ask_session"},
+            root_span_payload={"name": f"{self._provider}_live_follow_up_session"},
         )
 
     @property
@@ -82,7 +82,7 @@ class LiveAskTrace:
     ) -> None:
         """Write final transcripts, counters, latency, and stable identifiers."""
         generation = self._root.generation(
-            name=f"{self._provider}_live_ask_turn",
+            name=f"{self._provider}_live_follow_up_turn",
             model=self._model,
             input=(turn.user_transcript or None),
             metadata={

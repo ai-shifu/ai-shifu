@@ -368,7 +368,7 @@ it.each(['live', 'muted'] as const)(
       microphoneMode,
     });
     const composer = (value: string, textPending = false) => (
-      <LiveVoiceFollowUpInput
+      <LiveVoiceAskInput
         {...inputProps}
         target={target}
         controller={{ ...controller, textPending }}

@@ -101,7 +101,7 @@ def test_live_context_omits_course_prompt_and_preserves_follow_up_context(
         ask_info=SimpleNamespace(ask_prompt=ask_prompt),
     )
 
-    voice_prompt = load_prompt_template("live_follow_up").strip()
+    voice_prompt = load_prompt_template("live_ask").strip()
     base_prompt = captured["base_prompt"]
     assert voice_prompt in base_prompt
     assert '"Alex"' in base_prompt

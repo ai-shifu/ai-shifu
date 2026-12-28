@@ -35,9 +35,7 @@ def test_credential_rotation_defaults_off_and_requires_explicit_enablement(
     monkeypatch: pytest.MonkeyPatch, configured: object, enabled: bool
 ) -> None:
     assert ENV_VARS["GEMINI_LIVE_ROTATION_ENABLED"].default is False
-    monkeypatch.setattr(
-        live_ask_config, "get_config", lambda *_a, **_k: configured
-    )
+    monkeypatch.setattr(live_ask_config, "get_config", lambda *_a, **_k: configured)
     assert live_ask_config.is_gemini_live_rotation_enabled() is enabled
 
 
@@ -45,7 +43,7 @@ def test_credential_rotation_defaults_off_and_requires_explicit_enablement(
 def test_course_contract_rejects_live_primary_model(model: str) -> None:
     _normalized, error_field = normalize_live_ask_course_config(
         course_model=model,
-        course_follow_up_model="gpt-text",
+        course_ask_model="gpt-text",
         provider_config={},
     )
 
@@ -87,7 +85,7 @@ def test_course_live_ask_enforces_course_provider_and_voice(
 ) -> None:
     _normalized, actual_error = normalize_live_ask_course_config(
         course_model="gpt-main",
-        course_follow_up_model=GEMINI_LIVE_MODEL_ID,
+        course_ask_model=GEMINI_LIVE_MODEL_ID,
         provider_config=provider_config,
     )
 
@@ -97,7 +95,7 @@ def test_course_live_ask_enforces_course_provider_and_voice(
 def test_course_live_ask_defaults_official_voice() -> None:
     normalized, error_field = normalize_live_ask_course_config(
         course_model="gpt-main",
-        course_follow_up_model=GEMINI_LIVE_MODEL_ID,
+        course_ask_model=GEMINI_LIVE_MODEL_ID,
         provider_config={},
     )
 
@@ -118,7 +116,7 @@ def test_gpt_live_defaults_and_preserves_its_own_voice(
 ) -> None:
     normalized, error = normalize_live_ask_course_config(
         course_model="1",
-        course_follow_up_model="gpt-live-1.1",
+        course_ask_model="gpt-live-1.1",
         provider_config={"config": {"live_voice": voice}},
     )
     assert error is None
@@ -136,7 +134,7 @@ def test_gpt_live_defaults_and_preserves_its_own_voice(
 def test_course_rejects_voice_from_another_live_model(model: str, voice: str) -> None:
     _, error = normalize_live_ask_course_config(
         course_model="1",
-        course_follow_up_model=model,
+        course_ask_model=model,
         provider_config={"config": {"live_voice": voice}},
     )
     assert error == "live_voice"

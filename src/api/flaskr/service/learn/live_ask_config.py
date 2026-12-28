@@ -201,12 +201,12 @@ def normalize_live_ask_provider_config(
 def normalize_live_ask_course_config(
     *,
     course_model: object,
-    course_follow_up_model: object,
+    course_ask_model: object,
     provider_config: object,
 ) -> tuple[dict[str, object], str | None]:
     """Validate the course-owned teaching and Ask model selections."""
     normalized, error_field = normalize_live_ask_provider_config(
-        course_follow_up_model,
+        course_ask_model,
         provider_config,
     )
     if is_live_ask_model(course_model):

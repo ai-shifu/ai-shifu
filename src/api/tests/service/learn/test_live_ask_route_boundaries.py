@@ -264,9 +264,7 @@ def test_live_conversation_uses_voice_prompt_and_only_nonempty_dialogue_history(
         )
     )
     monkeypatch.setattr(live, "build_ask_conversation_context", builder)
-    prompt, history = live._build_conversation(
-        app, binding=binding, ask_info=follow_up
-    )
+    prompt, history = live._build_conversation(app, binding=binding, ask_info=follow_up)
     assert prompt == "Resolved instruction"
     assert [(turn.role, turn.text) for turn in history] == [
         ("user", "Question"),
@@ -360,10 +358,10 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
 
     selection_model = utils_v2.selection_model
 
-    def select_draft_model(shifu_info: object, *, follow_up: bool) -> str:
+    def select_draft_model(shifu_info: object, *, ask: bool) -> str:
         assert isinstance(shifu_info, DraftShifu)
-        assert follow_up
-        return selection_model(shifu_info, follow_up=follow_up)
+        assert ask
+        return selection_model(shifu_info, ask=ask)
 
     monkeypatch.setattr(utils_v2, "selection_model", select_draft_model)
     monkeypatch.setattr(providers, "is_live_ask_model_available", lambda *_: True)
@@ -517,9 +515,7 @@ def test_first_publication_keeps_draft_voice_anchor_and_source(
     monkeypatch.setattr(live, "load_live_ask_session", lambda *_a, **_kw: stored)
     monkeypatch.setattr(live, "current_admission", lambda *_a, **_kw: True)
     monkeypatch.setattr(live, "touch_live_ask_session", Mock())
-    monkeypatch.setattr(
-        live, "live_ask_persistence_lock", lambda *_: nullcontext()
-    )
+    monkeypatch.setattr(live, "live_ask_persistence_lock", lambda *_: nullcontext())
     monkeypatch.setattr(
         live,
         "reserve_live_ask_turn",

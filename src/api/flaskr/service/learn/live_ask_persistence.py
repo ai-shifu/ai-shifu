@@ -63,9 +63,7 @@ class LiveAskPersistenceError(RuntimeError):
 
 
 @contextlib.contextmanager
-def live_ask_persistence_lock(
-    app: Flask, progress_record_bid: str
-) -> Iterator[None]:
+def live_ask_persistence_lock(app: Flask, progress_record_bid: str) -> Iterator[None]:
     """Serialize reservation, durable writes, and acknowledgement across workers.
 
     A connection-scoped MySQL lock cannot expire mid-write and is released on
@@ -700,7 +698,7 @@ def _persist_usage(
         total=total_tokens,
         latency_ms=max(0, int(turn.latency_ms or 0)),
         extra={
-            "usage_source": f"{provider}_live_ask_client_report",
+            "usage_source": f"{provider}_live_follow_up_client_report",
             "usage_attestation": "client_reported_untrusted",
             "interaction_mode": "live_voice",
             "live_session_bid": context.session_bid,

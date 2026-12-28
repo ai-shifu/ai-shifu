@@ -535,9 +535,7 @@ def test_publish_preserves_legacy_live_primary_using_effective_text_validation(
     resolve_model = Mock(side_effect=AssertionError("Publish must not route models"))
     monkeypatch.setattr(model_selection, "resolve_model_slot", resolve_model)
     normalize_config = Mock(wraps=module.normalize_live_ask_course_config)
-    monkeypatch.setattr(
-        module, "normalize_live_ask_course_config", normalize_config
-    )
+    monkeypatch.setattr(module, "normalize_live_ask_course_config", normalize_config)
     monkeypatch.setattr(module, "_run_summary_with_error_handling", lambda *_args: None)
     shifu_bid = uuid4().hex
     with app.app_context():
@@ -563,9 +561,7 @@ def test_publish_preserves_legacy_live_primary_using_effective_text_validation(
 
     assert result == f"https://example.com/c/{shifu_bid}"
     assert normalize_config.call_args.kwargs["course_model"] == "1"
-    assert normalize_config.call_args.kwargs["course_follow_up_model"] == (
-        follow_up_model
-    )
+    assert normalize_config.call_args.kwargs["course_ask_model"] == (follow_up_model)
     resolve_model.assert_not_called()
     with app.app_context():
         draft = db.session.get(DraftShifu, draft_id)

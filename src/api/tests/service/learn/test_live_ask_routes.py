@@ -356,7 +356,7 @@ def test_startup_config_failure_does_not_block_http_routes(
     prevent_background_startup_threads.assert_called_once_with(
         target=routes._retry_live_ask_preparation,
         args=(app, app.extensions[f"live_ask_startup:{routes.os.getpid()}"]),
-        name="live-follow-up-startup",
+        name="live-ask-startup",
         daemon=True,
     )
     assert "/api/learn/live-follow-up/readiness" in {
@@ -1261,9 +1261,7 @@ def test_finalize_skips_durable_turns_and_saves_remaining_reports_in_order(
     persisted: list[int] = []
     consumed: list[str] = []
 
-    def commit_reservation(
-        _app: Flask, *, reservation: LiveAskTurnReservation
-    ) -> None:
+    def commit_reservation(_app: Flask, *, reservation: LiveAskTurnReservation) -> None:
         nonlocal state
         state = LiveAskTurnState(last_committed_index=reservation.turn_index)
 
@@ -1291,9 +1289,7 @@ def test_finalize_skips_durable_turns_and_saves_remaining_reports_in_order(
         "load_live_ask_session",
         lambda *_a, **_k: replace(session, turn_state=state),
     )
-    monkeypatch.setattr(
-        routes, "commit_live_ask_turn_reservation", commit_reservation
-    )
+    monkeypatch.setattr(routes, "commit_live_ask_turn_reservation", commit_reservation)
     monkeypatch.setattr(routes, "live_ask_persistence_lock", wait_for_predecessor)
     monkeypatch.setattr(routes, "persist_live_ask_turn", persist)
     monkeypatch.setattr(routes, "LiveAskTrace", _FakeTrace)
@@ -1378,9 +1374,7 @@ def test_accepted_finalization_outlives_binding_and_admission_deadlines(
         assert get_binding("") is not None
         session = replace(
             session,
-            turn_state=LiveAskTurnState(
-                last_committed_index=reservation.turn_index
-            ),
+            turn_state=LiveAskTurnState(last_committed_index=reservation.turn_index),
         )
 
     monkeypatch.setattr(routes, "time", SimpleNamespace(time=lambda: clock[0]))
@@ -1495,13 +1489,9 @@ def test_direct_writes_do_not_steal_an_active_database_lock(
     _stub_active_direct_session(monkeypatch)
     session = replace(
         _stored_session(),
-        turn_state=LiveAskTurnState(
-            pending_index=1, pending_claim="normal-request"
-        ),
+        turn_state=LiveAskTurnState(pending_index=1, pending_claim="normal-request"),
     )
-    monkeypatch.setattr(
-        routes, "load_live_ask_session", lambda *_a, **_k: session
-    )
+    monkeypatch.setattr(routes, "load_live_ask_session", lambda *_a, **_k: session)
 
     @contextmanager
     def busy_lock(_app: Flask, _session_bid: str) -> object:
@@ -1580,9 +1570,7 @@ def test_direct_writes_recover_abandoned_claims_only_under_database_lock(
     monkeypatch.setattr(routes, "reserve_live_ask_turn", recover)
     monkeypatch.setattr(routes, "persist_live_ask_turn", persist)
     monkeypatch.setattr(routes, "commit_live_ask_turn_reservation", acknowledge)
-    monkeypatch.setattr(
-        routes, "consume_live_ask_session", lambda *_a, **_k: None
-    )
+    monkeypatch.setattr(routes, "consume_live_ask_session", lambda *_a, **_k: None)
     monkeypatch.setattr(routes, "LiveAskTrace", _FakeTrace)
 
     payload = {"turns": [_turn_report(1)]} if action == "finalize" else _turn_report(1)
@@ -1805,7 +1793,7 @@ def gpt_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Flask, Mock]]
             )
             for kind in ("ask", "answer")
         )
-    monkeypatch.setattr(context, "find_follow_up_element_rows", lambda *_: history)
+    monkeypatch.setattr(context, "find_ask_element_rows", lambda *_: history)
     monkeypatch.setattr(
         providers,
         "mint_gemini_live_ephemeral_token",
@@ -1993,9 +1981,7 @@ def test_gpt_replacement_binds_the_current_attempt_and_registers_after_issuance(
         admission=_v2_session().admission,
         admission_revision="prior-revision",
     )
-    monkeypatch.setattr(
-        routes, "load_live_ask_session", Mock(return_value=previous)
-    )
+    monkeypatch.setattr(routes, "load_live_ask_session", Mock(return_value=previous))
     begin = Mock(return_value=_admission())
     complete = Mock(return_value=True)
     monkeypatch.setattr(routes, "begin_admission", begin)
@@ -2504,17 +2490,13 @@ def test_end_receipt_uses_latest_cursor_under_database_lock(
             replace(session, turn_state=LiveAskTurnState(last_committed_index=2)),
         ]
     )
-    monkeypatch.setattr(
-        routes, "load_live_ask_session", lambda *_a, **_k: next(loads)
-    )
+    monkeypatch.setattr(routes, "load_live_ask_session", lambda *_a, **_k: next(loads))
     monkeypatch.setattr(routes, "admission_time", lambda: 100)
     monkeypatch.setattr(routes, "touch_live_ask_session", lambda *_a, **_k: None)
     monkeypatch.setattr(
         routes, "retire_admission", lambda *_a, **kwargs: calls.append(kwargs)
     )
-    monkeypatch.setattr(
-        routes, "consume_live_ask_session", lambda *_a, **_k: None
-    )
+    monkeypatch.setattr(routes, "consume_live_ask_session", lambda *_a, **_k: None)
     data = _post_action(app, "end", {"reason": "ended_by_user"}).get_json()["data"]
     assert data["admission_revision"] == "revision-1"
     assert calls[0]["last_committed_index"] == 2

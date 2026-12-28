@@ -40,16 +40,16 @@ import {
   buildLiveVoiceAskTextAnalytics,
   buildLiveVoiceAskMicrophoneAnalytics,
   buildLiveVoiceAskMuteAnalytics,
-  LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT,
-  LIVE_VOICE_FOLLOW_UP_TEXT_SUBMIT_EVENT,
-  LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT,
-  LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT,
-  LIVE_VOICE_FOLLOW_UP_RESULT_EVENT,
-  LIVE_VOICE_FOLLOW_UP_RENEWAL_ATTEMPT_EVENT,
-  LIVE_VOICE_FOLLOW_UP_RENEWAL_RESULT_EVENT,
-  LIVE_VOICE_FOLLOW_UP_SESSION_END_EVENT,
-  LIVE_VOICE_FOLLOW_UP_PAUSE_EVENT,
-  LIVE_VOICE_FOLLOW_UP_RESUME_EVENT,
+  LIVE_VOICE_ASK_MUTE_CHANGE_EVENT,
+  LIVE_VOICE_ASK_TEXT_SUBMIT_EVENT,
+  LIVE_VOICE_ASK_MICROPHONE_RESULT_EVENT,
+  LIVE_VOICE_ASK_ATTEMPT_EVENT,
+  LIVE_VOICE_ASK_RESULT_EVENT,
+  LIVE_VOICE_ASK_RENEWAL_ATTEMPT_EVENT,
+  LIVE_VOICE_ASK_RENEWAL_RESULT_EVENT,
+  LIVE_VOICE_ASK_SESSION_END_EVENT,
+  LIVE_VOICE_ASK_PAUSE_EVENT,
+  LIVE_VOICE_ASK_RESUME_EVENT,
   buildLiveVoiceAskPauseAnalytics,
   shouldTrackLiveVoiceAsk,
   type LiveVoiceAskEndReason,
@@ -161,9 +161,7 @@ type RetainedAudio = {
   microphoneMode: MicrophoneMode;
 };
 
-const resolveActivationErrorCode = (
-  error: unknown,
-): LiveVoiceAskErrorCode => {
+const resolveActivationErrorCode = (error: unknown): LiveVoiceAskErrorCode => {
   if (error instanceof LiveVoiceAudioUnavailableError) {
     return 'audio_unavailable';
   }
@@ -355,12 +353,9 @@ export const useGeminiVoice = ({
       if (attempt.analyticsEnabled)
         trackSafely(
           attempt.automaticRenewal
-            ? LIVE_VOICE_FOLLOW_UP_RENEWAL_ATTEMPT_EVENT
-            : LIVE_VOICE_FOLLOW_UP_ATTEMPT_EVENT,
-          buildLiveVoiceAskAttemptAnalytics(
-            attempt,
-            attempt.connectionReason,
-          ),
+            ? LIVE_VOICE_ASK_RENEWAL_ATTEMPT_EVENT
+            : LIVE_VOICE_ASK_ATTEMPT_EVENT,
+          buildLiveVoiceAskAttemptAnalytics(attempt, attempt.connectionReason),
         );
     },
     [trackSafely],
@@ -382,8 +377,8 @@ export const useGeminiVoice = ({
       }
       trackSafely(
         attempt.automaticRenewal
-          ? LIVE_VOICE_FOLLOW_UP_RENEWAL_RESULT_EVENT
-          : LIVE_VOICE_FOLLOW_UP_RESULT_EVENT,
+          ? LIVE_VOICE_ASK_RENEWAL_RESULT_EVENT
+          : LIVE_VOICE_ASK_RESULT_EVENT,
         buildLiveVoiceAskResultAnalytics({
           shifuBid: attempt.shifuBid,
           outlineBid: attempt.outlineBid,
@@ -413,7 +408,7 @@ export const useGeminiVoice = ({
       }
       attempt.sessionEndReported = true;
       trackSafely(
-        LIVE_VOICE_FOLLOW_UP_SESSION_END_EVENT,
+        LIVE_VOICE_ASK_SESSION_END_EVENT,
         buildLiveVoiceAskSessionEndAnalytics({
           shifuBid: attempt.shifuBid,
           outlineBid: attempt.outlineBid,
@@ -883,9 +878,7 @@ export const useGeminiVoice = ({
                 ? Promise.race([
                     ownershipRef.current
                       ? ownershipRef.current.resume()
-                      : heartbeatLiveAskSession(
-                          sessionRef.current.session_bid,
-                        ),
+                      : heartbeatLiveAskSession(sessionRef.current.session_bid),
                     new Promise<never>((_, reject) => {
                       resumeTimer = window.setTimeout(
                         () =>
@@ -909,7 +902,7 @@ export const useGeminiVoice = ({
                 currentAttempt.connectedPausePending
               )
                 trackSafely(
-                  LIVE_VOICE_FOLLOW_UP_RESUME_EVENT,
+                  LIVE_VOICE_ASK_RESUME_EVENT,
                   buildLiveVoiceAskAttemptAnalytics(currentAttempt),
                 );
               currentAttempt.connectedPausePending = false;
@@ -2028,7 +2021,7 @@ export const useGeminiVoice = ({
       ) => {
         if (attempt.analyticsEnabled)
           trackSafely(
-            LIVE_VOICE_FOLLOW_UP_MICROPHONE_RESULT_EVENT,
+            LIVE_VOICE_ASK_MICROPHONE_RESULT_EVENT,
             buildLiveVoiceAskMicrophoneAnalytics({
               ...attempt,
               enabled: true,
@@ -2180,7 +2173,7 @@ export const useGeminiVoice = ({
       }));
       if (attempt.connectedAt !== null && attempt.analyticsEnabled)
         trackSafely(
-          LIVE_VOICE_FOLLOW_UP_PAUSE_EVENT,
+          LIVE_VOICE_ASK_PAUSE_EVENT,
           buildLiveVoiceAskPauseAnalytics({ ...attempt, reason }),
         );
     },
@@ -2274,7 +2267,7 @@ export const useGeminiVoice = ({
       setViewState(previous => ({ ...previous, textPending: true }));
       if (attempt.analyticsEnabled)
         trackSafely(
-          LIVE_VOICE_FOLLOW_UP_TEXT_SUBMIT_EVENT,
+          LIVE_VOICE_ASK_TEXT_SUBMIT_EVENT,
           buildLiveVoiceAskTextAnalytics({
             ...attempt,
             submissionMethod: method,
@@ -2342,7 +2335,7 @@ export const useGeminiVoice = ({
     }));
     if (attempt.analyticsEnabled) {
       trackSafely(
-        LIVE_VOICE_FOLLOW_UP_MUTE_CHANGE_EVENT,
+        LIVE_VOICE_ASK_MUTE_CHANGE_EVENT,
         buildLiveVoiceAskMuteAnalytics(attempt, muted),
       );
     }

@@ -67,6 +67,16 @@ def extract_anchor_element_bid(raw_payload: str) -> str:
     return str(payload.get("anchor_element_bid", "") or "").strip()
 
 
+def _read_element_payload(raw_payload: str) -> dict[str, object]:
+    if not raw_payload:
+        return {}
+    try:
+        payload = json.loads(raw_payload)
+    except json.JSONDecodeError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def build_course_ask_base_subquery(
     shifu_bid: str,
     *,
@@ -281,10 +291,7 @@ def load_ask_groups_for_progress_records(
         payload = _read_element_payload(raw_payload)
         if payload.get("interaction_mode") != "live_voice":
             continue
-        if (
-            element_type == ELEMENT_TYPE_ASK
-            and block.type == BLOCK_TYPE_MDASK_VALUE
-        ):
+        if element_type == ELEMENT_TYPE_ASK and block.type == BLOCK_TYPE_MDASK_VALUE:
             live_asks.setdefault(block.id, element_bid)
         elif (
             element_type == ELEMENT_TYPE_ANSWER
