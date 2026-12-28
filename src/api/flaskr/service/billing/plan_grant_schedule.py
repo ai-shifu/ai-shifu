@@ -123,6 +123,29 @@ def load_overdue_plan_subscription(
     return None
 
 
+def _rescheduled_end(
+    order: BillingOrder, product: BillingProduct, boundary: datetime
+) -> datetime | None:
+    # A stored reward can have a custom term. Preserve that duration while
+    # keeping calendar-year plans anchored correctly across leap years.
+    if order.payment_provider == "manual":
+        start = extract_resolved_order_cycle_start_at(order.metadata_json)
+        end = extract_resolved_order_cycle_end_at(order.metadata_json)
+        if (
+            start is not None
+            and end is not None
+            and end > start
+            and end
+            != calculate_self_managed_billing_cycle_end_after_boundary(
+                product, cycle_boundary_at=start
+            )
+        ):
+            return boundary + (end - start)
+    return calculate_self_managed_billing_cycle_end_after_boundary(
+        product, cycle_boundary_at=boundary
+    )
+
+
 def reschedule_reserved_plans(
     subscription: BillingSubscription,
     *,
@@ -185,9 +208,7 @@ def reschedule_reserved_plans(
         product = products.get(order.product_bid)
         if product is None:
             raise_error("server.billing.manualPlanGrantFailed")
-        end = calculate_self_managed_billing_cycle_end_after_boundary(
-            product, cycle_boundary_at=boundary
-        )
+        end = _rescheduled_end(order, product, boundary)
         if end is None or end <= boundary:
             raise_error("server.billing.manualPlanGrantFailed")
         if not persist:

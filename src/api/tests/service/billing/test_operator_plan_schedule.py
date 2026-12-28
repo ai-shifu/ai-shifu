@@ -333,6 +333,44 @@ def test_longer_referral_overlapping_preorder_runs_before_operator_grant(
     assert CreditWallet.query.one().reserved_credits == 0
 
 
+def test_immediate_grant_preserves_a_custom_reserved_reward_window(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = billing_renewal_app
+    original = _grant(app, "original")
+    start = original.current_period_end_at
+    duration = timedelta(days=60)
+    reward = make_billing_order(
+        bill_order_bid="two-month-reward",
+        creator_bid=original.user_bid,
+        subscription_bid=original.subscription_bid,
+        product_bid=MONTH,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        payment_provider="manual",
+        paid_amount=0,
+        payable_amount=0,
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=now_utc(),
+        metadata_json={
+            "checkout_type": "referral_invitation_reward",
+            "renewal_cycle_start_at": to_utc_iso(start),
+            "renewal_cycle_end_at": to_utc_iso(start + duration),
+        },
+    )
+    with unit_of_work():
+        db.session.add(reward)
+        db.session.flush()
+        assert grant_paid_order_credits(app, reward)
+    assert next_plan_grant_start(BillingSubscription.query.one()) == start + duration
+    boundary = _grant(app, "now", YEAR, immediate=True).current_period_end_at
+    entry = CreditLedgerEntry.query.filter_by(source_bid=reward.bill_order_bid).one()
+    assert entry.consumable_from == boundary
+    assert entry.expires_at == boundary + duration
+    assert _grant(app, "later").current_period_start_at == boundary + duration
+    assert _run_boundary(app, monkeypatch, boundary) == reward.bill_order_bid
+    assert BillingSubscription.query.one().current_period_end_at == boundary + duration
+
+
 def test_absorbed_preorder_does_not_block_grant_at_same_boundary(
     billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
