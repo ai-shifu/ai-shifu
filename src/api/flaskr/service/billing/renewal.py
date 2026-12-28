@@ -10,8 +10,6 @@ from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_utc_iso
 
 from .consts import (
-    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
-    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_INIT,
@@ -46,9 +44,6 @@ from .credit_notifications import (
 from .credit_notifications import (
     stage_credit_granted_notification_for_order as _stage_credit_granted_notification_for_order,
 )
-from .cycles import (
-    calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
-)
 from .models import BillingOrder, BillingRenewalEvent, BillingSubscription
 from .order_sync import sync_billing_order
 from .payment_policy import is_manual_payment_provider
@@ -68,9 +63,6 @@ from .queries import (
     load_billing_order_by_bid,
     load_latest_subscription_renewal_order,
     load_subscription_by_bid,
-)
-from .queries import (
-    load_billing_product_by_bid as _load_billing_product_by_bid,
 )
 from .renewal_event_transitions import (
     RenewalEventClaimLostError,
@@ -93,6 +85,7 @@ from .renewal_event_transitions import (
 from .reserved_renewal_activation import IncompleteReservedGrantActivationError
 from .subscription_activation import activate_subscription_for_paid_order
 from .subscriptions import (
+    align_preorder_cycle_to_boundary,
     ensure_subscription_renewal_order,
     is_paid_referral_invitation_renewal,
     sync_subscription_lifecycle_events,
@@ -537,7 +530,7 @@ def _execute_expire_subscription(
             boundary_at=boundary_at,
         )
         if paid_renewal_order is not None:
-            _align_preorder_cycle_to_boundary(
+            align_preorder_cycle_to_boundary(
                 paid_renewal_order,
                 boundary_at=boundary_at,
             )
@@ -623,7 +616,7 @@ def _execute_downgrade_effective(
             boundary_at=boundary_at,
         )
         if paid_renewal_order is not None:
-            _align_preorder_cycle_to_boundary(
+            align_preorder_cycle_to_boundary(
                 paid_renewal_order,
                 boundary_at=boundary_at,
             )
@@ -776,40 +769,6 @@ def _load_primary_paid_renewal_order_for_cycle(
         )
     )
     return cycle_orders[0]
-
-
-def _align_preorder_cycle_to_boundary(
-    order: BillingOrder,
-    *,
-    boundary_at: datetime | None,
-) -> None:
-    if boundary_at is None or not _is_preorder_order(order):
-        return
-
-    product = _load_billing_product_by_bid(order.product_bid)
-    if product is None:
-        return
-    cycle_end_at = _calculate_self_managed_billing_cycle_end_after_boundary(
-        product,
-        cycle_boundary_at=boundary_at,
-    )
-    if cycle_end_at is None:
-        return
-
-    metadata = (
-        dict(order.metadata_json) if isinstance(order.metadata_json, dict) else {}
-    )
-    metadata.update(
-        {
-            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: boundary_at.isoformat(),
-            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: cycle_end_at.isoformat(),
-            "preorder_effective_at": boundary_at.isoformat(),
-            "preorder_effective_at_source": "cycle_boundary",
-        }
-    )
-    order.metadata_json = metadata
-    order.updated_at = now_utc()
-    db.session.add(order)
 
 
 def _execute_subscription_renewal(

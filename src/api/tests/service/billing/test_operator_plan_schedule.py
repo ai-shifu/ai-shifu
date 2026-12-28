@@ -8,9 +8,11 @@ from unittest.mock import Mock
 
 import pytest
 from flaskr.dao import db
-from flaskr.service.billing import manual_plan_grants, renewal
+from flaskr.dao.uow import unit_of_work
+from flaskr.service.billing import checkout, manual_plan_grants, renewal
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
+    BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
@@ -314,3 +316,69 @@ def test_grant_waits_for_an_overdue_reserved_renewal(
         _grant(app, "later", YEAR).current_period_start_at
         == queued.current_period_end_at
     )
+
+
+def test_late_preorder_payment_after_immediate_replacement_preserves_queued_grant(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = billing_renewal_app
+
+    def open_monthly_checkout(action: str) -> BillingOrder:
+        # Persist the actual pending checkout without issuing a provider charge.
+        request = checkout._prepare_subscription_checkout(
+            app,
+            normalized_creator_bid="operator-plan-target",
+            product_bid=MONTH,
+            checkout_action=action,
+            payment_provider="wechatpay",
+            channel="wx_pub_qr",
+        )
+        return BillingOrder.query.filter_by(
+            bill_order_bid=request.bill_order_bid, status=BILLING_ORDER_STATUS_PENDING
+        ).one()
+
+    def settle(order: BillingOrder) -> None:
+        with unit_of_work():
+            order.status = BILLING_ORDER_STATUS_PAID
+            order.paid_amount = order.payable_amount
+            order.paid_at = now_utc()
+            assert grant_paid_order_credits(app, order)
+
+    settle(open_monthly_checkout("upgrade_immediate"))
+    original_end = BillingSubscription.query.one().current_period_end_at
+    preorder = open_monthly_checkout("preorder")
+    assert preorder.metadata_json["renewal_cycle_start_at"] == to_utc_iso(original_end)
+    queued = _grant(app, "queued", PRO)
+    replacement = _grant(app, "replace-now", YEAR, immediate=True)
+    boundary = replacement.current_period_end_at
+    assert boundary > original_end + timedelta(days=30)
+    settle(preorder)
+
+    prepaid_end = boundary + timedelta(days=30)
+    paid_entry = CreditLedgerEntry.query.filter_by(
+        source_bid=preorder.bill_order_bid
+    ).one()
+    queued_entry = CreditLedgerEntry.query.filter_by(
+        source_bid=queued.bill_order_bid
+    ).one()
+    assert paid_entry.consumable_from == boundary
+    assert paid_entry.expires_at == queued_entry.consumable_from == prepaid_end
+    assert queued_entry.expires_at == prepaid_end + timedelta(days=30)
+    assert (
+        next_plan_grant_start(BillingSubscription.query.one())
+        == queued_entry.expires_at
+    )
+    assert (
+        _run_boundary(
+            app,
+            monkeypatch,
+            boundary,
+            event_type=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+        )
+        == preorder.bill_order_bid
+    )
+    assert CreditWallet.query.one().available_credits == 5
+    assert CreditWallet.query.one().reserved_credits == 100
+    assert _run_boundary(app, monkeypatch, prepaid_end) == queued.bill_order_bid
+    assert CreditWallet.query.one().available_credits == 100
+    assert CreditWallet.query.one().reserved_credits == 0
