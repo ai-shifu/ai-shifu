@@ -211,10 +211,8 @@ def grant_manual_plan_to_user(
         try:
             # Local expiry can precede a payment webhook. Verify stale sessions
             # outside the write transaction, then recheck the IDs under lock.
-            confirmed_expired = (
-                confirmed_expired_upgrade_sessions(app, normalized_user_bid)
-                if effective_mode == "after_current"
-                else set()
+            confirmed_expired = confirmed_expired_upgrade_sessions(
+                app, normalized_user_bid
             )
             with unit_of_work():
                 existing_order = _load_existing_manual_grant_order(
@@ -289,15 +287,17 @@ def grant_manual_plan_to_user(
                         raise_error(
                             "server.billing.adminPlanGrantProviderManagedConflict"
                         )
+                    # A payable upgrade could replace an immediate grant or
+                    # transfer the subscription before a queued grant starts.
+                    if has_pending_stripe_upgrade(
+                        existing_subscription.subscription_bid,
+                        as_of=granted_at,
+                        confirmed_expired=confirmed_expired,
+                    ):
+                        raise_error("server.billing.subscriptionCheckoutBusy")
                     if effective_mode == "after_current":
                         if deferred_start_at is None or deferred_start_at <= granted_at:
                             raise_error("server.billing.manualPlanGrantBusy")
-                        if has_pending_stripe_upgrade(
-                            existing_subscription.subscription_bid,
-                            as_of=granted_at,
-                            confirmed_expired=confirmed_expired,
-                        ):
-                            raise_error("server.billing.subscriptionCheckoutBusy")
                         start_at = deferred_start_at
                         order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
                     else:

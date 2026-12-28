@@ -121,7 +121,8 @@ preorder first, followed by the reward and the new package.
 A Stripe upgrade would transfer renewal control to Stripe. Block that
 checkout and any reopen until all scheduled operator plans have started.
 Even with an unchanged date, a pending Stripe upgrade can return
-`subscriptionCheckoutBusy` when reserving a new grant. A provider-managed
+`subscriptionCheckoutBusy` for either grant timing. An immediate grant
+would risk a second plan change when the payment settles. A provider-managed
 subscription returns `adminPlanGrantProviderManagedConflict`. Native
 one-time upgrades can keep the queue.
 

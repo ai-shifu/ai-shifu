@@ -56,13 +56,16 @@ def billing_write_client(
     yield from billing_write_routes_test_helpers.billing_write_client(monkeypatch)
 
 
-def _grant(app: Flask, key: str) -> manual_plan_grants.ManualPlanGrantResult:
+def _grant(
+    app: Flask, key: str, *, immediate: bool = False
+) -> manual_plan_grants.ManualPlanGrantResult:
     return manual_plan_grants.grant_manual_plan_to_user(
         app,
         user_bid="creator-1",
         product_bid="bill-product-plan-monthly",
         operator_user_bid="operator",
         request_id=key,
+        effective_mode="immediate" if immediate else "after_current",
     )
 
 
@@ -145,16 +148,19 @@ def test_native_upgrade_remains_available_with_queued_grant(
     assert _grant(app, "later").effective_mode == "after_current"
 
 
-def test_operator_cannot_queue_during_payable_stripe_upgrade(
-    billing_write_client: dict[str, object],
+@pytest.mark.parametrize("immediate", [False, True])
+def test_operator_cannot_grant_during_payable_stripe_upgrade(
+    billing_write_client: dict[str, object], immediate: bool
 ) -> None:
     app, client = billing_write_client["app"], billing_write_client["client"]
     _grant(app, "current")
     pending = _upgrade(client)
     assert pending["code"] == 0
     with pytest.raises(AppError) as exc:
-        _grant(app, "queued")
+        _grant(app, "new-plan", immediate=immediate)
     assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+    assert BillingOrder.query.count() == 2
+    assert CreditWallet.query.one().available_credits == 5
     assert CreditWallet.query.one().reserved_credits == 0
 
 
@@ -295,6 +301,7 @@ def test_payable_stripe_session_outlives_local_checkout_timeout(
     assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
 
 
+@pytest.mark.parametrize("immediate", [False, True])
 @pytest.mark.parametrize(
     ("status", "payment_status"),
     [
@@ -309,6 +316,7 @@ def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
     monkeypatch: pytest.MonkeyPatch,
     status: str,
     payment_status: str,
+    immediate: bool,
 ) -> None:
     app, client = billing_write_client["app"], billing_write_client["client"]
     _grant(app, "current")
@@ -345,11 +353,12 @@ def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
     monkeypatch.setattr(provider, "retrieve_checkout_session", retrieve)
     patch_order_payment_provider(monkeypatch, lambda _: provider)
     if status == "expired":
-        assert _grant(app, "queued").effective_mode == "after_current"
-        assert CreditWallet.query.one().reserved_credits > 0
+        granted = _grant(app, "new-plan", immediate=immediate)
+        assert granted.effective_mode == ("immediate" if immediate else "after_current")
+        assert CreditWallet.query.one().reserved_credits == (0 if immediate else 5)
     else:
         with pytest.raises(AppError) as exc:
-            _grant(app, "queued")
+            _grant(app, "new-plan", immediate=immediate)
         assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
         assert CreditWallet.query.one().reserved_credits == 0
     assert probes == [(session_id, False)]
