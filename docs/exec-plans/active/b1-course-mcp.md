@@ -29,7 +29,8 @@ The original MCP bulk import failed on the development database because its rece
 - Use a site-specific resource identifier. Expose the individual course operations with the same per-operation write boundaries as the CLI and use the existing SQL schema. The WorkBuddy package coordinates these operations in order.
 - Require MCP lesson writes to supply the observed content revision. Check it against the current row under the course write lock, including when the newer content was saved by the same account. Course settings patches compare their baseline again after moderation. The existing web and CLI callers use their current save rules.
 - Perform the MCP text moderation checks before locking the course. A failed or stale write leaves the course draft intact, and a new outline and its optional body persist together.
-- Expire OAuth client registrations 30 days after their most recent registration or valid authorization request. Limit the site to 120 new registrations per hour. Allow browser discovery and token requests only for the site's configured origins.
+- Expire ordinary and WorkBuddy OAuth client registrations 30 days after their most recent registration or valid authorization request. Limit the site to 120 new Redis-backed registrations per hour. Allow browser discovery and token requests only for the site's configured origins.
+- Keep [Doubao public client IDs](https://open.doubao.com/document/plugin-docs-center/02-mcp/01-mcp-server/integration-and-development-spec) valid across idle periods. Derive each ID from the site resource and exact requested callback set. Client names are untrusted and do not create permanent Redis records. User consent, creator permissions, scope checks, revocation and all grant lifetimes remain the same.
 
 ## Outcomes & Retrospective
 
@@ -50,13 +51,19 @@ Deploy both API and Web on the development branch, verify ingress and metadata, 
 3. Follow the resource metadata URL from the unauthenticated `/api/mcp` challenge and verify OAuth discovery. Configure WorkBuddy to use the HTTPS MCP endpoint.
 4. For the local expert whose MCP server key is `ai-shifu`, add `workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback` to the development API service's `MCP_OAUTH_REDIRECT_URIS`. Keep the WorkBuddy cloud HTTPS settings if that flow is also needed.
 
+### Doubao rollout
+
+Before enabling the connector, obtain the exact HTTPS callbacks from Doubao. Set `MCP_OAUTH_DOUBAO_REDIRECT_URIS` to those comma-separated values only. It defaults to empty. Reserve these callbacks for Doubao and keep them separate from the ordinary and WorkBuddy allowlists. A registration may request one to eight of these callbacks. Mixed registrations fail. Adding callbacks does not expand an existing ID. Removing a registered callback invalidates that ID for new authorizations and blocks refresh and access for grants using that callback.
+
+Verify the configured site's discovery response, public client registration (authentication method `none`), PKCE S256, the exact MCP `resource` on authorization, token exchange and refresh, and the browser return flow in Doubao. Use an isolated teacher account with sample activity and sufficient credits. List courses, read learning data, create and read back an unpublished draft, then verify revocation. Confirm these steps on the target site before submitting to the store.
+
 ## Validation and Acceptance
 
 Run `tests/service/shifu/test_course_mcp.py` from the API checkout. The cross-client test runs a stepped MCP import and an independent CLI import against a schema without the receipt table. In WorkBuddy, cancel the first attempt, connect again, list courses, create a two-lesson draft, inspect its preview and read both lessons in the independent CLI. Interrupt between steps, read the draft and resume using its course BID. Check refresh, revocation and access as an unrelated account.
 
 ## Idempotence and Recovery
 
-Each successful CLI-style write persists before the next step. After a later failure, use the course BID and read the draft before resuming. After an uncertain create response, resolve the course before attempting another create. Grant handles live in the site's existing Redis, and clearing that store requires reconnection. Clear both callback allowlists to disable MCP access.
+Each successful CLI-style write persists before the next step. After a later failure, use the course BID and read the draft before resuming. After an uncertain create response, resolve the course before attempting another create. Grant handles live in the site's existing Redis, and clearing that store requires reconnection. Clear all three callback allowlists to disable MCP access.
 
 ## Interfaces and Dependencies
 

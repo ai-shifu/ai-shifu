@@ -1290,6 +1290,12 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         description="Exact approved OAuth callback URIs for course MCP clients, comma separated. Supports HTTPS, HTTP loopback, and WorkBuddy desktop MCP deep links.",
         group="auth",
     ),
+    "MCP_OAUTH_DOUBAO_REDIRECT_URIS": EnvVar(
+        name="MCP_OAUTH_DOUBAO_REDIRECT_URIS",
+        default="",
+        description="Exact HTTPS callbacks for non-expiring Doubao MCP public client IDs, comma separated. Empty disables this policy. User grants still expire.",
+        group="auth",
+    ),
     "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS": EnvVar(
         name="MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS",
         default="",
