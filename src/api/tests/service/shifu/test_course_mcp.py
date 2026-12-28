@@ -525,6 +525,49 @@ def test_registration_budget_and_temporary_compatibility_cache(
     assert 0 < mock_redis_client.ttl(client_key) <= oauth.REGISTRATION_CACHE_TTL
 
 
+def test_repeated_registration_on_mixed_replicas_keeps_signed_id(
+    connected_site: ConnectedSite,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+) -> None:
+    from flaskr.service.shifu.mcp import oauth
+
+    client, _, token = connected_site
+    app = client.application
+    name = "Example"
+    monkeypatch.setattr(oauth, "NEW_CLIENTS_PER_WINDOW", 1)
+    signed, tokens = grant(client, token, client_name=name)
+    signed_key = oauth._key(app, "client", signed)
+    mock_redis_client.setex(signed_key, 60, mock_redis_client.get(signed_key))
+
+    # An older replica registers the same client during the rolling upgrade.
+    legacy = hashlib.sha256(json.dumps([name, [CALLBACK]]).encode()).hexdigest()
+    legacy_key = oauth._key(app, "client", legacy)
+    record = json.dumps({"name": name, "uris": [CALLBACK]})
+    mock_redis_client.setex(legacy_key, 60, record)
+    repeated = client.post(
+        MCP + "/oauth/register",
+        base_url=BASE,
+        json={"client_name": name, "redirect_uris": [CALLBACK]},
+    )
+    assert repeated.status_code == 201
+    assert repeated.json["client_id"] == signed
+    assert 60 < mock_redis_client.ttl(signed_key) <= oauth.REGISTRATION_CACHE_TTL
+    assert mock_redis_client.ttl(legacy_key) == -1
+    refreshed = client.post(
+        MCP + "/oauth/token",
+        base_url=BASE,
+        data={
+            "grant_type": "refresh_token",
+            "client_id": repeated.json["client_id"],
+            "refresh_token": tokens["refresh_token"],
+            "resource": BASE + MCP,
+        },
+    )
+    assert refreshed.status_code == 200
+    assert grant(client, token, registered_id=legacy)
+
+
 def test_client_id_outlives_grants_and_stays_bound_to_requested_callbacks(
     connected_site: ConnectedSite,
     monkeypatch: pytest.MonkeyPatch,

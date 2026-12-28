@@ -384,13 +384,15 @@ def register_oauth(app: Flask) -> None:
         cache = _db()
         record = json.dumps({"uris": uris, "name": client_name})
         legacy = _legacy_client_id(client_name, uris)
-        # Keep the existing ID on re-registration. XX cannot allocate new
-        # permanent Redis keys from user-controlled registration metadata.
-        if cache.set(_key(app, "client", legacy), record, xx=True):
-            return _registration_response(legacy, uris)
+        # Preserve existing legacy IDs without creating permanent keys.
+        has_legacy = cache.set(_key(app, "client", legacy), record, xx=True)
         client = _signed_client_id(app, client_name, uris)
         client_key = _key(app, "client", client)
+        # An older replica may have registered the same callbacks after us.
+        # Keep returning the signed ID while its compatibility copy exists.
         if not cache.exists(client_key):
+            if has_legacy:
+                return _registration_response(legacy, uris)
             window = int(time.time()) // REGISTRATION_WINDOW
             budget_key = _key(app, "registration-window", str(window))
             cache.set(budget_key, 0, nx=True, ex=2 * REGISTRATION_WINDOW)
