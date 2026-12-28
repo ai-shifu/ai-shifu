@@ -99,6 +99,13 @@ reports the resolved `effective_mode`, `current_period_start_at` and
 `current_period_end_at` for the granted order. Retries return its stored
 window. The existing restriction on provider-managed plans still applies.
 
+The dialog echoes the bootstrap date as `expected_deferred_start_at`,
+including an explicit null when there was no plan. A changed date or
+different eligibility returns `manualPlanGrantTimingChanged` before any
+write. Reopen the dialog to confirm the new dates. Clients that omit this
+field still use the current server state. An idempotent replay returns the
+original order even when its creation changed the queue.
+
 The bootstrap field `package_deferred_start_at` is null without an active
 plan. It includes consecutive paid preorders and scheduled grants. A later
 paid preorder takes priority, and an immediate change resets the boundary

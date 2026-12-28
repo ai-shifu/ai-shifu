@@ -3837,6 +3837,7 @@ export type I18nKey =
   | 'server.billing.manualCreditGrantFailed'
   | 'server.billing.manualPlanGrantBusy'
   | 'server.billing.manualPlanGrantFailed'
+  | 'server.billing.manualPlanGrantTimingChanged'
   | 'server.billing.notificationPolicySaveFailed'
   | 'server.billing.rateConfigAlreadyExists'
   | 'server.billing.referralRewardProductMismatch'

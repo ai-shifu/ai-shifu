@@ -350,6 +350,8 @@ def grant_operator_user_package(
             note=str(payload.note or "").strip(),
             grant_channel="operator_user_management",
             effective_mode=payload.effective_mode,
+            verify_preview="expected_deferred_start_at" in payload.model_fields_set,
+            expected_deferred_start_at=payload.expected_deferred_start_at,
         )
 
         credit_summary_map = _load_operator_user_credit_summary_map(

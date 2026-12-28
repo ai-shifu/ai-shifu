@@ -21,6 +21,7 @@
     "manualCreditGrantFailed": "积分发放失败，请稍后重试。",
     "manualPlanGrantBusy": "当前套餐发放请求正在处理中，请稍后重试。",
     "manualPlanGrantFailed": "套餐发放失败，请检查套餐配置后重试。",
+    "manualPlanGrantTimingChanged": "用户的套餐有效期已变化，请重新打开发放窗口，确认生效时间。",
     "notificationPolicySaveFailed": "积分通知策略保存失败，请稍后重试。",
     "rateConfigAlreadyExists": "该费率已存在，请直接编辑已有费率。",
     "referralRewardProductMismatch": "邀请奖励套餐配置与计费商品不匹配，请联系管理员检查活动配置。",

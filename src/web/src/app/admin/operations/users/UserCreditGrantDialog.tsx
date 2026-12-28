@@ -74,6 +74,8 @@ type UserCreditGrantDialogProps = {
 
 type GrantMode = 'credits' | 'package' | 'referralReward';
 
+const PACKAGE_TIMING_CHANGED_CODE = 7129;
+
 type CreditFormState = {
   source: string;
   amount: string;
@@ -421,6 +423,7 @@ export default function UserCreditGrantDialog({
   const [bootstrapLoading, setBootstrapLoading] = useState(false);
   const [bootstrapPayload, setBootstrapPayload] =
     useState<AdminOperationUserGrantBootstrapResponse | null>(null);
+  const [staleTimingMessage, setStaleTimingMessage] = useState('');
   const bootstrapRequestedUserBidRef = useRef('');
   const [grantedAt, setGrantedAt] = useState<Date | null>(null);
   const currentUserBid = user?.user_bid || '';
@@ -429,6 +432,7 @@ export default function UserCreditGrantDialog({
     setGrantMode('credits');
     setCreditFormState(BASE_CREDIT_FORM_STATE);
     setPackageFormState(BASE_PACKAGE_FORM_STATE);
+    setStaleTimingMessage('');
     setReferralRewardFormState(BASE_REFERRAL_REWARD_FORM_STATE);
     setFormErrors({});
     setConfirmOpen(false);
@@ -534,9 +538,10 @@ export default function UserCreditGrantDialog({
   );
   // An older server can ignore an unrecognized timing choice and apply it now.
   const timingUnavailable = Boolean(
-    bootstrapPayload &&
-    bootstrapPayload.package_deferred_start_at !== null &&
-    !deferredStart,
+    staleTimingMessage ||
+    (bootstrapPayload &&
+      bootstrapPayload.package_deferred_start_at !== null &&
+      !deferredStart),
   );
   const packageTiming = deferredStart ? packageFormState.timing : 'immediate';
   const estimatedPlanExpiry = formatOperatorUtcDateTime(
@@ -754,6 +759,9 @@ export default function UserCreditGrantDialog({
         const payload: AdminOperationUserPackageGrantRequest = {
           request_id: requestId,
           product_bid: packageFormState.productBid,
+          // Explicit null asserts that no plan existed at preview time.
+          expected_deferred_start_at:
+            bootstrapPayload?.package_deferred_start_at ?? null,
           ...(deferredStart ? { effective_mode: packageTiming } : {}),
           note: packageFormState.note.trim(),
         };
@@ -817,6 +825,16 @@ export default function UserCreditGrantDialog({
     } catch (error) {
       const resolvedError = error as ErrorWithCode;
       setConfirmOpen(false);
+      if (
+        grantMode === 'package' &&
+        resolvedError.code === PACKAGE_TIMING_CHANGED_CODE
+      ) {
+        setStaleTimingMessage(
+          resolvedError.message ||
+            tOperationsUsers('grantDialog.packageFields.timingUnavailable'),
+        );
+        return;
+      }
       setFormErrors(current => ({
         ...current,
         submit: resolvedError.message || t('common.core.networkError'),
@@ -1258,9 +1276,10 @@ export default function UserCreditGrantDialog({
                       role='alert'
                       className='text-sm text-destructive'
                     >
-                      {tOperationsUsers(
-                        'grantDialog.packageFields.timingUnavailable',
-                      )}
+                      {staleTimingMessage ||
+                        tOperationsUsers(
+                          'grantDialog.packageFields.timingUnavailable',
+                        )}
                     </div>
                   ) : deferredStart ? (
                     <div

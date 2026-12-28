@@ -4627,6 +4627,33 @@ def test_package_grant_route_stacks_periods_and_replays_original_window(
         assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 2
 
 
+def test_package_grant_checks_the_preview_before_writing_but_after_replay(
+    app: object, test_client: object, package_grant_user: str
+) -> None:
+    url = f"{_USERS_URL}/{package_grant_user}/packages/grant"
+    payload = {
+        "request_id": "with-preview",
+        "product_bid": "bill-product-plan-monthly",
+        "expected_deferred_start_at": None,
+    }
+    first = post_ok(test_client, url, json=payload)["data"]
+    replay = post_ok(test_client, url, json=payload)["data"]
+    assert first["bill_order_bid"] == replay["bill_order_bid"]
+
+    payload["request_id"] = "second-preview"
+    stale = post_json(test_client, url, json=payload)
+    assert stale["code"] == ERROR_CODE["server.billing.manualPlanGrantTimingChanged"]
+    payload["expected_deferred_start_at"] = first["current_period_end_at"]
+    next_order = post_ok(test_client, url, json=payload)["data"]
+    assert next_order["current_period_start_at"] == first["current_period_end_at"]
+    stale_date = post_json(
+        test_client, url, json={**payload, "request_id": "third-preview"}
+    )
+    assert stale_date["code"] == stale["code"]
+    with app.app_context():
+        assert BillingOrder.query.filter_by(creator_bid=package_grant_user).count() == 2
+
+
 @pytest.mark.parametrize("mode", ["later", "", None])
 def test_package_grant_route_rejects_invalid_mode_without_writes(
     app: object, test_client: object, package_grant_user: str, mode: str | None

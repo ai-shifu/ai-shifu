@@ -535,6 +535,7 @@ describe('UserCreditGrantDialog', () => {
         user_bid: 'user-1',
         request_id: 'testrequestid',
         product_bid: 'bill-product-plan-monthly',
+        expected_deferred_start_at: null,
         note: 'package note',
       });
     });
@@ -647,6 +648,7 @@ describe('UserCreditGrantDialog', () => {
       user_bid: 'user-1',
       request_id: 'testrequestid',
       product_bid: 'bill-product-plan-monthly',
+      expected_deferred_start_at: deferredStart,
       effective_mode: 'after_current',
       note: 'private note',
     });
@@ -679,7 +681,7 @@ describe('UserCreditGrantDialog', () => {
 
   test('warns before immediate replacement and preserves the choice on retry even when analytics fails', async () => {
     mockGrantAdminOperationUserPackage.mockRejectedValueOnce(
-      new Error('plan conflict'),
+      Object.assign(new Error('plan conflict'), { code: 7120 }),
     );
     mockTrackEvent
       .mockImplementationOnce(() => {
@@ -709,10 +711,11 @@ describe('UserCreditGrantDialog', () => {
       mockGrantAdminOperationUserPackage.mock.calls.map(([payload]) => [
         payload.request_id,
         payload.effective_mode,
+        payload.expected_deferred_start_at,
       ]),
     ).toEqual([
-      ['testrequestid', 'immediate'],
-      ['testrequestid', 'immediate'],
+      ['testrequestid', 'immediate', deferredStart],
+      ['testrequestid', 'immediate', deferredStart],
     ]);
     expect(mockTrackEvent.mock.calls).toEqual(
       ['error', 'success'].map(result => [
@@ -722,6 +725,65 @@ describe('UserCreditGrantDialog', () => {
     );
     expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
       'plan conflict',
+    );
+  });
+
+  test('reopens with fresh timing if a plan became active after the no-plan preview', async () => {
+    mockGetAdminOperationUserGrantBootstrap
+      .mockResolvedValueOnce({
+        ...packageBootstrap,
+        package_deferred_start_at: null,
+        current_subscription_product_display_name_i18n_key: '',
+      })
+      .mockResolvedValueOnce(packageBootstrap);
+    mockGrantAdminOperationUserPackage.mockRejectedValueOnce(
+      Object.assign(new Error('Plan changed. Reopen the dialog.'), {
+        code: 7129,
+      }),
+    );
+    const onGranted = jest.fn();
+    const dialog = (open: boolean) => (
+      <UserCreditGrantDialog
+        open={open}
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={onGranted}
+      />
+    );
+    const { rerender } = render(dialog(true));
+    await selectPackage();
+    confirmGrant();
+    submitGrant();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Plan changed. Reopen the dialog.',
+    );
+    expect(
+      screen.getByRole('button', {
+        name: 'module.operationsUser.grantDialog.confirmButton',
+      }),
+    ).toBeDisabled();
+    expect(onGranted).not.toHaveBeenCalled();
+    expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledTimes(1);
+    expect(mockGrantAdminOperationUserPackage.mock.calls[0][0]).toHaveProperty(
+      'expected_deferred_start_at',
+      null,
+    );
+
+    rerender(dialog(false));
+    rerender(dialog(true));
+    await selectPackage();
+    expect(screen.getByRole('button', { name: afterCurrent })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    confirmGrant();
+    submitGrant();
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    expect(mockGrantAdminOperationUserPackage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expected_deferred_start_at: deferredStart,
+        effective_mode: 'after_current',
+      }),
     );
   });
 

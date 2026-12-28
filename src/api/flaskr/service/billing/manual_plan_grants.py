@@ -10,7 +10,7 @@ from flaskr.common.cache_provider import cache as redis
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.util.datetime import now_utc, to_utc_iso
+from flaskr.util.datetime import now_utc, to_naive_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 from redis.exceptions import LockError
 
@@ -166,6 +166,8 @@ def grant_manual_plan_to_user(
     request_id: str,
     note: str = "",
     effective_mode: Literal["after_current", "immediate"] = "after_current",
+    verify_preview: bool = False,
+    expected_deferred_start_at: datetime | None = None,
     grant_channel: str = "operator_user_management",
 ) -> ManualPlanGrantResult:
     """Grant one active billing plan to one user via a manual paid order."""
@@ -248,6 +250,17 @@ def grant_manual_plan_to_user(
                 existing_subscription = _load_primary_active_subscription(
                     normalized_user_bid, as_of=now_utc(), for_update=True
                 )
+                deferred_start_at = next_plan_grant_start(
+                    existing_subscription, for_update=True
+                )
+                if verify_preview:
+                    expected = (
+                        to_naive_utc(expected_deferred_start_at)
+                        if expected_deferred_start_at is not None
+                        else None
+                    )
+                    if deferred_start_at != expected:
+                        raise_error("server.billing.manualPlanGrantTimingChanged")
                 granted_at = now_utc()
                 order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
                 start_at = granted_at
@@ -262,11 +275,9 @@ def grant_manual_plan_to_user(
                             "server.billing.adminPlanGrantProviderManagedConflict"
                         )
                     if effective_mode == "after_current":
-                        start_at = next_plan_grant_start(
-                            existing_subscription, for_update=True
-                        )
-                        if start_at is None or start_at <= granted_at:
+                        if deferred_start_at is None or deferred_start_at <= granted_at:
                             raise_error("server.billing.manualPlanGrantBusy")
+                        start_at = deferred_start_at
                         order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
                     else:
                         order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE

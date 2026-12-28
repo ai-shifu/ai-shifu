@@ -336,6 +336,7 @@ export type PackageGrantTiming = 'after_current' | 'immediate';
 export type AdminOperationUserPackageGrantRequest = {
   request_id: string;
   product_bid: string;
+  expected_deferred_start_at: string | null;
   effective_mode?: PackageGrantTiming;
   note?: string;
 };

@@ -453,6 +453,10 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
         default="after_current",
         description="Start after existing periods or activate now",
     )
+    expected_deferred_start_at: datetime | None = Field(
+        default=None,
+        description="Previewed queue end, or explicit null if there was no active plan",
+    )
     note: str = Field(default="", description="Optional operator note")
 
     def __json__(self) -> dict[str, object]:
