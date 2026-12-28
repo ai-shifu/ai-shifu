@@ -153,12 +153,30 @@ def is_allowed_browser_origin(app: Flask, origin: str) -> bool:
     )
 
 
+def _matches_callback_host(host: str, patterns: set[str]) -> bool:
+    """Accept a DNS name or a complete subdomain of a trusted suffix."""
+    if len(host) > 253 or not all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in host.split(".")
+    ):
+        return False
+    return any(
+        host.endswith(pattern[1:]) if pattern.startswith("*.") else host == pattern
+        for pattern in (item.lower() for item in patterns)
+    )
+
+
 def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
     if any(char.isspace() or ord(char) < 32 or char == "\\" for char in uri):
         return False
     try:
         parsed = urlsplit(uri)
-        if not parsed.hostname or parsed.username or parsed.password or "#" in uri:
+        if (
+            not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or "#" in uri
+        ):
             return False
         if any(
             key in {"code", "state", "error"}
@@ -180,17 +198,24 @@ def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
         return parsed.scheme == "https" or (
             parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"}
         )
+    if parsed.scheme == "http":
+        return (
+            app.config.get("MCP_OAUTH_ALLOW_LOOPBACK") is True
+            and port is not None
+            and port > 0
+            and parsed.netloc in {f"127.0.0.1:{port}", f"[::1]:{port}"}
+        )
+    host = parsed.hostname
     if (
-        client_name not in WORKBUDDY_CLIENT_NAMES
-        or parsed.scheme != "https"
-        or port not in (None, 443)
+        parsed.scheme != "https"
+        or not parsed.netloc.isascii()
+        or parsed.netloc.lower() not in {host, f"{host}:443"}
     ):
         return False
-    host = parsed.hostname
-    return any(
-        host.endswith(pattern[1:]) if pattern.startswith("*.") else host == pattern
-        for pattern in _config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS")
-    )
+    hosts = _config_list(app, "MCP_OAUTH_REDIRECT_HOSTS")
+    if client_name in WORKBUDDY_CLIENT_NAMES:
+        hosts.update(_config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS"))
+    return _matches_callback_host(host, hosts)
 
 
 def _legacy_client_id(name: str, uris: list[str]) -> str:
@@ -454,6 +479,12 @@ def register_oauth(app: Flask) -> None:
             hashlib.sha256(cookie.encode()).hexdigest(), pending["browser"]
         ):
             raise GrantError(INVALID_REQUEST)
+        # Configuration may have changed while the consent page was open.
+        if not _allowed_callback(
+            app, pending["redirect"], pending.get("client_name", "")
+        ):
+            msg = "invalid_client"
+            raise GrantError(msg)
         if request.method == "GET":
             callback = urlsplit(pending["redirect"])
             return jsonify(
@@ -588,6 +619,8 @@ def register_oauth(app: Flask) -> None:
         }:
             if not (
                 _config_list(app, "MCP_OAUTH_REDIRECT_URIS")
+                or _config_list(app, "MCP_OAUTH_REDIRECT_HOSTS")
+                or app.config.get("MCP_OAUTH_ALLOW_LOOPBACK") is True
                 or _config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS")
             ):
                 return jsonify(error="temporarily_unavailable"), 503

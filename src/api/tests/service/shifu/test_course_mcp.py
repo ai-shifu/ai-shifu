@@ -1391,6 +1391,176 @@ def test_analytics_and_image_upload(
     )
 
 
+@pytest.mark.parametrize(
+    ("setting", "value", "callback", "other"),
+    [
+        (
+            "MCP_OAUTH_REDIRECT_HOSTS",
+            "LOGIN.example.test,*.apps.test",
+            "https://login.example.test:443/oauth",
+            "https://login.example.test:443/other",
+        ),
+        (
+            "MCP_OAUTH_REDIRECT_HOSTS",
+            "*.apps.test",
+            "https://a.b.apps.test/one",
+            "https://a.b.apps.test/two",
+        ),
+        (
+            "MCP_OAUTH_ALLOW_LOOPBACK",
+            True,
+            "http://127.0.0.1:43101/cb",
+            "http://127.0.0.1:43102/cb",
+        ),
+        (
+            "MCP_OAUTH_ALLOW_LOOPBACK",
+            True,
+            "http://[::1]:43102/cb",
+            "http://[::1]:43101/cb",
+        ),
+    ],
+)
+def test_callback_options_allow_registration_but_bind_the_exact_uri(
+    connected_site: ConnectedSite,
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    value: str | bool,
+    callback: str,
+    other: str,
+) -> None:
+    client, _, token = connected_site
+    config = client.application.config
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", "")
+    assert client.post(MCP, base_url=BASE, json={}).status_code == 503
+    original = config.get(setting)
+    monkeypatch.setitem(config, setting, value)
+    assert client.post(MCP, base_url=BASE, json={}).status_code == 401
+    cid, tokens = grant(
+        client,
+        token,
+        callback=callback,
+        client_name="Example",
+        display_client=urlsplit(callback).netloc,
+    )
+    assert rpc(client, tokens["access_token"], "list_courses").status_code == 200
+    args = {"client_id": cid, "redirect_uri": other, "response_type": "code"}
+    denied = client.get(MCP + "/oauth/authorize", base_url=BASE, query_string=args)
+    assert denied.status_code == 400
+    assert denied.location is None
+    assert (
+        client.post(
+            MCP + "/oauth/register",
+            base_url=BASE,
+            json={
+                "client_name": "Example",
+                "redirect_uris": [other],
+            },
+        ).status_code
+        == 201
+    )
+
+    # Keep the service on while withdrawing the original callback policy.
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", CALLBACK)
+    monkeypatch.setitem(config, setting, original)
+    assert rpc(client, tokens["access_token"], "list_courses").status_code == 401
+    assert (
+        client.post(
+            MCP + "/oauth/token",
+            base_url=BASE,
+            data={
+                "client_id": cid,
+                "grant_type": "refresh_token",
+                "resource": BASE + MCP,
+                "refresh_token": tokens["refresh_token"],
+            },
+        ).status_code
+        == 400
+    )
+
+
+def test_callback_options_reject_untrusted_hosts_and_non_loopback_http(
+    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = connected_site
+    config = client.application.config
+
+    def register(uri: str) -> TestResponse:
+        return client.post(
+            MCP + "/oauth/register", base_url=BASE, json={"redirect_uris": [uri]}
+        )
+
+    for uri in ("http://127.0.0.1:60123/cb", "https://login.example.test/cb"):
+        assert register(uri).status_code == 400
+    monkeypatch.setitem(
+        config, "MCP_OAUTH_REDIRECT_HOSTS", "login.example.test, *.apps.test"
+    )
+    monkeypatch.setitem(config, "MCP_OAUTH_ALLOW_LOOPBACK", value=True)
+    monkeypatch.setitem(config, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS", "*.workbuddy.cn")
+    for uri in (
+        "https://apps.test/cb",
+        "https://otherapps.test/cb",
+        "https://a.apps.test.other.test/cb",
+        "https://a.login.example.test/cb",
+        "https://*.apps.test/cb",
+        "https://a..apps.test/cb",
+        "https://@login.example.test/cb",
+        "https://user@login.example.test/cb",
+        "https://a.apps.test:8443/cb",
+        "https://a.apps.test:/cb",
+        "https://a.apps.test/cb#fragment",
+        "https://a.apps.test/cb?state=1",
+        "https://sub.workbuddy.cn/cb",
+        "http://login.example.test/cb",
+        "http://localhost:5000/cb",
+        "http://127.0.0.1.other.test:8000/cb",
+        "http://127.0.0.1/cb",
+        "http://[::1]other:123/cb",
+        "http://[::1]:0/cb",
+        "http://127.0.0.1:65536/cb",
+        "http://192.168.0.1:8000/cb",
+        "workbuddy://workbuddy/mcp/example/oauth/callback",
+    ):
+        response = register(uri)
+        assert response.status_code == 400, uri
+        assert response.json == {"error": "invalid_redirect_uri"}
+
+
+def test_callback_removed_while_consent_is_pending(
+    connected_site: ConnectedSite,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _, token = connected_site
+    config = client.application.config
+    callback = "https://login.example.test/cb"
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_HOSTS", "login.example.test")
+    reg = client.post(
+        MCP + "/oauth/register", base_url=BASE, json={"redirect_uris": [callback]}
+    )
+    assert reg.status_code == 201
+    auth = client.get(
+        MCP + "/oauth/authorize",
+        base_url=BASE,
+        query_string={
+            "client_id": reg.json["client_id"],
+            "redirect_uri": callback,
+            "resource": BASE + MCP,
+            "response_type": "code",
+            "code_challenge_method": "S256",
+            "code_challenge": "a" * 43,
+        },
+    )
+    ticket = parse_qs(urlsplit(auth.location).query)["request"][0]
+    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_HOSTS", "")
+    result = client.post(
+        MCP + "/oauth/consent?request=" + ticket,
+        base_url=BASE,
+        json={"approve": True},
+        headers={"Token": token, "Origin": BASE},
+    )
+    assert result.status_code == 400
+    assert "redirect_uri" not in result.json
+
+
 def test_workbuddy_discovery_and_dynamic_callback(
     connected_site: ConnectedSite, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
