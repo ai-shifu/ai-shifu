@@ -1172,6 +1172,117 @@ describe('AskBlock', () => {
     });
   });
 
+  it('keeps a failed Ask retry on its original course, lesson, and element', async () => {
+    const originalTarget = {
+      isExpanded: true,
+      shifu_bid: 'course-1',
+      outline_bid: 'lesson-1',
+      element_bid: 'element-1',
+    };
+    const { rerender } = render(<AskBlock {...originalTarget} />);
+    const input = () => screen.getByLabelText('ask-input');
+    const retryButton = () =>
+      screen.queryByRole('button', { name: 'module.chat.retryAsk' });
+
+    fireEvent.change(input(), {
+      target: { value: 'Question for element one' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    fireEvent.change(input(), {
+      target: { value: 'Newer draft on element one' },
+    });
+    await act(async () => {
+      await activeRun?.onMessage({ type: SSE_OUTPUT_TYPE.ERROR });
+    });
+    expect(retryButton()).toBeInTheDocument();
+    expect(screen.getByText('Question for element one')).toBeInTheDocument();
+
+    rerender(
+      <AskBlock
+        {...originalTarget}
+        element_bid='element-2'
+      />,
+    );
+    expect(retryButton()).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Question for element one'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(input(), {
+      target: { value: 'Question for element two' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    fireEvent.change(input(), {
+      target: { value: 'Newer draft on element two' },
+    });
+    await act(async () => {
+      await activeRun?.onMessage({ type: SSE_OUTPUT_TYPE.ERROR });
+    });
+    expect(retryButton()).toBeInTheDocument();
+    expect(screen.getByText('Question for element two')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Question for element one'),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <AskBlock
+        {...originalTarget}
+        outline_bid='lesson-2'
+      />,
+    );
+    expect(retryButton()).not.toBeInTheDocument();
+
+    rerender(
+      <AskBlock
+        {...originalTarget}
+        shifu_bid='course-2'
+      />,
+    );
+    expect(retryButton()).not.toBeInTheDocument();
+
+    rerender(<AskBlock {...originalTarget} />);
+    expect(retryButton()).toBeInTheDocument();
+    expect(screen.getByText('Question for element one')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Question for element two'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(retryButton()!);
+    expect(mockGetRunMessage).toHaveBeenCalledTimes(3);
+    expect(mockGetRunMessage.mock.calls[2][0]).toBe('course-1');
+    expect(mockGetRunMessage.mock.calls[2][1]).toBe('lesson-1');
+    expect(mockGetRunMessage.mock.calls[2][3]).toMatchObject({
+      input: 'Question for element one',
+      reload_generated_block_bid: 'element-1',
+      reload_element_bid: 'element-1',
+    });
+
+    await act(async () => {
+      await activeRun?.onMessage({
+        type: SSE_OUTPUT_TYPE.TEXT_END,
+        is_terminal: true,
+      });
+    });
+
+    rerender(
+      <AskBlock
+        {...originalTarget}
+        element_bid='element-2'
+      />,
+    );
+    expect(retryButton()).toBeInTheDocument();
+    expect(screen.getByText('Question for element two')).toBeInTheDocument();
+    fireEvent.click(retryButton()!);
+    expect(mockGetRunMessage).toHaveBeenCalledTimes(4);
+    expect(mockGetRunMessage.mock.calls[3][0]).toBe('course-1');
+    expect(mockGetRunMessage.mock.calls[3][1]).toBe('lesson-1');
+    expect(mockGetRunMessage.mock.calls[3][3]).toMatchObject({
+      input: 'Question for element two',
+      reload_generated_block_bid: 'element-2',
+      reload_element_bid: 'element-2',
+    });
+  });
+
   it('tracks an accepted mobile button submission and isolates tracking failures', async () => {
     mockTrackEvent.mockImplementationOnce(() => {
       throw new Error('tracking unavailable');

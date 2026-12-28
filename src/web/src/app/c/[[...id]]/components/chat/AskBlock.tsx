@@ -65,7 +65,15 @@ export type { AskMessage } from './ask-state';
 
 type AskSubmissionMethod = 'button' | 'keyboard';
 type AskDraft = { text: string; images: string[] };
-type AskRetry = { draft: AskDraft; submissionMethod: AskSubmissionMethod };
+type FailedAskQuestion = AskDraft & {
+  shifu_bid: string;
+  outline_bid: string;
+  element_bid: string;
+};
+type AskRetry = {
+  draft: FailedAskQuestion;
+  submissionMethod: AskSubmissionMethod;
+};
 
 // Keep the existing report series across the Ask rename.
 const ASK_SUBMIT_EVENT = 'learner_follow_up_submit';
@@ -172,8 +180,15 @@ export default function AskBlock({
   const liveAskTargetKeyRef = useRef(askTargetKey);
   liveAskTargetKeyRef.current = askTargetKey;
   const previousAskTargetKeyRef = useRef(askTargetKey);
-  const [failedQuestions, setFailedQuestions] = useState<AskDraft[]>([]);
-  const failedQuestion = failedQuestions[0];
+  const [failedQuestions, setFailedQuestions] = useState<FailedAskQuestion[]>(
+    [],
+  );
+  const failedQuestion = failedQuestions.find(
+    question =>
+      question.shifu_bid === shifu_bid &&
+      question.outline_bid === outline_bid &&
+      question.element_bid === element_bid,
+  );
   const reportEnabled = askMode === 'text' && !preview_mode;
   const reportBody =
     reportEnabled && FEEDBACK_PREFIX.test(inputValue)
@@ -447,6 +462,9 @@ export default function AskBlock({
         text: inputValue,
         images: attachedImages,
       };
+      const sendShifuBid = retry?.draft.shifu_bid ?? shifu_bid;
+      const sendOutlineBid = retry?.draft.outline_bid ?? outline_bid;
+      const sendElementBid = retry?.draft.element_bid ?? element_bid;
       const question = isLive
         ? draft.text.trim()
         : composeLearnerImages(draft.text.trim(), draft.images);
@@ -507,7 +525,7 @@ export default function AskBlock({
       setShowMobileDialog(true);
 
       // Append the new question as a user message at the end
-      setAskList(element_bid, prev => [
+      setAskList(sendElementBid, prev => [
         ...prev,
         {
           type: BLOCK_TYPE.ASK,
@@ -529,7 +547,7 @@ export default function AskBlock({
       }
 
       // Add an empty teacher reply placeholder to receive streaming content
-      setAskList(element_bid, prev => [
+      setAskList(sendElementBid, prev => [
         ...prev,
         {
           type: BLOCK_TYPE.ANSWER,
@@ -553,7 +571,7 @@ export default function AskBlock({
 
         streamSettled = true;
         isStreamingRef.current = false;
-        setAskList(element_bid, prev => {
+        setAskList(sendElementBid, prev => {
           const next = [...prev];
           if (next.at(-1)?.type === BLOCK_TYPE.ANSWER) {
             next.pop();
@@ -575,7 +593,15 @@ export default function AskBlock({
               images: draft.images,
             });
             if (draftEditRevision.current !== submittedAtRevision) {
-              setFailedQuestions(current => [...current, draft]);
+              setFailedQuestions(current => [
+                ...current,
+                {
+                  ...draft,
+                  shifu_bid,
+                  outline_bid,
+                  element_bid,
+                },
+              ]);
             }
             return;
           }
@@ -599,14 +625,14 @@ export default function AskBlock({
 
       // Initiate the SSE request
       const source = getRunMessage(
-        shifu_bid,
-        outline_bid,
+        sendShifuBid,
+        sendOutlineBid,
         preview_mode,
         {
           input: question,
           input_type: SSE_INPUT_TYPE.ASK,
-          reload_generated_block_bid: element_bid,
-          reload_element_bid: element_bid,
+          reload_generated_block_bid: sendElementBid,
+          reload_element_bid: sendElementBid,
           listen: false,
         },
         creditInsufficientAudience,
