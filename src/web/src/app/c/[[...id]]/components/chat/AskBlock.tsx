@@ -142,6 +142,22 @@ export default function AskBlock({
   );
 
   const [inputValue, setInputValue] = useState('');
+  const liveAskTargetRef = useRef({
+    shifu_bid,
+    outline_bid,
+    element_bid,
+  });
+  liveAskTargetRef.current = {
+    shifu_bid,
+    outline_bid,
+    element_bid,
+  };
+  const askTargetKey = `${shifu_bid}:${outline_bid}:${element_bid}`;
+  const previousAskTargetKeyRef = useRef(askTargetKey);
+  if (previousAskTargetKeyRef.current !== askTargetKey) {
+    previousAskTargetKeyRef.current = askTargetKey;
+    setInputValue('');
+  }
   const {
     images: attachedImages,
     setImages: setAttachedImages,
@@ -387,6 +403,11 @@ export default function AskBlock({
     isStreamingRef.current = true;
 
     let streamSettled = false;
+    const sendTarget = {
+      shifu_bid,
+      outline_bid,
+      element_bid,
+    };
     const rollbackFailedExchange = () => {
       if (streamSettled) {
         return;
@@ -404,6 +425,14 @@ export default function AskBlock({
         }
         return next;
       });
+      const liveTarget = liveAskTargetRef.current;
+      const stillOnSendTarget =
+        liveTarget.shifu_bid === sendTarget.shifu_bid &&
+        liveTarget.outline_bid === sendTarget.outline_bid &&
+        liveTarget.element_bid === sendTarget.element_bid;
+      if (!stillOnSendTarget) {
+        return;
+      }
       setInputValue(splitLearnerImages(question).text);
       setAttachedImages(submittedImages);
     };

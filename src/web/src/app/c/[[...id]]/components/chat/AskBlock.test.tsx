@@ -90,6 +90,8 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     onSend,
     sendShortcut,
     textareaClassName,
+    showImageInput,
+    imageInput,
   }: {
     disabled?: boolean;
     locale?: string;
@@ -99,6 +101,11 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     onSend: () => void;
     sendShortcut?: 'enter' | 'none';
     textareaClassName?: string;
+    showImageInput?: boolean;
+    imageInput?: {
+      images: string[];
+      onSelect?: (files: File[]) => void;
+    };
   }) => (
     <div
       data-testid='ask-input-wrapper'
@@ -106,6 +113,22 @@ jest.mock('markdown-flow-ui/renderer', () => ({
       lang={lang}
       data-send-shortcut={sendShortcut}
     >
+      {showImageInput ? (
+        <input
+          type='file'
+          hidden
+          onChange={event =>
+            imageInput?.onSelect?.(Array.from(event.target.files ?? []))
+          }
+        />
+      ) : null}
+      {imageInput?.images.map(url => (
+        <span
+          key={url}
+          role='img'
+          aria-label='uploaded image'
+        />
+      ))}
       <textarea
         disabled={disabled}
         aria-label='ask-input'
@@ -188,6 +211,7 @@ jest.mock('@/store/use-system-store', () => ({
 
 const mockCheckIsRunning = jest.fn();
 const mockGetRunMessage = jest.fn();
+const mockUploadLearnerImage = jest.fn();
 
 jest.mock('@/api/learning', () => ({
   BLOCK_TYPE: {
@@ -212,6 +236,7 @@ jest.mock('@/api/learning', () => ({
   },
   checkIsRunning: (...args: unknown[]) => mockCheckIsRunning(...args),
   getRunMessage: (...args: unknown[]) => mockGetRunMessage(...args),
+  uploadLearnerImage: (...args: unknown[]) => mockUploadLearnerImage(...args),
 }));
 
 type Listener = (event?: Event) => void;
@@ -1850,6 +1875,197 @@ describe('AskBlock', () => {
           action: undefined,
         }),
       );
+    });
+  });
+
+  describe('listen Ask composer target changes', () => {
+    const listenAsk = ({
+      shifuBid = 'course-1',
+      outlineBid = 'lesson-1',
+      elementBid,
+    }: {
+      shifuBid?: string;
+      outlineBid?: string;
+      elementBid: string;
+    }) => (
+      <AppContext.Provider
+        value={{
+          isLoggedIn: false,
+          mobileStyle: false,
+          userInfo: null,
+          theme: 'light',
+          frameLayout: 0,
+        }}
+      >
+        <AskBlock
+          className='listen-slide-ask-block'
+          isExpanded={true}
+          shifu_bid={shifuBid}
+          outline_bid={outlineBid}
+          element_bid={elementBid}
+          askList={[]}
+        />
+      </AppContext.Provider>
+    );
+
+    const sendQuestion = async (question: string) => {
+      const previousCalls = mockGetRunMessage.mock.calls.length;
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: question },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      await waitFor(() =>
+        expect(mockGetRunMessage.mock.calls.length).toBe(previousCalls + 1),
+      );
+    };
+
+    const failActiveRun = async () => {
+      await act(async () => {
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.ERROR,
+          content: 'Unavailable',
+        });
+      });
+    };
+
+    it('does not restore a failed slide A question into slide B composer', async () => {
+      const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
+
+      await sendQuestion('Question for A');
+      expect(mockGetRunMessage.mock.calls[0]?.[3]).toMatchObject({
+        input: 'Question for A',
+        reload_element_bid: 'element-a',
+      });
+
+      rerender(listenAsk({ elementBid: 'element-b' }));
+      await failActiveRun();
+
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('');
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Question for B' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+
+      await waitFor(() => expect(mockGetRunMessage).toHaveBeenCalledTimes(2));
+      expect(mockGetRunMessage.mock.calls[1]?.[0]).toBe('course-1');
+      expect(mockGetRunMessage.mock.calls[1]?.[1]).toBe('lesson-1');
+      expect(mockGetRunMessage.mock.calls[1]?.[3]).toMatchObject({
+        input: 'Question for B',
+        reload_element_bid: 'element-b',
+      });
+    });
+
+    it('does not restore failed slide A images into slide B composer', async () => {
+      const url =
+        '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
+      mockUploadLearnerImage.mockResolvedValueOnce(url);
+      const { rerender, container } = render(
+        listenAsk({ elementBid: 'element-a' }),
+      );
+
+      fireEvent.change(container.querySelector('input[type=file]')!, {
+        target: {
+          files: [new File(['image'], 'slide-a.png', { type: 'image/png' })],
+        },
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByRole('img', { name: 'uploaded image' }),
+        ).toBeInTheDocument(),
+      );
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Question for A' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      await waitFor(() => expect(activeRun).toBeDefined());
+
+      rerender(listenAsk({ elementBid: 'element-b' }));
+      await failActiveRun();
+
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('');
+      expect(
+        screen.queryByRole('img', { name: 'uploaded image' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('clears a restored slide A draft after the listen composer moves to slide B', async () => {
+      const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
+
+      await sendQuestion('Question for A');
+      await failActiveRun();
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('Question for A');
+
+      rerender(listenAsk({ elementBid: 'element-b' }));
+
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('');
+    });
+
+    it('does not restore a failed question after a lesson or course switch', async () => {
+      const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
+
+      await sendQuestion('Question for A');
+      rerender(
+        listenAsk({
+          outlineBid: 'lesson-2',
+          elementBid: 'element-a',
+        }),
+      );
+      await failActiveRun();
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('');
+
+      rerender(listenAsk({ elementBid: 'element-a' }));
+      await sendQuestion('Question for A again');
+      rerender(
+        listenAsk({
+          shifuBid: 'course-2',
+          elementBid: 'element-a',
+        }),
+      );
+      act(() => {
+        activeRun?.source.emit('error');
+      });
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('');
+    });
+
+    it('still restores an unedited failure on the same slide', async () => {
+      render(listenAsk({ elementBid: 'element-a' }));
+
+      await sendQuestion('Question for A');
+      await failActiveRun();
+
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('Question for A');
+    });
+
+    it('still clears the composer after a successful same-slide send', async () => {
+      render(listenAsk({ elementBid: 'element-a' }));
+
+      await sendQuestion('Question for A');
+      await act(async () => {
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: true,
+        });
+      });
+
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('');
     });
   });
 });
