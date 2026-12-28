@@ -500,7 +500,7 @@ def test_replayed_authorization_code_revokes_issued_credentials(
     assert refresh.json == {"error": "invalid_grant"}
 
 
-def test_registration_budget_and_expiry(
+def test_registration_budget_and_temporary_compatibility_cache(
     connected_site: ConnectedSite,
     monkeypatch: pytest.MonkeyPatch,
     mock_redis_client: object,
@@ -522,10 +522,10 @@ def test_registration_budget_and_expiry(
     assert register("First").json["client_id"] == first.json["client_id"]
     assert register("Second").status_code == 429
     client_key = oauth._key(client.application, "client", first.json["client_id"])
-    assert 0 < mock_redis_client.ttl(client_key) <= oauth.REGISTRATION_TTL
+    assert 0 < mock_redis_client.ttl(client_key) <= oauth.REGISTRATION_CACHE_TTL
 
 
-def test_doubao_registration_outlives_grants_and_stays_bound_to_requested_callbacks(
+def test_client_id_outlives_grants_and_stays_bound_to_requested_callbacks(
     connected_site: ConnectedSite,
     monkeypatch: pytest.MonkeyPatch,
     mock_redis_client: object,
@@ -535,9 +535,8 @@ def test_doubao_registration_outlives_grants_and_stays_bound_to_requested_callba
     client, _, token = connected_site
     app = client.application
     first, second, extra = (f"https://connector.test/return/{i}" for i in range(3))
-    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", "")
     monkeypatch.setitem(
-        app.config, "MCP_OAUTH_DOUBAO_REDIRECT_URIS", f"{first},{second},{extra}"
+        app.config, "MCP_OAUTH_REDIRECT_URIS", f"{first},{second},{extra}"
     )
 
     def register(uris: list[str], name: str) -> str:
@@ -555,21 +554,30 @@ def test_doubao_registration_outlives_grants_and_stays_bound_to_requested_callba
         return response.json["client_id"]
 
     cid = register([first, second], "one")
-    assert register([second, first], "two") == cid
+    assert register([second, first], "one") == cid
+    assert register([first, second], "two") != cid
     assert register([first], "one") != cid
-    assert not mock_redis_client.exists(oauth._key(app, "client", cid))
+    cache_key = oauth._key(app, "client", cid)
+    # During a rolling upgrade the previous API reads this record.
+    cached = json.loads(mock_redis_client.get(cache_key))
+    assert cached["name"] == "one"
+    assert set(cached["uris"]) == {first, second}
 
-    def authorize(uri: str) -> TestResponse:
+    def authorize(uri: str, client_id: str = cid) -> TestResponse:
         return client.get(
             MCP + "/oauth/authorize",
             base_url=BASE,
             query_string={
-                "client_id": cid,
+                "client_id": client_id,
                 "redirect_uri": uri,
                 "response_type": "code",
             },
         )
 
+    for malformed in (cid + "extra", cid[:-5], "unknown", "a" * 1400):
+        denied = authorize(first, malformed)
+        assert denied.status_code == 400
+        assert denied.location is None
     denied = authorize(extra)
     assert denied.status_code == 400
     assert denied.location is None
@@ -598,9 +606,12 @@ def test_doubao_registration_outlives_grants_and_stays_bound_to_requested_callba
 
     old = connect(first)
     later = (
-        mock_redis_client._now() + max(oauth.REGISTRATION_TTL, oauth.REFRESH_TTL) + 1
+        mock_redis_client._now()
+        + max(oauth.REGISTRATION_CACHE_TTL, oauth.REFRESH_TTL)
+        + 1
     )
     monkeypatch.setattr(mock_redis_client, "_now", lambda: later)
+    assert not mock_redis_client.exists(cache_key)
     assert rpc(client, old["access_token"], "list_courses").status_code == 401
 
     def refresh(tokens: dict) -> TestResponse:
@@ -616,134 +627,191 @@ def test_doubao_registration_outlives_grants_and_stays_bound_to_requested_callba
         )
 
     assert refresh(old).status_code == 400
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", f"{second},{extra}")
+    assert authorize(first).status_code == 400
     current = connect(second)
     monkeypatch.setitem(app.config, "MCP_PUBLIC_ORIGIN", "https://other.test")
     assert authorize(second).status_code == 400
     monkeypatch.setitem(app.config, "MCP_PUBLIC_ORIGIN", BASE)
-    monkeypatch.setitem(app.config, "MCP_OAUTH_DOUBAO_REDIRECT_URIS", extra)
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", extra)
     assert authorize(second).status_code == 400
     assert rpc(client, current["access_token"], "list_courses").status_code == 401
     assert refresh(current).status_code == 400
 
 
-@pytest.mark.parametrize("target", ["https://host.test/dedicated", CALLBACK])
-def test_doubao_pilot_registers_again_before_ordinary_callback_removal(
-    connected_site: ConnectedSite, monkeypatch: pytest.MonkeyPatch, target: str
-) -> None:
-    client, _, token = connected_site
-    config = client.application.config
-    other = "https://host.test/unrelated"
-    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", f"{CALLBACK},{other}")
-    old_id, old = grant(client, token)
-    _, unrelated = grant(client, token, callback=other)
-
-    def refresh(cid: str, tokens: dict) -> TestResponse:
-        return client.post(
-            MCP + "/oauth/token",
-            base_url=BASE,
-            data={
-                "grant_type": "refresh_token",
-                "client_id": cid,
-                "refresh_token": tokens["refresh_token"],
-                "resource": BASE + MCP,
-            },
-        )
-
-    # Keep the ordinary callback until the pilot has a new ID and fresh consent.
-    monkeypatch.setitem(config, "MCP_OAUTH_DOUBAO_REDIRECT_URIS", target)
-    assert rpc(client, old["access_token"], "list_courses").status_code == 200
-    assert grant(client, token, registered_id=old_id)
-    renewed = refresh(old_id, old)
-    assert renewed.status_code == 200
-    new_id, current = grant(client, token, callback=target)
-    assert new_id != old_id
-    assert rpc(client, current["access_token"], "list_courses").status_code == 200
-
-    monkeypatch.setitem(config, "MCP_OAUTH_REDIRECT_URIS", other)
-    denied = client.get(
-        MCP + "/oauth/authorize",
-        base_url=BASE,
-        query_string={
-            "client_id": old_id,
-            "redirect_uri": CALLBACK,
-            "response_type": "code",
-        },
-    )
-    assert denied.status_code == 400
-    assert denied.json == {"error": "invalid_client"}
-    assert denied.location is None
-    assert rpc(client, renewed.json["access_token"], "list_courses").status_code == 401
-    assert refresh(old_id, renewed.json).status_code == 400
-    assert rpc(client, current["access_token"], "list_courses").status_code == 200
-    assert refresh(new_id, current).status_code == 200
-    assert grant(client, token, callback=target, registered_id=new_id)
-    assert rpc(client, unrelated["access_token"], "list_courses").status_code == 200
-
-
-def test_doubao_registration_requires_exclusively_approved_https_callbacks(
+@pytest.mark.parametrize(
+    ("name", "callback", "display", "host_rule"),
+    [
+        ("Custom client", CALLBACK, "host.test", ""),
+        ("Local", "http://127.0.0.1:2345/cb", "127.0.0.1:2345", ""),
+        (
+            "CodeBuddy",
+            "https://sub.cloud.workbuddy.cn/oauth/one",
+            "sub.cloud.workbuddy.cn",
+            "*.workbuddy.cn",
+        ),
+        (
+            "WorkBuddy Connector",
+            "workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback",
+            "WorkBuddy",
+            "",
+        ),
+    ],
+)
+@pytest.mark.parametrize("legacy", [False, True], ids=["new", "legacy"])
+def test_allowlisted_clients_reauthorize_after_idle_period(
     connected_site: ConnectedSite,
     monkeypatch: pytest.MonkeyPatch,
     mock_redis_client: object,
+    name: str,
+    callback: str,
+    display: str,
+    host_rule: str,
+    legacy: bool,
 ) -> None:
     from flaskr.service.shifu.mcp import oauth
 
     client, _, token = connected_site
     app = client.application
-    allowed = "https://connector.test/oauth"
-    invalid = [
-        "http://127.0.0.1/callback",
-        "https://bad.test/cb?state=1",
-        "https://*.test/oauth",
-    ]
+    other = "https://other.test/cb"
+    monkeypatch.setitem(
+        app.config,
+        "MCP_OAUTH_REDIRECT_URIS",
+        other if host_rule else f"{callback},{other}",
+    )
+    monkeypatch.setitem(app.config, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS", host_rule)
+    if legacy:
+        # Use the exact ID and multi-callback JSON written by the previous API.
+        uris = [callback, other]
+        cid = hashlib.sha256(json.dumps([name, sorted(uris)]).encode()).hexdigest()
+        key = oauth._key(app, "client", cid)
+        mock_redis_client.setex(key, 60, json.dumps({"name": name, "uris": uris}))
+        assert grant(
+            client, token, callback=callback, display_client=display, registered_id=cid
+        )
+        assert mock_redis_client.ttl(key) == -1
+        # An older replica can still renew the timeout during a rolling upgrade.
+        mock_redis_client.setex(key, 60, mock_redis_client.get(key))
+        again = client.post(
+            MCP + "/oauth/register",
+            base_url=BASE,
+            json={"client_name": name, "redirect_uris": list(reversed(uris))},
+        )
+        assert again.json["client_id"] == cid
+        assert mock_redis_client.ttl(key) == -1
+    else:
+        cid, _ = grant(
+            client, token, callback=callback, client_name=name, display_client=display
+        )
+        key = oauth._key(app, "client", cid)
+
+    later = mock_redis_client._now() + 365 * 86400
+    monkeypatch.setattr(mock_redis_client, "_now", lambda: later)
+    assert bool(mock_redis_client.exists(key)) == legacy
+    assert grant(
+        client, token, registered_id=cid, callback=callback, display_client=display
+    )
+    # A different allowed URL under the same domain must still fail.
+    wrong = (
+        callback.replace("one", "two") if host_rule else "https://unregistered.test/cb"
+    )
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", wrong)
+    denied = client.get(
+        MCP + "/oauth/authorize",
+        base_url=BASE,
+        query_string={"client_id": cid, "redirect_uri": wrong, "response_type": "code"},
+    )
+    assert denied.status_code == 400
+    assert denied.location is None
+
+
+def test_existing_workbuddy_grants_do_not_require_new_consent(
+    connected_site: ConnectedSite,
+    mock_redis_client: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flaskr.service.shifu.mcp import oauth
+
+    client, user, _ = connected_site
+    app = client.application
+    name = "WorkBuddy Connector"
+    callback = "workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback"
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", callback)
+    cid = hashlib.sha256(json.dumps([name, [callback]]).encode()).hexdigest()
+    # The user already consented on the previous API. No registration, login
+    # or /authorize request on the upgraded API should be needed.
+    grant_data = {
+        "client": cid,
+        "client_name": name,
+        "user": user,
+        "scope": "courses:read",
+        "resource": BASE + MCP,
+        "redirect": callback,
+        "family": "old-family",
+    }
+    for kind, handle in (
+        ("access", "old-access"),
+        ("refresh", "old-refresh"),
+        ("family", "old-family"),
+    ):
+        mock_redis_client.setex(
+            oauth._key(app, kind, handle),
+            600,
+            json.dumps({} if kind == "family" else grant_data),
+        )
+    assert rpc(client, "old-access", "list_courses").status_code == 200
+    refreshed = client.post(
+        MCP + "/oauth/token",
+        base_url=BASE,
+        data={
+            "client_id": cid,
+            "grant_type": "refresh_token",
+            "resource": BASE + MCP,
+            "refresh_token": "old-refresh",
+        },
+    )
+    assert refreshed.status_code == 200
+    access = refreshed.json["access_token"]
+    assert rpc(client, access, "list_courses").status_code == 200
+    assert rpc(client, access, "create_empty_course", name="denied").status_code == 403
+    monkeypatch.setitem(app.config, "MCP_OAUTH_REDIRECT_URIS", CALLBACK)
+    assert rpc(client, access, "list_courses").status_code == 401
+
+
+def test_registration_checks_every_callback_and_auth_method(
+    connected_site: ConnectedSite,
+) -> None:
+    client, _, _ = connected_site
 
     def register(uris: list[str], method: str = "none") -> TestResponse:
         return client.post(
             MCP + "/oauth/register",
             base_url=BASE,
             json={
-                "client_name": "Doubao",
                 "redirect_uris": uris,
                 "token_endpoint_auth_method": method,
             },
         )
 
-    assert register([allowed]).status_code == 400
-    monkeypatch.setitem(app.config, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS", "buddy.test")
-    _, existing = grant(
-        client,
-        token,
-        callback="https://buddy.test/oauth",
-        client_name="WorkBuddy Connector",
-        display_client="buddy.test",
-    )
-    monkeypatch.setitem(
-        app.config, "MCP_OAUTH_DOUBAO_REDIRECT_URIS", ",".join([allowed, *invalid])
-    )
-    assert rpc(client, existing["access_token"], "list_courses").status_code == 200
-    for uri in [*invalid, allowed + "/other", CALLBACK]:
-        assert register([allowed, uri]).status_code == 400
-    for uri in invalid:
-        assert register([uri]).status_code == 400
-    assert register([allowed], "client_secret_basic").status_code == 400
-    normal = register([CALLBACK])
-    assert normal.status_code == 201
-    key = oauth._key(app, "client", normal.json["client_id"])
-    assert 0 < mock_redis_client.ttl(key) <= oauth.REGISTRATION_TTL
+    assert register([CALLBACK], "client_secret_basic").status_code == 400
+    for invalid in (
+        [],
+        [CALLBACK] * 9,
+        [CALLBACK, "https://other.test/cb"],
+        [CALLBACK, None],
+    ):
+        assert register(invalid).status_code == 400
 
 
-def test_authorize_renews_registration_and_redirects_validated_client_errors(
-    connected_site: ConnectedSite, mock_redis_client: object
+def test_authorize_redirects_only_validated_client_errors(
+    connected_site: ConnectedSite,
 ) -> None:
-    from flaskr.service.shifu.mcp import oauth
-
     client, _, _ = connected_site
     registration = client.post(
         MCP + "/oauth/register", base_url=BASE, json={"redirect_uris": [CALLBACK]}
     )
     assert registration.status_code == 201
     client_id = registration.json["client_id"]
-    client_key = oauth._key(client.application, "client", client_id)
-    mock_redis_client.setex(client_key, 90, mock_redis_client.get(client_key))
     params = {
         "client_id": client_id,
         "redirect_uri": CALLBACK,
@@ -775,9 +843,7 @@ def test_authorize_renews_registration_and_redirects_validated_client_errors(
         "error": ["invalid_scope"],
         "state": ["caller-state"],
     }
-    assert mock_redis_client.ttl(client_key) <= 90
     assert authorize().status_code == 302
-    assert mock_redis_client.ttl(client_key) > oauth.REGISTRATION_TTL - 2
 
 
 def test_mcp_does_not_echo_an_unrecognized_tool_exception(

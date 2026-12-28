@@ -14,12 +14,11 @@ from flask import Flask, Response, jsonify, redirect, request
 from flask.typing import ResponseReturnValue
 from flaskr.common.http import bypass_token_validation, sensitive_body
 from flaskr.dao import get_redis_client
+from itsdangerous import BadData, URLSafeSerializer
 from redis import Redis
 from redis.exceptions import RedisError
 
 PUBLIC_CLIENT_AUTH = "none"
-DOUBAO_PREFIX = "doubao."
-MAX_REDIRECTS = 8
 WORKBUDDY_CLIENT_NAMES = {"WorkBuddy Connector", "CodeBuddy"}
 DISCOVERY_PATH = "/api/mcp/oauth/protected-resource"
 BEARER_TYPE = "Bearer"
@@ -27,7 +26,10 @@ SCOPES = ("courses:read", "courses:write", "courses:publish", "analytics:read")
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 86400
-REGISTRATION_TTL = REFRESH_TTL
+MAX_REDIRECTS = 8
+CLIENT_PREFIX = "mcp1."
+# Only the compatibility cache ages out. Authorization verifies signed IDs directly.
+REGISTRATION_CACHE_TTL = 30 * 86400
 REGISTRATION_WINDOW = 3600
 NEW_CLIENTS_PER_WINDOW = 120
 PUBLIC_OAUTH_BROWSER_ENDPOINTS = frozenset(
@@ -129,10 +131,7 @@ def resolve_access(app: Flask, token: str) -> dict:
     data = _read(app, "access", token)
     _read(app, "family", data["family"])
     if data["resource"] != resource(app) or not _allowed_callback(
-        app,
-        data["redirect"],
-        data.get("client_name", ""),
-        doubao=data["client"].startswith(DOUBAO_PREFIX),
+        app, data["redirect"], data.get("client_name", "")
     ):
         raise GrantError(INVALID_GRANT)
     return data
@@ -154,9 +153,7 @@ def is_allowed_browser_origin(app: Flask, origin: str) -> bool:
     )
 
 
-def _allowed_callback(
-    app: Flask, uri: str, client_name: str = "", *, doubao: bool = False
-) -> bool:
+def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
     if any(char.isspace() or ord(char) < 32 or char == "\\" for char in uri):
         return False
     try:
@@ -171,12 +168,6 @@ def _allowed_callback(
         port = parsed.port
     except ValueError:
         return False
-    if doubao:
-        return (
-            parsed.scheme == "https"
-            and "*" not in uri
-            and uri in _config_list(app, "MCP_OAUTH_DOUBAO_REDIRECT_URIS")
-        )
     if uri in _config_list(app, "MCP_OAUTH_REDIRECT_URIS"):
         if parsed.scheme == "workbuddy":
             return (
@@ -202,31 +193,49 @@ def _allowed_callback(
     )
 
 
-def _doubao_callback_id(app: Flask, uri: str) -> str:
-    # Public identifiers only. Each component binds one exact callback to this site.
-    encoded = json.dumps([resource(app), uri]).encode()
-    return urlsafe_b64encode(hashlib.sha256(encoded).digest()).decode().rstrip("=")
+def _legacy_client_id(name: str, uris: list[str]) -> str:
+    """Preserve the original identifier for clients registered before the upgrade."""
+    return hashlib.sha256(json.dumps([name, sorted(set(uris))]).encode()).hexdigest()
 
 
-def _doubao_client_id(app: Flask, uris: list[str]) -> str:
-    return DOUBAO_PREFIX + ".".join(
-        sorted({_doubao_callback_id(app, uri) for uri in uris})
+def _client_serializer(app: Flask) -> URLSafeSerializer:
+    # The signature binds the registration to one resource, with no timestamp.
+    return URLSafeSerializer(
+        app.config["SECRET_KEY"],
+        salt=f"course-mcp-client-v1:{resource(app)}",
+        signer_kwargs={"digest_method": hashlib.sha256},
     )
 
 
-def _doubao_registration(app: Flask, client: str) -> dict:
-    # Reconstruct only the registered subset, even if more callbacks were added.
-    parts = client.removeprefix(DOUBAO_PREFIX).split(".", MAX_REDIRECTS)
-    if len(parts) <= MAX_REDIRECTS:
-        uris = [
-            uri
-            for uri in _config_list(app, "MCP_OAUTH_DOUBAO_REDIRECT_URIS")
-            if len(uri) <= 512
-            and _allowed_callback(app, uri, doubao=True)
-            and _doubao_callback_id(app, uri) in parts
-        ]
-        if uris and client == _doubao_client_id(app, uris):
-            return {"uris": uris}
+def _callback_digest(uri: str) -> str:
+    return urlsafe_b64encode(hashlib.sha256(uri.encode()).digest()).decode().rstrip("=")
+
+
+def _signed_client_id(app: Flask, name: str, uris: list[str]) -> str:
+    # Keep arbitrary names and callback URLs out of public IDs. Only the two
+    # host labels used by the callback policy need to be recovered verbatim.
+    registration = {
+        "name": name if name in WORKBUDDY_CLIENT_NAMES else "",
+        "identity": _legacy_client_id(name, uris),
+        "callbacks": sorted({_callback_digest(uri) for uri in uris}),
+    }
+    return CLIENT_PREFIX + _client_serializer(app).dumps(registration)
+
+
+def _registered_client_name(app: Flask, client: str, uri: str) -> str:
+    """Verify exact membership before applying the current callback policy."""
+    if client.startswith(CLIENT_PREFIX) and len(client) <= 1024 and client.isascii():
+        try:
+            registration = _client_serializer(app).loads(client[len(CLIENT_PREFIX) :])
+        except BadData as exc:
+            msg = "invalid_client"
+            raise GrantError(msg) from exc
+        if _callback_digest(uri) in registration["callbacks"]:
+            return registration["name"]
+    elif re.fullmatch(r"[a-f0-9]{64}", client):
+        registered = _read(app, "client", client)
+        if uri in registered["uris"]:
+            return registered.get("name", "")
     msg = "invalid_client"
     raise GrantError(msg)
 
@@ -333,30 +342,29 @@ def register_oauth(app: Flask) -> None:
         if not isinstance(client_name, str) or len(client_name) > 128:
             msg = "invalid_client_metadata"
             raise GrantError(msg)
-        if not isinstance(uris, list) or not 1 <= len(uris) <= MAX_REDIRECTS:
-            msg = "invalid_redirect_uri"
-            raise GrantError(msg)
-        configured = _config_list(app, "MCP_OAUTH_DOUBAO_REDIRECT_URIS")
-        doubao = any(isinstance(uri, str) and uri in configured for uri in uris)
-        if not all(
-            isinstance(uri, str)
-            and len(uri) <= 512
-            and _allowed_callback(app, uri, client_name, doubao=doubao)
-            for uri in uris
+        if (
+            not isinstance(uris, list)
+            or not 1 <= len(uris) <= MAX_REDIRECTS
+            or not all(
+                isinstance(uri, str)
+                and len(uri) <= 512
+                and _allowed_callback(app, uri, client_name)
+                for uri in uris
+            )
         ):
             msg = "invalid_redirect_uri"
             raise GrantError(msg)
         if data.get("token_endpoint_auth_method", "none") != "none":
             msg = "invalid_client_metadata"
             raise GrantError(msg)
-        if doubao:
-            # The caller-supplied name never creates persistent state.
-            return _registration_response(_doubao_client_id(app, uris), uris)
-        # Public clients have no secret; identical approved callbacks share a stable id.
-        client = hashlib.sha256(
-            json.dumps([client_name, sorted(set(uris))]).encode()
-        ).hexdigest()
         cache = _db()
+        record = json.dumps({"uris": uris, "name": client_name})
+        legacy = _legacy_client_id(client_name, uris)
+        # Keep the existing ID on re-registration. XX cannot allocate new
+        # permanent Redis keys from user-controlled registration metadata.
+        if cache.set(_key(app, "client", legacy), record, xx=True):
+            return _registration_response(legacy, uris)
+        client = _signed_client_id(app, client_name, uris)
         client_key = _key(app, "client", client)
         if not cache.exists(client_key):
             window = int(time.time()) // REGISTRATION_WINDOW
@@ -368,11 +376,8 @@ def register_oauth(app: Flask) -> None:
                     429,
                     {"Retry-After": str(REGISTRATION_WINDOW)},
                 )
-        cache.setex(
-            client_key,
-            REGISTRATION_TTL,
-            json.dumps({"uris": uris, "name": client_name}),
-        )
+        # Older replicas can still authorize a newly issued ID during rollout.
+        cache.setex(client_key, REGISTRATION_CACHE_TTL, record)
         return _registration_response(client, uris)
 
     @app.get("/api/mcp/oauth/authorize")
@@ -382,16 +387,8 @@ def register_oauth(app: Flask) -> None:
     def course_mcp_authorize() -> ResponseReturnValue:
         args = request.args
         client, uri = args.get("client_id", ""), args.get("redirect_uri", "")
-        doubao = client.startswith(DOUBAO_PREFIX)
-        registered = (
-            _doubao_registration(app, client)
-            if doubao
-            else _read(app, "client", client)
-        )
-        client_name = registered.get("name", "")
-        if uri not in registered["uris"] or not _allowed_callback(
-            app, uri, client_name, doubao=doubao
-        ):
+        client_name = _registered_client_name(app, client, uri)
+        if not _allowed_callback(app, uri, client_name):
             msg = "invalid_client"
             raise GrantError(msg)
         scopes = args.get("scope", " ".join(SCOPES)).split()
@@ -413,13 +410,8 @@ def register_oauth(app: Flask) -> None:
             if state is not None:
                 parameters["state"] = state
             return redirect(_redirect_uri(uri, **parameters), code=302)
-        if not doubao:
-            _db().set(
-                _key(app, "client", client),
-                json.dumps(registered),
-                xx=True,
-                ex=REGISTRATION_TTL,
-            )
+        if not client.startswith(CLIENT_PREFIX):
+            _db().persist(_key(app, "client", client))
         browser = secrets.token_urlsafe(32)
         browser_digest = hashlib.sha256(browser.encode()).hexdigest()
         ticket = _issue(
@@ -519,12 +511,7 @@ def register_oauth(app: Flask) -> None:
             data["client"] != args.get("client_id")
             or data["resource"] != args.get("resource")
             or data["resource"] != resource(app)
-            or not _allowed_callback(
-                app,
-                data["redirect"],
-                data.get("client_name", ""),
-                doubao=data["client"].startswith(DOUBAO_PREFIX),
-            )
+            or not _allowed_callback(app, data["redirect"], data.get("client_name", ""))
         ):
             raise GrantError(INVALID_GRANT)
         if kind == "code":
@@ -602,7 +589,6 @@ def register_oauth(app: Flask) -> None:
             if not (
                 _config_list(app, "MCP_OAUTH_REDIRECT_URIS")
                 or _config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS")
-                or _config_list(app, "MCP_OAUTH_DOUBAO_REDIRECT_URIS")
             ):
                 return jsonify(error="temporarily_unavailable"), 503
             try:

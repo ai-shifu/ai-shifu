@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 
 import click
+from redis.exceptions import RedisError
 
+from .mcp import oauth
+from .mcp.client_migration import persist_mcp_clients
 from .repair import repair_shifu_outline_structure
 
 
@@ -15,6 +18,17 @@ def register_shifu_commands(console: object, app: object) -> None:
     @console.group(name="shifu")
     def shifu_group() -> None:
         """Shifu maintenance commands for offline repair work."""
+
+    @shifu_group.command(name="persist-mcp-clients")
+    @click.option("--dry-run", is_flag=True, help="Count eligible registrations only.")
+    def persist_mcp_clients_command(dry_run: bool) -> None:
+        """Remove expiry from existing approved MCP client registrations."""
+        try:
+            counts = persist_mcp_clients(app, dry_run=dry_run)
+        except (oauth.GrantError, RedisError):
+            message = "Could not complete the migration. Check the MCP site and Redis."
+            raise click.ClickException(message) from None
+        click.echo(json.dumps(counts, sort_keys=True))
 
     @shifu_group.command(name="repair-outline-structure")
     @click.option(

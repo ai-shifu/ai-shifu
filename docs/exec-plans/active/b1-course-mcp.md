@@ -13,8 +13,8 @@ A teacher can connect the AI-Shifu WorkBuddy expert, authorize once, find or cre
 - [x] 2026-12-01 19:03 CST: Verify CLI-style import from WorkBuddy on the development site, open the preview, and verify both lesson bodies on the single unpublished draft.
 - [x] 2026-12-04 CST: Confirm the development database has no receipt table and remains on an earlier revision. Remove the two experimental bulk tools and their schema changes.
 - [ ] Read the development-site draft with the independent CLI after authorizing a development-site CLI profile.
-- [x] 2026-12-28 06:50 UTC: Verify long-lived Doubao registration, expiring user grants and both pilot migration paths in local API tests.
-- [ ] As of 2026-12-28 06:50 UTC, obtain the exact Doubao callbacks and complete target-site acceptance with an isolated teacher account.
+- [x] 2026-12-28 07:46 UTC: Verify reauthorization after a year of inactivity with the same signed client ID on HTTPS, loopback, WorkBuddy cloud and desktop. Exercise old and new API instances against an isolated shared store.
+- [ ] 2026-12-28 07:46 UTC: Preserve existing registrations during rollout and check an existing WorkBuddy installation and a fresh OAuth client on the target site.
 
 ## Surprises & Discoveries
 
@@ -24,7 +24,7 @@ WorkBuddy Desktop 5.11.3 loads the local expert and discovers OAuth successfully
 
 The original MCP bulk import failed on the development database because its receipt table was missing. The migration chain also includes removing a course column still read by other environments sharing that database. The revised B1 authoring path uses the deployed course tools that work with the existing schema.
 
-A pilot registered through the ordinary callback list keeps that policy until it registers again. Moving the callback before the new registration would cut off active users.
+An older installation can keep its client ID longer than the previous Redis registration lifetime. Even an installation with no recent activity needs its registration preserved before the entry expires.
 
 ## Decision Log
 
@@ -33,14 +33,14 @@ A pilot registered through the ordinary callback list keeps that policy until it
 - Use a site-specific resource identifier. Expose the individual course operations with the same per-operation write boundaries as the CLI and use the existing SQL schema. The WorkBuddy package coordinates these operations in order.
 - Require MCP lesson writes to supply the observed content revision. Check it against the current row under the course write lock, including when the newer content was saved by the same account. Course settings patches compare their baseline again after moderation. The existing web and CLI callers use their current save rules.
 - Perform the MCP text moderation checks before locking the course. A failed or stale write leaves the course draft intact, and a new outline and its optional body persist together.
-- Expire ordinary and WorkBuddy OAuth client registrations 30 days after their most recent registration or valid authorization request. Limit the site to 120 new Redis-backed registrations per hour. Allow browser discovery and token requests only for the site's configured origins.
-- Keep [Doubao public client IDs](https://open.doubao.com/document/plugin-docs-center/02-mcp/01-mcp-server/integration-and-development-spec) valid across idle periods. Derive each ID from the site resource and exact requested callback set. Client names are untrusted and do not create permanent Redis records. User consent, creator permissions, scope checks, revocation and all grant lifetimes remain the same.
+- Give every approved public client a non-expiring ID. Sign the client identity and exact callback digests for this resource using the existing application key. Check the current allowlist again on authorization, token exchange, refresh and access. User grants have their original expiry and revocation rules.
+- Keep a temporary Redis copy for old replicas and the existing registration budget of 120 new entries per hour. New replicas can authorize a signed ID without the copy. Only previously issued opaque IDs need permanent registration records. Keep browser discovery and token requests limited to the site's configured origins.
 
 ## Outcomes & Retrospective
 
 Automated checks cover permissions, discovery, draft creation and readback, and OAuth revocation. The cross-client test passed with the receipt table absent from the test database. WorkBuddy desktop authorization, course listing, draft creation, revision-aware lesson updates, and preview access passed on the development site. Course `106f54442d2c42aa97a85da1058d7f7a` had one chapter, two verified lesson bodies, and no published version. The receipt table was absent.
 
-Local API tests verified that a Doubao client ID survives the ordinary registration lifetime while expired user grants fail. Both a dedicated replacement callback and temporary overlap allowed pilots to reauthorize before retiring the original entry. Actual Doubao registration, browser return and course operations on the target site remain unverified.
+Local tests verified that the old API's WorkBuddy grants can be used and refreshed by the new API. A previous API instance could also authorize a new client using the temporary registration copy. An isolated migration preserved eligible registrations and skipped token keys and the new copies. Live rollout remains pending.
 
 ## Context and Orientation
 
@@ -57,25 +57,29 @@ Deploy both API and Web on the development branch, verify ingress and metadata, 
 3. Follow the resource metadata URL from the unauthenticated `/api/mcp` challenge and verify OAuth discovery. Configure WorkBuddy to use the HTTPS MCP endpoint.
 4. For the local expert whose MCP server key is `ai-shifu`, add `workbuddy://workbuddy/mcp/custom-mcp%3Aai-shifu/oauth/callback` to the development API service's `MCP_OAUTH_REDIRECT_URIS`. Keep the WorkBuddy cloud HTTPS settings if that flow is also needed.
 
-### Doubao rollout
+### Existing site upgrade
 
-**First installation.** Obtain the exact HTTPS callbacks from Doubao. Set `MCP_OAUTH_DOUBAO_REDIRECT_URIS` to those comma-separated values only. It defaults to empty. Reserve these callbacks for Doubao and keep them separate from the ordinary and WorkBuddy allowlists. A registration may request one to eight of these callbacks. Mixed registrations fail. Adding callbacks does not expand an existing ID.
+Keep the current public origin, shared Redis, application `SECRET_KEY` and callback settings consistent across replicas. Add new clients' approved HTTPS callback URLs to `MCP_OAUTH_REDIRECT_URIS` alongside existing entries. Preserve the WorkBuddy host and desktop settings.
 
-**Existing pilot on the ordinary allowlist.** A saved ordinary client ID keeps its original policy and expiration. Removing its callback immediately blocks new authorizations with that callback, refresh and access for the affected grants. Migrate before removing anything.
+From `src/api` with the site's configuration, run the new command before existing registrations expire. Inspect the dry run first. Repeat after the last older replica leaves service because an older replica can reapply a 30-day timeout.
 
-1. Keep the pilot's current entry in `MCP_OAUTH_REDIRECT_URIS`. Prefer a new dedicated HTTPS callback for Doubao. If the exact same callback must be reused, first confirm that no other client depends on it. List it in both settings only during migration. New registrations for that address use the Doubao policy immediately.
-2. Have each pilot installation register again, store the new client ID and obtain fresh user consent. Reauthorizing with the saved ID alone leaves the installation on the ordinary policy. Verify course access and refresh with the new client and check that other clients still work. If registration cannot be repeated, leave the ordinary entry in place and coordinate the cutover with Doubao.
-3. Once every affected pilot has switched, remove only the obsolete ordinary entry. Verify that the new authorization still works and the old ID and grants no longer work with the retired callback. Never add a fallback between the policies.
+```sh
+flask --app app.py console shifu persist-mcp-clients --dry-run
+flask --app app.py console shifu persist-mcp-clients
+flask --app app.py console shifu persist-mcp-clients --dry-run
+```
 
-Verify the configured site's discovery response, public client registration (authentication method `none`), PKCE S256, the exact MCP `resource` on authorization, token exchange and refresh, and the browser return flow in Doubao. Use an isolated teacher account with sample activity and sufficient credits. List courses, read learning data, create and read back an unpublished draft, then verify revocation. Confirm these steps on the target site before submitting to the store.
+The final dry run should show zero eligible entries. The command scans the current site's client keys, checks the historical ID against its saved metadata and keeps only existing registrations with an approved callback. It leaves grants and signed ID caches untouched. Valid authorization or re-registration also removes the old timeout for that individual client.
 
 ## Validation and Acceptance
 
-Run `tests/service/shifu/test_course_mcp.py` from the API checkout. The cross-client test runs a stepped MCP import and an independent CLI import against a schema without the receipt table. In WorkBuddy, cancel the first attempt, connect again, list courses, create a two-lesson draft, inspect its preview and read both lessons in the independent CLI. Interrupt between steps, read the draft and resume using its course BID. Check refresh, revocation and access as an unrelated account.
+Run `tests/service/shifu/test_course_mcp.py` and `tests/service/shifu/test_mcp_client_migration.py` from the API checkout. Check an existing installation before registering a new one. Verify user consent after token expiry, refresh, revocation and removal of a formerly approved callback. The cross-client test runs a stepped MCP import and an independent CLI import against a schema without the receipt table. In WorkBuddy, cancel the first attempt, connect again, list courses, create a two-lesson draft, inspect its preview and read both lessons in the independent CLI. Interrupt between steps, read the draft and resume using its course BID. Check refresh, revocation and access as an unrelated account.
 
 ## Idempotence and Recovery
 
-Each successful CLI-style write persists before the next step. After a later failure, use the course BID and read the draft before resuming. After an uncertain create response, resolve the course before attempting another create. Grant handles live in the site's existing Redis, and clearing that store requires reconnection. Clear all three callback allowlists to disable MCP access.
+Each successful CLI-style write persists before the next step. After a later failure, use the course BID and read the draft before resuming. After an uncertain create response, resolve the course before attempting another create. Grant handles live in the site's existing Redis, and clearing that store requires reconnection. Clear both callback allowlists to disable MCP access.
+
+Existing opaque IDs depend on Redis persistence. Registrations lost before migration cannot be recovered from the ID alone. Register again if the record was already gone. A change of signing key or public origin also requires fresh registration for signed IDs. During a rollback the previous API can read a signed ID only while its temporary copy exists. Restore a compatible version or re-register if that copy expired. Repeat the migration after returning to the new API.
 
 ## Interfaces and Dependencies
 
