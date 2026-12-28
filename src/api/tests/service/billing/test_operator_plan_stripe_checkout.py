@@ -186,6 +186,7 @@ def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
     def create_across_deadline(*, request: object, app: Flask) -> object:
         after_deadline = deadline + timedelta(seconds=31 if lease_lost else 1)
         monkeypatch.setattr(checkout, "now_utc", lambda: after_deadline)
+        monkeypatch.setattr(checkout_replacement, "now_utc", lambda: after_deadline)
         monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: after_deadline)
         if lease_lost:
             key = checkout.subscription_checkout_lock_key(app, "creator-1")
@@ -225,7 +226,7 @@ def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
 
 
 def test_expired_upgrade_allows_grant_but_cannot_be_reopened_over_it(
-    billing_write_client: dict[str, object],
+    billing_write_client: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, client = billing_write_client["app"], billing_write_client["client"]
     _grant(app, "current")
@@ -235,7 +236,21 @@ def test_expired_upgrade_allows_grant_but_cannot_be_reopened_over_it(
         bill_order_bid=pending["data"]["bill_order_bid"]
     ).one()
     order.expires_at = now_utc() - timedelta(seconds=1)
+    session_id = order.provider_reference_id
     db.session.commit()
+    provider = checkout_replacement.get_payment_provider("stripe")
+    monkeypatch.setattr(
+        provider,
+        "retrieve_checkout_session",
+        Mock(
+            return_value={
+                "id": session_id,
+                "status": "expired",
+                "payment_status": "unpaid",
+            }
+        ),
+    )
+    patch_order_payment_provider(monkeypatch, lambda _: provider)
     assert _grant(app, "queued").effective_mode == "after_current"
 
     # Simulate a checkout saved before the two operations became exclusive.
@@ -278,3 +293,63 @@ def test_payable_stripe_session_outlives_local_checkout_timeout(
     with pytest.raises(AppError) as exc:
         _grant(app, "queued")
     assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+
+
+@pytest.mark.parametrize(
+    ("status", "payment_status"),
+    [
+        ("complete", "paid"),
+        ("open", "unpaid"),
+        ("unreachable", ""),
+        ("expired", "unpaid"),
+    ],
+)
+def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
+    billing_write_client: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    payment_status: str,
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    _grant(app, "current")
+    pending = _upgrade(client)
+    assert pending["code"] == 0
+    bid = pending["data"]["bill_order_bid"]
+    order = BillingOrder.query.filter_by(bill_order_bid=bid).one()
+    session_id = order.provider_reference_id
+    order.expires_at = now_utc() - timedelta(hours=1)
+    order.metadata_json = {
+        **order.metadata_json,
+        "checkout": {
+            **order.metadata_json["checkout"],
+            "expires_at": to_utc_iso(now_utc() - timedelta(seconds=1)),
+        },
+    }
+    db.session.commit()
+    client.post(
+        f"/api/billing/orders/{bid}/checkout",
+        json={"channel": "checkout_session"},
+    )
+    db.session.refresh(order)
+    assert order.status == BILLING_ORDER_STATUS_TIMEOUT
+    provider = checkout_replacement.get_payment_provider("stripe")
+    probes = []
+
+    def retrieve(*, session_id: str, app: Flask) -> dict:
+        assert app is billing_write_client["app"]
+        probes.append((session_id, db.session().in_transaction()))
+        if status == "unreachable":
+            raise TimeoutError
+        return {"id": session_id, "status": status, "payment_status": payment_status}
+
+    monkeypatch.setattr(provider, "retrieve_checkout_session", retrieve)
+    patch_order_payment_provider(monkeypatch, lambda _: provider)
+    if status == "expired":
+        assert _grant(app, "queued").effective_mode == "after_current"
+        assert CreditWallet.query.one().reserved_credits > 0
+    else:
+        with pytest.raises(AppError) as exc:
+            _grant(app, "queued")
+        assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+        assert CreditWallet.query.one().reserved_credits == 0
+    assert probes == [(session_id, False)]

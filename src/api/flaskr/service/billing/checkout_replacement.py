@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from flaskr.common.public_urls import build_stripe_billing_result_url
-from flaskr.dao import db
+from flaskr.dao import db, uow
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import raise_error
 from flaskr.service.common.native_payment_status import (
@@ -34,7 +34,7 @@ from .payment_policy import (
 from .primitives import coerce_datetime
 from .primitives import normalize_bid as _normalize_bid
 from .provider_checkout import build_checkout_response_payload, inject_billing_query
-from .queries import load_billing_order_by_bid
+from .queries import load_billing_order_by_bid, load_primary_active_subscription
 from .serializers import (
     resolve_billing_order_payment_mode as _resolve_billing_order_payment_mode,
 )
@@ -200,35 +200,80 @@ def stored_stripe_checkout_session_id(order: BillingOrder) -> str:
     )
 
 
-def has_pending_stripe_upgrade(subscription_bid: str, *, as_of: datetime) -> bool:
-    """Protect a payable upgrade while the operator holds the subscription lock."""
-    orders = (
-        BillingOrder.query.filter(
-            BillingOrder.deleted == 0,
-            BillingOrder.subscription_bid == subscription_bid,
-            BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
-            BillingOrder.payment_provider == STRIPE_PROVIDER,
-            BillingOrder.status.in_(
-                (BILLING_ORDER_STATUS_PENDING, BILLING_ORDER_STATUS_TIMEOUT)
-            ),
-        )
-        .populate_existing()
-        .with_for_update()
-        .all()
+def _stripe_upgrade_sessions(
+    subscription_bid: str, *, as_of: datetime, for_update: bool
+) -> set[str] | None:
+    """Return stale session IDs, or None while a checkout is still live."""
+    query = BillingOrder.query.filter(
+        BillingOrder.deleted == 0,
+        BillingOrder.subscription_bid == subscription_bid,
+        BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+        BillingOrder.payment_provider == STRIPE_PROVIDER,
+        BillingOrder.status.in_(
+            (BILLING_ORDER_STATUS_PENDING, BILLING_ORDER_STATUS_TIMEOUT)
+        ),
     )
-    for order in orders:
+    if for_update:
+        query = query.populate_existing().with_for_update()
+    session_ids = set()
+    for order in query.all():
         if order.status == BILLING_ORDER_STATUS_PENDING:
             if not is_billing_order_expired(order, now=as_of):
-                return True
+                return None
         elif order.failure_code != "timeout":
             continue
-        # A local timeout does not close Stripe Checkout. A still-open session
-        # can settle via webhook and switch this subscription to Stripe.
         session = _as_plain_dict(_as_plain_dict(order.metadata_json).get("checkout"))
         expires_at = coerce_datetime(session.get("expires_at"))
         if expires_at is not None and expires_at > as_of:
-            return True
-    return False
+            return None
+        session_id = stored_stripe_checkout_session_id(order)
+        if session_id:
+            session_ids.add(session_id)
+    return session_ids
+
+
+def confirmed_expired_upgrade_sessions(app: Flask, creator_bid: str) -> set[str]:
+    """Verify expired unpaid Stripe sessions without holding a DB transaction."""
+    if uow.in_unit_of_work():
+        # A nested caller cannot release its transaction for a provider read.
+        # The final locked check will reject any unverified session.
+        return set()
+    with unit_of_work():
+        now = now_utc()
+        subscription = load_primary_active_subscription(creator_bid, as_of=now)
+        if subscription is None or subscription.billing_provider == STRIPE_PROVIDER:
+            return set()
+        session_ids = _stripe_upgrade_sessions(
+            subscription.subscription_bid, as_of=now, for_update=False
+        )
+
+    confirmed: set[str] = set()
+    for session_id in session_ids or ():
+        try:
+            session = _as_plain_dict(
+                get_payment_provider(STRIPE_PROVIDER).retrieve_checkout_session(
+                    session_id=session_id, app=app
+                )
+            )
+        except Exception:
+            app.logger.warning("Could not verify Stripe upgrade before plan grant")
+            break
+        if (
+            session.get("id") != session_id
+            or session.get("status") != "expired"
+            or session.get("payment_status") != "unpaid"
+        ):
+            break
+        confirmed.add(session_id)
+    return confirmed
+
+
+def has_pending_stripe_upgrade(
+    subscription_bid: str, *, as_of: datetime, confirmed_expired: set[str]
+) -> bool:
+    """Recheck ownership of every unresolved upgrade under the grant lock."""
+    sessions = _stripe_upgrade_sessions(subscription_bid, as_of=as_of, for_update=True)
+    return sessions is None or not sessions.issubset(confirmed_expired)
 
 
 def reconcile_stored_stripe_checkout_before_replacement(
