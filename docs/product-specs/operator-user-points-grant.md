@@ -100,9 +100,9 @@ reports the resolved `effective_mode`, `current_period_start_at` and
 window. The existing restriction on provider-managed plans still applies.
 
 The dialog echoes the bootstrap date as `expected_deferred_start_at`,
-including an explicit null when there was no plan. A changed date or
-different eligibility returns `manualPlanGrantTimingChanged` before any
-write. Reopen the dialog to confirm the new dates. Clients that omit this
+including an explicit null when there was no plan. A changed date, including
+a change to or from null, returns `manualPlanGrantTimingChanged` before a
+grant is saved. Reopen the dialog to confirm the new dates. Clients that omit this
 field still use the current server state. An idempotent replay returns the
 original order even when its creation changed the queue.
 
@@ -120,8 +120,10 @@ preorder first, followed by the reward and the new package.
 
 A Stripe upgrade would transfer renewal control to Stripe. Block that
 checkout and any reopen until all scheduled operator plans have started.
-Conversely, wait for a payable Stripe upgrade to settle or expire before
-reserving a new grant. Native one-time upgrades can keep the queue.
+Even with an unchanged date, a pending Stripe upgrade can return
+`subscriptionCheckoutBusy` when reserving a new grant. A provider-managed
+subscription returns `adminPlanGrantProviderManagedConflict`. Native
+one-time upgrades can keep the queue.
 
 ## Credit Accounting and Display
 
