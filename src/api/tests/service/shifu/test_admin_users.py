@@ -4627,6 +4627,37 @@ def test_package_grant_route_stacks_periods_and_replays_original_window(
         assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 2
 
 
+def test_grant_rejects_a_zero_credit_plan_before_settlement(
+    app: object, package_grant_user: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.billing import manual_plan_grants
+
+    def unexpected_settlement(*_args: object) -> bool:
+        message = "A plan without credits cannot be settled"
+        raise AssertionError(message)
+
+    monkeypatch.setattr(
+        manual_plan_grants, "grant_paid_order_credits", unexpected_settlement
+    )
+    with app.app_context():
+        product_bid = "bill-product-plan-monthly"
+        BillingProduct.query.filter_by(product_bid=product_bid).one().credit_amount = 0
+        db.session.commit()
+        with pytest.raises(AppError) as exc:
+            _grant_package(
+                app,
+                package_grant_user,
+                AdminOperationUserPackageGrantRequestDTO(
+                    request_id="zero-credit-plan", product_bid=product_bid
+                ),
+            )
+        assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantFailed"]
+        assert not BillingOrder.query.filter_by(creator_bid=package_grant_user).count()
+        assert not BillingSubscription.query.filter_by(
+            creator_bid=package_grant_user
+        ).count()
+
+
 def test_package_grant_checks_the_preview_before_writing_but_after_replay(
     app: object, test_client: object, package_grant_user: str
 ) -> None:

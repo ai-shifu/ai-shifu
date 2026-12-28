@@ -44,6 +44,7 @@ from .plan_grant_schedule import (
     next_plan_grant_start,
 )
 from .primitives import normalize_bid as _normalize_bid
+from .primitives import quantize_credit_amount
 from .queries import (
     extract_resolved_order_cycle_end_at,
     extract_resolved_order_cycle_start_at,
@@ -256,6 +257,10 @@ def grant_manual_plan_to_user(
                 )
                 if product is None:
                     raise_param_error("product_bid")
+                # Paid-order settlement cannot activate or reserve a plan
+                # with no credits. Reject it before creating any billing rows.
+                if quantize_credit_amount(product.credit_amount) <= 0:
+                    raise_error("server.billing.manualPlanGrantFailed")
 
                 existing_subscription = _load_primary_active_subscription(
                     normalized_user_bid, as_of=now_utc(), for_update=True
