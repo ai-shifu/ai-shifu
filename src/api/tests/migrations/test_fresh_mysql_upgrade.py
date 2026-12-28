@@ -817,9 +817,14 @@ def test_mysql_outline_prompt_migration_recovers_between_alters() -> None:
         _drop_temp_database(base_uri, database_name)
 
 
-@pytest.mark.parametrize("starting_revision", ["cd0e94cc68b1", "98954a1483d0"])
+@pytest.mark.parametrize(
+    "starting_revision",
+    ["cd0e94cc68b1", "98954a1483d0", "90d978906df5", "4d717f6a35dc"],
+)
 def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) -> None:
-    """Both deployed histories converge without interpreting physical IDs as slots."""
+    """Preserve explicit settings and never interpret physical IDs as slots."""
+    has_settings = starting_revision == "4d717f6a35dc"
+    expected_settings = (1, "3") if has_settings else (0, "1")
     base_uri = _get_base_mysql_uri()
     temp_uri, database_name = _create_temp_database(base_uri)
     env = {**os.environ, "SQLALCHEMY_DATABASE_URI": temp_uri}
@@ -857,6 +862,8 @@ def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) ->
                 }
                 if starting_revision == "98954a1483d0":
                     row["dictation_model"] = "openai/synthetic-prototype"
+                if has_settings:
+                    row.update(dictation_enabled=1, dictation_model_slot="3")
                 # Supply placeholders for older columns lacking SQL defaults.
                 for column in courses.columns:
                     if column.primary_key or column.nullable or column.server_default:
@@ -885,7 +892,7 @@ def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) ->
                         courses.c.dictation_enabled,
                         courses.c.dictation_model_slot,
                     )
-                ).one() == ("Keep course", "2", "4", 0, "1")
+                ).one() == ("Keep course", "2", "4", *expected_settings)
     finally:
         engine.dispose()
         _drop_temp_database(base_uri, database_name)
