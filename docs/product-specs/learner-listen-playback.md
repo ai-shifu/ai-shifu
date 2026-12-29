@@ -30,8 +30,10 @@ A failed text question and its attachments belong to the original course,
 lesson and slide. Restore them immediately only if the learner is still there
 and has not edited the composer since sending. Keep later edits, including
 an intentional clear. A deferred draft can return when the learner revisits
-its slide with an empty composer. Each slide retains at most one failed draft
-in the mounted player. Reloading or unmounting discards these drafts.
+its slide with an empty composer. Accepting a new question on that slide
+discards its previous deferred draft before the response arrives. Questions
+on other slides keep their own drafts. Reloading or unmounting discards
+all drafts.
 
 ### `learner_follow_up_draft_restored`
 

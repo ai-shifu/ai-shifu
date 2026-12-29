@@ -2111,6 +2111,70 @@ describe('AskBlock', () => {
       },
     );
 
+    it.each(['pending', 'successful'])(
+      'does not revive a deferred draft after a newer send on that slide is %s',
+      async state => {
+        const slideA = listenAsk({ elementBid: 'element-a' });
+        const slideB = listenAsk({ elementBid: 'element-b' });
+        const { rerender, container } = render(slideA);
+        mockUploadLearnerImage.mockResolvedValueOnce(
+          '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png',
+        );
+        fireEvent.change(container.querySelector('input[type=file]')!, {
+          target: {
+            files: [new File(['image'], 'old.png', { type: 'image/png' })],
+          },
+        });
+        await screen.findByRole('img', { name: 'uploaded image' });
+        await sendQuestion('Old question');
+        rerender(slideB);
+        await failActiveRun();
+        fireEvent.change(screen.getByLabelText('ask-input'), {
+          target: { value: 'New question' },
+        });
+        rerender(slideA);
+        fireEvent.click(screen.getByRole('button', { name: 'send' }));
+        expect(mockGetRunMessage.mock.calls[1]?.[3]).toMatchObject({
+          input: 'New question',
+          reload_element_bid: 'element-a',
+        });
+        if (state === 'successful') {
+          await act(async () => {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.TEXT_END,
+              is_terminal: true,
+            });
+          });
+        }
+
+        mockTrackEvent.mockClear();
+        rerender(slideB);
+        rerender(slideA);
+        expect(screen.getByLabelText('ask-input')).toHaveValue('');
+        expect(
+          screen.queryByRole('img', { name: 'uploaded image' }),
+        ).not.toBeInTheDocument();
+        expect(mockTrackEvent).not.toHaveBeenCalled();
+      },
+    );
+
+    it('preserves a deferred question when another slide sends successfully', async () => {
+      const slideA = listenAsk({ elementBid: 'element-a' });
+      const { rerender } = render(slideA);
+      await sendQuestion('Question for A');
+      rerender(listenAsk({ elementBid: 'element-b' }));
+      await failActiveRun();
+      await sendQuestion('Question for B');
+      await act(async () => {
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: true,
+        });
+      });
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue('Question for A');
+    });
+
     it('keeps a deliberate clear while the original question is in flight', async () => {
       render(listenAsk({ elementBid: 'element-a' }));
       await sendQuestion('Original question');

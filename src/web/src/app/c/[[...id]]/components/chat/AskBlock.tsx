@@ -425,6 +425,9 @@ export default function AskBlock({
       },
     ]);
 
+    // A new accepted send supersedes only this target's deferred draft.
+    // If it fails, rollback can save the new question instead.
+    failedDraftsRef.current.delete(askTargetKey);
     const submittedAtRevision = draftEditRevision.current;
     setInputValue('');
     restoredFailedDraftRef.current = false;
