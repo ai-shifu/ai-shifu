@@ -387,12 +387,17 @@ def test_loop_setup_failure_is_reported_and_releases_capacity(
     assert bridge._InFlight.count == before
 
 
+@pytest.mark.parametrize(
+    "yield_on_cancel", [False, True], ids=["blocked", "final-event"]
+)
 def test_close_while_the_buffer_is_full_reaches_generator_cleanup(
     monkeypatch: pytest.MonkeyPatch,
+    yield_on_cancel: bool,
 ) -> None:
-    """A producer waiting for room must still accept cancellation."""
+    """Closing must release capacity even if the source yields after cancellation."""
     import threading
 
+    before = bridge._InFlight.count
     monkeypatch.setattr(bridge, "BUFFER_LIMIT", 1)
     full = threading.Event()
     closed = threading.Event()
@@ -402,7 +407,13 @@ def test_close_while_the_buffer_is_full_reaches_generator_cleanup(
             yield 0
             yield 1
             full.set()
-            yield 2
+            if yield_on_cancel:
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    yield 2
+            else:
+                yield 2
         finally:
             closed.set()
 
@@ -413,3 +424,4 @@ def test_close_while_the_buffer_is_full_reaches_generator_cleanup(
     finally:
         stream.close()
     assert closed.is_set()
+    assert bridge._InFlight.count == before

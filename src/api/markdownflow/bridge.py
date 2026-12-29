@@ -157,7 +157,12 @@ def _iter_turn(
                             space = asyncio.Event()
                             stream.wake = partial(loop.call_soon_threadsafe, space.set)
                             try:
-                                if stream.events.qsize() >= BUFFER_LIMIT:
+                                # A source can catch cancellation and yield one last
+                                # event. A disconnected reader cannot make room for it.
+                                if (
+                                    not stream.stop.requested
+                                    and stream.events.qsize() >= BUFFER_LIMIT
+                                ):
                                     await space.wait()
                             finally:
                                 stream.wake = None
