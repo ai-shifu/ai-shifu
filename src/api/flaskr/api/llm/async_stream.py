@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 
 _BUFFER_SIZE = 32
+_FRAMES_PER_TURN = 8
 
 
 class _Worker:
@@ -234,6 +235,7 @@ class LessonStream:
                 self._opened = True
                 self._changed.notify()
             first = before_text = True
+            frames_this_turn = 0
             async for frame in stream:
                 session.received()
                 # A disconnect can leave the last report in either the queue
@@ -258,18 +260,27 @@ class LessonStream:
                     )
                     if self._paused:
                         self._space.clear()
+                frames_this_turn += 1
                 if self._paused:
                     first = False
                     await self._space.wait()
+                    frames_this_turn = 0
+                elif frames_this_turn >= _FRAMES_PER_TURN:
+                    # A buffered SDK iterator may never suspend, even as the
+                    # gateway drains the queue. Give other lessons a turn.
+                    await asyncio.sleep(0)
+                    frames_this_turn = 0
         finally:
             # A disconnect during SDK cleanup must not cancel the close itself.
             self._active = None
             if session is not None:
                 # LiteLLM strips usage from intermediate chunks and can be
                 # interrupted before yielding its final usage frame.
-                if self.latest_usage is None:
-                    self.latest_usage = session.reported_usage()
-                await session.close()
+                try:
+                    if self.latest_usage is None:
+                        self.latest_usage = await session.reported_usage()
+                finally:
+                    await session.close()
         # A successful close can wake the consumer now. The cross-thread
         # future completes on a later loop turn, behind other requests.
         # Leave errors and cancellation to the future and its wakeup.

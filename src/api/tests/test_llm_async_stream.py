@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from contextvars import ContextVar
 from threading import Event
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 from flaskr.api import llm
-from flaskr.api.llm import async_stream
+from flaskr.api.llm import async_stream, sdk_stream
 from flaskr.api.llm.async_stream import LessonStream
 
 from tests.common.fixtures.llm_routes import install_llm_routes
@@ -299,6 +300,80 @@ def test_concurrent_streams_keep_their_context_and_sdk_task(
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert list(pool.map(read, ("a", "b"))) == [["a"] * 5, ["b"] * 5]
     assert sorted(closed) == sorted(opened) == ["a", "b"]
+
+
+def test_a_ready_lesson_can_progress_during_a_competing_burst(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A busy reader must share the loop even before its buffer fills."""
+    ready = asyncio.Event()
+    reads = []
+    observed = []
+
+    async def completion(*, model: str) -> AsyncIterator[str]:
+        async def reply() -> AsyncIterator[str]:
+            if model == "other":
+                await ready.wait()
+                observed.append(len(reads))
+                yield "answer"
+                return
+            yield "first"
+            ready.set()
+            # All frames are immediately available, fewer than the buffer limit.
+            for index in range(24):
+                reads.append(index)
+                yield str(index)
+
+        return reply()
+
+    monkeypatch.setattr(llm.litellm, "acompletion", completion)
+    with closing(LessonStream(None, model="other")) as other:
+        busy = list(LessonStream(None, model="busy"))
+        assert list(other) == ["answer"]
+    assert busy == ["first", *(str(index) for index in range(24))]
+    assert 0 < observed[0] < len(reads)
+
+
+def test_slow_usage_recovery_does_not_block_another_lesson(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The next request can finish while the SDK scans an earlier response."""
+    from litellm.types.utils import Usage
+
+    started, release = Event(), Event()
+    report = Usage(prompt_tokens=9, completion_tokens=3, total_tokens=12)
+
+    class ReportingStream:
+        aclose = AsyncMock()
+
+        async def __aiter__(self) -> AsyncIterator[str]:
+            yield "first"
+
+        def final_usage(self) -> Usage:
+            started.set()
+            assert release.wait(timeout=5)
+            return report
+
+    async def other() -> AsyncIterator[str]:
+        yield "answer"
+
+    first = ReportingStream()
+    monkeypatch.setattr(sdk_stream, "_sdk_types", lambda: (ReportingStream, None, None))
+    monkeypatch.setattr(
+        llm.litellm, "acompletion", AsyncMock(side_effect=[first, other()])
+    )
+    stream = LessonStream(None)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        result = pool.submit(list, stream)
+        try:
+            assert started.wait(3)
+            peer = pool.submit(lambda: list(LessonStream(None)))
+            assert peer.result(timeout=2) == ["answer"]
+        finally:
+            release.set()
+        assert result.result(timeout=3) == ["first"]
+    assert stream.latest_usage is report
+    first.aclose.assert_awaited_once()
 
 
 def test_completed_stream_does_not_wait_for_the_next_request(

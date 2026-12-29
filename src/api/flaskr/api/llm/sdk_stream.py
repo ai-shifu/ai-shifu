@@ -31,6 +31,10 @@ if TYPE_CHECKING:
 
 _MAX_LINES = 384
 _MAX_CHARS = 64 * 1024
+# Keep small packets inline. Larger bursts can require many JSON decodes
+# or a large payload even when there are only a few lines.
+_INLINE_LINES = 32
+_INLINE_CHARS = 16 * 1024
 _BURST_SECONDS = 0.002
 _CALLBACKS = (
     "callbacks",
@@ -211,13 +215,13 @@ class _ReadAhead:
         self.enabled = False
         self.join: Callable[[list[Frame]], list[Frame]] = join_ready_text
         self._pending: list[Frame] = []
+        self._pending_chars = 0
         self._ready = asyncio.Event()
         self._space = asyncio.Event()
         self._output: AsyncGenerator[Frame, None] | None = None
         self._response: httpx.Response | httpx2.Response | None = None
 
     async def _read(self, source: AsyncGenerator[Frame, None]) -> None:
-        size = 0
         terminal = False
         try:
             async with aclosing(source):
@@ -227,11 +231,10 @@ class _ReadAhead:
                     if self._output is None:
                         break
                     if not self._pending:
-                        size = 0
                         self._ready.set()
                     self._pending.append(frame)
                     data = frame if isinstance(frame, str) else frame.data
-                    size += len(data)
+                    self._pending_chars += len(data)
                     # The SDK stops at [DONE]. A later body read is unused and
                     # can fail after a complete answer.
                     if data.strip() in {"[DONE]", "data: [DONE]"} or data.startswith(
@@ -242,7 +245,7 @@ class _ReadAhead:
                     if (
                         not self.enabled
                         or len(self._pending) >= _MAX_LINES
-                        or size >= _MAX_CHARS
+                        or self._pending_chars >= _MAX_CHARS
                     ):
                         self._space.clear()
                         await self._space.wait()
@@ -285,7 +288,14 @@ class _ReadAhead:
                         if len(self._pending) == count or loop.time() >= deadline:
                             break
                 batch, self._pending = self._pending, []
-                for frame in self.join(batch):
+                chars, self._pending_chars = self._pending_chars, 0
+                if len(batch) > _INLINE_LINES or chars > _INLINE_CHARS:
+                    # The detached batch belongs only to this request. Keep
+                    # SDK and HTTP iteration on their original loop and task.
+                    frames = await asyncio.to_thread(self.join, batch)
+                else:
+                    frames = self.join(batch)
+                for frame in frames:
                     yield frame
         finally:
             self._output = None
@@ -385,7 +395,7 @@ class StreamSession:
                 self._bind(adapter)
             reader.enabled = bool(self.stream.response_uptil_now)
 
-    def reported_usage(self) -> Usage | None:
+    async def reported_usage(self) -> Usage | None:
         """Read only reports already stored by the pinned SDK, without rebuilding."""
         sdk = _sdk_types()
         if sdk is not None and type(self.stream) is sdk[0]:
@@ -393,7 +403,8 @@ class StreamSession:
             with suppress(Exception):
                 from litellm.types.utils import Usage
 
-                usage = self.stream.final_usage()
+                # This scans all captured chunks, including on disconnect.
+                usage = await asyncio.to_thread(self.stream.final_usage)
                 if type(usage) is Usage:
                     return usage
         return None

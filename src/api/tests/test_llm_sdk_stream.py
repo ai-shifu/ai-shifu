@@ -555,6 +555,63 @@ def test_read_failure_follows_the_available_frames() -> None:
     asyncio.run(asyncio.wait_for(scenario(), timeout=3))
 
 
+@pytest.mark.parametrize(
+    "batch",
+    [["data: x", ""] * 32, ["data: " + "x" * 32768, "", "data: y", ""]],
+    ids=["many-lines", "large-payload"],
+)
+@pytest.mark.parametrize("cancel", [False, True], ids=["complete", "disconnect"])
+def test_large_batches_leave_the_sdk_loop_free(batch: list[str], cancel: bool) -> None:
+    """Other tasks can run while this request is combining buffered events."""
+    release, finished = threading.Event(), threading.Event()
+
+    async def scenario() -> None:
+        started = asyncio.Event()
+        closed = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        reader = sdk._ReadAhead()
+
+        async def source() -> AsyncIterator[str]:
+            try:
+                yield "first"
+                for frame in batch:
+                    yield frame
+                if cancel:
+                    await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+        def join(frames: list[str]) -> list[str]:
+            if frames != ["first"]:
+                loop.call_soon_threadsafe(started.set)
+                release.wait(timeout=3)
+                finished.set()
+            return sdk.join_ready_text(frames)
+
+        reader.join = join
+        async with aclosing(reader.events(source())) as output:
+            assert await anext(output) == "first"
+            reader.enabled = True
+            pull = asyncio.create_task(anext(output))
+            try:
+                await started.wait()
+                if cancel:
+                    pull.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await pull
+                    assert closed.is_set()
+                    assert not finished.is_set()
+                else:
+                    assert not finished.is_set()
+                    release.set()
+                    assert await pull == batch[0]
+                    assert [item async for item in output] == batch[1:]
+            finally:
+                release.set()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
 def test_reader_drains_progressing_reads_and_flushes_on_idle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
