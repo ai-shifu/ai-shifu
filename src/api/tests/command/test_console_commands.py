@@ -501,3 +501,4 @@ def test_bootstrap_admin_with_configured_password_does_not_print_it(
     assert result.exit_code == 0
     assert "Username: admin" in result.output
     assert "Password: the value of BOOTSTRAP_ADMIN_PASSWORD" in result.output
+    assert "If you remove it before the first sign-in" in result.output

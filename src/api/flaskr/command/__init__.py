@@ -42,8 +42,9 @@ def _print_admin_credentials(app: Flask, result: "BootstrapAdminResult") -> None
     if result.password_from_config:
         password_lines = [
             "  Password: the value of BOOTSTRAP_ADMIN_PASSWORD",
-            "Sign in with password login. Remove BOOTSTRAP_ADMIN_PASSWORD",
-            "from the environment once you no longer need it.",
+            "Sign in with password login, then remove BOOTSTRAP_ADMIN_PASSWORD",
+            "from the environment. If you remove it before the first sign-in,",
+            "the next start replaces this password with a random one.",
         ]
     else:
         password_lines = [

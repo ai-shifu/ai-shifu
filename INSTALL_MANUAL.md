@@ -628,7 +628,6 @@ courses.
 
 If the installation already has an administrator, no `admin` account is
 created and no password is printed: sign in with that administrator's account.
-An existing password is never replaced.
 
 - Development stack: from the `docker` directory, read the password with
   `docker compose -f docker-compose.dev.yml logs ai-shifu-api-dev`.
@@ -645,12 +644,13 @@ An existing password is never replaced.
   example `phone,password`; after changing it, run `docker compose up -d` from
   the `docker` directory.
 - To choose the password yourself, set `BOOTSTRAP_ADMIN_PASSWORD` before the
-  first start. It needs 8 or more characters with a letter and a digit, and it
-  is never printed. If the value breaks that rule, the application still starts
-  but no `admin` account exists, and the API container log shows
-  `bootstrap_admin: failed`. Correct the value in `docker/.env` and run
-  `docker compose up -d` again from the `docker` directory; `docker restart`
-  does not read the new value.
+  first start, and keep it set until you have signed in; without it, the next
+  start replaces your password with a random one. It needs 8 or more characters
+  with a letter and a digit, and it is never printed. If the value breaks that
+  rule, the application still starts but no `admin` account exists, and the API
+  container log shows `bootstrap_admin: failed`. Correct the value in
+  `docker/.env` and run `docker compose up -d` again from the `docker`
+  directory; `docker restart` does not read the new value.
 
 ### Local Demo Login
 

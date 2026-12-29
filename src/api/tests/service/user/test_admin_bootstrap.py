@@ -265,6 +265,20 @@ def test_configured_password_replaces_an_unused_one_once(
     assert _login(test_client, "admin", "Configured1Password")["code"] == 0
 
 
+def test_removing_the_configured_password_before_sign_in_generates_one(
+    app: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_password(monkeypatch, "Chosen1Password")
+    assert _bootstrap(app).password_from_config is True
+    _configure_password(monkeypatch, "")
+
+    result = _bootstrap(app)
+
+    assert result.reason == "password_replaced"
+    assert result.password
+    assert result.password_from_config is False
+
+
 def test_rejected_configured_password_keeps_the_unused_one(
     app: object, test_client: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
