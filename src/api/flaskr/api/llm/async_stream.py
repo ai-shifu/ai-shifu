@@ -201,6 +201,7 @@ class LessonStream:
         self._changed = threading.Condition()
         self._ready: list[ModelResponseStream] = []
         self.latest_usage: Usage | None = None
+        self.interrupted = False
         self._opened = False
         self._finished = False
         self._result_observed = False
@@ -276,6 +277,18 @@ class LessonStream:
             self._finished = True
             self._changed.notify()
 
+    def _check_cancelled(self) -> None:
+        if self._cancelled is None:
+            return
+        # Cleanup can replace a cancellation or deadline with its own error.
+        try:
+            self.interrupted = self._cancelled()
+        except BaseException:
+            self.interrupted = True
+            raise
+        if self.interrupted:
+            raise asyncio.CancelledError
+
     def _wait(self, *, opening: bool = False) -> None:
         """Wake on frames or completion. Check disconnects even on a silent stream."""
         while (
@@ -283,8 +296,7 @@ class LessonStream:
             and not self._finished
             and not self._pending.done()
         ):
-            if self._cancelled is not None and self._cancelled():
-                raise asyncio.CancelledError
+            self._check_cancelled()
             self._changed.wait(timeout=0.1 if self._cancelled is not None else None)
 
     def __iter__(self) -> Iterator[ModelResponseStream]:

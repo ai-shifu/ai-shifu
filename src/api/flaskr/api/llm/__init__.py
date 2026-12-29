@@ -550,6 +550,10 @@ def _iter_stream_with_precontent_retry(
             interrupted = True
             raise
         except Exception as exc:
+            if isinstance(response, LessonStream) and response.interrupted:
+                # An error during disconnect must not restart the request.
+                interrupted = True
+                raise
             if _is_rate_limit_error(exc):
                 rate_limit_attempts += 1
                 if not saw_content and rate_limit_attempts <= len(

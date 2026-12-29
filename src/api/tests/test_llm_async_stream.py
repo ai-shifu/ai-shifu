@@ -772,11 +772,13 @@ def test_abandoned_attempt_does_not_supply_buffered_usage(
 
 @pytest.mark.parametrize("reported", [False, True])
 @pytest.mark.parametrize("close_fails", [False, True])
+@pytest.mark.parametrize("reader_cancel", [False, True])
 def test_disconnect_before_sdk_yields_stored_usage(
     app: object,
     monkeypatch: pytest.MonkeyPatch,
     reported: bool,
     close_fails: bool,
+    reader_cancel: bool,
 ) -> None:
     """The pinned SDK stores provider reports before it emits the usage event."""
     from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
@@ -821,17 +823,33 @@ def test_disconnect_before_sdk_yields_stored_usage(
     install_llm_routes(monkeypatch, {"test-model": ("openai", "test-model")})
     monkeypatch.setattr(llm.litellm, "acompletion", AsyncMock(return_value=wrapper))
     monkeypatch.setattr(llm, "record_llm_usage", record)
-    chunks = llm.chat_llm(app, "learner", span, "test-model", [], lesson_stream=True)
+    cancel = Event()
+    chunks = llm.chat_llm(
+        app,
+        "learner",
+        span,
+        "test-model",
+        [],
+        lesson_stream=True,
+        retry_cancelled=cancel.is_set,
+    )
     assert next(chunks).result == "A"
     assert next(chunks).result == "B"
     assert consumed.wait(3)
     assert not wrapper.sent_stream_usage
+    cancel.set()
+    stop = chunks.__next__ if reader_cancel else chunks.close
+    expected = "CancelledError" if reader_cancel else "GeneratorExit"
     if close_fails:
         with pytest.raises(ConnectionError) as caught:
-            chunks.close()
+            stop()
         assert caught.value is failure
+        expected = "ConnectionError"
+    elif reader_cancel:
+        with pytest.raises(asyncio.CancelledError):
+            stop()
     else:
-        chunks.close()
+        stop()
     close.assert_awaited_once()
     record.assert_called_once()
     saved = record.call_args.kwargs
@@ -839,9 +857,7 @@ def test_disconnect_before_sdk_yields_stored_usage(
         (100, 3, 103, 30) if reported else (0, 0, 0, 0)
     )
     assert saved["extra"]["usage_source"] == ("litellm" if reported else "missing")
-    assert saved["error_message"] == (
-        "ConnectionError" if close_fails else "GeneratorExit"
-    )
+    assert saved["error_message"] == expected
     end = span.generation.return_value.end
     end.assert_called_once()
     assert end.call_args.kwargs["usage"] == (
