@@ -640,7 +640,10 @@ An existing password is never replaced.
   every start. With several replicas, use the password printed last.
 - No account can open the administration page after an upgrade: run the same
   command once. It creates `admin` on an installation that already has users,
-  too, and leaves their accounts unchanged.
+  too, and leaves their accounts unchanged. `admin` signs in with a password,
+  so `LOGIN_METHODS_ENABLED` in `docker/.env` must include `password`, for
+  example `phone,password`; after changing it, run `docker compose up -d` from
+  the `docker` directory.
 - To choose the password yourself, set `BOOTSTRAP_ADMIN_PASSWORD` before the
   first start. It needs 8 or more characters with a letter and a digit, and it
   is never printed. If the value breaks that rule, the application still starts

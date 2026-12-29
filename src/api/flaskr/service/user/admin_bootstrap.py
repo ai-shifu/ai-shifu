@@ -62,13 +62,15 @@ BOOTSTRAP_ADMIN_NICKNAME = "Admin"
 BOOTSTRAP_OPERATOR_USER_BID = "system-bootstrap"
 BOOTSTRAP_POST_AUTH_SOURCE = "bootstrap_admin"
 BOOTSTRAP_PASSWORD_LENGTH = 20
+REASON_BUSY = "busy"
 REASON_CONFIG_REJECTED = "invalid_configured_password"
 REASON_OPERATOR_EXISTS = "operator_exists"
 REASON_PASSWORD_REPLACED = "password_replaced"  # noqa: S105 - a status name
 # Owner recorded by ``flask console update_demo_shifu`` for imported demos.
 DEMO_COURSE_OWNERS = frozenset({"", "system"})
 _LOCK_TIMEOUT_SECONDS = 60
-_LOCK_WAIT_SECONDS = 10
+# Longer than the lease, so a lock left by a killed container expires first.
+_LOCK_WAIT_SECONDS = 70
 _PASSWORD_ALPHABET = string.ascii_letters + string.digits
 
 
@@ -256,7 +258,7 @@ def bootstrap_admin_account(
         blocking_timeout=_LOCK_WAIT_SECONDS,
     )
     if not lock.acquire(blocking=True, blocking_timeout=_LOCK_WAIT_SECONDS):
-        return BootstrapAdminResult(created=False, reason="busy")
+        return BootstrapAdminResult(created=False, reason=REASON_BUSY)
     configured_password = str(app.config.get("BOOTSTRAP_ADMIN_PASSWORD") or "")
     creator_granted_now = False
     try:

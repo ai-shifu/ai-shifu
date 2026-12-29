@@ -502,6 +502,7 @@ def enable_commands(app: Flask) -> None:
         Until someone signs in with that password, each run prints a new one.
         """
         from flaskr.service.user.admin_bootstrap import (
+            REASON_BUSY,
             REASON_CONFIG_REJECTED,
             bootstrap_admin_account,
         )
@@ -519,6 +520,15 @@ def enable_commands(app: Flask) -> None:
                 "changed; fix the value or leave it empty to generate a password, "
                 "then run this command again. On Docker, `docker compose up -d` "
                 "does that; `docker restart` keeps the old value.",
+                err=True,
+            )
+            raise click.exceptions.Exit(1)
+        if result.reason == REASON_BUSY:
+            click.echo(
+                "bootstrap_admin: failed. Another run is still in progress, so this "
+                "one did not check for an administrator. If no admin password "
+                "appears in any API container log and no administrator can sign "
+                "in, run this command again or restart the API container.",
                 err=True,
             )
             raise click.exceptions.Exit(1)

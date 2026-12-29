@@ -412,6 +412,22 @@ def test_failed_role_grant_rolls_back_so_the_next_start_retries(
     assert _admin(app).is_operator == 1
 
 
+def test_waits_longer_than_a_lock_left_by_a_killed_start(
+    app: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lock = Mock()
+    lock.acquire.return_value = False
+    create_lock = Mock(return_value=lock)
+    monkeypatch.setattr(admin_bootstrap.cache, "lock", create_lock)
+
+    result = _bootstrap(app)
+
+    assert result.reason == "busy"
+    lease = create_lock.call_args.kwargs["timeout"]
+    assert lock.acquire.call_args.kwargs["blocking_timeout"] > lease
+    lock.release.assert_not_called()
+
+
 def test_password_is_announced_before_another_start_can_replace_it(
     app: object, post_auth: Mock
 ) -> None:

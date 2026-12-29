@@ -461,6 +461,25 @@ def test_bootstrap_admin_rejected_password_fails_without_printing_it(
     assert configured not in result.output
 
 
+def test_bootstrap_admin_busy_fails_and_says_to_run_again(
+    console_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=False, reason=admin_bootstrap.REASON_BUSY
+        ),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 1
+    assert "bootstrap_admin: failed" in result.output
+    assert "run this command again" in result.output
+
+
 def test_bootstrap_admin_with_configured_password_does_not_print_it(
     console_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
