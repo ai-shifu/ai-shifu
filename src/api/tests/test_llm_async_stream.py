@@ -522,6 +522,42 @@ def test_custom_module_clients_stay_with_the_original_caller(
     assert vars(llm.litellm)[key] is custom
 
 
+@pytest.mark.parametrize("custom", [True, False], ids=["caller", "sdk"])
+def test_module_http_handler_respects_client_ownership(
+    monkeypatch: pytest.MonkeyPatch, custom: bool
+) -> None:
+    """Only the default handler's transport can be replaced by the async SDK."""
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+
+    completion = Mock()
+    reader = Mock()
+    monkeypatch.setattr(llm.litellm, "completion", completion)
+    monkeypatch.setattr(llm, "LessonStream", reader)
+    with httpx.Client(trust_env=False) as client:
+        handler = HTTPHandler(client=client if custom else None)
+        monkeypatch.setitem(vars(llm.litellm), "module_level_client", handler)
+        try:
+            llm._stream_litellm_completion(
+                SimpleNamespace(logger=Mock()),
+                "test",
+                "test",
+                [],
+                {},
+                {},
+                lesson_stream=True,
+            )
+            if custom:
+                completion.assert_called_once()
+                reader.assert_not_called()
+                assert handler.client is client
+                assert not client.is_closed
+            else:
+                reader.assert_called_once()
+                completion.assert_not_called()
+        finally:
+            handler.close()
+
+
 @pytest.mark.parametrize(
     ("source", "key"),
     [

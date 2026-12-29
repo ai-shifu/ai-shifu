@@ -87,7 +87,12 @@ def _custom_client() -> bool:
     if sync is not None:
         from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
-        if type(sync) is not HTTPHandler:
+        # The same handler can wrap a caller's transport. Reading its client
+        # property here could recreate a closed SDK connection pool.
+        if (
+            type(sync) is not HTTPHandler
+            or getattr(sync, "_owns_client", None) is not True
+        ):
             return True
     client = state.get("module_level_aclient")
     return client is not None and not sdk_owned_async_client(client)
