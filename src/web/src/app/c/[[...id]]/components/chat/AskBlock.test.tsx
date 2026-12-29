@@ -1884,15 +1884,21 @@ describe('AskBlock', () => {
       shifuBid = 'course-1',
       outlineBid = 'lesson-1',
       elementBid,
+      mobileStyle = false,
+      isLoggedIn = false,
+      previewMode = false,
     }: {
       shifuBid?: string;
       outlineBid?: string;
       elementBid: string;
+      mobileStyle?: boolean;
+      isLoggedIn?: boolean;
+      previewMode?: boolean;
     }) => (
       <AppContext.Provider
         value={{
-          isLoggedIn: false,
-          mobileStyle: false,
+          isLoggedIn,
+          mobileStyle,
           userInfo: null,
           theme: 'light',
           frameLayout: 0,
@@ -1901,6 +1907,7 @@ describe('AskBlock', () => {
         <AskBlock
           className='listen-slide-ask-block'
           isExpanded={true}
+          preview_mode={previewMode}
           shifu_bid={shifuBid}
           outline_bid={outlineBid}
           element_bid={elementBid}
@@ -2150,6 +2157,101 @@ describe('AskBlock', () => {
         screen.getByRole('img', { name: 'uploaded image' }),
       ).toHaveAttribute('data-src', url);
     });
+
+    it.each([
+      { mobileStyle: false, isLoggedIn: false, surface: 'learner_desktop' },
+      { mobileStyle: true, isLoggedIn: true, surface: 'learner_mobile' },
+    ])('counts only actual draft recoveries on $surface', async options => {
+      const slide = (elementBid: string) =>
+        listenAsk({ ...options, elementBid });
+      const { rerender } = render(slide('element-a'));
+      await sendQuestion('Private question');
+      mockTrackEvent.mockClear();
+      await failActiveRun();
+      expect(screen.getByLabelText('ask-input')).toHaveValue(
+        'Private question',
+      );
+      rerender(slide('element-b'));
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Keep this newer draft' },
+      });
+      rerender(slide('element-a'));
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: '' },
+      });
+      rerender(slide('element-b'));
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      rerender(slide('element-a'));
+      expect(screen.getByLabelText('ask-input')).toHaveValue(
+        'Private question',
+      );
+      rerender(slide('element-a'));
+      const event = [
+        'learner_follow_up_draft_restored',
+        { surface: options.surface },
+      ];
+      expect(mockTrackEvent.mock.calls).toEqual([event]);
+
+      rerender(slide('element-b'));
+      rerender(slide('element-a'));
+      expect(mockTrackEvent.mock.calls).toEqual([event, event]);
+    });
+
+    it('restores a preview draft without reporting it', async () => {
+      const slideA = listenAsk({ elementBid: 'element-a', previewMode: true });
+      const { rerender } = render(slideA);
+      await sendQuestion('Preview question');
+      mockTrackEvent.mockClear();
+      rerender(listenAsk({ elementBid: 'element-b', previewMode: true }));
+      await failActiveRun();
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue(
+        'Preview question',
+      );
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    });
+
+    it.each(['throws', 'rejects'])(
+      'restores attachments and permits retry when recovery tracking %s',
+      async failure => {
+        const url =
+          '/api/storage/courses/learner-images/' + 'b'.repeat(32) + '.png';
+        mockUploadLearnerImage.mockResolvedValueOnce(url);
+        const slideA = listenAsk({ elementBid: 'element-a' });
+        const { container, rerender } = render(slideA);
+        fireEvent.change(container.querySelector('input[type=file]')!, {
+          target: {
+            files: [new File(['image'], 'private.png', { type: 'image/png' })],
+          },
+        });
+        await screen.findByRole('img', { name: 'uploaded image' });
+        await sendQuestion('Private question');
+        rerender(listenAsk({ elementBid: 'element-b' }));
+        await failActiveRun();
+        mockTrackEvent.mockClear();
+        mockTrackEvent.mockImplementationOnce(() => {
+          const error = new Error('tracking unavailable');
+          if (failure === 'throws') throw error;
+          return Promise.reject(error);
+        });
+        rerender(slideA);
+        expect(mockTrackEvent.mock.calls).toEqual([
+          ['learner_follow_up_draft_restored', { surface: 'learner_desktop' }],
+        ]);
+        expect(screen.getByLabelText('ask-input')).toHaveValue(
+          'Private question',
+        );
+        expect(
+          screen.getByRole('img', { name: 'uploaded image' }),
+        ).toHaveAttribute('data-src', url);
+        fireEvent.click(screen.getByRole('button', { name: 'send' }));
+        expect(mockGetRunMessage.mock.calls[1]?.[3]).toEqual(
+          mockGetRunMessage.mock.calls[0][3],
+        );
+      },
+    );
 
     it('keeps unsent typed text after the listen composer moves to slide B', () => {
       const { rerender } = render(listenAsk({ elementBid: 'element-a' }));

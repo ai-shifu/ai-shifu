@@ -59,6 +59,7 @@ type AskSubmissionMethod = 'button' | 'keyboard';
 
 // Keep the existing report series across the Ask rename.
 const ASK_SUBMIT_EVENT = 'learner_follow_up_submit';
+const ASK_DRAFT_RESTORED_EVENT = 'learner_follow_up_draft_restored';
 
 export interface AskBlockProps {
   askMode?: 'text' | 'live_voice' | 'disabled';
@@ -141,6 +142,14 @@ export default function AskBlock({
       item.shouldUseTypewriter === true,
   );
 
+  const isSlideAskBlock = className?.includes('listen-slide-ask-block');
+  const reportDraftRecovery =
+    isSlideAskBlock &&
+    isExpanded &&
+    askMode === 'text' &&
+    !preview_mode &&
+    !printMode &&
+    !readonlyHistory;
   const [inputValue, setInputValue] = useState('');
   const draftEditRevision = useRef(0);
   const restoredFailedDraftRef = useRef(false);
@@ -184,8 +193,23 @@ export default function AskBlock({
       setInputValue(failedDraft.text);
       setAttachedImages(failedDraft.images);
       restoredFailedDraftRef.current = true;
+      if (reportDraftRecovery) {
+        try {
+          void trackEvent(ASK_DRAFT_RESTORED_EVENT, {
+            surface: mobileStyle ? 'learner_mobile' : 'learner_desktop',
+          })?.catch(() => {});
+        } catch {}
+      }
     }
-  }, [askTargetKey, attachedImages, inputValue, setAttachedImages]);
+  }, [
+    askTargetKey,
+    attachedImages,
+    inputValue,
+    mobileStyle,
+    reportDraftRecovery,
+    setAttachedImages,
+    trackEvent,
+  ]);
   const sseRef = useRef<any>(null);
   const currentContentRef = useRef<string>('');
   const currentAnswerElementBidRef = useRef<string>('');
@@ -195,7 +219,6 @@ export default function AskBlock({
   const [showMobileDialog, setShowMobileDialog] = useState(hasDisplayMessages);
   const mobileContentRef = useRef<HTMLDivElement | null>(null);
   const inputWrapperRef = useRef<HTMLDivElement | null>(null);
-  const isSlideAskBlock = className?.includes('listen-slide-ask-block');
   const isDesktopSlideAskBlock = Boolean(isSlideAskBlock) && !mobileStyle;
   const isLandscapeSlideMobileDialog =
     Boolean(isSlideAskBlock) && mobileStyle && forceDesktopSlidePanel;
