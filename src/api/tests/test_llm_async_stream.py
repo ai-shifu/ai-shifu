@@ -42,7 +42,8 @@ def _stream() -> object:
 
 def _frame(text: str = "", **fields: object) -> SimpleNamespace:
     delta = SimpleNamespace(content=text, **fields)
-    return SimpleNamespace(choices=[SimpleNamespace(delta=delta)])
+    choice = SimpleNamespace(delta=delta, finish_reason=None)
+    return SimpleNamespace(id="lesson", choices=[choice])
 
 
 def test_async_setup_uses_the_same_rate_limit_and_privacy_policy(
@@ -592,3 +593,142 @@ def test_fork_keeps_caller_clients_and_resets_the_sdk_default(
     else:
         assert state["module_level_aclient"] is client
     client.close.assert_not_called()
+
+
+@pytest.mark.parametrize("emit_tool_calls", [False, True])
+@pytest.mark.parametrize(
+    "stop", ["drain", "disconnect", "close-error", "waiting", "bad-cache"]
+)
+def test_buffered_lesson_usage_survives_disconnect(
+    app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    sdk_done: Event,
+    emit_tool_calls: bool,
+    stop: str,
+) -> None:
+    """Keep reported counts even when the reader stops before the usage frame."""
+    received = Event()
+    failure = ConnectionError("failed to close the provider")
+    close_fails = stop in {"close-error", "bad-cache"}
+    usage = SimpleNamespace(
+        prompt_tokens=100,
+        completion_tokens=3,
+        total_tokens=103,
+        prompt_tokens_details={
+            "cached_tokens": "unknown" if stop == "bad-cache" else 30
+        },
+    )
+
+    class Reply:
+        aclose = AsyncMock(side_effect=failure if close_fails else None)
+
+        async def __aiter__(self) -> AsyncIterator[object]:
+            for text in ("A", "B", "C"):
+                yield _frame(text)
+            yield SimpleNamespace(id="lesson", choices=[], usage=usage)
+            received.set()
+            if stop == "waiting":
+                await asyncio.Event().wait()
+
+    reply = Reply()
+    completion = AsyncMock(return_value=reply)
+    record = Mock()
+    span = Mock(trace_id="trace", id="span")
+    install_llm_routes(monkeypatch, {"test-model": ("openai", "test-model")})
+    monkeypatch.setattr(llm.litellm, "acompletion", completion)
+    monkeypatch.setattr(llm, "record_llm_usage", record)
+    chunks = llm.chat_llm(
+        app,
+        "learner",
+        span,
+        "test-model",
+        [],
+        lesson_stream=True,
+        emit_tool_calls=emit_tool_calls,
+    )
+    assert next(chunks).result == "A"
+    assert next(chunks).result == "B"
+    assert received.wait(3)
+    if stop != "waiting":
+        assert sdk_done.wait(3)
+    if stop == "drain":
+        tail = list(chunks)
+        assert "".join(chunk.result for chunk in tail) == "C"
+        reports = [chunk.usage for chunk in tail if chunk.usage]
+        assert [
+            (u.prompt_tokens, u.completion_tokens, u.total_tokens, u.input_cache)
+            for u in reports
+        ] == ([(100, 3, 103, 30)] if emit_tool_calls else [])
+    elif close_fails:
+        with pytest.raises(ConnectionError) as caught:
+            chunks.close()
+        assert caught.value is failure
+    else:
+        chunks.close()
+
+    completion.assert_awaited_once()
+    reply.aclose.assert_awaited_once()
+    record.assert_called_once()
+    saved = record.call_args.kwargs
+    assert (saved["input"], saved["output"], saved["total"], saved["input_cache"]) == (
+        100,
+        3,
+        103,
+        0 if stop == "bad-cache" else 30,
+    )
+    assert saved["extra"]["usage_source"] == "litellm"
+    delivered = "ABC" if stop == "drain" else "AB"
+    assert saved["extra"]["output_text"] == delivered
+    end = span.generation.return_value.end
+    end.assert_called_once()
+    trace = end.call_args.kwargs
+    assert trace["usage"] == {"input": 100, "output": 3, "total": 103}
+    assert trace["output"] == delivered
+    if stop == "drain":
+        assert saved["status"] == 0
+    else:
+        error = "ConnectionError" if close_fails else "GeneratorExit"
+        assert saved["status"] == trace["metadata"]["status"] == 1
+        assert saved["error_message"] == trace["metadata"]["error_type"] == error
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_abandoned_attempt_does_not_supply_buffered_usage(
+    app: object, monkeypatch: pytest.MonkeyPatch, disconnect: bool
+) -> None:
+    """A retry without usage must not inherit another attempt's hidden frame."""
+
+    async def abandoned() -> AsyncIterator[object]:
+        frame = _frame(reasoning_content="hidden")
+        frame.usage = SimpleNamespace(
+            prompt_tokens=22, completion_tokens=1, total_tokens=23
+        )
+        yield frame
+        message = "interrupted before content"
+        raise ConnectionError(message)
+
+    async def success() -> AsyncIterator[object]:
+        yield _frame("OK")
+
+    record = Mock()
+    span = Mock(trace_id="trace", id="span")
+    completion = AsyncMock(side_effect=[abandoned(), success()])
+    install_llm_routes(monkeypatch, {"test-model": ("openai", "test-model")})
+    monkeypatch.setattr(
+        llm, "_retryable_stream_error_types", lambda: (ConnectionError,)
+    )
+    monkeypatch.setattr(llm.litellm, "acompletion", completion)
+    monkeypatch.setattr(llm, "record_llm_usage", record)
+    chunks = llm.chat_llm(app, "learner", span, "test-model", [], lesson_stream=True)
+    assert next(chunks).result == "OK"
+    if disconnect:
+        chunks.close()
+    else:
+        assert list(chunks) == []
+    assert completion.await_count == 2
+    record.assert_called_once()
+    saved = record.call_args.kwargs
+    assert saved["extra"]["usage_source"] == "missing"
+    assert (saved["input"], saved["output"], saved["status"]) == (0, 0, int(disconnect))
+    span.generation.return_value.end.assert_called_once()
+    assert span.generation.return_value.end.call_args.kwargs["usage"] is None

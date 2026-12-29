@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from datetime import datetime
 
-    from litellm.types.utils import ModelResponseStream
+    from litellm.types.utils import ModelResponseStream, Usage
 
 from flaskr.api.langfuse import (
     LangfuseObservationHandle,
@@ -485,6 +485,7 @@ def _iter_stream_with_precontent_retry(
     tool_calls_are_output: bool = False,
     lesson_stream: bool = False,
     retry_cancelled: Callable[[], bool] | None = None,
+    on_interrupted_usage: Callable[[Usage], None] | None = None,
 ) -> Generator[ModelResponseStream, None, None]:
     """Yield stream chunks, retrying transient failures before any output arrives.
 
@@ -506,6 +507,7 @@ def _iter_stream_with_precontent_retry(
     rate_limit_attempts = 0
     while True:
         saw_content = False
+        interrupted = False
         pending_reasoning_chunks = []
         response = None
         _check_stream_cancelled(retry_cancelled)
@@ -544,6 +546,9 @@ def _iter_stream_with_precontent_retry(
                 else:
                     yield res
             yield from pending_reasoning_chunks
+        except (GeneratorExit, asyncio.CancelledError):
+            interrupted = True
+            raise
         except Exception as exc:
             if _is_rate_limit_error(exc):
                 rate_limit_attempts += 1
@@ -590,8 +595,23 @@ def _iter_stream_with_precontent_retry(
         finally:
             close = getattr(response, "close", None)
             if close is not None:
-                close()
-                after_sdk_close(response)
+                try:
+                    close()
+                    after_sdk_close(response)
+                finally:
+                    # Read after the SDK stops, even when closing failed. Do
+                    # not drain undelivered text or reuse an abandoned attempt.
+                    if (
+                        interrupted
+                        and on_interrupted_usage is not None
+                        and isinstance(response, LessonStream)
+                        and response.latest_usage is not None
+                    ):
+                        # Malformed metadata must never mask the close error.
+                        with contextlib.suppress(
+                            AttributeError, TypeError, ValueError, OverflowError
+                        ):
+                            on_interrupted_usage(response.latest_usage)
 
 
 def _resolve_provider_for_model(model: str) -> tuple[str | None, str]:
@@ -1265,6 +1285,17 @@ def chat_llm(
     tool_calls: dict[int, dict[str, Any]] = {}
     usage = None
     input_cache_tokens = 0
+
+    def capture_usage(reported: Usage) -> None:
+        nonlocal usage, input_cache_tokens
+        usage = {
+            "input": reported.prompt_tokens,
+            "output": reported.completion_tokens,
+            "total": reported.total_tokens,
+        }
+        # Keep valid totals even if optional cache metadata is malformed.
+        input_cache_tokens = _extract_input_cache(reported)
+
     provider_name = ""
     start_time = time.monotonic()
     start_completion_time = None
@@ -1293,6 +1324,7 @@ def chat_llm(
                 tool_calls_are_output=emit_tool_calls,
                 lesson_stream=lesson_stream,
                 retry_cancelled=retry_cancelled,
+                on_interrupted_usage=capture_usage,
             )
             try:
                 for res in response:
@@ -1342,12 +1374,7 @@ def chat_llm(
                             function["arguments"] += delta.get("arguments") or ""
                     res_usage = getattr(res, "usage", None)
                     if res_usage:
-                        input_cache_tokens = _extract_input_cache(res_usage)
-                        usage = {
-                            "input": res_usage.prompt_tokens,
-                            "output": res_usage.completion_tokens,
-                            "total": res_usage.total_tokens,
-                        }
+                        capture_usage(res_usage)
                     # Without emit_tool_calls this is exactly the old condition: text chunks only.
                     if (
                         content

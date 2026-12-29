@@ -22,7 +22,7 @@ from .sdk_stream import StreamSession, sdk_owned_async_client
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from litellm.types.utils import ModelResponseStream
+    from litellm.types.utils import ModelResponseStream, Usage
 
 
 _BUFFER_SIZE = 32
@@ -200,6 +200,7 @@ class LessonStream:
         self._cancelled = cancelled
         self._changed = threading.Condition()
         self._ready: list[ModelResponseStream] = []
+        self.latest_usage: Usage | None = None
         self._opened = False
         self._finished = False
         self._result_observed = False
@@ -234,6 +235,10 @@ class LessonStream:
             first = before_text = True
             async for frame in stream:
                 session.received()
+                # A disconnect can leave the last report in either the queue
+                # or a partially consumed batch. Keep only this attempt's counts.
+                if reported := getattr(frame, "usage", None):
+                    self.latest_usage = reported
                 # Role and reasoning frames can precede the first answer.
                 # Stop at that boundary even if the next delta is ready.
                 first_text = (
