@@ -3221,8 +3221,12 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
     app: object,
 ) -> None:
     with app.app_context():
-        products = build_bill_products(product_bids=["bill-product-plan-monthly"])
-        plan_currency = products[0].currency
+        # Every catalog fixture is priced in CNY; a different currency shows
+        # that the order takes it from the plan and not from a default.
+        products = build_bill_products(
+            product_bids=["bill-product-plan-monthly"],
+            overrides_by_bid={"bill-product-plan-monthly": {"currency": "USD"}},
+        )
         db.session.add_all(products)
         _seed_user(
             app,
@@ -3282,7 +3286,7 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
     assert order is not None
     assert order.status == BILLING_ORDER_STATUS_PAID
     assert order.payment_provider == "manual"
-    assert order.currency == plan_currency
+    assert order.currency == "USD"
     assert granted_from <= order.paid_at <= granted_until
     assert order.metadata_json["checkout_type"] == "admin_manual_plan_grant"
     assert order.metadata_json["operator_user_bid"] == "operator-1"

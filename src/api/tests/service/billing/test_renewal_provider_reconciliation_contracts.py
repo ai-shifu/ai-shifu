@@ -32,6 +32,7 @@ from flaskr.service.billing.models import BillingOrder, CreditLedgerEntry, Credi
 from flaskr.service.order.payment_providers.base import PaymentNotificationResult
 from flaskr.util.datetime import now_utc, to_utc_iso
 
+from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing.renewal_execution_test_helpers import create_renewal_event
 from tests.service.billing.test_checkout_state_transition_contracts import _seed
 
@@ -197,9 +198,27 @@ def test_retry_by_order_bid_syncs_that_order_and_reports_its_stored_status(
     provider = Mock()
     monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
     with app.app_context():
-        order, plan, _, boundary, cycle_end = _renewal_context(
+        order, plan, event, boundary, cycle_end = _renewal_context(
             BILLING_RENEWAL_EVENT_TYPE_RETRY
         )
+        # A newer unsettled renewal order of the same subscription, which the
+        # event also points to: the order named by the caller must still win.
+        other = make_billing_order(
+            bill_order_bid=uuid4().hex,
+            creator_bid=order.creator_bid,
+            product_bid=order.product_bid,
+            subscription_bid=plan.subscription_bid,
+            order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+            payment_provider=order.payment_provider,
+            status=BILLING_ORDER_STATUS_PENDING,
+            payable_amount=1000,
+            provider_reference_id=f"ref-{uuid4().hex}",
+            created_at=now_utc() + timedelta(minutes=1),
+            metadata_json={},
+        )
+        event.payload_json = {"bill_order_bid": other.bill_order_bid}
+        db.session.add(other)
+        db.session.commit()
         provider.sync_reference.return_value = PaymentNotificationResult(
             order.bill_order_bid,
             "paid",
@@ -215,11 +234,18 @@ def test_retry_by_order_bid_syncs_that_order_and_reports_its_stored_status(
         if outcome == "transport":
             provider.sync_reference.side_effect = RuntimeError("provider timed out")
         result = renewal.retry_billing_renewal_event(
-            app, bill_order_bid=order.bill_order_bid
+            app,
+            bill_order_bid=order.bill_order_bid,
+            subscription_bid=plan.subscription_bid,
         )
         db.session.expire_all()
         assert result.bill_order_bid == order.bill_order_bid
         provider.sync_reference.assert_called_once()
+        assert (
+            provider.sync_reference.call_args.kwargs["provider_reference"]
+            == order.provider_reference_id
+        )
+        assert other.status == BILLING_ORDER_STATUS_PENDING
         if outcome == "paid":
             assert result.status == "paid"
             assert order.status == BILLING_ORDER_STATUS_PAID

@@ -321,7 +321,7 @@ def test_manual_order_is_paid_in_full_at_zero_amount(
         order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
         product_bid="product-1",
         subscription_bid="subscription-1",
-        currency="CNY",
+        currency="USD",
         paid_at=paid_at,
         metadata_json={"checkout_type": "manual_grant"},
         **extra,
@@ -333,7 +333,7 @@ def test_manual_order_is_paid_in_full_at_zero_amount(
     assert order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_START
     assert order.product_bid == "product-1"
     assert order.subscription_bid == "subscription-1"
-    assert order.currency == "CNY"
+    assert order.currency == "USD"
     assert order.payable_amount == 0
     assert order.paid_amount == 0
     assert order.payment_provider == "manual"

@@ -883,8 +883,13 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
     )
 
     with billing_cli_db_app.app_context():
+        # Every catalog fixture is priced in CNY; a different currency shows
+        # that the order takes it from the plan and not from a default.
         dao.db.session.add_all(
-            build_bill_products(product_bids=["bill-product-plan-monthly"])
+            build_bill_products(
+                product_bids=["bill-product-plan-monthly"],
+                overrides_by_bid={"bill-product-plan-monthly": {"currency": "USD"}},
+            )
         )
         _seed_billing_cli_user(
             billing_cli_db_app,
@@ -954,7 +959,7 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
             product_code="creator-plan-monthly"
         ).one()
         assert granted_from <= order.paid_at <= granted_until
-        assert order.currency == product.currency
+        assert order.currency == product.currency == "USD"
         assert subscription.billing_anchor_at == order.paid_at
         assert subscription.metadata_json["manual_grant"] is True
         assert subscription.metadata_json["manual_grant_source"] == "cli"

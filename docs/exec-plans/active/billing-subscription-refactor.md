@@ -88,6 +88,13 @@ under "Out of scope" so it can be decided separately.
       existing tests, in eleven test files; no production code changes.
       The six-directory run gives 5845 passed, 24 skipped and the same 6
       failures. Ruff check and format pass.
+- [x] 2026-12-30 07:40 CST: Batch 4: review follow-up in PR #3598, tests only.
+      Every catalog fixture is priced in CNY, so a builder that stored a
+      fixed CNY passed the new currency assertions; the builder test and
+      the CLI, operator and referral grant tests now use a plan priced in
+      USD. The retry-by-order test adds a newer unsettled order that the
+      event points to, so it fails when the order id given by the caller
+      is ignored. Each of the two deliberate changes fails those tests.
 - [ ] 2026-12-29 19:12 CST: Batch 4: PR #3598 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 5: split `checkout.py` and
       `subscriptions.py` by responsibility and remove the three-layer alias
