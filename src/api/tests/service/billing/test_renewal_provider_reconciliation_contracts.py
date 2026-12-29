@@ -190,6 +190,49 @@ def test_retry_missing_target_returns_serializable_identity_without_claiming(
         assert result["status"] == "order_not_found"
 
 
+@pytest.mark.parametrize("outcome", ["paid", "transport"])
+def test_retry_by_order_bid_syncs_that_order_and_reports_its_stored_status(
+    outcome: str, app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = Mock()
+    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    with app.app_context():
+        order, plan, _, boundary, cycle_end = _renewal_context(
+            BILLING_RENEWAL_EVENT_TYPE_RETRY
+        )
+        provider.sync_reference.return_value = PaymentNotificationResult(
+            order.bill_order_bid,
+            "paid",
+            {
+                "subscription": {
+                    "id": plan.provider_subscription_id,
+                    "status": "active",
+                    "current_period_start": to_utc_iso(boundary),
+                    "current_period_end": to_utc_iso(cycle_end),
+                }
+            },
+        )
+        if outcome == "transport":
+            provider.sync_reference.side_effect = RuntimeError("provider timed out")
+        result = renewal.retry_billing_renewal_event(
+            app, bill_order_bid=order.bill_order_bid
+        )
+        db.session.expire_all()
+        assert result.bill_order_bid == order.bill_order_bid
+        provider.sync_reference.assert_called_once()
+        if outcome == "paid":
+            assert result.status == "paid"
+            assert order.status == BILLING_ORDER_STATUS_PAID
+        else:
+            assert result.status == "failed"
+            assert result.message == "provider timed out"
+            assert result.order_status == BILLING_ORDER_STATUS_PENDING
+            assert order.status == BILLING_ORDER_STATUS_PENDING
+        assert CreditLedgerEntry.query.filter_by(
+            creator_bid=plan.creator_bid
+        ).count() == (1 if outcome == "paid" else 0)
+
+
 @pytest.mark.parametrize("unavailable", ["provider", "product"])
 def test_renewal_without_charge_context_fails_before_creating_another_order(
     unavailable: str, app: Flask

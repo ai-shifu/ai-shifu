@@ -226,6 +226,58 @@ def test_release_restores_reserved_credits(operation_credit_app: Flask) -> None:
         )
 
 
+def test_capture_after_release_leaves_the_released_credits_alone(
+    operation_credit_app: Flask,
+) -> None:
+    from flaskr.service.billing.operation_credits import (
+        capture_reserved_operation_credits,
+        release_reserved_operation_credits,
+        reserve_operation_credits,
+    )
+
+    with operation_credit_app.app_context():
+        _seed_wallet("creator-late-capture", "5.0000000000")
+        dao.db.session.commit()
+
+    reservation = reserve_operation_credits(
+        operation_credit_app,
+        creator_bid="creator-late-capture",
+        amount=Decimal("2.0000000000"),
+        operation_type="credit_test",
+        operation_bid="operation-bid-late-capture",
+        metadata={},
+    )
+    release_reserved_operation_credits(
+        operation_credit_app,
+        reservation_bid=reservation.reservation_bid,
+        reason="provider_failed",
+    )
+    capture = capture_reserved_operation_credits(
+        operation_credit_app,
+        reservation_bid=reservation.reservation_bid,
+        usage_bid="usage-late-capture",
+        metadata={},
+    )
+
+    assert capture.status == "already_released"
+    assert capture.amount == Decimal(0)
+    with operation_credit_app.app_context():
+        wallet = CreditWallet.query.filter_by(creator_bid="creator-late-capture").one()
+        bucket = CreditWalletBucket.query.filter_by(
+            wallet_bucket_bid="bucket-creator-late-capture"
+        ).one()
+        assert wallet.available_credits == Decimal("5.0000000000")
+        assert wallet.lifetime_consumed_credits == Decimal(0)
+        assert bucket.available_credits == Decimal("5.0000000000")
+        assert bucket.consumed_credits == Decimal(0)
+        assert (
+            CreditLedgerEntry.query.filter_by(
+                entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME
+            ).count()
+            == 0
+        )
+
+
 def test_reserve_operation_credits_rejects_insufficient_balance(
     operation_credit_app: Flask,
 ) -> None:

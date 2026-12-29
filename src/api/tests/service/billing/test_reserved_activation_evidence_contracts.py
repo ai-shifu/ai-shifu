@@ -354,3 +354,31 @@ def test_cycle_matching_normalizes_offset_times_and_legacy_missing_bucket_link(
     assert len(targets) == 1
     assert targets[0].wallet_bucket_bid == state.bucket.wallet_bucket_bid
     assert targets[0].amount == 1000
+
+
+def test_cycle_expiry_is_recorded_once_per_transition_order(
+    reserved_cycle: SimpleNamespace,
+) -> None:
+    cycle = reserved_cycle
+
+    def expire() -> Decimal:
+        return subscriptions._expire_credit_bucket_balance_for_transition(
+            cycle.app,
+            wallet=cycle.wallet,
+            bucket=cycle.bucket,
+            order=cycle.order,
+            transition_at=cycle.start,
+        )
+
+    cycle.bucket.available_credits = Decimal(4)
+    assert expire() == Decimal(4)
+    assert cycle.bucket.available_credits == Decimal(0)
+    # Credits that reach the bucket later belong to the next cycle: replaying
+    # the same transition must not expire them.
+    cycle.bucket.available_credits = Decimal(3)
+    assert expire() == Decimal(0)
+    assert cycle.bucket.available_credits == Decimal(3)
+    entries = CreditLedgerEntry.query.filter_by(
+        idempotency_key=f"cycle_expire:{cycle.order.bill_order_bid}"
+    ).all()
+    assert [entry.amount for entry in entries] == [Decimal(-4)]

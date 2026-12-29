@@ -238,8 +238,19 @@ def test_trial_bootstrap_creates_manual_order_subscription_and_expire_event_once
         assert order.payable_amount == 0
         assert order.paid_amount == 0
         assert order.paid_at is not None
+        assert order.currency == "CNY"
+        assert order.metadata_json["checkout_type"] == "trial_bootstrap"
+        assert order.metadata_json["trial_valid_days"] == 15
+        assert order.metadata_json["trial_starts_at"] == order.paid_at.isoformat()
+        assert (
+            order.metadata_json["trial_expires_at"]
+            == (order.paid_at + timedelta(days=15)).isoformat()
+        )
 
         assert subscription.product_bid == BILLING_TRIAL_PRODUCT_BID
+        assert subscription.billing_anchor_at == order.paid_at
+        assert subscription.metadata_json["trial_bootstrap"] is True
+        assert subscription.metadata_json["trial_valid_days"] == 15
         assert subscription.billing_provider == "manual"
         assert subscription.status == BILLING_SUBSCRIPTION_STATUS_ACTIVE
         assert subscription.current_period_start_at == order.paid_at

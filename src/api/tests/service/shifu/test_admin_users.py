@@ -13,11 +13,13 @@ from flaskr.dao import db
 from flaskr.service.billing import (
     referral_reward_grants as referral_reward_grants_module,
 )
+from flaskr.service.billing.api import grant_manual_plan_to_user
 from flaskr.service.billing.bucket_categories import resolve_credit_bucket_priority
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_PRODUCT_STATUS_INACTIVE,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
     CREDIT_BUCKET_CATEGORY_TOPUP,
@@ -3219,9 +3221,9 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
     app: object,
 ) -> None:
     with app.app_context():
-        db.session.add_all(
-            build_bill_products(product_bids=["bill-product-plan-monthly"])
-        )
+        products = build_bill_products(product_bids=["bill-product-plan-monthly"])
+        plan_currency = products[0].currency
+        db.session.add_all(products)
         _seed_user(
             app,
             "package-grant-target",
@@ -3233,6 +3235,7 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
             login="email",
         )
 
+        granted_from = now_utc() - timedelta(seconds=1)
         result = _grant_package(
             app,
             "package-grant-target",
@@ -3242,6 +3245,7 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
                 note="ops package",
             ),
         )
+        granted_until = now_utc() + timedelta(seconds=1)
 
         order = (
             BillingOrder.query.filter_by(
@@ -3278,6 +3282,8 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
     assert order is not None
     assert order.status == BILLING_ORDER_STATUS_PAID
     assert order.payment_provider == "manual"
+    assert order.currency == plan_currency
+    assert granted_from <= order.paid_at <= granted_until
     assert order.metadata_json["checkout_type"] == "admin_manual_plan_grant"
     assert order.metadata_json["operator_user_bid"] == "operator-1"
     assert order.metadata_json["request_id"] == "package-grant-request-1"
@@ -3295,12 +3301,52 @@ def test_grant_operator_user_package_creates_manual_paid_order_and_summary(
     )
     assert subscription is not None
     assert subscription.status == BILLING_SUBSCRIPTION_STATUS_ACTIVE
+    assert subscription.product_bid == "bill-product-plan-monthly"
+    assert subscription.billing_anchor_at == order.paid_at
     assert subscription.metadata_json["operator_user_bid"] == "operator-1"
     assert subscription.metadata_json["request_id"] == "package-grant-request-1"
     assert ledger is not None
     assert ledger.entry_type == CREDIT_LEDGER_ENTRY_TYPE_GRANT
     assert ledger.source_type == CREDIT_SOURCE_TYPE_SUBSCRIPTION
     assert ledger.metadata_json["bill_order_bid"] == result.bill_order_bid
+
+
+def test_grant_operator_user_package_rejects_a_plan_that_is_not_active(
+    app: object,
+) -> None:
+    with app.app_context():
+        products = build_bill_products(product_bids=["bill-product-plan-monthly"])
+        products[0].status = BILLING_PRODUCT_STATUS_INACTIVE
+        db.session.add_all(products)
+        _seed_paid_creator(
+            app,
+            "package-grant-inactive-plan",
+            "package-grant-inactive-plan@example.com",
+            "Package Grant Inactive Plan",
+            created_at=datetime(2026, 4, 20, 9, 0, 0),
+        )
+
+        with pytest.raises(AppError) as exc_info:
+            _grant_package(
+                app,
+                "package-grant-inactive-plan",
+                AdminOperationUserPackageGrantRequestDTO(
+                    request_id="package-grant-inactive-plan-request",
+                    product_bid="bill-product-plan-monthly",
+                    note="retired plan",
+                ),
+            )
+        order_count = BillingOrder.query.filter_by(
+            creator_bid="package-grant-inactive-plan"
+        ).count()
+        subscription_count = BillingSubscription.query.filter_by(
+            creator_bid="package-grant-inactive-plan"
+        ).count()
+
+    assert exc_info.value.code == ERROR_CODE["server.common.paramsError"]
+    assert "product_bid" in exc_info.value.message
+    assert order_count == 0
+    assert subscription_count == 0
 
 
 def test_grant_operator_user_package_is_idempotent_for_repeated_request_id(
@@ -3333,6 +3379,42 @@ def test_grant_operator_user_package_is_idempotent_for_repeated_request_id(
     assert second_result.bill_order_bid == first_result.bill_order_bid
     assert second_result.subscription_bid == first_result.subscription_bid
     assert len(orders) == 1
+
+
+def test_manual_plan_grant_repeat_reports_the_same_plan_and_order(
+    app: object,
+) -> None:
+    with app.app_context():
+        products = build_bill_products(product_bids=["bill-product-plan-monthly"])
+        plan_code = products[0].product_code
+        db.session.add_all(products)
+        _seed_paid_creator(
+            app,
+            "package-grant-repeat",
+            "package-grant-repeat@example.com",
+            "Package Grant Repeat",
+            created_at=datetime(2026, 4, 20, 9, 0, 0),
+        )
+
+        def grant() -> object:
+            return grant_manual_plan_to_user(
+                app,
+                user_bid="package-grant-repeat",
+                product_bid="bill-product-plan-monthly",
+                operator_user_bid="operator-1",
+                request_id="package-grant-repeat-request",
+            )
+
+        first_result = grant()
+        second_result = grant()
+
+    assert plan_code
+    assert first_result.reused_existing_request is False
+    assert first_result.product_code == plan_code
+    assert second_result.reused_existing_request is True
+    assert second_result.product_code == plan_code
+    assert second_result.product_bid == "bill-product-plan-monthly"
+    assert second_result.bill_order_bid == first_result.bill_order_bid
 
 
 def test_grant_operator_user_package_upgrades_active_pingxx_subscription(

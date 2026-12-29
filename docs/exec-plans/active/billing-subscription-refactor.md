@@ -82,6 +82,12 @@ under "Out of scope" so it can be decided separately.
       serialization, naive-UTC and Ruff policy checks pass.
       `check_repo_harness.py` was left to CI.
 - [x] 2026-12-29 19:12 CST: Batch 4: PR #3598 opened against `main`.
+- [x] 2026-12-30 07:27 CST: Batch 4: tests added to PR #3598 for the call sites
+      the batch touched, after a change was made at each call site to see
+      whether a test fails. 15 new cases and new assertions in four
+      existing tests, in eleven test files; no production code changes.
+      The six-directory run gives 5845 passed, 24 skipped and the same 6
+      failures. Ruff check and format pass.
 - [ ] 2026-12-29 19:12 CST: Batch 4: PR #3598 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 5: split `checkout.py` and
       `subscriptions.py` by responsibility and remove the three-layer alias
@@ -190,6 +196,28 @@ under "Out of scope" so it can be decided separately.
   `creator_bid` with `idempotency_key`), so at most one row matches and
   the `order_by(id.desc())` they keep cannot change the result. A test
   cannot tell "newest" from "oldest" there.
+- The tests reached most rewritten call sites but asserted little about
+  them. One change at a time was made at each of the 48 loader calls, the
+  8 builder calls and the 6 wallet creation calls in `subscriptions.py`
+  (112 changes: a lookup that returns nothing, a lookup that ignores the
+  owning creator or the active-only filter, a wrong value for a builder
+  argument, a wallet that is never created), and only the tests that
+  execute the changed line were run. 75 changes failed a test, 36 did not
+  and one line, the wallet lookup for a usage record without any charge
+  in `settlement.py`, was never executed. Among the 36: no test synced
+  an order as another creator, granted a plan that is not active,
+  captured a reservation after its release, replayed a cycle expiry, or
+  staged a grant notification by order for a real grant; the manual
+  flows did not assert currency, paid time or billing anchor. Statement
+  coverage of the changed lines was 184 of 192 and did not show any of
+  this.
+- Activation overwrites the product and the period start and end that a
+  manual subscription is built with, so a wrong value passed to the
+  builder for those fields cannot be seen afterwards. `billing_anchor_at`
+  is the one builder-only field that survives activation.
+- `tests/common` has three cases that fail on the Windows machine used
+  here (one needs `time.tzset`, two fail in a subprocess they spawn).
+  The six-directory run uses `tests/service/common`, which has none.
 - The same "latest row that is not deleted" query was written inline 35
   times in 13 billing modules for five keys: wallet by creator (6), ledger
   entry by creator and idempotency key (11), bucket by bid (6), order by
@@ -331,6 +359,19 @@ under "Out of scope" so it can be decided separately.
   reason given for batch 3: one definition now serves many call sites, and
   the tests that existed reach it only through those call sites.
 
+- 2026-12-30: The call-site tests go into PR #3598 rather than a separate
+  one, at the user's request: batches 5 and 6 move exactly these call
+  sites, and the tests describe behavior this batch claims to keep. They
+  state what the product does today and change no production code.
+- 2026-12-30: 14 of the 120 call-site and cycle changes still pass every
+  test and are left that way, because none of them can change a result:
+  a generated order or subscription id replaced by a constant (5), the
+  subscription product at the builder, which activation overwrites (4),
+  a wallet that already exists whenever the three call sites in
+  `subscriptions.py` run (3), the bucket lookup by id that falls back to
+  the creator's primary subscription bucket (1), and the trial order
+  lookup whose order id is derived from the creator id (1).
+
 ## Outcomes & Retrospective
 
 - Batch 1 (merged): one definition each for the passive
@@ -367,9 +408,15 @@ under "Out of scope" so it can be decided separately.
   without payment (trial, CLI grant, operator grant, referral reward).
   Production code under `flaskr/service/billing` shrinks by about 160
   lines net, the two new modules included. No query, written row, route or
-  response changes. 18 test cases are added: trial expiry (1), the shared
-  loaders, wallet creation and the builders (11), and calendar month-end
-  arithmetic (6).
+  response changes. 33 test cases are added: trial expiry (1), the shared
+  loaders, wallet creation and the builders (11), calendar month-end
+  arithmetic (6), and 15 for the rewritten call sites and the cycle
+  branches no test ran (order sync by another creator, a plan that is not
+  active, capture after release, cycle expiry replay, grant notification
+  by order, a repeated manual grant, usage without any charge, retry by
+  order id, yearly renewal after a boundary, an unusable billing
+  interval, a day end without offset). Four existing tests of the manual
+  flows now also assert currency, paid time, billing anchor and metadata.
 
 ## Context and Orientation
 
@@ -592,6 +639,11 @@ Batch 4 is accepted when:
   cycle functions failed a test. The one that did not, returning the
   oldest row instead of the newest, cannot change a result (see
   Surprises).
+- A change at a rewritten call site fails a test: of 112 single changes
+  at the loader, builder and wallet creation calls and 8 to the cycle
+  functions, 106 fail a test, and every test that fails passes on the
+  unchanged code. The 14 that do not are listed in the Decision Log with
+  the reason each cannot change a result.
 - The import probe and the repository checks listed for batch 2 pass.
 
 ## Idempotence and Recovery

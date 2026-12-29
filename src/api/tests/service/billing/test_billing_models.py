@@ -39,6 +39,7 @@ from flaskr.service.billing.cycles import (
     calculate_billing_cycle_end,
     calculate_self_managed_billing_cycle_end,
     calculate_self_managed_billing_cycle_end_after_boundary,
+    self_managed_local_day_end_to_utc_naive,
 )
 from flaskr.service.billing.models import (
     BillingProduct,
@@ -491,6 +492,67 @@ def test_calculate_self_managed_billing_cycle_end_stores_local_day_end_as_utc_na
         monthly_product,
         cycle_boundary_at=datetime(2026, 6, 27, 15, 59, 59),
     ) == datetime(2026, 7, 27, 15, 59, 59)
+
+
+def test_self_managed_cycle_after_boundary_ends_one_interval_after_the_boundary() -> (
+    None
+):
+    weekly_product = BillingProduct(
+        billing_interval=BILLING_INTERVAL_DAY,
+        billing_interval_count=7,
+    )
+    yearly_product = BillingProduct(
+        billing_interval=BILLING_INTERVAL_YEAR,
+        billing_interval_count=1,
+    )
+
+    # A boundary is the previous cycle end: 23:59:59 in Asia/Shanghai, stored
+    # as 15:59:59 UTC. The next cycle ends at the same local time of day.
+    assert calculate_self_managed_billing_cycle_end_after_boundary(
+        weekly_product,
+        cycle_boundary_at=datetime(2026, 4, 22, 15, 59, 59),
+    ) == datetime(2026, 4, 29, 15, 59, 59)
+    assert calculate_self_managed_billing_cycle_end_after_boundary(
+        yearly_product,
+        cycle_boundary_at=datetime(2027, 4, 16, 15, 59, 59),
+    ) == datetime(2028, 4, 16, 15, 59, 59)
+    # A leap day has no counterpart in the next year and moves to 1 March.
+    assert calculate_self_managed_billing_cycle_end_after_boundary(
+        yearly_product,
+        cycle_boundary_at=datetime(2028, 2, 29, 15, 59, 59),
+    ) == datetime(2029, 3, 1, 15, 59, 59)
+
+
+@pytest.mark.parametrize(
+    ("billing_interval", "billing_interval_count"),
+    [
+        pytest.param(BILLING_INTERVAL_MONTH, 0, id="no-interval-count"),
+        pytest.param(0, 1, id="unknown-interval"),
+    ],
+)
+def test_cycle_end_is_undefined_without_a_usable_billing_interval(
+    billing_interval: int, billing_interval_count: int
+) -> None:
+    product = BillingProduct(
+        billing_interval=billing_interval,
+        billing_interval_count=billing_interval_count,
+    )
+    at = datetime(2026, 4, 16, 12, 0, 0)
+
+    assert calculate_billing_cycle_end(product, cycle_start_at=at) is None
+    assert calculate_self_managed_billing_cycle_end(product, cycle_start_at=at) is None
+    assert (
+        calculate_self_managed_billing_cycle_end_after_boundary(
+            product, cycle_boundary_at=at
+        )
+        is None
+    )
+
+
+def test_self_managed_day_end_reads_a_time_without_offset_as_shanghai_time() -> None:
+    assert self_managed_local_day_end_to_utc_naive(
+        datetime(2026, 4, 16, 9, 30, 0)
+    ) == datetime(2026, 4, 16, 15, 59, 59)
 
 
 def test_credit_usage_rate_model_registers_unique_constraints() -> None:

@@ -895,6 +895,7 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
         )
         dao.db.session.commit()
 
+    granted_from = now_utc() - timedelta(seconds=1)
     result = runner.invoke(
         args=[
             "console",
@@ -908,6 +909,7 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
             "ops grant",
         ]
     )
+    granted_until = now_utc() + timedelta(seconds=1)
 
     payload = json.loads(result.output)
     assert result.exit_code == 0
@@ -951,6 +953,12 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
         product = BillingProduct.query.filter_by(
             product_code="creator-plan-monthly"
         ).one()
+        assert granted_from <= order.paid_at <= granted_until
+        assert order.currency == product.currency
+        assert subscription.billing_anchor_at == order.paid_at
+        assert subscription.metadata_json["manual_grant"] is True
+        assert subscription.metadata_json["manual_grant_source"] == "cli"
+        assert subscription.metadata_json["manual_grant_note"] == "ops grant"
         expected_period_end_at = calculate_self_managed_billing_cycle_end(
             product,
             cycle_start_at=order.paid_at,

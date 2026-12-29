@@ -562,6 +562,53 @@ def test_settle_usage_writes_zero_amount_bill_when_consumption_quantizes_to_zero
         assert wallet.last_settled_usage_id == int(usage.id or 0)
 
 
+@pytest.mark.parametrize("has_wallet", [True, False])
+def test_settle_usage_without_any_charge_only_advances_the_wallet_cursor(
+    billing_settlement_app: Flask, monkeypatch: pytest.MonkeyPatch, has_wallet: bool
+) -> None:
+    monkeypatch.setattr(
+        "flaskr.service.billing.settlement.resolve_usage_creator_bid",
+        lambda _app, _usage: "creator-no-charge",
+    )
+
+    with billing_settlement_app.app_context():
+        if has_wallet:
+            dao.db.session.add(_create_wallet("creator-no-charge", "1.0000000000"))
+        dao.db.session.add(
+            _create_usage(
+                usage_bid="usage-no-charge",
+                usage_type=BILL_USAGE_TYPE_LLM,
+                provider="openai",
+                model="gpt-test",
+                input_value=0,
+                input_cache=0,
+                output=0,
+                total=0,
+            )
+        )
+        dao.db.session.commit()
+
+        usage = BillUsageRecord.query.filter_by(usage_bid="usage-no-charge").one()
+
+        result = settle_bill_usage(billing_settlement_app, usage_bid="usage-no-charge")
+
+        wallets = CreditWallet.query.filter_by(creator_bid="creator-no-charge").all()
+
+        assert result["status"] == "noop"
+        assert result["entry_count"] == 0
+        assert result["consumed_credits"] == 0
+        assert (
+            CreditLedgerEntry.query.filter_by(source_bid="usage-no-charge").all() == []
+        )
+        if has_wallet:
+            assert len(wallets) == 1
+            assert wallets[0].available_credits == Decimal("1.0000000000")
+            assert wallets[0].lifetime_consumed_credits == Decimal(0)
+            assert wallets[0].last_settled_usage_id == int(usage.id or 0)
+        else:
+            assert wallets == []
+
+
 def test_settle_tts_usage_is_idempotent(
     billing_settlement_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
