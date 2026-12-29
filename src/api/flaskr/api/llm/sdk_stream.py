@@ -8,7 +8,7 @@ streams and callback pipelines work without these optimizations.
 from __future__ import annotations
 
 import asyncio
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from functools import cache
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable
 
     from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
-    from litellm.types.utils import ModelResponse, ModelResponseStream
+    from litellm.types.utils import ModelResponse, ModelResponseStream, Usage
 
     from .ready_text import Frame
 
@@ -356,6 +356,19 @@ class StreamSession:
                 self._response = _http_response(adapter)
                 self._bind(adapter)
             reader.enabled = bool(self.stream.response_uptil_now)
+
+    def reported_usage(self) -> Usage | None:
+        """Read only reports already stored by the pinned SDK, without rebuilding."""
+        sdk = _sdk_types()
+        if sdk is not None and type(self.stream) is sdk[0]:
+            # A malformed report must not interfere with closing the stream.
+            with suppress(Exception):
+                from litellm.types.utils import Usage
+
+                usage = self.stream.final_usage()
+                if type(usage) is Usage:
+                    return usage
+        return None
 
     def _reuse_completion(self) -> None:
         # With include_usage, 1.115.1 builds the response twice after EOF,

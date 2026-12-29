@@ -768,3 +768,82 @@ def test_abandoned_attempt_does_not_supply_buffered_usage(
     assert (saved["input"], saved["output"], saved["status"]) == (0, 0, int(disconnect))
     span.generation.return_value.end.assert_called_once()
     assert span.generation.return_value.end.call_args.kwargs["usage"] is None
+
+
+@pytest.mark.parametrize("reported", [False, True])
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_disconnect_before_sdk_yields_stored_usage(
+    app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    reported: bool,
+    close_fails: bool,
+) -> None:
+    """The pinned SDK stores provider reports before it emits the usage event."""
+    from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
+    from litellm.types.utils import ModelResponseStream, Usage
+
+    consumed = Event()
+    failure = ConnectionError("failed to close the response")
+    close = AsyncMock(side_effect=failure if close_fails else None)
+
+    class Provider:
+        response = httpx.Response(200, stream=httpx.ByteStream(b""))
+
+        async def __aiter__(self) -> AsyncIterator[ModelResponseStream]:
+            for text in ("A", "B"):
+                yield ModelResponseStream(
+                    id="lesson", choices=[{"delta": {"content": text}}]
+                )
+            if reported:
+                yield ModelResponseStream(
+                    id="lesson",
+                    choices=[],
+                    usage=Usage(
+                        prompt_tokens=100,
+                        completion_tokens=3,
+                        total_tokens=103,
+                        prompt_tokens_details={"cached_tokens": 30},
+                    ),
+                )
+            consumed.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(Provider.response, "aclose", close)
+    wrapper = CustomStreamWrapper(
+        Provider(),
+        "gpt-4o",
+        SimpleNamespace(model_call_details={}, completion_start_time=1),
+        custom_llm_provider="openai",
+        stream_options={"include_usage": True},
+    )
+    record = Mock()
+    span = Mock(trace_id="trace", id="span")
+    install_llm_routes(monkeypatch, {"test-model": ("openai", "test-model")})
+    monkeypatch.setattr(llm.litellm, "acompletion", AsyncMock(return_value=wrapper))
+    monkeypatch.setattr(llm, "record_llm_usage", record)
+    chunks = llm.chat_llm(app, "learner", span, "test-model", [], lesson_stream=True)
+    assert next(chunks).result == "A"
+    assert next(chunks).result == "B"
+    assert consumed.wait(3)
+    assert not wrapper.sent_stream_usage
+    if close_fails:
+        with pytest.raises(ConnectionError) as caught:
+            chunks.close()
+        assert caught.value is failure
+    else:
+        chunks.close()
+    close.assert_awaited_once()
+    record.assert_called_once()
+    saved = record.call_args.kwargs
+    assert (saved["input"], saved["output"], saved["total"], saved["input_cache"]) == (
+        (100, 3, 103, 30) if reported else (0, 0, 0, 0)
+    )
+    assert saved["extra"]["usage_source"] == ("litellm" if reported else "missing")
+    assert saved["error_message"] == (
+        "ConnectionError" if close_fails else "GeneratorExit"
+    )
+    end = span.generation.return_value.end
+    end.assert_called_once()
+    assert end.call_args.kwargs["usage"] == (
+        {"input": 100, "output": 3, "total": 103} if reported else None
+    )

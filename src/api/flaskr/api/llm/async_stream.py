@@ -264,6 +264,10 @@ class LessonStream:
             # A disconnect during SDK cleanup must not cancel the close itself.
             self._active = None
             if session is not None:
+                # LiteLLM strips usage from intermediate chunks and can be
+                # interrupted before yielding its final usage frame.
+                if self.latest_usage is None:
+                    self.latest_usage = session.reported_usage()
                 await session.close()
         # A successful close can wake the consumer now. The cross-thread
         # future completes on a later loop turn, behind other requests.
