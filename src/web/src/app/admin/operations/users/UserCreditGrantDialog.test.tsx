@@ -496,6 +496,15 @@ describe('UserCreditGrantDialog', () => {
         name: 'Growth module.billing.admin.providerPrices.billingLabel.yearly',
       }),
     ).toBeInTheDocument();
+    confirmGrant();
+    expect(
+      screen.getByText(
+        'module.operationsUser.grantDialog.validation.productRequired',
+      ),
+    ).toBeInTheDocument();
+    expect(mockGrantAdminOperationUserPackage).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
     fireEvent.click(
       await screen.findByRole('button', {
         name: 'Growth module.billing.admin.providerPrices.billingLabel.monthly',
@@ -832,6 +841,12 @@ describe('UserCreditGrantDialog', () => {
       'expected_deferred_start_at',
       null,
     );
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'immediate', has_active_plan: false, result: 'error' },
+      ],
+    ]);
 
     rerender(dialog(false));
     rerender(dialog(true));
@@ -848,6 +863,11 @@ describe('UserCreditGrantDialog', () => {
         expected_deferred_start_at: deferredStart,
         effective_mode: 'after_current',
       }),
+    );
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+    expect(mockTrackEvent).toHaveBeenLastCalledWith(
+      'operator_package_grant_result',
+      { timing: 'after_current', has_active_plan: true, result: 'success' },
     );
   });
 

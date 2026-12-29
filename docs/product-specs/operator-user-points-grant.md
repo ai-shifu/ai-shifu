@@ -34,13 +34,20 @@ into the new period. Keep independently granted credits on their own dates.
 ### Package timing analytics
 
 The operations team uses the weekly Umami event breakdown to decide whether
-to keep the default. Divide immediate attempts by all attempts with
-`has_active_plan=true` and compare error shares within each timing group.
-Emit `operator_package_grant_result` once when a confirmed package request
-settles in Operations > Users. Each invocation has one terminal outcome,
-including retries as separate attempts. Exclude cancellations, validation
-and bootstrap failures, other grant types, guests and previews. Count raw
-events, with no identifiers, joins, backfill or billing reconciliation.
+to keep the default. Among attempts with `has_active_plan=true`, measure
+the share with `timing=immediate`. Compare error rates by timing across all
+submitted attempts.
+
+In Operations > Users, count each confirmed package grant submitted to the
+API as one attempt. Each retry counts separately, even if it reuses the
+request ID. Emit `operator_package_grant_result` once when the call settles.
+Record `success` for a successful response and `error` for a server rejection
+(including a stale timing preview, code `7129`) or a network failure. Use the
+timing and active-plan status shown at confirmation for both outcomes.
+
+Exclude cancellations, local form validation failures and bootstrap failures
+that prevent submission, along with other grant types, guests and previews.
+Count raw events, with no identifiers, joins, backfill or billing reconciliation.
 This is an additive event. Dialog tests check exact fields, exclusions,
 deduplication, both outcomes, and independence from tracking failures.
 
