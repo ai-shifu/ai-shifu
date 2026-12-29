@@ -2010,6 +2010,64 @@ describe('AskBlock', () => {
       ).toBe('');
     });
 
+    it.each(['before', 'after'])(
+      'returns a failed slide A question and its image when the send fails %s leaving the slide',
+      async failure => {
+        const url =
+          '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
+        mockUploadLearnerImage.mockResolvedValueOnce(url);
+        const { rerender, container } = render(
+          listenAsk({ elementBid: 'element-a' }),
+        );
+        fireEvent.change(container.querySelector('input[type=file]')!, {
+          target: {
+            files: [new File(['image'], 'slide-a.png', { type: 'image/png' })],
+          },
+        });
+        await screen.findByRole('img', { name: 'uploaded image' });
+        await sendQuestion('Question for A');
+        expect(
+          screen.queryByRole('img', { name: 'uploaded image' }),
+        ).not.toBeInTheDocument();
+
+        if (failure === 'before') await failActiveRun();
+        rerender(listenAsk({ elementBid: 'element-b' }));
+        if (failure === 'after') await failActiveRun();
+        expect(screen.getByLabelText('ask-input')).toHaveValue('');
+        expect(
+          screen.queryByRole('img', { name: 'uploaded image' }),
+        ).not.toBeInTheDocument();
+
+        rerender(listenAsk({ elementBid: 'element-a' }));
+        expect(
+          (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+        ).toContain('Question for A');
+        expect(
+          screen.getByRole('img', { name: 'uploaded image' }),
+        ).toBeInTheDocument();
+      },
+    );
+
+    it('does not replace text typed on slide B with the failed slide A draft', async () => {
+      const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
+      await sendQuestion('Question for A');
+      rerender(listenAsk({ elementBid: 'element-b' }));
+      await failActiveRun();
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Typed on B' },
+      });
+
+      rerender(listenAsk({ elementBid: 'element-a' }));
+      expect(screen.getByLabelText('ask-input')).toHaveValue('Typed on B');
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: '' },
+      });
+      rerender(listenAsk({ elementBid: 'element-b' }));
+      rerender(listenAsk({ elementBid: 'element-a' }));
+      expect(screen.getByLabelText('ask-input')).toHaveValue('Question for A');
+    });
+
     it('keeps unsent typed text after the listen composer moves to slide B', () => {
       const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
 

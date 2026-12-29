@@ -143,35 +143,48 @@ export default function AskBlock({
 
   const [inputValue, setInputValue] = useState('');
   const restoredFailedDraftRef = useRef(false);
-  const liveAskTargetRef = useRef({
-    shifu_bid,
-    outline_bid,
-    element_bid,
-  });
-  liveAskTargetRef.current = {
-    shifu_bid,
-    outline_bid,
-    element_bid,
-  };
+  const failedDraftsRef = useRef(
+    new Map<string, { text: string; images: string[] }>(),
+  );
   const askTargetKey = `${shifu_bid}:${outline_bid}:${element_bid}`;
+  const liveAskTargetKeyRef = useRef(askTargetKey);
+  liveAskTargetKeyRef.current = askTargetKey;
   const previousAskTargetKeyRef = useRef(askTargetKey);
-  if (previousAskTargetKeyRef.current !== askTargetKey) {
-    previousAskTargetKeyRef.current = askTargetKey;
-    if (restoredFailedDraftRef.current) {
-      restoredFailedDraftRef.current = false;
-      setInputValue('');
-    }
-  }
   const {
     images: attachedImages,
     setImages: setAttachedImages,
     uploading: imagesUploading,
     imageInput,
-  } = useLearnerImages(
-    `${shifu_bid}:${outline_bid}:${element_bid}`,
-    'ask',
-    preview_mode,
-  );
+  } = useLearnerImages(askTargetKey, 'ask', preview_mode);
+  // Runs after useLearnerImages clears the previous target's images, so the
+  // images restored here are kept.
+  useEffect(() => {
+    const previousKey = previousAskTargetKeyRef.current;
+    if (previousKey === askTargetKey) {
+      return;
+    }
+    previousAskTargetKeyRef.current = askTargetKey;
+
+    const leavesFailedDraft = restoredFailedDraftRef.current;
+    if (leavesFailedDraft) {
+      failedDraftsRef.current.set(previousKey, {
+        text: inputValue,
+        images: attachedImages,
+      });
+      restoredFailedDraftRef.current = false;
+      setInputValue('');
+    }
+
+    const failedDraft = failedDraftsRef.current.get(askTargetKey);
+    // Text the learner typed elsewhere stays in the composer; the failed draft
+    // waits for a later visit instead of replacing it.
+    if (failedDraft && (leavesFailedDraft || !inputValue.trim())) {
+      failedDraftsRef.current.delete(askTargetKey);
+      setInputValue(failedDraft.text);
+      setAttachedImages(failedDraft.images);
+      restoredFailedDraftRef.current = true;
+    }
+  }, [askTargetKey, attachedImages, inputValue, setAttachedImages]);
   const sseRef = useRef<any>(null);
   const currentContentRef = useRef<string>('');
   const currentAnswerElementBidRef = useRef<string>('');
@@ -412,11 +425,6 @@ export default function AskBlock({
     isStreamingRef.current = true;
 
     let streamSettled = false;
-    const sendTarget = {
-      shifu_bid,
-      outline_bid,
-      element_bid,
-    };
     const rollbackFailedExchange = () => {
       if (streamSettled) {
         return;
@@ -434,15 +442,15 @@ export default function AskBlock({
         }
         return next;
       });
-      const liveTarget = liveAskTargetRef.current;
-      const stillOnSendTarget =
-        liveTarget.shifu_bid === sendTarget.shifu_bid &&
-        liveTarget.outline_bid === sendTarget.outline_bid &&
-        liveTarget.element_bid === sendTarget.element_bid;
-      if (!stillOnSendTarget) {
+      const failedText = splitLearnerImages(question).text;
+      if (liveAskTargetKeyRef.current !== askTargetKey) {
+        failedDraftsRef.current.set(askTargetKey, {
+          text: failedText,
+          images: submittedImages,
+        });
         return;
       }
-      setInputValue(splitLearnerImages(question).text);
+      setInputValue(failedText);
       restoredFailedDraftRef.current = true;
       setAttachedImages(submittedImages);
     };
@@ -601,6 +609,7 @@ export default function AskBlock({
 
     sseRef.current = source;
   }, [
+    askTargetKey,
     shifu_bid,
     outline_bid,
     preview_mode,
