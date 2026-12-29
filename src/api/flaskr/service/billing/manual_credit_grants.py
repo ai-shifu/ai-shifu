@@ -16,6 +16,12 @@ from .consts import (
     BILLING_METADATA_CHECKOUT_TYPE_KEY,
 )
 from .credit_notifications import stage_credit_granted_notification
+from .cycles import (
+    add_months as _add_months,
+)
+from .cycles import (
+    add_years as _add_years,
+)
 from .grant_results import ManualCreditGrantResult
 from .primitives import (
     credit_decimal_to_number as _credit_decimal_to_number,
@@ -26,8 +32,6 @@ from .primitives import (
 from .primitives import (
     quantize_credit_amount as _quantize_credit_amount,
 )
-from .queries import add_months as _add_months
-from .queries import add_years as _add_years
 from .wallets import grant_manual_credit_wallet_balance
 
 if TYPE_CHECKING:

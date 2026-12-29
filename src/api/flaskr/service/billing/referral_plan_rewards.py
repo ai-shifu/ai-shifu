@@ -22,22 +22,23 @@ from .consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_PRODUCT_STATUS_ACTIVE,
     BILLING_PRODUCT_TYPE_PLAN,
-    BILLING_SUBSCRIPTION_STATUS_DRAFT,
     BILLING_TRIAL_PRODUCT_BID,
     BILLING_TRIAL_PRODUCT_CODE,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
 )
+from .cycles import (
+    calculate_self_managed_billing_cycle_end,
+    calculate_self_managed_billing_cycle_end_after_boundary,
+)
+from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import (
     BillingOrder,
     BillingProduct,
-    BillingSubscription,
     CreditLedgerEntry,
     CreditWalletBucket,
 )
 from .payment_policy import MANUAL_PROVIDER
 from .queries import (
-    calculate_self_managed_billing_cycle_end,
-    calculate_self_managed_billing_cycle_end_after_boundary,
     extract_order_metadata_datetime,
     load_primary_active_subscription,
 )
@@ -313,22 +314,12 @@ def _resolve_order_shape(
     if active_subscription is None:
         cycle_start_at = now
         cycle_end_at = _cycle_end_from_start(product, cycle_start_at)
-        subscription = BillingSubscription(
+        subscription = build_manual_subscription(
             subscription_bid=generate_id(None),
             creator_bid=request.inviter_user_bid,
             product_bid=product.product_bid,
-            status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
-            billing_provider=MANUAL_PROVIDER,
-            provider_subscription_id="",
-            provider_customer_id="",
-            billing_anchor_at=cycle_start_at,
-            current_period_start_at=cycle_start_at,
-            current_period_end_at=cycle_end_at,
-            grace_period_end_at=None,
-            cancel_at_period_end=0,
-            next_product_bid="",
-            last_renewed_at=None,
-            last_failed_at=None,
+            period_start_at=cycle_start_at,
+            period_end_at=cycle_end_at,
             metadata_json={
                 "referral_invitation_reward": True,
                 "campaign_bid": request.campaign_bid,
@@ -429,19 +420,14 @@ def grant_referral_plan_reward(
         db.session.add(subscription)
         db.session.flush()
 
-        order = BillingOrder(
+        order = build_manual_paid_order(
             bill_order_bid=generate_id(app),
             creator_bid=normalized_inviter_user_bid,
             order_type=order_type,
             product_bid=product.product_bid,
             subscription_bid=subscription.subscription_bid,
             currency=product.currency,
-            payable_amount=0,
-            paid_amount=0,
-            payment_provider=MANUAL_PROVIDER,
-            channel=MANUAL_PROVIDER,
             provider_reference_id=_provider_reference(normalized_reward_bid),
-            status=BILLING_ORDER_STATUS_PAID,
             paid_at=now,
             metadata_json=metadata,
         )

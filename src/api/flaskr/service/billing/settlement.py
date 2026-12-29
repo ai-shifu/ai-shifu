@@ -33,12 +33,13 @@ from .consts import (
     CREDIT_SOURCE_TYPE_LABELS,
     CREDIT_SOURCE_TYPE_USAGE,
 )
-from .models import CreditLedgerEntry, CreditWallet, CreditWalletBucket
+from .models import CreditLedgerEntry, CreditWalletBucket
 from .ownership import resolve_usage_creator_bid
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
 from .primitives import decimal_to_number as _decimal_to_number
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
+from .queries import load_credit_wallet
 from .subscriptions import load_effective_topup_subscription
 from .wallets import (
     persist_credit_wallet_snapshot,
@@ -217,7 +218,7 @@ def settle_bill_usage(
                 settlement_at=settlement_at,
             )
             if not metric_charges:
-                wallet = _load_credit_wallet(creator_bid)
+                wallet = load_credit_wallet(creator_bid)
                 if wallet is not None:
                     persist_credit_wallet_snapshot(
                         wallet,
@@ -237,7 +238,7 @@ def settle_bill_usage(
                     consumed_credits=0,
                 )
 
-            wallet = _load_credit_wallet(creator_bid)
+            wallet = load_credit_wallet(creator_bid)
             if wallet is None:
                 return SettlementResult(
                     status="insufficient",
@@ -612,17 +613,6 @@ def _build_skip_result(usage: BillUsageRecord, *, reason: str) -> SettlementResu
         status="skipped",
         reason=reason,
         usage_bid=usage.usage_bid,
-    )
-
-
-def _load_credit_wallet(creator_bid: str) -> CreditWallet | None:
-    return (
-        CreditWallet.query.filter(
-            CreditWallet.deleted == 0,
-            CreditWallet.creator_bid == creator_bid,
-        )
-        .order_by(CreditWallet.id.desc())
-        .first()
     )
 
 

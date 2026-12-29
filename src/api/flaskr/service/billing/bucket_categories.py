@@ -23,12 +23,14 @@ from .consts import (
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
     CREDIT_SOURCE_TYPE_TOPUP,
 )
-from .models import BillingOrder, CreditWalletBucket
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
+from .queries import load_billing_order_by_bid
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+    from .models import CreditWalletBucket
 
 OrderTypeLoader = Callable[[str], int | None]
 
@@ -169,14 +171,7 @@ def build_wallet_bucket_runtime_sort_key(
 
 def load_billing_order_type_by_bid(bill_order_bid: str) -> int | None:
     """Load billing order type by BID."""
-    order = (
-        BillingOrder.query.filter(
-            BillingOrder.deleted == 0,
-            BillingOrder.bill_order_bid == str(bill_order_bid or "").strip(),
-        )
-        .order_by(BillingOrder.id.desc())
-        .first()
-    )
+    order = load_billing_order_by_bid(str(bill_order_bid or "").strip())
     if order is None:
         return None
     return int(order.order_type or 0)

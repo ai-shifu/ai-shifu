@@ -25,6 +25,9 @@ from flaskr.service.billing.consts import (
     CREDIT_LEDGER_ENTRY_TYPE_GRANT,
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
 )
+from flaskr.service.billing.cycles import (
+    calculate_self_managed_billing_cycle_end_after_boundary,
+)
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
@@ -35,9 +38,6 @@ from flaskr.service.billing.models import (
     CreditWalletBucket,
 )
 from flaskr.service.billing.primitives import normalize_mysql_datetime
-from flaskr.service.billing.queries import (
-    calculate_self_managed_billing_cycle_end_after_boundary,
-)
 from flaskr.service.billing.referral_plan_rewards import (
     ReferralPlanRewardRequest,
     grant_referral_plan_reward,

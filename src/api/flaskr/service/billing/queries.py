@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
-import calendar
-from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
+from typing import TYPE_CHECKING
 
 from flaskr.dao import db
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.util.datetime import now_utc, parse_naive_utc, to_naive_utc
+from flaskr.util.datetime import now_utc, parse_naive_utc
 from sqlalchemy import case
 
 from .consts import (
     ACTIVE_SUBSCRIPTION_STATUSES,
-    BILLING_INTERVAL_DAY,
-    BILLING_INTERVAL_MONTH,
-    BILLING_INTERVAL_YEAR,
     BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
     BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_LABELS,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_PRODUCT_STATUS_ACTIVE,
+    BILLING_PRODUCT_TYPE_PLAN,
     BILLING_RENEWAL_EVENT_STATUS_FAILED,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
@@ -37,7 +34,9 @@ from .models import (
     BillingProduct,
     BillingRenewalEvent,
     BillingSubscription,
+    CreditLedgerEntry,
     CreditWallet,
+    CreditWalletBucket,
 )
 from .payment_policy import (
     ALIPAY_PROVIDER,
@@ -48,7 +47,8 @@ from .payment_policy import (
 from .primitives import coerce_datetime, normalize_bid
 from .value_objects import PageWindow
 
-_SELF_MANAGED_CYCLE_TIMEZONE = ZoneInfo("Asia/Shanghai")
+if TYPE_CHECKING:
+    from datetime import datetime
 
 _ACTIVE_SUBSCRIPTION_STATUSES = ACTIVE_SUBSCRIPTION_STATUSES
 
@@ -101,6 +101,93 @@ def load_subscription_by_bid(subscription_bid: str) -> BillingSubscription | Non
         .order_by(BillingSubscription.id.desc())
         .first()
     )
+
+
+def load_billing_order_by_bid(bill_order_bid: str) -> BillingOrder | None:
+    """Load the newest non-deleted order with this bid, used as given."""
+    return (
+        BillingOrder.query.filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.bill_order_bid == bill_order_bid,
+        )
+        .order_by(BillingOrder.id.desc())
+        .first()
+    )
+
+
+def load_creator_billing_order(
+    creator_bid: str,
+    bill_order_bid: str,
+) -> BillingOrder | None:
+    """Load the newest non-deleted order of a creator, bids used as given."""
+    return (
+        BillingOrder.query.filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.creator_bid == creator_bid,
+            BillingOrder.bill_order_bid == bill_order_bid,
+        )
+        .order_by(BillingOrder.id.desc())
+        .first()
+    )
+
+
+def load_credit_wallet(creator_bid: str) -> CreditWallet | None:
+    """Load the newest non-deleted wallet of a creator, bid used as given."""
+    return (
+        CreditWallet.query.filter(
+            CreditWallet.deleted == 0,
+            CreditWallet.creator_bid == creator_bid,
+        )
+        .order_by(CreditWallet.id.desc())
+        .first()
+    )
+
+
+def load_credit_bucket_by_bid(wallet_bucket_bid: str) -> CreditWalletBucket | None:
+    """Load the newest non-deleted credit bucket with this bid, used as given."""
+    return (
+        CreditWalletBucket.query.filter(
+            CreditWalletBucket.deleted == 0,
+            CreditWalletBucket.wallet_bucket_bid == wallet_bucket_bid,
+        )
+        .order_by(CreditWalletBucket.id.desc())
+        .first()
+    )
+
+
+def load_ledger_entry_by_idempotency_key(
+    creator_bid: str,
+    idempotency_key: str,
+) -> CreditLedgerEntry | None:
+    """Load the newest non-deleted ledger entry a creator has for this key."""
+    return (
+        CreditLedgerEntry.query.filter(
+            CreditLedgerEntry.deleted == 0,
+            CreditLedgerEntry.creator_bid == creator_bid,
+            CreditLedgerEntry.idempotency_key == idempotency_key,
+        )
+        .order_by(CreditLedgerEntry.id.desc())
+        .first()
+    )
+
+
+def load_plan_product_by_bid(
+    product_bid: str,
+    *,
+    active_only: bool = False,
+) -> BillingProduct | None:
+    """Load the newest non-deleted plan product, optionally only when active."""
+    normalized_product_bid = normalize_bid(product_bid)
+    if not normalized_product_bid:
+        return None
+    query = BillingProduct.query.filter(
+        BillingProduct.deleted == 0,
+        BillingProduct.product_bid == normalized_product_bid,
+        BillingProduct.product_type == BILLING_PRODUCT_TYPE_PLAN,
+    )
+    if active_only:
+        query = query.filter(BillingProduct.status == BILLING_PRODUCT_STATUS_ACTIVE)
+    return query.order_by(BillingProduct.id.desc()).first()
 
 
 def load_latest_billing_order_by_subscription(
@@ -201,124 +288,6 @@ def load_subscription_renewal_order_by_cycle(
             continue
         return row
     return None
-
-
-def calculate_billing_cycle_end(
-    product: BillingProduct,
-    *,
-    cycle_start_at: datetime,
-) -> datetime | None:
-    """Calculate billing cycle end."""
-    interval = int(product.billing_interval or 0)
-    interval_count = max(int(product.billing_interval_count or 0), 0)
-    if interval_count <= 0:
-        return None
-    if interval == BILLING_INTERVAL_DAY:
-        return cycle_start_at + timedelta(days=interval_count)
-    if interval == BILLING_INTERVAL_MONTH:
-        return add_months(cycle_start_at, interval_count)
-    if interval == BILLING_INTERVAL_YEAR:
-        return add_years(cycle_start_at, interval_count)
-    return None
-
-
-def calculate_self_managed_billing_cycle_end(
-    product: BillingProduct,
-    *,
-    cycle_start_at: datetime,
-) -> datetime | None:
-    """Calculate self managed billing cycle end."""
-    interval = int(product.billing_interval or 0)
-    interval_count = max(int(product.billing_interval_count or 0), 0)
-    if interval_count <= 0:
-        return None
-    local_start_at = to_self_managed_cycle_local_time(cycle_start_at)
-    if interval == BILLING_INTERVAL_DAY:
-        return self_managed_local_day_end_to_utc_naive(
-            local_start_at + timedelta(days=interval_count - 1)
-        )
-    if interval == BILLING_INTERVAL_MONTH:
-        return self_managed_local_day_end_to_utc_naive(
-            local_start_at + timedelta(days=(30 * interval_count) - 1)
-        )
-    if interval == BILLING_INTERVAL_YEAR:
-        return self_managed_local_day_end_to_utc_naive(
-            add_self_managed_years(local_start_at, interval_count)
-        )
-    return None
-
-
-def calculate_self_managed_billing_cycle_end_after_boundary(
-    product: BillingProduct,
-    *,
-    cycle_boundary_at: datetime,
-) -> datetime | None:
-    """Calculate self managed billing cycle end after boundary."""
-    interval = int(product.billing_interval or 0)
-    interval_count = max(int(product.billing_interval_count or 0), 0)
-    if interval_count <= 0:
-        return None
-    local_boundary_at = to_self_managed_cycle_local_time(cycle_boundary_at)
-    if interval == BILLING_INTERVAL_DAY:
-        return self_managed_local_day_end_to_utc_naive(
-            local_boundary_at + timedelta(days=interval_count)
-        )
-    if interval == BILLING_INTERVAL_MONTH:
-        return self_managed_local_day_end_to_utc_naive(
-            local_boundary_at + timedelta(days=30 * interval_count)
-        )
-    if interval == BILLING_INTERVAL_YEAR:
-        return self_managed_local_day_end_to_utc_naive(
-            add_self_managed_years(local_boundary_at, interval_count)
-        )
-    return None
-
-
-def to_self_managed_cycle_local_time(value: datetime) -> datetime:
-    """Convert a timestamp to the self-managed billing timezone."""
-    value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-    return value.astimezone(_SELF_MANAGED_CYCLE_TIMEZONE)
-
-
-def self_managed_local_day_end_to_utc_naive(value: datetime) -> datetime:
-    """Convert a self-managed local day end to naive UTC."""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=_SELF_MANAGED_CYCLE_TIMEZONE)
-    local_day_end = end_of_day(value).astimezone(_SELF_MANAGED_CYCLE_TIMEZONE)
-    return to_naive_utc(local_day_end)
-
-
-def end_of_day(value: datetime) -> datetime:
-    """Return the final instant of the supplied day."""
-    return value.replace(hour=23, minute=59, second=59, microsecond=0)
-
-
-def add_months(value: datetime, months: int) -> datetime:
-    """Add months."""
-    month_index = value.month - 1 + months
-    year = value.year + month_index // 12
-    month = month_index % 12 + 1
-    day = min(value.day, calendar.monthrange(year, month)[1])
-    return value.replace(year=year, month=month, day=day)
-
-
-def add_years(value: datetime, years: int) -> datetime:
-    """Add years."""
-    year = value.year + years
-    day = min(value.day, calendar.monthrange(year, value.month)[1])
-    return value.replace(year=year, day=day)
-
-
-def add_self_managed_years(value: datetime, years: int) -> datetime:
-    """Add self managed years."""
-    target_year = value.year + years
-    if (
-        value.month == 2
-        and value.day == 29
-        and calendar.monthrange(target_year, 2)[1] < 29
-    ):
-        return value.replace(year=target_year, month=3, day=1)
-    return value.replace(year=target_year)
 
 
 def load_primary_active_subscription(

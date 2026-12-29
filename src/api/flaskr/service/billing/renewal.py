@@ -47,6 +47,9 @@ from .credit_notifications import (
 from .credit_notifications import (
     stage_credit_granted_notification_for_order as _stage_credit_granted_notification_for_order,
 )
+from .cycles import (
+    calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
+)
 from .models import BillingOrder, BillingRenewalEvent, BillingSubscription
 from .payment_policy import is_manual_payment_provider
 from .preorders import (
@@ -57,11 +60,9 @@ from .preorders import (
 )
 from .primitives import normalize_bid as _normalize_bid
 from .queries import (
-    calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
-)
-from .queries import (
     extract_resolved_order_cycle_start_at as _extract_resolved_order_cycle_start_at,
 )
+from .queries import load_billing_order_by_bid
 from .queries import (
     load_billing_product_by_bid as _load_billing_product_by_bid,
 )
@@ -982,26 +983,12 @@ def _resolve_retry_target_order(
 ) -> BillingOrder | None:
     normalized_bill_order_bid = _normalize_bid(bill_order_bid)
     if normalized_bill_order_bid:
-        return (
-            BillingOrder.query.filter(
-                BillingOrder.deleted == 0,
-                BillingOrder.bill_order_bid == normalized_bill_order_bid,
-            )
-            .order_by(BillingOrder.id.desc())
-            .first()
-        )
+        return load_billing_order_by_bid(normalized_bill_order_bid)
 
     if event is not None and isinstance(event.payload_json, dict):
         payload_order_bid = _normalize_bid(event.payload_json.get("bill_order_bid"))
         if payload_order_bid:
-            return (
-                BillingOrder.query.filter(
-                    BillingOrder.deleted == 0,
-                    BillingOrder.bill_order_bid == payload_order_bid,
-                )
-                .order_by(BillingOrder.id.desc())
-                .first()
-            )
+            return load_billing_order_by_bid(payload_order_bid)
 
     target_subscription_bid = _normalize_bid(subscription_bid) or (
         event.subscription_bid if event is not None else ""
@@ -1042,14 +1029,7 @@ def _sync_billing_renewal_order(
         )
     except Exception as exc:
         db.session.expire_all()
-        refreshed_order = (
-            BillingOrder.query.filter(
-                BillingOrder.deleted == 0,
-                BillingOrder.bill_order_bid == bill_order_bid,
-            )
-            .order_by(BillingOrder.id.desc())
-            .first()
-        )
+        refreshed_order = load_billing_order_by_bid(bill_order_bid)
         return RenewalEventResult(
             status="failed",
             message=str(exc),

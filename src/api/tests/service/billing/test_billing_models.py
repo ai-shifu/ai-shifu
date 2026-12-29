@@ -35,16 +35,16 @@ from flaskr.service.billing.consts import (
     BILLING_TRIAL_PRODUCT_METADATA_VALID_DAYS,
     CREDIT_USAGE_RATE_SEEDS,
 )
+from flaskr.service.billing.cycles import (
+    calculate_billing_cycle_end,
+    calculate_self_managed_billing_cycle_end,
+    calculate_self_managed_billing_cycle_end_after_boundary,
+)
 from flaskr.service.billing.models import (
     BillingProduct,
     BillingProductProviderPrice,
     CreditUsageRate,
     NotificationRecord,
-)
-from flaskr.service.billing.queries import (
-    calculate_billing_cycle_end,
-    calculate_self_managed_billing_cycle_end,
-    calculate_self_managed_billing_cycle_end_after_boundary,
 )
 from flaskr.service.metering import consts as metering_consts
 from flaskr.service.promo import consts as promo_consts
@@ -380,6 +380,63 @@ def test_calculate_billing_cycle_end_supports_day_month_and_year_intervals() -> 
         yearly_product,
         cycle_start_at=cycle_start,
     ) == datetime(2027, 4, 16, 12, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("interval", "count", "cycle_start", "expected_end"),
+    [
+        pytest.param(
+            BILLING_INTERVAL_MONTH,
+            1,
+            datetime(2026, 1, 31, 12, 0, 0),
+            datetime(2026, 2, 28, 12, 0, 0),
+            id="month-end-into-shorter-month",
+        ),
+        pytest.param(
+            BILLING_INTERVAL_MONTH,
+            1,
+            datetime(2028, 1, 31, 12, 0, 0),
+            datetime(2028, 2, 29, 12, 0, 0),
+            id="month-end-into-leap-february",
+        ),
+        pytest.param(
+            BILLING_INTERVAL_MONTH,
+            1,
+            datetime(2026, 3, 31, 12, 0, 0),
+            datetime(2026, 4, 30, 12, 0, 0),
+            id="day-31-into-30-day-month",
+        ),
+        pytest.param(
+            BILLING_INTERVAL_MONTH,
+            3,
+            datetime(2026, 11, 30, 12, 0, 0),
+            datetime(2027, 2, 28, 12, 0, 0),
+            id="months-across-year-end",
+        ),
+        pytest.param(
+            BILLING_INTERVAL_MONTH,
+            1,
+            datetime(2026, 12, 15, 12, 0, 0),
+            datetime(2027, 1, 15, 12, 0, 0),
+            id="december-into-january",
+        ),
+        pytest.param(
+            BILLING_INTERVAL_YEAR,
+            1,
+            datetime(2028, 2, 29, 12, 0, 0),
+            datetime(2029, 2, 28, 12, 0, 0),
+            id="leap-day-into-common-year",
+        ),
+    ],
+)
+def test_calculate_billing_cycle_end_keeps_the_day_or_the_last_day_of_the_month(
+    interval: int, count: int, cycle_start: datetime, expected_end: datetime
+) -> None:
+    product = BillingProduct(billing_interval=interval, billing_interval_count=count)
+
+    assert (
+        calculate_billing_cycle_end(product, cycle_start_at=cycle_start) == expected_end
+    )
 
 
 def test_calculate_self_managed_billing_cycle_end_uses_validity_day_end() -> None:

@@ -68,10 +68,19 @@ under "Out of scope" so it can be decided separately.
       `tests/service/billing`, `tests/service/referral` and
       `tests/service/shifu` now give 3384 passed, 15 skipped and the same 5
       failures.
-- [ ] 2026-12-29 16:27 CST: Batch 3: PR #3597 CI, review and merge pending.
-- [ ] 2026-12-29 12:29 CST: Batch 4: one home for cycle arithmetic and for
-      product, wallet and ledger loaders; factories for manually created
-      subscription rows and orders. Not started.
+- [x] 2026-12-29 18:14 CST: Batch 3 merged to `main` as PR #3597.
+- [x] 2026-12-29 18:57 CST: Batch 4 (cycle arithmetic and data access)
+      implemented on `sunner/billing-cycle-and-loaders`, cut from `main`
+      after batch 3 merged, and validated locally.
+      The syntax-tree comparison matches for all 27 changed Python files.
+      `tests/service/billing`, `tests/service/referral`,
+      `tests/service/shifu`, `tests/service/order`, `tests/service/user`
+      and `tests/service/common` give 5812 passed, 24 skipped and 6 failed
+      on `main`, and 5830 passed, 24 skipped and the same 6 failures on
+      the branch; the 18 added cases are the new tests. The import probe
+      (96 modules), Ruff and the architecture boundary, unit-of-work, UTC
+      serialization, naive-UTC and Ruff policy checks pass.
+      `check_repo_harness.py` was left to CI.
 - [ ] 2026-12-29 12:29 CST: Batch 5: split `checkout.py` and
       `subscriptions.py` by responsibility and remove the three-layer alias
       pattern. Not started.
@@ -157,6 +166,33 @@ under "Out of scope" so it can be decided separately.
   shared the machine: they reported a fixture error, not a failed
   assertion. Run alone, one change was caught and the other (`paused`) was
   not. A mutation result counts only when a test assertion fails.
+- No test stated when trial credits expire. The trial length comes from
+  the trial offer, and `cycle_transitions.resolve_order_effective_to`
+  applies it only through a branch on the order type and the
+  `trial_bootstrap` metadata flag. Batch 4 first adds a test that compares
+  the subscription period end, the bucket expiry and the ledger expiry
+  with the paid time plus the offer's days; it fails when that branch is
+  disabled.
+- Two route test fixtures replaced `queries.datetime` with a frozen clock.
+  No function in `queries.py` calls `datetime` at run time, on `main`
+  either, so the patch never had an effect. Batch 4 moves the cycle
+  functions out, the import becomes type-only, and `monkeypatch.setattr`
+  then fails because the attribute is gone (146 fixture errors in four
+  test files). The two dead patch lines are removed; the frozen `now_utc`
+  patches stay.
+- Calendar month and year arithmetic was tested only for a start on the
+  16th. Clamping `add_months` to day 28 left the cycle tests green. Batch
+  4 adds six cases for month ends, leap days and the year boundary.
+- Every key the five row loaders filter on has a unique constraint
+  (`bill_order_bid`, wallet `creator_bid`, `wallet_bucket_bid`, ledger
+  `creator_bid` with `idempotency_key`), so at most one row matches and
+  the `order_by(id.desc())` they keep cannot change the result. A test
+  cannot tell "newest" from "oldest" there.
+- The same "latest row that is not deleted" query was written inline 35
+  times in 13 billing modules for five keys: wallet by creator (6), ledger
+  entry by creator and idempotency key (11), bucket by bid (6), order by
+  bid (8) and order by creator and bid (4). Three private functions that
+  only wrapped one of these queries had 12 more callers.
 
 ## Decision Log
 
@@ -247,6 +283,51 @@ under "Out of scope" so it can be decided separately.
   set and now in the tuple; inline two-status sets became the
   `ENDED_SUBSCRIPTION_STATUSES` and `NATIVE_PAYMENT_PROVIDERS` frozensets.
   No result changes.
+- 2026-12-29: Batch 4 puts cycle arithmetic in a new leaf module,
+  `cycles.py`, which imports only `consts.py` and the datetime helper.
+  Every caller imports from `cycles.py`; `queries.py` does not re-export
+  the moved names, so there is one import path. Test files change only
+  that import path.
+- 2026-12-29: The five new row loaders in `queries.py` compare the bid
+  exactly as given and do not trim it, because the inline queries they
+  replace did not. `load_plan_product_by_bid` trims and returns `None`
+  for an empty bid, because all three functions it replaces did.
+- 2026-12-29: Wallet creation keeps two names with two rules.
+  `wallets.load_or_create_credit_wallet` uses the creator bid as given
+  (the rule of the copy removed from `subscriptions.py`);
+  `wallets._load_or_create_credit_wallet` trims the bid first and then
+  calls it (the rule its seven callers already had). Making the two rules
+  one would change which wallet row a padded bid finds.
+- 2026-12-29: Batch 4 leaves these alone:
+  `cycle_transitions.resolve_order_effective_to`, whose callback
+  parameters are pinned by `test_billing_cycle_transitions.py` and change
+  with the module split in batch 5;
+  `subscriptions._calculate_billing_cycle_end`, which chooses a rule by
+  payment provider and is policy, not arithmetic;
+  the cycle wrappers in `manual_plan_grants.py` and
+  `referral_plan_rewards.py`, which raise different error codes;
+  `cli._load_active_plan_product`, which builds its query from optional
+  arguments, and the two product loaders in `referral_plan_rewards.py`,
+  which have no empty-bid guard;
+  three product lookups by untrimmed bid (`entitlements.py`,
+  `notifications.py` twice), where `load_billing_product_by_bid` would
+  change the result for an empty or padded bid;
+  wrappers that add a lock, an error or an idempotency key format, or that
+  tests patch by name (`operation_credits._load_wallet`,
+  `notifications._load_notification_product`, the grant ledger loaders in
+  `reserved_renewal_activation.py`);
+  and the same queries outside the billing module
+  (`route/model_gateway.py`, `service/user/account_cancellation.py`,
+  `service/shifu/admin_user_credits.py`), which belong to batch 6.
+- 2026-12-29: The two builders in `manual_records.py` fix only the fields
+  that all four call sites set to the same value. A constructor call was
+  replaced only when its keyword order and its fixed fields matched the
+  builder exactly, so the rows written are unchanged. Metadata, period
+  dates, order type and currency stay with the caller.
+- 2026-12-29: Batch 4 adds unit tests for the shared loaders, wallet
+  creation and the two builders although it changes no behavior, for the
+  reason given for batch 3: one definition now serves many call sites, and
+  the tests that existed reach it only through those call sites.
 
 ## Outcomes & Retrospective
 
@@ -265,7 +346,7 @@ under "Out of scope" so it can be decided separately.
   unreferenced DTOs, four unused trailing aliases and a duplicated return
   branch. `referral_plan_rewards.py` imports at module level and lost two
   module accessors, two Protocols and six pass-through wrappers.
-- Batch 3 (PR #3597, not merged): 207 replacements in 24 files refer to
+- Batch 3: 207 replacements in 24 files refer to
   one of 20 new names: three status sets (11 sites), three metadata keys, nine
   `checkout_type` values, four payment provider names and the native
   provider set. Six private module constants that repeated a shared rule
@@ -273,7 +354,20 @@ under "Out of scope" so it can be decided separately.
   `trials.py` that contradicted the five-status constant of the same name.
   No stored value, metadata key, SQL filter or response field changes.
   The PR also adds 97 regression test cases for the sites that use the
-  status sets and for three changed branches no test ran.
+  status sets and for three changed branches no test ran. Merged as
+  PR #3597.
+- Batch 4 (not merged): cycle arithmetic lives in
+  `cycles.py` (nine functions moved unchanged out of `queries.py`).
+  Six loaders in `queries.py` replace 35 inline queries in 13 modules and
+  six private loader functions with 16 callers. One wallet creation
+  routine replaces two. Two builders in `manual_records.py` replace eight
+  hand-written constructor calls in the four flows that issue a plan
+  without payment (trial, CLI grant, operator grant, referral reward).
+  Production code under `flaskr/service/billing` shrinks by about 160
+  lines net, the two new modules included. No query, written row, route or
+  response changes. 18 test cases are added: trial expiry (1), the shared
+  loaders, wallet creation and the builders (11), and calendar month-end
+  arithmetic (6).
 
 ## Context and Orientation
 
@@ -396,6 +490,40 @@ Batch 3, named contracts:
    time, and rerun the tests. Add a test for every site where a change
    goes unnoticed, and repeat the change at that site to see the test fail.
 
+Batch 4, cycle arithmetic and data access:
+
+1. Add `test_trial_credits_expire_at_the_end_of_the_trial_period` to
+   `test_billing_trial_credits.py` before touching any code, and see it
+   fail when the trial branch of `resolve_order_effective_to` is disabled.
+2. Create `cycles.py` and move into it, unchanged, the nine cycle functions
+   and the self-managed time zone from `queries.py`:
+   `calculate_billing_cycle_end`,
+   `calculate_self_managed_billing_cycle_end`,
+   `calculate_self_managed_billing_cycle_end_after_boundary`,
+   `to_self_managed_cycle_local_time`,
+   `self_managed_local_day_end_to_utc_naive`, `end_of_day`, `add_months`,
+   `add_years` and `add_self_managed_years`. Point the eight production
+   modules and six test files that import them at `cycles.py`.
+3. Add to `queries.py`: `load_billing_order_by_bid`,
+   `load_creator_billing_order`, `load_credit_wallet`,
+   `load_credit_bucket_by_bid`, `load_ledger_entry_by_idempotency_key` and
+   `load_plan_product_by_bid` (with `active_only`). Replace an inline query
+   only when its syntax tree is exactly the loader's query: the same
+   filters in the same order, `order_by(id.desc())` and `first()`.
+4. Delete the private functions that only wrapped one of these queries
+   (`checkout._load_billing_order_by_bid`,
+   `operation_credits._load_ledger_by_idempotency`,
+   `settlement._load_credit_wallet`) and the three plan product loaders in
+   `cli.py` and `manual_plan_grants.py`, and rename their calls.
+5. Keep one wallet creation routine in `wallets.py` and delete the copy in
+   `subscriptions.py`.
+6. Create `manual_records.py` with `build_manual_subscription` and
+   `build_manual_paid_order`, and use them in `cli.py`,
+   `manual_plan_grants.py`, `referral_plan_rewards.py` and `trials.py`.
+7. Search the tests for patches of a module attribute that a moved or
+   merged function used to read, and for model classes patched in a module
+   whose query moved. Add `test_shared_loaders_and_manual_records.py`.
+
 ## Validation and Acceptance
 
 Batch 1 is accepted when, compared with the unmodified checkout:
@@ -441,6 +569,29 @@ Batch 3 is accepted when:
   when the status set at its site loses a member.
 - The import probe and the repository checks listed for batch 2 pass.
 
+Batch 4 is accepted when:
+
+- For every changed Python file, the syntax tree on `main` equals the syntax
+  tree of the change once import statements are dropped and every call of a
+  shared loader, a builder or a removed wrapper is expanded into the query
+  or constructor it stands for. Separately, each function in `cycles.py`
+  equals its `queries.py` definition on `main`, each loader and builder
+  equals the expression its calls expand to, each removed wrapper was
+  exactly its loader, and the removed wallet creation copies equal the
+  kept routine, with and without the trim. The only differences allowed
+  are the added tests and the two dead patch lines. Ten deliberate
+  changes (a builder field, a loader's ordering, swapped arguments at a
+  call site, a dropped `active_only`, the wrong loader at a call site, a
+  changed cycle function, a dropped trim) each made the comparison fail.
+- The six-directory test run above has the same fail set as `main`, and
+  every test that exists on `main` still passes.
+- Each added test fails when the code it describes is changed: 20 of 21
+  single changes to the loaders, wallet creation, the builders and the
+  cycle functions failed a test. The one that did not, returning the
+  oldest row instead of the newest, cannot change a result (see
+  Surprises).
+- The import probe and the repository checks listed for batch 2 pass.
+
 ## Idempotence and Recovery
 
 Every batch is code-only: no schema change, no data migration, no i18n value
@@ -472,6 +623,14 @@ the previous state.
   `service/shifu/admin_operations/user_credits.py` and
   `service/referral/reward_queue.py`) import the billing constants they
   used to spell out.
+- Batch 4 changes no route, request, response, model, migration, i18n key
+  or event, and no query or row written to the database. Inside the
+  billing module it adds `cycles.py` (the nine cycle functions, no longer
+  importable from `queries.py`), `manual_records.py`
+  (`build_manual_subscription`, `build_manual_paid_order`), six loaders in
+  `queries.py` and `wallets.load_or_create_credit_wallet`, and removes
+  seven private functions. Nothing outside the billing module imported a
+  moved or removed name.
 - PR #3590 is open and may not land. It changes `checkout.py`,
   `subscriptions.py`, `renewal.py`, `manual_plan_grants.py`, `queries.py`,
   `preorders.py`, `referral_plan_rewards.py`,

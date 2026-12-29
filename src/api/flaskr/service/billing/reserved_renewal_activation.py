@@ -42,6 +42,7 @@ from .queries import (
 from .queries import (
     load_billing_product_by_bid as _load_billing_product_by_bid,
 )
+from .queries import load_credit_bucket_by_bid, load_ledger_entry_by_idempotency_key
 from .queries import (
     load_subscription_by_bid as _load_subscription_by_bid,
 )
@@ -197,14 +198,8 @@ def sync_activated_reserved_renewal_ledger_balances(
 
 def load_grant_ledger_entry_for_order(order: BillingOrder) -> CreditLedgerEntry | None:
     """Load grant ledger entry for order."""
-    return (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == order.creator_bid,
-            CreditLedgerEntry.idempotency_key == f"grant:{order.bill_order_bid}",
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
+    return load_ledger_entry_by_idempotency_key(
+        order.creator_bid, f"grant:{order.bill_order_bid}"
     )
 
 
@@ -212,15 +207,8 @@ def load_campaign_bonus_ledger_entry_for_order(
     order: BillingOrder,
 ) -> CreditLedgerEntry | None:
     """Load campaign bonus ledger entry for order."""
-    return (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == order.creator_bid,
-            CreditLedgerEntry.idempotency_key
-            == f"grant:campaign_bonus:{order.bill_order_bid}",
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
+    return load_ledger_entry_by_idempotency_key(
+        order.creator_bid, f"grant:campaign_bonus:{order.bill_order_bid}"
     )
 
 
@@ -317,14 +305,7 @@ def _load_reserved_activation_bucket(
 ) -> CreditWalletBucket | None:
     bucket = None
     if _normalize_bid(grant_entry.wallet_bucket_bid):
-        bucket = (
-            CreditWalletBucket.query.filter(
-                CreditWalletBucket.deleted == 0,
-                CreditWalletBucket.wallet_bucket_bid == grant_entry.wallet_bucket_bid,
-            )
-            .order_by(CreditWalletBucket.id.desc())
-            .first()
-        )
+        bucket = load_credit_bucket_by_bid(grant_entry.wallet_bucket_bid)
     if bucket is None and fallback_bucket_category is not None:
         bucket = load_primary_credit_bucket_by_category(
             order.creator_bid,
@@ -513,14 +494,7 @@ def _preflight_reserved_renewal_grants_for_cycle(
     _assert_subscription_cycle_grant_amounts(cycle_orders, targets)
 
     for wallet_bucket_bid, required_reserved in required_reserved_by_bucket.items():
-        bucket = (
-            CreditWalletBucket.query.filter(
-                CreditWalletBucket.deleted == 0,
-                CreditWalletBucket.wallet_bucket_bid == wallet_bucket_bid,
-            )
-            .order_by(CreditWalletBucket.id.desc())
-            .first()
-        )
+        bucket = load_credit_bucket_by_bid(wallet_bucket_bid)
         if bucket is None:
             message = f"missing_bucket:{wallet_bucket_bid}"
             raise IncompleteReservedGrantActivationError(message)
@@ -603,14 +577,7 @@ def _activate_reserved_subscription_grant_for_order(
 
     bucket = None
     if _normalize_bid(grant_entry.wallet_bucket_bid):
-        bucket = (
-            CreditWalletBucket.query.filter(
-                CreditWalletBucket.deleted == 0,
-                CreditWalletBucket.wallet_bucket_bid == grant_entry.wallet_bucket_bid,
-            )
-            .order_by(CreditWalletBucket.id.desc())
-            .first()
-        )
+        bucket = load_credit_bucket_by_bid(grant_entry.wallet_bucket_bid)
     if bucket is None:
         bucket = load_primary_credit_bucket_by_category(
             order.creator_bid,
@@ -700,14 +667,7 @@ def _activate_reserved_campaign_bonus_grant_for_order(
     if not _normalize_bid(grant_entry.wallet_bucket_bid):
         return False
 
-    bucket = (
-        CreditWalletBucket.query.filter(
-            CreditWalletBucket.deleted == 0,
-            CreditWalletBucket.wallet_bucket_bid == grant_entry.wallet_bucket_bid,
-        )
-        .order_by(CreditWalletBucket.id.desc())
-        .first()
-    )
+    bucket = load_credit_bucket_by_bid(grant_entry.wallet_bucket_bid)
     if bucket is None:
         return False
 

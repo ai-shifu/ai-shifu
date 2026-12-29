@@ -20,19 +20,18 @@ from .consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
-    BILLING_PRODUCT_STATUS_ACTIVE,
-    BILLING_PRODUCT_TYPE_PLAN,
-    BILLING_SUBSCRIPTION_STATUS_DRAFT,
 )
 from .credit_notifications import (
     stage_credit_granted_notification_for_order,
 )
+from .cycles import (
+    calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
+)
+from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import BillingOrder, BillingProduct, BillingSubscription
 from .payment_policy import MANUAL_PROVIDER
 from .primitives import normalize_bid as _normalize_bid
-from .queries import (
-    calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
-)
+from .queries import load_plan_product_by_bid
 from .queries import (
     load_primary_active_subscription as _load_primary_active_subscription,
 )
@@ -60,37 +59,6 @@ class ManualPlanGrantResult:
     current_period_end_at: datetime | None
     notification_status: str
     reused_existing_request: bool = False
-
-
-def _load_active_plan_product(*, product_bid: str) -> BillingProduct | None:
-    normalized_product_bid = _normalize_bid(product_bid)
-    if not normalized_product_bid:
-        return None
-    return (
-        BillingProduct.query.filter(
-            BillingProduct.deleted == 0,
-            BillingProduct.product_bid == normalized_product_bid,
-            BillingProduct.product_type == BILLING_PRODUCT_TYPE_PLAN,
-            BillingProduct.status == BILLING_PRODUCT_STATUS_ACTIVE,
-        )
-        .order_by(BillingProduct.id.desc())
-        .first()
-    )
-
-
-def _load_plan_product_by_bid(product_bid: str) -> BillingProduct | None:
-    normalized_product_bid = _normalize_bid(product_bid)
-    if not normalized_product_bid:
-        return None
-    return (
-        BillingProduct.query.filter(
-            BillingProduct.deleted == 0,
-            BillingProduct.product_bid == normalized_product_bid,
-            BillingProduct.product_type == BILLING_PRODUCT_TYPE_PLAN,
-        )
-        .order_by(BillingProduct.id.desc())
-        .first()
-    )
 
 
 def _load_existing_manual_grant_order(
@@ -251,7 +219,7 @@ def grant_manual_plan_to_user(
                         .order_by(BillingSubscription.id.desc())
                         .first()
                     )
-                    existing_product = _load_plan_product_by_bid(
+                    existing_product = load_plan_product_by_bid(
                         str(existing_order.product_bid or "").strip()
                     )
                     return ManualPlanGrantResult(
@@ -280,7 +248,9 @@ def grant_manual_plan_to_user(
                         reused_existing_request=True,
                     )
 
-                product = _load_active_plan_product(product_bid=normalized_product_bid)
+                product = load_plan_product_by_bid(
+                    normalized_product_bid, active_only=True
+                )
                 if product is None:
                     raise_param_error("product_bid")
 
@@ -301,7 +271,7 @@ def grant_manual_plan_to_user(
                         raise_error(
                             "server.billing.adminPlanGrantProviderManagedConflict"
                         )
-                    current_product = _load_plan_product_by_bid(existing_product_bid)
+                    current_product = load_plan_product_by_bid(existing_product_bid)
                     if current_product is None:
                         raise_error("server.billing.manualPlanGrantFailed")
                     if int(product.sort_order or 0) <= int(
@@ -326,22 +296,12 @@ def grant_manual_plan_to_user(
                     subscription_metadata["note"] = normalized_note
 
                 if existing_subscription is None:
-                    subscription = BillingSubscription(
+                    subscription = build_manual_subscription(
                         subscription_bid=generate_id(app),
                         creator_bid=normalized_user_bid,
                         product_bid=product.product_bid,
-                        status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
-                        billing_provider=MANUAL_PROVIDER,
-                        provider_subscription_id="",
-                        provider_customer_id="",
-                        billing_anchor_at=granted_at,
-                        current_period_start_at=granted_at,
-                        current_period_end_at=cycle_end_at,
-                        grace_period_end_at=None,
-                        cancel_at_period_end=0,
-                        next_product_bid="",
-                        last_renewed_at=None,
-                        last_failed_at=None,
+                        period_start_at=granted_at,
+                        period_end_at=cycle_end_at,
                         metadata_json=subscription_metadata,
                     )
                 else:
@@ -371,21 +331,16 @@ def grant_manual_plan_to_user(
                 if normalized_note:
                     order_metadata["note"] = normalized_note
 
-                order = BillingOrder(
+                order = build_manual_paid_order(
                     bill_order_bid=generate_id(app),
                     creator_bid=normalized_user_bid,
                     order_type=order_type,
                     product_bid=product.product_bid,
                     subscription_bid=subscription.subscription_bid,
                     currency=product.currency,
-                    payable_amount=0,
-                    paid_amount=0,
-                    payment_provider=MANUAL_PROVIDER,
-                    channel=MANUAL_PROVIDER,
                     provider_reference_id=_build_manual_grant_provider_reference(
                         normalized_request_id
                     ),
-                    status=BILLING_ORDER_STATUS_PAID,
                     paid_at=granted_at,
                     metadata_json=order_metadata,
                 )

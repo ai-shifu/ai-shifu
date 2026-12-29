@@ -30,6 +30,9 @@ from flaskr.service.billing.consts import (
     BILLING_TRIAL_PRODUCT_BID,
     CREDIT_USAGE_RATE_SEEDS,
 )
+from flaskr.service.billing.cycles import (
+    calculate_self_managed_billing_cycle_end,
+)
 from flaskr.service.billing.models import (
     BillingDailyUsageMetric,
     BillingOrder,
@@ -42,7 +45,6 @@ from flaskr.service.billing.models import (
     CreditWallet,
     CreditWalletBucket,
 )
-from flaskr.service.billing.queries import calculate_self_managed_billing_cycle_end
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.config.models import Config
 from flaskr.service.shifu.models import AiCourseAuth

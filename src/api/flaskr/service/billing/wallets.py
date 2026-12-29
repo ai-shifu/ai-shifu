@@ -64,7 +64,11 @@ from .payment_policy import MANUAL_PROVIDER
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
-from .queries import load_primary_active_subscription
+from .queries import (
+    load_credit_wallet,
+    load_ledger_entry_by_idempotency_key,
+    load_primary_active_subscription,
+)
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -1515,14 +1519,8 @@ def grant_refund_return_credits(
 
     with app_context_scope(app), unit_of_work():
         idempotency_key = f"refund_return:{normalized_refund_bid}"
-        existing_entry = (
-            CreditLedgerEntry.query.filter(
-                CreditLedgerEntry.deleted == 0,
-                CreditLedgerEntry.creator_bid == normalized_creator_bid,
-                CreditLedgerEntry.idempotency_key == idempotency_key,
-            )
-            .order_by(CreditLedgerEntry.id.desc())
-            .first()
+        existing_entry = load_ledger_entry_by_idempotency_key(
+            normalized_creator_bid, idempotency_key
         )
         if existing_entry is not None:
             return RefundReturnCreditsResult(
@@ -2232,15 +2230,7 @@ def _load_existing_manual_credit_grant_result(
     creator_bid: str,
     ledger_key: str,
 ) -> ManualCreditGrantResult | None:
-    existing_entry = (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == creator_bid,
-            CreditLedgerEntry.idempotency_key == ledger_key,
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
-    )
+    existing_entry = load_ledger_entry_by_idempotency_key(creator_bid, ledger_key)
     if existing_entry is None:
         return None
     return _build_manual_credit_grant_result_from_entry(existing_entry)
@@ -2837,15 +2827,8 @@ def _load_existing_expired_credit_pack_restore_ledger(
     creator_bid: str,
     bill_order_bid: str,
 ) -> CreditLedgerEntry | None:
-    return (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == creator_bid,
-            CreditLedgerEntry.idempotency_key
-            == _build_expired_credit_pack_restore_idempotency_key(bill_order_bid),
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
+    return load_ledger_entry_by_idempotency_key(
+        creator_bid, _build_expired_credit_pack_restore_idempotency_key(bill_order_bid)
     )
 
 
@@ -3208,21 +3191,18 @@ def _load_credit_wallet_by_wallet_bid(wallet_bid: str) -> CreditWallet | None:
 
 
 def _load_or_create_credit_wallet(app: Flask, creator_bid: str) -> CreditWallet:
-    normalized_creator_bid = str(creator_bid or "").strip()
-    wallet = (
-        CreditWallet.query.filter(
-            CreditWallet.deleted == 0,
-            CreditWallet.creator_bid == normalized_creator_bid,
-        )
-        .order_by(CreditWallet.id.desc())
-        .first()
-    )
+    return load_or_create_credit_wallet(app, str(creator_bid or "").strip())
+
+
+def load_or_create_credit_wallet(app: Flask, creator_bid: str) -> CreditWallet:
+    """Load the creator's wallet or create an empty one, bid used as given."""
+    wallet = load_credit_wallet(creator_bid)
     if wallet is not None:
         return wallet
 
     wallet = CreditWallet(
         wallet_bid=generate_id(app),
-        creator_bid=normalized_creator_bid,
+        creator_bid=creator_bid,
         available_credits=Decimal(0),
         reserved_credits=Decimal(0),
         lifetime_granted_credits=Decimal(0),

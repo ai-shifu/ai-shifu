@@ -79,6 +79,12 @@ from .consts import (
     BILLING_TRIAL_PRODUCT_CODE,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
 )
+from .cycles import (
+    calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
+)
+from .cycles import (
+    calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
+)
 from .dtos import (
     BillingCheckoutResultDTO,
     BillingOrderSyncResultDTO,
@@ -90,7 +96,6 @@ from .models import (
     BillingProduct,
     BillingProductProviderPrice,
     BillingSubscription,
-    CreditWallet,
 )
 from .paid_side_effects import (
     BillingPaidOrderSideEffects,
@@ -161,10 +166,9 @@ from .provider_state import (
     resolve_stripe_subscription_order_status as _resolve_stripe_subscription_order_status,
 )
 from .queries import (
-    calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
-)
-from .queries import (
-    calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
+    load_billing_order_by_bid,
+    load_creator_billing_order,
+    load_credit_wallet,
 )
 from .queries import (
     load_billing_product_by_bid as _load_billing_product_by_bid,
@@ -1132,14 +1136,8 @@ def create_billing_order_checkout(
         # Step 1 - load and validate; an expiry detected here must be durable
         # before the caller sees the error, so it gets its own unit of work.
         with unit_of_work():
-            order = (
-                BillingOrder.query.filter(
-                    BillingOrder.deleted == 0,
-                    BillingOrder.creator_bid == normalized_creator_bid,
-                    BillingOrder.bill_order_bid == normalized_order_bid,
-                )
-                .order_by(BillingOrder.id.desc())
-                .first()
+            order = load_creator_billing_order(
+                normalized_creator_bid, normalized_order_bid
             )
             if order is None:
                 raise_error("server.order.orderNotFound")
@@ -1167,21 +1165,10 @@ def create_billing_order_checkout(
         return _run_provider_checkout(app, prepared)
 
 
-def _load_billing_order_by_bid(bill_order_bid: str) -> BillingOrder | None:
-    return (
-        BillingOrder.query.filter(
-            BillingOrder.deleted == 0,
-            BillingOrder.bill_order_bid == bill_order_bid,
-        )
-        .order_by(BillingOrder.id.desc())
-        .first()
-    )
-
-
 def _load_reopen_targets(
     bill_order_bid: str, product_bid: str
 ) -> tuple[BillingOrder, BillingProduct]:
-    order = _load_billing_order_by_bid(bill_order_bid)
+    order = load_billing_order_by_bid(bill_order_bid)
     if order is None:
         raise_error("server.order.orderNotFound")
     # A webhook or a sync can settle the order between the two units of work
@@ -1262,7 +1249,7 @@ def _prepare_existing_billing_order_checkout(
     if saved_manual_checkout is not None:
         sync_billing_order(app, creator_bid, bill_order_bid, {})
         with unit_of_work():
-            order = _load_billing_order_by_bid(bill_order_bid)
+            order = load_billing_order_by_bid(bill_order_bid)
             if order is None or order.status == BILLING_ORDER_STATUS_PAID:
                 raise_error("server.order.orderStatusError")
             metadata = (
@@ -1280,7 +1267,7 @@ def _prepare_existing_billing_order_checkout(
     if manual_attempt_needs_replacement:
         _close_manual_payment_before_replacement(app, creator_bid, bill_order_bid)
         with unit_of_work():
-            old_order = _load_billing_order_by_bid(bill_order_bid)
+            old_order = load_billing_order_by_bid(bill_order_bid)
             if old_order is None or old_order.status != BILLING_ORDER_STATUS_CANCELED:
                 raise_error("server.order.orderStatusError")
             old_metadata = (
@@ -1392,7 +1379,7 @@ def _close_manual_payment_before_replacement(
     """Reconcile, close, and confirm an old attempt before allowing a new one."""
     sync_billing_order(app, creator_bid, bill_order_bid, {})
     with unit_of_work():
-        order = _load_billing_order_by_bid(bill_order_bid)
+        order = load_billing_order_by_bid(bill_order_bid)
         if order is None or order.creator_bid != creator_bid:
             raise_error("server.order.orderNotFound")
         if order.status == BILLING_ORDER_STATUS_PAID:
@@ -1416,7 +1403,7 @@ def _close_manual_payment_before_replacement(
         raise_error("server.order.orderStatusError")
     sync_billing_order(app, creator_bid, bill_order_bid, {})
     with unit_of_work():
-        order = _load_billing_order_by_bid(bill_order_bid)
+        order = load_billing_order_by_bid(bill_order_bid)
         if (
             order is None
             or order.creator_bid != creator_bid
@@ -1634,15 +1621,7 @@ def refund_billing_order(
         refund_amount = int(refund_amount_value)
 
     with app_context_scope(app), unit_of_work():
-        order = (
-            BillingOrder.query.filter(
-                BillingOrder.deleted == 0,
-                BillingOrder.creator_bid == normalized_creator_bid,
-                BillingOrder.bill_order_bid == normalized_order_bid,
-            )
-            .order_by(BillingOrder.id.desc())
-            .first()
-        )
+        order = load_creator_billing_order(normalized_creator_bid, normalized_order_bid)
         if order is None:
             raise_error("server.order.orderNotFound")
 
@@ -1724,14 +1703,7 @@ def refund_billing_order(
                 _sync_subscription_lifecycle_events(app, subscription)
                 db.session.add(subscription)
 
-                wallet = (
-                    CreditWallet.query.filter(
-                        CreditWallet.deleted == 0,
-                        CreditWallet.creator_bid == normalized_creator_bid,
-                    )
-                    .order_by(CreditWallet.id.desc())
-                    .first()
-                )
+                wallet = load_credit_wallet(normalized_creator_bid)
                 if wallet is not None:
                     refresh_credit_wallet_snapshot(wallet, snapshot_at=now)
                     persist_credit_wallet_snapshot(
@@ -1772,15 +1744,7 @@ def sync_billing_order(
         _credit_ledger_lock(app, normalized_creator_bid),
         unit_of_work(),
     ):
-        order = (
-            BillingOrder.query.filter(
-                BillingOrder.deleted == 0,
-                BillingOrder.creator_bid == normalized_creator_bid,
-                BillingOrder.bill_order_bid == normalized_order_bid,
-            )
-            .order_by(BillingOrder.id.desc())
-            .first()
-        )
+        order = load_creator_billing_order(normalized_creator_bid, normalized_order_bid)
         if order is None:
             raise_error("server.order.orderNotFound")
 
@@ -2487,7 +2451,7 @@ def _run_provider_checkout(
     """Call the provider outside any transaction, then persist in a new one."""
     result = _call_payment_provider(app, request)
     with unit_of_work():
-        order = _load_billing_order_by_bid(request.bill_order_bid)
+        order = load_billing_order_by_bid(request.bill_order_bid)
         if order is None:
             raise_error("server.order.orderNotFound")
         if int(order.status or 0) == BILLING_ORDER_STATUS_PENDING:

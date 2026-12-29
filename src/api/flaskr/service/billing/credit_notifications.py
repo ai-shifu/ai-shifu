@@ -64,7 +64,6 @@ from .consts import (
 )
 from .models import (
     BillingDailyLedgerSummary,
-    BillingOrder,
     CreditLedgerEntry,
     CreditWallet,
     CreditWalletBucket,
@@ -79,6 +78,11 @@ from .primitives import is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
+from .queries import (
+    load_billing_order_by_bid,
+    load_credit_wallet,
+    load_ledger_entry_by_idempotency_key,
+)
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -1112,14 +1116,7 @@ def _credit_grant_product_name(
         order_bid = str(ledger.source_bid or "").strip()
     if not order_bid:
         return ""
-    order = (
-        BillingOrder.query.filter(
-            BillingOrder.deleted == 0,
-            BillingOrder.bill_order_bid == order_bid,
-        )
-        .order_by(BillingOrder.id.desc())
-        .first()
-    )
+    order = load_billing_order_by_bid(order_bid)
     if order is None:
         return ""
     channel = str(rule.get("channel") or CREDIT_NOTIFICATION_CHANNEL_SMS).strip()
@@ -2674,15 +2671,8 @@ def stage_credit_granted_notification_for_order(
     if not normalized_creator_bid or not normalized_bill_order_bid:
         return CreditNotificationStageResult(status="invalid_order").to_payload()
     with _maybe_app_context(app):
-        ledger = (
-            CreditLedgerEntry.query.filter(
-                CreditLedgerEntry.deleted == 0,
-                CreditLedgerEntry.creator_bid == normalized_creator_bid,
-                CreditLedgerEntry.idempotency_key
-                == f"grant:{normalized_bill_order_bid}",
-            )
-            .order_by(CreditLedgerEntry.id.desc())
-            .first()
+        ledger = load_ledger_entry_by_idempotency_key(
+            normalized_creator_bid, f"grant:{normalized_bill_order_bid}"
         )
         if ledger is None:
             return CreditNotificationStageResult(status="not_found").to_payload()
@@ -4850,14 +4840,7 @@ def resolve_creator_limit_state(app: Flask, creator_bid: str) -> dict[str, objec
             "available_credits": "0",
         }
     with app.app_context():
-        wallet = (
-            CreditWallet.query.filter(
-                CreditWallet.deleted == 0,
-                CreditWallet.creator_bid == normalized_creator_bid,
-            )
-            .order_by(CreditWallet.id.desc())
-            .first()
-        )
+        wallet = load_credit_wallet(normalized_creator_bid)
         available = _to_decimal(getattr(wallet, "available_credits", _ZERO))
         return build_creator_limit_state_for_available_credits(available)
 

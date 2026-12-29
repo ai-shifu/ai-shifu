@@ -29,6 +29,7 @@ from .consts import (
     CREDIT_SOURCE_TYPE_USAGE,
 )
 from .models import CreditLedgerEntry, CreditWallet, CreditWalletBucket
+from .queries import load_ledger_entry_by_idempotency_key
 from .subscriptions import load_effective_topup_subscription
 from .wallets import persist_credit_wallet_snapshot, sync_credit_bucket_status
 
@@ -113,7 +114,9 @@ def reserve_operation_credits(
             normalized_operation_type,
             normalized_operation_bid,
         )
-        existing = _load_ledger_by_idempotency(normalized_creator_bid, idempotency_key)
+        existing = load_ledger_entry_by_idempotency_key(
+            normalized_creator_bid, idempotency_key
+        )
         if existing is not None:
             return _reservation_result_from_hold(existing)
 
@@ -222,7 +225,7 @@ def capture_reserved_operation_credits(
             normalized_reservation_bid,
             normalized_usage_bid,
         )
-        existing = _load_ledger_by_idempotency(creator_bid, idempotency_key)
+        existing = load_ledger_entry_by_idempotency_key(creator_bid, idempotency_key)
         if existing is not None:
             return OperationCreditCaptureResult(
                 status="already_captured",
@@ -308,7 +311,7 @@ def release_reserved_operation_credits(
                 amount=_ZERO,
             )
         idempotency_key = _release_idempotency_key(normalized_reservation_bid)
-        existing = _load_ledger_by_idempotency(creator_bid, idempotency_key)
+        existing = load_ledger_entry_by_idempotency_key(creator_bid, idempotency_key)
         if existing is not None:
             return OperationCreditReleaseResult(
                 status="already_released",
@@ -378,21 +381,6 @@ def _capture_idempotency_key(reservation_bid: str, usage_bid: str) -> str:
 
 def _release_idempotency_key(reservation_bid: str) -> str:
     return f"operation_reservation:{reservation_bid}:release"
-
-
-def _load_ledger_by_idempotency(
-    creator_bid: str,
-    idempotency_key: str,
-) -> CreditLedgerEntry | None:
-    return (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == creator_bid,
-            CreditLedgerEntry.idempotency_key == idempotency_key,
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
-    )
 
 
 def _load_wallet(creator_bid: str, *, lock: bool = False) -> CreditWallet:
@@ -519,7 +507,7 @@ def _reservation_has_capture(creator_bid: str, reservation_bid: str) -> bool:
 
 def _reservation_has_release(creator_bid: str, reservation_bid: str) -> bool:
     return (
-        _load_ledger_by_idempotency(
+        load_ledger_entry_by_idempotency_key(
             creator_bid,
             _release_idempotency_key(reservation_bid),
         )

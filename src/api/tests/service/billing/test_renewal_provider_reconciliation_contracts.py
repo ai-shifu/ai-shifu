@@ -25,8 +25,10 @@ from flaskr.service.billing.consts import (
     BILLING_RENEWAL_EVENT_TYPE_RETRY,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
 )
+from flaskr.service.billing.cycles import (
+    calculate_billing_cycle_end,
+)
 from flaskr.service.billing.models import BillingOrder, CreditLedgerEntry, CreditWallet
-from flaskr.service.billing.queries import calculate_billing_cycle_end
 from flaskr.service.order.payment_providers.base import PaymentNotificationResult
 from flaskr.util.datetime import now_utc, to_utc_iso
 
