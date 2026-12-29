@@ -98,6 +98,14 @@ jobs:
       pull-requests: write
       issues: read
     steps:
+      # A job-only retry reuses check-token outputs and the original actor.
+      # A new comment gets a fresh role and PR check for each manual review.
+      - name: Require a fresh comment for fork reviews
+        if: github.event_name == 'issue_comment' && github.run_attempt != '1'
+        run: |
+          echo '::error::Post a new @claude review comment on the PR to request another fork review.'
+          exit 1
+
       # Leave ref unset. On issue_comment this checks out the default branch.
       - name: Checkout
         uses: actions/checkout@v4

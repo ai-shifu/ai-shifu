@@ -49,7 +49,7 @@ class ClaudeReviewTests(unittest.TestCase):
         )
 
     def test_review_uses_the_base_checkout_and_the_requested_pr(self) -> None:
-        checkout, action = self.review["steps"]
+        checkout, action = self.review["steps"][-2:]
         assert "ref" not in checkout["with"]
         inputs = action["with"]
         assert "allowed_non_write_users" not in inputs
@@ -67,6 +67,16 @@ class ClaudeReviewTests(unittest.TestCase):
             token["if"]
             == "github.event_name == 'pull_request' || steps.fork.outputs.allowed == 'true'"
         )
+
+    def test_retry_cannot_reuse_a_previous_fork_authorization(self) -> None:
+        # A retry of only the review job can reuse the original gate outputs.
+        guard = self.review["steps"][0]
+        assert (
+            guard.get("if")
+            == "github.event_name == 'issue_comment' && github.run_attempt != '1'"
+        )
+        assert "exit 1" in guard["run"]
+        assert "@claude review" in guard["run"]
 
     def test_only_maintainers_can_request_an_open_fork_review(self) -> None:
         for role in ("admin", "maintain"):
