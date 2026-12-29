@@ -187,12 +187,15 @@ def test_operator_cannot_grant_during_payable_stripe_upgrade(
     assert CreditWallet.query.one().reserved_credits == 0
 
 
-@pytest.mark.parametrize("lease_lost", [False, True])
+@pytest.mark.parametrize(
+    ("lease_lost", "immediate"), [(False, False), (True, False), (True, True)]
+)
 def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
     billing_write_client: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
     mock_redis_client: FakeRedis,
     lease_lost: bool,
+    immediate: bool,
 ) -> None:
     app, client = billing_write_client["app"], billing_write_client["client"]
     _grant(app, "current")
@@ -220,7 +223,10 @@ def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
         if lease_lost:
             key = checkout.subscription_checkout_lock_key(app, "creator-1")
             mock_redis_client._locks.pop(key)
-            assert _grant(app, "racing").effective_mode == "after_current"
+            grant = _grant(app, "racing", immediate=immediate)
+            assert grant.effective_mode == (
+                "immediate" if immediate else "after_current"
+            )
         else:
             with pytest.raises(AppError) as exc:
                 _grant(app, "racing")
@@ -241,13 +247,23 @@ def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
     ).get_json(force=True)
     assert len(billing_write_client["stripe_requests"]) == 1
     if lease_lost:
-        assert (
-            reopened["code"] == ERROR_CODE["server.billing.stripeUpgradePendingGrant"]
+        expected_error = (
+            "server.order.orderPayExpired"
+            if immediate
+            else "server.billing.stripeUpgradePendingGrant"
         )
+        assert reopened["code"] == ERROR_CODE[expected_error]
+        assert not (reopened.get("data") or {}).get("redirect_url")
         assert billing_write_client["stripe_expire_requests"] == [
             {"session_id": f"cs_{pending.bill_order_bid}"}
         ]
-        assert CreditWallet.query.one().reserved_credits > 0
+        assert CreditWallet.query.one().reserved_credits == (0 if immediate else 5)
+        if immediate:
+            monkeypatch.setattr(provider, "create_subscription", create_subscription)
+            fresh = _upgrade(client)
+            assert fresh["code"] == 0
+            assert fresh["data"]["bill_order_bid"] != pending.bill_order_bid
+            assert fresh["data"]["redirect_url"]
     else:
         assert reopened["code"] == 0
         assert reopened["data"]["redirect_url"]

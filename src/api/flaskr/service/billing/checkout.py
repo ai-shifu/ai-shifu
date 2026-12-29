@@ -98,6 +98,7 @@ from .paid_side_effects import (
     stage_billing_paid_order_side_effects as _stage_billing_paid_order_side_effects,
 )
 from .payment_policy import (
+    MANUAL_PROVIDER,
     STRIPE_PROVIDER,
     is_legacy_pingxx_provider,
     is_manual_payment_provider,
@@ -330,7 +331,7 @@ def create_billing_subscription_checkout(
         return run_provider_checkout(
             app,
             prepared,
-            check_upgrade=_stripe_upgrade_conflicts_with_grant,
+            check_upgrade=_stripe_upgrade_grant_error,
             reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
         )
 
@@ -737,7 +738,7 @@ def create_billing_topup_checkout(
         return run_provider_checkout(
             app,
             prepared,
-            check_upgrade=_stripe_upgrade_conflicts_with_grant,
+            check_upgrade=_stripe_upgrade_grant_error,
             reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
         )
 
@@ -896,21 +897,51 @@ def create_billing_order_checkout(
         return run_provider_checkout(
             app,
             prepared,
-            check_upgrade=_stripe_upgrade_conflicts_with_grant,
+            check_upgrade=_stripe_upgrade_grant_error,
             reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
         )
 
 
-def _stripe_upgrade_conflicts_with_grant(order: BillingOrder) -> bool:
+def _stripe_upgrade_grant_error(order: BillingOrder) -> str | None:
     if (
         order.payment_provider != STRIPE_PROVIDER
         or order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
     ):
-        return False
+        return None
     subscription = load_subscription_by_bid(order.subscription_bid)
     if subscription is not None:
         _lock_subscription_for_checkout(subscription)
-    return has_reserved_operator_plan(order.subscription_bid)
+    if has_reserved_operator_plan(order.subscription_bid):
+        return "server.billing.stripeUpgradePendingGrant"
+
+    # Immediate grants leave no reservation and can even keep the same
+    # product. Compare orders under the subscription lock so only checkouts
+    # prepared before the intervening grant are superseded.
+    newer_grants = (
+        db.session.query(BillingOrder.metadata_json)
+        .filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.creator_bid == order.creator_bid,
+            BillingOrder.subscription_bid == order.subscription_bid,
+            BillingOrder.id > order.id,
+            BillingOrder.payment_provider == MANUAL_PROVIDER,
+            BillingOrder.status == BILLING_ORDER_STATUS_PAID,
+            BillingOrder.order_type.in_(
+                (
+                    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+                    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+                )
+            ),
+        )
+        .with_for_update()
+        .all()
+    )
+    if any(
+        isinstance(metadata, dict) and metadata.get("admin_manual_plan_grant") is True
+        for (metadata,) in newer_grants
+    ):
+        return "server.order.orderPayExpired"
+    return None
 
 
 def _load_reopen_targets(
@@ -923,8 +954,9 @@ def _load_reopen_targets(
     # of the reopen flow; a settled order must not be reopened.
     if int(order.status or 0) != BILLING_ORDER_STATUS_PENDING:
         raise_error("server.order.orderStatusError")
-    if _stripe_upgrade_conflicts_with_grant(order):
-        raise_error("server.billing.stripeUpgradePendingGrant")
+    grant_error = _stripe_upgrade_grant_error(order)
+    if grant_error:
+        raise_error(grant_error)
     product = _load_billing_product_by_bid(product_bid)
     if product is None:
         raise_error("server.order.orderNotFound")
