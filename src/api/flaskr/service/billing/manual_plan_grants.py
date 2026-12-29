@@ -10,6 +10,7 @@ from flaskr.common.cache_provider import cache as redis
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import raise_error, raise_param_error
+from flaskr.service.user.models import UserInfo
 from flaskr.util.datetime import now_utc, to_naive_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 from redis.exceptions import LockError
@@ -198,8 +199,9 @@ def grant_manual_plan_to_user(
         if effective_mode not in {"immediate", "after_current"}:
             raise_param_error("effective_mode")
 
-        # Different requests for this account must not claim the same cycle,
-        # even when the first request has yet to create a subscription.
+        # Provider calls can outlast the checkout lease. Probe before acquiring
+        # it and recheck the complete set of session IDs under the write lock.
+        confirmed_expired = confirmed_expired_upgrade_sessions(app, normalized_user_bid)
         grant_lock = redis.lock(
             subscription_checkout_lock_key(app, normalized_user_bid),
             timeout=30,
@@ -209,12 +211,19 @@ def grant_manual_plan_to_user(
             raise_error("server.billing.manualPlanGrantBusy")
 
         try:
-            # Local expiry can precede a payment webhook. Verify stale sessions
-            # outside the write transaction, then recheck the IDs under lock.
-            confirmed_expired = confirmed_expired_upgrade_sessions(
-                app, normalized_user_bid
-            )
             with unit_of_work():
+                # Serialize even first grants, when there is no subscription
+                # row to lock. Check idempotency only after taking this lock.
+                account = (
+                    db.session.query(UserInfo.id)
+                    .filter(
+                        UserInfo.user_bid == normalized_user_bid, UserInfo.deleted == 0
+                    )
+                    .with_for_update()
+                    .first()
+                )
+                if account is None:
+                    raise_error("server.user.userNotFound")
                 existing_order = _load_existing_manual_grant_order(
                     user_bid=normalized_user_bid,
                     request_id=normalized_request_id,

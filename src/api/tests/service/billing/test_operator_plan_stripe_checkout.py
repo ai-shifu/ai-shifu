@@ -28,6 +28,7 @@ from flaskr.service.billing.models import (
     CreditWallet,
 )
 from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.user.models import UserInfo
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.service.billing import billing_write_routes_test_helpers
@@ -53,7 +54,9 @@ def billing_write_client(
     monkeypatch.setattr(
         renewal, "_stage_credit_granted_notification_for_order", notifications
     )
-    yield from billing_write_routes_test_helpers.billing_write_client(monkeypatch)
+    for context in billing_write_routes_test_helpers.billing_write_client(monkeypatch):
+        billing_write_routes_test_helpers.seed_creator_user(context["app"])
+        yield context
 
 
 def _grant(
@@ -78,6 +81,26 @@ def _upgrade(client: FlaskClient, provider: str = "stripe") -> dict:
             "action": "upgrade_immediate",
         },
     ).get_json(force=True)
+
+
+def test_first_grant_requires_an_active_account_after_provider_probe(
+    billing_write_client: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = billing_write_client["app"]
+
+    def cancel_before_grant(_app: Flask, creator_bid: str) -> set[str]:
+        UserInfo.query.filter_by(user_bid=creator_bid).one().deleted = 1
+        db.session.commit()
+        return set()
+
+    monkeypatch.setattr(
+        manual_plan_grants, "confirmed_expired_upgrade_sessions", cancel_before_grant
+    )
+    with pytest.raises(AppError) as exc:
+        _grant(app, "first")
+    assert exc.value.code == ERROR_CODE["server.user.userNotFound"]
+    assert not BillingSubscription.query.count()
+    assert not BillingOrder.query.count()
 
 
 def test_stripe_upgrade_waits_for_queued_grant_to_activate(
@@ -314,6 +337,7 @@ def test_payable_stripe_session_outlives_local_checkout_timeout(
 def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
     billing_write_client: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: FakeRedis,
     status: str,
     payment_status: str,
     immediate: bool,
@@ -345,7 +369,10 @@ def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
 
     def retrieve(*, session_id: str, app: Flask) -> dict:
         assert app is billing_write_client["app"]
-        probes.append((session_id, db.session().in_transaction()))
+        key = checkout.subscription_checkout_lock_key(app, "creator-1")
+        probes.append(
+            (session_id, db.session().in_transaction(), key in mock_redis_client._locks)
+        )
         if status == "unreachable":
             raise TimeoutError
         return {"id": session_id, "status": status, "payment_status": payment_status}
@@ -361,4 +388,4 @@ def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
             _grant(app, "new-plan", immediate=immediate)
         assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
         assert CreditWallet.query.one().reserved_credits == 0
-    assert probes == [(session_id, False)]
+    assert probes == [(session_id, False, False)]

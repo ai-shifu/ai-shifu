@@ -37,6 +37,7 @@ from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.billing_write_routes_test_helpers import seed_creator_user
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -48,6 +49,11 @@ pytest_plugins = ["tests.service.billing.renewal_execution_app_fixture"]
 MONTH = "bill-product-plan-monthly"
 PRO = "bill-product-plan-monthly-pro"
 YEAR = "bill-product-plan-yearly"
+
+
+@pytest.fixture(autouse=True)
+def _seed_grant_target(billing_renewal_app: Flask) -> None:
+    seed_creator_user(billing_renewal_app, creator_bid="operator-plan-target")
 
 
 def _grant(
