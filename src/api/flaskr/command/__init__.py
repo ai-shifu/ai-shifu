@@ -505,6 +505,7 @@ def enable_commands(app: Flask) -> None:
         from flaskr.service.user.admin_bootstrap import (
             REASON_BUSY,
             REASON_CONFIG_REJECTED,
+            REASON_LOCK_UNAVAILABLE,
             bootstrap_admin_account,
         )
 
@@ -530,6 +531,15 @@ def enable_commands(app: Flask) -> None:
                 "one did not check for an administrator. If no admin password "
                 "appears in any API container log and no administrator can sign "
                 "in, run this command again or restart the API container.",
+                err=True,
+            )
+            raise click.exceptions.Exit(1)
+        if result.reason == REASON_LOCK_UNAVAILABLE:
+            click.echo(
+                "bootstrap_admin: failed. Redis is configured but cannot be reached, "
+                "so nothing was created or changed. Check REDIS_HOST and that Redis "
+                "is running, then run this command again or restart the API "
+                "container.",
                 err=True,
             )
             raise click.exceptions.Exit(1)

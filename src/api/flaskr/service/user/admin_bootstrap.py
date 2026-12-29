@@ -64,6 +64,7 @@ BOOTSTRAP_POST_AUTH_SOURCE = "bootstrap_admin"
 BOOTSTRAP_PASSWORD_LENGTH = 20
 REASON_BUSY = "busy"
 REASON_CONFIG_REJECTED = "invalid_configured_password"
+REASON_LOCK_UNAVAILABLE = "lock_unavailable"
 REASON_OPERATOR_EXISTS = "operator_exists"
 REASON_PASSWORD_REPLACED = "password_replaced"  # noqa: S105 - a status name
 # Owner recorded by ``flask console update_demo_shifu`` for imported demos.
@@ -257,7 +258,14 @@ def bootstrap_admin_account(
         timeout=_LOCK_TIMEOUT_SECONDS,
         blocking_timeout=_LOCK_WAIT_SECONDS,
     )
-    if not lock.acquire(blocking=True, blocking_timeout=_LOCK_WAIT_SECONDS):
+    try:
+        acquired = lock.acquire(blocking=True, blocking_timeout=_LOCK_WAIT_SECONDS)
+    except Exception:
+        # Redis is configured but cannot be reached. Going on without the lock
+        # could let two containers print passwords of which only one works.
+        app.logger.exception("Bootstrap admin lock is unavailable")
+        return BootstrapAdminResult(created=False, reason=REASON_LOCK_UNAVAILABLE)
+    if not acquired:
         return BootstrapAdminResult(created=False, reason=REASON_BUSY)
     configured_password = str(app.config.get("BOOTSTRAP_ADMIN_PASSWORD") or "")
     creator_granted_now = False

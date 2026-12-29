@@ -442,6 +442,34 @@ def test_waits_longer_than_a_lock_left_by_a_killed_start(
     lock.release.assert_not_called()
 
 
+def test_unreachable_lock_creates_nothing(
+    app: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A Redis lock connects only when it is acquired, so the error comes there.
+    lock = Mock()
+    lock.acquire.side_effect = ConnectionError("redis is down")
+    with monkeypatch.context() as patched:
+        patched.setattr(admin_bootstrap.cache, "lock", Mock(return_value=lock))
+        assert _bootstrap(app).reason == "lock_unavailable"
+
+    assert _bootstrap(app).reason == "created"
+
+
+def test_password_that_could_not_be_shown_is_replaced_on_the_next_start(
+    app: object, test_client: object
+) -> None:
+    def announce(_result: BootstrapAdminResult) -> None:
+        message = "stdout is closed"
+        raise OSError(message)
+
+    with pytest.raises(OSError, match="stdout is closed"):
+        bootstrap_admin_account(app, announce=announce)
+
+    result = _bootstrap(app)
+    assert result.reason == "password_replaced"
+    assert _login(test_client, "admin", result.password)["code"] == 0
+
+
 def test_password_is_announced_before_another_start_can_replace_it(
     app: object, post_auth: Mock
 ) -> None:
