@@ -1,6 +1,6 @@
 ---
 title: Load Lucide icons on demand in lesson diagrams
-status: active
+status: completed
 owner_surface: learner
 last_reviewed: 2026-12-29
 ---
@@ -19,7 +19,8 @@ learner download the entire Lucide library on the first HTML screen.
 - [x] 2026-12-29 11:16 UTC: Verified the lazy import in a local Next.js production build. The catalog was absent from initial page manifests.
 - [x] 2026-12-29 13:26 UTC: Verified the [development build](https://github.com/ai-shifu/markdown-flow-ui/actions/runs/52508333505) on npm and npmmirror. Both tarballs matched the published checksum.
 - [x] 2026-12-29 13:28 UTC: [Pinned 0.3.17-dev.2](https://github.com/ai-shifu/ai-shifu/actions/runs/52530447598) and verified the installed package with all 12 renderer tests and Chromium.
-- [ ] 2026-12-29 13:28 UTC: Replace the development pin with the published stable release and repeat acceptance before merging #3574.
+- [x] 2026-12-29 22:09 UTC: Verified [the 0.3.17 release](https://github.com/ai-shifu/markdown-flow-ui/actions/runs/52623152836) from [the merged component commit](https://github.com/ai-shifu/markdown-flow-ui/commit/7aed91457ad62815209355db0747b41099ef6a83) on npm and npmmirror.
+- [x] 2026-12-29 22:11 UTC: [Pinned the stable release](https://github.com/ai-shifu/ai-shifu/actions/runs/52624532018) and repeated acceptance after a clean install. All 12 renderer tests and the Chromium checks passed.
 
 ## Surprises & Discoveries
 
@@ -40,7 +41,9 @@ The new prompt assertion failed against the previous guidance. The revised
 engine passed 3,554 tests with one skip. The browser requested the icon
 catalog once for two screens and never for text or inline SVG alone.
 The local Next.js production build emitted a separate catalog chunk
-of about 124 KiB compressed with gzip.
+of about 124 KiB compressed with gzip. Both module formats in
+`markdown-flow-ui@0.3.17` rendered the 2,212 canonical Lucide names and
+321 aliases, including all 40 names supported by the previous release.
 
 ## Context and Orientation
 
@@ -52,8 +55,9 @@ owns `src/api/markdownflow/engine/prompts/html_display.md` and the web dependenc
 
 Test the component build, then use its exact npm version in AI-Shifu.
 Follow the [component release rules](../../../AGENTS.md#markdownflow-component-library).
-The `0.3.17-dev.2` build is for branch testing only. The release-pin
-check must stay in place until a stable version is available.
+The branch used `0.3.17-dev.2` for integration testing and now pins
+`0.3.17`. Deploy the web renderer before enabling the new backend prompt.
+Clients still using 0.3.16 may show only the labels for newer icons.
 
 ## Concrete Steps
 
@@ -75,7 +79,8 @@ readable and lesson controls usable.
 ## Idempotence and Recovery
 
 Repeated updates must not duplicate icons or change a replaced screen.
-Roll back the prompt and package pin together if needed. Preserve saved HTML.
+If rollback is needed, restore the previous prompt before reverting the
+web renderer. Preserve saved HTML.
 
 ## Interfaces and Dependencies
 
