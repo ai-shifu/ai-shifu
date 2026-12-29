@@ -58,6 +58,9 @@ from .queries import (
 from .queries import (
     extract_resolved_order_cycle_start_at as _extract_resolved_order_cycle_start_at,
 )
+from .queries import (
+    load_billing_product_by_bid as _load_billing_product_by_bid,
+)
 from .renewal_event_transitions import (
     RenewalEventClaimLostError,
 )
@@ -85,9 +88,6 @@ from .subscriptions import (
 )
 from .subscriptions import (
     is_paid_referral_invitation_renewal as _is_paid_referral_invitation_renewal,
-)
-from .subscriptions import (
-    load_billing_product_by_bid as _load_billing_product_by_bid,
 )
 from .subscriptions import (
     load_latest_subscription_renewal_order as _load_latest_subscription_renewal_order,

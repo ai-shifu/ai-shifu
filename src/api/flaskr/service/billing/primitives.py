@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -185,6 +186,15 @@ def normalize_mysql_datetime(value: datetime) -> datetime:
     if value.microsecond >= 500_000:
         value = value + timedelta(seconds=1)
     return value.replace(microsecond=0)
+
+
+def parse_json_object(value: object) -> dict[str, object]:
+    """Parse a JSON object, returning an empty dict when missing or invalid."""
+    try:
+        payload = json.loads(str(value or "{}"))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def normalize_json_value(value: object) -> object:

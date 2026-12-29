@@ -13,7 +13,6 @@ from sqlalchemy import case
 
 from .consts import (
     ACTIVE_SUBSCRIPTION_STATUSES,
-    BILLING_DOMAIN_BINDING_STATUS_LABELS,
     BILLING_INTERVAL_DAY,
     BILLING_INTERVAL_MONTH,
     BILLING_INTERVAL_YEAR,
@@ -22,11 +21,7 @@ from .consts import (
     BILLING_RENEWAL_EVENT_STATUS_FAILED,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    BILLING_SUBSCRIPTION_STATUS_CANCELED,
-    BILLING_SUBSCRIPTION_STATUS_DRAFT,
-    BILLING_SUBSCRIPTION_STATUS_EXPIRED,
     BILLING_SUBSCRIPTION_STATUS_LABELS,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
@@ -49,26 +44,12 @@ _SELF_MANAGED_CYCLE_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 _ACTIVE_SUBSCRIPTION_STATUSES = ACTIVE_SUBSCRIPTION_STATUSES
 
-_SUBSCRIPTION_STATUS_SORT = {
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE: 1,
-    BILLING_SUBSCRIPTION_STATUS_PAST_DUE: 2,
-    BILLING_SUBSCRIPTION_STATUS_PAUSED: 3,
-    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED: 4,
-    BILLING_SUBSCRIPTION_STATUS_DRAFT: 5,
-    BILLING_SUBSCRIPTION_STATUS_CANCELED: 6,
-    BILLING_SUBSCRIPTION_STATUS_EXPIRED: 7,
-}
-
 _SUBSCRIPTION_STATUS_CODES_BY_LABEL = {
     label: code for code, label in BILLING_SUBSCRIPTION_STATUS_LABELS.items()
 }
 
 _ORDER_STATUS_CODES_BY_LABEL = {
     label: code for code, label in BILLING_ORDER_STATUS_LABELS.items()
-}
-
-_DOMAIN_BINDING_STATUS_CODES_BY_LABEL = {
-    label: code for code, label in BILLING_DOMAIN_BINDING_STATUS_LABELS.items()
 }
 
 
@@ -378,6 +359,21 @@ def load_current_subscription(creator_bid: str) -> BillingSubscription | None:
             BillingSubscription.creator_bid == normalized_creator_bid,
         )
         .order_by(BillingSubscription.created_at.desc(), BillingSubscription.id.desc())
+        .first()
+    )
+
+
+def load_billing_product_by_bid(product_bid: str) -> BillingProduct | None:
+    """Load the newest non-deleted billing product for a product bid."""
+    normalized_product_bid = normalize_bid(product_bid)
+    if not normalized_product_bid:
+        return None
+    return (
+        BillingProduct.query.filter(
+            BillingProduct.deleted == 0,
+            BillingProduct.product_bid == normalized_product_bid,
+        )
+        .order_by(BillingProduct.id.desc())
         .first()
     )
 

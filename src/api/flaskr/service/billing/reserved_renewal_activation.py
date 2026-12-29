@@ -26,7 +26,6 @@ from .cycle_transitions import (
 )
 from .models import (
     BillingOrder,
-    BillingProduct,
     CreditLedgerEntry,
     CreditWallet,
     CreditWalletBucket,
@@ -37,6 +36,9 @@ from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
 from .queries import (
     extract_resolved_order_cycle_start_at as _extract_resolved_order_cycle_start_at,
+)
+from .queries import (
+    load_billing_product_by_bid as _load_billing_product_by_bid,
 )
 from .queries import (
     load_subscription_by_bid as _load_subscription_by_bid,
@@ -293,7 +295,8 @@ def _cycle_has_reserved_activation_evidence(cycle_orders: list[BillingOrder]) ->
     return False
 
 
-def _build_bucket_metadata_from_order(order: BillingOrder) -> dict[str, object]:
+def build_bucket_metadata_from_order(order: BillingOrder) -> dict[str, object]:
+    """Build the bucket metadata that links a credit bucket to its order."""
     return _normalize_json_object(
         {
             "bill_order_bid": order.bill_order_bid,
@@ -563,7 +566,7 @@ def _assert_subscription_cycle_grant_amounts(
         order_bid = _normalize_bid(order.bill_order_bid)
         if order_bid not in orders_with_subscription_targets:
             continue
-        if _is_referral_invitation_renewal(order):
+        if is_referral_invitation_renewal(order):
             continue
         product_bid = _normalize_bid(order.product_bid)
         expected_subscription_amount_by_product[product_bid] = (
@@ -653,7 +656,7 @@ def _activate_reserved_subscription_grant_for_order(
     if is_first_cycle_activation:
         bucket.metadata_json = {
             **(bucket.metadata_json if isinstance(bucket.metadata_json, dict) else {}),
-            **_build_bucket_metadata_from_order(order),
+            **build_bucket_metadata_from_order(order),
             "bill_order_bid": attribution_order_bid or order.bill_order_bid,
         }
 
@@ -734,21 +737,8 @@ def _activate_reserved_campaign_bonus_grant_for_order(
     return True
 
 
-def _load_billing_product_by_bid(product_bid: str) -> BillingProduct | None:
-    normalized_product_bid = _normalize_bid(product_bid)
-    if not normalized_product_bid:
-        return None
-    return (
-        BillingProduct.query.filter(
-            BillingProduct.deleted == 0,
-            BillingProduct.product_bid == normalized_product_bid,
-        )
-        .order_by(BillingProduct.id.desc())
-        .first()
-    )
-
-
-def _is_referral_invitation_renewal(order: BillingOrder) -> bool:
+def is_referral_invitation_renewal(order: BillingOrder) -> bool:
+    """Return whether a renewal order is a referral invitation reward."""
     if order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL:
         return False
 

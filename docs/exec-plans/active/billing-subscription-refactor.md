@@ -28,11 +28,22 @@ under "Out of scope" so it can be decided separately.
       translation usage check clean; architecture boundary check passed).
       18 files, 138 insertions, 808 deletions. Committed on
       `sunner/subscription-plan-refactor-f6b2db`.
-- [ ] 2026-12-29 13:01 CST: Batch 1: PR #3593 is open; review and merge
-      pending.
-- [ ] 2026-12-29 12:29 CST: Batch 2: backend de-duplication (verbatim
-      copies, dead code, plain imports in `referral_plan_rewards.py`). Not
-      started; needs owner go-ahead and should wait for or stack on PR #3590.
+- [x] 2026-12-29 13:12 CST: Batch 1 merged to `main` as PR #3593.
+- [x] 2026-12-29 14:25 CST: Batch 2 (backend de-duplication) implemented on
+      `sunner/billing-backend-dedup`, cut from `main`, and validated locally
+      (`tests/service/billing` plus `tests/service/referral`: 1994 passed,
+      11 skipped and the same 1 failure before and after; every billing
+      module and every module that imports billing still imports in a fresh
+      interpreter; Ruff and the architecture boundary, unit-of-work, UTC
+      serialization, naive-UTC and Ruff policy checks pass). 13 files, 155
+      insertions, 423 deletions. `check_repo_harness.py` and
+      `check_translations.py` cannot pass on the Windows development
+      machine (see Surprises) and were left to CI.
+- [x] 2026-12-29 14:35 CST: Batch 2: PR #3594 opened against `main`. CI
+      on commit `cd3994f46` passed `static-checks`, which runs
+      `check_repo_harness.py` and `check_translations.py` on Linux, and
+      `Run backend tests`.
+- [ ] 2026-12-29 14:35 CST: Batch 2: PR #3594 review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 3: name the implicit contracts (status
       sets, `checkout_type` values, metadata keys, provider names) as
       constants. Not started.
@@ -75,6 +86,30 @@ under "Out of scope" so it can be decided separately.
   stylesheet never defined, so the class is always `undefined`. Left as is.
 - `resolveBillingPlanCreditsLabel` in `src/web/src/lib/billing.ts` has unit
   tests but no production caller. Left for an owner decision.
+- Ruff does not report a `from .module import name` whose name no longer
+  exists in that module. Batch 2 moved `load_billing_product_by_bid` to
+  `queries.py` and Ruff stayed clean while `renewal.py` still imported it
+  from `subscriptions.py`. Importing every billing module, and every module
+  that imports billing, as the first import of a fresh interpreter caught
+  it; that probe also proves a moved import did not create a cycle. Run it
+  after any batch that moves a name between modules.
+- `flaskr.service.billing.auth_hooks` cannot be imported on its own
+  (`RuntimeError: Plugin manager is not enabled`) on an unmodified checkout.
+  It is the import-probe baseline.
+- `tests/service/billing/test_manual_payment_review_regressions.py::test_paid_upgrade_reloads_state_before_spending_preorder_offset`
+  fails intermittently on Windows with and without batch 2: 3 of 25 isolated
+  runs on an unmodified `main` checkout against 1 of 25 with the batch. It
+  passed in both full runs used for the batch 2 comparison. The cause is not
+  investigated; a single failure of this test is not a regression signal.
+- On Windows, `scripts/check_ruff_policies.py` and the Alembic-based
+  migration tests need `PYTHONUTF8=1`; without it they fail while decoding
+  files with the system code page.
+- On Windows, `scripts/check_repo_harness.py` fails on an unmodified
+  checkout (the `GEMINI.md` link check and permission errors in the Codex
+  asset fixtures), and `scripts/check_translations.py` fails because a
+  backslash path separator keeps one exempted key from matching. Both pass
+  in the CI `static-checks` job on Linux, so local commits on Windows skip
+  those two hooks and rely on CI for them.
 
 ## Decision Log
 
@@ -100,15 +135,49 @@ under "Out of scope" so it can be decided separately.
 - 2026-12-29: The footnote markers are owned by `BillingOverviewFootnote.tsx`
   and imported by the two tables that anchor rows to it, so a marker cannot
   drift from its footnote.
+- 2026-12-29: Batch 2 is based on `main`, not stacked on PR #3590. The owner
+  decided that #3590 may not land, so the refactor must not depend on it. If
+  #3590 does land later it merges `main` and resolves the overlap in
+  `referral_plan_rewards.py`, `subscriptions.py`, `checkout.py` and
+  `renewal.py` on its side.
+- 2026-12-29: A helper that existed as identical copies keeps the definition
+  in the lowest module both callers can already import, so no import cycle
+  is added: `queries.py` for the product loader and the attention rule,
+  `primitives.py` for JSON object parsing, `reserved_renewal_activation.py`
+  for the two helpers it shared with `subscriptions.py`, `subscriptions.py`
+  for provider metadata merging (`provider_state.py` imports
+  `subscriptions.py`, not the reverse), `checkout.py` for the native payment
+  status mapping (`webhooks.py` imports `checkout.py`) and `serializers.py`
+  for the order payment mode.
+- 2026-12-29: Batch 2 does not merge the two `_load_or_create_credit_wallet`
+  functions in `subscriptions.py` and `wallets.py`: one strips the creator
+  bid and the other does not, so merging would change behavior. It goes to
+  batch 4 with the other loaders.
+- 2026-12-29: `flaskr.service.billing.api.is_billing_enabled` has no caller
+  but stays. It is part of the billing service facade, and batch 6
+  (layering) decides whether callers outside the module go through it.
+- 2026-12-29: The four unreferenced DTOs removed in batch 2 were registered
+  with `register_schema_to_swagger`, so the generated OpenAPI document loses
+  four component schemas that no endpoint referenced. No request or response
+  shape changes.
 
 ## Outcomes & Retrospective
 
-- Batch 1 (implemented, not merged): one definition each for the passive
+- Batch 1 (merged): one definition each for the passive
   request config (was 8 copies), the billing SWR base keys, the translator
   type (4), the catalog type (2), the subscription-active rule (2), the
   first-available-provider rule (3), the interval-label shortener (2) and the
   footnote markers (3). Removed 9 unreferenced label helpers with 5 key
-  tables, 13 unreferenced types and 23 unused style rules.
+  tables, 13 unreferenced types and 23 unused style rules. Merged as
+  PR #3593.
+- Batch 2 (implemented, not merged): one definition each for eight helpers
+  and one lookup table that existed as identical copies in two or three
+  billing modules, and no identical top-level function is left across
+  files in the billing module.
+  Removed one unused subscription loader, two unused lookup tables, four
+  unreferenced DTOs, four unused trailing aliases and a duplicated return
+  branch. `referral_plan_rewards.py` imports at module level and lost two
+  module accessors, two Protocols and six pass-through wrappers.
 
 ## Context and Orientation
 
@@ -175,6 +244,32 @@ Batch 1, web cleanup:
    `BillingOverviewCards.module.scss`; only `BillingOverviewCards.tsx` imports
    the module and it uses only the `topupCard*` classes.
 
+Batch 2, backend de-duplication:
+
+1. Keep one definition and point every caller at it for:
+   `merge_provider_metadata` (`subscriptions.py`),
+   `subscription_has_attention` (`queries.py`),
+   `resolve_billing_order_payment_mode` (`serializers.py`),
+   `load_billing_product_by_bid` (`queries.py`),
+   `build_bucket_metadata_from_order` and `is_referral_invitation_renewal`
+   (`reserved_renewal_activation.py`), the native payment state to order
+   status mapping with its lookup table (`checkout.py`) and
+   `parse_json_object` (`primitives.py`).
+2. Delete code with no reference in production, tests or scripts:
+   `checkout._load_owned_subscription`, `queries._SUBSCRIPTION_STATUS_SORT`,
+   `queries._DOMAIN_BINDING_STATUS_CODES_BY_LABEL`, the DTOs
+   `BillingOrderDetailDTO`, `BillingOrdersPageDTO`,
+   `BillingDailyUsageMetricsPageDTO` and `BillingDailyLedgerSummaryPageDTO`,
+   and four trailing aliases nothing imports.
+3. `referral_plan_rewards.py`: import `consts`, `models`, `queries` and
+   `subscriptions` at module level, remove the module accessors, their
+   Protocols and the pass-through wrappers, and collapse the two return
+   branches of `_resolve_order_shape` that returned the same tuple.
+4. Before moving a function, check that no test patches a module attribute
+   the function reads (`monkeypatch.setattr(module, "name")`, including
+   calls split across lines), because the patch stops applying once the
+   function reads the name from another module.
+
 ## Validation and Acceptance
 
 Batch 1 is accepted when, compared with the unmodified checkout:
@@ -191,6 +286,17 @@ Batch 1 is accepted when, compared with the unmodified checkout:
 Backend batches are accepted against the `tests/service/billing` baseline
 above plus the repository checks named in the root `AGENTS.md`.
 
+Batch 2 is accepted when, compared with an unmodified `main` checkout:
+
+- `cd src/api && pytest tests/service/billing tests/service/referral -q`
+  has the same pass and fail set, with no test changed.
+- Every module under `flaskr/service/billing/` and every module that
+  imports billing imports as the first import of a fresh interpreter, except
+  the `auth_hooks` baseline above.
+- `ruff check` and `ruff format --check` are clean for
+  `flaskr/service/billing`, and the architecture boundary, unit-of-work,
+  UTC serialization, naive-UTC and Ruff policy checks pass.
+
 ## Idempotence and Recovery
 
 Every batch is code-only: no schema change, no data migration, no i18n value
@@ -204,7 +310,17 @@ the previous state.
   `@/hooks/use-billing-data` (now exported from `@/lib/billing`), and removes
   unreferenced exports. No API request, response, route, cache key, event
   name or event payload changes.
-- Backend batches must respect PR #3590, which changes `checkout.py`,
+- Batch 2 changes no route, request, response, model, migration, i18n key
+  or event. Inside the billing module it adds
+  `queries.load_billing_product_by_bid`, `primitives.parse_json_object`,
+  `serializers.resolve_billing_order_payment_mode`,
+  `checkout.resolve_native_billing_order_status`,
+  `reserved_renewal_activation.build_bucket_metadata_from_order` and
+  `reserved_renewal_activation.is_referral_invitation_renewal`, and removes
+  `subscriptions.load_billing_product_by_bid` and
+  `provider_state.merge_provider_metadata`. Nothing outside the billing
+  module imported the removed names.
+- PR #3590 is open and may not land. It changes `checkout.py`,
   `subscriptions.py`, `renewal.py`, `manual_plan_grants.py`, `queries.py`,
   `preorders.py`, `referral_plan_rewards.py`,
   `reserved_renewal_activation.py` and `cli.py`.

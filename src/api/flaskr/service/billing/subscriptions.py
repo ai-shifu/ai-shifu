@@ -112,6 +112,9 @@ from .queries import (
     extract_order_metadata_datetime as _extract_order_metadata_datetime,
 )
 from .queries import (
+    load_billing_product_by_bid as _load_billing_product_by_bid,
+)
+from .queries import (
     load_latest_subscription_renewal_order as _load_latest_subscription_renewal_order,
 )
 from .queries import (
@@ -136,6 +139,12 @@ from .reserved_renewal_activation import (
 )
 from .reserved_renewal_activation import (
     activate_reserved_renewal_grants_for_cycle as _activate_reserved_renewal_grants_for_cycle,
+)
+from .reserved_renewal_activation import (
+    build_bucket_metadata_from_order as _build_bucket_metadata_from_order,
+)
+from .reserved_renewal_activation import (
+    is_referral_invitation_renewal as _is_referral_invitation_renewal,
 )
 from .reserved_renewal_activation import (
     load_campaign_bonus_ledger_entry_for_order as _load_campaign_bonus_ledger_entry_for_order,
@@ -725,17 +734,6 @@ def _should_defer_manual_renewal_activation(order: BillingOrder) -> bool:
     return order.paid_at < renewal_cycle_start_at
 
 
-def _is_referral_invitation_renewal(order: BillingOrder) -> bool:
-    if order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL:
-        return False
-
-    metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-    checkout_type = str(metadata.get("checkout_type") or "").strip()
-    return checkout_type == "referral_invitation_reward" or (
-        metadata.get("referral_invitation_reward") is True
-    )
-
-
 def _is_deferred_compensation_bonus_renewal(order: BillingOrder) -> bool:
     if order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL:
         return False
@@ -1265,17 +1263,6 @@ def _prepare_bucket_for_runtime_reuse(bucket: CreditWalletBucket) -> None:
         and int(bucket.bucket_category or 0) == CREDIT_BUCKET_CATEGORY_TOPUP
     ):
         bucket.status = CREDIT_BUCKET_STATUS_EXHAUSTED
-
-
-def _build_bucket_metadata_from_order(order: BillingOrder) -> dict[str, object]:
-    return _normalize_json_object(
-        {
-            "bill_order_bid": order.bill_order_bid,
-            "subscription_bid": order.subscription_bid or None,
-            "product_bid": order.product_bid,
-            "payment_provider": order.payment_provider,
-        }
-    ).to_metadata_json()
 
 
 def _upsert_paid_order_credit_bucket(
@@ -1933,20 +1920,6 @@ def _resolve_credit_grant_context(order: BillingOrder) -> CreditGrantContext | N
     return None
 
 
-def _load_billing_product_by_bid(product_bid: str) -> BillingProduct | None:
-    normalized_product_bid = _normalize_bid(product_bid)
-    if not normalized_product_bid:
-        return None
-    return (
-        BillingProduct.query.filter(
-            BillingProduct.deleted == 0,
-            BillingProduct.product_bid == normalized_product_bid,
-        )
-        .order_by(BillingProduct.id.desc())
-        .first()
-    )
-
-
 def _load_or_create_credit_wallet(app: Flask, creator_bid: str) -> CreditWallet:
     wallet = (
         CreditWallet.query.filter(
@@ -2524,10 +2497,7 @@ grant_paid_order_credits = _grant_paid_order_credits
 load_subscription_by_bid = _load_subscription_by_bid
 load_latest_subscription_renewal_order = _load_latest_subscription_renewal_order
 load_subscription_renewal_order_by_cycle = _load_subscription_renewal_order_by_cycle
-load_billing_product_by_bid = _load_billing_product_by_bid
-load_or_create_credit_wallet = _load_or_create_credit_wallet
 sync_subscription_lifecycle_events = _sync_subscription_lifecycle_events
 merge_provider_metadata = _merge_provider_metadata
 is_paid_referral_invitation_renewal = _is_paid_referral_invitation_renewal
-void_reserved_subscription_grant_for_order = _void_reserved_subscription_grant_for_order
 void_reserved_preorder_grant = _void_reserved_subscription_grant_for_order

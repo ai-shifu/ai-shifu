@@ -31,10 +31,7 @@ from .consts import (
     BILLING_PRODUCT_TYPE_LABELS,
     BILLING_PRODUCT_TYPE_PLAN,
     BILLING_PRODUCT_TYPE_TOPUP,
-    BILLING_RENEWAL_EVENT_STATUS_FAILED,
     BILLING_RENEWAL_EVENT_STATUS_LABELS,
-    BILLING_RENEWAL_EVENT_STATUS_PENDING,
-    BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
     BILLING_RENEWAL_EVENT_TYPE_LABELS,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
@@ -78,7 +75,11 @@ from .primitives import (
     normalize_json_object,
     to_decimal,
 )
-from .queries import load_product_code_map, load_product_name_key_map
+from .queries import (
+    load_product_code_map,
+    load_product_name_key_map,
+    subscription_has_attention,
+)
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -419,7 +420,7 @@ def serialize_admin_subscription(
             app,
             renewal_event,
         ),
-        has_attention=_subscription_has_attention(
+        has_attention=subscription_has_attention(
             row,
             renewal_event=renewal_event,
         ),
@@ -703,7 +704,7 @@ def serialize_order_summary(
     """Serialize order summary."""
     _ = app
     subscription_bid = normalize_bid(row.subscription_bid)
-    payment_mode = _resolve_billing_order_payment_mode(row)
+    payment_mode = resolve_billing_order_payment_mode(row)
 
     return BillingOrderSummaryDTO(
         bill_order_bid=row.bill_order_bid,
@@ -856,30 +857,9 @@ def serialize_operator_credit_order(
     )
 
 
-def _resolve_billing_order_payment_mode(row: BillingOrder) -> str:
+def resolve_billing_order_payment_mode(row: BillingOrder) -> str:
+    """Return whether an order is paid as a subscription or one time."""
     order_label = BILLING_ORDER_TYPE_LABELS.get(int(row.order_type or 0), "manual")
     if order_label.startswith("subscription_"):
         return "subscription"
     return "one_time"
-
-
-def _subscription_has_attention(
-    row: BillingSubscription,
-    *,
-    renewal_event: BillingRenewalEvent | None,
-) -> bool:
-    if row.status in {
-        BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-        BILLING_SUBSCRIPTION_STATUS_PAUSED,
-        BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    }:
-        return True
-    if renewal_event is None:
-        return False
-    if renewal_event.status in {
-        BILLING_RENEWAL_EVENT_STATUS_PENDING,
-        BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
-        BILLING_RENEWAL_EVENT_STATUS_FAILED,
-    }:
-        return True
-    return bool(str(renewal_event.last_error or "").strip())
