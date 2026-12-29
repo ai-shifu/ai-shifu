@@ -34,7 +34,7 @@ from .payment_policy import (
 from .primitives import coerce_datetime
 from .primitives import normalize_bid as _normalize_bid
 from .provider_checkout import build_checkout_response_payload, inject_billing_query
-from .queries import load_billing_order_by_bid, load_primary_active_subscription
+from .queries import load_billing_order_by_bid
 from .serializers import (
     resolve_billing_order_payment_mode as _resolve_billing_order_payment_mode,
 )
@@ -201,12 +201,14 @@ def stored_stripe_checkout_session_id(order: BillingOrder) -> str:
 
 
 def _stripe_upgrade_sessions(
-    subscription_bid: str, *, as_of: datetime, for_update: bool
+    creator_bid: str, *, as_of: datetime, for_update: bool
 ) -> set[str] | None:
     """Return stale session IDs, or None while a checkout is still live."""
+    # An upgrade can still be paid after its original period ends. A late
+    # payment can reactivate that subscription even after a new plan starts.
     query = BillingOrder.query.filter(
         BillingOrder.deleted == 0,
-        BillingOrder.subscription_bid == subscription_bid,
+        BillingOrder.creator_bid == creator_bid,
         BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
         BillingOrder.payment_provider == STRIPE_PROVIDER,
         BillingOrder.status.in_(
@@ -239,12 +241,8 @@ def confirmed_expired_upgrade_sessions(app: Flask, creator_bid: str) -> set[str]
         # The final locked check will reject any unverified session.
         return set()
     with unit_of_work():
-        now = now_utc()
-        subscription = load_primary_active_subscription(creator_bid, as_of=now)
-        if subscription is None or subscription.billing_provider == STRIPE_PROVIDER:
-            return set()
         session_ids = _stripe_upgrade_sessions(
-            subscription.subscription_bid, as_of=now, for_update=False
+            creator_bid, as_of=now_utc(), for_update=False
         )
 
     confirmed: set[str] = set()
@@ -269,10 +267,10 @@ def confirmed_expired_upgrade_sessions(app: Flask, creator_bid: str) -> set[str]
 
 
 def has_pending_stripe_upgrade(
-    subscription_bid: str, *, as_of: datetime, confirmed_expired: set[str]
+    creator_bid: str, *, as_of: datetime, confirmed_expired: set[str]
 ) -> bool:
     """Recheck ownership of every unresolved upgrade under the grant lock."""
-    sessions = _stripe_upgrade_sessions(subscription_bid, as_of=as_of, for_update=True)
+    sessions = _stripe_upgrade_sessions(creator_bid, as_of=as_of, for_update=True)
     return sessions is None or not sessions.issubset(confirmed_expired)
 
 

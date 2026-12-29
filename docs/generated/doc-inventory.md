@@ -362,7 +362,7 @@
 | `docs/product-specs/operator-role.md` | Operator Role Design | `product-spec` | `implemented` | `shared` | `2026-11-24` | `true` |
 | `docs/product-specs/operator-user-management.md` | Operator User Management | `product-spec` | `implemented` | `shared` | `2026-12-13` | `true` |
 | `docs/product-specs/operator-user-points-columns.md` | Operator User Points | `product-spec` | `implemented` | `frontend` | `2026-11-09` | `true` |
-| `docs/product-specs/operator-user-points-grant.md` | Operator User Points Grant | `product-spec` | `implemented` | `frontend` | `2026-12-28` | `true` |
+| `docs/product-specs/operator-user-points-grant.md` | Operator User Points Grant | `product-spec` | `implemented` | `frontend` | `2026-12-29` | `true` |
 | `docs/product-specs/outline-learning-permission-default.md` | Backend-owned outline learning permission default | `product-spec` | `implemented` | `shared` | `2026-10-11` | `true` |
 | `docs/product-specs/password-login-design.md` | Password Login Feature Design | `product-spec` | `implemented` | `shared` | `2026-12-14` | `true` |
 | `docs/product-specs/profile-onboarding-startup.md` | Profile onboarding startup | `product-spec` | `implemented` | `frontend` | `2026-11-07` | `true` |

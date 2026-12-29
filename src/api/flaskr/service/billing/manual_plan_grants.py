@@ -10,12 +10,11 @@ from flaskr.common.cache_provider import cache as redis
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.service.user.models import UserInfo
 from flaskr.util.datetime import now_utc, to_naive_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 from redis.exceptions import LockError
 
-from .checkout import subscription_checkout_lock_key
+from .checkout import lock_subscription_checkout_account, subscription_checkout_lock_key
 from .checkout_replacement import (
     confirmed_expired_upgrade_sessions,
     has_pending_stripe_upgrade,
@@ -214,15 +213,7 @@ def grant_manual_plan_to_user(
             with unit_of_work():
                 # Serialize even first grants, when there is no subscription
                 # row to lock. Check idempotency only after taking this lock.
-                account = (
-                    db.session.query(UserInfo.id)
-                    .filter(
-                        UserInfo.user_bid == normalized_user_bid, UserInfo.deleted == 0
-                    )
-                    .with_for_update()
-                    .first()
-                )
-                if account is None:
+                if not lock_subscription_checkout_account(normalized_user_bid):
                     raise_error("server.user.userNotFound")
                 existing_order = _load_existing_manual_grant_order(
                     user_bid=normalized_user_bid,
@@ -269,6 +260,14 @@ def grant_manual_plan_to_user(
                 if quantize_credit_amount(product.credit_amount) <= 0:
                     raise_error("server.billing.manualPlanGrantFailed")
 
+                # Lock the account's pending upgrades before reading the plan.
+                # A payment that settled while we waited may have reactivated
+                # a subscription whose previous period had already ended.
+                pending_upgrade = has_pending_stripe_upgrade(
+                    normalized_user_bid,
+                    as_of=now_utc(),
+                    confirmed_expired=confirmed_expired,
+                )
                 existing_subscription = _load_primary_active_subscription(
                     normalized_user_bid, as_of=now_utc(), for_update=True
                 )
@@ -296,14 +295,6 @@ def grant_manual_plan_to_user(
                         raise_error(
                             "server.billing.adminPlanGrantProviderManagedConflict"
                         )
-                    # A payable upgrade could replace an immediate grant or
-                    # transfer the subscription before a queued grant starts.
-                    if has_pending_stripe_upgrade(
-                        existing_subscription.subscription_bid,
-                        as_of=granted_at,
-                        confirmed_expired=confirmed_expired,
-                    ):
-                        raise_error("server.billing.subscriptionCheckoutBusy")
                     if effective_mode == "after_current":
                         if deferred_start_at is None or deferred_start_at <= granted_at:
                             raise_error("server.billing.manualPlanGrantBusy")
@@ -312,6 +303,8 @@ def grant_manual_plan_to_user(
                     else:
                         order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
 
+                if pending_upgrade:
+                    raise_error("server.billing.subscriptionCheckoutBusy")
                 deferred = order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
                 cycle_end_at = _resolve_manual_plan_cycle_end(
                     product=product, start_at=start_at, deferred=deferred

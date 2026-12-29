@@ -19,6 +19,7 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_TIMEOUT,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_PENDING_ORDER_TIMEOUT_DELTA,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
@@ -274,23 +275,46 @@ def test_native_upgrade_remains_available_with_queued_grant(
 
 
 @pytest.mark.parametrize("immediate", [False, True])
+@pytest.mark.parametrize("plan_expired", [False, True])
 def test_operator_cannot_grant_during_payable_stripe_upgrade(
-    billing_write_client: dict[str, object], immediate: bool
+    billing_write_client: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    immediate: bool,
+    plan_expired: bool,
 ) -> None:
     app, client = billing_write_client["app"], billing_write_client["client"]
-    _grant(app, "current")
+    current = _grant(app, "current")
+    boundary = current.current_period_end_at
+    assert boundary is not None
+    if plan_expired:
+        monkeypatch.setattr(
+            checkout, "now_utc", lambda: boundary - timedelta(seconds=1)
+        )
     pending = _upgrade(client)
     assert pending["code"] == 0
+    if plan_expired:
+        monkeypatch.setattr(checkout, "now_utc", lambda: boundary)
+        monkeypatch.setattr(checkout_replacement, "now_utc", lambda: boundary)
+        monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: boundary)
     with pytest.raises(AppError) as exc:
         _grant(app, "new-plan", immediate=immediate)
     assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
     assert BillingOrder.query.count() == 2
+    assert BillingSubscription.query.one().subscription_bid == current.subscription_bid
+    order = BillingOrder.query.filter_by(status=BILLING_ORDER_STATUS_PENDING).one()
+    assert order.bill_order_bid == pending["data"]["bill_order_bid"]
     assert CreditWallet.query.one().available_credits == 5
     assert CreditWallet.query.one().reserved_credits == 0
 
 
 @pytest.mark.parametrize(
-    ("lease_lost", "immediate"), [(False, False), (True, False), (True, True)]
+    ("lease_lost", "immediate", "plan_expired"),
+    [
+        (False, False, False),
+        (True, False, False),
+        (True, True, False),
+        (True, True, True),
+    ],
 )
 def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
     billing_write_client: dict[str, object],
@@ -298,9 +322,16 @@ def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
     mock_redis_client: FakeRedis,
     lease_lost: bool,
     immediate: bool,
+    plan_expired: bool,
 ) -> None:
     app, client = billing_write_client["app"], billing_write_client["client"]
-    _grant(app, "current")
+    current = _grant(app, "current")
+    if plan_expired:
+        # The subscription ends as the grant acquires the abandoned lease.
+        boundary = current.current_period_end_at
+        assert boundary is not None
+        start = boundary - BILLING_PENDING_ORDER_TIMEOUT_DELTA - timedelta(seconds=31)
+        monkeypatch.setattr(checkout, "now_utc", lambda: start)
     # Leave the upgrade pending with no session, as after a provider outage.
     pending = checkout._prepare_subscription_checkout(
         app,
@@ -329,6 +360,9 @@ def test_reopening_stripe_upgrade_cannot_overlap_grant_past_local_deadline(
             assert grant.effective_mode == (
                 "immediate" if immediate else "after_current"
             )
+            if plan_expired:
+                assert grant.subscription_bid != current.subscription_bid
+                assert grant.current_period_start_at == current.current_period_end_at
         else:
             with pytest.raises(AppError) as exc:
                 _grant(app, "racing")
@@ -442,7 +476,9 @@ def test_payable_stripe_session_outlives_local_checkout_timeout(
     assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
 
 
-@pytest.mark.parametrize("immediate", [False, True])
+@pytest.mark.parametrize(
+    ("immediate", "plan_expired"), [(False, False), (True, False), (False, True)]
+)
 @pytest.mark.parametrize(
     ("status", "payment_status"),
     [
@@ -459,9 +495,10 @@ def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
     status: str,
     payment_status: str,
     immediate: bool,
+    plan_expired: bool,
 ) -> None:
     app, client = billing_write_client["app"], billing_write_client["client"]
-    _grant(app, "current")
+    current = _grant(app, "current")
     pending = _upgrade(client)
     assert pending["code"] == 0
     bid = pending["data"]["bill_order_bid"]
@@ -497,13 +534,30 @@ def test_timed_out_upgrade_needs_provider_confirmation_before_reserving(
 
     monkeypatch.setattr(provider, "retrieve_checkout_session", retrieve)
     patch_order_payment_provider(monkeypatch, lambda _: provider)
+    if plan_expired:
+        monkeypatch.setattr(checkout, "now_utc", lambda: current.current_period_end_at)
+        monkeypatch.setattr(
+            checkout_replacement, "now_utc", lambda: current.current_period_end_at
+        )
+        monkeypatch.setattr(
+            manual_plan_grants, "now_utc", lambda: current.current_period_end_at
+        )
     if status == "expired":
         granted = _grant(app, "new-plan", immediate=immediate)
-        assert granted.effective_mode == ("immediate" if immediate else "after_current")
-        assert CreditWallet.query.one().reserved_credits == (0 if immediate else 5)
+        starts_now = immediate or plan_expired
+        assert granted.effective_mode == (
+            "immediate" if starts_now else "after_current"
+        )
+        assert CreditWallet.query.one().reserved_credits == (0 if starts_now else 5)
+        if plan_expired:
+            assert granted.subscription_bid != current.subscription_bid
+            assert granted.current_period_start_at == current.current_period_end_at
+            assert BillingSubscription.query.count() == 2
     else:
         with pytest.raises(AppError) as exc:
             _grant(app, "new-plan", immediate=immediate)
         assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+        assert BillingSubscription.query.count() == 1
+        assert BillingOrder.query.count() == 2
         assert CreditWallet.query.one().reserved_credits == 0
     assert probes == [(session_id, False, False)]

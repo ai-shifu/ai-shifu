@@ -18,6 +18,7 @@ from flaskr.service.common.native_payment_status import (
     is_native_payment_payable,
 )
 from flaskr.service.common.payment_channels import resolve_payment_channel
+from flaskr.service.user.models import UserInfo
 from flaskr.util.datetime import now_utc
 from flaskr.util.uuid import generate_id
 
@@ -216,6 +217,17 @@ def _is_managed_pending_subscription_checkout_order(order: BillingOrder) -> bool
         str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip()
         != PREORDER_CHECKOUT_TYPE
     )
+
+
+def lock_subscription_checkout_account(creator_bid: str) -> bool:
+    """Lock the account shared by plan grants and Stripe upgrade sessions."""
+    account = (
+        db.session.query(UserInfo.id)
+        .filter(UserInfo.user_bid == creator_bid, UserInfo.deleted == 0)
+        .with_for_update()
+        .first()
+    )
+    return account is not None
 
 
 def subscription_checkout_lock_key(app: Flask, creator_bid: str) -> str:
@@ -921,6 +933,9 @@ def _stripe_upgrade_grant_error(order: BillingOrder) -> str | None:
         or order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
     ):
         return None
+    # Serialize with a grant even if it starts a different subscription
+    # while the provider is creating the session.
+    lock_subscription_checkout_account(order.creator_bid)
     subscription = load_subscription_by_bid(order.subscription_bid)
     if subscription is not None:
         _lock_subscription_for_checkout(subscription)
@@ -928,19 +943,19 @@ def _stripe_upgrade_grant_error(order: BillingOrder) -> str | None:
         return "server.billing.stripeUpgradePendingGrant"
 
     # Immediate grants leave no reservation and can even keep the same
-    # product. Compare orders under the subscription lock so only checkouts
+    # product. Compare orders under the account lock so only checkouts
     # prepared before the intervening grant are superseded.
     newer_grants = (
         db.session.query(BillingOrder.metadata_json)
         .filter(
             BillingOrder.deleted == 0,
             BillingOrder.creator_bid == order.creator_bid,
-            BillingOrder.subscription_bid == order.subscription_bid,
             BillingOrder.id > order.id,
             BillingOrder.payment_provider == MANUAL_PROVIDER,
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
             BillingOrder.order_type.in_(
                 (
+                    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
                     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
                     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
                 )

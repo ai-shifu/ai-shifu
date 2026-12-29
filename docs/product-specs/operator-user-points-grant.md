@@ -2,7 +2,7 @@
 title: Operator User Points Grant
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 canonical: true
 ---
 
@@ -127,11 +127,14 @@ preorder first, followed by the reward and the new package.
 
 A Stripe upgrade would transfer renewal control to Stripe. Block that
 checkout and any reopen until all scheduled operator plans have started.
-Even with an unchanged date, a pending Stripe upgrade can return
-`subscriptionCheckoutBusy` for either grant timing. An immediate grant
-would risk a second plan change when the payment settles. A provider-managed
-subscription returns `adminPlanGrantProviderManagedConflict`. Native
-one-time upgrades can keep the queue.
+Check for unresolved Stripe upgrades across the account, including orders
+from an expired plan. A late payment can reactivate that plan. Return
+`subscriptionCheckoutBusy` for either grant timing while an upgrade is
+payable or its payment status is uncertain. If a locally timed-out order
+has a checkout session, verify that Stripe reports it expired and unpaid
+before granting. A provider-managed subscription returns
+`adminPlanGrantProviderManagedConflict`. Native one-time upgrades can keep
+the queue.
 
 ## Credit Accounting and Display
 
