@@ -367,6 +367,8 @@ def test_slow_usage_recovery_does_not_block_another_lesson(
         result = pool.submit(list, stream)
         try:
             assert started.wait(3)
+            # Waiting for the executor must not hold the provider connection.
+            first.aclose.assert_awaited_once()
             peer = pool.submit(lambda: list(LessonStream(None)))
             assert peer.result(timeout=2) == ["answer"]
         finally:
