@@ -149,6 +149,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Shared MarkdownFlow foundation library](./completed/markdownflow-foundation-library.md)
 - [MarkdownFlow Langfuse Tracing](./completed/markdownflow-langfuse-tracing.md)
 - [MarkdownFlow Literal Prompt Sending](./completed/markdownflow-literal-prompts.md)
+- [Load Lucide icons on demand in lesson diagrams](./completed/markdownflow-lucide-icons.md)
 - [Local MarkdownFlow slide comparison ExecPlan](./completed/markdownflow-model-arena.md)
 - [Skip learner memory for fixed interaction actions](./completed/markdownflow-single-action-memory.md)
 - [Use single-button navigation in MarkdownFlow](./completed/markdownflow-single-button-navigation.md)
