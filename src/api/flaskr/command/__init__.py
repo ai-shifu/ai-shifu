@@ -3,8 +3,10 @@
 import asyncio
 import logging
 import tempfile
+from functools import partial
 from io import BytesIO
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 from flask import Flask
@@ -19,6 +21,9 @@ from .import_user import import_user
 from .unified_migration_task import MigrationConfig, UnifiedMigrationTask
 from .update_shifu_demo import update_demo_shifu
 
+if TYPE_CHECKING:
+    from flaskr.service.user.admin_bootstrap import BootstrapAdminResult
+
 
 def setup_migration_logging() -> None:
     """Set up logging for migration commands."""
@@ -30,6 +35,43 @@ def setup_migration_logging() -> None:
             logging.StreamHandler(),
         ],
     )
+
+
+def _print_admin_credentials(app: Flask, result: "BootstrapAdminResult") -> None:
+    """Print the admin credentials to the console, never to application logs."""
+    if result.password_from_config:
+        password_lines = [
+            "  Password: the value of BOOTSTRAP_ADMIN_PASSWORD",
+            "Sign in with password login, then remove BOOTSTRAP_ADMIN_PASSWORD",
+            "from the environment. If you remove it before the first sign-in,",
+            "the next start replaces this password with a random one.",
+        ]
+    else:
+        password_lines = [
+            f"  Password: {result.password}",
+            "Sign in with password login, then change this password from the",
+            "account menu. Until the first sign-in, every start replaces it",
+            "with a new one; use the one printed last.",
+        ]
+    lines = [
+        "=" * 64,
+        "AI-Shifu administrator account created"
+        if result.created
+        else "AI-Shifu administrator account has a new password",
+        f"  Username: {result.username}",
+        *password_lines,
+    ]
+    enabled_methods = {
+        method.strip().lower()
+        for method in str(app.config.get("LOGIN_METHODS_ENABLED") or "").split(",")
+    }
+    if "password" not in enabled_methods:
+        lines.append(
+            "Password login is disabled: add `password` to "
+            "LOGIN_METHODS_ENABLED and restart before signing in."
+        )
+    lines.append("=" * 64)
+    click.echo("\n".join(lines))
 
 
 def enable_commands(app: Flask) -> None:
@@ -453,3 +495,53 @@ def enable_commands(app: Flask) -> None:
         """Update demo shifu."""
         app.logger.info("Updating demo shifu...")
         update_demo_shifu(app)
+
+    @console.command(name="bootstrap_admin")
+    def bootstrap_admin_command() -> None:
+        """Create the admin account when no operator exists and print its password.
+
+        Until someone signs in with that password, each run prints a new one.
+        """
+        from flaskr.service.user.admin_bootstrap import (
+            REASON_BUSY,
+            REASON_CONFIG_REJECTED,
+            REASON_LOCK_UNAVAILABLE,
+            bootstrap_admin_account,
+        )
+
+        result = bootstrap_admin_account(
+            app, announce=partial(_print_admin_credentials, app)
+        )
+        if result.reason == REASON_CONFIG_REJECTED:
+            # Exit non-zero so the failure is visible, and repeat the rule
+            # because Compose entrypoints continue past this command.
+            click.echo(
+                "bootstrap_admin: failed. BOOTSTRAP_ADMIN_PASSWORD was rejected: "
+                "it needs 8 or more characters with at least one letter and one "
+                "digit, and at most 72 bytes. No admin account was created or "
+                "changed; fix the value or leave it empty to generate a password, "
+                "then run this command again. On Docker, `docker compose up -d` "
+                "does that; `docker restart` keeps the old value.",
+                err=True,
+            )
+            raise click.exceptions.Exit(1)
+        if result.reason == REASON_BUSY:
+            click.echo(
+                "bootstrap_admin: failed. Another run is still in progress, so this "
+                "one did not check for an administrator. If no admin password "
+                "appears in any API container log and no administrator can sign "
+                "in, run this command again or restart the API container.",
+                err=True,
+            )
+            raise click.exceptions.Exit(1)
+        if result.reason == REASON_LOCK_UNAVAILABLE:
+            click.echo(
+                "bootstrap_admin: failed. Redis is configured but cannot be reached, "
+                "so nothing was created or changed. Check REDIS_HOST and that Redis "
+                "is running, then run this command again or restart the API "
+                "container.",
+                err=True,
+            )
+            raise click.exceptions.Exit(1)
+        if not result.username:
+            click.echo(f"bootstrap_admin: skipped ({result.reason}).")

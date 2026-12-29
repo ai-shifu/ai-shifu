@@ -379,6 +379,9 @@ pip install -r requirements.txt
 # Initialize database
 flask db upgrade
 
+# Create the admin account and print its password
+flask console bootstrap_admin
+
 # Start the API server
 gunicorn -w 4 -b 127.0.0.1:5800 'app:app' --timeout 300 --log-level debug
 ```
@@ -602,6 +605,54 @@ do not call the LLM.
 - Frontend: `http://localhost:3000` (or configured `PORT`)
 - Course authoring and administration: `http://localhost:3000/admin`
 - API: `http://localhost:5800`
+
+### First Login
+
+Open the administration page and sign in with password login as `admin`:
+`http://localhost:8080/admin` for a Docker installation, or
+`http://localhost:3000/admin` for a manual installation.
+
+On a Docker installation, the password is printed to the API container log:
+
+```bash
+docker logs ai-shifu-api 2>&1 | grep -A3 "AI-Shifu administrator account" | tail -4
+```
+
+Until you sign in for the first time, every start of the API container prints a
+new password and the earlier ones stop working, so use the one printed last. If
+you cannot find it, restart the container and look again.
+
+After signing in, change the password from the account menu. The `admin`
+account is an administrator and a teacher, and can open the bundled demo
+courses.
+
+If the installation already has an administrator, no `admin` account is
+created and no password is printed: sign in with that administrator's account.
+
+- Development stack: from the `docker` directory, read the password with
+  `docker compose -f docker-compose.dev.yml logs ai-shifu-api-dev`.
+- Manual installation: run `flask console bootstrap_admin` from `src/api` after
+  `flask db upgrade`; it prints the password.
+- Kubernetes, or any container start command of your own: the bundled Compose
+  files run `flask console bootstrap_admin` for you, but the API image alone
+  does not. Run it in the API container after `flask db upgrade`, once or on
+  every start. With several replicas, set `REDIS_HOST` so that they take turns,
+  and use the password printed last. Without Redis, run the command in one
+  replica only.
+- No account can open the administration page after an upgrade: run the same
+  command once. It creates `admin` on an installation that already has users,
+  too, and leaves their accounts unchanged. `admin` signs in with a password,
+  so `LOGIN_METHODS_ENABLED` in `docker/.env` must include `password`, for
+  example `phone,password`; after changing it, run `docker compose up -d` from
+  the `docker` directory.
+- To choose the password yourself, set `BOOTSTRAP_ADMIN_PASSWORD` before the
+  first start, and keep it set until you have signed in; without it, the next
+  start replaces your password with a random one. It needs 8 or more characters
+  with a letter and a digit, and it is never printed. If the value breaks that
+  rule, the application still starts but no `admin` account exists, and the API
+  container log shows `bootstrap_admin: failed`. Correct the value in
+  `docker/.env` and run `docker compose up -d` again from the `docker`
+  directory; `docker restart` does not read the new value.
 
 ### Local Demo Login
 

@@ -1,5 +1,6 @@
 """Exercise operator command output, failure exit codes and resource cleanup."""
 
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -349,3 +350,158 @@ def test_user_import_and_demo_commands_forward_to_services(
     result = runner.invoke(args=["console", "update_demo_shifu"])
     assert result.exit_code == 0
     update_demo.assert_called_once_with(console_app)
+
+
+def _stub_bootstrap(monkeypatch: pytest.MonkeyPatch, result: object) -> None:
+    """Replace the bootstrap; like the real one, announce credentials it has."""
+    from flaskr.service.user import admin_bootstrap
+
+    def bootstrap(_app: Flask, *, announce: Callable[[object], None]) -> object:
+        if result.username:
+            announce(result)
+        return result
+
+    monkeypatch.setattr(admin_bootstrap, "bootstrap_admin_account", bootstrap)
+
+
+@pytest.mark.parametrize(
+    ("login_methods", "warns"), [("phone,password", False), ("phone", True)]
+)
+def test_bootstrap_admin_prints_new_credentials_once(
+    console_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    login_methods: str,
+    warns: bool,
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    console_app.config["LOGIN_METHODS_ENABLED"] = login_methods
+    password = "Generated1Password"
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=True,
+            reason="created",
+            username="admin",
+            password=password,
+        ),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 0
+    assert "Username: admin" in result.output
+    assert f"Password: {password}" in result.output
+    assert result.output.count(password) == 1
+    assert "administrator account created" in result.output
+    assert ("Password login is disabled" in result.output) is warns
+
+
+def test_bootstrap_admin_prints_a_replaced_password(
+    console_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    console_app.config["LOGIN_METHODS_ENABLED"] = "phone,password"
+    password = "Replaced1Password"
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=False,
+            reason=admin_bootstrap.REASON_PASSWORD_REPLACED,
+            username="admin",
+            password=password,
+        ),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 0
+    assert "AI-Shifu administrator account has a new password" in result.output
+    assert "administrator account created" not in result.output
+    assert result.output.count(f"Password: {password}") == 1
+
+
+def test_bootstrap_admin_skip_prints_no_password(
+    console_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(created=False, reason="operator_exists"),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 0
+    assert result.output == "bootstrap_admin: skipped (operator_exists).\n"
+
+
+def test_bootstrap_admin_rejected_password_fails_without_printing_it(
+    console_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    # A plain Flask config, so the value does not reach the process environment.
+    configured = "Sentinel1Configured"
+    console_app.config["BOOTSTRAP_ADMIN_PASSWORD"] = configured
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=False, reason=admin_bootstrap.REASON_CONFIG_REJECTED
+        ),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 1
+    assert "BOOTSTRAP_ADMIN_PASSWORD was rejected" in result.output
+    assert "No admin account was created" in result.output
+    assert configured not in result.output
+
+
+@pytest.mark.parametrize(
+    ("reason", "cause"),
+    [("busy", "Another run is still in progress"), ("lock_unavailable", "Redis")],
+)
+def test_bootstrap_admin_without_the_lock_fails_and_says_to_run_again(
+    console_app: Flask, monkeypatch: pytest.MonkeyPatch, reason: str, cause: str
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(created=False, reason=reason),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 1
+    assert "bootstrap_admin: failed" in result.output
+    assert cause in result.output
+    assert "run this command again" in result.output
+
+
+def test_bootstrap_admin_with_configured_password_does_not_print_it(
+    console_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    console_app.config["LOGIN_METHODS_ENABLED"] = "phone,password"
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=True,
+            reason="created",
+            username="admin",
+            password_from_config=True,
+        ),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 0
+    assert "Username: admin" in result.output
+    assert "Password: the value of BOOTSTRAP_ADMIN_PASSWORD" in result.output
+    assert "If you remove it before the first sign-in" in result.output

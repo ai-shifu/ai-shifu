@@ -28,6 +28,7 @@ from flaskr.service.user.password_utils import (
 )
 from flaskr.service.user.repository import (
     build_user_info_from_aggregate,
+    clear_password_unused,
     get_password_hash,
     list_credentials,
     load_user_aggregate_by_identifier,
@@ -200,6 +201,9 @@ def confirm_password_login_for_token_issue(
         )
     ):
         raise_error("server.user.invalidCredentials")
+    # From here on the owner has the password, so a start-up run of
+    # `flask console bootstrap_admin` must not replace it.
+    clear_password_unused(password_credential)
 
 
 if not has_provider(PasswordAuthProvider.provider_name):
