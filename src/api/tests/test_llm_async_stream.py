@@ -20,6 +20,8 @@ from tests.common.fixtures.llm_routes import install_llm_routes
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from concurrent.futures import Future
+    from threading import Condition
 
 pytestmark = pytest.mark.no_mock_llm
 
@@ -305,11 +307,30 @@ def test_completed_stream_does_not_wait_for_the_next_request(
             release.set()
 
 
+@pytest.fixture
+def sdk_done(monkeypatch: pytest.MonkeyPatch) -> Event:
+    """Signal after the SDK future settles, including any error from HTTP close."""
+    done = Event()
+    wake = async_stream._wake
+
+    def notify(changed: Condition, future: Future) -> None:
+        wake(changed, future)
+        done.set()
+
+    monkeypatch.setattr(async_stream, "_wake", notify)
+    return done
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["paused", "already-failed"])
 @pytest.mark.parametrize("with_usage", [True, False])
 def test_disconnect_records_usage_and_ends_trace_when_http_close_fails(
-    app: object, monkeypatch: pytest.MonkeyPatch, with_usage: bool
+    app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    sdk_done: Event,
+    with_usage: bool,
+    late: bool,
 ) -> None:
-    """Close a suspended lesson before the SDK can deliver another frame."""
+    """Observe the same close failure whether the producer or reader stops first."""
     failure = ConnectionError("could not close HTTP response")
     response = httpx.Response(200, stream=httpx.ByteStream(b""))
     close_http = AsyncMock(side_effect=failure)
@@ -320,6 +341,15 @@ def test_disconnect_records_usage_and_ends_trace_when_http_close_fails(
         aclose = AsyncMock()
 
         async def __aiter__(self) -> AsyncIterator[object]:
+            if late:
+                yield SimpleNamespace(
+                    id="lesson",
+                    choices=[
+                        SimpleNamespace(
+                            delta=SimpleNamespace(content="first "), finish_reason=None
+                        )
+                    ],
+                )
             yield SimpleNamespace(
                 id="lesson",
                 choices=[
@@ -342,7 +372,11 @@ def test_disconnect_records_usage_and_ends_trace_when_http_close_fails(
     monkeypatch.setattr(llm.litellm, "acompletion", completion)
     monkeypatch.setattr(llm, "record_llm_usage", record)
     chunks = llm.chat_llm(app, "learner", span, "test-model", [], lesson_stream=True)
+    if late:
+        assert next(chunks).result == "first "
     assert next(chunks).result == "partial"
+    if late:
+        assert sdk_done.wait(3)
     with pytest.raises(ConnectionError) as caught:
         chunks.close()
     assert caught.value is failure
@@ -358,7 +392,7 @@ def test_disconnect_records_usage_and_ends_trace_when_http_close_fails(
     )
     end = span.generation.return_value.end
     end.assert_called_once()
-    assert end.call_args.kwargs["output"] == "partial"
+    assert end.call_args.kwargs["output"] == ("first partial" if late else "partial")
     assert end.call_args.kwargs["metadata"]["status"] == 1
     assert end.call_args.kwargs["metadata"]["error_type"] == "ConnectionError"
 

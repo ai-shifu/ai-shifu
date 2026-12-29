@@ -202,6 +202,7 @@ class LessonStream:
         self._ready: list[ModelResponseStream] = []
         self._opened = False
         self._finished = False
+        self._result_observed = False
         self._space = asyncio.Event()
         self._paused = False
         self._stopping = False
@@ -213,7 +214,7 @@ class LessonStream:
             with self._changed:
                 self._wait(opening=True)
             if not self._opened:
-                self._pending.result()
+                self._check_result()
         except BaseException:
             self.close()
             raise
@@ -292,7 +293,7 @@ class LessonStream:
                     self._loop.call_soon_threadsafe(self._space.set)
             # Deliver all frames preceding a failure before reporting it.
             if not self._finished:
-                self._pending.result()
+                self._check_result()
         finally:
             self.close()
 
@@ -301,9 +302,21 @@ class LessonStream:
         if self._active is not None:
             self._active.cancel()
 
+    def _check_result(self) -> None:
+        # Both the iterator and the gateway close this reader. Never raise an
+        # already handled failure again during cleanup of a retryable attempt.
+        self._result_observed = True
+        self._pending.result()
+
     def close(self) -> None:
         """Cancel blocked reads and wait for SDK cleanup before returning."""
-        if not self._finished and not self._pending.done():
-            self._loop.call_soon_threadsafe(self._stop)
-            with suppress(concurrent.futures.CancelledError):
-                self._pending.result()
+        if self._finished or self._result_observed:
+            return
+        if self._pending.done():
+            # A disconnect can arrive after cleanup failed but before the
+            # consumer resumed iteration to collect the error.
+            self._check_result()
+            return
+        self._loop.call_soon_threadsafe(self._stop)
+        with suppress(concurrent.futures.CancelledError):
+            self._check_result()
