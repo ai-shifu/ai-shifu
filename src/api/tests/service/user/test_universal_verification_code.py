@@ -43,6 +43,8 @@ def _bare_app(**config: object) -> Flask:
         ({"ENV": "development"}, None),
         ({"ENV": "development", "UNIVERSAL_VERIFICATION_CODE": "1024"}, "1024"),
         ({"ENV": "testing", "UNIVERSAL_VERIFICATION_CODE": " 9999 "}, "9999"),
+        # The upgrade steps in INSTALL_MANUAL.md rely on this value.
+        ({"ENV": "local", "UNIVERSAL_VERIFICATION_CODE": "9999"}, "9999"),
     ],
 )
 def test_universal_code_applies_only_when_set_outside_production(

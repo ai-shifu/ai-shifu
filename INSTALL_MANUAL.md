@@ -550,11 +550,12 @@ and you only ever signed in by phone with that code, set a password once:
    methods that are already listed. For example, change `phone` to
    `phone,password`. If the setting is missing, add
    `LOGIN_METHODS_ENABLED="phone,password"`.
-2. Temporarily add `ENV="development"` to `docker/.env`, and set
+2. Temporarily set `ENV="local"` in `docker/.env`, and set
    `UNIVERSAL_VERIFICATION_CODE` there to a temporary code of your own. Use
-   exactly four digits, because the sign-in form accepts no other code. The
-   bundle no longer supplies `1024`, so an empty or missing value leaves the
-   code switched off.
+   `local` rather than `development`, which also turns on development features
+   that these steps do not need. Use exactly four digits for the code, because
+   the sign-in form accepts no other code. The bundle no longer supplies
+   `1024`, so an empty or missing value leaves the code switched off.
 3. Recreate the containers so that they load the changed `.env`: run
    `docker compose up -d --force-recreate` with the same project and `-f`
    arguments as your installation. `docker compose restart` keeps the old
@@ -572,7 +573,7 @@ and you only ever signed in by phone with that code, set a password once:
 > Make sure that only you can reach the instance during these steps, for
 > example by blocking it at the firewall. Keeping it off the public internet
 > is not enough when other people share its network. Do not leave `ENV` set to
-> `development`.
+> `local`.
 
 These steps cover phone sign-in only. Email sign-in sends a real code before it
 accepts one, so it needs a working email provider and the temporary code does
