@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import json
+import time
+import weakref
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -12,6 +16,7 @@ from flaskr.service.learn.ask.memory_writer import (
     AskMemoryPatch,
     AskMemoryRun,
 )
+from markdownflow import bridge
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.usage import UsageLimits
 
@@ -227,3 +232,70 @@ def test_first_request_errors_and_tool_disconnect_do_not_save(
             list(stream)
     assert len(opened) == len(closed) == (1 if failure in {"empty", "length"} else 2)
     assert not run.patch.variables
+
+
+@pytest.mark.parametrize("scenario", ["direct", "recall", "remember", "consecutive"])
+def test_disconnect_with_full_buffer_releases_ask_run(
+    monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    """A cancelled producer must release both the turn slot and the request graph."""
+    loops = []
+    errors = []
+    closed = []
+    use_tool = scenario in {"recall", "remember"}
+
+    def chat(**_kwargs: object) -> Iterator[FakeChunk]:
+        loop = asyncio.get_running_loop()
+        loops.append(weakref.ref(loop))
+        # Keep traceback frames out of pytest's log capture during the GC check.
+        loop.set_exception_handler(lambda _, ctx: errors.append(str(ctx["message"])))
+        try:
+            if use_tool and len(loops) == 1:
+                args = (
+                    {"key": "topic"}
+                    if scenario == "recall"
+                    else {"key": "practice_code", "value": "7319", "request": _INPUT}
+                )
+                yield from _call(scenario, args)
+                return
+            for _ in range(bridge.BUFFER_LIMIT + 4):
+                yield FakeChunk(result="text")
+        finally:
+            closed.append(True)
+
+    def disconnect() -> weakref.ReferenceType[AskMemoryRun]:
+        messages = _MESSAGES
+        if scenario == "consecutive":
+            # Two successive user questions require normalization by the agent.
+            messages = [*_MESSAGES[:2], _MESSAGES[-1]]
+        turn = bridge.TurnStream()
+        checker = AsyncMock(return_value=True)
+        run = _run(checker)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(bridge, "TurnStream", lambda: turn)
+            stream = run.stream(messages)
+            try:
+                assert next(stream).result == "text"
+                # The agent may be ahead of the bridge. Wait for the producer
+                # to actually block on a full queue before closing the reader.
+                deadline = time.monotonic() + 5
+                while turn.wake is None or turn.events.qsize() != bridge.BUFFER_LIMIT:
+                    assert time.monotonic() < deadline, "producer never blocked"
+                    time.sleep(0.001)
+            finally:
+                stream.close()
+
+        if scenario == "remember":
+            checker.assert_awaited_once()
+        assert not run.patch.variables
+        return weakref.ref(run)
+
+    monkeypatch.setattr(gateway, "chat_llm", chat)
+    slots = bridge._InFlight.count
+    reference = disconnect()
+    assert len(loops) == len(closed) == (2 if use_tool else 1)
+    assert bridge._InFlight.count == slots
+    gc.collect()
+    assert reference() is None
+    assert all(ref() is None for ref in loops)
+    assert not errors

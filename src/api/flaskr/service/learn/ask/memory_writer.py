@@ -32,6 +32,7 @@ from markdownflow.engine.tools import Deps, prepare_memory_tool, static_tool
 from markdownflow.engine.tools import remember as engine_remember
 from pydantic_ai import (
     Agent,
+    AgentRunResultEvent,
     RunContext,
     ToolReturn,
     UsageLimits,
@@ -538,20 +539,20 @@ class AskMemoryRun:
             retries=0,
             model_settings=settings,
         )
-        async with agent.iter(
+        # Let the agent own its task and unwind its cancel scopes there, even
+        # when a disconnect closes this generator while the turn queue is full.
+        async with agent.run_stream_events(
             message_history=history, deps=deps, usage_limits=limits, usage=usage
-        ) as run:
-            async for node in run:
-                if not Agent.is_model_request_node(node):
-                    continue
-                async with node.stream(run.ctx) as events:
-                    async for event in events:
-                        if delta := _text_delta(event):
-                            yield delta
-        if run.result is not None:
-            yield _Completed(
-                tuple((key, str(value)) for _, key, value in deps.memory_updates)
-            )
+        ) as events:
+            async for event in events:
+                if delta := _text_delta(event):
+                    yield delta
+                elif isinstance(event, AgentRunResultEvent):
+                    yield _Completed(
+                        tuple(
+                            (key, str(value)) for _, key, value in deps.memory_updates
+                        )
+                    )
 
     def stream(
         self, messages: list[dict[str, str]]
