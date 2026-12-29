@@ -57,7 +57,8 @@ under "Out of scope" so it can be decided separately.
       boundary, unit-of-work, UTC serialization, naive-UTC and Ruff policy
       checks pass. `check_repo_harness.py` and `check_translations.py` were
       left to CI.
-- [ ] 2026-12-29 16:21 CST: Batch 3: pull request, review and merge pending.
+- [x] 2026-12-29 16:27 CST: Batch 3: PR #3597 opened against `main`.
+- [ ] 2026-12-29 16:27 CST: Batch 3: PR #3597 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 4: one home for cycle arithmetic and for
       product, wallet and ledger loaders; factories for manually created
       subscription rows and orders. Not started.
@@ -234,7 +235,7 @@ under "Out of scope" so it can be decided separately.
   unreferenced DTOs, four unused trailing aliases and a duplicated return
   branch. `referral_plan_rewards.py` imports at module level and lost two
   module accessors, two Protocols and six pass-through wrappers.
-- Batch 3 (implemented, not merged): 207 replacements in 24 files refer to
+- Batch 3 (PR #3597, not merged): 207 replacements in 24 files refer to
   one of 20 new names: three status sets (11 sites), three metadata keys, nine
   `checkout_type` values, four payment provider names and the native
   provider set. Six private module constants that repeated a shared rule
