@@ -237,6 +237,28 @@ def test_cancel_releases_a_quiet_provider(
     assert closed.is_set()
 
 
+def test_cancellation_stops_a_buffered_lesson_before_the_next_frame(
+    monkeypatch: pytest.MonkeyPatch, sdk_done: Event
+) -> None:
+    """Do not hand out the rest of a burst when the learner has left."""
+    cancel = Event()
+
+    async def reply() -> AsyncIterator[object]:
+        for text in ("first", "second", "undelivered"):
+            yield _frame(text)
+
+    completion = AsyncMock(return_value=reply())
+    monkeypatch.setattr(llm.litellm, "acompletion", completion)
+    output = iter(LessonStream(cancel.is_set))
+    assert next(output).choices[0].delta.content == "first"
+    assert next(output).choices[0].delta.content == "second"
+    assert sdk_done.wait(3)
+    cancel.set()
+    with pytest.raises(asyncio.CancelledError):
+        next(output)
+    completion.assert_awaited_once()
+
+
 def test_concurrent_streams_keep_their_context_and_sdk_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

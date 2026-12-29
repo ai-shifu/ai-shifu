@@ -309,8 +309,13 @@ class LessonStream:
                         break
                     batch, self._ready = self._ready, []
                     resume = self._paused
-                yield from _ready_frames(batch)
+                # A ready batch skips the wait loop, and the caller can
+                # disconnect between any two frames from that same batch.
+                for frame in _ready_frames(batch):
+                    self._check_cancelled()
+                    yield frame
                 if resume:
+                    self._check_cancelled()
                     self._loop.call_soon_threadsafe(self._space.set)
             # Deliver all frames preceding a failure before reporting it.
             if not self._finished:
