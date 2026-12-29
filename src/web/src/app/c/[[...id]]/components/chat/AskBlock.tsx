@@ -142,6 +142,7 @@ export default function AskBlock({
   );
 
   const [inputValue, setInputValue] = useState('');
+  const draftEditRevision = useRef(0);
   const restoredFailedDraftRef = useRef(false);
   const failedDraftsRef = useRef(
     new Map<string, { text: string; images: string[] }>(),
@@ -401,6 +402,7 @@ export default function AskBlock({
       },
     ]);
 
+    const submittedAtRevision = draftEditRevision.current;
     setInputValue('');
     restoredFailedDraftRef.current = false;
     const submittedImages = attachedImages;
@@ -443,7 +445,12 @@ export default function AskBlock({
         return next;
       });
       const failedText = splitLearnerImages(question).text;
-      if (liveAskTargetKeyRef.current !== askTargetKey) {
+      // A late failure must respect edits, including an intentional clear
+      // or a draft typed on another slide before returning to this one.
+      if (
+        liveAskTargetKeyRef.current !== askTargetKey ||
+        draftEditRevision.current !== submittedAtRevision
+      ) {
         failedDraftsRef.current.set(askTargetKey, {
           text: failedText,
           images: submittedImages,
@@ -637,6 +644,7 @@ export default function AskBlock({
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
       if (isLive) liveVoice?.stopMicrophone();
+      draftEditRevision.current += 1;
       restoredFailedDraftRef.current = false;
       setInputValue(e.target.value);
     },

@@ -2069,6 +2069,88 @@ describe('AskBlock', () => {
       expect(screen.getByLabelText('ask-input')).toHaveValue('Question for A');
     });
 
+    it.each(['rejection', 'transport error', 'stream close', 'handler error'])(
+      'keeps newer text when a same-slide send fails with a %s',
+      async failure => {
+        render(listenAsk({ elementBid: 'element-a' }));
+        await sendQuestion('Original question');
+        const input = screen.getByLabelText('ask-input');
+        expect(input).toBeEnabled();
+        fireEvent.change(input, { target: { value: 'New question' } });
+
+        if (failure === 'rejection') {
+          await failActiveRun();
+        } else if (failure === 'handler error') {
+          await act(async () => {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.ELEMENT,
+              get content(): Record<string, unknown> {
+                throw new Error('invalid response payload');
+              },
+            });
+          });
+        } else {
+          act(() => {
+            if (failure === 'transport error') activeRun?.source.emit('error');
+            else activeRun?.source.close();
+          });
+        }
+        expect(input).toHaveValue('New question');
+        fireEvent.click(screen.getByRole('button', { name: 'send' }));
+        expect(mockGetRunMessage.mock.calls[1]?.[3]).toMatchObject({
+          input: 'New question',
+          reload_element_bid: 'element-a',
+        });
+      },
+    );
+
+    it('keeps a deliberate clear while the original question is in flight', async () => {
+      render(listenAsk({ elementBid: 'element-a' }));
+      await sendQuestion('Original question');
+      const input = screen.getByLabelText('ask-input');
+      fireEvent.change(input, { target: { value: 'Correction' } });
+      fireEvent.change(input, { target: { value: '' } });
+      await failActiveRun();
+      expect(input).toHaveValue('');
+    });
+
+    it('defers failed text and images when the learner types on B and returns to A before failure', async () => {
+      const url =
+        '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
+      mockUploadLearnerImage.mockResolvedValueOnce(url);
+      const slideA = listenAsk({ elementBid: 'element-a' });
+      const slideB = listenAsk({ elementBid: 'element-b' });
+      const { container, rerender } = render(slideA);
+      fireEvent.change(container.querySelector('input[type=file]')!, {
+        target: {
+          files: [new File(['image'], 'slide-a.png', { type: 'image/png' })],
+        },
+      });
+      await screen.findByRole('img', { name: 'uploaded image' });
+      await sendQuestion('Question for A');
+      rerender(slideB);
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Typed on B' },
+      });
+      rerender(slideA);
+      await failActiveRun();
+      expect(screen.getByLabelText('ask-input')).toHaveValue('Typed on B');
+      expect(
+        screen.queryByRole('img', { name: 'uploaded image' }),
+      ).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: '' },
+      });
+      rerender(slideB);
+      expect(screen.getByLabelText('ask-input')).toHaveValue('');
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue('Question for A');
+      expect(
+        screen.getByRole('img', { name: 'uploaded image' }),
+      ).toHaveAttribute('data-src', url);
+    });
+
     it('keeps unsent typed text after the listen composer moves to slide B', () => {
       const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
 
