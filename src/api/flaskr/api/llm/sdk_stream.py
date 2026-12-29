@@ -214,7 +214,6 @@ class _ReadAhead:
         self._ready = asyncio.Event()
         self._space = asyncio.Event()
         self._output: AsyncGenerator[Frame, None] | None = None
-        self._hold = False
         self._response: httpx.Response | httpx2.Response | None = None
 
     async def _read(self, source: AsyncGenerator[Frame, None]) -> None:
@@ -223,6 +222,10 @@ class _ReadAhead:
         try:
             async with aclosing(source):
                 async for frame in source:
+                    # A decoder can flush a final line after HTTP cleanup.
+                    # A stopped consumer will never make space for that line.
+                    if self._output is None:
+                        break
                     if not self._pending:
                         size = 0
                         self._ready.set()
@@ -289,10 +292,16 @@ class _ReadAhead:
             self._pending.clear()
             # Observe the result once, after all preceding events or on an
             # early close at [DONE]. The body can fail even during cancellation.
-            # HTTPX marks the response closed before pool cleanup finishes.
-            # Cancelling now would interrupt that close and leak the request.
-            cancelling = False if self._hold else task.cancel()
-            if cancelling or (self._hold and not task.done()):
+            # Delivery can unwind before StreamSession.close(). HTTPX marks
+            # the response closed before releasing the pool request. Wait for
+            # that release, but never wait on a reader paused for more space.
+            closing = (
+                self._response is not None
+                and self._response.is_closed
+                and self._space.is_set()
+            )
+            cancelling = not closing and task.cancel()
+            if not task.done():
                 # Raising through an await inside aclose() can leave a Python
                 # 3.11 async generator marked running. Collect the error below.
                 await asyncio.wait((task,))
@@ -442,9 +451,6 @@ class StreamSession:
             self._build_once = None
         try:
             if self._reader is not None:
-                response = self._response
-                if response is not None and response.is_closed:
-                    self._reader._hold = True
                 await self._reader.close()
         finally:
             # A lazy open can be cancelled before received() sees a frame.

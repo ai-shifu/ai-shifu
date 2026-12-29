@@ -499,6 +499,43 @@ def test_terminal_event_does_not_hide_read_ahead_close_failure(
     asyncio.run(asyncio.wait_for(scenario(), timeout=3))
 
 
+@pytest.mark.parametrize("during_close", [True, False])
+def test_read_ahead_does_not_wait_for_delivery_of_a_trailing_line(
+    monkeypatch: pytest.MonkeyPatch, during_close: bool
+) -> None:
+    """The decoder can flush its last line after HTTPX closes the response."""
+
+    async def scenario() -> None:
+        started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def close_body() -> None:
+            started.set()
+            await release.wait()
+            finished.set()
+
+        body = sdk.httpx.ByteStream(b"first\ntail")
+        monkeypatch.setattr(body, "aclose", close_body)
+        response = sdk.httpx.Response(200, stream=body)
+        reader = sdk._ReadAhead()
+        reader._response = response
+        output = reader.events(response.aiter_lines())
+        assert await anext(output) == "first"
+        pull = asyncio.create_task(anext(output))
+        await started.wait()
+        if during_close:
+            pull.cancel()
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await pull
+        else:
+            release.set()
+            assert await pull == "tail"
+        await reader.close()
+        assert finished.is_set()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=3))
+
+
 def test_read_failure_follows_the_available_frames() -> None:
     async def source() -> AsyncIterator[str]:
         yield "first"
@@ -893,7 +930,8 @@ def test_session_close_does_not_raise_a_trailing_read_after_done() -> None:
     asyncio.run(asyncio.wait_for(scenario(), timeout=3))
 
 
-def test_cancelling_read_ahead_finishes_http_cleanup() -> None:
+@pytest.mark.parametrize("stop", ["session", "delivery", "eof"])
+def test_cancelling_read_ahead_finishes_http_cleanup(stop: str) -> None:
     """An interrupted reader must still release the HTTP pool request."""
     from datetime import UTC, datetime
 
@@ -915,12 +953,13 @@ def test_cancelling_read_ahead_finishes_http_cleanup() -> None:
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         await reader.read(1024)
+        body = payload if stop != "eof" else payload.split(b"\n\n")[0] + b"\n\n"
         writer.write(
             b"HTTP/1.1 200 OK\r\n"
             b"Content-Type: text/event-stream\r\n"
             b"Connection: close\r\n"
-            + f"Content-Length: {len(payload)}\r\n\r\n".encode()
-            + payload
+            + f"Content-Length: {len(body)}\r\n\r\n".encode()
+            + body
         )
         await writer.drain()
         writer.close()
@@ -973,14 +1012,21 @@ def test_cancelling_read_ahead_finishes_http_cleanup() -> None:
                     first = await anext(wrapper)
                     assert first.choices[0].delta.content == "Hello"
                     session.received()
-                    # Stop at the provider terminal chunk so read-ahead, not the
-                    # SDK, is the one that reaches EOF and starts HTTP cleanup.
-                    while True:
-                        chunk = await anext(wrapper)
-                        session.received()
-                        if chunk.choices[0].finish_reason == "stop":
-                            break
-                    await started.wait()
+                    if stop == "session":
+                        while True:
+                            chunk = await anext(wrapper)
+                            session.received()
+                            if chunk.choices[0].finish_reason == "stop":
+                                break
+                        await started.wait()
+                    else:
+                        # Cancelling the pump unwinds delivery before the
+                        # session can explicitly close the read-ahead iterator.
+                        pull = asyncio.create_task(anext(wrapper))
+                        await started.wait()
+                        assert pull.cancel()
+                        with pytest.raises(asyncio.CancelledError):
+                            await pull
                     await session.close()
                     assert finished.is_set()
                     assert response.is_closed
