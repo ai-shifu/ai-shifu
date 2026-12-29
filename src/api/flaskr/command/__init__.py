@@ -470,8 +470,9 @@ def enable_commands(app: Flask) -> None:
                 "bootstrap_admin: failed. BOOTSTRAP_ADMIN_PASSWORD was rejected: "
                 "it needs 8 or more characters with at least one letter and one "
                 "digit, and at most 72 bytes. No admin account was created; fix "
-                "the value or leave it empty to generate a password, then "
-                "restart.",
+                "the value or leave it empty to generate a password, then run "
+                "this command again. On Docker, `docker compose up -d` does that; "
+                "`docker restart` keeps the old value.",
                 err=True,
             )
             raise click.exceptions.Exit(1)

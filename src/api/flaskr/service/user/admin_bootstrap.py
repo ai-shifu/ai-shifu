@@ -171,14 +171,21 @@ def bootstrap_admin_account(app: Flask) -> BootstrapAdminResult:
             lock.release()
 
     if creator_granted_now:
-        # Same follow-up as any other creator grant, such as trial credits.
-        run_creator_granted_post_auth(
-            app,
-            user_id=user_bid,
-            source=BOOTSTRAP_POST_AUTH_SOURCE,
-            login_context="admin",
-            created_new_user=True,
-        )
+        # Same follow-up as any other creator grant, such as trial credits. The
+        # account is already committed and its password is shown only once, so
+        # a failure here must not keep the result from the caller.
+        try:
+            run_creator_granted_post_auth(
+                app,
+                user_id=user_bid,
+                source=BOOTSTRAP_POST_AUTH_SOURCE,
+                login_context="admin",
+                created_new_user=True,
+            )
+        except Exception:
+            app.logger.exception(
+                "Bootstrap admin post-auth failed: user_id=%s", user_bid
+            )
 
     app.logger.info(
         "security_event=bootstrap_admin_created target_user_bid=%s", user_bid

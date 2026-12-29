@@ -630,7 +630,11 @@ An existing password is never replaced.
   `flask db upgrade`; it prints the password.
 - To choose the password yourself, set `BOOTSTRAP_ADMIN_PASSWORD` before the
   first start. It needs 8 or more characters with a letter and a digit, and it
-  is never printed.
+  is never printed. If the value breaks that rule, the application still starts
+  but no `admin` account exists, and the API container log shows
+  `bootstrap_admin: failed`. Correct the value in `docker/.env` and run
+  `docker compose up -d` again from the `docker` directory; `docker restart`
+  does not read the new value.
 
 ### Local Demo Login
 

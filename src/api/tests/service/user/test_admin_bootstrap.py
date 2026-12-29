@@ -304,6 +304,19 @@ def test_failed_role_grant_rolls_back_so_the_next_start_retries(
     assert _admin(app).is_operator == 1
 
 
+def test_failed_post_auth_still_returns_the_password(
+    app: object, test_client: object, post_auth: Mock
+) -> None:
+    post_auth.side_effect = RuntimeError("plugin lookup failed")
+
+    result = bootstrap_admin_account(app)
+
+    post_auth.assert_called_once()
+    assert result.created is True
+    assert _admin(app).is_operator == 1
+    assert _login(test_client, "admin", result.password)["code"] == 0
+
+
 def test_configured_password_is_used_and_not_returned(
     app: object, test_client: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
