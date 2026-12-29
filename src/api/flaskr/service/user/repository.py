@@ -800,6 +800,10 @@ def build_user_profile_snapshot_from_aggregate(
     )
 
 
+# Top-level raw_profile key, like password_hash, so it never reaches metadata.
+_PASSWORD_UNUSED_KEY = "password_unused"  # noqa: S105 - a JSON key, not a secret
+
+
 def serialize_raw_profile(provider_name: str, metadata: dict[str, str | None]) -> str:
     """Serialize raw profile."""
     return json.dumps(
@@ -829,18 +833,44 @@ def get_password_hash(credential: AuthCredential) -> str:
         return ""
 
 
+def _load_raw_profile_payload(credential: AuthCredential) -> dict[str, Any]:
+    if not credential.raw_profile:
+        return {}
+    try:
+        payload = json.loads(credential.raw_profile)
+    except json.JSONDecodeError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def set_password_hash(credential: AuthCredential, password_hash: str) -> None:
-    """Write password_hash into raw_profile JSON, preserving other fields."""
-    payload: dict[str, Any] = {}
-    if credential.raw_profile:
-        try:
-            payload = json.loads(credential.raw_profile)
-            if not isinstance(payload, dict):
-                payload = {}
-        except json.JSONDecodeError:
-            payload = {}
+    """Write password_hash into raw_profile JSON, preserving other fields.
+
+    Drops the unused mark: it describes the password being replaced.
+    """
+    payload = _load_raw_profile_payload(credential)
+    payload.pop(_PASSWORD_UNUSED_KEY, None)
     payload["password_hash"] = password_hash
     credential.raw_profile = json.dumps(payload, ensure_ascii=False)
+
+
+def mark_password_unused(credential: AuthCredential) -> None:
+    """Record that nobody has signed in with the current password yet."""
+    payload = _load_raw_profile_payload(credential)
+    payload[_PASSWORD_UNUSED_KEY] = True
+    credential.raw_profile = json.dumps(payload, ensure_ascii=False)
+
+
+def is_password_unused(credential: AuthCredential) -> bool:
+    """Return whether the password is still marked as never signed in with."""
+    return _load_raw_profile_payload(credential).get(_PASSWORD_UNUSED_KEY) is True
+
+
+def clear_password_unused(credential: AuthCredential) -> None:
+    """Drop the unused mark; leave a credential without it untouched."""
+    payload = _load_raw_profile_payload(credential)
+    if payload.pop(_PASSWORD_UNUSED_KEY, None) is not None:
+        credential.raw_profile = json.dumps(payload, ensure_ascii=False)
 
 
 def upsert_credential(

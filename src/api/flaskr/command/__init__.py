@@ -456,7 +456,10 @@ def enable_commands(app: Flask) -> None:
 
     @console.command(name="bootstrap_admin")
     def bootstrap_admin_command() -> None:
-        """Create the admin account when no operator exists and print its password."""
+        """Create the admin account when no operator exists and print its password.
+
+        Until someone signs in with that password, each run prints a new one.
+        """
         from flaskr.service.user.admin_bootstrap import (
             REASON_CONFIG_REJECTED,
             bootstrap_admin_account,
@@ -469,17 +472,17 @@ def enable_commands(app: Flask) -> None:
             click.echo(
                 "bootstrap_admin: failed. BOOTSTRAP_ADMIN_PASSWORD was rejected: "
                 "it needs 8 or more characters with at least one letter and one "
-                "digit, and at most 72 bytes. No admin account was created; fix "
-                "the value or leave it empty to generate a password, then run "
-                "this command again. On Docker, `docker compose up -d` does that; "
+                "digit, and at most 72 bytes. No admin account was created or "
+                "changed; fix the value or leave it empty to generate a password, "
+                "then run this command again. On Docker, `docker compose up -d` does that; "
                 "`docker restart` keeps the old value.",
                 err=True,
             )
             raise click.exceptions.Exit(1)
-        if not result.created:
+        if not result.username:
             click.echo(f"bootstrap_admin: skipped ({result.reason}).")
             return
-        # Printed once to the console (container log) only, never to app logs.
+        # Printed to the console (container log) only, never to app logs.
         if result.password_from_config:
             password_lines = [
                 "  Password: the value of BOOTSTRAP_ADMIN_PASSWORD",
@@ -490,11 +493,14 @@ def enable_commands(app: Flask) -> None:
             password_lines = [
                 f"  Password: {result.password}",
                 "Sign in with password login, then change this password from the",
-                "account menu. It is shown only this once.",
+                "account menu. Until the first sign-in, every start replaces it",
+                "with a new one; use the one printed last.",
             ]
         lines = [
             "=" * 64,
-            "AI-Shifu administrator account created",
+            "AI-Shifu administrator account created"
+            if result.created
+            else "AI-Shifu administrator account has a new password",
             f"  Username: {result.username}",
             *password_lines,
         ]

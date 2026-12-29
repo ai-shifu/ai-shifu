@@ -81,21 +81,31 @@ environment sets it, and grants:
   course, counting published and draft records together, and every record of
   it is still owned by the demo importer
 
-A generated password is printed once to the command output (the container
-log), never to application logs; a configured password is never printed. A
-configured password that breaks the password rules creates no account and
+A generated password is printed to the command output (the container log),
+never to application logs; a configured password is never printed.
+
+A container log is lost when the container is recreated, and `admin` has no
+phone number or email address to reset its password with. Until someone signs
+in with the password, each run therefore replaces it and prints the new one,
+as long as `admin` is the only operator. The first successful password
+sign-in, or any other password change, ends this for good. A configured
+password that differs from the current one replaces it under the same
+conditions.
+
+A configured password that breaks the password rules creates no account and
 makes the command fail with the reason, but the pinned, latest and development
 stacks still start the API: a missing administrator must not stop learners,
-and the next container creation retries. When an operator already exists, or
-the `admin` username is taken, the command does nothing. The pinned, latest,
-development and runtime-harness Compose stacks all run it. Any other
-deployment, such as Kubernetes or a custom start command, must run it after
-`flask db upgrade`, because the API image does not. The development and
-runtime-harness stacks enable password login themselves. The pinned and latest
-stacks read `LOGIN_METHODS_ENABLED` from `docker/.env`: the generated template
-enables password login, but an existing `.env` that lists only `phone` must
-add `password` before `admin` can sign in. The runtime-harness browser setup
-reads the generated password from the API container log, as an operator would.
+and the next container creation retries. In every other case where an operator
+already exists, or when the `admin` username is taken, the command does
+nothing. The pinned, latest, development and runtime-harness Compose stacks
+all run it. Any other deployment, such as Kubernetes or a custom start
+command, must run it after `flask db upgrade`, because the API image does not.
+The development and runtime-harness stacks enable password login themselves.
+The pinned and latest stacks read `LOGIN_METHODS_ENABLED` from `docker/.env`:
+the generated template enables password login, but an existing `.env` that
+lists only `phone` must add `password` before `admin` can sign in. The
+runtime-harness browser setup reads the generated password from the API
+container log, as an operator would.
 
 ### Existing deployments upgrading later
 

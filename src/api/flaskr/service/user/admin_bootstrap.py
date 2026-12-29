@@ -4,8 +4,13 @@ Signing in never grants the operator role: being the first account is not proof
 of owning the deployment. Instead, an installation without any operator gets an
 ``admin`` username account with a random password. It receives the operator and
 creator roles and, when the installation holds exactly one course, ownership of
-that bundled demo course. The password is returned once for the caller to show
-the person running the command.
+that bundled demo course. The password is returned for the caller to show the
+person running the command.
+
+The password exists only in that output, usually a container log that is lost
+when the container is recreated. Until someone signs in with it, each run
+therefore replaces it and returns the new one, as long as the account is the
+only operator.
 """
 
 from __future__ import annotations
@@ -22,12 +27,25 @@ from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.shifu.models import DraftShifu, PublishedShifu
+from flaskr.service.user.consts import CREDENTIAL_STATE_VERIFIED
 from flaskr.service.user.models import UserInfo
 from flaskr.service.user.operator_account_creation import (
     create_operator_password_account,
 )
-from flaskr.service.user.password_utils import validate_password_strength
-from flaskr.service.user.repository import mark_user_roles
+from flaskr.service.user.password_utils import (
+    hash_password,
+    validate_password_strength,
+    verify_password,
+)
+from flaskr.service.user.repository import (
+    get_password_hash,
+    is_password_unused,
+    lock_password_credential,
+    lock_user_for_auth,
+    mark_password_unused,
+    mark_user_roles,
+    set_password_hash,
+)
 from flaskr.service.user.utils import (
     ensure_demo_course_permissions,
     mark_creator_role_if_needed,
@@ -43,6 +61,8 @@ BOOTSTRAP_OPERATOR_USER_BID = "system-bootstrap"
 BOOTSTRAP_POST_AUTH_SOURCE = "bootstrap_admin"
 BOOTSTRAP_PASSWORD_LENGTH = 20
 REASON_CONFIG_REJECTED = "invalid_configured_password"
+REASON_OPERATOR_EXISTS = "operator_exists"
+REASON_PASSWORD_REPLACED = "password_replaced"  # noqa: S105 - a status name
 # Owner recorded by ``flask console update_demo_shifu`` for imported demos.
 DEMO_COURSE_OWNERS = frozenset({"", "system"})
 _LOCK_TIMEOUT_SECONDS = 60
@@ -56,6 +76,8 @@ class BootstrapAdminResult:
 
     created: bool
     reason: str
+    # Set whenever there is a password to show: on creation, and when a
+    # password that nobody has used yet was replaced.
     username: str = ""
     # Empty when the password came from BOOTSTRAP_ADMIN_PASSWORD.
     password: str = ""
@@ -72,13 +94,55 @@ def generate_bootstrap_password(length: int = BOOTSTRAP_PASSWORD_LENGTH) -> str:
             return password
 
 
-def _has_operator() -> bool:
+def _active_operators() -> list[UserInfo]:
+    """Return at most two operators: enough to tell none, one and several."""
     return (
         UserInfo.query.filter(
             UserInfo.deleted == 0,
             UserInfo.is_operator == 1,
-        ).first()
-        is not None
+        )
+        .order_by(UserInfo.id.asc())
+        .limit(2)
+        .all()
+    )
+
+
+def _replace_unused_password(
+    operators: list[UserInfo], configured_password: str
+) -> BootstrapAdminResult:
+    """Replace the only operator's password if nobody has signed in with it.
+
+    Runs inside the caller's unit of work.
+    """
+    unchanged = BootstrapAdminResult(created=False, reason=REASON_OPERATOR_EXISTS)
+    if len(operators) != 1:
+        return unchanged
+    user_bid = operators[0].user_bid
+    # Same lock order as sign-in, which clears the mark: either the sign-in
+    # commits first and nothing changes here, or it fails on the old password.
+    if lock_user_for_auth(user_bid) is None:
+        return unchanged
+    credential = lock_password_credential(user_bid=user_bid)
+    if (
+        credential is None
+        or credential.state != CREDENTIAL_STATE_VERIFIED
+        or not is_password_unused(credential)
+    ):
+        return unchanged
+    if configured_password:
+        if not _is_acceptable_password(configured_password):
+            return BootstrapAdminResult(created=False, reason=REASON_CONFIG_REJECTED)
+        if verify_password(configured_password, get_password_hash(credential)):
+            return unchanged
+    password = configured_password or generate_bootstrap_password()
+    set_password_hash(credential, hash_password(password))
+    mark_password_unused(credential)
+    return BootstrapAdminResult(
+        created=False,
+        reason=REASON_PASSWORD_REPLACED,
+        username=credential.identifier,
+        password="" if configured_password else password,
+        password_from_config=bool(configured_password),
     )
 
 
@@ -120,6 +184,9 @@ def _grant_bootstrap_admin_roles(app: Flask, user_bid: str) -> bool:
     """
     creator_granted_now = mark_creator_role_if_needed(user_bid)
     mark_user_roles(user_bid, is_operator=True)
+    credential = lock_password_credential(user_bid=user_bid)
+    if credential is not None:
+        mark_password_unused(credential)
     # The demo import ran before this account existed, so it could not grant
     # the demos to it; grant them now, whether or not ownership moves below.
     ensure_demo_course_permissions(app, user_bid)
@@ -128,7 +195,11 @@ def _grant_bootstrap_admin_roles(app: Flask, user_bid: str) -> bool:
 
 
 def bootstrap_admin_account(app: Flask) -> BootstrapAdminResult:
-    """Create the ``admin`` account when the installation has no operator."""
+    """Create the ``admin`` account when the installation has no operator.
+
+    When that account exists but nobody has signed in with its password, replace
+    the password instead, so that one lost with a container log is recoverable.
+    """
     # Serialize concurrent container starts across the check and the commit.
     lock = cache.lock(
         f"{get_redis_key_prefix(app)}bootstrap_admin",
@@ -143,8 +214,9 @@ def bootstrap_admin_account(app: Flask) -> BootstrapAdminResult:
         # One transaction: an account is never left without its roles, so a
         # failed run is retried on the next start instead of being skipped.
         with app_context_scope(app), unit_of_work():
-            if _has_operator():
-                return BootstrapAdminResult(created=False, reason="operator_exists")
+            operators = _active_operators()
+            if operators:
+                return _replace_unused_password(operators, configured_password)
             # Report a rejected configured password by name; the value is a
             # secret, so the error raised by the strength check is not shown.
             if configured_password and not _is_acceptable_password(configured_password):
@@ -172,8 +244,8 @@ def bootstrap_admin_account(app: Flask) -> BootstrapAdminResult:
 
     if creator_granted_now:
         # Same follow-up as any other creator grant, such as trial credits. The
-        # account is already committed and its password is shown only once, so
-        # a failure here must not keep the result from the caller.
+        # account is already committed, so a failure here must not keep the
+        # password from the caller.
         try:
             run_creator_granted_post_auth(
                 app,

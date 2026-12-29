@@ -19,7 +19,11 @@ from flaskr.service.user.admin_bootstrap import (
 )
 from flaskr.service.user.consts import USER_STATE_REGISTERED
 from flaskr.service.user.models import AuthCredential, UserInfo, UserToken
-from flaskr.service.user.password_utils import validate_password_strength
+from flaskr.service.user.password_utils import (
+    hash_password,
+    validate_password_strength,
+)
+from flaskr.service.user.repository import set_password_hash
 
 
 @pytest.fixture(autouse=True)
@@ -60,6 +64,12 @@ def post_auth(monkeypatch: pytest.MonkeyPatch) -> Mock:
     hook = Mock()
     monkeypatch.setattr(admin_bootstrap, "run_creator_granted_post_auth", hook)
     return hook
+
+
+def _configure_password(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """Set BOOTSTRAP_ADMIN_PASSWORD as a later start of the app would see it."""
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", value)
+    common_config.__ENHANCED_CONFIG__._cache.pop("BOOTSTRAP_ADMIN_PASSWORD", None)
 
 
 def _login(client: object, identifier: str, password: str) -> dict:
@@ -155,15 +165,102 @@ def test_existing_operator_skips_bootstrap(app: object, post_auth: Mock) -> None
         assert UserInfo.query.filter_by(user_identify="admin").count() == 0
 
 
-def test_second_run_skips_and_keeps_the_first_password(
-    app: object, test_client: object
+def test_password_lost_before_the_first_sign_in_is_replaced(
+    app: object, test_client: object, post_auth: Mock
 ) -> None:
     first = bootstrap_admin_account(app)
+    admin_bid = _admin(app).user_bid
+
     second = bootstrap_admin_account(app)
 
     assert second.created is False
+    assert second.reason == "password_replaced"
+    assert second.username == "admin"
+    assert second.password not in {"", first.password}
+    assert _admin(app).user_bid == admin_bid
+    post_auth.assert_called_once()
+    assert _login(test_client, "admin", first.password)["code"] != 0
+    assert _login(test_client, "admin", second.password)["code"] == 0
+
+
+def test_password_is_kept_after_the_first_sign_in(
+    app: object, test_client: object
+) -> None:
+    first = bootstrap_admin_account(app)
+    assert _login(test_client, "admin", first.password)["code"] == 0
+    with app.app_context():
+        # Signing out removes the session, but not the fact of the sign-in.
+        db.session.query(UserToken).delete()
+        db.session.commit()
+
+    second = bootstrap_admin_account(app)
+
+    assert second.reason == "operator_exists"
+    assert second.username == ""
+    assert second.password == ""
+    assert _login(test_client, "admin", first.password)["code"] == 0
+
+
+def test_failed_sign_in_does_not_protect_the_password(
+    app: object, test_client: object
+) -> None:
+    bootstrap_admin_account(app)
+    assert _login(test_client, "admin", "Wrong1Password")["code"] != 0
+
+    assert bootstrap_admin_account(app).reason == "password_replaced"
+
+
+def test_unused_password_is_kept_when_another_operator_exists(
+    app: object, test_client: object
+) -> None:
+    first = bootstrap_admin_account(app)
+    _add_user(app, is_operator=1)
+
+    second = bootstrap_admin_account(app)
+
     assert second.reason == "operator_exists"
     assert second.password == ""
+    assert _login(test_client, "admin", first.password)["code"] == 0
+
+
+def test_password_set_by_another_flow_is_kept(app: object, test_client: object) -> None:
+    bootstrap_admin_account(app)
+    with app.app_context():
+        credential = AuthCredential.query.filter_by(
+            identifier="admin", provider_name="password"
+        ).one()
+        set_password_hash(credential, hash_password("Chosen1Password"))
+        db.session.commit()
+
+    assert bootstrap_admin_account(app).reason == "operator_exists"
+    assert _login(test_client, "admin", "Chosen1Password")["code"] == 0
+
+
+def test_configured_password_replaces_an_unused_one_once(
+    app: object, test_client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = bootstrap_admin_account(app)
+
+    _configure_password(monkeypatch, "short")
+    assert bootstrap_admin_account(app).reason == "invalid_configured_password"
+
+    _configure_password(monkeypatch, "Configured1Password")
+    replaced = bootstrap_admin_account(app)
+    assert replaced.reason == "password_replaced"
+    assert replaced.password_from_config is True
+    assert replaced.password == ""
+    assert bootstrap_admin_account(app).reason == "operator_exists"
+    assert _login(test_client, "admin", first.password)["code"] != 0
+    assert _login(test_client, "admin", "Configured1Password")["code"] == 0
+
+
+def test_rejected_configured_password_keeps_the_unused_one(
+    app: object, test_client: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = bootstrap_admin_account(app)
+    _configure_password(monkeypatch, "short")
+
+    assert bootstrap_admin_account(app).reason == "invalid_configured_password"
     assert _login(test_client, "admin", first.password)["code"] == 0
 
 
@@ -171,7 +268,7 @@ def test_taken_admin_username_is_skipped_without_a_password(
     app: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Simulate a concurrent run that created "admin" after the operator check.
-    monkeypatch.setattr(admin_bootstrap, "_has_operator", lambda: False)
+    monkeypatch.setattr(admin_bootstrap, "_active_operators", list)
     first = bootstrap_admin_account(app)
     second = bootstrap_admin_account(app)
 

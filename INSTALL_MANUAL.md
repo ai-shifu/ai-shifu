@@ -612,12 +612,15 @@ Open the administration page and sign in with password login as `admin`:
 `http://localhost:8080/admin` for a Docker installation, or
 `http://localhost:3000/admin` for a manual installation.
 
-On a Docker installation, the password is generated on the first start and
-printed once to the API container log:
+On a Docker installation, the password is printed to the API container log:
 
 ```bash
-docker logs ai-shifu-api 2>&1 | grep -A3 "administrator account created"
+docker logs ai-shifu-api 2>&1 | grep -A3 "AI-Shifu administrator account" | tail -4
 ```
+
+Until you sign in for the first time, every start of the API container prints a
+new password and the earlier ones stop working, so use the one printed last. If
+you cannot find it, restart the container and look again.
 
 After signing in, change the password from the account menu. The `admin`
 account is an administrator and a teacher, and can open the bundled demo
@@ -634,7 +637,7 @@ An existing password is never replaced.
 - Kubernetes, or any container start command of your own: the bundled Compose
   files run `flask console bootstrap_admin` for you, but the API image alone
   does not. Run it in the API container after `flask db upgrade`, once or on
-  every start; it does nothing when an administrator already exists.
+  every start. With several replicas, use the password printed last.
 - No account can open the administration page after an upgrade: run the same
   command once. It creates `admin` on an installation that already has users,
   too, and leaves their accounts unchanged.

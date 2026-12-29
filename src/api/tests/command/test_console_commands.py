@@ -383,7 +383,36 @@ def test_bootstrap_admin_prints_new_credentials_once(
     assert "Username: admin" in result.output
     assert f"Password: {password}" in result.output
     assert result.output.count(password) == 1
+    assert "administrator account created" in result.output
     assert ("Password login is disabled" in result.output) is warns
+
+
+def test_bootstrap_admin_prints_a_replaced_password(
+    console_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flaskr.service.user import admin_bootstrap
+
+    console_app.config["LOGIN_METHODS_ENABLED"] = "phone,password"
+    password = "Replaced1Password"
+    monkeypatch.setattr(
+        admin_bootstrap,
+        "bootstrap_admin_account",
+        Mock(
+            return_value=admin_bootstrap.BootstrapAdminResult(
+                created=False,
+                reason=admin_bootstrap.REASON_PASSWORD_REPLACED,
+                username="admin",
+                password=password,
+            )
+        ),
+    )
+
+    result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
+
+    assert result.exit_code == 0
+    assert "AI-Shifu administrator account has a new password" in result.output
+    assert "administrator account created" not in result.output
+    assert result.output.count(f"Password: {password}") == 1
 
 
 def test_bootstrap_admin_skip_prints_no_password(
