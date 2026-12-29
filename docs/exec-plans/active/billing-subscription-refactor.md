@@ -34,10 +34,16 @@ under "Out of scope" so it can be decided separately.
       (`tests/service/billing` plus `tests/service/referral`: 1994 passed,
       11 skipped and the same 1 failure before and after; every billing
       module and every module that imports billing still imports in a fresh
-      interpreter; Ruff and the repository checks pass). 13 files, 155
-      insertions, 423 deletions.
-- [ ] 2026-12-29 14:25 CST: Batch 2: pull request review and merge
-      pending.
+      interpreter; Ruff and the architecture boundary, unit-of-work, UTC
+      serialization, naive-UTC and Ruff policy checks pass). 13 files, 155
+      insertions, 423 deletions. `check_repo_harness.py` and
+      `check_translations.py` cannot pass on the Windows development
+      machine (see Surprises) and were left to CI.
+- [x] 2026-12-29 14:35 CST: Batch 2: PR #3594 opened against `main`. CI
+      on commit `cd3994f46` passed `static-checks`, which runs
+      `check_repo_harness.py` and `check_translations.py` on Linux, and
+      `Run backend tests`.
+- [ ] 2026-12-29 14:35 CST: Batch 2: PR #3594 review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 3: name the implicit contracts (status
       sets, `checkout_type` values, metadata keys, provider names) as
       constants. Not started.
@@ -98,6 +104,12 @@ under "Out of scope" so it can be decided separately.
 - On Windows, `scripts/check_ruff_policies.py` and the Alembic-based
   migration tests need `PYTHONUTF8=1`; without it they fail while decoding
   files with the system code page.
+- On Windows, `scripts/check_repo_harness.py` fails on an unmodified
+  checkout (the `GEMINI.md` link check and permission errors in the Codex
+  asset fixtures), and `scripts/check_translations.py` fails because a
+  backslash path separator keeps one exempted key from matching. Both pass
+  in the CI `static-checks` job on Linux, so local commits on Windows skip
+  those two hooks and rely on CI for them.
 
 ## Decision Log
 
@@ -151,7 +163,7 @@ under "Out of scope" so it can be decided separately.
 
 ## Outcomes & Retrospective
 
-- Batch 1 (implemented, not merged): one definition each for the passive
+- Batch 1 (merged): one definition each for the passive
   request config (was 8 copies), the billing SWR base keys, the translator
   type (4), the catalog type (2), the subscription-active rule (2), the
   first-available-provider rule (3), the interval-label shortener (2) and the
