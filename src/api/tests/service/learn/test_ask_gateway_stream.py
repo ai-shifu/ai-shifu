@@ -158,6 +158,34 @@ def test_first_request_and_tool_resume_match_agent(
             assert requests == reference
 
 
+@pytest.mark.parametrize("system", ["\n\nCourse context.", None])
+def test_tool_resume_keeps_the_first_system_message(
+    monkeypatch: pytest.MonkeyPatch, system: str | None
+) -> None:
+    """A padded or absent course prompt must not change the cached request prefix."""
+    requests = []
+
+    def chat(**kwargs: object) -> Iterator[FakeChunk]:
+        requests.append(kwargs["messages"])
+        if len(requests) == 1:
+            yield from _call("recall", {"key": "topic"})
+        else:
+            yield FakeChunk(result="Done.", finish_reason="stop")
+
+    monkeypatch.setattr(gateway, "chat_llm", chat)
+    messages = _MESSAGES[1:]
+    if system is not None:
+        messages = [{"role": "system", "content": system}, *messages]
+    chunks = _run(AsyncMock()).stream(messages)
+    assert "".join(chunk.result for chunk in chunks) == "Done."
+    first, resumed = requests
+    assert first[0]["role"] == "system"
+    assert first[0]["content"].startswith(
+        "Course context." if system else "Memory for learner questions:"
+    )
+    assert resumed[: len(first)] == first
+
+
 @pytest.mark.parametrize("failure", ["empty", "length", "provider", "disconnect"])
 def test_first_request_errors_and_tool_disconnect_do_not_save(
     monkeypatch: pytest.MonkeyPatch, failure: str

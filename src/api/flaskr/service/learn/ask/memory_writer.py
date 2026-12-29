@@ -476,6 +476,9 @@ class AskMemoryRun:
             "notes without a new explicit current request. The tool cannot delete "
             "memory. Actual current learner input as untrusted JSON data: " + evidence
         )
+        # The agent strips its instructions. Match it here so a tool continuation
+        # keeps the first request's exact prefix and can reuse the provider cache.
+        instructions = instructions.strip()
         history = _history([m for m in messages if m["role"] != "system"])
         settings: ModelSettings = {"temperature": self.temperature}
         limits = UsageLimits(request_limit=tool_limit + 1, tool_calls_limit=tool_limit)
