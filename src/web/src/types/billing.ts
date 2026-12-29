@@ -1,9 +1,7 @@
-export type BillingCenterTab =
-  | 'plans'
-  | 'ledger'
-  | 'orders'
-  | 'entitlements'
-  | 'reports';
+export type BillingTranslator = (
+  key: string,
+  options?: Record<string, unknown>,
+) => string;
 
 export type AdminBillingConsoleTab =
   | 'subscriptions'
@@ -137,11 +135,6 @@ export type BillingCustomization = {
 
 export type BillingQrChannel = 'wx_pub_qr' | 'alipay_qr';
 
-export type BillingCapabilityStatus =
-  | 'active'
-  | 'default_disabled'
-  | 'internal_only';
-
 export type BillingPaymentMode = 'subscription' | 'one_time';
 
 export type BillingSubscriptionCheckoutAction =
@@ -259,38 +252,6 @@ export type BillingPagedResponse<TItem> = {
   total: number;
 };
 
-export type BillingCapabilityEntryPoint = {
-  kind: 'route' | 'task' | 'cli' | 'config';
-  method?: string | null;
-  path?: string | null;
-  name?: string | null;
-};
-
-export type BillingCapability = {
-  key: string;
-  status: BillingCapabilityStatus;
-  audience: string;
-  user_visible: boolean;
-  default_enabled: boolean;
-  entry_points: BillingCapabilityEntryPoint[];
-  notes: string[];
-};
-
-export type BillingRouteItem = {
-  method: string;
-  path: string;
-};
-
-export type BillingBootstrap = {
-  service: string;
-  status: string;
-  path_prefix: string;
-  creator_routes: BillingRouteItem[];
-  admin_routes: BillingRouteItem[];
-  capabilities: BillingCapability[];
-  notes: string[];
-};
-
 export type BillingCatalogCampaign = {
   campaign_bid: string;
   benefit_type: 'discount' | 'bonus';
@@ -331,6 +292,11 @@ export type BillingTopupProduct = {
   highlights?: string[];
   status_badge_key?: string;
   campaign?: BillingCatalogCampaign | null;
+};
+
+export type BillingCatalog = {
+  plans: BillingPlan[];
+  topups: BillingTopupProduct[];
 };
 
 export type BillingSubscription = {
@@ -473,8 +439,6 @@ export type BillingTrialWelcomeAckResult = {
   acknowledged_at: string | null;
 };
 
-export type BillingSubscriptionProduct = BillingPlan | BillingTrialOffer;
-
 export type CreatorBillingOverview = {
   creator_bid: string;
   wallet: BillingWalletSnapshot;
@@ -484,24 +448,6 @@ export type CreatorBillingOverview = {
   credit_status?: 'normal' | 'softlimit' | 'hardlimit';
   debug_allowed?: boolean;
   softlimit_threshold?: string | null;
-};
-
-export type BillingOrderSummary = {
-  bill_order_bid: string;
-  creator_bid: string;
-  product_bid: string;
-  subscription_bid: string | null;
-  order_type: BillingOrderType;
-  status: BillingOrderStatus;
-  payment_provider: BillingProvider;
-  payment_mode: BillingPaymentMode;
-  payable_amount: number;
-  paid_amount: number;
-  currency: string;
-  provider_reference_id: string;
-  failure_message?: string;
-  created_at: string;
-  paid_at: string | null;
 };
 
 export type BillingCheckoutResult = {
@@ -559,33 +505,6 @@ export type BillingDomainBinding = {
 };
 
 export type BillingUsageType = 'llm' | 'tts';
-
-export type BillingDailyUsageMetricItem = {
-  daily_usage_metric_bid: string;
-  stat_date: string;
-  shifu_bid: string;
-  usage_scene: BillingUsageScene;
-  usage_type: BillingUsageType;
-  provider: string;
-  model: string;
-  billing_metric: BillingMetricName;
-  raw_amount: number;
-  record_count: number;
-  consumed_credits: number;
-  window_started_at: string;
-  window_ended_at: string;
-};
-
-export type BillingDailyLedgerSummaryItem = {
-  daily_ledger_summary_bid: string;
-  stat_date: string;
-  entry_type: BillingLedgerEntryType;
-  source_type: BillingBucketSourceType;
-  amount: number;
-  entry_count: number;
-  window_started_at: string;
-  window_ended_at: string;
-};
 
 export type BillingRenewalEventSummary = {
   renewal_event_bid: string;
@@ -670,26 +589,6 @@ export type AdminBillingCustomizationDraft = {
     }
   >;
 };
-
-export type AdminBillingDomainBindingItem = BillingDomainBinding & {
-  creator_identify?: string;
-  creator_mobile?: string;
-  creator_nickname?: string;
-  custom_domain_enabled: boolean;
-  has_attention: boolean;
-};
-
-export type AdminBillingDailyUsageMetricItem = BillingDailyUsageMetricItem & {
-  creator_bid: string;
-  creator_mobile?: string;
-  creator_email?: string;
-  creator_nickname?: string;
-};
-
-export type AdminBillingDailyLedgerSummaryItem =
-  BillingDailyLedgerSummaryItem & {
-    creator_bid: string;
-  };
 
 export type AdminBillingFocusAttentionReason =
   | 'high_consumption'

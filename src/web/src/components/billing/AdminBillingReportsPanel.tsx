@@ -40,6 +40,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/Tooltip';
 import {
+  BILLING_PASSIVE_REQUEST_CONFIG,
   buildBillingSwrKey,
   formatBillingCredits,
   formatBillingDate,
@@ -56,7 +57,6 @@ import type {
 } from '@/types/billing';
 
 const ADMIN_REPORT_PAGE_SIZE = 10;
-const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
 const REPORT_CARD_PLACEHOLDER = '--';
 const REPORT_FILTERS = [
   'all',

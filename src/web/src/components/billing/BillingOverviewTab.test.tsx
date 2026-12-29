@@ -102,7 +102,6 @@ jest.mock(
 jest.mock('@/hooks/use-billing-data', () => ({
   __esModule: true,
   useBillingOverview: jest.fn(),
-  BILLING_WALLET_BUCKETS_SWR_KEY: 'billing-wallet-buckets',
 }));
 
 jest.mock('@/hooks/use-toast', () => ({

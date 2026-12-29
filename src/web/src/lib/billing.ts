@@ -1,22 +1,18 @@
 import type {
-  BillingCapability,
-  BillingCapabilityStatus,
   BillingBucketCategory,
   BillingBucketSourceType,
   BillingCheckoutResult,
   BillingLedgerEntryType,
   BillingLedgerItem,
-  BillingMetricName,
   BillingOrderStatus,
   BillingOrderType,
   BillingQrChannel,
   BillingPlan,
   BillingPlanInterval,
   BillingProvider,
-  BillingRenewalEventStatus,
-  BillingRenewalEventSummary,
-  BillingRenewalEventType,
+  BillingSubscription,
   BillingSubscriptionStatus,
+  BillingTranslator,
   BillingTrialOffer,
   BillingTopupProduct,
   BillingUsageScene,
@@ -24,10 +20,19 @@ import type {
 } from '@/types/billing';
 import { formatAdminUtcDateTime } from '@/lib/admin-date-time';
 
-type BillingTranslator = (
-  key: string,
-  options?: Record<string, unknown>,
-) => string;
+// Passive reads surface failures in the page, so they skip the global toast.
+export const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
+
+export const BILLING_OVERVIEW_SWR_KEY = 'creator-billing-overview';
+export const BILLING_WALLET_BUCKETS_SWR_KEY = 'billing-wallet-buckets';
+export const BILLING_CATALOG_SWR_KEY = 'billing-catalog';
+export const BILLING_RECENT_LEDGER_SWR_KEY = 'billing-ledger-recent';
+
+const BILLING_INACTIVE_SUBSCRIPTION_STATUSES = new Set([
+  'canceled',
+  'expired',
+  'draft',
+]);
 
 const BILLING_PLAN_INTERVAL_LABEL_KEYS: Record<BillingPlanInterval, string> = {
   day: 'module.billing.catalog.labels.perDay',
@@ -127,85 +132,6 @@ const BILLING_STATUS_KEYS: Record<string, string> = {
   none: 'module.billing.status.none',
 };
 
-const BILLING_CAPABILITY_STATUS_KEYS: Record<BillingCapabilityStatus, string> =
-  {
-    active: 'module.billing.capabilities.status.active',
-    default_disabled: 'module.billing.capabilities.status.defaultDisabled',
-    internal_only: 'module.billing.capabilities.status.internalOnly',
-  };
-
-const BILLING_CAPABILITY_TITLE_KEYS: Record<string, string> = {
-  creator_catalog: 'module.billing.capabilities.items.creatorCatalog.title',
-  creator_subscription_checkout:
-    'module.billing.capabilities.items.creatorSubscriptionCheckout.title',
-  creator_wallet_ledger:
-    'module.billing.capabilities.items.creatorWalletLedger.title',
-  creator_orders: 'module.billing.capabilities.items.creatorOrders.title',
-  admin_subscriptions:
-    'module.billing.capabilities.items.adminSubscriptions.title',
-  admin_ledger_adjust:
-    'module.billing.capabilities.items.adminLedgerAdjust.title',
-  admin_entitlements:
-    'module.billing.capabilities.items.adminEntitlements.title',
-  admin_reports: 'module.billing.capabilities.items.adminReports.title',
-  runtime_billing_extensions:
-    'module.billing.capabilities.items.runtimeBillingExtensions.title',
-  billing_feature_flag:
-    'module.billing.capabilities.items.billingFeatureFlag.title',
-  renewal_task_queue:
-    'module.billing.capabilities.items.renewalTaskQueue.title',
-  usage_settlement: 'module.billing.capabilities.items.usageSettlement.title',
-  renewal_compensation:
-    'module.billing.capabilities.items.renewalCompensation.title',
-  provider_reconcile:
-    'module.billing.capabilities.items.providerReconcile.title',
-  wallet_bucket_expiration:
-    'module.billing.capabilities.items.walletBucketExpiration.title',
-  low_balance_alerts:
-    'module.billing.capabilities.items.lowBalanceAlerts.title',
-  daily_aggregate_rebuild:
-    'module.billing.capabilities.items.dailyAggregateRebuild.title',
-  domain_verify_refresh:
-    'module.billing.capabilities.items.domainVerifyRefresh.title',
-};
-
-const BILLING_CAPABILITY_DESCRIPTION_KEYS: Record<string, string> = {
-  creator_catalog:
-    'module.billing.capabilities.items.creatorCatalog.description',
-  creator_subscription_checkout:
-    'module.billing.capabilities.items.creatorSubscriptionCheckout.description',
-  creator_wallet_ledger:
-    'module.billing.capabilities.items.creatorWalletLedger.description',
-  creator_orders: 'module.billing.capabilities.items.creatorOrders.description',
-  admin_subscriptions:
-    'module.billing.capabilities.items.adminSubscriptions.description',
-  admin_ledger_adjust:
-    'module.billing.capabilities.items.adminLedgerAdjust.description',
-  admin_entitlements:
-    'module.billing.capabilities.items.adminEntitlements.description',
-  admin_reports: 'module.billing.capabilities.items.adminReports.description',
-  runtime_billing_extensions:
-    'module.billing.capabilities.items.runtimeBillingExtensions.description',
-  billing_feature_flag:
-    'module.billing.capabilities.items.billingFeatureFlag.description',
-  renewal_task_queue:
-    'module.billing.capabilities.items.renewalTaskQueue.description',
-  usage_settlement:
-    'module.billing.capabilities.items.usageSettlement.description',
-  renewal_compensation:
-    'module.billing.capabilities.items.renewalCompensation.description',
-  provider_reconcile:
-    'module.billing.capabilities.items.providerReconcile.description',
-  wallet_bucket_expiration:
-    'module.billing.capabilities.items.walletBucketExpiration.description',
-  low_balance_alerts:
-    'module.billing.capabilities.items.lowBalanceAlerts.description',
-  daily_aggregate_rebuild:
-    'module.billing.capabilities.items.dailyAggregateRebuild.description',
-  domain_verify_refresh:
-    'module.billing.capabilities.items.domainVerifyRefresh.description',
-};
-
 const BILLING_BUCKET_CATEGORY_KEYS: Record<BillingBucketCategory, string> = {
   subscription: 'module.billing.ledger.category.subscription',
   topup: 'module.billing.ledger.category.topup',
@@ -267,27 +193,6 @@ const BILLING_PROVIDER_KEYS: Record<BillingProvider, string> = {
   pingxx: 'module.billing.catalog.labels.providerPingxx',
   alipay: 'module.billing.catalog.labels.providerAlipay',
   wechatpay: 'module.billing.catalog.labels.providerWechatpay',
-};
-
-const BILLING_RENEWAL_EVENT_TYPE_KEYS: Record<BillingRenewalEventType, string> =
-  {
-    renewal: 'module.billing.renewal.eventType.renewal',
-    retry: 'module.billing.renewal.eventType.retry',
-    cancel_effective: 'module.billing.renewal.eventType.cancelEffective',
-    downgrade_effective: 'module.billing.renewal.eventType.downgradeEffective',
-    expire: 'module.billing.renewal.eventType.expire',
-    reconcile: 'module.billing.renewal.eventType.reconcile',
-  };
-
-const BILLING_RENEWAL_EVENT_STATUS_KEYS: Record<
-  BillingRenewalEventStatus,
-  string
-> = {
-  pending: 'module.billing.renewal.status.pending',
-  processing: 'module.billing.renewal.status.processing',
-  succeeded: 'module.billing.renewal.status.succeeded',
-  failed: 'module.billing.renewal.status.failed',
-  canceled: 'module.billing.renewal.status.canceled',
 };
 
 const BILLING_DATETIME_RE =
@@ -415,33 +320,6 @@ export function resolveBillingSubscriptionStatusLabel(
   return t(BILLING_STATUS_KEYS[normalizedStatus] || BILLING_STATUS_KEYS.none);
 }
 
-export function resolveBillingCapabilityStatusLabel(
-  t: BillingTranslator,
-  status: BillingCapabilityStatus,
-): string {
-  return t(BILLING_CAPABILITY_STATUS_KEYS[status]);
-}
-
-export function resolveBillingCapabilityTitle(
-  t: BillingTranslator,
-  capability: BillingCapability,
-): string {
-  return t(
-    BILLING_CAPABILITY_TITLE_KEYS[capability.key] ||
-      'module.billing.capabilities.fallbackTitle',
-  );
-}
-
-export function resolveBillingCapabilityDescription(
-  t: BillingTranslator,
-  capability: BillingCapability,
-): string {
-  return t(
-    BILLING_CAPABILITY_DESCRIPTION_KEYS[capability.key] ||
-      'module.billing.capabilities.fallbackDescription',
-  );
-}
-
 export function resolveBillingProductTitle(
   t: BillingTranslator,
   product?: BillingPlan | BillingTopupProduct | BillingTrialOffer | null,
@@ -455,19 +333,34 @@ export function resolveBillingProductTitle(
   });
 }
 
-export function resolveBillingProductDescription(
-  t: BillingTranslator,
-  product?: BillingPlan | BillingTopupProduct | BillingTrialOffer | null,
-  fallback = '',
-): string {
-  if (!product?.description) {
-    return fallback;
-  }
-  return t(product.description);
-}
-
 export function buildBillingSwrKey(baseKey: string, ...parts: unknown[]) {
   return [baseKey, ...parts] as const;
+}
+
+export function isBillingSubscriptionActive(
+  subscription: BillingSubscription | null | undefined,
+): subscription is BillingSubscription {
+  return (
+    !!subscription &&
+    !BILLING_INACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status)
+  );
+}
+
+export function resolveFirstAvailableBillingProvider(
+  stripeAvailable: boolean,
+  alipayAvailable: boolean,
+  wechatpayAvailable: boolean,
+): BillingProvider | null {
+  if (stripeAvailable) {
+    return 'stripe';
+  }
+  if (alipayAvailable) {
+    return 'alipay';
+  }
+  if (wechatpayAvailable) {
+    return 'wechatpay';
+  }
+  return null;
 }
 
 export function parseBillingDateValue(
@@ -564,6 +457,15 @@ export function formatBillingPlanInterval(
     });
   }
   return t(BILLING_PLAN_INTERVAL_LABEL_KEYS[product.billing_interval]);
+}
+
+// Drops the leading "per" of an interval label, for use after a price.
+export function shortenBillingIntervalLabel(label: string): string {
+  if (!label) return '';
+  return label
+    .replace(/^每\s*/, '')
+    .replace(/^per\s*/i, '')
+    .trim();
 }
 
 export function resolveBillingPlanCreditsLabel(
@@ -721,38 +623,6 @@ export function resolveBillingLedgerUsageType(
   return null;
 }
 
-export function resolveBillingUsageTypeLabel(
-  t: BillingTranslator,
-  usageType: BillingUsageType,
-): string {
-  switch (usageType) {
-    case 'tts':
-      return t('module.billing.reports.usageType.tts');
-    default:
-      return t('module.billing.reports.usageType.llm');
-  }
-}
-
-export function resolveBillingMetricLabel(
-  t: BillingTranslator,
-  metric: BillingMetricName,
-): string {
-  switch (metric) {
-    case 'llm_input_tokens':
-      return t('module.billing.reports.metric.llmInputTokens');
-    case 'llm_cache_tokens':
-      return t('module.billing.reports.metric.llmCacheTokens');
-    case 'tts_request_count':
-      return t('module.billing.reports.metric.ttsRequestCount');
-    case 'tts_output_chars':
-      return t('module.billing.reports.metric.ttsOutputChars');
-    case 'tts_input_chars':
-      return t('module.billing.reports.metric.ttsInputChars');
-    default:
-      return t('module.billing.reports.metric.llmOutputTokens');
-  }
-}
-
 export function resolveBillingOrderStatusLabel(
   t: BillingTranslator,
   status: BillingOrderStatus,
@@ -774,44 +644,8 @@ export function resolveBillingProviderLabel(
   return t(BILLING_PROVIDER_KEYS[provider]);
 }
 
-export function resolveBillingRenewalEventTypeLabel(
-  t: BillingTranslator,
-  eventType: BillingRenewalEventType,
-): string {
-  return t(BILLING_RENEWAL_EVENT_TYPE_KEYS[eventType]);
-}
-
-export function resolveBillingRenewalEventStatusLabel(
-  t: BillingTranslator,
-  status: BillingRenewalEventStatus,
-): string {
-  return t(BILLING_RENEWAL_EVENT_STATUS_KEYS[status]);
-}
-
 export function resolveBillingEmptyLabel(t: BillingTranslator): string {
   return t('module.billing.common.empty');
-}
-
-export function buildBillingRenewalContextLabel(
-  t: BillingTranslator,
-  locale: string,
-  event: BillingRenewalEventSummary | null | undefined,
-): string {
-  if (!event) {
-    return resolveBillingEmptyLabel(t);
-  }
-
-  const statusLabel = resolveBillingRenewalEventStatusLabel(t, event.status);
-  if (event.last_error) {
-    return `${statusLabel} · ${event.last_error}`;
-  }
-  if (event.scheduled_at) {
-    return `${statusLabel} · ${t('module.billing.admin.subscriptions.table.scheduled')} ${formatBillingDateTime(event.scheduled_at, locale)}`;
-  }
-  if (event.processed_at) {
-    return `${statusLabel} · ${formatBillingDateTime(event.processed_at, locale)}`;
-  }
-  return statusLabel;
 }
 
 export function openBillingCheckoutUrl(url: string): void {

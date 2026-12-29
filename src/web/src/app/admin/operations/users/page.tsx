@@ -58,8 +58,7 @@ import { Button } from '@/components/ui/Button';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { useEnvStore } from '@/store';
 import type { EnvStoreState } from '@/types/store';
-import { BILLING_OVERVIEW_SWR_KEY } from '@/hooks/use-billing-data';
-import { buildBillingSwrKey } from '@/lib/billing';
+import { BILLING_OVERVIEW_SWR_KEY, buildBillingSwrKey } from '@/lib/billing';
 import {
   resolveLoginIdentifierTypes,
   selectSingleLoginIdentifierType,

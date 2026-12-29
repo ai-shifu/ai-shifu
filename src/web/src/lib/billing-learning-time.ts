@@ -1,12 +1,9 @@
+import type { BillingTranslator } from '@/types/billing';
+
 // AI literacy course reference: a reading completion used 25.24 credits at 1×.
 // Assuming 2.5 hours per completion gives about 6,000 minutes per 1,000 credits.
 // Methodology: docs/product-specs/billing-learning-hours-estimate.md.
 const READING_MINUTES_PER_1000_CREDITS = 6000;
-
-type BillingTranslator = (
-  key: string,
-  options?: Record<string, unknown>,
-) => string;
 
 export function getBillingLearningMinutes(creditAmount: number) {
   if (!Number.isFinite(creditAmount) || creditAmount <= 0) {
