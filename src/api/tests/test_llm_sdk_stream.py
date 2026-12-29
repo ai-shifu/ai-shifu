@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from contextvars import Context, ContextVar
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -460,10 +460,7 @@ def test_terminal_event_does_not_hide_read_ahead_close_failure(
     async def close_body() -> None:
         started.set()
         if blocked:
-            try:
-                await asyncio.Event().wait()
-            except asyncio.CancelledError:
-                raise failure from None
+            await asyncio.sleep(0)
         raise failure
 
     async def lines(response: httpx.Response | httpx2.Response) -> AsyncIterator[str]:
@@ -727,3 +724,269 @@ def test_close_during_lazy_open_releases_the_underlying_response(
     asyncio.run(session.close())
     assert stream.completion_stream is None
     assert response.is_closed
+
+
+def test_early_session_close_surfaces_sdk_suppressed_transport_failure() -> None:
+    """LiteLLM hides HTTP close errors; the lesson session must still raise them."""
+    from datetime import UTC, datetime
+
+    from litellm.litellm_core_utils.litellm_logging import Logging
+    from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
+    from litellm.llms.custom_httpx.sse_lines import aiter_sse_lines
+    from litellm.llms.openai.chat.gpt_transformation import (
+        OpenAIChatCompletionStreamingHandler,
+    )
+
+    failure = ConnectionError("transport close failed")
+    closes = 0
+
+    class Body(sdk.httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield (
+                b'data: {"id":"1","object":"chat.completion.chunk","created":1,'
+                b'"model":"gpt-4o","choices":[{"index":0,"delta":{"content":"Hello"},'
+                b'"finish_reason":null}]}\n\n'
+            )
+            yield b"data: [DONE]\n\n"
+
+        async def aclose(self) -> None:
+            nonlocal closes
+            closes += 1
+            raise failure
+
+    async def scenario() -> None:
+        response = sdk.httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=Body()
+        )
+        adapter = OpenAIChatCompletionStreamingHandler(
+            aiter_sse_lines(response.aiter_text()), sync_stream=False
+        )
+        adapter.http_response = response
+        wrapper = CustomStreamWrapper(
+            adapter,
+            "gpt-4o",
+            Logging(
+                model="gpt-4o",
+                messages=[{"role": "user", "content": "hi"}],
+                stream=True,
+                call_type="completion",
+                start_time=datetime.now(UTC),
+                litellm_call_id="lesson",
+                function_id="close",
+            ),
+            custom_llm_provider="openai",
+        )
+        session = sdk.StreamSession(wrapper)
+        session.start()
+        first = await anext(wrapper)
+        assert first.choices[0].delta.content == "Hello"
+        session.received()
+        with pytest.raises(ConnectionError) as caught:
+            await session.close()
+        assert caught.value is failure
+        assert closes == 1
+        assert response.is_closed
+        assert wrapper.completion_stream is None
+        assert wrapper._closed
+
+        direct = sdk.httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=Body()
+        )
+        with pytest.raises(ConnectionError) as direct_caught:
+            await direct.aclose()
+        assert direct_caught.value is failure
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=3))
+
+
+def test_session_close_does_not_raise_a_trailing_read_after_done() -> None:
+    """A finished answer must stay successful when the next body read fails."""
+    from datetime import UTC, datetime
+
+    from litellm.litellm_core_utils.litellm_logging import Logging
+    from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
+    from litellm.llms.custom_httpx.sse_lines import aiter_sse_lines
+    from litellm.llms.openai.chat.gpt_transformation import (
+        OpenAIChatCompletionStreamingHandler,
+    )
+
+    payload = (
+        b'data: {"id":"1","object":"chat.completion.chunk","created":1,'
+        b'"model":"gpt-4o","choices":[{"index":0,"delta":{"content":"Hello"},'
+        b'"finish_reason":null}]}\n\n'
+        b'data: {"id":"1","object":"chat.completion.chunk","created":1,'
+        b'"model":"gpt-4o","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read(1024)
+        writer.write(
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: text/event-stream\r\n"
+            b"Connection: close\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n"
+            + f"{len(payload):X}\r\n".encode()
+            + payload
+            + b"\r\n"
+        )
+        await writer.drain()
+        await asyncio.sleep(0.05)
+        writer.transport.abort()
+
+    def make_wrapper(response: sdk.httpx.Response) -> CustomStreamWrapper:
+        adapter = OpenAIChatCompletionStreamingHandler(
+            aiter_sse_lines(response.aiter_text()), sync_stream=False
+        )
+        adapter.http_response = response
+        return CustomStreamWrapper(
+            adapter,
+            "gpt-4o",
+            Logging(
+                model="gpt-4o",
+                messages=[{"role": "user", "content": "hi"}],
+                stream=True,
+                call_type="completion",
+                start_time=datetime.now(UTC),
+                litellm_call_id="lesson",
+                function_id="done",
+            ),
+            custom_llm_provider="openai",
+        )
+
+    async def consume(
+        wrapper: CustomStreamWrapper, session: sdk.StreamSession | None
+    ) -> list[str | None]:
+        chunks: list[str | None] = []
+        async for chunk in wrapper:
+            if session is not None:
+                session.received()
+            chunks.append(chunk.choices[0].delta.content)
+        return chunks
+
+    async def scenario() -> None:
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            async with sdk.httpx.AsyncClient(trust_env=False, timeout=1) as http:
+                request = http.build_request("POST", f"http://127.0.0.1:{port}/")
+                response = await http.send(request, stream=True)
+                wrapper = make_wrapper(response)
+                session = sdk.StreamSession(wrapper)
+                session.start()
+                assert await consume(wrapper, session) == ["Hello", None]
+                await asyncio.sleep(0.1)
+                await session.close()
+
+                request = http.build_request("POST", f"http://127.0.0.1:{port}/")
+                response = await http.send(request, stream=True)
+                wrapper = make_wrapper(response)
+                assert await consume(wrapper, None) == ["Hello", None]
+                await asyncio.sleep(0.1)
+                await wrapper.aclose()
+                if not response.is_closed:
+                    await response.aclose()
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=3))
+
+
+def test_cancelling_read_ahead_finishes_http_cleanup() -> None:
+    """An interrupted reader must still release the HTTP pool request."""
+    from datetime import UTC, datetime
+
+    from litellm.litellm_core_utils.litellm_logging import Logging
+    from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
+    from litellm.llms.custom_httpx.sse_lines import aiter_sse_lines
+    from litellm.llms.openai.chat.gpt_transformation import (
+        OpenAIChatCompletionStreamingHandler,
+    )
+
+    payload = (
+        b'data: {"id":"1","object":"chat.completion.chunk","created":1,'
+        b'"model":"gpt-4o","choices":[{"index":0,"delta":{"content":"Hello"},'
+        b'"finish_reason":null}]}\n\n'
+        b'data: {"id":"1","object":"chat.completion.chunk","created":1,'
+        b'"model":"gpt-4o","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read(1024)
+        writer.write(
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: text/event-stream\r\n"
+            b"Connection: close\r\n"
+            + f"Content-Length: {len(payload)}\r\n\r\n".encode()
+            + payload
+        )
+        await writer.drain()
+        writer.close()
+        with suppress(Exception):
+            await writer.wait_closed()
+
+    async def scenario() -> None:
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            async with sdk.httpx.AsyncClient(trust_env=False, timeout=1) as http:
+                for _ in range(3):
+                    request = http.build_request("POST", f"http://127.0.0.1:{port}/")
+                    response = await http.send(request, stream=True)
+                    original = response.stream.aclose
+                    started = asyncio.Event()
+                    finished = asyncio.Event()
+
+                    async def slow_close(
+                        close: object = original,
+                        started: asyncio.Event = started,
+                        finished: asyncio.Event = finished,
+                    ) -> None:
+                        started.set()
+                        await asyncio.sleep(0.2)
+                        await close()
+                        finished.set()
+
+                    response.stream.aclose = slow_close
+                    adapter = OpenAIChatCompletionStreamingHandler(
+                        aiter_sse_lines(response.aiter_text()), sync_stream=False
+                    )
+                    adapter.http_response = response
+                    wrapper = CustomStreamWrapper(
+                        adapter,
+                        "gpt-4o",
+                        Logging(
+                            model="gpt-4o",
+                            messages=[{"role": "user", "content": "hi"}],
+                            stream=True,
+                            call_type="completion",
+                            start_time=datetime.now(UTC),
+                            litellm_call_id="lesson",
+                            function_id="pool",
+                        ),
+                        custom_llm_provider="openai",
+                    )
+                    session = sdk.StreamSession(wrapper)
+                    session.start()
+                    first = await anext(wrapper)
+                    assert first.choices[0].delta.content == "Hello"
+                    session.received()
+                    # Stop at the provider terminal chunk so read-ahead, not the
+                    # SDK, is the one that reaches EOF and starts HTTP cleanup.
+                    while True:
+                        chunk = await anext(wrapper)
+                        session.received()
+                        if chunk.choices[0].finish_reason == "stop":
+                            break
+                    await started.wait()
+                    await session.close()
+                    assert finished.is_set()
+                    assert response.is_closed
+                assert http._transport._pool._requests == []
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))

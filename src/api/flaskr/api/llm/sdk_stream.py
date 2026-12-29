@@ -214,9 +214,12 @@ class _ReadAhead:
         self._ready = asyncio.Event()
         self._space = asyncio.Event()
         self._output: AsyncGenerator[Frame, None] | None = None
+        self._hold = False
+        self._response: httpx.Response | httpx2.Response | None = None
 
     async def _read(self, source: AsyncGenerator[Frame, None]) -> None:
         size = 0
+        terminal = False
         try:
             async with aclosing(source):
                 async for frame in source:
@@ -224,7 +227,15 @@ class _ReadAhead:
                         size = 0
                         self._ready.set()
                     self._pending.append(frame)
-                    size += len(frame if isinstance(frame, str) else frame.data)
+                    data = frame if isinstance(frame, str) else frame.data
+                    size += len(data)
+                    # The SDK stops at [DONE]. A later body read is unused and
+                    # can fail after a complete answer.
+                    if data.strip() in {"[DONE]", "data: [DONE]"} or data.startswith(
+                        "[DONE]"
+                    ):
+                        terminal = True
+                        break
                     if (
                         not self.enabled
                         or len(self._pending) >= _MAX_LINES
@@ -232,6 +243,11 @@ class _ReadAhead:
                     ):
                         self._space.clear()
                         await self._space.wait()
+            # Closing the line iterator after [DONE] does not close HTTP.
+            # Close the response here so a trailing body read is never issued.
+            response = self._response
+            if terminal and response is not None and not response.is_closed:
+                await response.aclose()
         finally:
             self._ready.set()
 
@@ -273,8 +289,10 @@ class _ReadAhead:
             self._pending.clear()
             # Observe the result once, after all preceding events or on an
             # early close at [DONE]. The body can fail even during cancellation.
-            cancelling = task.cancel()
-            if cancelling:
+            # HTTPX marks the response closed before pool cleanup finishes.
+            # Cancelling now would interrupt that close and leak the request.
+            cancelling = False if self._hold else task.cancel()
+            if cancelling or (self._hold and not task.done()):
                 # Raising through an await inside aclose() can leave a Python
                 # 3.11 async generator marked running. Collect the error below.
                 await asyncio.wait((task,))
@@ -324,6 +342,7 @@ class StreamSession:
             return
         if not _standard_body(response):
             return
+        reader._response = response
         media = (
             response.headers.get("content-type", "").partition(";")[0].strip().lower()
         )
@@ -423,6 +442,9 @@ class StreamSession:
             self._build_once = None
         try:
             if self._reader is not None:
+                response = self._response
+                if response is not None and response.is_closed:
+                    self._reader._hold = True
                 await self._reader.close()
         finally:
             # A lazy open can be cancelled before received() sees a frame.
@@ -430,9 +452,24 @@ class StreamSession:
             response = self._response or _http_response(
                 getattr(self.stream, "completion_stream", None)
             )
+            close_error: BaseException | None = None
+            if response is not None:
+                close_response = response.aclose
+
+                async def capture_close() -> None:
+                    nonlocal close_error
+                    try:
+                        await close_response()
+                    except BaseException as exc:
+                        close_error = exc
+                        raise
+
+                response.aclose = capture_close
             try:
                 await self.stream.aclose()
                 after_sdk_close(self.stream)
             finally:
                 if response is not None and not response.is_closed:
                     await response.aclose()
+            if close_error is not None:
+                raise close_error
