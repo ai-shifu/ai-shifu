@@ -8,6 +8,7 @@ import {
   hasBillingProductBonusCampaign,
   hasBillingProductDiscountCampaign,
   resolveBillingProductPayableAmount,
+  resolveFirstAvailableBillingProvider,
 } from '@/lib/billing';
 import type {
   BillingPlan,
@@ -63,23 +64,6 @@ function sortPlansByOrderedIndex(
     const bi = indexOf.get(b.product_bid) ?? Number.MAX_SAFE_INTEGER;
     return ai - bi;
   });
-}
-
-function resolveCheckoutProvider(
-  stripeAvailable: boolean,
-  alipayAvailable: boolean,
-  wechatpayAvailable: boolean,
-): BillingProvider | null {
-  if (stripeAvailable) {
-    return 'stripe';
-  }
-  if (alipayAvailable) {
-    return 'alipay';
-  }
-  if (wechatpayAvailable) {
-    return 'wechatpay';
-  }
-  return null;
 }
 
 export function BillingOverviewShowcase({
@@ -165,7 +149,7 @@ export function BillingOverviewShowcase({
               const hasBonusCampaign = hasBillingProductBonusCampaign(product);
               const bonusCreditAmount =
                 getBillingProductCampaignBonusCredits(product);
-              const provider = resolveCheckoutProvider(
+              const provider = resolveFirstAvailableBillingProvider(
                 stripeAvailable,
                 alipayAvailable,
                 wechatpayAvailable,

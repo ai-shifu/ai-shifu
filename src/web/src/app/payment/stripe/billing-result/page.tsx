@@ -6,7 +6,14 @@ import { mutate as mutateSWRCache } from 'swr';
 import api from '@/api';
 import { useTracking } from '@/hooks/use-tracking';
 import { Button } from '@/components/ui/Button';
-import { buildBillingSwrKey } from '@/lib/billing';
+import {
+  BILLING_OVERVIEW_SWR_KEY,
+  BILLING_PASSIVE_REQUEST_CONFIG,
+  BILLING_RECENT_LEDGER_SWR_KEY,
+  BILLING_WALLET_BUCKETS_SWR_KEY,
+  buildBillingSwrKey,
+} from '@/lib/billing';
+import { BILLING_CENTER_HREF } from '@/lib/billing-navigation';
 import {
   buildCreatorBillingResultAnalytics,
   buildCreatorBillingStatusAnalytics,
@@ -22,11 +29,8 @@ import {
 import { useTranslation } from 'react-i18next';
 
 type BillingResultStatus = 'loading' | 'success' | 'pending' | 'error';
-const BILLING_OVERVIEW_SWR_KEY = 'creator-billing-overview';
-const BILLING_WALLET_BUCKETS_SWR_KEY = 'billing-wallet-buckets';
 const BILLING_RECENT_LEDGER_PAGE_INDEX = 1;
 const BILLING_RECENT_LEDGER_PAGE_SIZE = 20;
-const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
 
 type BillingSyncResponse = {
   status?: BillingOrderSyncStatus | string;
@@ -63,7 +67,7 @@ async function refreshBillingPageCaches() {
     ),
     mutateSWRCache(
       buildBillingSwrKey(
-        'billing-ledger-recent',
+        BILLING_RECENT_LEDGER_SWR_KEY,
         BILLING_RECENT_LEDGER_PAGE_INDEX,
         BILLING_RECENT_LEDGER_PAGE_SIZE,
       ),
@@ -311,7 +315,7 @@ export default function StripeBillingResultPage() {
             clearInterval(redirectTimerRef.current);
             redirectTimerRef.current = null;
           }
-          router.push('/admin/billing');
+          router.push(BILLING_CENTER_HREF);
           return 0;
         }
         return prev - 1;
@@ -354,7 +358,7 @@ export default function StripeBillingResultPage() {
         <Button
           variant={state.status === 'success' ? 'outline' : 'default'}
           className='w-full'
-          onClick={() => router.push('/admin/billing')}
+          onClick={() => router.push(BILLING_CENTER_HREF)}
         >
           {t('module.billing.result.openBilling')}
         </Button>

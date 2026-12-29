@@ -16,24 +16,26 @@ import {
   hasBillingProductDiscountCampaign,
   resolveBillingProductPayableAmount,
   resolveBillingProductTitle,
+  resolveFirstAvailableBillingProvider,
+  shortenBillingIntervalLabel,
 } from '@/lib/billing';
 import type {
   BillingPlan,
   BillingProvider,
   BillingSubscription,
   BillingSubscriptionCheckoutAction,
+  BillingTranslator,
   BillingTrialOffer,
 } from '@/types/billing';
 import { cn } from '@/lib/utils';
 import { formatBillingLearningTime } from '@/lib/billing-learning-time';
 import { getFreeFeatureData, getPlanFeatureData } from './BillingOverviewCards';
+import {
+  BILLING_FOOTNOTE_MARKER_LEARNING_TIME,
+  BILLING_FOOTNOTE_MARKER_VALIDITY,
+} from './BillingOverviewFootnote';
 import styles from './BillingPlanComparisonTable.module.scss';
 
-// Language-neutral typographic markers that anchor each metric row label
-// to the matching footnote item. Not user-facing copy, so they stay out of
-// i18n.
-const ROW_MARKER_LEARNING_TIME = '*';
-const ROW_MARKER_VALIDITY = '**';
 const SAME_PLAN_RENEWAL_LIMIT_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 const MIN_PLAN_COLUMN_WIDTH_PX = 180;
 
@@ -75,25 +77,6 @@ function planTierIn(ordered: BillingPlan[], plan: BillingPlan | null): number {
   if (typeof plan.plan_tier === 'number') return plan.plan_tier;
   const rank = planRankIn(ordered, plan.product_bid);
   return rank >= 0 ? rank : Number.NaN;
-}
-
-function shortenIntervalLabel(label: string): string {
-  if (!label) return '';
-  return label
-    .replace(/^每\s*/, '')
-    .replace(/^per\s*/i, '')
-    .trim();
-}
-
-function resolveCheckoutProvider(
-  stripeAvailable: boolean,
-  alipayAvailable: boolean,
-  wechatpayAvailable: boolean,
-): BillingProvider | null {
-  if (stripeAvailable) return 'stripe';
-  if (alipayAvailable) return 'alipay';
-  if (wechatpayAvailable) return 'wechatpay';
-  return null;
 }
 
 function isProviderAvailable(
@@ -176,11 +159,6 @@ type ColumnDescriptor = {
   features: boolean[];
   action: ColumnAction;
 };
-
-type BillingTranslator = (
-  key: string,
-  options?: Record<string, unknown>,
-) => string;
 
 function resolvePlanValidityShort(
   t: BillingTranslator,
@@ -293,7 +271,7 @@ export function BillingPlanComparisonTable({
   const emptyValue = t('module.billing.package.table.emptyValue');
   const trialFeatureKeys = getFreeFeatureData().items;
   const featureRows = buildFeatureRows(trialFeatureKeys, paidPlans);
-  const provider = resolveCheckoutProvider(
+  const provider = resolveFirstAvailableBillingProvider(
     stripeAvailable,
     alipayAvailable,
     wechatpayAvailable,
@@ -504,7 +482,9 @@ export function BillingPlanComparisonTable({
         plan.currency,
         i18n.language,
       ),
-      periodLabel: shortenIntervalLabel(formatBillingPlanInterval(t, plan)),
+      periodLabel: shortenBillingIntervalLabel(
+        formatBillingPlanInterval(t, plan),
+      ),
       creditAmount: t('module.billing.package.topup.creditLabel', {
         credits: formatBillingCreditAmount(plan.credit_amount),
       }),
@@ -684,7 +664,7 @@ export function BillingPlanComparisonTable({
                 <div className={styles.cellLabel}>
                   {t('module.billing.package.learningTime.label')}
                   <sup className='ml-1 font-medium'>
-                    {ROW_MARKER_LEARNING_TIME}
+                    {BILLING_FOOTNOTE_MARKER_LEARNING_TIME}
                   </sup>
                 </div>
                 <div
@@ -704,7 +684,9 @@ export function BillingPlanComparisonTable({
               >
                 <div className={styles.cellLabel}>
                   {t('module.billing.package.table.validityRowLabel')}
-                  <sup className='ml-1 font-medium'>{ROW_MARKER_VALIDITY}</sup>
+                  <sup className='ml-1 font-medium'>
+                    {BILLING_FOOTNOTE_MARKER_VALIDITY}
+                  </sup>
                 </div>
                 <div className={styles.cellValue}>
                   <span>{col.validityShort || emptyValue}</span>

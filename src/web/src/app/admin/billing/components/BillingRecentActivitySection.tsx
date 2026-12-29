@@ -16,6 +16,8 @@ import { cn } from '@/lib/utils';
 import type { BillingLedgerItem, BillingPagedResponse } from '@/types/billing';
 import { BILLING_SUBSECTION_TITLE_CLASS } from '@/components/billing/billing-section-title-class';
 import {
+  BILLING_PASSIVE_REQUEST_CONFIG,
+  BILLING_RECENT_LEDGER_SWR_KEY,
   buildBillingSwrKey,
   formatBillingCreditDetail,
   formatBillingDateTime,
@@ -25,7 +27,6 @@ import {
 import { useAdminPaginatedListState } from '@/hooks/use-admin-paginated-list-state';
 
 const RECENT_ITEMS_LIMIT = 20;
-const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
 
 type BillingRecentActivitySectionProps = {
   className?: string;
@@ -91,7 +92,11 @@ export function BillingRecentActivitySection({
     error: ledgerError,
     isLoading: ledgerLoading,
   } = useSWR<BillingPagedResponse<BillingLedgerItem>>(
-    buildBillingSwrKey('billing-ledger-recent', pageIndex, RECENT_ITEMS_LIMIT),
+    buildBillingSwrKey(
+      BILLING_RECENT_LEDGER_SWR_KEY,
+      pageIndex,
+      RECENT_ITEMS_LIMIT,
+    ),
     async () =>
       (await api.getBillingLedger(
         {

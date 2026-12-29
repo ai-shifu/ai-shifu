@@ -14,11 +14,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton';
 import { resolveBillingEmptyLabel } from '@/lib/billing';
 import { cn } from '@/lib/utils';
-
-type BillingTranslator = (
-  key: string,
-  options?: Record<string, unknown>,
-) => string;
+import type { BillingTranslator } from '@/types/billing';
 
 export type AdminBillingCreatorTarget = {
   creator_bid?: string | null;

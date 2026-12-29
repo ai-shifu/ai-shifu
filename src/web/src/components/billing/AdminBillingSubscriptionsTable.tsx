@@ -28,6 +28,7 @@ import type {
   BillingPagedResponse,
 } from '@/types/billing';
 import {
+  BILLING_PASSIVE_REQUEST_CONFIG,
   formatBillingCreditBalance,
   formatBillingDateTime,
   registerBillingTranslationUsage,
@@ -49,7 +50,6 @@ import {
 } from './AdminBillingShared';
 
 const ADMIN_BILLING_SUBSCRIPTIONS_PAGE_SIZE = 10;
-const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
 const ALL_SUBSCRIPTION_STATUS = '__all__';
 
 type SubscriptionAttentionFilters = {

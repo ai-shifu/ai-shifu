@@ -31,6 +31,7 @@ import type {
   BillingPagedResponse,
 } from '@/types/billing';
 import {
+  BILLING_PASSIVE_REQUEST_CONFIG,
   buildBillingSwrKey,
   formatBillingDateTime,
   registerBillingTranslationUsage,
@@ -53,7 +54,6 @@ import {
 } from './AdminBillingShared';
 
 const ADMIN_BILLING_ENTITLEMENTS_PAGE_SIZE = 10;
-const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
 const STATUS_DOT = '●';
 const INLINE_SEPARATOR = '·';
 

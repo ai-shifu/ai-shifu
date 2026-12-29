@@ -13,12 +13,10 @@ import {
   rememberStripeBillingOrderForAnalytics,
   rememberStripeCheckoutSession,
 } from '@/lib/stripe-storage';
-import {
-  BILLING_WALLET_BUCKETS_SWR_KEY,
-  useBillingOverview,
-} from '@/hooks/use-billing-data';
+import { useBillingOverview } from '@/hooks/use-billing-data';
 import type {
   BillingAlert,
+  BillingCatalog,
   BillingCheckoutResult,
   BillingQrChannel,
   BillingPlan,
@@ -29,6 +27,9 @@ import type {
   BillingTopupProduct,
 } from '@/types/billing';
 import {
+  BILLING_CATALOG_SWR_KEY,
+  BILLING_PASSIVE_REQUEST_CONFIG,
+  BILLING_WALLET_BUCKETS_SWR_KEY,
   buildBillingSwrKey,
   extractBillingQrCode,
   formatBillingCredits,
@@ -36,8 +37,10 @@ import {
   formatBillingPrice,
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
+  isBillingSubscriptionActive,
   openBillingCheckoutUrl,
   resolveBillingProductPayableAmount,
+  resolveFirstAvailableBillingProvider,
   registerBillingTranslationUsage,
   resolveBillingQrChannelLabel,
   resolveBillingProductTitle,
@@ -63,27 +66,6 @@ import {
   type BillingStripeRedirectPhase,
 } from './BillingStripeRedirectOverlay';
 import type { ShowcaseTab } from './BillingOverviewCards';
-
-type BillingCatalogResponse = {
-  plans: BillingPlan[];
-  topups: BillingTopupProduct[];
-};
-
-const INACTIVE_SUBSCRIPTION_STATUSES = new Set([
-  'canceled',
-  'expired',
-  'draft',
-]);
-const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
-const BILLING_CATALOG_SWR_KEY = 'billing-catalog';
-
-function isBillingSubscriptionActive(
-  subscription: BillingSubscription | null | undefined,
-): subscription is BillingSubscription {
-  return (
-    !!subscription && !INACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status)
-  );
-}
 
 type BillingOverviewTabProps = {
   onOpenOrdersTab?: () => void;
@@ -127,23 +109,6 @@ function resolveDefaultBillingQrChannel(
   provider: BillingProvider,
 ): BillingQrChannel {
   return provider === 'alipay' ? 'alipay_qr' : 'wx_pub_qr';
-}
-
-function resolveFirstBillingProvider(
-  stripeAvailable: boolean,
-  alipayAvailable: boolean,
-  wechatpayAvailable: boolean,
-): BillingProvider | null {
-  if (stripeAvailable) {
-    return 'stripe';
-  }
-  if (alipayAvailable) {
-    return 'alipay';
-  }
-  if (wechatpayAvailable) {
-    return 'wechatpay';
-  }
-  return null;
 }
 
 function resolveCheckoutChannelLabel(
@@ -198,13 +163,13 @@ export function BillingOverviewTab({
     data: catalog,
     error: catalogError,
     isLoading: catalogLoading,
-  } = useSWR<BillingCatalogResponse>(
+  } = useSWR<BillingCatalog>(
     buildBillingSwrKey(BILLING_CATALOG_SWR_KEY),
     async () =>
       (await api.getBillingCatalog(
         {},
         BILLING_PASSIVE_REQUEST_CONFIG,
-      )) as BillingCatalogResponse,
+      )) as BillingCatalog,
     {
       revalidateOnFocus: true,
     },
@@ -350,7 +315,7 @@ export function BillingOverviewTab({
   );
   const firstAvailableTopup = topups[0]
     ? (() => {
-        const provider = resolveFirstBillingProvider(
+        const provider = resolveFirstAvailableBillingProvider(
           stripeAvailable,
           alipayAvailable,
           wechatpayAvailable,

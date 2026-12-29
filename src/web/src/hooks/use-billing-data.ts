@@ -1,7 +1,12 @@
 import useSWR from 'swr';
 import api from '@/api';
 import { useEnvStore } from '@/store';
-import { buildBillingSwrKey } from '@/lib/billing';
+import {
+  BILLING_OVERVIEW_SWR_KEY,
+  BILLING_PASSIVE_REQUEST_CONFIG,
+  BILLING_WALLET_BUCKETS_SWR_KEY,
+  buildBillingSwrKey,
+} from '@/lib/billing';
 import type {
   BillingWalletBucketList,
   CreatorBillingOverview,
@@ -10,13 +15,6 @@ import type {
 const BILLING_SWR_OPTIONS = {
   revalidateOnFocus: false,
 } as const;
-
-const BILLING_PASSIVE_REQUEST_CONFIG = {
-  skipErrorToast: true,
-} as const;
-
-export const BILLING_OVERVIEW_SWR_KEY = 'creator-billing-overview';
-export const BILLING_WALLET_BUCKETS_SWR_KEY = 'billing-wallet-buckets';
 
 function useBillingEnabled(): boolean {
   return useEnvStore(state => state.billingEnabled === 'true');

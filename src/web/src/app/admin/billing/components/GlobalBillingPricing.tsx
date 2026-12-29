@@ -11,7 +11,10 @@ import {
   type BillingStripeRedirectPhase,
 } from '@/components/billing/BillingStripeRedirectOverlay';
 import { TopupCard } from '@/components/billing/BillingOverviewCards';
-import { BillingOverviewFootnote } from '@/components/billing/BillingOverviewFootnote';
+import {
+  BILLING_FOOTNOTE_MARKER_LEARNING_TIME,
+  BillingOverviewFootnote,
+} from '@/components/billing/BillingOverviewFootnote';
 import styles from '@/components/billing/BillingPlanComparisonTable.module.scss';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -20,6 +23,8 @@ import { toast } from '@/hooks/use-toast';
 import { useBillingOverview } from '@/hooks/use-billing-data';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import {
+  BILLING_CATALOG_SWR_KEY,
+  BILLING_PASSIVE_REQUEST_CONFIG,
   buildBillingSwrKey,
   formatBillingCredits,
   formatBillingPlanInterval,
@@ -27,8 +32,10 @@ import {
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
   hasBillingProductDiscountCampaign,
+  isBillingSubscriptionActive,
   openBillingCheckoutUrl,
   resolveBillingProductPayableAmount,
+  shortenBillingIntervalLabel,
 } from '@/lib/billing';
 import {
   buildCreatorBillingAttemptAnalytics,
@@ -43,17 +50,13 @@ import { rememberStripeBillingOrderForAnalytics } from '@/lib/stripe-storage';
 import { formatBillingLearningTime } from '@/lib/billing-learning-time';
 import { cn } from '@/lib/utils';
 import type {
+  BillingCatalog,
   BillingCheckoutResult,
   BillingPlan,
   BillingSubscription,
   BillingSubscriptionCheckoutAction,
   BillingTopupProduct,
 } from '@/types/billing';
-
-type BillingCatalogResponse = {
-  plans: BillingPlan[];
-  topups: BillingTopupProduct[];
-};
 
 type GlobalBillingProduct = BillingPlan | BillingTopupProduct;
 type BillingCycle = 'monthly' | 'annual';
@@ -169,14 +172,7 @@ const CREDIT_PACK_CODES = [
   GLOBAL_BILLING_PRODUCT_CODES.credits3000,
 ];
 
-const BILLING_PASSIVE_REQUEST_CONFIG = { skipErrorToast: true } as const;
 const STRIPE_PAYMENT_PROVIDER = 'stripe' as const;
-const LEARNING_TIME_ESTIMATE_MARKER = '*';
-const INACTIVE_SUBSCRIPTION_STATUSES = new Set([
-  'canceled',
-  'expired',
-  'draft',
-]);
 function resolveGlobalCampaignLabel(
   product: GlobalBillingProduct,
   t: ReturnType<typeof useTranslation>['t'],
@@ -216,16 +212,8 @@ function resolvePlanTierRank(productCode: string | null | undefined): number {
   );
 }
 
-function isBillingSubscriptionActive(
-  subscription: BillingSubscription | null | undefined,
-): subscription is BillingSubscription {
-  return (
-    !!subscription && !INACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status)
-  );
-}
-
 function resolveGlobalProducts(
-  catalog: BillingCatalogResponse | undefined,
+  catalog: BillingCatalog | undefined,
 ): Map<string, GlobalBillingProduct> | null {
   if (!catalog) {
     return null;
@@ -272,13 +260,13 @@ export function GlobalBillingPricing() {
     phase: BillingStripeRedirectPhase;
     retryUrl?: string;
   } | null>(null);
-  const { data, error, isLoading } = useSWR<BillingCatalogResponse>(
-    buildBillingSwrKey('billing-catalog'),
+  const { data, error, isLoading } = useSWR<BillingCatalog>(
+    buildBillingSwrKey(BILLING_CATALOG_SWR_KEY),
     async () =>
       (await api.getBillingCatalog(
         {},
         BILLING_PASSIVE_REQUEST_CONFIG,
-      )) as BillingCatalogResponse,
+      )) as BillingCatalog,
     { revalidateOnFocus: true },
   );
   const { data: overview } = useBillingOverview();
@@ -785,10 +773,9 @@ function PlanColumn({
   const hasDiscountCampaign = hasBillingProductDiscountCampaign(product);
   const priceAmount = resolveBillingProductPayableAmount(product);
   const campaignLabel = resolveGlobalCampaignLabel(product, t, locale);
-  const periodLabel = formatBillingPlanInterval(t, product)
-    .replace(/^每\s*/, '')
-    .replace(/^per\s*/i, '')
-    .trim();
+  const periodLabel = shortenBillingIntervalLabel(
+    formatBillingPlanInterval(t, product),
+  );
   const monthlyCostPerYear =
     (monthlyProduct.price_amount * 12) /
     Math.max(monthlyProduct.billing_interval_count || 0, 1);
@@ -981,7 +968,7 @@ function PlanColumn({
       >
         <p className={styles.cellLabel}>
           {t('module.billing.package.learningTime.label')}
-          <sup className='ml-1'>{LEARNING_TIME_ESTIMATE_MARKER}</sup>
+          <sup className='ml-1'>{BILLING_FOOTNOTE_MARKER_LEARNING_TIME}</sup>
         </p>
         <p className={styles.cellValue}>
           {formatBillingLearningTime(t, Number(product.credit_amount), locale)}
