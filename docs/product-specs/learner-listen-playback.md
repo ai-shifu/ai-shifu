@@ -2,7 +2,7 @@
 title: Learner Listen Playback and Timeline
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-29
 canonical: true
 ---
 
@@ -23,6 +23,40 @@ canonical: true
    attempts normal playback. A browser may still reject unmuted autoplay after
    a full reload, in which case the restored position remains ready to play.
 6. Existing player-button behavior is unchanged by slide navigation.
+
+## Failed Ask drafts in the listen player
+
+A failed text question and its attachments belong to the original course,
+lesson and slide. Restore them immediately only if the learner is still there
+and has not edited the composer since sending. Keep later edits, including
+an intentional clear. A deferred draft can return when the learner revisits
+its slide with an empty composer. Accepting a new question on that slide
+discards its previous deferred draft before the response arrives. Questions
+on other slides keep their own drafts. Reloading or unmounting discards
+all drafts.
+
+### `learner_follow_up_draft_restored`
+
+- The learning team compares weekly recovery counts by device in Umami to
+  decide where to prioritize improvements to interrupted questions. Count
+  events without a denominator, user deduplication or joins to submissions.
+- Include guests and signed-in learners using the open text Ask panel in
+  published listen mode. Exclude preview, Live voice, reading mode, print and
+  read-only history. The shared analytics configuration governs test traffic.
+- Emit once when a change of target consumes the destination's saved failed
+  draft and restores it into the composer. Saving a draft, immediate rollback,
+  a blocked restore and rerenders emit nothing. Removing the draft from the
+  map prevents duplicates. Leaving it unedited and recovering it on a later
+  visit counts as a new recovery.
+- This additive series starts at release. There is no backfill or change to
+  `learner_follow_up_submit`. The [analytics contract](../references/frontend-product-analytics.md)
+  applies. No text, image URL, error, identifier or other field is included.
+- Component tests check the trigger, exclusions, exact payload, repeated
+  renders and successful recovery even when tracking throws or rejects.
+
+| Field     | Type   | Allowed values                      | Cardinality | Privacy class | Why required                    |
+| --------- | ------ | ----------------------------------- | ----------- | ------------- | ------------------------------- |
+| `surface` | string | `learner_desktop`, `learner_mobile` | 2           | non-personal  | Compare recovery across devices |
 
 ## Reading interaction questions and shared transport
 

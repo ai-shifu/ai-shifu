@@ -59,6 +59,7 @@ type AskSubmissionMethod = 'button' | 'keyboard';
 
 // Keep the existing report series across the Ask rename.
 const ASK_SUBMIT_EVENT = 'learner_follow_up_submit';
+const ASK_DRAFT_RESTORED_EVENT = 'learner_follow_up_draft_restored';
 
 export interface AskBlockProps {
   askMode?: 'text' | 'live_voice' | 'disabled';
@@ -141,13 +142,74 @@ export default function AskBlock({
       item.shouldUseTypewriter === true,
   );
 
+  const isSlideAskBlock = className?.includes('listen-slide-ask-block');
+  const reportDraftRecovery =
+    isSlideAskBlock &&
+    isExpanded &&
+    askMode === 'text' &&
+    !preview_mode &&
+    !printMode &&
+    !readonlyHistory;
   const [inputValue, setInputValue] = useState('');
+  const draftEditRevision = useRef(0);
+  const restoredFailedDraftRef = useRef(false);
+  const failedDraftsRef = useRef(
+    new Map<string, { text: string; images: string[] }>(),
+  );
+  const askTargetKey = `${shifu_bid}:${outline_bid}:${element_bid}`;
+  const liveAskTargetKeyRef = useRef(askTargetKey);
+  liveAskTargetKeyRef.current = askTargetKey;
+  const previousAskTargetKeyRef = useRef(askTargetKey);
   const {
     images: attachedImages,
     setImages: setAttachedImages,
     uploading: imagesUploading,
     imageInput,
-  } = useLearnerImages(`${outline_bid}:${element_bid}`, 'ask', preview_mode);
+  } = useLearnerImages(askTargetKey, 'ask', preview_mode);
+  // Runs after useLearnerImages clears the previous target's images, so the
+  // images restored here are kept.
+  useEffect(() => {
+    const previousKey = previousAskTargetKeyRef.current;
+    if (previousKey === askTargetKey) {
+      return;
+    }
+    previousAskTargetKeyRef.current = askTargetKey;
+
+    const leavesFailedDraft = restoredFailedDraftRef.current;
+    if (leavesFailedDraft) {
+      failedDraftsRef.current.set(previousKey, {
+        text: inputValue,
+        images: attachedImages,
+      });
+      restoredFailedDraftRef.current = false;
+      setInputValue('');
+    }
+
+    const failedDraft = failedDraftsRef.current.get(askTargetKey);
+    // Text the learner typed elsewhere stays in the composer; the failed draft
+    // waits for a later visit instead of replacing it.
+    if (failedDraft && (leavesFailedDraft || !inputValue.trim())) {
+      failedDraftsRef.current.delete(askTargetKey);
+      setInputValue(failedDraft.text);
+      setAttachedImages(failedDraft.images);
+      restoredFailedDraftRef.current = true;
+      if (reportDraftRecovery) {
+        try {
+          void trackEvent(ASK_DRAFT_RESTORED_EVENT, {
+            surface: mobileStyle ? 'learner_mobile' : 'learner_desktop',
+          })?.catch(() => {});
+        } catch {}
+      }
+    }
+  }, [
+    askTargetKey,
+    attachedImages,
+    inputValue,
+    mobileStyle,
+    reportDraftRecovery,
+    setAttachedImages,
+    trackEvent,
+  ]);
   const sseRef = useRef<any>(null);
   const currentContentRef = useRef<string>('');
   const currentAnswerElementBidRef = useRef<string>('');
@@ -157,7 +219,6 @@ export default function AskBlock({
   const [showMobileDialog, setShowMobileDialog] = useState(hasDisplayMessages);
   const mobileContentRef = useRef<HTMLDivElement | null>(null);
   const inputWrapperRef = useRef<HTMLDivElement | null>(null);
-  const isSlideAskBlock = className?.includes('listen-slide-ask-block');
   const isDesktopSlideAskBlock = Boolean(isSlideAskBlock) && !mobileStyle;
   const isLandscapeSlideMobileDialog =
     Boolean(isSlideAskBlock) && mobileStyle && forceDesktopSlidePanel;
@@ -364,7 +425,12 @@ export default function AskBlock({
       },
     ]);
 
+    // A new accepted send supersedes only this target's deferred draft.
+    // If it fails, rollback can save the new question instead.
+    failedDraftsRef.current.delete(askTargetKey);
+    const submittedAtRevision = draftEditRevision.current;
     setInputValue('');
+    restoredFailedDraftRef.current = false;
     const submittedImages = attachedImages;
     setAttachedImages([]);
     dismissAskInputFocus();
@@ -404,7 +470,21 @@ export default function AskBlock({
         }
         return next;
       });
-      setInputValue(splitLearnerImages(question).text);
+      const failedText = splitLearnerImages(question).text;
+      // A late failure must respect edits, including an intentional clear
+      // or a draft typed on another slide before returning to this one.
+      if (
+        liveAskTargetKeyRef.current !== askTargetKey ||
+        draftEditRevision.current !== submittedAtRevision
+      ) {
+        failedDraftsRef.current.set(askTargetKey, {
+          text: failedText,
+          images: submittedImages,
+        });
+        return;
+      }
+      setInputValue(failedText);
+      restoredFailedDraftRef.current = true;
       setAttachedImages(submittedImages);
     };
     const finishSuccessfulExchange = () => {
@@ -562,6 +642,7 @@ export default function AskBlock({
 
     sseRef.current = source;
   }, [
+    askTargetKey,
     shifu_bid,
     outline_bid,
     preview_mode,
@@ -589,6 +670,8 @@ export default function AskBlock({
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
       if (isLive) liveVoice?.stopMicrophone();
+      draftEditRevision.current += 1;
+      restoredFailedDraftRef.current = false;
       setInputValue(e.target.value);
     },
     [isLive, liveVoice],
@@ -940,7 +1023,20 @@ export default function AskBlock({
               showImageInput={!isLive}
               imageInput={
                 !isLive
-                  ? { ...imageInput, disabled: isStreamingRef.current }
+                  ? {
+                      ...imageInput,
+                      disabled: isStreamingRef.current,
+                      // A picker or handler from an earlier render can outlive
+                      // the enabled controls. Check again at the time of use.
+                      onSelect: files => {
+                        if (!isStreamingRef.current)
+                          imageInput.onSelect?.(files);
+                      },
+                      onRemove: index => {
+                        if (!isStreamingRef.current)
+                          imageInput.onRemove?.(index);
+                      },
+                    }
                   : undefined
               }
               disabled={isLive}
