@@ -125,6 +125,7 @@ jest.mock('markdown-flow-ui/renderer', () => ({
       {imageInput?.images.map(url => (
         <span
           key={url}
+          data-src={url}
           role='img'
           aria-label='uploaded image'
         />
@@ -2039,12 +2040,12 @@ describe('AskBlock', () => {
         ).not.toBeInTheDocument();
 
         rerender(listenAsk({ elementBid: 'element-a' }));
-        expect(
-          (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
-        ).toContain('Question for A');
+        expect(screen.getByLabelText('ask-input')).toHaveValue(
+          'Question for A',
+        );
         expect(
           screen.getByRole('img', { name: 'uploaded image' }),
-        ).toBeInTheDocument();
+        ).toHaveAttribute('data-src', url);
       },
     );
 
