@@ -83,18 +83,19 @@ environment sets it, and grants:
 
 A generated password is printed once to the command output (the container
 log), never to application logs; a configured password is never printed. A
-configured password that breaks the password rules creates no account and makes
-the command fail with the reason, but the pinned, latest and development stacks
-still start the API: a missing administrator must not stop learners, and the
-next container creation retries. When
-an operator already exists, or the `admin` username is taken, the command does
-nothing. The pinned, latest, development and runtime-harness Compose stacks all
-run it. The development and runtime-harness stacks enable password login
-themselves. The pinned and latest stacks read `LOGIN_METHODS_ENABLED` from
-`docker/.env`: the generated template enables password login, but an existing
-`.env` that lists only `phone` must add `password` before `admin` can sign in.
-The runtime-harness browser setup reads the generated password from the API
-container log, as an operator would.
+configured password that breaks the password rules creates no account and
+makes the command fail with the reason, but the pinned, latest and development
+stacks still start the API: a missing administrator must not stop learners,
+and the next container creation retries. When an operator already exists, or
+the `admin` username is taken, the command does nothing. The pinned, latest,
+development and runtime-harness Compose stacks all run it. Any other
+deployment, such as Kubernetes or a custom start command, must run it after
+`flask db upgrade`, because the API image does not. The development and
+runtime-harness stacks enable password login themselves. The pinned and latest
+stacks read `LOGIN_METHODS_ENABLED` from `docker/.env`: the generated template
+enables password login, but an existing `.env` that lists only `phone` must
+add `password` before `admin` can sign in. The runtime-harness browser setup
+reads the generated password from the API container log, as an operator would.
 
 ### Existing deployments upgrading later
 

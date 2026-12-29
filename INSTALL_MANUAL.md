@@ -379,6 +379,9 @@ pip install -r requirements.txt
 # Initialize database
 flask db upgrade
 
+# Create the admin account and print its password
+flask console bootstrap_admin
+
 # Start the API server
 gunicorn -w 4 -b 127.0.0.1:5800 'app:app' --timeout 300 --log-level debug
 ```
@@ -628,6 +631,10 @@ An existing password is never replaced.
   `docker compose -f docker-compose.dev.yml logs ai-shifu-api-dev`.
 - Manual installation: run `flask console bootstrap_admin` from `src/api` after
   `flask db upgrade`; it prints the password.
+- Kubernetes, or any container start command of your own: the bundled Compose
+  files run `flask console bootstrap_admin` for you, but the API image alone
+  does not. Run it in the API container after `flask db upgrade`, once or on
+  every start; it does nothing when an administrator already exists.
 - To choose the password yourself, set `BOOTSTRAP_ADMIN_PASSWORD` before the
   first start. It needs 8 or more characters with a letter and a digit, and it
   is never printed. If the value breaks that rule, the application still starts
