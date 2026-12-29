@@ -2010,6 +2010,42 @@ describe('AskBlock', () => {
       ).toBe('');
     });
 
+    it('keeps unsent typed text after the listen composer moves to slide B', () => {
+      const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Unsent question for A' },
+      });
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('Unsent question for A');
+
+      rerender(listenAsk({ elementBid: 'element-b' }));
+
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('Unsent question for A');
+    });
+
+    it('keeps an edited restored draft after the listen composer moves to slide B', async () => {
+      const { rerender } = render(listenAsk({ elementBid: 'element-a' }));
+
+      await sendQuestion('Question for A');
+      await failActiveRun();
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('Question for A');
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Edited question for A' },
+      });
+      rerender(listenAsk({ elementBid: 'element-b' }));
+
+      expect(
+        (screen.getByLabelText('ask-input') as HTMLTextAreaElement).value,
+      ).toBe('Edited question for A');
+    });
+
     it('clears attached images when only the course changes', async () => {
       const url =
         '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';

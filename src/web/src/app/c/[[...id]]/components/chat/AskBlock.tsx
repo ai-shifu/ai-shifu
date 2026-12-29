@@ -142,6 +142,7 @@ export default function AskBlock({
   );
 
   const [inputValue, setInputValue] = useState('');
+  const restoredFailedDraftRef = useRef(false);
   const liveAskTargetRef = useRef({
     shifu_bid,
     outline_bid,
@@ -156,7 +157,10 @@ export default function AskBlock({
   const previousAskTargetKeyRef = useRef(askTargetKey);
   if (previousAskTargetKeyRef.current !== askTargetKey) {
     previousAskTargetKeyRef.current = askTargetKey;
-    setInputValue('');
+    if (restoredFailedDraftRef.current) {
+      restoredFailedDraftRef.current = false;
+      setInputValue('');
+    }
   }
   const {
     images: attachedImages,
@@ -385,6 +389,7 @@ export default function AskBlock({
     ]);
 
     setInputValue('');
+    restoredFailedDraftRef.current = false;
     const submittedImages = attachedImages;
     setAttachedImages([]);
     dismissAskInputFocus();
@@ -438,6 +443,7 @@ export default function AskBlock({
         return;
       }
       setInputValue(splitLearnerImages(question).text);
+      restoredFailedDraftRef.current = true;
       setAttachedImages(submittedImages);
     };
     const finishSuccessfulExchange = () => {
@@ -622,6 +628,7 @@ export default function AskBlock({
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       pendingSubmissionMethodRef.current = 'button';
       if (isLive) liveVoice?.stopMicrophone();
+      restoredFailedDraftRef.current = false;
       setInputValue(e.target.value);
     },
     [isLive, liveVoice],
