@@ -82,6 +82,27 @@ describe('installed MarkdownFlow renderer', () => {
     );
   });
 
+  it('renders the sandbox prompt icon alongside existing lesson icons', async () => {
+    const { container } = render(
+      <ContentRender
+        {...rendererProps}
+        content={
+          '<div><i data-lucide="cloud-rain"></i> Rain <i data-lucide="brain"></i> Think</div>'
+        }
+      />,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    const doc = container.querySelector('iframe')?.contentDocument;
+    for (const name of ['cloud-rain', 'brain']) {
+      const icon = doc?.querySelector(`i[data-lucide="${name}"] > svg`);
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
+      expect(icon?.querySelector('path')).toBeTruthy();
+    }
+    expect(doc?.body.textContent).toMatch(/Rain\s+Think/);
+  });
+
   it('keeps lesson HTML readable around unpaired surrogates', () => {
     // Exercise the parser bundled with ContentRender, independent of the app's parse5 override.
     const view = render(

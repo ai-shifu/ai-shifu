@@ -54,6 +54,7 @@ async def test_delivery_does_not_change_model_instructions(
         "full-height shell",
         "fills the stage",
         "min-height:100vh",
+        "Lucide",
         "data-lucide",
         "data-mf-mark",
         "data-mf-draw",
@@ -73,15 +74,17 @@ def test_visual_guidance_never_asks_the_model_to_infer_delivery(name: str) -> No
     )
 
 
-def test_sandbox_icons_can_go_beyond_bundled_lucide_names() -> None:
+def test_sandbox_offers_the_full_lucide_library_and_custom_icons() -> None:
     instructions = Prompts.default().html_display
+    assert "full Lucide icon library is available locally" in instructions
+    assert "valid kebab-case name" in instructions
+    assert '<i data-lucide="cloud-rain"></i>' in instructions
+    assert "subset of Lucide icons" not in instructions
     assert "Choose only from:" not in instructions
     assert "Omit the icon when none fits" not in instructions
-    assert "Draw any icon with inline SVG" in instructions
+    assert "inline SVG" in instructions
     assert "symbol or emoji" in instructions
     assert "visible label" in instructions
-    assert '<i data-lucide="brain"></i>' in instructions
-    assert "Unknown names render blank" in instructions
 
 
 def test_canvas_layout_and_motion_follow_the_content() -> None:
