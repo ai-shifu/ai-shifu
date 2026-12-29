@@ -635,6 +635,9 @@ An existing password is never replaced.
   files run `flask console bootstrap_admin` for you, but the API image alone
   does not. Run it in the API container after `flask db upgrade`, once or on
   every start; it does nothing when an administrator already exists.
+- No account can open the administration page after an upgrade: run the same
+  command once. It creates `admin` on an installation that already has users,
+  too, and leaves their accounts unchanged.
 - To choose the password yourself, set `BOOTSTRAP_ADMIN_PASSWORD` before the
   first start. It needs 8 or more characters with a letter and a digit, and it
   is never printed. If the value breaks that rule, the application still starts
