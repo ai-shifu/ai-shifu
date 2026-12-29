@@ -1,5 +1,6 @@
 """Exercise operator command output, failure exit codes and resource cleanup."""
 
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -351,6 +352,18 @@ def test_user_import_and_demo_commands_forward_to_services(
     update_demo.assert_called_once_with(console_app)
 
 
+def _stub_bootstrap(monkeypatch: pytest.MonkeyPatch, result: object) -> None:
+    """Replace the bootstrap; like the real one, announce credentials it has."""
+    from flaskr.service.user import admin_bootstrap
+
+    def bootstrap(_app: Flask, *, announce: Callable[[object], None]) -> object:
+        if result.username:
+            announce(result)
+        return result
+
+    monkeypatch.setattr(admin_bootstrap, "bootstrap_admin_account", bootstrap)
+
+
 @pytest.mark.parametrize(
     ("login_methods", "warns"), [("phone,password", False), ("phone", True)]
 )
@@ -364,16 +377,13 @@ def test_bootstrap_admin_prints_new_credentials_once(
 
     console_app.config["LOGIN_METHODS_ENABLED"] = login_methods
     password = "Generated1Password"
-    monkeypatch.setattr(
-        admin_bootstrap,
-        "bootstrap_admin_account",
-        Mock(
-            return_value=admin_bootstrap.BootstrapAdminResult(
-                created=True,
-                reason="created",
-                username="admin",
-                password=password,
-            )
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=True,
+            reason="created",
+            username="admin",
+            password=password,
         ),
     )
 
@@ -394,16 +404,13 @@ def test_bootstrap_admin_prints_a_replaced_password(
 
     console_app.config["LOGIN_METHODS_ENABLED"] = "phone,password"
     password = "Replaced1Password"
-    monkeypatch.setattr(
-        admin_bootstrap,
-        "bootstrap_admin_account",
-        Mock(
-            return_value=admin_bootstrap.BootstrapAdminResult(
-                created=False,
-                reason=admin_bootstrap.REASON_PASSWORD_REPLACED,
-                username="admin",
-                password=password,
-            )
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=False,
+            reason=admin_bootstrap.REASON_PASSWORD_REPLACED,
+            username="admin",
+            password=password,
         ),
     )
 
@@ -420,14 +427,9 @@ def test_bootstrap_admin_skip_prints_no_password(
 ) -> None:
     from flaskr.service.user import admin_bootstrap
 
-    monkeypatch.setattr(
-        admin_bootstrap,
-        "bootstrap_admin_account",
-        Mock(
-            return_value=admin_bootstrap.BootstrapAdminResult(
-                created=False, reason="operator_exists"
-            )
-        ),
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(created=False, reason="operator_exists"),
     )
 
     result = console_app.test_cli_runner().invoke(args=["console", "bootstrap_admin"])
@@ -444,13 +446,10 @@ def test_bootstrap_admin_rejected_password_fails_without_printing_it(
     # A plain Flask config, so the value does not reach the process environment.
     configured = "Sentinel1Configured"
     console_app.config["BOOTSTRAP_ADMIN_PASSWORD"] = configured
-    monkeypatch.setattr(
-        admin_bootstrap,
-        "bootstrap_admin_account",
-        Mock(
-            return_value=admin_bootstrap.BootstrapAdminResult(
-                created=False, reason=admin_bootstrap.REASON_CONFIG_REJECTED
-            )
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=False, reason=admin_bootstrap.REASON_CONFIG_REJECTED
         ),
     )
 
@@ -468,16 +467,13 @@ def test_bootstrap_admin_with_configured_password_does_not_print_it(
     from flaskr.service.user import admin_bootstrap
 
     console_app.config["LOGIN_METHODS_ENABLED"] = "phone,password"
-    monkeypatch.setattr(
-        admin_bootstrap,
-        "bootstrap_admin_account",
-        Mock(
-            return_value=admin_bootstrap.BootstrapAdminResult(
-                created=True,
-                reason="created",
-                username="admin",
-                password_from_config=True,
-            )
+    _stub_bootstrap(
+        monkeypatch,
+        admin_bootstrap.BootstrapAdminResult(
+            created=True,
+            reason="created",
+            username="admin",
+            password_from_config=True,
         ),
     )
 

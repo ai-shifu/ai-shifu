@@ -4,12 +4,12 @@ Signing in never grants the operator role: being the first account is not proof
 of owning the deployment. Instead, an installation without any operator gets an
 ``admin`` username account with a random password. It receives the operator and
 creator roles and, when the installation holds exactly one course, ownership of
-that bundled demo course. The password is returned for the caller to show the
+that bundled demo course. The password is handed to the caller to show the
 person running the command.
 
 The password exists only in that output, usually a container log that is lost
 when the container is recreated. Until someone signs in with it, each run
-therefore replaces it and returns the new one, as long as the account is the
+therefore replaces it and hands over the new one, as long as the account is the
 only operator.
 """
 
@@ -53,6 +53,8 @@ from flaskr.service.user.utils import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from flask import Flask
 
 BOOTSTRAP_ADMIN_USERNAME = "admin"
@@ -76,6 +78,8 @@ class BootstrapAdminResult:
 
     created: bool
     reason: str
+    # Set together with ``username``.
+    user_bid: str = ""
     # Set whenever there is a password to show: on creation, and when a
     # password that nobody has used yet was replaced.
     username: str = ""
@@ -140,6 +144,7 @@ def _replace_unused_password(
     return BootstrapAdminResult(
         created=False,
         reason=REASON_PASSWORD_REPLACED,
+        user_bid=user_bid,
         username=credential.identifier,
         password="" if configured_password else password,
         password_from_config=bool(configured_password),
@@ -194,13 +199,57 @@ def _grant_bootstrap_admin_roles(app: Flask, user_bid: str) -> bool:
     return creator_granted_now
 
 
-def bootstrap_admin_account(app: Flask) -> BootstrapAdminResult:
+def _create_admin_account(
+    app: Flask, configured_password: str
+) -> tuple[BootstrapAdminResult, bool]:
+    """Create the account inside the caller's unit of work.
+
+    Returns the result and whether creator access was newly granted.
+    """
+    # Report a rejected configured password by name; the value is a secret, so
+    # the error raised by the strength check is not shown.
+    if configured_password and not _is_acceptable_password(configured_password):
+        return BootstrapAdminResult(created=False, reason=REASON_CONFIG_REJECTED), False
+    password = configured_password or generate_bootstrap_password()
+    try:
+        created = create_operator_password_account(
+            app,
+            operator_user_bid=BOOTSTRAP_OPERATOR_USER_BID,
+            username=BOOTSTRAP_ADMIN_USERNAME,
+            password=password,
+            nickname=BOOTSTRAP_ADMIN_NICKNAME,
+        )
+    except AppError as error:
+        if error.code == ERROR_CODE["server.user.usernameAlreadyRegistered"]:
+            return BootstrapAdminResult(created=False, reason="username_taken"), False
+        raise
+    user_bid = created["user_bid"]
+    creator_granted_now = _grant_bootstrap_admin_roles(app, user_bid)
+    result = BootstrapAdminResult(
+        created=True,
+        reason="created",
+        user_bid=user_bid,
+        username=created["username"],
+        # Never echo back a configured secret.
+        password="" if configured_password else password,
+        password_from_config=bool(configured_password),
+    )
+    return result, creator_granted_now
+
+
+def bootstrap_admin_account(
+    app: Flask, *, announce: Callable[[BootstrapAdminResult], None]
+) -> BootstrapAdminResult:
     """Create the ``admin`` account when the installation has no operator.
 
     When that account exists but nobody has signed in with its password, replace
     the password instead, so that one lost with a container log is recoverable.
+
+    ``announce`` shows the credentials whenever there are any to show. It runs
+    after the commit but before the lock is released, so when several containers
+    start together the password announced last is the one that works.
     """
-    # Serialize concurrent container starts across the check and the commit.
+    # Serialize concurrent container starts from the check to the announcement.
     lock = cache.lock(
         f"{get_redis_key_prefix(app)}bootstrap_admin",
         timeout=_LOCK_TIMEOUT_SECONDS,
@@ -209,64 +258,44 @@ def bootstrap_admin_account(app: Flask) -> BootstrapAdminResult:
     if not lock.acquire(blocking=True, blocking_timeout=_LOCK_WAIT_SECONDS):
         return BootstrapAdminResult(created=False, reason="busy")
     configured_password = str(app.config.get("BOOTSTRAP_ADMIN_PASSWORD") or "")
+    creator_granted_now = False
     try:
-        password = configured_password or generate_bootstrap_password()
         # One transaction: an account is never left without its roles, so a
         # failed run is retried on the next start instead of being skipped.
         with app_context_scope(app), unit_of_work():
             operators = _active_operators()
             if operators:
-                return _replace_unused_password(operators, configured_password)
-            # Report a rejected configured password by name; the value is a
-            # secret, so the error raised by the strength check is not shown.
-            if configured_password and not _is_acceptable_password(configured_password):
-                return BootstrapAdminResult(
-                    created=False, reason=REASON_CONFIG_REJECTED
+                result = _replace_unused_password(operators, configured_password)
+            else:
+                result, creator_granted_now = _create_admin_account(
+                    app, configured_password
                 )
-            try:
-                created = create_operator_password_account(
-                    app,
-                    operator_user_bid=BOOTSTRAP_OPERATOR_USER_BID,
-                    username=BOOTSTRAP_ADMIN_USERNAME,
-                    password=password,
-                    nickname=BOOTSTRAP_ADMIN_NICKNAME,
-                )
-            except AppError as error:
-                if error.code == ERROR_CODE["server.user.usernameAlreadyRegistered"]:
-                    return BootstrapAdminResult(created=False, reason="username_taken")
-                raise
-            user_bid = created["user_bid"]
-            creator_granted_now = _grant_bootstrap_admin_roles(app, user_bid)
+        if result.username:
+            announce(result)
     finally:
         # An expired lock must not turn a committed creation into a failure.
         with contextlib.suppress(Exception):
             lock.release()
 
+    if result.username:
+        app.logger.info(
+            "security_event=bootstrap_admin_%s target_user_bid=%s",
+            result.reason,
+            result.user_bid,
+        )
     if creator_granted_now:
         # Same follow-up as any other creator grant, such as trial credits. The
-        # account is already committed, so a failure here must not keep the
-        # password from the caller.
+        # account already works, so a failure here must not fail the command.
         try:
             run_creator_granted_post_auth(
                 app,
-                user_id=user_bid,
+                user_id=result.user_bid,
                 source=BOOTSTRAP_POST_AUTH_SOURCE,
                 login_context="admin",
                 created_new_user=True,
             )
         except Exception:
             app.logger.exception(
-                "Bootstrap admin post-auth failed: user_id=%s", user_bid
+                "Bootstrap admin post-auth failed: user_id=%s", result.user_bid
             )
-
-    app.logger.info(
-        "security_event=bootstrap_admin_created target_user_bid=%s", user_bid
-    )
-    return BootstrapAdminResult(
-        created=True,
-        reason="created",
-        username=created["username"],
-        # Never echo back a configured secret.
-        password="" if configured_password else password,
-        password_from_config=bool(configured_password),
-    )
+    return result
