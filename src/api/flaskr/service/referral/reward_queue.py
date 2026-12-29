@@ -6,7 +6,11 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from flaskr.service.billing.consts import CREDIT_LEDGER_ENTRY_TYPE_GRANT
+from flaskr.service.billing.consts import (
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
+    CREDIT_LEDGER_ENTRY_TYPE_GRANT,
+)
 from flaskr.service.billing.models import (
     BillingOrder,
     CreditLedgerEntry,
@@ -128,7 +132,9 @@ def _reward_queue_effective_at(
 ) -> datetime | None:
     return (
         reward.effective_at
-        or _reward_order_cycle_datetime(order, "renewal_cycle_start_at")
+        or _reward_order_cycle_datetime(
+            order, BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
+        )
         or _reward_order_cycle_datetime(order, "applied_cycle_start_at")
         or (ledger.consumable_from if ledger is not None else None)
     )
@@ -141,7 +147,9 @@ def _reward_queue_expires_at(
 ) -> datetime | None:
     return (
         reward.expires_at
-        or _reward_order_cycle_datetime(order, "renewal_cycle_end_at")
+        or _reward_order_cycle_datetime(
+            order, BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY
+        )
         or _reward_order_cycle_datetime(order, "applied_cycle_end_at")
         or (ledger.expires_at if ledger is not None else None)
     )

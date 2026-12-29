@@ -7,7 +7,17 @@ from __future__ import annotations
 # in the manual group lets those subscriptions renew and upgrade with the
 # native providers.
 LEGACY_PINGXX_PROVIDER = "pingxx"
-MANUAL_PAYMENT_PROVIDERS = frozenset({LEGACY_PINGXX_PROVIDER, "alipay", "wechatpay"})
+STRIPE_PROVIDER = "stripe"
+ALIPAY_PROVIDER = "alipay"
+WECHATPAY_PROVIDER = "wechatpay"
+# Provider recorded on orders and subscriptions the platform issues itself
+# (trials, operator grants, referral rewards), where no payment is taken. It is
+# not one of MANUAL_PAYMENT_PROVIDERS, which are paid by the user each cycle.
+MANUAL_PROVIDER = "manual"
+NATIVE_PAYMENT_PROVIDERS = frozenset({ALIPAY_PROVIDER, WECHATPAY_PROVIDER})
+MANUAL_PAYMENT_PROVIDERS = frozenset(
+    {LEGACY_PINGXX_PROVIDER, ALIPAY_PROVIDER, WECHATPAY_PROVIDER}
+)
 
 
 def is_manual_payment_provider(provider: str) -> bool:

@@ -20,6 +20,7 @@ from .consts import (
     BILLING_PRODUCT_TYPE_PLAN,
     BILLING_PRODUCT_TYPE_TOPUP,
 )
+from .payment_policy import STRIPE_PROVIDER
 from .primitives import normalize_bid, to_decimal
 
 if TYPE_CHECKING:
@@ -115,7 +116,7 @@ class ProviderCatalogReadError(RuntimeError):
 class StripeCatalogReadAdapter:
     """Read Stripe catalog objects and normalize them for billing services."""
 
-    provider = "stripe"
+    provider = STRIPE_PROVIDER
 
     def _client_options(self, app: Flask) -> tuple[Any, dict[str, Any]]:
         return get_stripe_client_options(app)
@@ -590,7 +591,7 @@ def normalize_stripe_account_snapshot(
 ) -> ProviderAccountSnapshot:
     """Normalize a raw Stripe account payload."""
     return ProviderAccountSnapshot(
-        provider="stripe",
+        provider=STRIPE_PROVIDER,
         account_id=str(payload.get("id") or "").strip(),
         livemode=_coerce_optional_bool(payload.get("livemode")),
         raw=payload,
@@ -606,7 +607,7 @@ def normalize_stripe_product_snapshot(
 ) -> ProviderProductSnapshot:
     """Normalize a raw Stripe product payload."""
     return ProviderProductSnapshot(
-        provider="stripe",
+        provider=STRIPE_PROVIDER,
         product_id=str(payload.get("id") or "").strip(),
         active=bool(payload.get("active")),
         livemode=_coerce_optional_bool(payload.get("livemode")),
@@ -626,7 +627,7 @@ def normalize_stripe_price_snapshot(
     recurring = _to_plain_dict(payload.get("recurring") or {})
     raw_unit_amount = payload.get("unit_amount")
     return ProviderPriceSnapshot(
-        provider="stripe",
+        provider=STRIPE_PROVIDER,
         price_id=str(payload.get("id") or "").strip(),
         product_id=_normalize_stripe_reference_id(payload.get("product")),
         active=bool(payload.get("active")),

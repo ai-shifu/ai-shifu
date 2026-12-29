@@ -15,6 +15,8 @@ from flaskr.util.uuid import generate_id
 from redis.exceptions import LockError
 
 from .consts import (
+    BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
@@ -26,6 +28,7 @@ from .credit_notifications import (
     stage_credit_granted_notification_for_order,
 )
 from .models import BillingOrder, BillingProduct, BillingSubscription
+from .payment_policy import MANUAL_PROVIDER
 from .primitives import normalize_bid as _normalize_bid
 from .queries import (
     calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
@@ -42,7 +45,6 @@ if TYPE_CHECKING:
 
 _NOTIFICATION_EXTENSION_KEY = "admin_manual_plan_grant"
 _NOTIFICATION_STATUS_TEMPLATE_PENDING = "template_pending"
-_MANUAL_PROVIDER_NAME = "manual"
 
 
 @dataclass(slots=True, frozen=True)
@@ -101,7 +103,7 @@ def _load_existing_manual_grant_order(
         BillingOrder.query.filter(
             BillingOrder.deleted == 0,
             BillingOrder.creator_bid == user_bid,
-            BillingOrder.payment_provider == _MANUAL_PROVIDER_NAME,
+            BillingOrder.payment_provider == MANUAL_PROVIDER,
             BillingOrder.provider_reference_id == idempotency_reference,
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
         )
@@ -329,7 +331,7 @@ def grant_manual_plan_to_user(
                         creator_bid=normalized_user_bid,
                         product_bid=product.product_bid,
                         status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
-                        billing_provider=_MANUAL_PROVIDER_NAME,
+                        billing_provider=MANUAL_PROVIDER,
                         provider_subscription_id="",
                         provider_customer_id="",
                         billing_anchor_at=granted_at,
@@ -358,7 +360,7 @@ def grant_manual_plan_to_user(
                 db.session.flush()
 
                 order_metadata = {
-                    "checkout_type": "admin_manual_plan_grant",
+                    BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
                     "admin_manual_plan_grant": True,
                     "grant_channel": grant_channel,
                     "operator_user_bid": normalized_operator_user_bid,
@@ -378,8 +380,8 @@ def grant_manual_plan_to_user(
                     currency=product.currency,
                     payable_amount=0,
                     paid_amount=0,
-                    payment_provider=_MANUAL_PROVIDER_NAME,
-                    channel=_MANUAL_PROVIDER_NAME,
+                    payment_provider=MANUAL_PROVIDER,
+                    channel=MANUAL_PROVIDER,
                     provider_reference_id=_build_manual_grant_provider_reference(
                         normalized_request_id
                     ),

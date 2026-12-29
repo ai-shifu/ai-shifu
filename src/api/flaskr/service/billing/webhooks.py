@@ -39,6 +39,7 @@ from .consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
 )
+from .payment_policy import STRIPE_PROVIDER
 from .primitives import normalize_bid as _normalize_bid
 from .provider_catalog_sync import (
     apply_stripe_catalog_notification as _apply_stripe_catalog_notification,
@@ -253,7 +254,7 @@ def apply_billing_stripe_notification(
                     )
             order_update = _apply_billing_order_provider_update(
                 order,
-                provider="stripe",
+                provider=STRIPE_PROVIDER,
                 event_type=event_type,
                 source="webhook",
                 payload=event,
@@ -321,7 +322,7 @@ def apply_billing_stripe_notification(
                 _apply_billing_subscription_provider_update(
                     app,
                     subscription,
-                    provider="stripe",
+                    provider=STRIPE_PROVIDER,
                     event_type=event_type,
                     payload=event,
                     data_object=data_object,
@@ -335,14 +336,14 @@ def apply_billing_stripe_notification(
                         **data_object,
                         "created": event.get("created"),
                     },
-                    provider="stripe",
+                    provider=STRIPE_PROVIDER,
                     event_type=event_type,
                 )
             elif target_status == BILLING_ORDER_STATUS_FAILED:
                 _apply_subscription_checkout_failure(
                     app,
                     subscription,
-                    provider="stripe",
+                    provider=STRIPE_PROVIDER,
                     event_type=event_type,
                     payload=event,
                 )

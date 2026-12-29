@@ -196,6 +196,23 @@ ACTIVE_SUBSCRIPTION_STATUSES = (
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
 )
 
+# ACTIVE_SUBSCRIPTION_STATUSES without draft: the subscription has started and
+# has not ended.
+LIVE_SUBSCRIPTION_STATUSES = (
+    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
+    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
+    BILLING_SUBSCRIPTION_STATUS_PAUSED,
+    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
+)
+
+# Statuses of a subscription that has ended and takes no further renewal.
+ENDED_SUBSCRIPTION_STATUSES = frozenset(
+    {
+        BILLING_SUBSCRIPTION_STATUS_CANCELED,
+        BILLING_SUBSCRIPTION_STATUS_EXPIRED,
+    }
+)
+
 BILLING_SUBSCRIPTION_STATUS_LABELS = {
     BILLING_SUBSCRIPTION_STATUS_DRAFT: "draft",
     BILLING_SUBSCRIPTION_STATUS_ACTIVE: "active",
@@ -224,6 +241,30 @@ BILLING_ORDER_STATUS_LABELS = {
     BILLING_ORDER_STATUS_CANCELED: "canceled",
     BILLING_ORDER_STATUS_TIMEOUT: "timeout",
 }
+
+# Statuses of a renewal order that is still waiting for a successful payment.
+UNSETTLED_RENEWAL_ORDER_STATUSES = (
+    BILLING_ORDER_STATUS_PENDING,
+    BILLING_ORDER_STATUS_FAILED,
+)
+
+# Keys of the order metadata JSON that several modules write and read. The
+# checkout type is also copied to credit bucket and ledger metadata.
+BILLING_METADATA_CHECKOUT_TYPE_KEY = "checkout_type"
+BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY = "renewal_cycle_start_at"
+BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY = "renewal_cycle_end_at"
+
+# Values stored under BILLING_METADATA_CHECKOUT_TYPE_KEY. They are persisted,
+# so a value must never change.
+BILLING_CHECKOUT_TYPE_SUBSCRIPTION = "subscription"
+BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL = "subscription_renewal"
+BILLING_CHECKOUT_TYPE_SUBSCRIPTION_PREORDER = "subscription_preorder"
+BILLING_CHECKOUT_TYPE_TOPUP = "topup"
+BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP = "trial_bootstrap"
+BILLING_CHECKOUT_TYPE_MANUAL_GRANT = "manual_grant"
+BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT = "admin_manual_plan_grant"
+BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD = "referral_invitation_reward"
+BILLING_CHECKOUT_TYPE_CACHE_OVERCHARGE_BONUS_PLAN = "cache_overcharge_bonus_plan"
 
 BILLING_PROVIDER_PRICE_STATUS_LABELS = {
     BILLING_PROVIDER_PRICE_STATUS_DRAFT: "draft",

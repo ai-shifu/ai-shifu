@@ -16,6 +16,8 @@ from .consts import (
     BILLING_INTERVAL_DAY,
     BILLING_INTERVAL_MONTH,
     BILLING_INTERVAL_YEAR,
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_LABELS,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_RENEWAL_EVENT_STATUS_FAILED,
@@ -36,6 +38,12 @@ from .models import (
     BillingRenewalEvent,
     BillingSubscription,
     CreditWallet,
+)
+from .payment_policy import (
+    ALIPAY_PROVIDER,
+    LEGACY_PINGXX_PROVIDER,
+    STRIPE_PROVIDER,
+    WECHATPAY_PROVIDER,
 )
 from .primitives import coerce_datetime, normalize_bid
 from .value_objects import PageWindow
@@ -70,7 +78,12 @@ def normalize_payment_provider_hint(value: object) -> str:
     provider = str(value or "").strip().lower()
     if not provider:
         return ""
-    if provider not in {"stripe", "pingxx", "alipay", "wechatpay"}:
+    if provider not in {
+        STRIPE_PROVIDER,
+        LEGACY_PINGXX_PROVIDER,
+        ALIPAY_PROVIDER,
+        WECHATPAY_PROVIDER,
+    }:
         raise_error("server.pay.payChannelNotSupport")
     return provider
 
@@ -140,7 +153,9 @@ def extract_resolved_order_cycle_start_at(metadata: object) -> datetime | None:
     return extract_order_metadata_datetime(
         metadata,
         "applied_cycle_start_at",
-    ) or extract_order_metadata_datetime(metadata, "renewal_cycle_start_at")
+    ) or extract_order_metadata_datetime(
+        metadata, BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
+    )
 
 
 def extract_resolved_order_cycle_end_at(metadata: object) -> datetime | None:
@@ -148,7 +163,9 @@ def extract_resolved_order_cycle_end_at(metadata: object) -> datetime | None:
     return extract_order_metadata_datetime(
         metadata,
         "applied_cycle_end_at",
-    ) or extract_order_metadata_datetime(metadata, "renewal_cycle_end_at")
+    ) or extract_order_metadata_datetime(
+        metadata, BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY
+    )
 
 
 def load_subscription_renewal_order_by_cycle(
@@ -173,9 +190,11 @@ def load_subscription_renewal_order_by_cycle(
     for row in rows:
         metadata = row.metadata_json if isinstance(row.metadata_json, dict) else {}
         expected_start = extract_order_metadata_datetime(
-            metadata, "renewal_cycle_start_at"
+            metadata, BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
         )
-        expected_end = extract_order_metadata_datetime(metadata, "renewal_cycle_end_at")
+        expected_end = extract_order_metadata_datetime(
+            metadata, BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY
+        )
         if cycle_start_at is not None and expected_start != cycle_start_at:
             continue
         if cycle_end_at is not None and expected_end != cycle_end_at:

@@ -52,7 +52,12 @@ from .campaign_provider_discounts import (
 from .campaigns import resolve_applied_billing_campaign
 from .consts import (
     BILLING_CAMPAIGN_BENEFIT_TYPE_DISCOUNT,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION,
+    BILLING_CHECKOUT_TYPE_TOPUP,
     BILLING_INTERVAL_LABELS,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_INIT,
@@ -97,6 +102,10 @@ from .paid_side_effects import (
     stage_billing_paid_order_side_effects as _stage_billing_paid_order_side_effects,
 )
 from .payment_policy import (
+    ALIPAY_PROVIDER,
+    NATIVE_PAYMENT_PROVIDERS,
+    STRIPE_PROVIDER,
+    WECHATPAY_PROVIDER,
     is_legacy_pingxx_provider,
     is_manual_payment_provider,
     manual_payments_are_compatible,
@@ -336,14 +345,14 @@ def _is_same_subscription_checkout_target(
         return False
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
     for key in (
-        "checkout_type",
+        BILLING_METADATA_CHECKOUT_TYPE_KEY,
         "preorder_order_bid",
         "prepaid_offset_amount",
         "current_product_bid",
         "target_product_bid",
         "preorder_effective_at",
-        "renewal_cycle_start_at",
-        "renewal_cycle_end_at",
+        BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
+        BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
     ):
         if metadata.get(key) != checkout_metadata.get(key):
             return False
@@ -368,7 +377,10 @@ def _is_managed_pending_subscription_checkout_order(order: BillingOrder) -> bool
     if not _is_subscription_checkout_order(order):
         return False
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-    return str(metadata.get("checkout_type") or "").strip() != PREORDER_CHECKOUT_TYPE
+    return (
+        str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip()
+        != PREORDER_CHECKOUT_TYPE
+    )
 
 
 def _is_billing_order_expired(
@@ -625,7 +637,7 @@ def _prepare_subscription_checkout(
         now = now_utc()
         product = _load_catalog_product(product_bid, BILLING_PRODUCT_TYPE_PLAN)
         provider_price_mapping: BillingProductProviderPrice | None = None
-        if payment_provider == "stripe":
+        if payment_provider == STRIPE_PROVIDER:
             channel = "checkout_session"
             provider_price_mapping = _resolve_required_stripe_provider_price_mapping(
                 app,
@@ -654,7 +666,9 @@ def _prepare_subscription_checkout(
                 metadata_json={"checkout_started": True},
             )
             order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
-            order_metadata = {"checkout_type": "subscription"}
+            order_metadata = {
+                BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_SUBSCRIPTION
+            }
         else:
             subscription = current_subscription
             current_product = _load_billing_product_by_bid(subscription.product_bid)
@@ -725,7 +739,7 @@ def _prepare_subscription_checkout(
                 ).to_metadata_json()
                 order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
                 order_metadata = {
-                    "checkout_type": "subscription",
+                    BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_SUBSCRIPTION,
                     "effective_mode": "immediate",
                     "current_product_bid": (
                         current_product.product_bid
@@ -940,7 +954,8 @@ def _prepare_subscription_checkout(
         db.session.flush()
 
         requires_stripe_subscription_checkout = bool(
-            payment_provider == "stripe" and campaign_provider_discount is not None
+            payment_provider == STRIPE_PROVIDER
+            and campaign_provider_discount is not None
         )
         if payable_amount == 0 and not requires_stripe_subscription_checkout:
             checkout_result, paid_order_side_effects = (
@@ -1004,7 +1019,7 @@ def _prepare_topup_checkout(
     with unit_of_work():
         product = _load_catalog_product(product_bid, BILLING_PRODUCT_TYPE_TOPUP)
         provider_price_mapping: BillingProductProviderPrice | None = None
-        if payment_provider == "stripe":
+        if payment_provider == STRIPE_PROVIDER:
             channel = "checkout_session"
             provider_price_mapping = _resolve_required_stripe_provider_price_mapping(
                 app,
@@ -1023,7 +1038,7 @@ def _prepare_topup_checkout(
             provider_price_mapping=provider_price_mapping,
         )
         order_metadata_payload: dict[str, object] = {
-            "checkout_type": "topup",
+            BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_TOPUP,
             "campaign": (
                 applied_campaign.to_catalog_payload()
                 if applied_campaign is not None
@@ -1225,7 +1240,7 @@ def _prepare_existing_billing_order_checkout(
                 )
                 saved_manual_checkout = BillingCheckoutResultDTO(**response)
             manual_attempt_needs_replacement = True
-        if _normalize_bid(order.payment_provider) == "stripe":
+        if _normalize_bid(order.payment_provider) == STRIPE_PROVIDER:
             provider_price_mapping = _resolve_required_stripe_provider_price_mapping(
                 app,
                 product=product,
@@ -1325,7 +1340,7 @@ def _prepare_existing_billing_order_checkout(
         order, product = _load_reopen_targets(bill_order_bid, product_bid)
         provider_price_mapping = (
             _resolve_required_stripe_provider_price_mapping(app, product=product)
-            if _normalize_bid(order.payment_provider) == "stripe"
+            if _normalize_bid(order.payment_provider) == STRIPE_PROVIDER
             else None
         )
         order.channel = (
@@ -1425,7 +1440,7 @@ def _prepare_pending_order_for_replacement(app: Flask, order: BillingOrder) -> N
         and order.provider_reference_id
     ):
         raise _ManualPaymentNeedsClosureError(order.bill_order_bid)
-    if _normalize_bid(order.payment_provider) != "stripe":
+    if _normalize_bid(order.payment_provider) != STRIPE_PROVIDER:
         return
     _reconcile_stored_stripe_checkout_before_replacement(
         app,
@@ -1438,7 +1453,7 @@ def _build_stored_stripe_checkout_result(
     app: Flask,
     order: BillingOrder,
 ) -> BillingCheckoutResultDTO | None:
-    if _normalize_bid(order.payment_provider) != "stripe":
+    if _normalize_bid(order.payment_provider) != STRIPE_PROVIDER:
         return None
 
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
@@ -1464,7 +1479,7 @@ def _build_stored_stripe_checkout_result(
 
     response = _build_checkout_response_payload(
         order,
-        payment_provider="stripe",
+        payment_provider=STRIPE_PROVIDER,
         payment_mode=_resolve_billing_order_payment_mode(order),
         status="pending",
         reused_existing_order=True,
@@ -1511,7 +1526,7 @@ def _reconcile_stored_stripe_checkout_before_replacement(
     if not checkout_session_id:
         return
 
-    provider = get_payment_provider("stripe")
+    provider = get_payment_provider(STRIPE_PROVIDER)
     try:
         session = _as_plain_dict(
             provider.retrieve_checkout_session(
@@ -1774,11 +1789,11 @@ def sync_billing_order(
         ):
             db.session.add(order)
 
-        if order.payment_provider == "stripe":
+        if order.payment_provider == STRIPE_PROVIDER:
             order_update = _sync_stripe_order(app, order, session_id=session_id)
         elif is_legacy_pingxx_provider(order.payment_provider):
             order_update = _sync_legacy_pingxx_order(order)
-        elif order.payment_provider in {"alipay", "wechatpay"}:
+        elif order.payment_provider in NATIVE_PAYMENT_PROVIDERS:
             order_update = _sync_native_order(app, order)
         else:
             raise_error("server.pay.payChannelNotSupport")
@@ -1847,7 +1862,7 @@ def reconcile_billing_provider_reference(
             )
 
     sync_payload: dict[str, Any] = {}
-    if order.payment_provider == "stripe":
+    if order.payment_provider == STRIPE_PROVIDER:
         resolved_session_id = normalized_session_id or normalized_provider_reference_id
         if resolved_session_id:
             sync_payload["session_id"] = resolved_session_id
@@ -2153,7 +2168,7 @@ def _prepare_subscription_preorder_checkout_metadata(
     active_preorder_order: BillingOrder | None,
     payment_provider: str,
 ) -> dict[str, object]:
-    if payment_provider == "stripe":
+    if payment_provider == STRIPE_PROVIDER:
         raise_error("server.billing.subscriptionPreorderProviderUnsupported")
     subscription_provider = str(subscription.billing_provider or "").strip().lower()
     if not manual_payments_are_compatible(subscription_provider, payment_provider) or (
@@ -2280,7 +2295,7 @@ def _build_provider_checkout_request(
             )
     provider_options: dict[str, Any] = {"metadata": metadata}
 
-    if payment_provider == "stripe":
+    if payment_provider == STRIPE_PROVIDER:
         if provider_price_mapping is None:
             provider_price_mapping = _resolve_required_stripe_provider_price_mapping(
                 app,
@@ -2360,7 +2375,8 @@ def _build_provider_checkout_request(
         reused_existing_order=reused_existing_order,
         provider_price_metadata=(
             _build_provider_price_order_metadata(provider_price_mapping)
-            if payment_provider == "stripe" and provider_price_mapping is not None
+            if payment_provider == STRIPE_PROVIDER
+            and provider_price_mapping is not None
             else {}
         ),
     )
@@ -2377,7 +2393,10 @@ def _call_payment_provider(
     charge with no local row.
     """
     provider = get_payment_provider(request.payment_provider)
-    if request.payment_mode == "subscription" and request.payment_provider == "stripe":
+    if (
+        request.payment_mode == "subscription"
+        and request.payment_provider == STRIPE_PROVIDER
+    ):
         return provider.create_subscription(
             request=request.payment_request,
             app=app,
@@ -2447,7 +2466,7 @@ def _persist_provider_checkout(
         status="pending",
         reused_existing_order=reused_existing_order,
     )
-    if payment_provider == "stripe":
+    if payment_provider == STRIPE_PROVIDER:
         redirect_url = str(result.extra.get("url") or "")
         if redirect_url:
             response["redirect_url"] = redirect_url
@@ -2567,11 +2586,12 @@ def _build_checkout_response_payload(
         "payment_mode": payment_mode,
         "status": status,
         "reused_existing_order": reused_existing_order,
-        "checkout_type": order_metadata.get("checkout_type") or None,
+        "checkout_type": order_metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or None,
         "effective_mode": order_metadata.get("effective_mode")
         or (
             "cycle_end"
-            if order_metadata.get("checkout_type") == PREORDER_CHECKOUT_TYPE
+            if order_metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY)
+            == PREORDER_CHECKOUT_TYPE
             else "immediate"
         ),
         "current_product_bid": order_metadata.get("current_product_bid") or None,
@@ -2596,11 +2616,11 @@ def _build_native_provider_options(
 ) -> dict[str, object]:
     normalized_channel = _normalize_bid(channel)
     del product
-    if provider == "alipay":
+    if provider == ALIPAY_PROVIDER:
         if normalized_channel != "alipay_qr":
             raise_error("server.pay.payChannelNotSupport")
         return {}
-    if provider == "wechatpay":
+    if provider == WECHATPAY_PROVIDER:
         if normalized_channel == "wx_pub_qr":
             return {}
         if normalized_channel == "wx_pub":
@@ -2628,7 +2648,7 @@ def _persist_billing_raw_snapshot_from_checkout(
     Pass it for an attempt whose outcome is not the order's: a charge created
     after the order was settled elsewhere is itself still pending.
     """
-    if order.payment_provider == "stripe":
+    if order.payment_provider == STRIPE_PROVIDER:
         _persist_billing_stripe_raw_snapshot(
             order,
             create_if_missing=True,
@@ -2644,7 +2664,7 @@ def _persist_billing_raw_snapshot_from_checkout(
         )
         return
 
-    if order.payment_provider in {"alipay", "wechatpay"}:
+    if order.payment_provider in NATIVE_PAYMENT_PROVIDERS:
         _persist_billing_native_raw_snapshot(
             order,
             create_if_missing=True,
@@ -2872,7 +2892,7 @@ def _sync_stripe_order(
             subscription_id=resolved_subscription_id,
         )
 
-    provider = get_payment_provider("stripe")
+    provider = get_payment_provider(STRIPE_PROVIDER)
     resolved_session_id = session_id or stored_provider_reference
     if not resolved_session_id:
         raise_error("server.order.orderNotFound")
@@ -2926,7 +2946,7 @@ def _sync_stripe_order(
 
     order_update = _apply_billing_order_provider_update(
         order,
-        provider="stripe",
+        provider=STRIPE_PROVIDER,
         event_type="manual_sync",
         source="sync",
         payload={
@@ -2961,7 +2981,7 @@ def _sync_stripe_order(
                 app,
                 subscription,
                 payload=session,
-                provider="stripe",
+                provider=STRIPE_PROVIDER,
                 event_type="manual_sync",
                 source="sync",
             )
@@ -3056,13 +3076,13 @@ def _resolve_billing_order_provider_reference_type(order: BillingOrder) -> str:
     if normalized_reference_type:
         return normalized_reference_type
     if (
-        order.payment_provider == "stripe"
+        order.payment_provider == STRIPE_PROVIDER
         and order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
     ):
         return "subscription"
-    if order.payment_provider == "stripe":
+    if order.payment_provider == STRIPE_PROVIDER:
         return "checkout_session"
-    if order.payment_provider in {"alipay", "wechatpay"}:
+    if order.payment_provider in NATIVE_PAYMENT_PROVIDERS:
         return "payment"
     return ""
 
@@ -3073,7 +3093,7 @@ def _sync_stripe_subscription_order(
     *,
     subscription_id: str,
 ) -> BillingOrderProviderUpdateResult:
-    provider = get_payment_provider("stripe")
+    provider = get_payment_provider(STRIPE_PROVIDER)
     sync_result = provider.sync_reference(
         provider_reference=subscription_id,
         reference_type="subscription",
@@ -3091,7 +3111,7 @@ def _sync_stripe_subscription_order(
 
     order_update = _apply_billing_order_provider_update(
         order,
-        provider="stripe",
+        provider=STRIPE_PROVIDER,
         event_type="manual_sync",
         source="sync",
         payload=subscription_payload,
@@ -3111,7 +3131,7 @@ def _sync_stripe_subscription_order(
             _apply_billing_subscription_provider_update(
                 app,
                 subscription,
-                provider="stripe",
+                provider=STRIPE_PROVIDER,
                 event_type="customer.subscription.updated",
                 payload=subscription_payload,
                 data_object=subscription_payload,
@@ -3272,7 +3292,7 @@ def _load_billing_order_for_stripe_event(
     if provider_reference_id.startswith("cs_"):
         return (
             query.filter(
-                BillingOrder.payment_provider == "stripe",
+                BillingOrder.payment_provider == STRIPE_PROVIDER,
                 BillingOrder.provider_reference_id == provider_reference_id,
             )
             .order_by(BillingOrder.id.desc())
@@ -3310,7 +3330,7 @@ def _load_billing_subscription_for_stripe_event(
         return (
             BillingSubscription.query.filter(
                 BillingSubscription.deleted == 0,
-                BillingSubscription.billing_provider == "stripe",
+                BillingSubscription.billing_provider == STRIPE_PROVIDER,
                 BillingSubscription.provider_subscription_id
                 == provider_subscription_id,
             )

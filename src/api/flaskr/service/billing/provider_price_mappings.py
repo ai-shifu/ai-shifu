@@ -20,6 +20,7 @@ from .consts import (
     BILLING_PROVIDER_PRICE_STATUS_RETIRED,
 )
 from .models import BillingProduct, BillingProductProviderPrice
+from .payment_policy import STRIPE_PROVIDER
 from .primitives import normalize_bid, normalize_json_object
 from .provider_catalog import (
     ProviderCatalogReadError,
@@ -28,7 +29,7 @@ from .provider_catalog import (
     validate_provider_price_mapping,
 )
 
-PROVIDER_STRIPE = "stripe"
+PROVIDER_STRIPE = STRIPE_PROVIDER
 
 
 @dataclass(slots=True)

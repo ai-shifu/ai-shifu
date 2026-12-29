@@ -18,6 +18,13 @@ from flaskr.service.billing.bucket_categories import (
 )
 from flaskr.service.billing.consts import (
     ACTIVE_SUBSCRIPTION_STATUSES,
+    BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
+    BILLING_CHECKOUT_TYPE_MANUAL_GRANT,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_CHECKOUT_TYPE_TOPUP,
+    BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
     CREDIT_BUCKET_CATEGORY_TOPUP,
     CREDIT_BUCKET_STATUS_ACTIVE,
     CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT,
@@ -334,8 +341,12 @@ def _resolve_operator_credit_display_entry_type(
 
     if entry_type == CREDIT_LEDGER_ENTRY_TYPE_GRANT:
         if source_type == CREDIT_SOURCE_TYPE_SUBSCRIPTION:
-            checkout_type = str(metadata.get("checkout_type") or "").strip().lower()
-            if checkout_type == "trial_bootstrap":
+            checkout_type = (
+                str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "")
+                .strip()
+                .lower()
+            )
+            if checkout_type == BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP:
                 return "trial_subscription_grant"
             return "subscription_grant"
         if source_type == CREDIT_SOURCE_TYPE_TOPUP:
@@ -398,8 +409,10 @@ def _resolve_operator_credit_display_source_type(
         return "usage"
 
     if source_type == CREDIT_SOURCE_TYPE_SUBSCRIPTION:
-        checkout_type = str(metadata.get("checkout_type") or "").strip().lower()
-        if checkout_type == "trial_bootstrap":
+        checkout_type = (
+            str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip().lower()
+        )
+        if checkout_type == BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP:
             return "trial_subscription"
         return "subscription"
     if source_type == CREDIT_SOURCE_TYPE_TOPUP:
@@ -425,18 +438,20 @@ def _resolve_operator_credit_note_code(
     if note:
         return ""
 
-    checkout_type = str(metadata.get("checkout_type") or "").strip().lower()
-    if checkout_type == "trial_bootstrap":
+    checkout_type = (
+        str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip().lower()
+    )
+    if checkout_type == BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP:
         return "trial_bootstrap"
-    if checkout_type == "subscription_renewal":
+    if checkout_type == BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL:
         return "subscription_renewal"
-    if checkout_type == "subscription":
+    if checkout_type == BILLING_CHECKOUT_TYPE_SUBSCRIPTION:
         return "subscription_purchase"
-    if checkout_type == "topup":
+    if checkout_type == BILLING_CHECKOUT_TYPE_TOPUP:
         return "topup_purchase"
-    if checkout_type == "admin_manual_plan_grant":
+    if checkout_type == BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT:
         return "admin_manual_plan_grant"
-    if checkout_type == "manual_grant":
+    if checkout_type == BILLING_CHECKOUT_TYPE_MANUAL_GRANT:
         return "manual_grant"
     grant_type = str(metadata.get("grant_type") or "").strip().lower()
     if grant_type == "manual_grant":

@@ -11,6 +11,10 @@ from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.util.datetime import now_utc
 from flaskr.util.uuid import generate_id
 
+from .consts import (
+    BILLING_CHECKOUT_TYPE_MANUAL_GRANT,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
+)
 from .credit_notifications import stage_credit_granted_notification
 from .grant_results import ManualCreditGrantResult
 from .primitives import (
@@ -150,7 +154,7 @@ def _grant_manual_credits(
 
         granted_amount = _normalize_credit_amount(amount)
         grant_metadata = {
-            "checkout_type": "manual_grant",
+            BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_MANUAL_GRANT,
             "grant_type": "manual_grant",
             "grant_source": normalized_grant_source,
             **validity_metadata,
