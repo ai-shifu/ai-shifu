@@ -58,6 +58,16 @@ under "Out of scope" so it can be decided separately.
       checks pass. `check_repo_harness.py` and `check_translations.py` were
       left to CI.
 - [x] 2026-12-29 16:27 CST: Batch 3: PR #3597 opened against `main`.
+- [x] 2026-12-29 18:02 CST: Batch 3: regression tests added to PR #3597
+      for the status sets and the three changed branches no test ran.
+      `tests/service/billing/test_named_status_set_contracts.py` holds 96
+      cases and `test_admin_users.py` gains one assertion. They pass on
+      `main` without the refactor and on the branch. Removing one status
+      from a set, at its definition or at any single site that uses it,
+      fails the test written for that site (35 mutations, all caught).
+      `tests/service/billing`, `tests/service/referral` and
+      `tests/service/shifu` now give 3384 passed, 15 skipped and the same 5
+      failures.
 - [ ] 2026-12-29 16:27 CST: Batch 3: PR #3597 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 4: one home for cycle arithmetic and for
       product, wallet and ledger loaders; factories for manually created
@@ -133,6 +143,20 @@ under "Out of scope" so it can be decided separately.
   literals, and `service/referral/reward_queue.py` reads the
   `renewal_cycle_*` metadata keys. Batch 3 points them at the billing
   constants.
+- The tests did not protect all of the sets batch 3 names. With coverage on,
+  201 of the 206 changed lines inside functions ran; the other five sit in
+  the native-provider branch of the provider reference type, the Stripe
+  lookup of an order by checkout session id, and the operator credit filter
+  for subscription grants that are not trials. Changing each of the 16 new
+  string constants and dropping each member of the four sets, one at a
+  time, was noticed for 22 of 26 changes. Dropping `past_due`, `paused` or
+  `cancel_scheduled` from `LIVE_SUBSCRIPTION_STATUSES`, or `pending` from
+  `UNSETTLED_RENEWAL_ORDER_STATUSES`, left about 5,700 tests green. These
+  gaps existed before batch 3.
+- Two results of the first mutation run were wrong because six test runs
+  shared the machine: they reported a fixture error, not a failed
+  assertion. Run alone, one change was caught and the other (`paused`) was
+  not. A mutation result counts only when a test assertion fails.
 
 ## Decision Log
 
@@ -210,6 +234,12 @@ under "Out of scope" so it can be decided separately.
 - 2026-12-29: Tests keep their string literals in batch 3. A test that
   spells the persisted value checks the constant independently; importing
   the constant would make the assertion follow any accidental change.
+- 2026-12-29: Batch 3 adds regression tests although it changes no
+  behavior. The syntax-tree comparison proves the refactor itself, but it
+  cannot stop a later edit of a shared set from changing five call sites at
+  once, and a mutation check showed that the existing tests would not
+  notice. The tests spell out, for every subscription and order status,
+  what each call site must do, and do not import the sets they protect.
 - 2026-12-29: Three sites change collection kind in batch 3, with the same
   members: `notifications.py` passed a set to `status.in_()` and now passes
   the `LIVE_SUBSCRIPTION_STATUSES` tuple, so the order of the SQL `IN` list
@@ -242,6 +272,8 @@ under "Out of scope" so it can be decided separately.
   are gone, among them the four-status `_ACTIVE_SUBSCRIPTION_STATUSES` in
   `trials.py` that contradicted the five-status constant of the same name.
   No stored value, metadata key, SQL filter or response field changes.
+  The PR also adds 97 regression test cases for the sites that use the
+  status sets and for three changed branches no test ran.
 
 ## Context and Orientation
 
@@ -358,6 +390,11 @@ Batch 3, named contracts:
    constants, because other modules and tests import them.
 4. Let Ruff sort the imports and drop the ones that became unused, then
    format.
+5. Measure how well the tests protect the new names: run the related tests
+   with coverage and list the changed lines no test executes, then change
+   each new string constant and drop each member of each new set, one at a
+   time, and rerun the tests. Add a test for every site where a change
+   goes unnoticed, and repeat the change at that site to see the test fail.
 
 ## Validation and Acceptance
 
@@ -397,8 +434,11 @@ Batch 3 is accepted when:
   comparison fail (it failed for 10 files when `STRIPE_PROVIDER` was set to
   another string).
 - `cd src/api && pytest tests/service/billing tests/service/referral
-  tests/service/shifu -q` has the same pass and fail set as `main`, with no
-  test changed.
+  tests/service/shifu -q` has the same pass and fail set as `main` for
+  every test that exists on `main`.
+- The tests added in this batch pass on `main` without the refactor, which
+  shows they describe the behavior before the change, and each one fails
+  when the status set at its site loses a member.
 - The import probe and the repository checks listed for batch 2 pass.
 
 ## Idempotence and Recovery

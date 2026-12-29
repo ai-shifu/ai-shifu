@@ -2107,6 +2107,14 @@ def test_get_operator_user_credits_filters_consume_grant_and_other_rows(
                 "grant_source": "trial_subscription",
             },
         )
+        subscription_grant_result = _user_credits(
+            app,
+            "credits-filter-user",
+            {
+                "credit_type": "grant",
+                "grant_source": "subscription",
+            },
+        )
         other_result = _user_credits(
             app, "credits-filter-user", {"credit_type": "other"}
         )
@@ -2125,6 +2133,11 @@ def test_get_operator_user_credits_filters_consume_grant_and_other_rows(
         "ledger-grant-trial-filter"
     ]
     assert grant_result.total == 1
+
+    assert [item.ledger_bid for item in subscription_grant_result.items] == [
+        "ledger-grant-subscription-filter"
+    ]
+    assert subscription_grant_result.total == 1
 
     assert [item.ledger_bid for item in other_result.items] == [
         "ledger-manual-debit-filter",
