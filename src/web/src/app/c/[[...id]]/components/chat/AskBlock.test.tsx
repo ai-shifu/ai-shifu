@@ -2175,6 +2175,75 @@ describe('AskBlock', () => {
       expect(screen.getByLabelText('ask-input')).toHaveValue('Question for A');
     });
 
+    describe('attachment callbacks during a send', () => {
+      const renderer = jest.requireMock<
+        typeof import('markdown-flow-ui/renderer')
+      >('markdown-flow-ui/renderer');
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('ignores a late file selection until the stream settles', async () => {
+        const input = jest.spyOn(renderer, 'MarkdownFlowInput');
+        render(listenAsk({ elementBid: 'element-a' }));
+        const before = input.mock.lastCall?.[0].imageInput;
+        expect(before?.onSelect).toEqual(expect.any(Function));
+        await sendQuestion('Question for A');
+        expect(input.mock.lastCall?.[0].imageInput?.disabled).toBe(true);
+
+        // Simulate a picker opened before the input was disabled.
+        const file = new File(['image'], 'new.png', { type: 'image/png' });
+        await act(async () => {
+          before?.onSelect?.([file]);
+        });
+        expect(mockUploadLearnerImage).not.toHaveBeenCalled();
+        await failActiveRun();
+        expect(screen.getByLabelText('ask-input')).toHaveValue(
+          'Question for A',
+        );
+        expect(input.mock.lastCall?.[0].imageInput?.disabled).toBe(false);
+        mockUploadLearnerImage.mockResolvedValueOnce(
+          '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png',
+        );
+        await act(async () => {
+          input.mock.lastCall?.[0].imageInput?.onSelect?.([file]);
+        });
+        expect(mockUploadLearnerImage).toHaveBeenCalledTimes(1);
+      });
+
+      it('protects a restored image from a delayed removal while another slide streams', async () => {
+        const input = jest.spyOn(renderer, 'MarkdownFlowInput');
+        const slideA = listenAsk({ elementBid: 'element-a' });
+        const { rerender, container } = render(slideA);
+        const url =
+          '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
+        mockUploadLearnerImage.mockResolvedValueOnce(url);
+        fireEvent.change(container.querySelector('input[type=file]')!, {
+          target: {
+            files: [new File(['image'], 'slide-a.png', { type: 'image/png' })],
+          },
+        });
+        await screen.findByRole('img', { name: 'uploaded image' });
+        await sendQuestion('Question for A');
+        await failActiveRun();
+        const before = input.mock.lastCall?.[0].imageInput;
+        expect(before?.onRemove).toEqual(expect.any(Function));
+        rerender(listenAsk({ elementBid: 'element-b' }));
+        await sendQuestion('Question for B');
+        rerender(slideA);
+        expect(input.mock.lastCall?.[0].imageInput?.disabled).toBe(true);
+        act(() => before?.onRemove?.(0));
+        expect(
+          screen.getByRole('img', { name: 'uploaded image' }),
+        ).toHaveAttribute('data-src', url);
+        await failActiveRun();
+        act(() => input.mock.lastCall?.[0].imageInput?.onRemove?.(0));
+        expect(
+          screen.queryByRole('img', { name: 'uploaded image' }),
+        ).not.toBeInTheDocument();
+      });
+    });
+
     it('keeps a deliberate clear while the original question is in flight', async () => {
       render(listenAsk({ elementBid: 'element-a' }));
       await sendQuestion('Original question');

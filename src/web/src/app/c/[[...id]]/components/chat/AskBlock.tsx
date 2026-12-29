@@ -1023,7 +1023,20 @@ export default function AskBlock({
               showImageInput={!isLive}
               imageInput={
                 !isLive
-                  ? { ...imageInput, disabled: isStreamingRef.current }
+                  ? {
+                      ...imageInput,
+                      disabled: isStreamingRef.current,
+                      // A picker or handler from an earlier render can outlive
+                      // the enabled controls. Check again at the time of use.
+                      onSelect: files => {
+                        if (!isStreamingRef.current)
+                          imageInput.onSelect?.(files);
+                      },
+                      onRemove: index => {
+                        if (!isStreamingRef.current)
+                          imageInput.onRemove?.(index);
+                      },
+                    }
                   : undefined
               }
               disabled={isLive}
