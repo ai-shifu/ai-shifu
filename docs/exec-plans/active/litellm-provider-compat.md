@@ -25,8 +25,8 @@ touching anything else.
   validation, model slots, Gemini Live/TTS reads, billing identity and
   LiteLLM 1.109.1 provider names and env lookups.
 - [x] 2026-11-20 13:00 UTC: Replace the provider table with LiteLLM routing in
-  `flaskr/common/llm_routing.py`; register Qianfan and SiliconFlow with
-  LiteLLM; isolate legacy handling in `flaskr/common/legacy_llm_compat.py`.
+  `flaskr/common/llm_routing.py`; register Qianfan, SiliconFlow and Atlas Cloud
+  with LiteLLM; isolate legacy handling in `flaskr/common/legacy_llm_compat.py`.
 - [x] 2026-11-20 14:00 UTC: Rename LLM rate providers by migration
   `a3c5e7f9b1d2`; let settlement fall back to the provider the usage model
   resolves to.
@@ -50,6 +50,9 @@ touching anything else.
   #15589, #27299); BerriAI/litellm#29332 (SiliconFlow) and #49777 (Qianfan)
   are open. LiteLLM's JSON provider registry accepts the same entry shape
   those proposals add, so AI-Shifu registers them at import.
+- Atlas Cloud (`atlascloud`, `ATLASCLOUD_API_KEY`, `ATLASCLOUD_API_BASE`,
+  default `https://api.atlascloud.ai/v1`) is an OpenAI-compatible gateway
+  registered the same way.
 - `litellm.get_llm_provider` prints a provider-list banner on every miss, and
   cannot infer some bare registry names such as `deepseek-chat`. Routing
   checks the provider list or the registry entry's `litellm_provider` first.
@@ -160,7 +163,7 @@ verification and, later, deleting the compat layer.
 - `openrouter/anthropic/claude-sonnet-4.5` with `OPENROUTER_API_KEY` starts
   the service and reaches LiteLLM on `openrouter`; without the key startup
   fails naming `OPENROUTER_API_KEY`.
-- `siliconflow/...` and `qianfan/...` reach `/chat/completions` with their
+- `siliconflow/...`, `qianfan/...` and `atlascloud/...` reach `/chat/completions` with their
   LiteLLM-named keys (covered against a local server).
 - An existing `.env` with `QWEN_API_KEY` and `LLM_MODEL_1_ID=qwen/qwen-max`
   keeps working and logs deprecation warnings naming `DASHSCOPE_API_KEY` and

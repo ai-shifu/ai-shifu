@@ -674,6 +674,24 @@ Default: "phone".""",
         ),
         group="llm",
     ),
+    "ATLASCLOUD_API_KEY": EnvVar(
+        name="ATLASCLOUD_API_KEY",
+        default="",
+        description=(
+            "Atlas Cloud API key (models atlascloud/...). AI-Shifu registers this "
+            "OpenAI-compatible provider with LiteLLM."
+        ),
+        secret=True,
+        group="llm",
+    ),
+    "ATLASCLOUD_API_BASE": EnvVar(
+        name="ATLASCLOUD_API_BASE",
+        default="",
+        description=(
+            "Optional Atlas Cloud API base URL; blank uses https://api.atlascloud.ai/v1."
+        ),
+        group="llm",
+    ),
     "SILICONFLOW_API_KEY": EnvVar(
         name="SILICONFLOW_API_KEY",
         default="",

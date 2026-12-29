@@ -38,10 +38,11 @@ Text models follow [LiteLLM's provider rules](https://docs.litellm.ai/docs/provi
 | ByteDance Volcengine Ark | `volcengine/<endpoint-id>` | `VOLCENGINE_API_KEY` | `VOLCENGINE_API_BASE` |
 | Baidu Qianfan (ERNIE) | `qianfan/ernie-4.5-turbo-128k` | `QIANFAN_API_KEY` | `QIANFAN_API_BASE` |
 | SiliconFlow | `siliconflow/Qwen/Qwen3-8B` | `SILICONFLOW_API_KEY` | `SILICONFLOW_API_BASE` |
+| Atlas Cloud | `atlascloud/deepseek-ai/deepseek-v4-flash` | `ATLASCLOUD_API_KEY` | `ATLASCLOUD_API_BASE` |
 | Anthropic | `anthropic/claude-sonnet-4-5` | `ANTHROPIC_API_KEY` | |
 | OpenRouter | `openrouter/anthropic/claude-sonnet-4.5` | `OPENROUTER_API_KEY` | |
 
-The table lists common choices, not a limit. Baidu Qianfan and SiliconFlow are OpenAI-compatible providers the pinned LiteLLM does not ship yet; AI-Shifu registers them with LiteLLM under the names upstream proposals use, so they follow the same rules. Gemini Live for Ask and Gemini TTS read `GEMINI_API_KEY`.
+The table lists common choices, not a limit. Baidu Qianfan, SiliconFlow and Atlas Cloud are OpenAI-compatible providers the pinned LiteLLM does not ship yet; AI-Shifu registers them with LiteLLM under the names upstream proposals use, so they follow the same rules. Gemini Live for Ask and Gemini TTS read `GEMINI_API_KEY`.
 
 ### Optional Services
 

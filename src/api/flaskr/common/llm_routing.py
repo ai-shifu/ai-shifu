@@ -52,6 +52,11 @@ EXTRA_OPENAI_COMPATIBLE_PROVIDERS: dict[str, dict[str, str]] = {
         "api_key_env": "QIANFAN_API_KEY",
         "api_base_env": "QIANFAN_API_BASE",
     },
+    "atlascloud": {
+        "base_url": "https://api.atlascloud.ai/v1",
+        "api_key_env": "ATLASCLOUD_API_KEY",
+        "api_base_env": "ATLASCLOUD_API_BASE",
+    },
 }
 
 

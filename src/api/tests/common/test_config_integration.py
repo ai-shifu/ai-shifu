@@ -155,6 +155,7 @@ class TestConfigurationValidation:
             ("volcengine/ep-1", "VOLCENGINE_API_KEY"),
             ("qianfan/ernie-4.5-turbo-128k", "QIANFAN_API_KEY"),
             ("siliconflow/Qwen/Qwen3-8B", "SILICONFLOW_API_KEY"),
+            ("atlascloud/deepseek-ai/deepseek-v4-flash", "ATLASCLOUD_API_KEY"),
             ("gemini/gemini-2.5-pro", "GEMINI_API_KEY"),
             ("deepseek/deepseek-chat", "DEEPSEEK_API_KEY"),
             ("anthropic/claude-sonnet-4-5", "ANTHROPIC_API_KEY"),

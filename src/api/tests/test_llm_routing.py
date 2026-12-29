@@ -61,6 +61,11 @@ def clean_env() -> Iterator[dict[str, str]]:
         ("openrouter/openai/gpt-4o", "openrouter", "openai/gpt-4o"),
         ("qianfan/ernie-4.5-turbo-128k", "qianfan", "ernie-4.5-turbo-128k"),
         ("siliconflow/Qwen/Qwen3-8B", "siliconflow", "Qwen/Qwen3-8B"),
+        (
+            "atlascloud/deepseek-ai/deepseek-v4-flash",
+            "atlascloud",
+            "deepseek-ai/deepseek-v4-flash",
+        ),
     ],
 )
 def test_litellm_model_ids_resolve_to_litellm_providers(
@@ -101,6 +106,7 @@ def test_unrecognized_ids_do_not_route_or_reach_litellm(
         ("openrouter/openai/gpt-4o", "OPENROUTER_API_KEY"),
         ("qianfan/ernie-4.5", "QIANFAN_API_KEY"),
         ("siliconflow/Qwen/Qwen3-8B", "SILICONFLOW_API_KEY"),
+        ("atlascloud/deepseek-ai/deepseek-v4-flash", "ATLASCLOUD_API_KEY"),
     ],
 )
 def test_credentials_come_from_litellm_variables(
@@ -202,6 +208,11 @@ def test_registered_provider_base_url_follows_its_litellm_variable(
     assert route is not None
     assert route.api_base == "https://api.siliconflow.com/v1"
 
+    clean_env["ATLASCLOUD_API_BASE"] = "https://proxy.example.com/v1"
+    route = llm_routing.resolve_route("atlascloud/deepseek-ai/deepseek-v4-flash")
+    assert route is not None
+    assert route.api_base == "https://proxy.example.com/v1"
+
 
 def test_extra_providers_defer_to_a_litellm_release_that_ships_them(
     monkeypatch: pytest.MonkeyPatch,
@@ -215,7 +226,7 @@ def test_extra_providers_defer_to_a_litellm_release_that_ships_them(
         llm_routing, "_builtin_provider_names", lambda: frozenset({"siliconflow"})
     )
 
-    assert llm_routing.register_extra_providers() == ["qianfan"]
+    assert llm_routing.register_extra_providers() == ["qianfan", "atlascloud"]
     assert "siliconflow" not in providers
     # A second registration changes nothing.
     assert llm_routing.register_extra_providers() == []
@@ -282,6 +293,12 @@ def chat_server() -> Iterator[str]:
             "QIANFAN_API_KEY",
             "QIANFAN_API_BASE",
             "ernie-4.5-turbo-128k",
+        ),
+        (
+            "atlascloud/deepseek-ai/deepseek-v4-flash",
+            "ATLASCLOUD_API_KEY",
+            "ATLASCLOUD_API_BASE",
+            "deepseek-ai/deepseek-v4-flash",
         ),
     ],
 )
