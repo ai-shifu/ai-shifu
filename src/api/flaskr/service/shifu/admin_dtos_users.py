@@ -461,7 +461,10 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
 
     def __json__(self) -> dict[str, object]:
         """Return the operator user package grant request as JSON-compatible data."""
-        return self.model_dump()
+        # Keep legacy requests intact. An explicit null preview asserts
+        # that no plan was active and must survive a request round trip.
+        timing_fields = {"effective_mode", "expected_deferred_start_at"}
+        return self.model_dump(exclude=timing_fields - self.model_fields_set)
 
 
 @register_schema_to_swagger
