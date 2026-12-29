@@ -42,6 +42,12 @@ _LINE_END = re.compile(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 _LINE_END_CHARS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
+# Block constructs only start at line boundaries. Inside a line the scanner
+# need only visit inline syntax, escapes and the next line ending. Keep all
+# splitlines separators for the script projection's legacy fence rules.
+_PLAIN_RUN = re.compile(r"[^" + re.escape(_LINE_END_CHARS + "\\$[](?{`<") + r"]+")
+
+
 def document_html_ends(text: str) -> dict[str, int]:
     """Index possible native HTML closers once for a document scan."""
     return {
@@ -133,20 +139,11 @@ def _literal_markers(text: str, start: int, end: int) -> list[ContextMarker]:
 
 def _indented_code_end(text: str, start: int, blocks: DocumentBlocks) -> int | None:
     index = blocks.by_start.get(start)
-    if index is None or not (
+    if index is None or blocks.block_content_start(index) is not None:
+        return None
+    if not (
         blocks.indented_may_start(index)
         or (blocks.container_steps[index] and blocks.paragraph_interrupts(index))
-    ):
-        return None
-    first = blocks.lines[index]
-    first_value = text[first.start : first.content_end]
-    if (
-        indentation(
-            first_value,
-            blocks.content_starts[index] - first.start,
-            blocks.virtual_padding[index],
-        )[1]
-        < 4
     ):
         return None
     last_content_end = start
@@ -503,6 +500,13 @@ def scan_marker_document(
     interaction_until = -1
     interaction_inactive = False
     while at < len(text):
+        if (
+            at
+            and text[at - 1] not in _LINE_END_CHARS
+            and (plain := _PLAIN_RUN.match(text, at))
+        ):
+            at = plain.end()
+            continue
         if at <= interaction_until and not text.startswith("{{", at):
             if (
                 interaction_inactive

@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from functools import partial
+from functools import lru_cache, partial
 from html import escape
 from typing import TYPE_CHECKING, Any
 
 from markdownflow.syntax.parser.marker_context import (
-    MarkerContext,
+    ContextMarker,
     analyze_marker_context,
 )
 from markdownflow.syntax.variable_names import (
@@ -85,15 +85,52 @@ class ScriptBundle:
         )
 
 
+@dataclass(frozen=True)
+class _ScriptMarkers:
+    """The immutable part of a completed author document scan used by the engine."""
+
+    markers: tuple[ContextMarker, ...]
+    controls: tuple[tuple[int, int], ...]
+
+
+def _scan_script(text: str, fence_indent: int | None) -> _ScriptMarkers:
+    context = analyze_marker_context(text, fence_indent=fence_indent)
+    return _ScriptMarkers(tuple(context.markers), tuple(context.controls))
+
+
+_cached_scan = lru_cache(maxsize=64)(_scan_script)
+
+
+def _cacheable_document(text: str) -> bool:
+    return len(text) <= 32768 and text.count("{{") + text.count("?[") <= 256
+
+
+def script_markers(text: str, *, fence_indent: int | None = None) -> _ScriptMarkers:
+    """Reuse authored syntax across prompt, memory and tool preparation.
+
+    Key by exact source and fence policy, so edits and retained revisions cannot
+    share stale declarations. Bound both the input size and the number of spans.
+    Never cache rendered prompts, learner answers or incremental output scans.
+    """
+    if fence_indent is not None and "```" not in text and "~~~" not in text:
+        # Both policies recognize exactly the same markers without fences.
+        fence_indent = None
+    if not _cacheable_document(text):
+        return _scan_script(text, fence_indent)
+    return _cached_scan(text, fence_indent)
+
+
 def detect_syntax(text: str) -> bool:
     """Report whether the text uses any MarkdownFlow notation outside fenced code blocks."""
-    if "?[" in text and analyze_marker_context(text).controls:
+    if "?[" in text and script_markers(text).controls:
         return True
+    if "---" not in text and "===" not in text:
+        return False
     return bool(SYNTAX_RE.search(_strip_fences(text)))
 
 
 def _project_variable_markers(
-    text: str, values: Mapping[str, Any] | None = None
+    text: str, values: Mapping[str, Any] | None = None, *, authored: bool = True
 ) -> tuple[str, dict[str, tuple[str, str | None, bool]], re.Pattern[str]]:
     """Hide opaque marker names while the surrounding Markdown is inspected."""
     marker_prefix = "\x00mdf-variable:"
@@ -104,9 +141,18 @@ def _project_variable_markers(
     markers = {}
     masked: list[str] = []
     at = 0
-    context = analyze_marker_context(text, fence_indent=0)
-    # Bindings follow the CommonMark document, as everywhere else.
-    bindings = _interaction_bindings(text, analyze_marker_context(text))
+    tokens = re.compile(re.escape(marker_prefix) + r"\d+\x00")
+    if "{{" not in text:
+        return text, markers, tokens
+    context = (
+        script_markers(text, fence_indent=0) if authored else _scan_script(text, 0)
+    )
+    # Only substitution needs to distinguish assignments from reads.
+    bindings = (
+        _interaction_bindings(text, script_markers(text))
+        if values is not None and "?[" in text
+        else set()
+    )
     for marker in context.markers:
         token = f"{marker_prefix}{len(markers)}\x00"
         markers[token] = (
@@ -118,10 +164,10 @@ def _project_variable_markers(
         masked.extend((text[at : marker.start], token))
         at = marker.end
     masked.append(text[at:])
-    return "".join(masked), markers, re.compile(re.escape(marker_prefix) + r"\d+\x00")
+    return "".join(masked), markers, tokens
 
 
-def _strip_fences(text: str) -> str:
+def _strip_document(text: str) -> str:
     projected, markers, tokens = _project_variable_markers(text)
     out: list[str] = []
     in_fence: str | None = None
@@ -138,7 +184,15 @@ def _strip_fences(text: str) -> str:
     return tokens.sub(lambda match: markers[match.group(0)][0], "\n".join(out))
 
 
-def _interaction_bindings(text: str, context: MarkerContext) -> set[int]:
+_cached_strip = lru_cache(maxsize=64)(_strip_document)
+
+
+def _strip_fences(text: str) -> str:
+    """Reuse only authored text before learner values are substituted."""
+    return _cached_strip(text) if _cacheable_document(text) else _strip_document(text)
+
+
+def _interaction_bindings(text: str, context: _ScriptMarkers) -> set[int]:
     """Locate the leading binding of every live control the scanner found."""
     bindings: set[int] = set()
     for start, end in context.controls:
@@ -156,18 +210,22 @@ def collected_names(text: str) -> frozenset[str]:
     would drop a real memory value that nothing in the lesson is going to ask for again --
     exactly what a lesson teaching MarkdownFlow would do to itself.
     """
+    if "{{" not in text or ("%{{" not in text and "?[" not in text):
+        return frozenset()
     # Removing fenced examples must not join surrounding text into a new binding.
-    context = analyze_marker_context(text)
+    context = script_markers(text)
     bindings = _interaction_bindings(text, context)
     collected = {
         marker.name
         for marker in context.markers
         if marker.name is not None and marker.start in bindings
     }
+    if "%{{" not in text:
+        return frozenset(collected)
     source = _strip_fences(text)
     return frozenset(collected) | frozenset(
         marker.name
-        for marker in analyze_marker_context(source).markers
+        for marker in script_markers(source).markers
         if marker.name is not None and marker.start and source[marker.start - 1] == "%"
     )
 
@@ -177,8 +235,9 @@ def substitution_names(bundle: ScriptBundle) -> frozenset[str]:
     return frozenset(
         marker.name
         for text in (bundle.script, bundle.constraints or "")
+        if "{{" in text
         for source in (_strip_fences(text),)
-        for marker in analyze_marker_context(source).markers
+        for marker in script_markers(source).markers
         if marker.name is not None
         and not (marker.start and source[marker.start - 1] == "%")
     ) - collected_names(bundle.script)
@@ -190,7 +249,9 @@ def final_preserved_line(text: str) -> str | None:
     Fenced examples and repeated author blocks are not a single terminal line. This is a
     narrow display anchor, never evidence that every preceding instruction was completed.
     """
-    projected, markers, tokens = _project_variable_markers(text)
+    if "===" not in text:
+        return None
+    projected, markers, tokens = _project_variable_markers(text, authored=False)
 
     def restore(match: re.Match[str]) -> str:
         return markers[match.group(0)][0]
@@ -227,6 +288,8 @@ def substitute_variables(
     is used separately for historical formats and Profile option values. Keep
     collected questions, percent-prefixed markers and fenced code intact.
     """
+    if "{{" not in text:
+        return text
     # Hide whole markers before Markdown line/literal handling. Their names are opaque;
     # neither a nested opener nor padding that splitlines treats as a line break is syntax.
     projected, markers, tokens = _project_variable_markers(text, values)
@@ -293,18 +356,30 @@ def render_memory_section(
     Host-priority keys come first. Other keys retain input order. A value that
     does not fit is omitted, never shortened.
     """
+    if limit is not None and limit < 2:
+        message = "memory context limit must fit an empty JSON object"
+        raise ValueError(message)
+    if not memory:
+        return "<memory>\n{}\n</memory>", False
     collected = collected_names(bundle.script)
     remembered = {k: v for k, v in memory.items() if k not in collected}
     selected = remembered
-    if limit is not None:
-        if limit < 2:
-            message = "memory context limit must fit an empty JSON object"
-            raise ValueError(message)
+    if limit is not None and remembered:
         selected = {}
+        encoder = json.JSONEncoder(ensure_ascii=False, indent=2)
+        remaining = limit - 2
         for key in sorted(remembered, key=lambda k: k not in priority):
-            candidate = {**selected, key: remembered[key]}
-            if len(json.dumps(candidate, ensure_ascii=False, indent=2)) <= limit:
-                selected[key] = remembered[key]
+            value = remembered[key]
+            if isinstance(value, str) and isinstance(key, str):
+                # Two indentation spaces, ": " and a comma and newline.
+                # The encoder counts quotes, escapes and Unicode exactly.
+                cost = len(encoder.encode(key)) + len(encoder.encode(value)) + 6
+            else:
+                # Nested values need the same indentation as the final JSON.
+                cost = len(encoder.encode({key: value})) - 2
+            if cost <= remaining:
+                selected[key] = value
+                remaining -= cost
     mem = json.dumps(selected, ensure_ascii=False, indent=2)
     section = f"<memory>\n{mem}\n</memory>"
     if len(selected) < len(remembered):

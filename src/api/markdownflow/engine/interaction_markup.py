@@ -45,6 +45,8 @@ def authored_interaction_markup(script: str) -> frozenset[str]:
     A multiline example keeps its following lines up to a blank line, so the
     complete authored example is exempt but a different generated body is not.
     """
+    if "<interact" not in script:
+        return frozenset()
     literals: set[str] = set()
     in_example = False
     for line in script.splitlines():

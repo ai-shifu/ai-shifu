@@ -369,6 +369,8 @@ def fence_opening(
     line: str, *, column: int = 0, virtual: int = 0
 ) -> tuple[str, int, tuple[int, ...]] | None:
     """Recognize a fence after native container and indentation columns."""
+    if "```" not in line and "~~~" not in line:
+        return None
     at, steps, virtual = container_opening_info(line, column=column, virtual=virtual)
     at, width = indentation(
         line, at, virtual, column=column_at(line, at, column=column)
@@ -419,6 +421,11 @@ class DocumentBlocks:
         # is open in them: all the container state a following line is read with.
         self.container_state: tuple[tuple[int, ...], bool] = ((), False)
         self.container_paragraphs = self._container_paragraphs()
+        # The container prefix and virtual tab padding are fixed now. Inline,
+        # fence, HTML and reference checks all need the same line projection.
+        self._projections: list[tuple[str, int | None] | None] = [None] * len(
+            self.lines
+        )
         self.starts = [line.start for line in self.lines]
         self.by_start = {line.start: index for index, line in enumerate(self.lines)}
 
@@ -430,24 +437,27 @@ class DocumentBlocks:
         """Test Markdown blank padding rather than all Unicode whitespace."""
         return not self.projected_line(index).strip(" \t")
 
-    def projected_line(self, index: int) -> str:
-        """Read native block context after its container prefix at original offsets."""
+    def _projection(self, index: int) -> tuple[str, int | None]:
+        cached = self._projections[index]
+        if cached is not None:
+            return cached
         line = self.lines[index]
         value = self.text[line.start : line.content_end]
         at, width = indentation(
             value, self.content_starts[index] - line.start, self.virtual_padding[index]
         )
-        return " " * min(width, 4) + value[at:]
+        projected = " " * min(width, 4) + value[at:]
+        result = (projected, line.start + at if width < 4 else None)
+        self._projections[index] = result
+        return result
+
+    def projected_line(self, index: int) -> str:
+        """Read native block context after its container prefix at original offsets."""
+        return self._projection(index)[0]
 
     def block_content_start(self, index: int) -> int | None:
         """Locate native block syntax after at most three indentation columns."""
-        line = self.lines[index]
-        at, width = indentation(
-            self.text[line.start : line.content_end],
-            self.content_starts[index] - line.start,
-            self.virtual_padding[index],
-        )
-        return line.start + at if width < 4 else None
+        return self._projection(index)[1]
 
     def next_blank_start(self, index: int) -> int | None:
         """Return the start of the first blank line after line ``index``."""
@@ -793,14 +803,14 @@ class DocumentBlocks:
         if index is None:
             return None
         line = self.lines[index]
+        content_start = self.block_content_start(index)
+        if content_start is None or not self.text.startswith("[", content_start):
+            return None
         if (
             self.container_steps[index]
             and not self.indented_may_start(index)
             and not self.paragraph_interrupts(index)
         ):
-            return None
-        content_start = self.block_content_start(index)
-        if content_start is None:
             return None
         match = COMPILED_REFERENCE_PREFIX_REGEX.match(
             self.text[content_start : line.content_end]

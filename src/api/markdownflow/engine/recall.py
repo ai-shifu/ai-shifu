@@ -44,11 +44,26 @@ def _value_page(value: str, start: int) -> str:
     return result
 
 
+_FOUND_VALUE_BYTES = RECALL_RESULT_BYTES - len(
+    _encode({"status": "found", "value": ""}).encode("utf-8")
+)
+
+
 def oversized_value_recall_calls(value: str, limit: int) -> int:
     """Count one lookup and its exact value pages, up to the caller's allowance."""
-    if limit <= 0 or (
-        len(value) <= RECALL_RESULT_BYTES
-        and _fits(_encode({"status": "found", "value": value}))
+    if limit <= 0:
+        return 0
+    # With ensure_ascii=False a code point needs at most six JSON bytes
+    # (an escaped control character). Ordinary short facts always fit.
+    if type(value) is str and len(value) * 6 <= _FOUND_VALUE_BYTES:
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            pass  # Let the normal path report the offset in the encoded tool result.
+        else:
+            return 0
+    if len(value) <= RECALL_RESULT_BYTES and _fits(
+        _encode({"status": "found", "value": value})
     ):
         return 0
     offset, calls = 0, 1
@@ -56,6 +71,30 @@ def oversized_value_recall_calls(value: str, limit: int) -> int:
         offset = json.loads(_value_page(value, offset))["next_value_offset"]
         calls += 1
     return calls
+
+
+def recall_key_pages(deps: Deps) -> int:
+    """Count byte-bounded key pages for an active turn, including an empty page."""
+    names = sorted(
+        (deps.user_memory.keys() | deps.memory.keys()) - recall_exclusions(deps)
+    )
+    cursor = 0
+    pages = 0
+    # Reserve space for both null and the largest possible numeric cursor.
+    # A complete page fitting this bound also fits at every shorter prefix.
+    limit = RECALL_RESULT_BYTES - len(str(len(names)))
+    while cursor < len(names):
+        end = min(cursor + RECALL_PAGE_SIZE, len(names))
+        keys = names[cursor:end]
+        full = {"status": "keys", "keys": keys, "next_offset": None, "skipped": 0}
+        if sum(map(len, keys)) <= limit and len(_encode(full).encode("utf-8")) <= limit:
+            cursor = end
+        else:
+            # Large keys can shorten a page or count as skipped. Ask the
+            # tool's paginator for the exact next offset in those cases.
+            cursor = _key_page(names, cursor)["next_offset"] or len(names)
+        pages += 1
+    return max(1, pages)
 
 
 async def recall(
@@ -107,7 +146,10 @@ async def recall(
         result = _encode({"status": "found", "value": value})
         return result if _fits(result) else _encode({"status": "too_large"})
 
-    names = sorted(memory.keys() - excluded)
+    return _encode(_key_page(sorted(memory.keys() - excluded), offset))
+
+
+def _key_page(names: list[str], offset: int) -> dict[str, Any]:
     cursor = min(offset, len(names))
     keys: list[str] = []
     skipped = 0
@@ -129,11 +171,9 @@ async def recall(
         else:
             skipped += 1
         cursor += 1
-    return _encode(
-        {
-            "status": "keys",
-            "keys": keys,
-            "next_offset": cursor if cursor < len(names) else None,
-            "skipped": skipped,
-        }
-    )
+    return {
+        "status": "keys",
+        "keys": keys,
+        "next_offset": cursor if cursor < len(names) else None,
+        "skipped": skipped,
+    }

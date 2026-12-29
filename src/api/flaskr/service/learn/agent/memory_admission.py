@@ -24,18 +24,23 @@ class MemoryDecision(BaseModel):
 
 def make_request_check(model: Model) -> Callable[[str, str, str], Awaitable[bool]]:
     """Cache at most three independent checks per host request; errors refuse admission."""
-    judge = Agent(
-        model,
-        output_type=MemoryDecision,
-        instructions=load_prompt("memory_admission"),
-        retries=0,
-        model_settings={"temperature": 0, "max_tokens": 512},
-    )
+    # Most turns do not propose a write. Build the structured-output agent only
+    # when a decision is needed, on the same loop as the request's checks.
+    judge = None
     checks: dict[tuple[str, str, str], asyncio.Task[bool]] = {}
 
     async def decide(request: str, key: str, value: str) -> bool:
         """Make one structured semantic decision without exposing judge output to learners."""
+        nonlocal judge
         try:
+            if judge is None:
+                judge = Agent(
+                    model,
+                    output_type=MemoryDecision,
+                    instructions=load_prompt("memory_admission"),
+                    retries=0,
+                    model_settings={"temperature": 0, "max_tokens": 512},
+                )
             result = await judge.run(
                 json.dumps(
                     {"learner_input": request, "key": key, "value": value},
