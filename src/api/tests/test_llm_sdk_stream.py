@@ -445,6 +445,63 @@ def test_session_closes_the_buffered_iterator_before_returning(
     asyncio.run(asyncio.wait_for(scenario(), timeout=3))
 
 
+@pytest.mark.parametrize("client", [sdk.httpx, sdk.httpx2])
+@pytest.mark.parametrize("blocked", [False, True], ids=["eof", "cancel"])
+def test_terminal_event_does_not_hide_read_ahead_close_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    stream: SimpleNamespace,
+    client: ModuleType,
+    blocked: bool,
+) -> None:
+    """A provider can stop on [DONE] without asking the reader for EOF."""
+    failure = ConnectionError("HTTP body close failed")
+    started = asyncio.Event()
+
+    async def close_body() -> None:
+        started.set()
+        if blocked:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                raise failure from None
+        raise failure
+
+    async def lines(response: httpx.Response | httpx2.Response) -> AsyncIterator[str]:
+        async for text in response.aiter_lines():
+            yield text
+
+    monkeypatch.setattr(sdk, "_sdk_types", lambda: (_Wrapper, lines, None))
+
+    async def scenario() -> None:
+        body = client.ByteStream(b"first\n[DONE]\n")
+        close = AsyncMock(side_effect=close_body)
+        monkeypatch.setattr(body, "aclose", close)
+        response = client.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=body
+        )
+        adapter = stream.completion_stream = SimpleNamespace(
+            response=response, streaming_response=lines(response)
+        )
+        session = sdk.StreamSession(stream)
+        session.start()
+        output = adapter.streaming_response
+        assert await anext(output) == "first"
+        stream.response_uptil_now = "first"
+        session.received()
+        assert await anext(output) == "[DONE]"
+        await started.wait()
+        assert response.is_closed
+        with pytest.raises(ConnectionError) as caught:
+            await session.close()
+        assert caught.value is failure
+        close.assert_awaited_once()
+        stream.aclose.assert_awaited_once()
+        with pytest.raises(StopAsyncIteration):
+            await anext(output)
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=3))
+
+
 def test_read_failure_follows_the_available_frames() -> None:
     async def source() -> AsyncIterator[str]:
         yield "first"

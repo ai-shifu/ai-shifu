@@ -8,7 +8,7 @@ streams and callback pipelines work without these optimizations.
 from __future__ import annotations
 
 import asyncio
-from contextlib import aclosing, suppress
+from contextlib import aclosing
 from functools import cache
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -246,9 +246,7 @@ class _ReadAhead:
             while True:
                 if not self._pending:
                     if task.done():
-                        # Deliver every preceding event before propagating the failure.
-                        task.result()
-                        return
+                        break
                     self._ready.clear()
                     self._space.set()
                     await self._ready.wait()
@@ -268,13 +266,15 @@ class _ReadAhead:
         finally:
             self._output = None
             self._pending.clear()
-            if not task.done():
-                task.cancel()
-                with suppress(asyncio.CancelledError, Exception):
-                    await task
-            elif not task.cancelled():
-                # Observe a pending failure without replacing its traceback.
-                task.exception()
+            # Observe the result once, after all preceding events or on an
+            # early close at [DONE]. The body can fail even during cancellation.
+            cancelling = task.cancel()
+            if cancelling:
+                # Raising through an await inside aclose() can leave a Python
+                # 3.11 async generator marked running. Collect the error below.
+                await asyncio.wait((task,))
+            if not (cancelling and task.cancelled()):
+                task.result()
 
     async def close(self) -> None:
         """Drain the read task, even if the consumer never asks for another event."""
