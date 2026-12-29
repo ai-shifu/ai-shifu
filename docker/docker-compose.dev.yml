@@ -21,7 +21,8 @@ services:
       DEFAULT_LOGIN_METHOD: phone
       CAPTCHA_CODE_OVERRIDE: "0000"
       # Every port of this stack binds to loopback, so the demo verification
-      # code stays local. It only works outside production ENV.
+      # code stays local. It only works outside production ENV. The env template
+      # ships this variable empty, so an empty value also falls back to 1024.
       ENV: development
       UNIVERSAL_VERIFICATION_CODE: "${UNIVERSAL_VERIFICATION_CODE:-1024}"
       CREATOR_INTEGRATION_ENCRYPTION_KEY: "9KxIo7loUIAmGkQmxUHQWwLpyJBKdIIFxg9FgDtw9NI="

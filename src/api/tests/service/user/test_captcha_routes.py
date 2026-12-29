@@ -5,8 +5,12 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from threading import Barrier
+from unittest.mock import Mock
 
+import pytest
 from flasgger.utils import parse_docstring
+from flask import Flask
+from flaskr.service.user import captcha as captcha_service
 from PIL import Image
 
 
@@ -42,6 +46,28 @@ def _get_ticket(client: object, app: object) -> object:
     assert response.status_code == 200
     assert body["code"] == 0
     return body["data"]["captcha_ticket"]
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({"ENV": "development"}, "0000"),
+        ({"ENV": "testing"}, "0000"),
+        ({"ENV": "production"}, "AAAA"),
+        # Fail closed: missing, empty or unrecognized ENV counts as production.
+        ({}, "AAAA"),
+        ({"ENV": "", "MODE": "api"}, "AAAA"),
+        ({"ENV": "staging"}, "AAAA"),
+    ],
+)
+def test_captcha_override_applies_only_in_development_or_test(
+    monkeypatch: pytest.MonkeyPatch, config: dict, expected: str
+) -> None:
+    app = Flask(__name__)
+    app.config.update(config, CAPTCHA_CODE_OVERRIDE="0000")
+    monkeypatch.setattr(captcha_service, "_RANDOM", Mock(choice=lambda _codes: "A"))
+
+    assert captcha_service._generate_code(app) == expected
 
 
 def test_get_captcha_returns_image_payload(test_client: object, app: object) -> None:

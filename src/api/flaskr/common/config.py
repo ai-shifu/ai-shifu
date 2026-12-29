@@ -1396,8 +1396,10 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         name="CAPTCHA_CODE_OVERRIDE",
         default="",
         description=(
-            "Fixed image captcha code for local development and automated tests. "
-            "Ignored when ENV/MODE is production."
+            "Fixed image captcha code for local development and automated tests.\n"
+            "It takes effect only when ENV is a development or test value such as\n"
+            "development; any other value, including the default production,\n"
+            "ignores it."
         ),
         group="auth",
     ),
