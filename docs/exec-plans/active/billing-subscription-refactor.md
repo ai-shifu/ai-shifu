@@ -81,6 +81,8 @@ under "Out of scope" so it can be decided separately.
       (96 modules), Ruff and the architecture boundary, unit-of-work, UTC
       serialization, naive-UTC and Ruff policy checks pass.
       `check_repo_harness.py` was left to CI.
+- [x] 2026-12-29 19:12 CST: Batch 4: PR #3598 opened against `main`.
+- [ ] 2026-12-29 19:12 CST: Batch 4: PR #3598 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 5: split `checkout.py` and
       `subscriptions.py` by responsibility and remove the three-layer alias
       pattern. Not started.
@@ -356,7 +358,7 @@ under "Out of scope" so it can be decided separately.
   The PR also adds 97 regression test cases for the sites that use the
   status sets and for three changed branches no test ran. Merged as
   PR #3597.
-- Batch 4 (not merged): cycle arithmetic lives in
+- Batch 4 (PR #3598, not merged): cycle arithmetic lives in
   `cycles.py` (nine functions moved unchanged out of `queries.py`).
   Six loaders in `queries.py` replace 35 inline queries in 13 modules and
   six private loader functions with 16 callers. One wallet creation
