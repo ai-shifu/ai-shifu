@@ -1396,8 +1396,10 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         name="CAPTCHA_CODE_OVERRIDE",
         default="",
         description=(
-            "Fixed image captcha code for local development and automated tests. "
-            "Ignored when ENV/MODE is production."
+            "Fixed image captcha code for local development and automated tests.\n"
+            "It takes effect only when ENV is a development or test value such as\n"
+            "development; any other value, including the default production,\n"
+            "ignores it."
         ),
         group="auth",
     ),
@@ -1500,12 +1502,13 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
     "UNIVERSAL_VERIFICATION_CODE": EnvVar(
         name="UNIVERSAL_VERIFICATION_CODE",
         required=False,
-        example="1024",
         description=(
-            "Universal verification code for testing.\n"
-            "**SECURITY WARNING:** Do NOT set this in production environments.\n"
-            "If set, it will allow anyone to bypass verification.\n"
-            "Only use for local development or testing."
+            "Universal verification code for local development and testing.\n"
+            "**SECURITY WARNING:** While active, anyone who knows it can pass\n"
+            "verification for any account. It takes effect only when ENV is a\n"
+            "development or test value such as development; any other value,\n"
+            "including the default production, ignores it. Never enable it on\n"
+            "a publicly reachable instance."
         ),
         group="auth",
     ),
@@ -2883,6 +2886,22 @@ def get_explicit_env_override(key: str) -> str | None:
     instead of reading ``os.environ`` outside this module.
     """
     return os.environ.get(key)
+
+
+NON_PRODUCTION_ENVIRONMENT_NAMES = frozenset(
+    {"development", "dev", "testing", "test", "local"}
+)
+
+
+def is_production_environment(app: Flask) -> bool:
+    """Return whether the app must be treated as production.
+
+    Fails closed: only an explicit development or test ``ENV`` is
+    non-production, so an empty, unknown or misspelled value keeps
+    development-only shortcuts disabled.
+    """
+    environment = str(app.config.get("ENV") or "").strip().lower()
+    return environment not in NON_PRODUCTION_ENVIRONMENT_NAMES
 
 
 def get_redis_key_prefix(app: Flask | None = None) -> str:

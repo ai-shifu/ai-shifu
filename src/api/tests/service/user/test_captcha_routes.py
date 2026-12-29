@@ -2,11 +2,16 @@
 
 import base64
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from threading import Barrier
+from unittest.mock import Mock
 
+import pytest
 from flasgger.utils import parse_docstring
+from flask import Flask
+from flaskr.service.user import captcha as captcha_service
 from PIL import Image
 
 
@@ -42,6 +47,28 @@ def _get_ticket(client: object, app: object) -> object:
     assert response.status_code == 200
     assert body["code"] == 0
     return body["data"]["captcha_ticket"]
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({"ENV": "development"}, "0000"),
+        ({"ENV": "testing"}, "0000"),
+        ({"ENV": "production"}, "AAAA"),
+        # Fail closed: missing, empty or unrecognized ENV counts as production.
+        ({}, "AAAA"),
+        ({"ENV": "", "MODE": "api"}, "AAAA"),
+        ({"ENV": "staging"}, "AAAA"),
+    ],
+)
+def test_captcha_override_applies_only_in_development_or_test(
+    monkeypatch: pytest.MonkeyPatch, config: dict, expected: str
+) -> None:
+    app = Flask(__name__)
+    app.config.update(config, CAPTCHA_CODE_OVERRIDE="0000")
+    monkeypatch.setattr(captcha_service, "_RANDOM", Mock(choice=lambda _codes: "A"))
+
+    assert captcha_service._generate_code(app) == expected
 
 
 def test_get_captcha_returns_image_payload(test_client: object, app: object) -> None:
@@ -310,6 +337,7 @@ def test_console_send_sms_code_accepts_configured_universal_code_without_provide
         "send_sms_code_ali",
         lambda _app, _mobile, _code: None,
     )
+    monkeypatch.setitem(app.config, "ENV", "development")
     monkeypatch.setitem(app.config, "UNIVERSAL_VERIFICATION_CODE", "1024")
 
     response, body = _post_json(
@@ -352,3 +380,25 @@ def test_console_send_sms_code_normalizes_cn_prefix(
             .first()
         )
         assert record is not None
+
+
+@pytest.mark.parametrize(
+    ("env", "override", "warns"),
+    [
+        ("production", "secret-0000", True),
+        ("staging", "secret-0000", True),
+        ("testing", "secret-0000", False),
+        ("production", "", False),
+    ],
+)
+def test_startup_warns_when_the_fixed_code_is_ignored(
+    caplog: pytest.LogCaptureFixture, env: str, override: str, warns: bool
+) -> None:
+    app = Flask(__name__)
+    app.config.update(ENV=env, CAPTCHA_CODE_OVERRIDE=override)
+
+    with caplog.at_level(logging.WARNING):
+        captcha_service.log_captcha_override_status(app)
+
+    assert ("CAPTCHA_CODE_OVERRIDE is set but ignored" in caplog.text) is warns
+    assert "secret-0000" not in caplog.text
