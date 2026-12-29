@@ -587,6 +587,12 @@ still accepts the code while `ENV` is `production`. The development bundle,
 and a verification code, whatever `docker/.env` says, so step 5 does not switch
 the code off there. Use it only on your own machine.
 
+The fixed image captcha code, `CAPTCHA_CODE_OVERRIDE`, now follows the same
+rule. If an automated test environment sets it, set `ENV` there to
+`development`, `dev`, `testing`, `test` or `local`. With any other value, such
+as `staging`, or with an empty one, the API ignores the setting and generates
+random captcha codes.
+
 ## Upgrading existing profile-onboarding prompts for Spanish
 
 When upgrading an installation that already saved the profile-onboarding
