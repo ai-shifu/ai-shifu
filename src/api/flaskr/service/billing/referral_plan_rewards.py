@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
@@ -12,18 +12,36 @@ from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.util.datetime import now_utc
 from flaskr.util.uuid import generate_id
 
+from .consts import (
+    BILLING_ORDER_STATUS_PAID,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
+    BILLING_PRODUCT_STATUS_ACTIVE,
+    BILLING_PRODUCT_TYPE_PLAN,
+    BILLING_SUBSCRIPTION_STATUS_DRAFT,
+    BILLING_TRIAL_PRODUCT_BID,
+    BILLING_TRIAL_PRODUCT_CODE,
+    BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
+)
+from .models import (
+    BillingOrder,
+    BillingProduct,
+    BillingSubscription,
+    CreditLedgerEntry,
+    CreditWalletBucket,
+)
+from .queries import (
+    calculate_self_managed_billing_cycle_end,
+    calculate_self_managed_billing_cycle_end_after_boundary,
+    extract_order_metadata_datetime,
+    load_primary_active_subscription,
+)
+from .subscriptions import grant_paid_order_credits
+
 if TYPE_CHECKING:
     from datetime import datetime
 
     from flask import Flask
-
-    from .models import (
-        BillingOrder,
-        BillingProduct,
-        BillingSubscription,
-        CreditLedgerEntry,
-        CreditWalletBucket,
-    )
 
 _MANUAL_PROVIDER_NAME = "manual"
 _CHECKOUT_TYPE = "referral_invitation_reward"
@@ -72,26 +90,6 @@ class ReferralPlanRewardResult:
         }
 
 
-class _BillingModelsModule(Protocol):
-    BillingOrder: type[BillingOrder]
-    BillingProduct: type[BillingProduct]
-    BillingSubscription: type[BillingSubscription]
-    CreditLedgerEntry: type[CreditLedgerEntry]
-    CreditWalletBucket: type[CreditWalletBucket]
-
-
-class _BillingConstantsModule(Protocol):
-    BILLING_PRODUCT_TYPE_PLAN: int
-    BILLING_PRODUCT_STATUS_ACTIVE: int
-    BILLING_SUBSCRIPTION_STATUS_DRAFT: int
-    BILLING_ORDER_TYPE_SUBSCRIPTION_START: int
-    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL: int
-    BILLING_ORDER_STATUS_PAID: int
-    BILLING_TRIAL_PRODUCT_BID: str
-    BILLING_TRIAL_PRODUCT_CODE: str
-    BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG: str
-
-
 def _provider_reference(reward_bid: str) -> str:
     return f"referral-reward:{reward_bid}"
 
@@ -100,49 +98,32 @@ def _normalize_bid(value: object) -> str:
     return str(value or "").strip()
 
 
-def _billing_consts() -> _BillingConstantsModule:
-    from . import consts
-
-    return consts
-
-
-def _billing_models() -> _BillingModelsModule:
-    from . import models
-
-    return models
-
-
 def _load_reward_product(product_code: str) -> BillingProduct | None:
-    consts = _billing_consts()
-    models = _billing_models()
     return (
-        models.BillingProduct.query.filter(
-            models.BillingProduct.deleted == 0,
-            models.BillingProduct.product_code == str(product_code or "").strip(),
-            models.BillingProduct.product_type == consts.BILLING_PRODUCT_TYPE_PLAN,
-            models.BillingProduct.status == consts.BILLING_PRODUCT_STATUS_ACTIVE,
+        BillingProduct.query.filter(
+            BillingProduct.deleted == 0,
+            BillingProduct.product_code == str(product_code or "").strip(),
+            BillingProduct.product_type == BILLING_PRODUCT_TYPE_PLAN,
+            BillingProduct.status == BILLING_PRODUCT_STATUS_ACTIVE,
         )
-        .order_by(models.BillingProduct.id.desc())
+        .order_by(BillingProduct.id.desc())
         .first()
     )
 
 
 def _load_product_by_bid(product_bid: str) -> BillingProduct | None:
-    consts = _billing_consts()
-    models = _billing_models()
     return (
-        models.BillingProduct.query.filter(
-            models.BillingProduct.deleted == 0,
-            models.BillingProduct.product_bid == _normalize_bid(product_bid),
-            models.BillingProduct.product_type == consts.BILLING_PRODUCT_TYPE_PLAN,
+        BillingProduct.query.filter(
+            BillingProduct.deleted == 0,
+            BillingProduct.product_bid == _normalize_bid(product_bid),
+            BillingProduct.product_type == BILLING_PRODUCT_TYPE_PLAN,
         )
-        .order_by(models.BillingProduct.id.desc())
+        .order_by(BillingProduct.id.desc())
         .first()
     )
 
 
 def _is_trial_subscription_product(subscription: object, product: object) -> bool:
-    consts = _billing_consts()
     product_bid = _normalize_bid(getattr(product, "product_bid", ""))
     product_code = str(getattr(product, "product_code", "") or "").strip()
     product_metadata = (
@@ -156,9 +137,9 @@ def _is_trial_subscription_product(subscription: object, product: object) -> boo
         else {}
     )
     return (
-        product_bid == consts.BILLING_TRIAL_PRODUCT_BID
-        or product_code == consts.BILLING_TRIAL_PRODUCT_CODE
-        or bool(product_metadata.get(consts.BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG))
+        product_bid == BILLING_TRIAL_PRODUCT_BID
+        or product_code == BILLING_TRIAL_PRODUCT_CODE
+        or bool(product_metadata.get(BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG))
         or bool(subscription_metadata.get("trial_bootstrap"))
     )
 
@@ -168,92 +149,36 @@ def _load_existing_order(
     inviter_user_bid: str,
     reward_bid: str,
 ) -> object | None:
-    consts = _billing_consts()
-    models = _billing_models()
     return (
-        models.BillingOrder.query.filter(
-            models.BillingOrder.deleted == 0,
-            models.BillingOrder.creator_bid == inviter_user_bid,
-            models.BillingOrder.payment_provider == _MANUAL_PROVIDER_NAME,
-            models.BillingOrder.provider_reference_id
-            == _provider_reference(reward_bid),
-            models.BillingOrder.status == consts.BILLING_ORDER_STATUS_PAID,
+        BillingOrder.query.filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.creator_bid == inviter_user_bid,
+            BillingOrder.payment_provider == _MANUAL_PROVIDER_NAME,
+            BillingOrder.provider_reference_id == _provider_reference(reward_bid),
+            BillingOrder.status == BILLING_ORDER_STATUS_PAID,
         )
-        .order_by(models.BillingOrder.id.desc())
+        .order_by(BillingOrder.id.desc())
         .first()
     )
-
-
-def _load_primary_active_subscription(
-    creator_bid: str, *, as_of: datetime
-) -> BillingSubscription | None:
-    from .queries import load_primary_active_subscription
-
-    return load_primary_active_subscription(creator_bid, as_of=as_of)
-
-
-def _calculate_self_managed_billing_cycle_end(
-    product: object,
-    *,
-    cycle_start_at: datetime,
-) -> datetime | None:
-    from .queries import calculate_self_managed_billing_cycle_end
-
-    return calculate_self_managed_billing_cycle_end(
-        product,
-        cycle_start_at=cycle_start_at,
-    )
-
-
-def _calculate_self_managed_billing_cycle_end_after_boundary(
-    product: object,
-    *,
-    cycle_boundary_at: datetime,
-) -> datetime | None:
-    from .queries import calculate_self_managed_billing_cycle_end_after_boundary
-
-    return calculate_self_managed_billing_cycle_end_after_boundary(
-        product,
-        cycle_boundary_at=cycle_boundary_at,
-    )
-
-
-def _extract_order_metadata_datetime(metadata: object, key: str) -> datetime | None:
-    from .queries import extract_order_metadata_datetime
-
-    return extract_order_metadata_datetime(metadata, key)
-
-
-def _grant_paid_order_credits(app: Flask, order: object) -> bool:
-    from .subscriptions import grant_paid_order_credits
-
-    return grant_paid_order_credits(app, order)
-
-
-def _is_self_managed_billing_provider(provider_name: str) -> bool:
-    from .subscriptions import is_self_managed_billing_provider
-
-    return is_self_managed_billing_provider(provider_name)
 
 
 def _load_bucket_and_ledger(order: object) -> tuple[str, str]:
-    models = _billing_models()
     bucket = (
-        models.CreditWalletBucket.query.filter(
-            models.CreditWalletBucket.deleted == 0,
-            models.CreditWalletBucket.creator_bid == order.creator_bid,
-            models.CreditWalletBucket.source_bid == order.bill_order_bid,
+        CreditWalletBucket.query.filter(
+            CreditWalletBucket.deleted == 0,
+            CreditWalletBucket.creator_bid == order.creator_bid,
+            CreditWalletBucket.source_bid == order.bill_order_bid,
         )
-        .order_by(models.CreditWalletBucket.id.desc())
+        .order_by(CreditWalletBucket.id.desc())
         .first()
     )
     ledger = (
-        models.CreditLedgerEntry.query.filter(
-            models.CreditLedgerEntry.deleted == 0,
-            models.CreditLedgerEntry.creator_bid == order.creator_bid,
-            models.CreditLedgerEntry.source_bid == order.bill_order_bid,
+        CreditLedgerEntry.query.filter(
+            CreditLedgerEntry.deleted == 0,
+            CreditLedgerEntry.creator_bid == order.creator_bid,
+            CreditLedgerEntry.source_bid == order.bill_order_bid,
         )
-        .order_by(models.CreditLedgerEntry.id.desc())
+        .order_by(CreditLedgerEntry.id.desc())
         .first()
     )
     return (
@@ -276,7 +201,7 @@ def _validate_reward_product(
 
 
 def _cycle_end_from_start(product: object, cycle_start_at: datetime) -> datetime:
-    cycle_end_at = _calculate_self_managed_billing_cycle_end(
+    cycle_end_at = calculate_self_managed_billing_cycle_end(
         product,
         cycle_start_at=cycle_start_at,
     )
@@ -289,7 +214,7 @@ def _cycle_end_after_boundary(
     product: object,
     cycle_boundary_at: datetime,
 ) -> datetime:
-    cycle_end_at = _calculate_self_managed_billing_cycle_end_after_boundary(
+    cycle_end_at = calculate_self_managed_billing_cycle_end_after_boundary(
         product,
         cycle_boundary_at=cycle_boundary_at,
     )
@@ -312,19 +237,16 @@ def _latest_referral_renewal_cycle_end_after(
     subscription_bid: str,
     boundary_at: datetime,
 ) -> datetime | None:
-    consts = _billing_consts()
-    models = _billing_models()
     rows = (
-        models.BillingOrder.query.filter(
-            models.BillingOrder.deleted == 0,
-            models.BillingOrder.creator_bid == _normalize_bid(creator_bid),
-            models.BillingOrder.subscription_bid == _normalize_bid(subscription_bid),
-            models.BillingOrder.order_type
-            == consts.BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-            models.BillingOrder.status == consts.BILLING_ORDER_STATUS_PAID,
-            models.BillingOrder.payment_provider == _MANUAL_PROVIDER_NAME,
+        BillingOrder.query.filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.creator_bid == _normalize_bid(creator_bid),
+            BillingOrder.subscription_bid == _normalize_bid(subscription_bid),
+            BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+            BillingOrder.status == BILLING_ORDER_STATUS_PAID,
+            BillingOrder.payment_provider == _MANUAL_PROVIDER_NAME,
         )
-        .order_by(models.BillingOrder.id.asc())
+        .order_by(BillingOrder.id.asc())
         .all()
     )
     latest_cycle_end_at: datetime | None = None
@@ -332,7 +254,7 @@ def _latest_referral_renewal_cycle_end_after(
         if not _is_referral_reward_order(order):
             continue
         metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-        cycle_end_at = _extract_order_metadata_datetime(
+        cycle_end_at = extract_order_metadata_datetime(
             metadata,
             "renewal_cycle_end_at",
         )
@@ -373,9 +295,7 @@ def _resolve_order_shape(
     product: object,
     now: datetime,
 ) -> tuple[object, int, datetime, datetime, dict[str, object]]:
-    consts = _billing_consts()
-    models = _billing_models()
-    active_subscription = _load_primary_active_subscription(
+    active_subscription = load_primary_active_subscription(
         request.inviter_user_bid,
         as_of=now,
     )
@@ -391,11 +311,11 @@ def _resolve_order_shape(
     if active_subscription is None:
         cycle_start_at = now
         cycle_end_at = _cycle_end_from_start(product, cycle_start_at)
-        subscription = models.BillingSubscription(
+        subscription = BillingSubscription(
             subscription_bid=generate_id(None),
             creator_bid=request.inviter_user_bid,
             product_bid=product.product_bid,
-            status=consts.BILLING_SUBSCRIPTION_STATUS_DRAFT,
+            status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
             billing_provider=_MANUAL_PROVIDER_NAME,
             provider_subscription_id="",
             provider_customer_id="",
@@ -417,7 +337,7 @@ def _resolve_order_shape(
         metadata["applied_cycle_end_at"] = cycle_end_at.isoformat()
         return (
             subscription,
-            consts.BILLING_ORDER_TYPE_SUBSCRIPTION_START,
+            BILLING_ORDER_TYPE_SUBSCRIPTION_START,
             cycle_start_at,
             cycle_end_at,
             metadata,
@@ -441,20 +361,9 @@ def _resolve_order_shape(
     if current_product is not None:
         metadata["deferred_after_product_bid"] = current_product.product_bid
 
-    if current_product_bid == product.product_bid and _is_self_managed_billing_provider(
-        active_subscription.billing_provider
-    ):
-        return (
-            active_subscription,
-            consts.BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-            cycle_start_at,
-            cycle_end_at,
-            metadata,
-        )
-
     return (
         active_subscription,
-        consts.BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
         cycle_start_at,
         cycle_end_at,
         metadata,
@@ -468,8 +377,6 @@ def grant_referral_plan_reward(
 ) -> ReferralPlanRewardResult:
     """Grant one referral plan reward through billing order artifacts."""
     with app_context_scope(app), unit_of_work():
-        consts = _billing_consts()
-        models = _billing_models()
         normalized_reward_bid = _normalize_bid(request.reward_bid)
         normalized_inviter_user_bid = _normalize_bid(request.inviter_user_bid)
         if not normalized_reward_bid:
@@ -487,7 +394,7 @@ def grant_referral_plan_reward(
             reward_bid=normalized_reward_bid,
         )
         if existing_order is not None:
-            _grant_paid_order_credits(app, existing_order)
+            grant_paid_order_credits(app, existing_order)
 
             bucket_bid, ledger_bid = _load_bucket_and_ledger(existing_order)
             return ReferralPlanRewardResult(
@@ -520,7 +427,7 @@ def grant_referral_plan_reward(
         db.session.add(subscription)
         db.session.flush()
 
-        order = models.BillingOrder(
+        order = BillingOrder(
             bill_order_bid=generate_id(app),
             creator_bid=normalized_inviter_user_bid,
             order_type=order_type,
@@ -532,14 +439,14 @@ def grant_referral_plan_reward(
             payment_provider=_MANUAL_PROVIDER_NAME,
             channel=_MANUAL_PROVIDER_NAME,
             provider_reference_id=_provider_reference(normalized_reward_bid),
-            status=consts.BILLING_ORDER_STATUS_PAID,
+            status=BILLING_ORDER_STATUS_PAID,
             paid_at=now,
             metadata_json=metadata,
         )
         db.session.add(order)
         db.session.flush()
 
-        _grant_paid_order_credits(app, order)
+        grant_paid_order_credits(app, order)
 
         bucket_bid, ledger_bid = _load_bucket_and_ledger(order)
         return ReferralPlanRewardResult(

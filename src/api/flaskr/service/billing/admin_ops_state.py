@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.config.funcs import get_config, update_config
 
-from .primitives import normalize_bid
+from .primitives import normalize_bid, parse_json_object
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -89,7 +89,7 @@ def _admin_ops_lock(key: str) -> Iterator[None]:
 
 
 def _read_map(key: str) -> dict[str, object]:
-    payload = _load_json(get_config(key, "{}"))
+    payload = parse_json_object(get_config(key, "{}"))
     return payload if isinstance(payload, dict) else {}
 
 
@@ -102,11 +102,3 @@ def _write_map(app: Flask, key: str, value: dict[str, object]) -> None:
         remark="Admin billing operations state",
         updated_by=_ADMIN_OPS_OWNER_BID,
     )
-
-
-def _load_json(value: object) -> dict[str, object]:
-    try:
-        payload = json.loads(str(value or "{}"))
-    except (TypeError, ValueError, json.JSONDecodeError):
-        return {}
-    return payload if isinstance(payload, dict) else {}

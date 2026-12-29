@@ -357,17 +357,6 @@ class BillingDailyUsageMetricDTO(BillingBaseDTO):
 
 
 @register_schema_to_swagger
-class BillingDailyUsageMetricsPageDTO(BillingBaseDTO):
-    """Represent the billing daily usage metrics page API payload."""
-
-    items: list[BillingDailyUsageMetricDTO]
-    page: int
-    page_count: int
-    page_size: int
-    total: int
-
-
-@register_schema_to_swagger
 class BillingDailyLedgerSummaryDTO(BillingBaseDTO):
     """Represent the billing daily ledger summary API payload."""
 
@@ -379,17 +368,6 @@ class BillingDailyLedgerSummaryDTO(BillingBaseDTO):
     entry_count: int
     window_started_at: datetime | None
     window_ended_at: datetime | None
-
-
-@register_schema_to_swagger
-class BillingDailyLedgerSummaryPageDTO(BillingBaseDTO):
-    """Represent the billing daily ledger summary page API payload."""
-
-    items: list[BillingDailyLedgerSummaryDTO]
-    page: int
-    page_count: int
-    page_size: int
-    total: int
 
 
 @register_schema_to_swagger
@@ -425,27 +403,6 @@ class BillingOrderSummaryDTO(BillingBaseDTO):
     failure_message: str
     created_at: datetime | None
     paid_at: datetime | None = None
-
-
-@register_schema_to_swagger
-class BillingOrderDetailDTO(BillingOrderSummaryDTO):
-    """Represent the billing order detail API payload."""
-
-    metadata: dict[str, Any] | None = None
-    failure_code: str = ""
-    refunded_at: datetime | None = None
-    failed_at: datetime | None = None
-
-
-@register_schema_to_swagger
-class BillingOrdersPageDTO(BillingBaseDTO):
-    """Represent the billing orders page API payload."""
-
-    items: list[BillingOrderSummaryDTO]
-    page: int
-    page_count: int
-    page_size: int
-    total: int
 
 
 @register_schema_to_swagger

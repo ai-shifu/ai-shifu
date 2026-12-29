@@ -37,7 +37,7 @@ from .entitlements import (
     resolve_creator_entitlement_state,
     serialize_creator_entitlements,
 )
-from .primitives import normalize_bid
+from .primitives import normalize_bid, parse_json_object
 
 if TYPE_CHECKING:
     from werkzeug.datastructures import FileStorage
@@ -226,7 +226,9 @@ def build_admin_creator_customization_draft(
             return _empty_admin_creator_customization_draft(
                 creator_mobile=creator_mobile
             )
-        payload = _load_json(value.get_sass_config(owner_bid, draft_key, default="{}"))
+        payload = parse_json_object(
+            value.get_sass_config(owner_bid, draft_key, default="{}")
+        )
         return _normalize_admin_creator_customization_draft(
             payload,
             creator_mobile=creator_mobile,
@@ -592,7 +594,7 @@ def resolve_creator_branding(creator_bid: str) -> dict[str, str]:
     value = funcs.get_sass_config(
         normalize_bid(creator_bid), BRANDING_KEY, default="{}"
     )
-    payload = _load_json(value)
+    payload = parse_json_object(value)
     resolved = {
         "logo_wide_url": str(payload.get("logo_wide_url") or ""),
         "logo_square_url": str(payload.get("logo_square_url") or ""),
@@ -910,7 +912,7 @@ def _load_integration_record(
     value = _saas_funcs().get_saas_user_config_value_by_bid(app, integration_bid)
     if value is None:
         raise_param_error("integration_bid")
-    record = _load_json(value)
+    record = parse_json_object(value)
     if expected_provider and record.get("provider") != expected_provider:
         raise_param_error("provider")
     if (
@@ -1590,14 +1592,6 @@ def _saas_model() -> type[_SaasUserConfigModel]:
     return import_module(
         "flaskr.plugins.ai_shifu_saas_plugin.src.service.config.models"
     ).SaasUserConfig
-
-
-def _load_json(value: object) -> dict[str, object]:
-    try:
-        payload = json.loads(str(value or "{}"))
-    except (TypeError, ValueError, json.JSONDecodeError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
 
 
 def _dump_json(value: dict[str, object]) -> str:

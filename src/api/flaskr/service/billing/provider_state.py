@@ -34,8 +34,6 @@ from .paid_side_effects import (
 from .payment_policy import is_manual_payment_provider
 from .primitives import coerce_datetime as _coerce_datetime
 from .primitives import normalize_bid as _normalize_bid
-from .primitives import normalize_json_object as _normalize_json_object
-from .primitives import normalize_json_value as _normalize_json_value
 from .queries import (
     extract_order_metadata_datetime as _extract_order_metadata_datetime,
 )
@@ -45,10 +43,10 @@ from .queries import (
 from .queries import (
     load_subscription_renewal_order_by_cycle as _load_subscription_renewal_order_by_cycle,
 )
+from .subscriptions import merge_provider_metadata as _merge_provider_metadata
 from .subscriptions import (
     sync_subscription_lifecycle_events as _sync_subscription_lifecycle_events,
 )
-from .value_objects import JsonObjectMap
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -575,30 +573,6 @@ def _record_subscription_provider_event(
     ).to_metadata_json()
 
 
-def _merge_provider_metadata(
-    *,
-    existing: object,
-    provider: str,
-    source: str,
-    event_type: str,
-    payload: dict[str, object],
-    event_time: datetime | None,
-) -> JsonObjectMap:
-    if isinstance(existing, JsonObjectMap):
-        metadata = existing.copy()
-    elif isinstance(existing, dict):
-        metadata = JsonObjectMap(values=dict(existing))
-    else:
-        metadata = JsonObjectMap()
-    metadata["provider"] = provider
-    metadata["latest_source"] = source
-    metadata["latest_event_type"] = event_type
-    metadata["latest_provider_payload"] = _normalize_json_value(payload)
-    if event_time is not None:
-        metadata["latest_event_time"] = event_time.isoformat()
-    return _normalize_json_object(metadata)
-
-
 def _extract_provider_event_time(payload: object) -> datetime | None:
     if not isinstance(payload, dict):
         return None
@@ -653,8 +627,6 @@ resolve_stripe_paid_currency = extract_stripe_paid_currency
 apply_billing_subscription_provider_update = _apply_billing_subscription_provider_update
 apply_subscription_checkout_success = _apply_subscription_checkout_success
 apply_subscription_checkout_failure = _apply_subscription_checkout_failure
-merge_provider_metadata = _merge_provider_metadata
-extract_provider_event_time = _extract_provider_event_time
 coerce_datetime = _coerce_datetime
 is_stripe_checkout_paid = _is_stripe_checkout_paid
 normalize_bid = _normalize_bid

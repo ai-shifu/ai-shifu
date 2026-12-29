@@ -60,7 +60,6 @@ from .consts import (
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_REFUNDED,
     BILLING_ORDER_STATUS_TIMEOUT,
-    BILLING_ORDER_TYPE_LABELS,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
@@ -144,9 +143,6 @@ from .provider_state import (
     is_stripe_checkout_paid as _is_stripe_checkout_paid,
 )
 from .provider_state import (
-    merge_provider_metadata as _merge_provider_metadata,
-)
-from .provider_state import (
     resolve_stripe_paid_amount as _resolve_stripe_paid_amount,
 )
 from .provider_state import (
@@ -162,11 +158,14 @@ from .queries import (
     calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
 )
 from .queries import (
+    load_billing_product_by_bid as _load_billing_product_by_bid,
+)
+from .queries import (
     load_primary_active_subscription as _load_primary_active_subscription,
 )
 from .queries import normalize_payment_provider_hint as _normalize_payment_provider_hint
-from .subscriptions import (
-    load_billing_product_by_bid as _load_billing_product_by_bid,
+from .serializers import (
+    resolve_billing_order_payment_mode as _resolve_billing_order_payment_mode,
 )
 from .subscriptions import (
     load_effective_topup_subscription as _load_effective_topup_subscription,
@@ -174,6 +173,7 @@ from .subscriptions import (
 from .subscriptions import (
     load_subscription_by_bid as _load_subscription_by_bid,
 )
+from .subscriptions import merge_provider_metadata as _merge_provider_metadata
 from .subscriptions import (
     sync_subscription_lifecycle_events as _sync_subscription_lifecycle_events,
 )
@@ -2225,22 +2225,6 @@ def _load_catalog_product(product_bid: str, expected_type: int) -> BillingProduc
     return product
 
 
-def _load_owned_subscription(
-    creator_bid: str,
-    subscription_bid: str,
-) -> BillingSubscription:
-    query = BillingSubscription.query.filter(
-        BillingSubscription.deleted == 0,
-        BillingSubscription.creator_bid == creator_bid,
-    )
-    if subscription_bid:
-        query = query.filter(BillingSubscription.subscription_bid == subscription_bid)
-    subscription = query.order_by(BillingSubscription.created_at.desc()).first()
-    if subscription is None:
-        raise_error("server.order.orderNotFound")
-    return subscription
-
-
 @dataclass(frozen=True)
 class _ProviderCheckoutRequest:
     """Everything the provider call and the write-back need.
@@ -2777,13 +2761,6 @@ def _persist_billing_native_raw_snapshot(
         metadata=metadata,
     )
     db.session.add(snapshot)
-
-
-def _resolve_billing_order_payment_mode(order: BillingOrder) -> str:
-    order_label = BILLING_ORDER_TYPE_LABELS.get(int(order.order_type or 0), "manual")
-    if order_label.startswith("subscription_"):
-        return "subscription"
-    return "one_time"
 
 
 def _resolve_checkout_product_name(product: BillingProduct) -> str:
@@ -3392,8 +3369,6 @@ def _load_billing_order_for_native_event(
 load_billing_order_for_stripe_event = _load_billing_order_for_stripe_event
 load_billing_subscription_for_stripe_event = _load_billing_subscription_for_stripe_event
 load_billing_order_for_native_event = _load_billing_order_for_native_event
-resolve_billing_order_provider_reference_type = (
-    _resolve_billing_order_provider_reference_type
-)
 persist_billing_stripe_raw_snapshot = _persist_billing_stripe_raw_snapshot
 persist_billing_native_raw_snapshot = _persist_billing_native_raw_snapshot
+resolve_native_billing_order_status = _resolve_native_billing_order_status

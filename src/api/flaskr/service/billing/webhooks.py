@@ -8,13 +8,9 @@ from typing import TYPE_CHECKING, Any
 from flaskr.dao import uow
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.common.native_payment_status import (
-    NATIVE_PAYMENT_STATE_CANCELED,
-    NATIVE_PAYMENT_STATE_FAILED,
-    NATIVE_PAYMENT_STATE_PAID,
     extract_native_paid_amount,
     extract_native_trade_payload,
     extract_native_trade_status,
-    resolve_native_payment_state,
 )
 
 from .checkout import (
@@ -31,6 +27,9 @@ from .checkout import (
 )
 from .checkout import (
     persist_billing_stripe_raw_snapshot as _persist_billing_stripe_raw_snapshot,
+)
+from .checkout import (
+    resolve_native_billing_order_status as _resolve_native_billing_order_status,
 )
 from .consts import (
     BILLING_ORDER_STATUS_CANCELED,
@@ -102,12 +101,6 @@ _STRIPE_SUBSCRIPTION_EVENT_TYPES = {
     "customer.subscription.created",
     "customer.subscription.updated",
     "customer.subscription.deleted",
-}
-
-_BILLING_STATUS_BY_NATIVE_STATE = {
-    NATIVE_PAYMENT_STATE_PAID: BILLING_ORDER_STATUS_PAID,
-    NATIVE_PAYMENT_STATE_CANCELED: BILLING_ORDER_STATUS_CANCELED,
-    NATIVE_PAYMENT_STATE_FAILED: BILLING_ORDER_STATUS_FAILED,
 }
 
 
@@ -405,7 +398,9 @@ def apply_billing_native_notification(
             message = "Billing native payment amount mismatch"
             raise RuntimeError(message)
 
-        target_status = _native_target_status(normalized_provider, trade_payload)
+        target_status = _resolve_native_billing_order_status(
+            normalized_provider, trade_payload
+        )
         order_update = _apply_billing_order_provider_update(
             order,
             provider=normalized_provider,
@@ -454,12 +449,6 @@ def apply_billing_native_notification(
             order_no=provider_attempt_id or None,
             status_code=200,
         )
-
-
-def _native_target_status(provider: str, payload: dict[str, object]) -> int | None:
-    return _BILLING_STATUS_BY_NATIVE_STATE.get(
-        resolve_native_payment_state(provider, payload)
-    )
 
 
 def _native_raw_snapshot_status(
