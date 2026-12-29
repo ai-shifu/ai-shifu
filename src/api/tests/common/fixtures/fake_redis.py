@@ -162,6 +162,10 @@ class FakeRedis:
                 self.delete(failure_key)
         return failures
 
+    def persist(self, key: str) -> bool:
+        """Remove the timeout only from an existing, unexpired key."""
+        return self.exists(key) == 1 and self._expires.pop(key, None) is not None
+
     def ttl(self, key: str) -> int:
         if key not in self._store:
             return -2

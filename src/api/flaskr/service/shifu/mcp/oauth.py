@@ -14,18 +14,23 @@ from flask import Flask, Response, jsonify, redirect, request
 from flask.typing import ResponseReturnValue
 from flaskr.common.http import bypass_token_validation, sensitive_body
 from flaskr.dao import get_redis_client
+from itsdangerous import BadData, URLSafeSerializer
 from redis import Redis
 from redis.exceptions import RedisError
 
 PUBLIC_CLIENT_AUTH = "none"
 WORKBUDDY_CLIENT_NAMES = {"WorkBuddy Connector", "CodeBuddy"}
+LOOPBACK_HOSTS = {"127.0.0.1": "127.0.0.1", "::1": "[::1]"}
 DISCOVERY_PATH = "/api/mcp/oauth/protected-resource"
 BEARER_TYPE = "Bearer"
 SCOPES = ("courses:read", "courses:write", "courses:publish", "analytics:read")
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 86400
-REGISTRATION_TTL = REFRESH_TTL
+MAX_REDIRECTS = 8
+CLIENT_PREFIX = "mcp1."
+# Only the compatibility cache ages out. Authorization verifies signed IDs directly.
+REGISTRATION_CACHE_TTL = 30 * 86400
 REGISTRATION_WINDOW = 3600
 NEW_CLIENTS_PER_WINDOW = 120
 PUBLIC_OAUTH_BROWSER_ENDPOINTS = frozenset(
@@ -39,6 +44,7 @@ PUBLIC_OAUTH_BROWSER_ENDPOINTS = frozenset(
 )
 
 
+INVALID_CLIENT = "invalid_client"
 INVALID_GRANT = "invalid_grant"
 INVALID_REQUEST = "invalid_request"
 TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
@@ -92,7 +98,7 @@ def _db() -> Redis:
 def _read(app: Flask, kind: str, token: str) -> dict:
     raw = _db().get(_key(app, kind, token))
     if not raw:
-        raise GrantError(INVALID_GRANT)
+        raise GrantError(INVALID_CLIENT if kind == "client" else INVALID_GRANT)
     return json.loads(raw)
 
 
@@ -149,12 +155,35 @@ def is_allowed_browser_origin(app: Flask, origin: str) -> bool:
     )
 
 
+def _matches_callback_host(host: str, patterns: set[str]) -> bool:
+    """Accept a DNS name or a complete subdomain of a trusted suffix."""
+    # Validate a fully qualified name without its root dot. Keep the dot
+    # for policy comparison so operators must explicitly allow that spelling.
+    dns_name = host.removesuffix(".")
+    if len(dns_name) > 253 or not all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in dns_name.split(".")
+    ):
+        return False
+    return any(
+        host.endswith(pattern[1:]) if pattern.startswith("*.") else host == pattern
+        for pattern in (item.lower() for item in patterns)
+    )
+
+
 def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
     if any(char.isspace() or ord(char) < 32 or char == "\\" for char in uri):
         return False
     try:
+        # JSON can contain unpaired surrogates that cannot form a callback digest.
+        uri.encode("utf-8")
         parsed = urlsplit(uri)
-        if not parsed.hostname or parsed.username or parsed.password or "#" in uri:
+        if (
+            not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or "#" in uri
+        ):
             return False
         if any(
             key in {"code", "state", "error"}
@@ -174,19 +203,81 @@ def _allowed_callback(app: Flask, uri: str, client_name: str = "") -> bool:
                 and not parsed.query
             )
         return parsed.scheme == "https" or (
-            parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"}
+            parsed.scheme == "http" and parsed.hostname in LOOPBACK_HOSTS
+        )
+    host = parsed.hostname
+    hosts = _config_list(app, "MCP_OAUTH_REDIRECT_HOSTS")
+    if host in LOOPBACK_HOSTS:
+        literal = LOOPBACK_HOSTS[host]
+        return (
+            parsed.scheme == "http"
+            and literal in hosts
+            and port is not None
+            and port > 0
+            and parsed.netloc == f"{literal}:{port}"
         )
     if (
-        client_name not in WORKBUDDY_CLIENT_NAMES
-        or parsed.scheme != "https"
-        or port not in (None, 443)
+        parsed.scheme != "https"
+        or not parsed.netloc.isascii()
+        or parsed.netloc.lower() not in {host, f"{host}:443"}
     ):
         return False
-    host = parsed.hostname
-    return any(
-        host.endswith(pattern[1:]) if pattern.startswith("*.") else host == pattern
-        for pattern in _config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS")
+    return _matches_callback_host(host, hosts)
+
+
+def _legacy_client_id(name: str, uris: list[str]) -> str:
+    """Preserve the original identifier for clients registered before the upgrade."""
+    return hashlib.sha256(json.dumps([name, sorted(set(uris))]).encode()).hexdigest()
+
+
+def _client_serializer(app: Flask) -> URLSafeSerializer:
+    # The signature binds the registration to one resource, with no timestamp.
+    return URLSafeSerializer(
+        app.config["SECRET_KEY"],
+        salt=f"course-mcp-client-v1:{resource(app)}",
+        signer_kwargs={"digest_method": hashlib.sha256},
     )
+
+
+def _callback_digest(uri: str) -> str:
+    return urlsafe_b64encode(hashlib.sha256(uri.encode()).digest()).decode().rstrip("=")
+
+
+def _signed_client_id(app: Flask, name: str, uris: list[str]) -> str:
+    # Keep arbitrary names and callback URLs out of public IDs. Only the two
+    # host labels used by the callback policy need to be recovered verbatim.
+    registration = {
+        "name": name if name in WORKBUDDY_CLIENT_NAMES else "",
+        "identity": _legacy_client_id(name, uris),
+        "callbacks": sorted({_callback_digest(uri) for uri in uris}),
+    }
+    return CLIENT_PREFIX + _client_serializer(app).dumps(registration)
+
+
+def _registered_client_name(app: Flask, client: str, uri: str) -> str:
+    """Verify exact membership before applying the current callback policy."""
+    if client.startswith(CLIENT_PREFIX) and len(client) <= 1024 and client.isascii():
+        try:
+            registration = _client_serializer(app).loads(client[len(CLIENT_PREFIX) :])
+        except BadData as exc:
+            raise GrantError(INVALID_CLIENT) from exc
+        if _callback_digest(uri) in registration["callbacks"]:
+            return registration["name"]
+    elif re.fullmatch(r"[a-f0-9]{64}", client):
+        registered = _read(app, "client", client)
+        if uri in registered["uris"]:
+            return registered.get("name", "")
+    raise GrantError(INVALID_CLIENT)
+
+
+def _registration_response(client: str, uris: list[str]) -> ResponseReturnValue:
+    return jsonify(
+        client_id=client,
+        redirect_uris=uris,
+        token_endpoint_auth_method=PUBLIC_CLIENT_AUTH,
+        grant_types=["authorization_code", "refresh_token"],
+        response_types=["code"],
+    ), 201
 
 
 def _redirect_uri(uri: str, **params: str) -> str:
@@ -283,7 +374,7 @@ def register_oauth(app: Flask) -> None:
             raise GrantError(msg)
         if (
             not isinstance(uris, list)
-            or not 1 <= len(uris) <= 8
+            or not 1 <= len(uris) <= MAX_REDIRECTS
             or not all(
                 isinstance(uri, str)
                 and len(uri) <= 512
@@ -296,13 +387,20 @@ def register_oauth(app: Flask) -> None:
         if data.get("token_endpoint_auth_method", "none") != "none":
             msg = "invalid_client_metadata"
             raise GrantError(msg)
-        # Public clients have no secret; identical approved callbacks share a stable id.
-        client = hashlib.sha256(
-            json.dumps([client_name, sorted(set(uris))]).encode()
-        ).hexdigest()
         cache = _db()
+        record = json.dumps({"uris": uris, "name": client_name})
+        legacy = _legacy_client_id(client_name, uris)
+        # Preserve existing legacy IDs without creating permanent keys.
+        has_legacy = cache.set(_key(app, "client", legacy), record, xx=True)
+        client = _signed_client_id(app, client_name, uris)
         client_key = _key(app, "client", client)
-        if not cache.exists(client_key):
+        # An older replica may have registered the same callbacks after us.
+        # A recent grant can outlive the signed ID's compatibility copy.
+        if not (
+            cache.exists(client_key) or cache.exists(_key(app, "signed-grant", client))
+        ):
+            if has_legacy:
+                return _registration_response(legacy, uris)
             window = int(time.time()) // REGISTRATION_WINDOW
             budget_key = _key(app, "registration-window", str(window))
             cache.set(budget_key, 0, nx=True, ex=2 * REGISTRATION_WINDOW)
@@ -312,18 +410,9 @@ def register_oauth(app: Flask) -> None:
                     429,
                     {"Retry-After": str(REGISTRATION_WINDOW)},
                 )
-        cache.setex(
-            client_key,
-            REGISTRATION_TTL,
-            json.dumps({"uris": uris, "name": client_name}),
-        )
-        return jsonify(
-            client_id=client,
-            redirect_uris=uris,
-            token_endpoint_auth_method=PUBLIC_CLIENT_AUTH,
-            grant_types=["authorization_code", "refresh_token"],
-            response_types=["code"],
-        ), 201
+        # Older replicas can still authorize a newly issued ID during rollout.
+        cache.setex(client_key, REGISTRATION_CACHE_TTL, record)
+        return _registration_response(client, uris)
 
     @app.get("/api/mcp/oauth/authorize")
     @bypass_token_validation
@@ -332,13 +421,9 @@ def register_oauth(app: Flask) -> None:
     def course_mcp_authorize() -> ResponseReturnValue:
         args = request.args
         client, uri = args.get("client_id", ""), args.get("redirect_uri", "")
-        registered = _read(app, "client", client)
-        client_name = registered.get("name", "")
-        if uri not in registered["uris"] or not _allowed_callback(
-            app, uri, client_name
-        ):
-            msg = "invalid_client"
-            raise GrantError(msg)
+        client_name = _registered_client_name(app, client, uri)
+        if not _allowed_callback(app, uri, client_name):
+            raise GrantError(INVALID_CLIENT)
         scopes = args.get("scope", " ".join(SCOPES)).split()
         challenge = args.get("code_challenge", "")
         state = args.get("state")
@@ -358,12 +443,8 @@ def register_oauth(app: Flask) -> None:
             if state is not None:
                 parameters["state"] = state
             return redirect(_redirect_uri(uri, **parameters), code=302)
-        _db().set(
-            _key(app, "client", client),
-            json.dumps(registered),
-            xx=True,
-            ex=REGISTRATION_TTL,
-        )
+        if not client.startswith(CLIENT_PREFIX):
+            _db().persist(_key(app, "client", client))
         browser = secrets.token_urlsafe(32)
         browser_digest = hashlib.sha256(browser.encode()).hexdigest()
         ticket = _issue(
@@ -406,6 +487,11 @@ def register_oauth(app: Flask) -> None:
             hashlib.sha256(cookie.encode()).hexdigest(), pending["browser"]
         ):
             raise GrantError(INVALID_REQUEST)
+        # Configuration may have changed while the consent page was open.
+        if not _allowed_callback(
+            app, pending["redirect"], pending.get("client_name", "")
+        ):
+            raise GrantError(INVALID_CLIENT)
         if request.method == "GET":
             callback = urlsplit(pending["redirect"])
             return jsonify(
@@ -501,6 +587,10 @@ def register_oauth(app: Flask) -> None:
                 raise
             if not _db().set(family_key, "{}", xx=True, ex=REFRESH_TTL):
                 raise GrantError(INVALID_GRANT)
+            if data["client"].startswith(CLIENT_PREFIX):
+                # Prefer this ID on repeat registration for the lifetime of
+                # the newest grant. Older grants must not shorten this window.
+                _db().setex(_key(app, "signed-grant", data["client"]), REFRESH_TTL, "1")
             data.pop("challenge")
             data["family"] = family
         else:
@@ -540,7 +630,7 @@ def register_oauth(app: Flask) -> None:
         }:
             if not (
                 _config_list(app, "MCP_OAUTH_REDIRECT_URIS")
-                or _config_list(app, "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS")
+                or _config_list(app, "MCP_OAUTH_REDIRECT_HOSTS")
             ):
                 return jsonify(error="temporarily_unavailable"), 503
             try:

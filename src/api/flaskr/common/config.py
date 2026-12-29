@@ -1290,10 +1290,10 @@ Example: mysql://username:password@hostname:3306/database_name?charset=utf8mb4""
         description="Exact approved OAuth callback URIs for course MCP clients, comma separated. Supports HTTPS, HTTP loopback, and WorkBuddy desktop MCP deep links.",
         group="auth",
     ),
-    "MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS": EnvVar(
-        name="MCP_OAUTH_WORKBUDDY_REDIRECT_HOSTS",
+    "MCP_OAUTH_REDIRECT_HOSTS": EnvVar(
+        name="MCP_OAUTH_REDIRECT_HOSTS",
         default="",
-        description="Approved HTTPS WorkBuddy callback hosts for WorkBuddy Connector and CodeBuddy, comma separated. Prefix a domain with *. to match subdomains. An empty value disables this policy.",
+        description="Trusted callback hosts for all course MCP clients, comma separated. Use example.com or *.example.com for HTTPS, and 127.0.0.1 or [::1] for HTTP loopback with an explicit port. Trust all paths on each listed host.",
         group="auth",
     ),
     "MCP_PUBLIC_ORIGIN": EnvVar(
