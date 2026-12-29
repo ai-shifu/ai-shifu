@@ -101,6 +101,51 @@ Source owners are `src/api/flaskr/service/billing/checkout.py` and `consts.py`.
 Existing checks are `test_billing_write_routes_subscription_lifecycle.py` and
 `test_checkout_provider_boundary.py` under `src/api/tests/service/billing/`.
 
+### Billing subscription audit follow-ups
+
+Owner: billing backend and product. Transferred from the active
+[billing subscription refactor plan](active/billing-subscription-refactor.md),
+which is behavior-preserving and therefore does not fix or decide these. Each
+item needs its own pull request; none is confirmed as a production defect yet.
+
+Suspected defects, to confirm before fixing:
+
+- `src/api/flaskr/service/referral/reward_queue.py` reads the
+  `billing_subscription_bid` key from `reward.billing_artifacts`, while
+  `ReferralPlanRewardResult.to_dict` in
+  `src/api/flaskr/service/billing/referral_plan_rewards.py` serializes
+  `subscription_bid`. The reader falls back to the order's subscription, which
+  can hide a mismatch. Next evidence: the keys actually stored by
+  `src/api/flaskr/service/referral/service.py`, and a reward whose order
+  lookup misses.
+- `checkout_type` `"manual_grant"` is written both by the CLI plan grant
+  (`cli.py`) and by manual credit grants (`manual_credit_grants.py`), and
+  `credit_grant_allocation_views.py` maps it to no asset kind. Next evidence:
+  how a CLI-granted plan is classified in the allocation view.
+- `subscriptions.py` treats `checkout_type` `"cache_overcharge_bonus_plan"`
+  as a deferred compensation renewal, but only a test writes that value in
+  this repository. Next evidence: whether an operational script or historical
+  data writes it; otherwise the branch is dead.
+- The referral reward queue and `queries.py` may read the
+  `applied_cycle_*` and `renewal_cycle_*` metadata keys in opposite order.
+  Reported by the audit and not yet verified against the code.
+
+Behavior-changing consolidations that need a product decision first:
+
+- The "active subscription" status sets (with and without `draft`) used by
+  billing, trials, notifications, serializers and account cancellation.
+- The two upgrade rules: `plan_tier` in checkout against bare `sort_order` in
+  the operator and CLI grant paths.
+- The two serializations of cycle timestamps in order metadata
+  (`isoformat()` in `renewal.py` against `to_utc_iso()` elsewhere). Checkout
+  reuse compares these values as raw strings, so unifying them is not a
+  mechanical change.
+- Notification side effects that differ between the paid, operator, CLI,
+  referral and trial grant paths, and the CLI grant flow that reimplements the
+  operator grant with different behavior.
+- The domestic and global web checkout flows, which differ in analytics,
+  deduplication and cache refresh.
+
 ## Completed Debt and Evidence
 
 The July inventory is preserved at `docs/history/backend-inventory-2026-07.md`.

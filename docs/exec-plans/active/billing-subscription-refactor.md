@@ -28,22 +28,25 @@ under "Out of scope" so it can be decided separately.
       translation usage check clean; architecture boundary check passed).
       18 files, 138 insertions, 808 deletions. Committed on
       `sunner/subscription-plan-refactor-f6b2db`.
-- [ ] Batch 1: pull request and review.
-- [ ] Batch 2: backend de-duplication (verbatim copies, dead code, plain
-      imports in `referral_plan_rewards.py`). Not started; needs owner
-      go-ahead and should wait for or stack on PR #3590.
-- [ ] Batch 3: name the implicit contracts (status sets, `checkout_type`
-      values, metadata keys, provider names) as constants. Not started.
-- [ ] Batch 4: one home for cycle arithmetic and for product, wallet and
-      ledger loaders; factories for manually created subscription rows and
-      orders. Not started.
-- [ ] Batch 5: split `checkout.py` and `subscriptions.py` by responsibility
-      and remove the three-layer alias pattern. Not started.
-- [ ] Batch 6: layering (writes to subscriptions from outside the billing
-      module, the write in `read_models.py`, orchestration in `routes.py`).
-      Not started.
-- [ ] Batch 7: web structure (pure CTA decision function, checkout state
-      hooks). Not started.
+- [ ] 2026-12-29 13:01 CST: Batch 1: PR #3593 is open; review and merge
+      pending.
+- [ ] 2026-12-29 12:29 CST: Batch 2: backend de-duplication (verbatim
+      copies, dead code, plain imports in `referral_plan_rewards.py`). Not
+      started; needs owner go-ahead and should wait for or stack on PR #3590.
+- [ ] 2026-12-29 12:29 CST: Batch 3: name the implicit contracts (status
+      sets, `checkout_type` values, metadata keys, provider names) as
+      constants. Not started.
+- [ ] 2026-12-29 12:29 CST: Batch 4: one home for cycle arithmetic and for
+      product, wallet and ledger loaders; factories for manually created
+      subscription rows and orders. Not started.
+- [ ] 2026-12-29 12:29 CST: Batch 5: split `checkout.py` and
+      `subscriptions.py` by responsibility and remove the three-layer alias
+      pattern. Not started.
+- [ ] 2026-12-29 12:29 CST: Batch 6: layering (writes to subscriptions from
+      outside the billing module, the write in `read_models.py`,
+      orchestration in `routes.py`). Not started.
+- [ ] 2026-12-29 12:29 CST: Batch 7: web structure (pure CTA decision
+      function, checkout state hooks). Not started.
 
 ## Surprises & Discoveries
 
@@ -136,13 +139,15 @@ that later batches move code that is already de-duplicated and named:
 7. Web structure. Add characterization tests for the plan CTA decision first.
 
 Out of scope for every batch, because each changes observable behavior or
-needs a product decision: merging the two "active subscription" status sets,
+needs a product decision: merging the "active subscription" status sets,
 unifying the two upgrade rules (`plan_tier` against bare `sort_order`),
 unifying metadata timestamp formats, unifying notification side effects across
 grant paths, merging the domestic and global checkout flows, merging the CLI
-and operator grant flows, and the suspected defects found during the audit
-(for example `reward_queue.py` reading `billing_subscription_bid` where the
-writer stores `subscription_bid`).
+and operator grant flows, and the suspected defects found during the audit.
+These are transferred to
+[Billing subscription audit follow-ups](../tech-debt-tracker.md#billing-subscription-audit-follow-ups)
+in the tech debt tracker, which stays their destination after this plan
+closes.
 
 ## Concrete Steps
 
