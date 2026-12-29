@@ -18,6 +18,8 @@ from flaskr.service.billing.api import (
     quantize_credit_amount as _quantize_credit_amount,
 )
 from flaskr.service.billing.consts import (
+    BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
     CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT,
     CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
     CREDIT_LEDGER_ENTRY_TYPE_EXPIRE,
@@ -511,8 +513,12 @@ def get_operator_user_credits(
                 latest_order = aliased(BillingOrder)
                 checkout_type_expr = db.func.lower(
                     db.func.coalesce(
-                        CreditLedgerEntry.metadata_json["checkout_type"].as_string(),
-                        latest_order.metadata_json["checkout_type"].as_string(),
+                        CreditLedgerEntry.metadata_json[
+                            BILLING_METADATA_CHECKOUT_TYPE_KEY
+                        ].as_string(),
+                        latest_order.metadata_json[
+                            BILLING_METADATA_CHECKOUT_TYPE_KEY
+                        ].as_string(),
                         "",
                     )
                 )
@@ -534,9 +540,13 @@ def get_operator_user_credits(
                     grant_source
                     == OPERATOR_USER_CREDIT_FILTER_GRANT_SOURCE_TRIAL_SUBSCRIPTION
                 ):
-                    query = query.filter(checkout_type_expr == "trial_bootstrap")
+                    query = query.filter(
+                        checkout_type_expr == BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP
+                    )
                 else:
-                    query = query.filter(checkout_type_expr != "trial_bootstrap")
+                    query = query.filter(
+                        checkout_type_expr != BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP
+                    )
         elif has_consume_sub_filter:
             latest_usage_subquery = _build_latest_bill_usage_record_subquery(
                 usage_bids=consume_source_bids

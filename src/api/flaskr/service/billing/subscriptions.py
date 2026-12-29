@@ -19,6 +19,11 @@ from .bucket_categories import (
     resolve_credit_bucket_priority,
 )
 from .consts import (
+    BILLING_CHECKOUT_TYPE_CACHE_OVERCHARGE_BONUS_PLAN,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
@@ -32,8 +37,6 @@ from .consts import (
     BILLING_RENEWAL_EVENT_TYPE_RETRY,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    BILLING_SUBSCRIPTION_STATUS_CANCELED,
-    BILLING_SUBSCRIPTION_STATUS_EXPIRED,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
@@ -47,6 +50,8 @@ from .consts import (
     CREDIT_SOURCE_TYPE_CAMPAIGN_BONUS,
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
     CREDIT_SOURCE_TYPE_TOPUP,
+    ENDED_SUBSCRIPTION_STATUSES,
+    LIVE_SUBSCRIPTION_STATUSES,
 )
 from .cycle_state_transitions import (
     apply_paid_subscription_cycle_state as _apply_paid_subscription_cycle_state,
@@ -71,7 +76,13 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
-from .payment_policy import MANUAL_PAYMENT_PROVIDERS, is_manual_payment_provider
+from .payment_policy import (
+    MANUAL_PAYMENT_PROVIDERS,
+    MANUAL_PROVIDER,
+    STRIPE_PROVIDER,
+    WECHATPAY_PROVIDER,
+    is_manual_payment_provider,
+)
 from .preorders import (
     PREORDER_STATE_ABSORBED_BY_UPGRADE,
     PREORDER_STATE_PENDING_EFFECTIVE,
@@ -171,7 +182,7 @@ if TYPE_CHECKING:
 
     from .dtos import BillingSubscriptionDTO
 
-SELF_MANAGED_BILLING_PROVIDERS = {*MANUAL_PAYMENT_PROVIDERS, "manual"}
+SELF_MANAGED_BILLING_PROVIDERS = {*MANUAL_PAYMENT_PROVIDERS, MANUAL_PROVIDER}
 
 
 def is_self_managed_billing_provider(provider: str | None) -> bool:
@@ -341,14 +352,7 @@ def _load_topup_expiry_subscription_for_bucket(
     rows = BillingSubscription.query.filter(
         BillingSubscription.deleted == 0,
         BillingSubscription.creator_bid == creator_bid,
-        BillingSubscription.status.in_(
-            (
-                BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-                BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-                BILLING_SUBSCRIPTION_STATUS_PAUSED,
-                BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-            )
-        ),
+        BillingSubscription.status.in_(LIVE_SUBSCRIPTION_STATUSES),
         BillingSubscription.current_period_end_at.isnot(None),
         BillingSubscription.current_period_end_at > bucket_effective_from,
     )
@@ -429,14 +433,9 @@ def cancel_billing_subscription(
             _normalize_bid(creator_bid),
             _normalize_bid(payload.get("subscription_bid")),
         )
-        if _normalize_bid(subscription.billing_provider) == "manual":
+        if _normalize_bid(subscription.billing_provider) == MANUAL_PROVIDER:
             raise_error("server.order.orderStatusError")
-        if subscription.status not in (
-            BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-            BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-            BILLING_SUBSCRIPTION_STATUS_PAUSED,
-            BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-        ):
+        if subscription.status not in LIVE_SUBSCRIPTION_STATUSES:
             raise_error("server.order.orderStatusError")
         if subscription.provider_subscription_id:
             provider = get_payment_provider(subscription.billing_provider)
@@ -472,7 +471,7 @@ def resume_billing_subscription(
             _normalize_bid(creator_bid),
             _normalize_bid(payload.get("subscription_bid")),
         )
-        if _normalize_bid(subscription.billing_provider) == "manual":
+        if _normalize_bid(subscription.billing_provider) == MANUAL_PROVIDER:
             raise_error("server.order.orderStatusError")
         if subscription.status not in (
             BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
@@ -521,9 +520,11 @@ def ensure_subscription_renewal_order(
         return None
 
     provider_reference_id = _normalize_bid(subscription.provider_subscription_id)
-    if provider_name != "stripe" and not is_manual_payment_provider(provider_name):
+    if provider_name != STRIPE_PROVIDER and not is_manual_payment_provider(
+        provider_name
+    ):
         return None
-    if provider_name == "stripe" and not provider_reference_id:
+    if provider_name == STRIPE_PROVIDER and not provider_reference_id:
         return None
 
     product_bid = _normalize_bid(subscription.next_product_bid) or _normalize_bid(
@@ -579,13 +580,13 @@ def ensure_subscription_renewal_order(
     metadata.update(
         _normalize_json_object(
             {
-                "checkout_type": "subscription_renewal",
+                BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL,
                 "provider_reference_type": (
-                    "subscription" if provider_name == "stripe" else "charge"
+                    "subscription" if provider_name == STRIPE_PROVIDER else "charge"
                 ),
                 "renewal_event_bid": _normalize_bid(renewal_event_bid) or None,
-                "renewal_cycle_start_at": to_utc_iso(cycle_start_at),
-                "renewal_cycle_end_at": to_utc_iso(cycle_end_at),
+                BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: to_utc_iso(cycle_start_at),
+                BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: to_utc_iso(cycle_end_at),
                 "subscription_bid": subscription.subscription_bid,
                 "product_bid": product.product_bid,
             }
@@ -605,13 +606,13 @@ def ensure_subscription_renewal_order(
             payment_provider=provider_name,
             channel=(
                 "subscription"
-                if provider_name == "stripe"
+                if provider_name == STRIPE_PROVIDER
                 else "wx_pub_qr"
-                if provider_name == "wechatpay"
+                if provider_name == WECHATPAY_PROVIDER
                 else "alipay_qr"
             ),
             provider_reference_id=provider_reference_id
-            if provider_name == "stripe"
+            if provider_name == STRIPE_PROVIDER
             else "",
             status=BILLING_ORDER_STATUS_PENDING,
             metadata_json=metadata,
@@ -628,12 +629,12 @@ def ensure_subscription_renewal_order(
         order.payment_provider = provider_name
         order.channel = order.channel or (
             "subscription"
-            if provider_name == "stripe"
+            if provider_name == STRIPE_PROVIDER
             else "wx_pub_qr"
-            if provider_name == "wechatpay"
+            if provider_name == WECHATPAY_PROVIDER
             else "alipay_qr"
         )
-        if provider_name == "stripe":
+        if provider_name == STRIPE_PROVIDER:
             order.provider_reference_id = provider_reference_id
         order.metadata_json = metadata
 
@@ -669,7 +670,7 @@ def _ensure_manual_renewal_applied_cycle(
 
     renewal_cycle_end_at = _extract_order_metadata_datetime(
         metadata,
-        "renewal_cycle_end_at",
+        BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
     )
     if renewal_cycle_end_at is None or order.paid_at < renewal_cycle_end_at:
         return
@@ -727,7 +728,7 @@ def _should_defer_manual_renewal_activation(order: BillingOrder) -> bool:
 
     renewal_cycle_start_at = _extract_order_metadata_datetime(
         metadata,
-        "renewal_cycle_start_at",
+        BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     )
     if renewal_cycle_start_at is None:
         return False
@@ -739,8 +740,8 @@ def _is_deferred_compensation_bonus_renewal(order: BillingOrder) -> bool:
         return False
 
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-    return str(metadata.get("checkout_type") or "").strip() == (
-        "cache_overcharge_bonus_plan"
+    return str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip() == (
+        BILLING_CHECKOUT_TYPE_CACHE_OVERCHARGE_BONUS_PLAN
     )
 
 
@@ -852,7 +853,7 @@ def _is_stale_manual_cycle(
     if effective_from != current_start:
         return False
     # Stripe can take over without advancing the period boundary.
-    if _normalize_bid(subscription.billing_provider).lower() == "stripe":
+    if _normalize_bid(subscription.billing_provider).lower() == STRIPE_PROVIDER:
         return True
 
     active_order_bid = _normalize_bid(metadata.get("active_cycle_order_bid"))
@@ -2354,10 +2355,7 @@ def _sync_subscription_lifecycle_events(
     provider_name = _normalize_bid(subscription.billing_provider)
     product = _load_billing_product_by_bid(subscription.product_bid)
 
-    if subscription.status in {
-        BILLING_SUBSCRIPTION_STATUS_CANCELED,
-        BILLING_SUBSCRIPTION_STATUS_EXPIRED,
-    }:
+    if subscription.status in ENDED_SUBSCRIPTION_STATUSES:
         subscription.grace_period_end_at = None
         _cancel_subscription_renewal_events(subscription.subscription_bid)
         return

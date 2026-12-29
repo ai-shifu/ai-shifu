@@ -37,6 +37,12 @@ from .entitlements import (
     resolve_creator_entitlement_state,
     serialize_creator_entitlements,
 )
+from .payment_policy import (
+    ALIPAY_PROVIDER,
+    NATIVE_PAYMENT_PROVIDERS,
+    STRIPE_PROVIDER,
+    WECHATPAY_PROVIDER,
+)
 from .primitives import normalize_bid, parse_json_object
 
 if TYPE_CHECKING:
@@ -59,9 +65,9 @@ INTEGRATION_ACTIVE_KEY = "CUSTOMIZATION.INTEGRATION.{provider}.ACTIVE"
 INTEGRATION_VERSION_KEY = "CUSTOMIZATION.INTEGRATION.{provider}.VERSION"
 INTEGRATION_PROVIDERS = (
     "wechat_oauth",
-    "stripe",
-    "alipay",
-    "wechatpay",
+    STRIPE_PROVIDER,
+    ALIPAY_PROVIDER,
+    WECHATPAY_PROVIDER,
 )
 PAYMENT_PROVIDERS = set(INTEGRATION_PROVIDERS) - {"wechat_oauth"}
 
@@ -70,7 +76,7 @@ _PROVIDER_CONFIG_KEYS = {
         "public": {"app_id": "WECHAT_APP_ID"},
         "secret": {"app_secret": "WECHAT_APP_SECRET"},
     },
-    "stripe": {
+    STRIPE_PROVIDER: {
         "public": {
             "publishable_key": "STRIPE_PUBLISHABLE_KEY",
             "api_version": "STRIPE_API_VERSION",
@@ -83,14 +89,14 @@ _PROVIDER_CONFIG_KEYS = {
             "webhook_secret": "STRIPE_WEBHOOK_SECRET",
         },
     },
-    "alipay": {
+    ALIPAY_PROVIDER: {
         "public": {"app_id": "ALIPAY_APP_ID", "gateway_url": "ALIPAY_GATEWAY_URL"},
         "secret": {
             "app_private_key": "ALIPAY_APP_PRIVATE_KEY",
             "alipay_public_key": "ALIPAY_PUBLIC_KEY",
         },
     },
-    "wechatpay": {
+    WECHATPAY_PROVIDER: {
         "public": {
             "app_id": "WECHATPAY_APP_ID",
             "mch_id": "WECHATPAY_MCH_ID",
@@ -109,27 +115,27 @@ _PROVIDER_CONFIG_KEYS = {
 
 _PROVIDER_FIELDS = {
     "wechat_oauth": ({"app_id"}, {"app_secret"}),
-    "stripe": ({"publishable_key"}, {"secret_key", "webhook_secret"}),
-    "alipay": ({"app_id"}, {"app_private_key", "alipay_public_key"}),
-    "wechatpay": (
+    STRIPE_PROVIDER: ({"publishable_key"}, {"secret_key", "webhook_secret"}),
+    ALIPAY_PROVIDER: ({"app_id"}, {"app_private_key", "alipay_public_key"}),
+    WECHATPAY_PROVIDER: (
         {"app_id", "mch_id", "merchant_serial_no"},
         {"api_v3_key", "private_key"},
     ),
 }
 _OPTIONAL_PUBLIC_FIELDS = {
-    "stripe": {"api_version", "currency", "alipay_enabled", "wechatpay_enabled"},
-    "alipay": {"gateway_url"},
-    "wechatpay": {"base_url", "public_key_id"},
+    STRIPE_PROVIDER: {"api_version", "currency", "alipay_enabled", "wechatpay_enabled"},
+    ALIPAY_PROVIDER: {"gateway_url"},
+    WECHATPAY_PROVIDER: {"base_url", "public_key_id"},
 }
 _OPTIONAL_SECRET_FIELDS = {
-    "wechatpay": {"platform_cert", "public_key"},
+    WECHATPAY_PROVIDER: {"platform_cert", "public_key"},
 }
 _PROVIDER_DEFAULT_OVERRIDES: dict[str, dict[str, str]] = {
-    "alipay": {
+    ALIPAY_PROVIDER: {
         "ALIPAY_APP_PRIVATE_KEY_PATH": "",
         "ALIPAY_PUBLIC_KEY_PATH": "",
     },
-    "wechatpay": {
+    WECHATPAY_PROVIDER: {
         "WECHATPAY_PRIVATE_KEY_PATH": "",
         "WECHATPAY_PLATFORM_CERT": "",
         "WECHATPAY_PLATFORM_CERT_PATH": "",
@@ -473,7 +479,7 @@ def save_creator_integration(
             for field in cleared_secret_fields:
                 previous_secret_config.pop(field, None)
             if (
-                provider == "wechatpay"
+                provider == WECHATPAY_PROVIDER
                 and not public_config.get("public_key_id")
                 and "public_key" not in incoming_secret_config
             ):
@@ -750,14 +756,14 @@ def build_provider_config_overrides(
                 values[config_key] = _coerce_provider_config_value(
                     context.provider, source_key, source[source_key]
                 )
-    if context.provider in {"alipay", "wechatpay"}:
+    if context.provider in NATIVE_PAYMENT_PROVIDERS:
         callback_url = _build_scoped_webhook_url(
             context.provider, context.callback_token
         )
         if callback_url:
             callback_key = (
                 "ALIPAY_WEBHOOK_URL"
-                if context.provider == "alipay"
+                if context.provider == ALIPAY_PROVIDER
                 else "WECHATPAY_WEBHOOK_URL"
             )
             values[callback_key] = callback_url
@@ -957,14 +963,14 @@ def _activate_provider_config(
                     remark=f"Active {provider} course-owner config",
                 ),
             )
-    if provider in {"alipay", "wechatpay"}:
+    if provider in NATIVE_PAYMENT_PROVIDERS:
         callback_url = _build_scoped_webhook_url(
             provider, str(record.get("callback_token") or "")
         )
         if callback_url:
             callback_key = (
                 "ALIPAY_WEBHOOK_URL"
-                if provider == "alipay"
+                if provider == ALIPAY_PROVIDER
                 else "WECHATPAY_WEBHOOK_URL"
             )
             funcs.create_or_update_saas_user_config(
@@ -986,10 +992,10 @@ def _probe_provider_credentials(
     secret_config: dict[str, object],
 ) -> None:
     """Validate credentials before promoting an integration to active use."""
-    if provider == "stripe":
+    if provider == STRIPE_PROVIDER:
         _probe_stripe_credentials(app, public_config, secret_config)
         return
-    if provider == "alipay":
+    if provider == ALIPAY_PROVIDER:
         private_key = _parse_pem_private_key(secret_config.get("app_private_key"))
         if not isinstance(private_key, rsa.RSAPrivateKey):
             error_message = "Alipay private key must be an RSA private key"
@@ -999,7 +1005,7 @@ def _probe_provider_credentials(
             error_message = "Alipay public key must be an RSA public key"
             raise ValueError(error_message)
         return
-    if provider == "wechatpay":
+    if provider == WECHATPAY_PROVIDER:
         api_v3_key = str(secret_config.get("api_v3_key") or "").strip()
         if len(api_v3_key.encode("utf-8")) != 32:
             error_message = "WeChat Pay API v3 key must be 32 bytes"
@@ -1156,7 +1162,7 @@ def _strip_pem_headers(pem_text: str) -> str:
 def _coerce_provider_config_value(
     provider: str, source_key: str, value: object
 ) -> object:
-    if provider == "alipay" and source_key == "app_private_key":
+    if provider == ALIPAY_PROVIDER and source_key == "app_private_key":
         try:
             key = _parse_pem_private_key(value)
         except ValueError:
@@ -1170,7 +1176,7 @@ def _coerce_provider_config_value(
         ).decode("ascii")
         return _strip_pem_headers(pkcs1_pem)
 
-    if provider == "alipay" and source_key == "alipay_public_key":
+    if provider == ALIPAY_PROVIDER and source_key == "alipay_public_key":
         try:
             key = _parse_pem_public_key(value)
         except ValueError:
@@ -1183,7 +1189,7 @@ def _coerce_provider_config_value(
         ).decode("ascii")
         return _strip_pem_headers(spki_pem)
 
-    if provider == "wechatpay" and source_key in {
+    if provider == WECHATPAY_PROVIDER and source_key in {
         "private_key",
         "platform_cert",
         "public_key",
@@ -1303,7 +1309,7 @@ def _validate_required_config(
         {key for key in public_fields if not public_config.get(key)}
         | {key for key in secret_fields if not secret_config.get(key)}
     )
-    if provider == "wechatpay":
+    if provider == WECHATPAY_PROVIDER:
         has_platform_cert = bool(secret_config.get("platform_cert"))
         has_public_key_id = bool(public_config.get("public_key_id"))
         has_public_key = bool(secret_config.get("public_key"))

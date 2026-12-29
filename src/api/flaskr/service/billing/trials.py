@@ -21,20 +21,19 @@ from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
 
 from .consts import (
+    BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP,
     BILLING_LEGACY_NEW_CREATOR_TRIAL_PROGRAM_CODE,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_PRODUCT_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
-    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-    BILLING_SUBSCRIPTION_STATUS_PAUSED,
     BILLING_TRIAL_PRODUCT_BID,
     BILLING_TRIAL_PRODUCT_CODE,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
     BILLING_TRIAL_PRODUCT_METADATA_STARTS_ON_FIRST_GRANT,
     BILLING_TRIAL_PRODUCT_METADATA_VALID_DAYS,
+    LIVE_SUBSCRIPTION_STATUSES,
 )
 from .credit_notifications import (
     enqueue_credit_notification as _enqueue_credit_notification,
@@ -47,6 +46,7 @@ from .credit_notifications import (
 )
 from .dtos import BillingTrialOfferDTO, BillingTrialWelcomeAckDTO
 from .models import BillingOrder, BillingProduct, BillingSubscription, CreditLedgerEntry
+from .payment_policy import MANUAL_PROVIDER
 from .primitives import coerce_bool as _coerce_bool
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
 from .primitives import get_billing_credit_precision as _get_billing_credit_precision
@@ -63,12 +63,6 @@ if TYPE_CHECKING:
 
     from flask import Flask
 
-_ACTIVE_SUBSCRIPTION_STATUSES = (
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-    BILLING_SUBSCRIPTION_STATUS_PAUSED,
-    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-)
 _TRIAL_WELCOME_ACK_KEY = "welcome_trial_dialog_acknowledged_at"
 
 
@@ -283,7 +277,7 @@ def _load_active_creator_subscription(creator_bid: str) -> BillingSubscription |
         BillingSubscription.query.filter(
             BillingSubscription.deleted == 0,
             BillingSubscription.creator_bid == creator_bid,
-            BillingSubscription.status.in_(_ACTIVE_SUBSCRIPTION_STATUSES),
+            BillingSubscription.status.in_(LIVE_SUBSCRIPTION_STATUSES),
         )
         .order_by(
             BillingSubscription.current_period_end_at.desc(),
@@ -432,7 +426,7 @@ def _bootstrap_trial_subscription(
     ).to_metadata_json()
     order_metadata = _normalize_json_object(
         {
-            "checkout_type": "trial_bootstrap",
+            BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP,
             "trial_bootstrap": True,
             "trial_trigger": trigger,
             "trial_product_code": product_code,
@@ -447,7 +441,7 @@ def _bootstrap_trial_subscription(
         creator_bid=creator_bid,
         product_bid=product_bid,
         status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
-        billing_provider="manual",
+        billing_provider=MANUAL_PROVIDER,
         provider_subscription_id="",
         provider_customer_id="",
         billing_anchor_at=now,
@@ -469,8 +463,8 @@ def _bootstrap_trial_subscription(
         currency=str(_trial_product_field(product_ref, "currency", "CNY")),
         payable_amount=0,
         paid_amount=0,
-        payment_provider="manual",
-        channel="manual",
+        payment_provider=MANUAL_PROVIDER,
+        channel=MANUAL_PROVIDER,
         provider_reference_id="",
         status=BILLING_ORDER_STATUS_PAID,
         paid_at=now,

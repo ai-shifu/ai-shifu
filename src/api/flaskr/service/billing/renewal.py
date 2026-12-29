@@ -11,6 +11,8 @@ from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_utc_iso
 
 from .checkout import sync_billing_order
 from .consts import (
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_INIT,
@@ -33,6 +35,8 @@ from .consts import (
     BILLING_SUBSCRIPTION_STATUS_CANCELED,
     BILLING_SUBSCRIPTION_STATUS_EXPIRED,
     BILLING_SUBSCRIPTION_STATUS_LABELS,
+    ENDED_SUBSCRIPTION_STATUSES,
+    UNSETTLED_RENEWAL_ORDER_STATUSES,
 )
 from .credit_notifications import (
     enqueue_credit_notification as _enqueue_credit_notification,
@@ -152,10 +156,7 @@ def _ensure_renewal_event_claim_current(event: BillingRenewalEvent) -> None:
 
 
 def _is_subscription_obsolete(subscription: BillingSubscription) -> bool:
-    return int(subscription.status or 0) in {
-        BILLING_SUBSCRIPTION_STATUS_CANCELED,
-        BILLING_SUBSCRIPTION_STATUS_EXPIRED,
-    }
+    return int(subscription.status or 0) in ENDED_SUBSCRIPTION_STATUSES
 
 
 def _load_event_payload_renewal_order(
@@ -481,10 +482,7 @@ def _execute_cancel_effective(
             _fail_renewal_event(event, now=now, error="subscription_not_found")
             return _result_from_event("failed", event)
 
-        if int(subscription.status or 0) in {
-            BILLING_SUBSCRIPTION_STATUS_CANCELED,
-            BILLING_SUBSCRIPTION_STATUS_EXPIRED,
-        }:
+        if int(subscription.status or 0) in ENDED_SUBSCRIPTION_STATUSES:
             _complete_renewal_event(event, now=now)
             return _result_from_event(
                 "already_applied",
@@ -806,8 +804,8 @@ def _align_preorder_cycle_to_boundary(
     )
     metadata.update(
         {
-            "renewal_cycle_start_at": boundary_at.isoformat(),
-            "renewal_cycle_end_at": cycle_end_at.isoformat(),
+            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: boundary_at.isoformat(),
+            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: cycle_end_at.isoformat(),
             "preorder_effective_at": boundary_at.isoformat(),
             "preorder_effective_at_source": "cycle_boundary",
         }
@@ -1010,10 +1008,7 @@ def _resolve_retry_target_order(
     )
     return _load_latest_subscription_renewal_order(
         target_subscription_bid,
-        statuses=(
-            BILLING_ORDER_STATUS_PENDING,
-            BILLING_ORDER_STATUS_FAILED,
-        ),
+        statuses=UNSETTLED_RENEWAL_ORDER_STATUSES,
     )
 
 

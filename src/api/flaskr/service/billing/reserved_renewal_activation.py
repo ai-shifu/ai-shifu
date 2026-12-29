@@ -11,6 +11,8 @@ from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_naive_utc
 
 from .bucket_categories import resolve_credit_bucket_priority
 from .consts import (
+    BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
@@ -743,7 +745,7 @@ def is_referral_invitation_renewal(order: BillingOrder) -> bool:
         return False
 
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-    checkout_type = str(metadata.get("checkout_type") or "").strip()
-    return checkout_type == "referral_invitation_reward" or (
+    checkout_type = str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip()
+    return checkout_type == BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD or (
         metadata.get("referral_invitation_reward") is True
     )

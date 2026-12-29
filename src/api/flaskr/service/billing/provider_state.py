@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 from flaskr.util.datetime import now_utc
 
 from .consts import (
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_PAID,
@@ -21,6 +23,7 @@ from .consts import (
     BILLING_SUBSCRIPTION_STATUS_EXPIRED,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
+    UNSETTLED_RENEWAL_ORDER_STATUSES,
 )
 from .paid_side_effects import (
     BillingPaidOrderSideEffects,
@@ -264,10 +267,10 @@ def _stripe_subscription_cycle_matches_renewal_order(
 ) -> bool:
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
     expected_cycle_start = _extract_order_metadata_datetime(
-        metadata, "renewal_cycle_start_at"
+        metadata, BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
     )
     expected_cycle_end = _extract_order_metadata_datetime(
-        metadata, "renewal_cycle_end_at"
+        metadata, BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY
     )
     current_period_start = _coerce_datetime(data_object.get("current_period_start"))
     current_period_end = _coerce_datetime(data_object.get("current_period_end"))
@@ -298,19 +301,13 @@ def _load_billing_renewal_order_for_stripe_event(
             subscription_bid,
             cycle_start_at=current_period_start,
             cycle_end_at=current_period_end,
-            statuses=(
-                BILLING_ORDER_STATUS_PENDING,
-                BILLING_ORDER_STATUS_FAILED,
-            ),
+            statuses=UNSETTLED_RENEWAL_ORDER_STATUSES,
         )
 
     if subscription_status in {"past_due", "unpaid", "incomplete_expired", "canceled"}:
         return _load_latest_subscription_renewal_order(
             subscription_bid,
-            statuses=(
-                BILLING_ORDER_STATUS_PENDING,
-                BILLING_ORDER_STATUS_FAILED,
-            ),
+            statuses=UNSETTLED_RENEWAL_ORDER_STATUSES,
         )
 
     return None

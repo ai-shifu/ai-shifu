@@ -28,12 +28,15 @@ from .consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_ORDER_TYPE_TOPUP,
     BILLING_PRODUCT_TYPE_PLAN,
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-    BILLING_SUBSCRIPTION_STATUS_PAUSED,
+    LIVE_SUBSCRIPTION_STATUSES,
 )
 from .models import BillingOrder, BillingProduct, BillingSubscription
+from .payment_policy import (
+    ALIPAY_PROVIDER,
+    MANUAL_PROVIDER,
+    STRIPE_PROVIDER,
+    WECHATPAY_PROVIDER,
+)
 from .primitives import normalize_bid as _normalize_bid
 from .queries import (
     extract_resolved_order_cycle_end_at as _extract_resolved_order_cycle_end_at,
@@ -65,10 +68,10 @@ _SUPPORTED_FEISHU_ORDER_TYPES = {
     BILLING_ORDER_TYPE_TOPUP,
 }
 _FEISHU_CHANNEL_LABELS = {
-    "stripe": "用户购买 (Stripe)",
-    "alipay": "用户购买 (支付宝)",
-    "wechatpay": "用户购买 (微信支付)",
-    "manual": "手动导入",
+    STRIPE_PROVIDER: "用户购买 (Stripe)",
+    ALIPAY_PROVIDER: "用户购买 (支付宝)",
+    WECHATPAY_PROVIDER: "用户购买 (微信支付)",
+    MANUAL_PROVIDER: "手动导入",
     "open_api": "Open API",
 }
 _FEISHU_ORDER_TYPE_LABELS = {
@@ -76,12 +79,6 @@ _FEISHU_ORDER_TYPE_LABELS = {
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE: "订阅升级",
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL: "订阅续费",
     BILLING_ORDER_TYPE_TOPUP: "积分包",
-}
-_COUNTED_SUBSCRIPTION_STATUSES = {
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-    BILLING_SUBSCRIPTION_STATUS_PAUSED,
-    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
 }
 
 
@@ -541,7 +538,7 @@ def _append_subscription_user_count_line(msgs: list[str]) -> None:
         .filter(
             BillingSubscription.deleted == 0,
             BillingSubscription.creator_bid != "",
-            BillingSubscription.status.in_(_COUNTED_SUBSCRIPTION_STATUSES),
+            BillingSubscription.status.in_(LIVE_SUBSCRIPTION_STATUSES),
             BillingProduct.product_type == BILLING_PRODUCT_TYPE_PLAN,
             BillingProduct.price_amount > 0,
             (

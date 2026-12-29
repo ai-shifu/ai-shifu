@@ -60,6 +60,7 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from .payment_policy import MANUAL_PROVIDER
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
@@ -2038,8 +2039,8 @@ def _resolve_operator_package_bucket_origin(bucket: CreditWalletBucket) -> str:
         if isinstance(entry.metadata_json, dict)
         and str((entry.metadata_json or {}).get("payment_provider") or "").strip()
     }
-    has_manual = "manual" in providers
-    has_paid = any(provider != "manual" for provider in providers)
+    has_manual = MANUAL_PROVIDER in providers
+    has_paid = any(provider != MANUAL_PROVIDER for provider in providers)
     if has_manual and has_paid:
         return "ambiguous"
     if has_manual:
@@ -2049,7 +2050,7 @@ def _resolve_operator_package_bucket_origin(bucket: CreditWalletBucket) -> str:
 
     metadata = bucket.metadata_json if isinstance(bucket.metadata_json, dict) else {}
     provider = str(metadata.get("payment_provider") or "").strip().lower()
-    if provider == "manual":
+    if provider == MANUAL_PROVIDER:
         return "manual"
     if provider:
         return "paid"

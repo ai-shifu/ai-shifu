@@ -13,6 +13,10 @@ from flaskr.util.datetime import now_utc
 from flaskr.util.uuid import generate_id
 
 from .consts import (
+    BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
@@ -30,6 +34,7 @@ from .models import (
     CreditLedgerEntry,
     CreditWalletBucket,
 )
+from .payment_policy import MANUAL_PROVIDER
 from .queries import (
     calculate_self_managed_billing_cycle_end,
     calculate_self_managed_billing_cycle_end_after_boundary,
@@ -42,9 +47,6 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from flask import Flask
-
-_MANUAL_PROVIDER_NAME = "manual"
-_CHECKOUT_TYPE = "referral_invitation_reward"
 
 
 @dataclass(slots=True, frozen=True)
@@ -153,7 +155,7 @@ def _load_existing_order(
         BillingOrder.query.filter(
             BillingOrder.deleted == 0,
             BillingOrder.creator_bid == inviter_user_bid,
-            BillingOrder.payment_provider == _MANUAL_PROVIDER_NAME,
+            BillingOrder.payment_provider == MANUAL_PROVIDER,
             BillingOrder.provider_reference_id == _provider_reference(reward_bid),
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
         )
@@ -225,8 +227,8 @@ def _cycle_end_after_boundary(
 
 def _is_referral_reward_order(order: object) -> bool:
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-    checkout_type = str(metadata.get("checkout_type") or "").strip()
-    return checkout_type == _CHECKOUT_TYPE or bool(
+    checkout_type = str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip()
+    return checkout_type == BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD or bool(
         metadata.get("referral_invitation_reward") is True
     )
 
@@ -244,7 +246,7 @@ def _latest_referral_renewal_cycle_end_after(
             BillingOrder.subscription_bid == _normalize_bid(subscription_bid),
             BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
-            BillingOrder.payment_provider == _MANUAL_PROVIDER_NAME,
+            BillingOrder.payment_provider == MANUAL_PROVIDER,
         )
         .order_by(BillingOrder.id.asc())
         .all()
@@ -256,7 +258,7 @@ def _latest_referral_renewal_cycle_end_after(
         metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
         cycle_end_at = extract_order_metadata_datetime(
             metadata,
-            "renewal_cycle_end_at",
+            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
         )
         if cycle_end_at is None or cycle_end_at <= boundary_at:
             continue
@@ -300,7 +302,7 @@ def _resolve_order_shape(
         as_of=now,
     )
     metadata: dict[str, Any] = {
-        "checkout_type": _CHECKOUT_TYPE,
+        BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD,
         "referral_invitation_reward": True,
         "reward_bid": request.reward_bid,
         "campaign_bid": request.campaign_bid,
@@ -316,7 +318,7 @@ def _resolve_order_shape(
             creator_bid=request.inviter_user_bid,
             product_bid=product.product_bid,
             status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
-            billing_provider=_MANUAL_PROVIDER_NAME,
+            billing_provider=MANUAL_PROVIDER,
             provider_subscription_id="",
             provider_customer_id="",
             billing_anchor_at=cycle_start_at,
@@ -351,8 +353,8 @@ def _resolve_order_shape(
         now=now,
     )
     cycle_end_at = _cycle_end_after_boundary(product, cycle_start_at)
-    metadata["renewal_cycle_start_at"] = cycle_start_at.isoformat()
-    metadata["renewal_cycle_end_at"] = cycle_end_at.isoformat()
+    metadata[BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY] = cycle_start_at.isoformat()
+    metadata[BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY] = cycle_end_at.isoformat()
     metadata["deferred_after_entitlement"] = _classify_deferred_entitlement(
         active_subscription,
         current_product,
@@ -436,8 +438,8 @@ def grant_referral_plan_reward(
             currency=product.currency,
             payable_amount=0,
             paid_amount=0,
-            payment_provider=_MANUAL_PROVIDER_NAME,
-            channel=_MANUAL_PROVIDER_NAME,
+            payment_provider=MANUAL_PROVIDER,
+            channel=MANUAL_PROVIDER,
             provider_reference_id=_provider_reference(normalized_reward_bid),
             status=BILLING_ORDER_STATUS_PAID,
             paid_at=now,

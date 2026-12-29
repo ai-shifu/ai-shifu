@@ -7,6 +7,10 @@ from typing import TYPE_CHECKING
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from .consts import (
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_PREORDER,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
 )
@@ -20,7 +24,7 @@ if TYPE_CHECKING:
 CHECKOUT_ACTION_PREORDER = "preorder"
 CHECKOUT_ACTION_UPGRADE_IMMEDIATE = "upgrade_immediate"
 
-PREORDER_CHECKOUT_TYPE = "subscription_preorder"
+PREORDER_CHECKOUT_TYPE = BILLING_CHECKOUT_TYPE_SUBSCRIPTION_PREORDER
 PREORDER_STATE_PENDING_EFFECTIVE = "pending_effective"
 PREORDER_STATE_EFFECTIVE_APPLIED = "effective_applied"
 PREORDER_STATE_ABSORBED_BY_UPGRADE = "absorbed_by_upgrade"
@@ -61,7 +65,10 @@ def is_preorder_order(order: BillingOrder | None) -> bool:
     if order is None:
         return False
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-    return str(metadata.get("checkout_type") or "").strip() == PREORDER_CHECKOUT_TYPE
+    return (
+        str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip()
+        == PREORDER_CHECKOUT_TYPE
+    )
 
 
 def preorder_state(order: BillingOrder | None) -> str:
@@ -115,7 +122,7 @@ def build_preorder_order_metadata(
     """Build preorder order metadata."""
     return _normalize_json_object(
         {
-            "checkout_type": PREORDER_CHECKOUT_TYPE,
+            BILLING_METADATA_CHECKOUT_TYPE_KEY: PREORDER_CHECKOUT_TYPE,
             "checkout_started": checkout_started,
             "preorder_state": PREORDER_STATE_PENDING_EFFECTIVE,
             "current_product_bid": current_product.product_bid,
@@ -125,8 +132,8 @@ def build_preorder_order_metadata(
             "preorder_source_subscription_bid": subscription.subscription_bid,
             "absorbed_by_bill_order_bid": None,
             "absorbed_at": None,
-            "renewal_cycle_start_at": to_utc_iso(effective_at),
-            "renewal_cycle_end_at": to_utc_iso(cycle_end_at),
+            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: to_utc_iso(effective_at),
+            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: to_utc_iso(cycle_end_at),
             "subscription_bid": subscription.subscription_bid,
             "product_bid": target_product.product_bid,
             "provider_reference_type": "charge",

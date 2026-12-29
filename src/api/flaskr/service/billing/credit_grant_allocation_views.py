@@ -13,7 +13,16 @@ from .bucket_categories import (
     resolve_runtime_credit_bucket_category,
 )
 from .consts import (
+    BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
+    BILLING_CHECKOUT_TYPE_MANUAL_GRANT,
+    BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_PREORDER,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_CHECKOUT_TYPE_TOPUP,
+    BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP,
     BILLING_LEGACY_NEW_CREATOR_TRIAL_PROGRAM_CODE,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
@@ -64,14 +73,14 @@ _SUBSCRIPTION_ORDER_TYPES = {
 }
 _MISSING_TEXT_VALUES = {"", "null", "none"}
 _PLAN_CHECKOUT_TYPES = {
-    "subscription",
-    "subscription_preorder",
-    "subscription_renewal",
-    "referral_invitation_reward",
-    "trial_bootstrap",
-    "admin_manual_plan_grant",
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_PREORDER,
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD,
+    BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP,
+    BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
 }
-_PACK_CHECKOUT_TYPES = {"topup"}
+_PACK_CHECKOUT_TYPES = {BILLING_CHECKOUT_TYPE_TOPUP}
 _REFERRAL_REWARD_PROGRAM = "referral_reward"
 _REFERRAL_REWARD_SCENE = "referral"
 
@@ -399,7 +408,7 @@ def _asset_kind_from_metadata(
             evidence.append(asset_kind)
 
     checkout_kind, checkout_invalid = _asset_kind_from_checkout_type(
-        metadata_map.get("checkout_type")
+        metadata_map.get(BILLING_METADATA_CHECKOUT_TYPE_KEY)
     )
     invalid_evidence = invalid_evidence or checkout_invalid
     if checkout_kind is not None:
@@ -544,7 +553,7 @@ def _asset_kind_from_checkout_type(
         return "plan_credits", False
     if normalized in _PACK_CHECKOUT_TYPES:
         return "pack_credits", False
-    if normalized == "manual_grant":
+    if normalized == BILLING_CHECKOUT_TYPE_MANUAL_GRANT:
         return None, False
     return None, True
 

@@ -54,6 +54,7 @@ from .models import (
     BillingOrder,
     BillingProduct,
 )
+from .payment_policy import STRIPE_PROVIDER
 from .primitives import (
     coerce_datetime,
     credit_decimal_to_number,
@@ -505,7 +506,7 @@ def _should_require_provider_discount_sync_for_benefit(benefit_type: int) -> boo
         return False
     # Same effective providers as checkout and /api/runtime-config, so an
     # implicit Stripe-only market still requires published Stripe coupons.
-    return enabled_payment_providers() == {"stripe"}
+    return enabled_payment_providers() == {STRIPE_PROVIDER}
 
 
 def resolve_catalog_campaign_payload(
