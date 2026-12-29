@@ -90,7 +90,10 @@ in with the password, each run therefore replaces it and prints the new one,
 as long as `admin` is the only operator. The first successful password
 sign-in, or any other password change, ends this for good. A configured
 password that differs from the current one replaces it under the same
-conditions.
+conditions. When several containers start together, a Redis lock makes them
+take turns, so the password printed last is the one that works. Without Redis
+the lock covers one process only, so such a deployment runs the command in one
+container.
 
 A configured password that breaks the password rules creates no account and
 makes the command fail with the reason, but the pinned, latest and development

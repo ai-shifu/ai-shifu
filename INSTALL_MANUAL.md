@@ -636,7 +636,9 @@ created and no password is printed: sign in with that administrator's account.
 - Kubernetes, or any container start command of your own: the bundled Compose
   files run `flask console bootstrap_admin` for you, but the API image alone
   does not. Run it in the API container after `flask db upgrade`, once or on
-  every start. With several replicas, use the password printed last.
+  every start. With several replicas, set `REDIS_HOST` so that they take turns,
+  and use the password printed last. Without Redis, run the command in one
+  replica only.
 - No account can open the administration page after an upgrade: run the same
   command once. It creates `admin` on an installation that already has users,
   too, and leaves their accounts unchanged. `admin` signs in with a password,
