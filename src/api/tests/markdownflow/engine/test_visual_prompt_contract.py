@@ -84,7 +84,9 @@ def test_sandbox_offers_the_full_lucide_library_and_custom_icons() -> None:
     assert "Omit the icon when none fits" not in instructions
     assert "inline SVG" in instructions
     assert "symbol or emoji" in instructions
+    assert "If unsure of a Lucide name" in instructions
     assert "visible label" in instructions
+    assert "clear without the icon" in instructions
 
 
 def test_canvas_layout_and_motion_follow_the_content() -> None:

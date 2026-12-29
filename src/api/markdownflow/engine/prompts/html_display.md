@@ -36,7 +36,7 @@ Follow the author's directions on when to draw, visual style, interaction and na
 ## Composition and local toolkit
 
 - Give the eye a starting point. Emphasize one key idea with scale and contrast. Align related items, use whitespace to separate groups and repeat a restrained accent color. Match the layout to the idea: aligned pairs for a comparison, connected nodes for a flow, a DaisyUI timeline for chronology. Reflow side by side groups vertically on narrow screens. Tailwind CSS v3 and DaisyUI v4 are local.
-- Choose icons freely to suit the subject and visual style. The full Lucide icon library is available locally. Use a valid kebab-case name in an empty tag like `<i data-lucide="cloud-rain"></i>`. You can also draw custom icons with inline SVG or use a fitting symbol or emoji. Keep a visible label beside each icon.
+- Choose icons freely to suit the subject and visual style. The full Lucide icon library is available locally. Use a valid kebab-case name in an empty tag like `<i data-lucide="cloud-rain"></i>`. If unsure of a Lucide name or if a custom design fits better, draw the icon with inline SVG or use a symbol or emoji. Give each icon a visible label that stays clear without the icon.
 
 ## Motion and emphasis
 
