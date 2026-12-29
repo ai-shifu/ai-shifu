@@ -105,6 +105,15 @@ def _generate_code(app: Flask) -> str:
     return "".join(_RANDOM.choice(_CAPTCHA_ALPHABET) for _ in range(4))
 
 
+def log_captcha_override_status(app: Flask) -> None:
+    """Warn at startup when the fixed captcha code is ignored, without its value."""
+    if app.config.get("CAPTCHA_CODE_OVERRIDE") and is_production_environment(app):
+        app.logger.warning(
+            "CAPTCHA_CODE_OVERRIDE is set but ignored because ENV is not a "
+            "development or test value; captcha codes are random."
+        )
+
+
 def _load_captcha_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     for font_path in _CAPTCHA_FONT_CANDIDATES:
         try:

@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from threading import Barrier
@@ -379,3 +380,25 @@ def test_console_send_sms_code_normalizes_cn_prefix(
             .first()
         )
         assert record is not None
+
+
+@pytest.mark.parametrize(
+    ("env", "override", "warns"),
+    [
+        ("production", "secret-0000", True),
+        ("staging", "secret-0000", True),
+        ("testing", "secret-0000", False),
+        ("production", "", False),
+    ],
+)
+def test_startup_warns_when_the_fixed_code_is_ignored(
+    caplog: pytest.LogCaptureFixture, env: str, override: str, warns: bool
+) -> None:
+    app = Flask(__name__)
+    app.config.update(ENV=env, CAPTCHA_CODE_OVERRIDE=override)
+
+    with caplog.at_level(logging.WARNING):
+        captcha_service.log_captcha_override_status(app)
+
+    assert ("CAPTCHA_CODE_OVERRIDE is set but ignored" in caplog.text) is warns
+    assert "secret-0000" not in caplog.text
