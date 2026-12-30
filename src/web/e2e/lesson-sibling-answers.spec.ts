@@ -39,7 +39,11 @@ const next = {
   content: 'Your meeting is scheduled.',
 };
 
-async function openLesson(page: Page, streamQuestions: boolean) {
+async function openLesson(
+  page: Page,
+  streamQuestions: boolean,
+  interruptFirstAnswer?: 'before-save' | 'after-save',
+) {
   await page.addInitScript(() => {
     localStorage.setItem('preferred_language', 'en-US');
     localStorage.setItem('token', JSON.stringify('learner-fixture'));
@@ -126,11 +130,15 @@ async function openLesson(page: Page, streamQuestions: boolean) {
         e => e.element_bid === body.answer_element_bid,
       );
       if (index >= 0) {
+        const interruption = interruptFirstAnswer;
+        interruptFirstAnswer = undefined;
+        if (interruption === 'before-save') return route.abort('failed');
         const inputText = body.input[questions[index].key]?.[0];
         answers.set(
           body.answer_element_bid,
           JSON.stringify({ inputText, selectedValues: [], buttonText: '' }),
         );
+        if (interruption === 'after-save') return route.abort('failed');
       }
       // The server waits silently for siblings. Only the last answer advances.
       const events: object[] = [];
@@ -161,10 +169,7 @@ async function openLesson(page: Page, streamQuestions: boolean) {
   return requests;
 }
 
-test('keeps the first answer in flight and lets the learner retry a sibling draft', async ({
-  page,
-}) => {
-  const requests = await openLesson(page, false);
+async function fillDrafts(page: Page) {
   const fields = questions.map(q => page.getByPlaceholder(q.hint));
   const send = (index: number) =>
     page
@@ -175,6 +180,52 @@ test('keeps the first answer in flight and lets the learner retry a sibling draf
   for (const [i, field] of fields.entries()) {
     await field.fill(questions[i].value);
   }
+  return { fields, send };
+}
+
+for (const interruption of ['before-save', 'after-save'] as const) {
+  test(`retries an interrupted sibling only if history lacks the answer (${interruption})`, async ({
+    page,
+  }) => {
+    const requests = await openLesson(page, false, interruption);
+    const { fields, send } = await fillDrafts(page);
+    const failure = page.waitForEvent(
+      'requestfailed',
+      req => req.method() === 'PUT' && new URL(req.url()).pathname === run,
+    );
+    await send(1);
+    expect((await failure).postDataJSON().answer_element_bid).toBe(
+      elements[1].element_bid,
+    );
+    await expect(fields[1]).toBeEditable();
+    await expect(fields[1]).toHaveValue(questions[1].value);
+
+    await send(0);
+    await expect.poll(() => requests.length).toBe(1);
+    await expect(fields[1]).toHaveValue(questions[1].value);
+    await send(1);
+    const retry = interruption === 'before-save';
+    if (retry) await expect.poll(() => requests.length).toBe(2);
+    await send(2);
+    const order = retry ? [0, 1, 2] : [0, 2];
+    await expect
+      .poll(() => requests.length)
+      .toBeGreaterThanOrEqual(order.length);
+    expect(requests).toMatchObject(
+      order.map(i => ({
+        answer_element_bid: elements[i].element_bid,
+        input: { [questions[i].key]: [questions[i].value] },
+      })),
+    );
+    await expect(page.getByText(next.content)).toBeVisible();
+  });
+}
+
+test('keeps the first answer in flight and lets the learner retry a sibling draft', async ({
+  page,
+}) => {
+  const requests = await openLesson(page, false);
+  const { fields, send } = await fillDrafts(page);
 
   // Delay the first SSE event while the run status still reports idle.
   const first = Promise.withResolvers<void>();

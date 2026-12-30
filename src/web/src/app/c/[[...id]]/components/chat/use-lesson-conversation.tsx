@@ -380,7 +380,7 @@ function useLessonConversation({
   const currentBlockIdRef = useRef<string | null>(null);
   const pendingInteractionAnchorBidRef = useRef('');
   const unconfirmedAnswersRef = useRef(new Map<string, string>());
-  const pendingSiblingEditRef = useRef<{
+  const pendingSiblingSyncRef = useRef<{
     turnBid: string;
     pendingControls: Set<string>;
     runSerial: number;
@@ -390,6 +390,7 @@ function useLessonConversation({
     | ((
         params: SSEParams,
         continuingRewind?: ReturnType<typeof startPreviewRewindTracking>,
+        confirmSiblingAnswer?: () => void,
       ) => void)
     | null
   >(null);
@@ -975,16 +976,17 @@ function useLessonConversation({
     setTrackedContentList,
   ]);
 
-  // Rewinds invalidate answers by submission order, which can differ from
-  // the display order. Patch just this group's answers and any new controls.
-  const reconcileSiblingEdit = useCallback(
+  // Only the saved group identifies accepted and undone answers. Keep
+  // unrelated drafts mounted while reconciling this group and new controls.
+  const reconcileSiblingAnswers = useCallback(
     async (
       turnBid: string,
       pendingControls: Set<string>,
       runSerial: number,
+      checkUnsavedBid?: string,
     ) => {
       const refreshSerial = refreshDataSerialRef.current;
-      const edit = { turnBid, pendingControls, runSerial };
+      const sync = { turnBid, pendingControls, runSerial };
       setIsOutputInProgress(true);
       const isSibling = (item: ChatContentItem) =>
         item.generated_block_bid === turnBid &&
@@ -995,7 +997,7 @@ function useLessonConversation({
       // read, never the learner's answer or the model turn.
       for (let attempt = 0; attempt < 2; attempt++) {
         const controller = new AbortController();
-        pendingSiblingEditRef.current = { ...edit, controller };
+        pendingSiblingSyncRef.current = { ...sync, controller };
         const history = await readSiblingHistory(
           {
             shifu_bid: shifuBid,
@@ -1022,7 +1024,7 @@ function useLessonConversation({
         saved.clear();
       }
       if (!saved.size) {
-        pendingSiblingEditRef.current = edit;
+        pendingSiblingSyncRef.current = sync;
         setIsOutputInProgress(false);
         setHasRunFailed(true);
         toast({
@@ -1051,9 +1053,19 @@ function useLessonConversation({
         }
         return next;
       });
-      pendingSiblingEditRef.current = null;
+      pendingSiblingSyncRef.current = null;
       setIsOutputInProgress(false);
-      setHasRunFailed(false);
+      // A silent disconnect needs feedback only if the answer was not saved.
+      const unsaved = Boolean(
+        checkUnsavedBid && !resolveRecordUserInput(saved.get(checkUnsavedBid)),
+      );
+      setHasRunFailed(unsaved);
+      if (unsaved) {
+        toast({
+          title: t('module.chat.requestFailed'),
+          variant: 'destructive',
+        });
+      }
       return true;
     },
     [
@@ -1075,14 +1087,15 @@ function useLessonConversation({
     (
       sseParams: SSEParams,
       continuingRewind?: ReturnType<typeof startPreviewRewindTracking>,
+      confirmSiblingAnswer?: () => void,
     ) => {
       if (creditInsufficientAudience === null) {
         return;
       }
       const runSerial = sseRunSerialRef.current + 1;
       sseRunSerialRef.current = runSerial;
-      pendingSiblingEditRef.current?.controller?.abort();
-      pendingSiblingEditRef.current = null;
+      pendingSiblingSyncRef.current?.controller?.abort();
+      pendingSiblingSyncRef.current = null;
       const editedTurn =
         sseParams.reload_element_bid && sseParams.input
           ? resolveSiblingBlockBid(
@@ -1090,6 +1103,10 @@ function useLessonConversation({
               sseParams.reload_element_bid,
             )
           : undefined;
+      const answerBid = sseParams.answer_element_bid;
+      const siblingTurn = answerBid
+        ? resolveSiblingBlockBid(contentListRef.current, answerBid)
+        : editedTurn;
       const pendingControls = new Set<string>();
       clearRunStreamTimeout();
       // Internal continuation retains the original attempt; a user replacement cancels it.
@@ -1155,12 +1172,12 @@ function useLessonConversation({
 
       let source: ReturnType<typeof getRunMessage> | null = null;
 
-      const cleanupRunStreamState = () => {
-        // An edit can already be durable even if the connection dropped
-        // before the first replacement control reached the browser.
+      const cleanupRunStreamState = (checkUnsavedBid?: string) => {
+        // Both initial answers and edits can be saved before the connection
+        // drops. Only a clean terminal event confirms the submitted answer.
+        const interrupted = !didReachTerminal || didStreamFail;
         const needsHistory =
-          editedTurn &&
-          (!didReachTerminal || didStreamFail || pendingControls.size > 0);
+          siblingTurn && (interrupted || pendingControls.size > 0);
         clearRunStreamTimeout();
         clearLoadingPlaceholder();
         isStreamingRef.current = false;
@@ -1176,8 +1193,13 @@ function useLessonConversation({
         currentContentRef.current = '';
         setCurrentStreamingElementBid('');
         setCurrentTypewriterElementBid('');
-        if (editedTurn && needsHistory) {
-          return reconcileSiblingEdit(editedTurn, pendingControls, runSerial);
+        if (siblingTurn && needsHistory) {
+          return reconcileSiblingAnswers(
+            siblingTurn,
+            pendingControls,
+            runSerial,
+            checkUnsavedBid,
+          );
         }
       };
 
@@ -1294,7 +1316,7 @@ function useLessonConversation({
                   businessCode,
                 );
               }
-              if (editedTurn) {
+              if (siblingTurn) {
                 cleanupRunStreamState();
                 try {
                   source?.close?.();
@@ -1460,6 +1482,7 @@ function useLessonConversation({
                 didReachTerminal = true;
                 if (!didStreamFail) {
                   finishPreviewRewind?.('success');
+                  confirmSiblingAnswer?.();
                   unconfirmedAnswersRef.current.delete(
                     pendingInteractionAnchorBidRef.current,
                   );
@@ -1562,7 +1585,7 @@ function useLessonConversation({
           }
         },
         error => {
-          if (didReachTerminal || (editedTurn && sseRef.current !== source)) {
+          if (didReachTerminal || (siblingTurn && sseRef.current !== source)) {
             return;
           }
           const isLatestRun = runSerial === sseRunSerialRef.current;
@@ -1592,7 +1615,7 @@ function useLessonConversation({
             return;
           }
           setHasRunFailed(true);
-          cleanupRunStreamState();
+          cleanupRunStreamState(answerBid);
         },
       );
       sseRef.current = source;
@@ -1613,7 +1636,7 @@ function useLessonConversation({
             // Always clear the loading placeholder when the active stream closes.
             // Some interaction flows may only emit control events before closing,
             // which still leaves the placeholder visible without this cleanup.
-            cleanupRunStreamState();
+            cleanupRunStreamState(answerBid);
           }
         }
       });
@@ -1643,7 +1666,7 @@ function useLessonConversation({
       lessonRunContentCacheKey,
       markLessonRunAudioBackfillReady,
       openLessonFeedbackPopup,
-      reconcileSiblingEdit,
+      reconcileSiblingAnswers,
       resolveElementItemBid,
       updateUserInfo,
     ],
@@ -1659,8 +1682,8 @@ function useLessonConversation({
       // lesson and content version.
       refreshDataSerialRef.current += 1;
       sseRunSerialRef.current += 1;
-      pendingSiblingEditRef.current?.controller?.abort();
-      pendingSiblingEditRef.current = null;
+      pendingSiblingSyncRef.current?.controller?.abort();
+      pendingSiblingSyncRef.current = null;
       clearRunStreamTimeout();
       previewRewindResultRef.current?.('cancelled');
       const source = sseRef.current;
@@ -1812,9 +1835,9 @@ function useLessonConversation({
       refreshSerial === refreshDataSerialRef.current;
 
     unconfirmedAnswersRef.current.clear();
-    if (pendingSiblingEditRef.current) {
-      pendingSiblingEditRef.current.controller?.abort();
-      pendingSiblingEditRef.current = null;
+    if (pendingSiblingSyncRef.current) {
+      pendingSiblingSyncRef.current.controller?.abort();
+      pendingSiblingSyncRef.current = null;
       setIsOutputInProgress(false);
     }
     resetLessonRunContent(lessonRunContentCacheKey);
@@ -2128,7 +2151,7 @@ function useLessonConversation({
         return true;
       }
 
-      if (runningRes?.is_running || pendingSiblingEditRef.current?.controller) {
+      if (runningRes?.is_running || pendingSiblingSyncRef.current?.controller) {
         return true;
       }
 
@@ -2201,16 +2224,16 @@ function useLessonConversation({
       }
       // A finished SSE does not tell us which earlier answers were undone.
       // Retry a failed history read before checking for a repeat or an edit.
-      const pendingEdit = pendingSiblingEditRef.current;
-      if (pendingEdit) {
-        if (pendingEdit.controller) {
+      const pendingSync = pendingSiblingSyncRef.current;
+      if (pendingSync) {
+        if (pendingSync.controller) {
           showOutputInProgressToast();
           return;
         }
-        const synced = await reconcileSiblingEdit(
-          pendingEdit.turnBid,
-          pendingEdit.pendingControls,
-          pendingEdit.runSerial,
+        const synced = await reconcileSiblingAnswers(
+          pendingSync.turnBid,
+          pendingSync.pendingControls,
+          pendingSync.runSerial,
         );
         if (!synced) return;
       }
@@ -2412,25 +2435,28 @@ function useLessonConversation({
         stopActiveRunStream();
       }
 
-      if (currentInteractionItem?.type === ChatContentItemType.INTERACTION) {
-        // The optimistic answer is not evidence of acceptance if the stream fails.
-        unconfirmedAnswersRef.current.set(
-          blockBid,
-          beforeSubmission ?? currentInteractionItem.user_input ?? '',
+      const applyAnswer = () => {
+        setTrackedContentList(
+          items =>
+            updateInteractionItems(items, content, blockBid, {
+              truncateFollowingItems:
+                isReGenerate || (!isListenMode && !isSiblingAnswer),
+              preserveHelpers: !isReGenerate && !isListenMode,
+              preserveSiblingQuestions: isReGenerate,
+            }).items,
         );
+      };
+      // The renderer owns the draft. Setting user_input and then rolling it
+      // back on a disconnect would clear the text the learner needs to retry.
+      if (!isSiblingAnswer) {
+        if (currentInteractionItem?.type === ChatContentItemType.INTERACTION) {
+          unconfirmedAnswersRef.current.set(
+            blockBid,
+            beforeSubmission ?? currentInteractionItem.user_input ?? '',
+          );
+        }
+        applyAnswer();
       }
-      const { items: nextItems } = updateInteractionItems(
-        contentListRef.current,
-        content,
-        blockBid,
-        {
-          truncateFollowingItems:
-            isReGenerate || (!isListenMode && !isSiblingAnswer),
-          preserveHelpers: !isReGenerate && !isListenMode,
-          preserveSiblingQuestions: isReGenerate,
-        },
-      );
-      setTrackedContentList(nextItems);
 
       pendingInteractionAnchorBidRef.current =
         currentInteractionItem?.type === ChatContentItemType.INTERACTION
@@ -2442,18 +2468,22 @@ function useLessonConversation({
       const reload_generated_block_bid = isReGenerate
         ? sourceBlockBid
         : undefined;
-      runRef.current?.({
-        input: {
-          // No-variable interactions have an empty variableName; submit
-          // under the canonical "input" key (markdown-flow contract),
-          // matching the editor Debug flow in debug-request-params.ts.
-          [variableName || 'input']: values,
+      runRef.current?.(
+        {
+          input: {
+            // No-variable interactions have an empty variableName; submit
+            // under the canonical "input" key (markdown-flow contract),
+            // matching the editor Debug flow in debug-request-params.ts.
+            [variableName || 'input']: values,
+          },
+          input_type: SSE_INPUT_TYPE.NORMAL,
+          answer_element_bid: isSiblingAnswer ? blockBid : undefined,
+          reload_element_bid: isReGenerate ? blockBid : undefined,
+          reload_generated_block_bid,
         },
-        input_type: SSE_INPUT_TYPE.NORMAL,
-        answer_element_bid: isSiblingAnswer ? blockBid : undefined,
-        reload_element_bid: isReGenerate ? blockBid : undefined,
-        reload_generated_block_bid,
-      });
+        undefined,
+        isSiblingAnswer ? applyAnswer : undefined,
+      );
     },
     [
       creditInsufficientAudience,
@@ -2470,7 +2500,7 @@ function useLessonConversation({
       onPayModalOpen,
       outlineBid,
       parseLessonFeedbackScore,
-      reconcileSiblingEdit,
+      reconcileSiblingAnswers,
       scrollToLesson,
       setTrackedContentList,
       shifuBid,

@@ -4181,8 +4181,155 @@ describe('useLessonConversation stream cleanup', () => {
     ).toEqual(['day', 'place']);
   });
 
+  describe('interrupted first sibling answer', () => {
+    const savedDay = JSON.stringify({
+      inputText: 'Monday',
+      selectedValues: [],
+      buttonText: '',
+    });
+    const savedHistory = {
+      elements: siblingQuestions.map(item =>
+        item.element_bid === 'day'
+          ? {
+              ...item,
+              user_input: undefined,
+              payload: { user_input: savedDay },
+            }
+          : item,
+      ),
+    };
+
+    const submitDay = async () => {
+      mockGetLessonStudyRecord.mockResolvedValue({
+        elements: siblingQuestions,
+      });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const send = (key: string, inputText: string) =>
+        act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+      const questions = () =>
+        result.current.items.filter(
+          item => item.type === ChatContentItemType.INTERACTION,
+        );
+      await send('day', 'Monday');
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+      expect(questions()[1].user_input).toBe('');
+      return { result, questions, send };
+    };
+
+    it.each(['closed', 'transport', 'timeout'])(
+      'restores a saved answer without submitting it again (%s)',
+      async outcome => {
+        if (outcome === 'timeout') jest.useFakeTimers();
+        const { result, questions, send } = await submitDay();
+        const reads = mockGetLessonStudyRecord.mock.calls.length;
+        mockGetLessonStudyRecord.mockResolvedValue(savedHistory);
+        try {
+          await act(async () => {
+            if (outcome === 'timeout') jest.advanceTimersByTime(15000);
+            else if (outcome === 'closed') activeRun?.source.close();
+            else activeRun?.onError(new Error('connection dropped'));
+          });
+        } finally {
+          if (outcome === 'timeout') jest.useRealTimers();
+        }
+        expect(questions()).toMatchObject([
+          { element_bid: 'place', user_input: '' },
+          { element_bid: 'day', user_input: savedDay },
+          { element_bid: 'time', user_input: '' },
+        ]);
+        expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 1);
+        expect(result.current.isOutputInProgress).toBe(false);
+        if (outcome !== 'timeout') expect(toast).not.toHaveBeenCalled();
+        await send('day', 'Monday');
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        expect(result.current.reGenerateConfirm.open).toBe(false);
+        await send('day', 'Tuesday');
+        expect(result.current.reGenerateConfirm.open).toBe(true);
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+        });
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+        const edit = mockGetRunMessage.mock.calls.at(-1)?.[3];
+        expect(edit).toMatchObject({
+          reload_element_bid: 'day',
+          reload_generated_block_bid: 'planning-turn',
+          input: { day: ['Tuesday'] },
+        });
+        expect(edit.answer_element_bid).toBeUndefined();
+      },
+    );
+
+    it.each(['transport', 'error', 'unavailable'])(
+      'keeps an unsaved question open after a different answer succeeds (%s)',
+      async outcome => {
+        const { result, questions, send } = await submitDay();
+        await act(async () => {
+          if (outcome === 'unavailable') {
+            mockGetLessonStudyRecord
+              .mockResolvedValueOnce({ elements: [] })
+              .mockResolvedValueOnce({ elements: [] });
+          }
+          if (outcome !== 'error') {
+            activeRun?.onError(new Error('connection dropped'));
+          } else {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.ERROR,
+              content: 'failed',
+            });
+          }
+        });
+        expect(questions()[1]).toMatchObject({
+          element_bid: 'day',
+          user_input: '',
+        });
+        if (outcome === 'transport') {
+          expect(result.current.hasRunFailed).toBe(true);
+          expect(toast).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: 'module.chat.requestFailed',
+            }),
+          );
+        }
+        expect(result.current.isOutputInProgress).toBe(false);
+        await send('place', 'Library');
+        expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+          answer_element_bid: 'place',
+          input: { place: ['Library'] },
+        });
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+            content: '',
+          });
+        });
+        expect(questions()).toMatchObject([
+          { element_bid: 'place', user_input: 'Library' },
+          { element_bid: 'day', user_input: '' },
+          { element_bid: 'time', user_input: '' },
+        ]);
+        await send('day', 'Monday');
+        expect(result.current.reGenerateConfirm.open).toBe(false);
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(3);
+        expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+          answer_element_bid: 'day',
+          input: { day: ['Monday'] },
+        });
+      },
+    );
+  });
+
   it('can retry a failed sibling after another answer succeeds', async () => {
-    mockGetLessonStudyRecord.mockResolvedValueOnce({
+    mockGetLessonStudyRecord.mockResolvedValue({
       elements: siblingQuestions,
     });
     const params = buildBaseParams();
@@ -4313,9 +4460,17 @@ describe('useLessonConversation stream cleanup', () => {
         input: { day: ['Monday'] },
       });
       if (outcome === 'timeout') {
+        // A late read must not confirm or cancel the newer submission.
         await act(async () => history.resolve(saved));
-        expect(dayAnswer()).toBe('Monday');
+        expect(dayAnswer()).toBe('');
         expect(result.current.isOutputInProgress).toBe(true);
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+          });
+        });
+        expect(dayAnswer()).toBe('Monday');
       }
     },
   );
