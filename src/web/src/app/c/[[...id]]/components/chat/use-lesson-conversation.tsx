@@ -26,6 +26,7 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   StudyRecordItem,
   type GetLessonStudyRecordParams,
+  type LessonStudyRecords,
   AudioCompleteData,
   AudioSegmentData,
   type LessonAskMode,
@@ -382,7 +383,6 @@ function useLessonConversation({
   const unconfirmedAnswersRef = useRef(new Map<string, string>());
   const pendingSiblingSyncRef = useRef<{
     turnBid: string;
-    pendingControls: Set<string>;
     runSerial: number;
     controller?: AbortController;
   } | null>(null);
@@ -976,29 +976,143 @@ function useLessonConversation({
     setTrackedContentList,
   ]);
 
+  /**
+   * Transforms persisted study records into chat-friendly content items.
+   */
+  const mapRecordsToContent = useCallback(
+    (records: StudyRecordItem[]) => {
+      const result: ChatContentItem[] = [];
+
+      // Index every element bid present in this snapshot so we can detect
+      // orphan questions whose anchor element is no longer surfaced
+      // (reset, deactivated, or living in a different progress record).
+      const presentElementBids = new Set<string>();
+      for (const record of records) {
+        const bid = resolveElementItemBid(record);
+        if (bid) {
+          presentElementBids.add(bid);
+        }
+      }
+
+      records.forEach((item: StudyRecordItem) => {
+        const itemBid = resolveElementItemBid(item);
+        const elementType = resolveRecordElementType(item);
+
+        if (!itemBid) {
+          return;
+        }
+
+        if (isAskOrAnswerElementType(elementType)) {
+          const parentElementBid = resolveAskRecordParentBid(
+            item,
+            result,
+            pendingInteractionAnchorBidRef.current,
+          );
+          if (!parentElementBid) {
+            return;
+          }
+          // Without a host element record, upsertAskMessageByParent falls
+          // through to `parentContentIndex < 0` and pushes the ask to the
+          // top of the chat list. Skip the orphan instead.
+          if (!presentElementBids.has(parentElementBid)) {
+            return;
+          }
+          const nextResult = upsertAskMessageByParent(result, {
+            autoExpandAskBlock: !mobileStyle,
+            parentElementBid,
+            messageType: elementType as
+              | typeof BLOCK_TYPE.ASK
+              | typeof BLOCK_TYPE.ANSWER,
+            messageElementBid: itemBid,
+            messageGeneratedBlockBid: item.generated_block_bid || itemBid,
+            messageContent: item.content || '',
+            messagePayload: item.payload,
+            isHistory: true,
+            insertionMode: 'anchor',
+          });
+          result.splice(0, result.length, ...nextResult);
+          return;
+        }
+
+        const nextItem = buildContentItem(item, {
+          isHistory: true,
+          shouldUseTypewriter: false,
+        });
+        const hitIndex = result.findIndex(
+          contentItem => contentItem.element_bid === itemBid,
+        );
+
+        if (hitIndex < 0) {
+          result.push(nextItem);
+        } else {
+          result[hitIndex] = {
+            ...result[hitIndex],
+            ...nextItem,
+          };
+        }
+
+        const shouldAttachLikeStatus = shouldAttachLikeStatusByElement({
+          elementBid: itemBid,
+          elementType: item.element_type,
+          content: nextItem.content,
+        });
+
+        if (shouldAttachLikeStatus) {
+          const nextResult = upsertLikeStatusByParent(result, {
+            parentElementBid: itemBid,
+            likeStatus: item.like_status,
+            insertAfterElementBid: itemBid,
+          });
+          result.splice(0, result.length, ...nextResult);
+        } else {
+          const nextResult = removeLikeStatusByParent(result, itemBid);
+          result.splice(0, result.length, ...nextResult);
+        }
+      });
+
+      return result;
+    },
+    [mobileStyle, buildContentItem, resolveElementItemBid],
+  );
+
+  const applyHistoryProgress = useCallback(
+    (recordResp: LessonStudyRecords) => {
+      for (const {
+        outline_bid,
+        status,
+        has_children,
+      } of recordResp?.outline_progress_updates ?? []) {
+        if (!outline_bid) continue;
+        const patch = { id: outline_bid, status, status_value: status };
+        if (has_children) {
+          chapterUpdate?.(patch);
+        } else {
+          lessonUpdate?.(patch, { refreshMissingLesson: true });
+        }
+      }
+    },
+    [chapterUpdate, lessonUpdate],
+  );
+
   // Only the saved group identifies accepted and undone answers. Keep
   // unrelated drafts mounted while reconciling this group and new controls.
   const reconcileSiblingAnswers = useCallback(
-    async (
-      turnBid: string,
-      pendingControls: Set<string>,
-      runSerial: number,
-      checkUnsavedBid?: string,
-    ) => {
+    async (turnBid: string, runSerial: number, checkUnsavedBid?: string) => {
       const refreshSerial = refreshDataSerialRef.current;
-      const sync = { turnBid, pendingControls, runSerial };
+      const sync = { turnBid, runSerial };
       setIsOutputInProgress(true);
       const isSibling = (item: ChatContentItem) =>
         item.generated_block_bid === turnBid &&
         item.type === ChatContentItemType.INTERACTION;
       const siblings = contentListRef.current.filter(isSibling);
       const saved = new Map<string, StudyRecordItem>();
+      let history: LessonStudyRecords | null = null;
       // A failed records request can look like empty history. Retry only the
       // read, never the learner's answer or the model turn.
       for (let attempt = 0; attempt < 2; attempt++) {
         const controller = new AbortController();
         pendingSiblingSyncRef.current = { ...sync, controller };
-        const history = await readSiblingHistory(
+        history = await readSiblingHistory(
           {
             shifu_bid: shifuBid,
             outline_bid: outlineBid,
@@ -1023,7 +1137,7 @@ function useLessonConversation({
         }
         saved.clear();
       }
-      if (!saved.size) {
+      if (!history || !saved.size) {
         pendingSiblingSyncRef.current = sync;
         setIsOutputInProgress(false);
         setHasRunFailed(true);
@@ -1033,8 +1147,17 @@ function useLessonConversation({
         });
         return false;
       }
+      // The next turn may already be saved even if its first event never
+      // arrived. Use the same projection and progress as a lesson reload.
+      applyHistoryProgress(history);
+      const snapshot = mapRecordsToContent(history.elements);
+      const siblingIds = new Set(siblings.map(item => item.element_bid));
+      let lastSibling = -1;
+      snapshot.forEach((item, index) => {
+        if (siblingIds.has(item.element_bid)) lastSibling = index;
+      });
       setTrackedContentList(previous => {
-        let next = previous.map(item => {
+        const next = previous.map(item => {
           if (!isSibling(item)) return item;
           unconfirmedAnswersRef.current.delete(item.element_bid);
           const user_input =
@@ -1043,13 +1166,11 @@ function useLessonConversation({
             ? item
             : { ...item, user_input };
         });
-        for (const bid of pendingControls) {
-          const record = saved.get(bid);
-          if (!record || record.generated_block_bid === turnBid) continue;
-          // A patch can target an existing control from a different turn.
-          if (next.some(item => item.element_bid === bid)) continue;
-          next.push(buildContentItem(record));
-          next = finalizeElementOutputInList(next, bid);
+        if (lastSibling >= 0) {
+          const visible = new Set(next.map(item => item.element_bid));
+          for (const item of snapshot.slice(lastSibling + 1)) {
+            if (!visible.has(item.element_bid)) next.push(item);
+          }
         }
         return next;
       });
@@ -1069,9 +1190,9 @@ function useLessonConversation({
       return true;
     },
     [
-      buildContentItem,
+      applyHistoryProgress,
       effectivePreviewMode,
-      finalizeElementOutputInList,
+      mapRecordsToContent,
       outlineBid,
       resolveElementItemBid,
       setTrackedContentList,
@@ -1107,7 +1228,7 @@ function useLessonConversation({
       const siblingTurn = answerBid
         ? resolveSiblingBlockBid(contentListRef.current, answerBid)
         : editedTurn;
-      const pendingControls = new Set<string>();
+      let hasDeferredControl = false;
       clearRunStreamTimeout();
       // Internal continuation retains the original attempt; a user replacement cancels it.
       if (!continuingRewind) previewRewindResultRef.current?.('cancelled');
@@ -1176,8 +1297,7 @@ function useLessonConversation({
         // Both initial answers and edits can be saved before the connection
         // drops. Only a clean terminal event confirms the submitted answer.
         const interrupted = !didReachTerminal || didStreamFail;
-        const needsHistory =
-          siblingTurn && (interrupted || pendingControls.size > 0);
+        const needsHistory = siblingTurn && (interrupted || hasDeferredControl);
         clearRunStreamTimeout();
         clearLoadingPlaceholder();
         isStreamingRef.current = false;
@@ -1196,7 +1316,6 @@ function useLessonConversation({
         if (siblingTurn && needsHistory) {
           return reconcileSiblingAnswers(
             siblingTurn,
-            pendingControls,
             runSerial,
             checkUnsavedBid,
           );
@@ -1366,7 +1485,7 @@ function useLessonConversation({
                 !isLessonFeedbackContent(elementRecord.content) &&
                 !isSystemInteractionContent(elementRecord.content)
               ) {
-                pendingControls.add(itemBid);
+                hasDeferredControl = true;
                 return;
               }
 
@@ -1514,7 +1633,7 @@ function useLessonConversation({
                 if (
                   !isEnd &&
                   !didStreamFail &&
-                  pendingControls.size === 0 &&
+                  !hasDeferredControl &&
                   lastRenderableItem &&
                   lastRenderableItem.type === ChatContentItemType.CONTENT
                 ) {
@@ -1724,105 +1843,6 @@ function useLessonConversation({
   }, [run]);
 
   /**
-   * Transforms persisted study records into chat-friendly content items.
-   */
-  const mapRecordsToContent = useCallback(
-    (records: StudyRecordItem[]) => {
-      const result: ChatContentItem[] = [];
-
-      // Index every element bid present in this snapshot so we can detect
-      // orphan questions whose anchor element is no longer surfaced
-      // (reset, deactivated, or living in a different progress record).
-      const presentElementBids = new Set<string>();
-      for (const record of records) {
-        const bid = resolveElementItemBid(record);
-        if (bid) {
-          presentElementBids.add(bid);
-        }
-      }
-
-      records.forEach((item: StudyRecordItem) => {
-        const itemBid = resolveElementItemBid(item);
-        const elementType = resolveRecordElementType(item);
-
-        if (!itemBid) {
-          return;
-        }
-
-        if (isAskOrAnswerElementType(elementType)) {
-          const parentElementBid = resolveAskRecordParentBid(
-            item,
-            result,
-            pendingInteractionAnchorBidRef.current,
-          );
-          if (!parentElementBid) {
-            return;
-          }
-          // Without a host element record, upsertAskMessageByParent falls
-          // through to `parentContentIndex < 0` and pushes the ask to the
-          // top of the chat list. Skip the orphan instead.
-          if (!presentElementBids.has(parentElementBid)) {
-            return;
-          }
-          const nextResult = upsertAskMessageByParent(result, {
-            autoExpandAskBlock: !mobileStyle,
-            parentElementBid,
-            messageType: elementType as
-              | typeof BLOCK_TYPE.ASK
-              | typeof BLOCK_TYPE.ANSWER,
-            messageElementBid: itemBid,
-            messageGeneratedBlockBid: item.generated_block_bid || itemBid,
-            messageContent: item.content || '',
-            messagePayload: item.payload,
-            isHistory: true,
-            insertionMode: 'anchor',
-          });
-          result.splice(0, result.length, ...nextResult);
-          return;
-        }
-
-        const nextItem = buildContentItem(item, {
-          isHistory: true,
-          shouldUseTypewriter: false,
-        });
-        const hitIndex = result.findIndex(
-          contentItem => contentItem.element_bid === itemBid,
-        );
-
-        if (hitIndex < 0) {
-          result.push(nextItem);
-        } else {
-          result[hitIndex] = {
-            ...result[hitIndex],
-            ...nextItem,
-          };
-        }
-
-        const shouldAttachLikeStatus = shouldAttachLikeStatusByElement({
-          elementBid: itemBid,
-          elementType: item.element_type,
-          content: nextItem.content,
-        });
-
-        if (shouldAttachLikeStatus) {
-          const nextResult = upsertLikeStatusByParent(result, {
-            parentElementBid: itemBid,
-            likeStatus: item.like_status,
-            insertAfterElementBid: itemBid,
-          });
-          result.splice(0, result.length, ...nextResult);
-        } else {
-          const nextResult = removeLikeStatusByParent(result, itemBid);
-          result.splice(0, result.length, ...nextResult);
-        }
-      });
-
-      return result;
-    },
-    [mobileStyle, buildContentItem, resolveElementItemBid],
-  );
-
-  /**
    * Loads the persisted lesson records and primes the chat stream.
    */
   // Resolves true when the lesson's history was loaded and applied by this call.
@@ -1864,19 +1884,7 @@ function useLessonConversation({
       setShowLessonUpdateNotice(
         recordResp?.has_content_update_for_current_user === true,
       );
-      for (const {
-        outline_bid,
-        status,
-        has_children,
-      } of recordResp?.outline_progress_updates ?? []) {
-        if (!outline_bid) continue;
-        const patch = { id: outline_bid, status, status_value: status };
-        if (has_children) {
-          chapterUpdate?.(patch);
-        } else {
-          lessonUpdate?.(patch, { refreshMissingLesson: true });
-        }
-      }
+      applyHistoryProgress(recordResp);
       const mode = recordResp?.follow_up_mode;
       if (mode === 'text' || mode === 'live_voice' || mode === 'disabled') {
         setAttemptAsk({ scope: lessonRunContentCacheKey, mode });
@@ -1959,10 +1967,9 @@ function useLessonConversation({
     }
   }, [
     chapterId,
-    chapterUpdate,
+    applyHistoryProgress,
     creditInsufficientAudience,
     getLessonFeedbackDefaults,
-    lessonUpdate,
     mapRecordsToContent,
     openLessonFeedbackPopup,
     outlineBid,
@@ -2232,7 +2239,6 @@ function useLessonConversation({
         }
         const synced = await reconcileSiblingAnswers(
           pendingSync.turnBid,
-          pendingSync.pendingControls,
           pendingSync.runSerial,
         );
         if (!synced) return;

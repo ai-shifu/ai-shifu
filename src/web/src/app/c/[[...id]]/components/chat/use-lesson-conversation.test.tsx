@@ -4328,6 +4328,77 @@ describe('useLessonConversation stream cleanup', () => {
     );
   });
 
+  it.each([false, true])(
+    'recovers the next turn lost with the final acknowledgement (edit=%s)',
+    async editing => {
+      const group = siblingQuestions.map(item => ({
+        ...item,
+        user_input: item.element_bid === 'time' && !editing ? '' : 'old',
+      }));
+      mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: group });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'time', inputText: 'Noon' },
+          'time',
+        );
+      });
+      if (editing)
+        await act(async () => result.current.reGenerateConfirm.onConfirm());
+
+      const intro = {
+        element_type: 'content',
+        block_type: 'content',
+        generated_block_bid: 'next-turn',
+        element_bid: 'intro',
+        content: 'Next lesson question',
+      };
+      const next = {
+        ...group[0],
+        generated_block_bid: 'next-turn',
+        element_bid: 'next',
+        user_input: '',
+      };
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [
+          group[0],
+          group[1],
+          { ...group[2], user_input: 'Noon' },
+          intro,
+          next,
+        ],
+        outline_progress_updates: [
+          {
+            outline_bid: params.outlineBid,
+            status: 'completed',
+            has_children: false,
+          },
+        ],
+      });
+      await act(async () => activeRun?.source.close());
+      expect(
+        result.current.items
+          .filter(
+            item =>
+              ![
+                ChatContentItemType.LIKE_STATUS,
+                ChatContentItemType.ASK,
+              ].includes(item.type),
+          )
+          .map(item => item.element_bid),
+      ).toEqual(['place', 'day', 'time', 'intro', 'next']);
+      expect(params.lessonUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: params.outlineBid, status: 'completed' }),
+        { refreshMissingLesson: true },
+      );
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('can retry a failed sibling after another answer succeeds', async () => {
     mockGetLessonStudyRecord.mockResolvedValue({
       elements: siblingQuestions,

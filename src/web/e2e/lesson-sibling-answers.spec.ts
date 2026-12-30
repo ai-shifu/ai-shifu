@@ -42,7 +42,7 @@ const next = {
 async function openLesson(
   page: Page,
   streamQuestions: boolean,
-  interruptFirstAnswer?: 'before-save' | 'after-save',
+  interrupt?: 'before-save' | 'after-save' | 'after-final',
 ) {
   await page.addInitScript(() => {
     localStorage.setItem('preferred_language', 'en-US');
@@ -130,15 +130,20 @@ async function openLesson(
         e => e.element_bid === body.answer_element_bid,
       );
       if (index >= 0) {
-        const interruption = interruptFirstAnswer;
-        interruptFirstAnswer = undefined;
+        const interruption = interrupt;
+        if (interruption !== 'after-final') interrupt = undefined;
         if (interruption === 'before-save') return route.abort('failed');
         const inputText = body.input[questions[index].key]?.[0];
         answers.set(
           body.answer_element_bid,
           JSON.stringify({ inputText, selectedValues: [], buttonText: '' }),
         );
-        if (interruption === 'after-save') return route.abort('failed');
+        if (
+          interruption === 'after-save' ||
+          (interruption === 'after-final' && answers.size === questions.length)
+        ) {
+          return route.abort('failed');
+        }
       }
       // The server waits silently for siblings. Only the last answer advances.
       const events: object[] = [];
@@ -220,6 +225,19 @@ for (const interruption of ['before-save', 'after-save'] as const) {
     await expect(page.getByText(next.content)).toBeVisible();
   });
 }
+
+test('restores a saved next turn after losing the final response', async ({
+  page,
+}) => {
+  const requests = await openLesson(page, false, 'after-final');
+  const { send } = await fillDrafts(page);
+  for (const index of [0, 1, 2]) {
+    await expect.poll(() => requests.length).toBe(index);
+    await send(index);
+  }
+  await expect(page.getByText(next.content)).toBeVisible();
+  expect(requests).toHaveLength(2);
+});
 
 test('keeps the first answer in flight and lets the learner retry a sibling draft', async ({
   page,
