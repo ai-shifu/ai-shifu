@@ -1302,13 +1302,13 @@ def _stream_turn(
         target = session_holder.get("answer_target")
         if (
             target is not None
-            and target.question_id in session.answers
-            and not taught
+            and not session.pending
+            and not "".join(taught).strip()
             and not question_ids
         ):
-            # A failed resume left the final answer in the engine's retry
-            # queue but delivered nothing. Retain the previous durable state
-            # so the browser can resubmit that element without losing siblings.
+            # A failed final answer is retryable when the learner saw nothing.
+            # The engine may have cleared its answers after producing output
+            # filtered by the host. A partial answer still has pending siblings.
             _retire_block(app, generated_block_bid=generated_block_bid)
         elif debug_store is not None:
             debug_store.save(

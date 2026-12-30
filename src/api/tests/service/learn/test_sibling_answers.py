@@ -287,9 +287,20 @@ def test_reused_tool_ids_do_not_merge_distinct_rounds_of_questions(
 
 
 @pytest.mark.usefixtures("runtime_dependencies")
-@pytest.mark.parametrize("partial", ["", "Visible feedback on both answers."])
+@pytest.mark.parametrize(
+    ("partial", "visible"),
+    [
+        ("", False),
+        ("<memory>Private detail</memory>", False),
+        ("Visible feedback on both answers.", True),
+    ],
+)
 def test_retry_last_sibling_only_before_feedback_is_delivered(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, mock_redis_client: object, partial: str
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+    partial: str,
+    visible: bool,
 ) -> None:
     course = _questions(app, monkeypatch, ("First?", "Second?"), fail_after=partial)
     monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
@@ -299,7 +310,7 @@ def test_retry_last_sibling_only_before_feedback_is_delivered(
     learner.run("A", answer_element_bid=first)
     failed = learner.run("B", answer_element_bid=second)
     assert any(e["type"] == "error" for e in failed)
-    if partial:
+    if visible:
         assert any(
             e["type"] == "element" and partial in e["content"]["content"]
             for e in failed
@@ -308,6 +319,10 @@ def test_retry_last_sibling_only_before_feedback_is_delivered(
         assert learner.run("Stale", answer_element_bid=second)[0]["type"] == "error"
         return
 
+    assert not any(
+        e["type"] == "element" and e["content"].get("content", "").strip()
+        for e in failed
+    )
     assert learner.answers() == {first: "A", second: None}
     assert learner.run("Stale", answer_element_bid=first)[0]["type"] == "error"
     retried = learner.run("Revised B", answer_element_bid=second)
