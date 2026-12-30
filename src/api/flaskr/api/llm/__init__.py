@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from datetime import datetime
 
-    from litellm.types.utils import ModelResponseStream
+    from litellm.types.utils import ModelResponseStream, Usage
 
 from flaskr.api.langfuse import (
     LangfuseObservationHandle,
@@ -40,7 +40,9 @@ from flaskr.api.langfuse import (
     normalize_langfuse_output_value,
     resolve_langfuse_trace_id,
 )
+from flaskr.api.llm.async_stream import LessonStream, plain_stream_text
 from flaskr.api.llm.model_selection import resolve_selection
+from flaskr.api.llm.sdk_stream import after_sdk_close, standard_sdk
 from flaskr.common.config import (
     parse_llm_model_max_input_tokens,
     parse_llm_model_max_output_tokens,
@@ -359,6 +361,8 @@ def _stream_litellm_completion(
     kwargs: dict,
     *,
     provider_key: str | None = None,
+    lesson_stream: bool = False,
+    retry_cancelled: Callable[[], bool] | None = None,
 ) -> object:
     _apply_llm_max_output_tokens(requested_model, model, kwargs)
     transport_model, kwargs = _prepare_litellm_completion(model, provider_key, kwargs)
@@ -368,6 +372,17 @@ def _stream_litellm_completion(
             model,
             len(messages),
         )
+        # Keep sync clients on their owning thread. LiteLLM dispatches
+        # per-event logging differently on its two streaming entrypoints.
+        if lesson_stream and standard_sdk(params, kwargs):
+            return LessonStream(
+                retry_cancelled,
+                model=transport_model,
+                messages=messages,
+                stream=True,
+                **params,
+                **kwargs,
+            )
         return litellm.completion(
             model=transport_model,
             messages=messages,
@@ -468,7 +483,9 @@ def _iter_stream_with_precontent_retry(
     *,
     provider_key: str | None = None,
     tool_calls_are_output: bool = False,
+    lesson_stream: bool = False,
     retry_cancelled: Callable[[], bool] | None = None,
+    on_interrupted_usage: Callable[[Usage], None] | None = None,
 ) -> Generator[ModelResponseStream, None, None]:
     """Yield stream chunks, retrying transient failures before any output arrives.
 
@@ -490,6 +507,7 @@ def _iter_stream_with_precontent_retry(
     rate_limit_attempts = 0
     while True:
         saw_content = False
+        interrupted = False
         pending_reasoning_chunks = []
         response = None
         _check_stream_cancelled(retry_cancelled)
@@ -502,26 +520,40 @@ def _iter_stream_with_precontent_retry(
                 params,
                 kwargs,
                 provider_key=provider_key,
+                lesson_stream=lesson_stream,
+                retry_cancelled=retry_cancelled,
             )
-            for res in response:
-                has_choices = bool(len(res.choices))
+            # Keep the reader alive until the explicit close below. Otherwise a
+            # disconnect can finalize the temporary iterator and lose its error.
+            frames = iter(response)
+            for res in frames:
+                # After the first output, retries and reasoning buffering are both
+                # disabled. Leave decoding subsequent frames to the consumer.
+                if saw_content:
+                    yield res
+                    continue
+                has_choices = bool(res.choices)
                 has_content = bool(has_choices and res.choices[0].delta.content)
                 if tool_calls_are_output and has_choices and not has_content:
                     has_content = bool(_extract_tool_call_deltas(res.choices[0].delta))
-                has_reasoning = bool(
-                    has_choices and _extract_reasoning_delta(res.choices[0].delta)
-                )
                 if has_content:
                     saw_content = True
                     yield from pending_reasoning_chunks
                     pending_reasoning_chunks.clear()
                     yield res
-                elif not saw_content and has_reasoning:
+                elif has_choices and _extract_reasoning_delta(res.choices[0].delta):
                     pending_reasoning_chunks.append(res)
                 else:
                     yield res
             yield from pending_reasoning_chunks
+        except (GeneratorExit, asyncio.CancelledError):
+            interrupted = True
+            raise
         except Exception as exc:
+            if isinstance(response, LessonStream) and response.interrupted:
+                # An error during disconnect must not restart the request.
+                interrupted = True
+                raise
             if _is_rate_limit_error(exc):
                 rate_limit_attempts += 1
                 if not saw_content and rate_limit_attempts <= len(
@@ -567,7 +599,23 @@ def _iter_stream_with_precontent_retry(
         finally:
             close = getattr(response, "close", None)
             if close is not None:
-                close()
+                try:
+                    close()
+                    after_sdk_close(response)
+                finally:
+                    # Read after the SDK stops, even when closing failed. Do
+                    # not drain undelivered text or reuse an abandoned attempt.
+                    if (
+                        interrupted
+                        and on_interrupted_usage is not None
+                        and isinstance(response, LessonStream)
+                        and response.latest_usage is not None
+                    ):
+                        # Malformed metadata must never mask the close error.
+                        with contextlib.suppress(
+                            AttributeError, TypeError, ValueError, OverflowError
+                        ):
+                            on_interrupted_usage(response.latest_usage)
 
 
 def _resolve_provider_for_model(model: str) -> tuple[str | None, str]:
@@ -864,7 +912,7 @@ def _protected_thinking_paths(primary: tuple[str, str]) -> set[str]:
     return {key}
 
 
-def _thinking_conflict_drop_params(primary: tuple[str, str]) -> list[object]:
+def _thinking_conflict_drop_params(primary: tuple[str, str]) -> list[str]:
     protected_paths = _protected_thinking_paths(primary)
     return [path for path in _THINKING_CONFLICT_PATHS if path not in protected_paths]
 
@@ -902,6 +950,8 @@ def _prepare_litellm_request_kwargs(
     model_id: str,
     provider_params: dict[str, str],
     kwargs: dict[str, object],
+    *,
+    lesson_stream: bool = False,
 ) -> dict[str, object]:
     """Resolve minimum thinking controls once for both invocation paths."""
     provider_key = provider_key.casefold()
@@ -977,11 +1027,20 @@ def _prepare_litellm_request_kwargs(
                 for path in caller_drop_params
                 if not _drop_path_overlaps_primary(path, primary)
             ]
+        conflicts = _thinking_conflict_drop_params(primary)
+        # The pinned SDK deep-copies every tool schema once per nested
+        # path, even when absent. These lesson arguments cannot supply
+        # nested overrides. Keep all filters for any custom input or hook.
+        if (
+            lesson_stream
+            and kwargs.keys()
+            <= {"stream_options", "temperature", "tools", "max_tokens"}
+            and provider_params.keys() <= {"custom_llm_provider", "api_key", "api_base"}
+            and standard_sdk()
+        ):
+            conflicts = [path for path in conflicts if "." not in path]
         policy_params = _merge_litellm_param_patch(
-            policy_params,
-            {
-                "additional_drop_params": _thinking_conflict_drop_params(primary),
-            },
+            policy_params, {"additional_drop_params": conflicts}
         )
 
     return _merge_litellm_param_patch(prepared, policy_params)
@@ -1052,7 +1111,7 @@ class LLMStreamResponse:
         self.usage = LLMStreamaUsage(**usage) if usage else None
         # Tool-call fragments for this chunk, each {"index", "id", "name", "arguments"}.
         # Always empty unless the caller passes emit_tool_calls=True.
-        self.tool_call_deltas = list(tool_call_deltas or [])
+        self.tool_call_deltas = list(tool_call_deltas) if tool_call_deltas else []
 
 
 def _get_attr(obj: object, name: str) -> object:
@@ -1176,6 +1235,8 @@ def chat_llm(
     request_id: str | None = None,
     trace_id: str | None = None,
     usage_metadata: dict[str, object] | None = None,
+    *,
+    lesson_stream: bool = False,
     **kwargs: object,
 ) -> Generator[LLMStreamResponse, None, None]:
     """Send a chat request through the configured LLM provider."""
@@ -1228,12 +1289,22 @@ def chat_llm(
     tool_calls: dict[int, dict[str, Any]] = {}
     usage = None
     input_cache_tokens = 0
+
+    def capture_usage(reported: Usage) -> None:
+        nonlocal usage, input_cache_tokens
+        usage = {
+            "input": reported.prompt_tokens,
+            "output": reported.completion_tokens,
+            "total": reported.total_tokens,
+        }
+        # Keep valid totals even if optional cache metadata is malformed.
+        input_cache_tokens = _extract_input_cache(reported)
+
     provider_name = ""
     start_time = time.monotonic()
     start_completion_time = None
     status = 0
     error_message = ""
-    response = None
     try:
         params, invoke_model, provider_key = get_litellm_params_and_model(model)
         if params:
@@ -1244,6 +1315,7 @@ def chat_llm(
                 invoke_model,
                 params,
                 kwargs,
+                lesson_stream=lesson_stream,
             )
             response = _iter_stream_with_precontent_retry(
                 app,
@@ -1254,13 +1326,27 @@ def chat_llm(
                 kwargs,
                 provider_key=provider_key,
                 tool_calls_are_output=emit_tool_calls,
+                lesson_stream=lesson_stream,
                 retry_cancelled=retry_cancelled,
+                on_interrupted_usage=capture_usage,
             )
             try:
                 for res in response:
                     if start_completion_time is None:
                         start_completion_time = now_utc()
-                    choice = res.choices[0] if len(res.choices) else None
+                    text = plain_stream_text(res)
+                    if text:
+                        response_text += text
+                        yield LLMStreamResponse(
+                            res.id,
+                            is_end=False,
+                            is_truncated=False,
+                            result=text,
+                            finish_reason=None,
+                            usage=None,
+                        )
+                        continue
+                    choice = res.choices[0] if res.choices else None
                     if choice is not None:
                         reasoning_text += _extract_reasoning_delta(choice.delta)
                     content = choice.delta.content if choice is not None else None
@@ -1292,12 +1378,7 @@ def chat_llm(
                             function["arguments"] += delta.get("arguments") or ""
                     res_usage = getattr(res, "usage", None)
                     if res_usage:
-                        input_cache_tokens = _extract_input_cache(res_usage)
-                        usage = {
-                            "input": res_usage.prompt_tokens,
-                            "output": res_usage.completion_tokens,
-                            "total": res_usage.total_tokens,
-                        }
+                        capture_usage(res_usage)
                     # Without emit_tool_calls this is exactly the old condition: text chunks only.
                     if (
                         content
@@ -1349,6 +1430,12 @@ def chat_llm(
                     len(tool_call_text),
                     exc,
                 )
+            finally:
+                # A failed close must reach the same accounting and trace
+                # finalization as a failure while reading the response.
+                close = getattr(response, "close", None)
+                if close is not None:
+                    close()
         else:
             raise_error_with_args(
                 "server.llm.modelNotSupported",
@@ -1361,9 +1448,6 @@ def chat_llm(
         error_message = type(exc).__name__
         raise
     finally:
-        close = getattr(response, "close", None)
-        if close is not None:
-            close()
         app.logger.info("chat_llm response_chars=%s", len(response_text))
         if usage is None:
             app.logger.info("chat_llm usage: None")

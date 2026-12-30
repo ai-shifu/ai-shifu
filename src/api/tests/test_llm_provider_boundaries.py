@@ -408,3 +408,167 @@ def test_litellm_stream_logs_with_its_own_loop() -> None:
         check=False,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_only_plain_normalized_deltas_take_the_text_shortcut() -> None:
+    """Exercise Pydantic extras and mixed frames on the pinned SDK's actual types."""
+    from litellm.types.utils import ModelResponseStream
+
+    def frame(**delta: object) -> ModelResponseStream:
+        return ModelResponseStream(
+            id="response", choices=[{"delta": {"content": "word", **delta}}]
+        )
+
+    assert llm.plain_stream_text(frame()) == "word"
+    assert llm.plain_stream_text(ModelResponseStream(choices=[])) is None
+    assert (
+        llm.plain_stream_text(
+            ModelResponseStream(
+                choices=[
+                    {"index": 0, "delta": {"content": "first"}},
+                    {"index": 1, "delta": {"content": "second"}},
+                ]
+            )
+        )
+        is None
+    )
+    assert (
+        llm.plain_stream_text(
+            frame(function_call={"name": "lookup", "arguments": "{}"})
+        )
+        is None
+    )
+    assert llm.plain_stream_text(frame(reasoning_content="why")) is None
+    assert llm.plain_stream_text(frame(reasoning="why")) is None
+    assert (
+        llm.plain_stream_text(frame(provider_specific_fields={"reasoning": "why"}))
+        is None
+    )
+    assert (
+        llm.plain_stream_text(
+            frame(thinking_blocks=[{"type": "thinking", "thinking": "why"}])
+        )
+        is None
+    )
+    assert (
+        llm.plain_stream_text(
+            frame(tool_calls=[{"index": 0, "function": {"name": "remember"}}])
+        )
+        is None
+    )
+    ending = frame()
+    ending.choices[0].finish_reason = "length"
+    assert llm.plain_stream_text(ending) is None
+    counted = frame()
+    counted.usage = SimpleNamespace(
+        prompt_tokens=9, completion_tokens=3, total_tokens=12
+    )
+    assert llm.plain_stream_text(counted) is None
+    assert llm.plain_stream_text(frame(role="assistant")) is None
+    assert llm.plain_stream_text(frame(refusal="refused")) is None
+    assert llm.plain_stream_text(frame(new_metadata="other")) is None
+    beyond_first = frame()
+    beyond_first.choices[0].index = 1
+    assert llm.plain_stream_text(beyond_first) is None
+    cited = frame()
+    cited.citations = ["citation"]
+    assert llm.plain_stream_text(cited) is None
+
+
+@pytest.mark.parametrize("level", ["response", "choice", "delta"])
+def test_unexpected_extra_field_layout_uses_full_processing(level: str) -> None:
+    """An SDK type without Pydantic extras cannot use the plain text shortcut."""
+    from litellm.types.utils import ModelResponseStream
+
+    frame = ModelResponseStream(choices=[{"delta": {"content": "word"}}])
+    choice = frame.choices[0]
+    target = {"response": frame, "choice": choice, "delta": choice.delta}[level]
+    object.__setattr__(target, "__pydantic_extra__", None)
+    assert llm.plain_stream_text(frame) is None
+
+
+@pytest.mark.parametrize(
+    ("level", "field", "value"),
+    [
+        ("response", "usage", {"prompt_tokens": 7, "completion_tokens": 1}),
+        ("choice", "finish_reason", "length"),
+        ("choice", "index", 2),
+        ("delta", "content", None),
+    ],
+)
+def test_direct_attributes_do_not_get_lost_during_text_join(
+    level: str, field: str, value: object
+) -> None:
+    from flaskr.api.llm.async_stream import _ready_frames
+    from litellm.types.utils import ModelResponseStream
+
+    first, second = [
+        ModelResponseStream(id="response", choices=[{"delta": {"content": part}}])
+        for part in ("one", "two")
+    ]
+    choice = second.choices[0]
+    target = {"response": second, "choice": choice, "delta": choice.delta}[level]
+    # Attributes written outside Pydantic's normal setters shadow its extras.
+    object.__setattr__(target, field, value)
+    assert llm.plain_stream_text(second) is None
+    assert list(_ready_frames([first, second])) == [first, second]
+
+
+def test_normalized_text_is_separate_across_response_ids_and_models() -> None:
+    from flaskr.api.llm.async_stream import _ready_frames
+    from litellm.types.utils import ModelResponseStream
+
+    frames = [
+        ModelResponseStream(
+            id=identity, model=model, choices=[{"delta": {"content": "word"}}]
+        )
+        for identity, model in [("a", "one"), ("b", "one"), ("b", "two")]
+    ]
+    assert list(_ready_frames(frames)) == frames
+
+
+def test_ready_text_never_absorbs_tools_reasoning_or_final_counts() -> None:
+    """Join a burst without mutating provider objects or crossing metadata boundaries."""
+    from flaskr.api.llm.async_stream import _ready_frames
+    from litellm.types.utils import ModelResponseStream, Usage
+
+    def frame(text: str, **fields: object) -> ModelResponseStream:
+        return ModelResponseStream(
+            id="response", choices=[{"delta": {"content": text, **fields}}]
+        )
+
+    first = frame("A")
+    tool = frame("D", tool_calls=[{"index": 0, "function": {"name": "recall"}}])
+    reasoning = frame("E", reasoning_content="hidden")
+    stop = frame("H")
+    stop.choices[0].finish_reason = "length"
+    usage = ModelResponseStream(
+        id="response",
+        choices=[],
+        usage=Usage(prompt_tokens=10, completion_tokens=8, total_tokens=18),
+    )
+    chunks = list(
+        _ready_frames(
+            [
+                first,
+                frame("B"),
+                frame("C"),
+                tool,
+                reasoning,
+                frame("F"),
+                frame("G"),
+                stop,
+                usage,
+            ]
+        )
+    )
+    assert [chunk.choices[0].delta.content for chunk in chunks[:-1]] == [
+        "ABC",
+        "D",
+        "E",
+        "FG",
+        "H",
+    ]
+    assert chunks[1:3] == [tool, reasoning]
+    assert chunks[-2:] == [stop, usage]
+    assert first.choices[0].delta.content == "A"

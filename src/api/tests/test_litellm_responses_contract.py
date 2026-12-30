@@ -29,6 +29,7 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
         r"""
         import json
         import sys
+        from unittest.mock import patch
 
         # Simulate a base SDK install even if another dependency installs MCP.
         sys.modules["mcp"] = None
@@ -43,7 +44,8 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
             "gpt-5-pro", "gpt-5.2-pro", "gpt-5.2-pro-2025-12-11",
             "gpt-5.4-pro", "gpt-5.4-pro-2026-03-05", "gpt-5.5-pro",
         ):
-            for stream in (False, True):
+            for mode in ("nonstream", "stream", "async"):
+                stream = mode != "nonstream"
                 captured = []
                 payload = {
                     "id": "resp-contract",
@@ -115,12 +117,10 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
                     params = llm._prepare_litellm_request_kwargs(
                         "openai", model, {"custom_llm_provider": "openai"}, {}
                     )
-                    result = litellm.completion(
-                        model=model,
+                    request_options = dict(
                         custom_llm_provider="openai",
                         api_base="https://llm.invalid/v1",
                         api_key="test-key",
-                        client=HTTPHandler(client=http),
                         messages=[
                             {"role": "system", "content": "You are a teacher."},
                             {"role": "user", "content": "hello"},
@@ -140,8 +140,23 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
                         num_retries=0,
                         **params,
                     )
+                    if mode == "async":
+                        async def send(_client, request, **kwargs):
+                            return respond(request)
+
+                        with patch.object(httpx.AsyncClient, "send", send):
+                            result = llm.LessonStream(
+                                None, model=f"openai/responses/{model}", store=False, **request_options
+                            )
+                            chunks = list(result)
+                        assert captured[0]["body"]["store"] is False
+                    else:
+                        result = litellm.completion(
+                            model=model, client=HTTPHandler(client=http), **request_options
+                        )
+                        if stream:
+                            chunks = list(result)
                     if stream:
-                        chunks = list(result)
                         content = "".join(
                             chunk.choices[0].delta.content or ""
                             for chunk in chunks if chunk.choices
@@ -168,6 +183,37 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
                         "content": content,
                         "usage": [usage.prompt_tokens, usage.completion_tokens, usage.total_tokens],
                     })
+        # The intermediate Responses-to-chat iterator in 1.115.1 may leave
+        # the actual HTTP connection open after its outer stream closes.
+        class PausedBody(httpx.AsyncByteStream):
+            closed = False
+
+            async def __aiter__(self):
+                yield (
+                    b'event: response.output_text.delta\n'
+                    b'data: {"type":"response.output_text.delta","item_id":"m","output_index":0,'
+                    b'"content_index":0,"delta":"first","logprobs":[],"sequence_number":0}\n\n'
+                )
+                raise AssertionError("The consumer stopped after the first frame")
+
+            async def aclose(self):
+                self.closed = True
+
+        body = PausedBody()
+
+        async def paused(_client, request, **kwargs):
+            return httpx.Response(
+                200, headers={"content-type":"text/event-stream"}, stream=body, request=request
+            )
+
+        with patch.object(httpx.AsyncClient, "send", paused):
+            source = llm.LessonStream(
+                None, model=f"openai/responses/{model}", store=False, **request_options
+            )
+            events = iter(source)
+            assert next(events).choices[0].delta.content == "first"
+            events.close()
+            assert body.closed
         print(json.dumps(contracts))
         """
     )
@@ -188,7 +234,7 @@ def test_pro_completion_uses_real_responses_bridge_without_mcp() -> None:
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     contracts = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert len(contracts) == 12
+    assert len(contracts) == 18
     for contract in contracts:
         body = contract["body"]
         assert contract["url"] == "https://llm.invalid/v1/responses"
