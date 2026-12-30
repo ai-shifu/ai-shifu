@@ -40,6 +40,11 @@ if TYPE_CHECKING:
             "persist_credit_wallet_snapshot",
             module_patches.WALLET_SNAPSHOT_MODULES,
         ),
+        (
+            module_patches.ROUTE_MODULES,
+            "clear_admin_creator_customization_draft",
+            module_patches.ADMIN_DRAFT_CLEAR_MODULES,
+        ),
     ],
 )
 def test_a_helper_patches_every_module_of_its_group_that_binds_the_name(
@@ -79,6 +84,11 @@ def test_a_helper_patches_every_module_of_its_group_that_binds_the_name(
             module_patches.patch_wallet_snapshot_writer,
             "persist_credit_wallet_snapshot",
             module_patches.WALLET_SNAPSHOT_MODULES,
+        ),
+        (
+            module_patches.patch_admin_draft_clear,
+            "clear_admin_creator_customization_draft",
+            module_patches.ADMIN_DRAFT_CLEAR_MODULES,
         ),
     ],
 )

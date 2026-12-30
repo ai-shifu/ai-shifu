@@ -86,6 +86,7 @@ from sqlalchemy import event
 
 from tests.common.fixtures.bill_products import build_bill_products
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_admin_draft_clear
 from tests.service.billing.route_loader import (
     load_billing_routes_module,
     load_register_billing_routes,
@@ -175,11 +176,7 @@ def billing_test_client(monkeypatch: object) -> Iterator[FlaskClient]:
         "is_billing_enabled",
         lambda: True,
     )
-    monkeypatch.setattr(
-        billing_routes_module,
-        "clear_admin_creator_customization_draft",
-        lambda *_args, **_kwargs: {"status": "noop"},
-    )
+    patch_admin_draft_clear(monkeypatch, lambda *_args, **_kwargs: {"status": "noop"})
 
     register_billing_routes(app=app)
 

@@ -5,6 +5,13 @@ from __future__ import annotations
 from flask import Flask, Response, request
 from flaskr.dao.uow import unit_of_work
 from flaskr.route.common import make_common_response
+from flaskr.service.billing.admin_entitlement_grants import (
+    grant_admin_creator_entitlements,
+    grant_admin_entitlements_to_creator,
+)
+from flaskr.service.billing.admin_ledger_adjustments import (
+    adjust_admin_billing_ledger,
+)
 from flaskr.service.billing.admin_ops_state import (
     build_admin_billing_ops_state,
     update_admin_billing_config_status,
@@ -19,9 +26,7 @@ from flaskr.service.billing.admin_provider_prices import (
     validate_admin_billing_provider_price_mapping,
 )
 from flaskr.service.billing.admin_target_users import (
-    resolve_admin_entitlement_grant_target,
     resolve_existing_admin_billing_target_user_bid,
-    run_admin_creator_granted_post_auth,
 )
 from flaskr.service.billing.campaign_provider_discounts import (
     CampaignProviderDiscountError,
@@ -58,10 +63,6 @@ from flaskr.service.billing.customization import (
     verify_creator_integration,
 )
 from flaskr.service.billing.domains import manage_creator_domain_binding
-from flaskr.service.billing.entitlements import (
-    grant_creator_manual_entitlement,
-    serialize_creator_entitlements,
-)
 from flaskr.service.billing.order_sync import sync_billing_order
 from flaskr.service.billing.provider_catalog_admin import (
     build_admin_provider_catalog_inbox_page,
@@ -71,7 +72,6 @@ from flaskr.service.billing.provider_catalog_sync import (
 )
 from flaskr.service.billing.provider_price_mappings import ProviderPriceMappingError
 from flaskr.service.billing.read_models import (
-    adjust_admin_billing_ledger,
     build_admin_bill_daily_ledger_summary_page,
     build_admin_bill_daily_usage_metrics_page,
     build_admin_bill_entitlements_page,
@@ -89,11 +89,10 @@ from flaskr.service.billing.subscriptions import (
 from flaskr.service.billing.trials import acknowledge_trial_welcome_dialog
 from flaskr.service.common.models import AppError, raise_error, raise_param_error
 
-from .primitives import is_billing_enabled
+from .primitives import is_billing_enabled, parse_bool_param
 
-# Compatibility aliases keep existing route tests patchable while the concrete
-# user-service access lives behind billing-owned adapter functions.
-_resolve_admin_entitlement_grant_target = resolve_admin_entitlement_grant_target
+# The alias keeps existing route tests patchable while the concrete
+# user-service access lives behind a billing-owned adapter function.
 _resolve_existing_admin_billing_target_user_bid = (
     resolve_existing_admin_billing_target_user_bid
 )
@@ -161,19 +160,7 @@ def _get_optional_bool_query_arg(name: str) -> bool | None:
     normalized = str(raw_value or "").strip()
     if not normalized:
         return None
-    return _to_optional_bool(normalized, name)
-
-
-def _to_optional_bool(value: object, field_name: str) -> bool:
-    if isinstance(value, bool):
-        return value
-    normalized = str(value or "").strip().lower()
-    if normalized in {"1", "true", "yes", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "off"}:
-        return False
-    raise_param_error(field_name)
-    return None
+    return parse_bool_param(normalized, name)
 
 
 def _raise_provider_price_mapping_route_error(exc: Exception) -> None:
@@ -465,82 +452,23 @@ def register_billing_routes(app: Flask, path_prefix: str = "/api/billing") -> No
     @app.route(admin_path_prefix + "/entitlements/grants", methods=["POST"])
     def admin_bill_entitlement_grant_api() -> Response:
         _require_billing_operator_access(app)
-        payload = request.get_json(silent=True) or {}
-        allowed_fields = {
-            "creator_bid",
-            "creator_mobile",
-            "branding_enabled",
-            "custom_domain_enabled",
-            "custom_wechat_enabled",
-            "custom_payment_enabled",
-        }
-        if set(payload) - allowed_fields:
-            raise_param_error("payload")
-        with unit_of_work():
-            target_creator_bid, creator_granted_now, created_new_user = (
-                _resolve_admin_entitlement_grant_target(
-                    app,
-                    creator_bid=str(payload.get("creator_bid") or ""),
-                    creator_mobile=str(payload.get("creator_mobile") or ""),
-                )
-            )
-            state = grant_creator_manual_entitlement(
+        return make_common_response(
+            grant_admin_creator_entitlements(
                 app,
-                target_creator_bid,
-                **{
-                    key: _to_optional_bool(payload.get(key), key)
-                    for key in allowed_fields
-                    if key
-                    in {
-                        "branding_enabled",
-                        "custom_domain_enabled",
-                        "custom_wechat_enabled",
-                        "custom_payment_enabled",
-                    }
-                    and key in payload
-                },
+                request.get_json(silent=True) or {},
             )
-            clear_admin_creator_customization_draft(
-                app,
-                creator_bid=target_creator_bid,
-                creator_mobile=str(payload.get("creator_mobile") or ""),
-            )
-        if creator_granted_now:
-            run_admin_creator_granted_post_auth(
-                app,
-                user_id=target_creator_bid,
-                source="billing_admin_entitlement_grant",
-                created_new_user=created_new_user,
-            )
-        # The create flow only knows the creator mobile; return the resolved
-        # creator_bid so the console can chain follow-up branding/domain calls
-        # right after the first grant.
-        response_payload = serialize_creator_entitlements(state).__json__()
-        response_payload["creator_bid"] = target_creator_bid
-        return make_common_response(response_payload)
+        )
 
     @app.route(admin_path_prefix + "/entitlements/<creator_bid>", methods=["POST"])
     def admin_bill_entitlement_grant_legacy_api(creator_bid: str) -> Response:
         _require_billing_operator_access(app)
-        payload = request.get_json(silent=True) or {}
-        allowed_fields = {
-            "branding_enabled",
-            "custom_domain_enabled",
-            "custom_wechat_enabled",
-            "custom_payment_enabled",
-        }
-        if set(payload) - allowed_fields:
-            raise_param_error("payload")
-        state = grant_creator_manual_entitlement(
-            app,
-            creator_bid,
-            **{
-                key: _to_optional_bool(payload.get(key), key)
-                for key in allowed_fields
-                if key in payload
-            },
+        return make_common_response(
+            grant_admin_entitlements_to_creator(
+                app,
+                creator_bid,
+                request.get_json(silent=True) or {},
+            )
         )
-        return make_common_response(serialize_creator_entitlements(state))
 
     @app.route(admin_path_prefix + "/ops-state", methods=["GET"])
     def admin_billing_ops_state_api() -> Response:

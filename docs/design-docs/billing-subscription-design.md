@@ -801,6 +801,8 @@ v1 的改造要求：
   - `queries.py`
   - `serializers.py`
   - `read_models.py`
+  - `admin_ledger_adjustments.py`
+  - `admin_entitlement_grants.py`
   - `checkout.py`
   - `checkout_pricing.py`
   - `checkout_replacement.py`

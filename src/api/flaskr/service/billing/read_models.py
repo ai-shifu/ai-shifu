@@ -69,7 +69,6 @@ from .dtos import (
     AdminBillingFocusTeachersPageDTO,
     BillingCatalogDTO,
     BillingEntitlementsPageDTO,
-    BillingLedgerAdjustResultDTO,
     BillingLedgerPageDTO,
     BillingOverviewDTO,
     BillingPlanDTO,
@@ -98,8 +97,6 @@ from .models import (
 from .primitives import credit_decimal_to_number, is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
-from .primitives import quantize_credit_amount as _quantize_credit_amount
-from .primitives import to_decimal as _to_decimal
 from .queries import (
     build_list_page_payload as _build_list_page_payload,
 )
@@ -172,7 +169,6 @@ from .serializers import (
 )
 from .trials import resolve_new_creator_trial_offer
 from .wallets import (
-    adjust_credit_wallet_balance,
     calculate_credit_wallet_snapshot_values,
 )
 
@@ -1788,37 +1784,3 @@ def build_admin_bill_daily_ledger_summary_page(
             ),
         )
         return AdminBillingDailyLedgerSummaryPageDTO(**payload.to_dto_kwargs())
-
-
-def adjust_admin_billing_ledger(
-    app: Flask,
-    *,
-    operator_user_bid: str,
-    payload: dict[str, object],
-) -> BillingLedgerAdjustResultDTO:
-    """Apply a manual admin ledger adjustment through wallet buckets."""
-    normalized_creator_bid = _normalize_bid(payload.get("creator_bid"))
-    if not normalized_creator_bid:
-        raise_param_error("creator_bid")
-
-    amount = payload.get("amount")
-    try:
-        normalized_amount = _to_decimal(amount)
-    except Exception:
-        raise_param_error("amount")
-    if normalized_amount == 0:
-        raise_param_error("amount")
-    if _quantize_credit_amount(normalized_amount, precision=2) != normalized_amount:
-        raise_param_error("amount")
-
-    note = str(payload.get("note") or payload.get("reason") or "").strip()
-    if len(note) > 255:
-        raise_param_error("note")
-
-    return adjust_credit_wallet_balance(
-        app,
-        creator_bid=normalized_creator_bid,
-        amount=normalized_amount,
-        note=note,
-        operator_user_bid=_normalize_bid(operator_user_bid),
-    )

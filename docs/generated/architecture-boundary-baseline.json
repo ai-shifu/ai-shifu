@@ -634,14 +634,6 @@
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
-      "key": "backend.cross_service_import|flaskr/service/shifu/admin_user_credits.py|flaskr.service.billing.queries",
-      "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/shifu/admin_user_credits.py",
-      "target": "flaskr.service.billing.queries",
-      "message": "flaskr/service/shifu/admin_user_credits.py imports cross-service module flaskr.service.billing.queries outside the shared/common stable entry points.",
-      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
-    },
-    {
       "key": "backend.cross_service_import|flaskr/service/shifu/admin_user_profiles.py|flaskr.service.learn.const",
       "rule_id": "backend.cross_service_import",
       "source": "flaskr/service/shifu/admin_user_profiles.py",
