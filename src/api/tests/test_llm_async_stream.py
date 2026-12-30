@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from contextvars import ContextVar
@@ -962,3 +963,113 @@ def test_disconnect_before_sdk_yields_stored_usage(
     assert end.call_args.kwargs["usage"] == (
         {"input": 100, "output": 3, "total": 103} if reported else None
     )
+
+
+@pytest.mark.parametrize("stop", ["pending", "joining", "partly-delivered"])
+def test_disconnect_before_sdk_parses_buffered_usage(
+    app: object, monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    """Keep a real provider report without pulling another packet on close."""
+    from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
+    from litellm.llms.custom_httpx.sse_lines import aiter_sse_lines
+    from litellm.llms.openai.chat.gpt_transformation import (
+        OpenAIChatCompletionStreamingHandler,
+    )
+
+    ready, release, stopped = Event(), Event(), Event()
+    send = asyncio.Event()
+
+    def packet(**fields: object) -> str:
+        data = {
+            "object": "chat.completion.chunk",
+            "id": "1",
+            "created": 1,
+            "model": "gpt-4o",
+        }
+        return "data: " + json.dumps({**data, **fields}) + "\n\n"
+
+    async def packets() -> AsyncIterator[str]:
+        for text in ("A", "B", "C"):
+            if text == "C" and stop != "partly-delivered":
+                await send.wait()
+                if stop == "joining":
+                    yield ": heartbeat\n\n" * 32
+            yield packet(choices=[{"index": 0, "delta": {"content": text}}])
+        yield packet(
+            choices=[],
+            usage={
+                "prompt_tokens": 100,
+                "completion_tokens": 3,
+                "total_tokens": 103,
+                "prompt_tokens_details": {"cached_tokens": 30},
+            },
+        )
+        if stop != "joining":
+            ready.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    original = sdk_stream.join_ready_text
+
+    def join(frames: list[str]) -> list[str]:
+        if stop == "joining" and len(frames) > 32:
+            ready.set()
+            assert release.wait(5)
+        return original(frames)
+
+    if stop != "joining":
+        monkeypatch.setattr(async_stream, "_BUFFER_SIZE", 1)
+    monkeypatch.setattr(sdk_stream, "join_ready_text", join)
+    adapter = OpenAIChatCompletionStreamingHandler(
+        aiter_sse_lines(packets()), sync_stream=False
+    )
+    response = adapter.http_response = httpx.Response(
+        200, headers={"content-type": "text/event-stream"}, stream=httpx.ByteStream(b"")
+    )
+    wrapper = CustomStreamWrapper(
+        adapter,
+        "gpt-4o",
+        SimpleNamespace(model_call_details={}, completion_start_time=1),
+        custom_llm_provider="openai",
+        stream_options={"include_usage": True},
+    )
+    record = Mock()
+    span = Mock(trace_id="trace", id="span")
+    install_llm_routes(monkeypatch, {"test-model": ("openai", "test-model")})
+    monkeypatch.setattr(llm.litellm, "acompletion", AsyncMock(return_value=wrapper))
+    monkeypatch.setattr(llm, "record_llm_usage", record)
+    chunks = llm.chat_llm(app, "learner", span, "test-model", [], lesson_stream=True)
+    try:
+        assert next(chunks).result == "A"
+        assert next(chunks).result == "B"
+        async_stream._worker.loop().call_soon_threadsafe(send.set)
+        assert ready.wait(3)
+        assert wrapper.final_usage() is None
+        chunks.close()
+    finally:
+        release.set()
+        chunks.close()
+    assert stopped.is_set()
+    assert response.is_closed
+    assert wrapper.final_usage() is None
+    record.assert_called_once()
+    saved = record.call_args.kwargs
+    assert saved["status"] == 1
+    assert saved["extra"]["usage_source"] == "litellm"
+    assert saved["extra"]["output_text"] == "AB"
+    assert (saved["input"], saved["output"], saved["total"], saved["input_cache"]) == (
+        100,
+        3,
+        103,
+        30,
+    )
+    end = span.generation.return_value.end
+    end.assert_called_once()
+    assert end.call_args.kwargs["output"] == "AB"
+    assert end.call_args.kwargs["usage"] == {
+        "input": 100,
+        "output": 3,
+        "total": 103,
+    }

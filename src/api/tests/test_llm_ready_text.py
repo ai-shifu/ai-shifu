@@ -6,7 +6,9 @@ import json
 
 import pytest
 from flaskr.api.llm import ready_text
+from flaskr.api.llm.buffered_usage import buffered_usage
 from flaskr.api.llm.ready_text import join_ready_text
+from litellm.types.utils import Usage
 from openai._streaming import ServerSentEvent
 
 
@@ -69,6 +71,151 @@ def _candidate(text: str, tokens: int) -> dict:
             "totalTokenCount": 13 + tokens,
         },
     }
+
+
+@pytest.mark.parametrize("status", ["completed", "incomplete", "failed"])
+def test_unread_response_counts_are_cumulative(status: str) -> None:
+    """Use the final response report once, even with an earlier SDK snapshot."""
+    name = "response." + status
+    payload = {
+        "type": name,
+        "response": {
+            "object": "response",
+            "status": status,
+            "usage": {
+                "input_tokens": 17,
+                "output_tokens": 5,
+                "total_tokens": 22,
+                "input_tokens_details": {"cached_tokens": 8},
+            },
+        },
+    }
+    previous = Usage(prompt_tokens=17, completion_tokens=1, total_tokens=18)
+    event = ServerSentEvent(event=name, data=json.dumps(payload))
+    for frames in ([event], ["event: " + name, _line(payload), ""]):
+        report = buffered_usage(frames, previous, ndjson=False)
+        assert (
+            report.prompt_tokens,
+            report.completion_tokens,
+            report.total_tokens,
+        ) == (17, 5, 22)
+        assert report.prompt_tokens_details.cached_tokens == 8
+
+
+def test_unread_reports_preserve_provider_cache_and_reasoning_counts() -> None:
+    """Use the provider's native accounting for cache writes and thinking."""
+    start = _line(
+        {
+            "type": "message_start",
+            "message": {
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 1,
+                    "cache_creation_input_tokens": 4,
+                    "cache_read_input_tokens": 2,
+                }
+            },
+        }
+    )
+    end = _line({"type": "message_delta", "usage": {"output_tokens": 6}})
+    assert buffered_usage([end], None, ndjson=False) is None
+    initial = buffered_usage([start], None, ndjson=False)
+    repeated = _line(
+        {"type": "message_delta", "usage": {"input_tokens": 10, "output_tokens": 6}}
+    )
+    for frames, previous in (
+        ([start, end], None),
+        ([end], initial),
+        ([repeated], initial),
+    ):
+        report = buffered_usage(frames, previous, ndjson=False)
+        assert (
+            report.prompt_tokens,
+            report.completion_tokens,
+            report.total_tokens,
+        ) == (16, 6, 22)
+        assert report.prompt_tokens_details.cached_tokens == 2
+
+
+@pytest.mark.parametrize("omit", ["responseId", "candidates", None])
+def test_unread_gemini_usage_includes_thinking(omit: str | None) -> None:
+    """Some final reports omit the response ID or candidates."""
+    candidate = _candidate("answer", 5)
+    if omit:
+        del candidate[omit]
+    candidate["usageMetadata"].update(
+        totalTokenCount=20, thoughtsTokenCount=2, cachedContentTokenCount=4
+    )
+    report = buffered_usage(
+        [_line(_candidate("first", 1)), _line(candidate)], None, ndjson=False
+    )
+    assert (report.prompt_tokens, report.completion_tokens, report.total_tokens) == (
+        13,
+        7,
+        20,
+    )
+    assert report.prompt_tokens_details.cached_tokens == 4
+
+
+@pytest.mark.parametrize("with_choice", [True, False])
+def test_unread_chat_usage_with_cache_hits(with_choice: bool) -> None:
+    """A provider can attach the final report to its stop chunk."""
+    choices = (
+        [{"index": 0, "delta": {}, "finish_reason": "stop"}] if with_choice else []
+    )
+    counts = {
+        "prompt_tokens": 12,
+        "completion_tokens": 4,
+        "prompt_cache_hit_tokens": 3,
+        "prompt_tokens_details": {"cached_tokens": 0},
+    }
+    report = buffered_usage(
+        [_line(_chat("", choices=choices, usage=counts))], None, ndjson=False
+    )
+    assert report.prompt_tokens_details.cached_tokens == 3
+
+
+def test_unread_reports_require_provider_counts_and_framing() -> None:
+    """Malformed input, model text and partial reports cannot replace valid counts."""
+    counts = {"prompt_tokens": 12, "completion_tokens": 4, "prompt_cache_hit_tokens": 3}
+    valid = _chat("", choices=[], usage=counts)
+    report = buffered_usage([_line(valid)], None, ndjson=False)
+    assert (report.prompt_tokens, report.completion_tokens, report.total_tokens) == (
+        12,
+        4,
+        16,
+    )
+    assert report.prompt_tokens_details.cached_tokens == 3
+    invalid = [
+        _line({"usage": counts}),
+        _line(_chat(json.dumps(valid))),
+        _line({**valid, "error": {"message": "failed"}}),
+        _line({**valid, "usage": None}),
+        _line(valid)[:-1],
+        json.dumps(valid),
+        ServerSentEvent(event="error", data=json.dumps(valid)),
+        *[
+            _line({**valid, "usage": {**counts, **change}})
+            for change in (
+                {"total_tokens": 1},
+                {"prompt_tokens": True},
+                {"completion_tokens": -1},
+                {"prompt_tokens": "12"},
+            )
+        ],
+    ]
+    assert buffered_usage(invalid, None, ndjson=False) is None
+    assert buffered_usage(invalid, report, ndjson=False) is report
+    record = {"model": "test", "done": True, "eval_count": 3}
+    assert buffered_usage([json.dumps(record)], None, ndjson=True) is None
+    record["prompt_eval_count"] = 7
+    assert buffered_usage([json.dumps(record)], None, ndjson=False) is None
+    report = buffered_usage([json.dumps(record)], None, ndjson=True)
+    assert (report.prompt_tokens, report.completion_tokens, report.total_tokens) == (
+        7,
+        3,
+        10,
+    )
 
 
 def test_only_adjacent_complete_data_records_change() -> None:

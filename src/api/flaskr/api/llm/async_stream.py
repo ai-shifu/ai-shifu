@@ -279,8 +279,7 @@ class LessonStream:
                 try:
                     await session.close()
                 finally:
-                    if self.latest_usage is None:
-                        self.latest_usage = await session.reported_usage()
+                    self.latest_usage = await session.reported_usage(self.latest_usage)
         # A successful close can wake the consumer now. The cross-thread
         # future completes on a later loop turn, behind other requests.
         # Leave errors and cancellation to the future and its wakeup.

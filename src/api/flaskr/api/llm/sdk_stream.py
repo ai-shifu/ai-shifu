@@ -18,6 +18,7 @@ import httpx
 import httpx2
 import litellm
 
+from .buffered_usage import buffered_usage
 from .ready_text import JsonLines, join_ready_text
 
 if TYPE_CHECKING:
@@ -269,6 +270,8 @@ class _ReadAhead:
     ) -> AsyncGenerator[Frame, None]:
         task = asyncio.create_task(self._read(source))
         loop = asyncio.get_running_loop()
+        batch: list[Frame] = []
+        delivered = 0
         try:
             while True:
                 if not self._pending:
@@ -288,18 +291,22 @@ class _ReadAhead:
                         if len(self._pending) == count or loop.time() >= deadline:
                             break
                 batch, self._pending = self._pending, []
+                delivered = 0
                 chars, self._pending_chars = self._pending_chars, 0
                 if len(batch) > _INLINE_LINES or chars > _INLINE_CHARS:
                     # The detached batch belongs only to this request. Keep
                     # SDK and HTTP iteration on their original loop and task.
-                    frames = await asyncio.to_thread(self.join, batch)
+                    batch = await asyncio.to_thread(self.join, batch)
                 else:
-                    frames = self.join(batch)
-                for frame in frames:
+                    batch = self.join(batch)
+                for frame in batch:
+                    delivered += 1
                     yield frame
         finally:
             self._output = None
-            self._pending.clear()
+            # If cancelled during the join, batch still holds its original
+            # read-only input. Otherwise only its undelivered suffix is new.
+            self._pending[:0] = batch[delivered:]
             # Observe the result once, after all preceding events or on an
             # early close at [DONE]. The body can fail even during cancellation.
             # Delivery can unwind before StreamSession.close(). HTTPX marks
@@ -317,6 +324,11 @@ class _ReadAhead:
                 await asyncio.wait((task,))
             if not (cancelling and task.cancelled()):
                 task.result()
+
+    def take_unread(self) -> list[Frame]:
+        """Transfer both bounded buffers after the reader has stopped."""
+        frames, self._pending = self._pending, []
+        return frames
 
     async def close(self) -> None:
         """Drain the read task, even if the consumer never asks for another event."""
@@ -395,19 +407,33 @@ class StreamSession:
                 self._bind(adapter)
             reader.enabled = bool(self.stream.response_uptil_now)
 
-    async def reported_usage(self) -> Usage | None:
-        """Read only reports already stored by the pinned SDK, without rebuilding."""
+    async def reported_usage(self, latest: Usage | None) -> Usage | None:
+        """Recover reports already received, without re-entering the SDK iterator."""
         sdk = _sdk_types()
-        if sdk is not None and type(self.stream) is sdk[0]:
-            # A malformed report must not interfere with closing the stream.
+        if sdk is None or type(self.stream) is not sdk[0]:
+            return latest
+        reader = self._reader
+        unread = reader.take_unread() if reader is not None else []
+        if latest is not None and not unread:
+            return latest
+        # Both the SDK chunk scan and decoding buffered reports can be slow.
+        ndjson = reader is not None and isinstance(reader.join, JsonLines)
+        # Recovery must not replace a transport error, even on executor shutdown.
+        with suppress(Exception):
+            return await asyncio.to_thread(self._reported_usage, latest, unread, ndjson)
+        return latest
+
+    def _reported_usage(
+        self, latest: Usage | None, unread: list[Frame], ndjson: bool
+    ) -> Usage | None:
+        if latest is None:
             with suppress(Exception):
                 from litellm.types.utils import Usage
 
-                # This scans all captured chunks, including on disconnect.
-                usage = await asyncio.to_thread(self.stream.final_usage)
+                usage = self.stream.final_usage()
                 if type(usage) is Usage:
-                    return usage
-        return None
+                    latest = usage
+        return buffered_usage(unread, latest, ndjson=ndjson)
 
     def _reuse_completion(self) -> None:
         # With include_usage, 1.115.1 builds the response twice after EOF,
