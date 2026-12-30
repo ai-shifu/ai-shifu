@@ -10,6 +10,7 @@ import pytest
 from flask import Flask
 from flaskr import dao
 from flaskr.service.billing.consts import (
+    BILLING_METRIC_LLM_CACHE_TOKENS,
     BILLING_METRIC_LLM_INPUT_TOKENS,
     BILLING_METRIC_LLM_OUTPUT_TOKENS,
     CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
@@ -297,6 +298,84 @@ def test_aggregate_daily_usage_metrics_supports_single_usage_ledger_with_multi_m
                 "0.7500000000",
             ),
         ]
+
+
+@pytest.mark.parametrize(
+    ("cache_price", "posted_input", "include_cache"),
+    [
+        (0, 75, True),
+        (0, None, True),
+        (0, 100, False),  # Older input totals already include all cache hits.
+        (1, 75, False),
+        (None, 75, False),
+    ],
+)
+def test_daily_usage_recovers_only_missing_free_tokens_from_partial_ledger(
+    billing_daily_usage_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    cache_price: int | None,
+    posted_input: int | None,
+    include_cache: bool,
+) -> None:
+    monkeypatch.setattr(
+        "flaskr.service.billing.daily_aggregates.resolve_usage_creator_bid",
+        lambda _app, _usage: "creator-partial",
+    )
+    _add_usage(
+        usage_bid="partial",
+        shifu_bid="shifu-agg-1",
+        created_at=datetime(2026, 4, 8, 9),
+        input_tokens=100,
+        output_tokens=40,
+    )
+    BillUsageRecord.query.one().input_cache = 25
+    if cache_price is not None:
+        dao.db.session.add(
+            CreditUsageRate(
+                rate_bid="cache-window",
+                usage_type=BILL_USAGE_TYPE_LLM,
+                usage_scene=BILL_USAGE_SCENE_PROD,
+                provider="openai",
+                model="gpt-4o-mini",
+                billing_metric=BILLING_METRIC_LLM_CACHE_TOKENS,
+                credits_per_unit=Decimal(cache_price),
+                effective_from=datetime(2026, 4, 8),
+                effective_to=datetime(2026, 4, 9),
+            )
+        )
+    for metric, amount in (
+        (BILLING_METRIC_LLM_INPUT_TOKENS, "-1.25"),
+        (BILLING_METRIC_LLM_OUTPUT_TOKENS, "-0.75"),
+    ):
+        _add_usage_ledger(
+            creator_bid="creator-partial",
+            usage_bid="partial",
+            metric_code=metric,
+            amount=Decimal(amount),
+            created_at=datetime(2026, 4, 9, 1),
+        )
+    if posted_input is not None:
+        entry = CreditLedgerEntry.query.filter_by(amount=Decimal("-1.25")).one()
+        item = entry.metadata_json["metric_breakdown"][0]
+        entry.metadata_json = {
+            "metric_breakdown": [{**item, "raw_amount": posted_input}]
+        }
+    dao.db.session.commit()
+
+    aggregate_daily_usage_metrics(
+        billing_daily_usage_app, stat_date="2026-04-08", finalize=True
+    )
+    expected = {
+        BILLING_METRIC_LLM_INPUT_TOKENS: (posted_input or 75, 1, Decimal("1.25")),
+        BILLING_METRIC_LLM_OUTPUT_TOKENS: (40, 1, Decimal("0.75")),
+    }
+    if include_cache:
+        expected[BILLING_METRIC_LLM_CACHE_TOKENS] = (25, 1, Decimal(0))
+    assert {
+        row.billing_metric: (row.raw_amount, row.record_count, row.consumed_credits)
+        for row in BillingDailyUsageMetric.query.all()
+    } == expected
+    assert CreditLedgerEntry.query.count() == 2
 
 
 def test_aggregate_daily_usage_metrics_quantizes_consumed_credits_with_configured_precision(

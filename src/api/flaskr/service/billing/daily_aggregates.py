@@ -10,13 +10,23 @@ from typing import TYPE_CHECKING, Any
 
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
+from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.util.datetime import now_utc, parse_naive_utc
 from flaskr.util.uuid import generate_id
 from sqlalchemy import select
 
-from .charges import build_usage_metric_charges, usage_metric_amounts
-from .consts import CREDIT_LEDGER_ENTRY_TYPE_CONSUME, CREDIT_SOURCE_TYPE_USAGE
+from .charges import (
+    build_metric_charge,
+    build_usage_metric_charges,
+    usage_metric_amounts,
+)
+from .consts import (
+    BILLING_METRIC_LLM_CACHE_TOKENS,
+    BILLING_METRIC_LLM_INPUT_TOKENS,
+    CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+    CREDIT_SOURCE_TYPE_USAGE,
+)
 from .models import (
     BillingDailyLedgerSummary,
     BillingDailyUsageMetric,
@@ -194,13 +204,16 @@ def aggregate_daily_usage_metrics(
             # For example, a request may have settled before the rate became
             # character-based. Pending usage still uses the price at creation.
             metrics = settled_metrics.get(str(usage.usage_bid or "").strip())
+            settlement_at = usage.created_at or window_started_at
             if not metrics:
                 metrics = {
                     charge.billing_metric: _DailyMetric(raw_amount=charge.raw_amount)
                     for charge in build_usage_metric_charges(
-                        usage, settlement_at=usage.created_at or window_started_at
+                        usage, settlement_at=settlement_at
                     )
                 }
+            elif usage.usage_type == BILL_USAGE_TYPE_LLM:
+                _restore_free_token_metrics(usage, metrics, settlement_at)
             if not metrics:
                 skipped_usage_count += 1
                 continue
@@ -543,6 +556,30 @@ def detect_daily_aggregate_rebuild_range(
 class _DailyMetric:
     raw_amount: int | None = None
     consumed_credits: Decimal = _ZERO
+
+
+def _restore_free_token_metrics(
+    usage: BillUsageRecord, metrics: dict[int, _DailyMetric], settlement_at: datetime
+) -> None:
+    """Recover free units omitted from a partial ledger without inferring a debit."""
+    amounts = usage_metric_amounts(usage)
+    posted_input = metrics.get(BILLING_METRIC_LLM_INPUT_TOKENS)
+    for code, amount in amounts.items():
+        if amount <= 0 or code in metrics:
+            continue
+        if (
+            code == BILLING_METRIC_LLM_CACHE_TOKENS
+            and posted_input is not None
+            and posted_input.raw_amount is not None
+            and posted_input.raw_amount > amounts[BILLING_METRIC_LLM_INPUT_TOKENS]
+        ):
+            # Older input totals can already include cached tokens.
+            continue
+        charge = build_metric_charge(
+            usage, billing_metric=code, raw_amount=amount, settlement_at=settlement_at
+        )
+        if charge is not None and charge.consumed_credits == _ZERO:
+            metrics[code] = _DailyMetric(raw_amount=amount)
 
 
 def _load_settled_usage_metrics(
