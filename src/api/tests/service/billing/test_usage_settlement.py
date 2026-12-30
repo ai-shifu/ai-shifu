@@ -19,6 +19,7 @@ from flaskr.service.billing.consts import (
     BILLING_METRIC_LLM_CACHE_TOKENS,
     BILLING_METRIC_LLM_INPUT_TOKENS,
     BILLING_METRIC_LLM_OUTPUT_TOKENS,
+    BILLING_METRIC_TTS_INPUT_CHARS,
     BILLING_METRIC_TTS_OUTPUT_CHARS,
     BILLING_METRIC_TTS_REQUEST_COUNT,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
@@ -1284,6 +1285,36 @@ def test_historical_tts_distinguishes_free_requests_from_zero_characters(
         assert row.billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
         assert row.raw_amount == 1
         assert row.consumed_credits == 0
+
+
+def test_historical_tts_skips_zero_output_before_charging_input(
+    billing_settlement_app: Flask,
+) -> None:
+    with billing_settlement_app.app_context():
+        for metric in (BILLING_METRIC_TTS_OUTPUT_CHARS, BILLING_METRIC_TTS_INPUT_CHARS):
+            dao.db.session.add(
+                _create_rate(
+                    rate_bid=f"voice-{metric}",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    billing_metric=metric,
+                    credits_per_unit="1",
+                )
+            )
+        usage = _insert_legacy_usage(
+            _create_usage(
+                usage_bid="input-only",
+                usage_type=BILL_USAGE_TYPE_TTS,
+                provider="voice",
+                model="speech",
+                input_value=1000,
+                input_cache=0,
+                output=0,
+                total=1000,
+            )
+        )
+        (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
+        assert charge.billing_metric == BILLING_METRIC_TTS_INPUT_CHARS
+        assert charge.consumed_credits == 1
 
 
 def test_default_tts_price_does_not_reprice_a_missing_historical_rate(

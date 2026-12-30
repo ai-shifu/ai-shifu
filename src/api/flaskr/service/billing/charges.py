@@ -247,33 +247,50 @@ def build_usage_metric_charges(
         ]
 
     if usage_type == BILL_USAGE_TYPE_TTS:
+        charges: list[UsageMetricCharge] = []
         placeholder = None
         for billing_metric, raw_amount in (
             (BILLING_METRIC_TTS_REQUEST_COUNT, 1),
             (BILLING_METRIC_TTS_OUTPUT_CHARS, int(usage.output or 0)),
             (BILLING_METRIC_TTS_INPUT_CHARS, int(usage.input or 0)),
         ):
-            if raw_amount <= 0:
-                continue
-            rate = load_usage_rate(
-                usage=usage, billing_metric=billing_metric, settlement_at=settlement_at
-            )
-            if rate is None:
-                continue
-            charge = _charge_for_rate(rate, billing_metric, raw_amount)
-            # The initial zero wildcard must not mask operator-managed character
-            # prices. Explicit free rates and historical records keep priority.
             if (
                 billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
-                and rate.rate_bid == TTS_REQUEST_SEED_BID
-                and rate.provider == rate.model == "*"
-                and charge.credits_per_unit == _ZERO
                 and _uses_shared_rates(usage)
             ):
-                placeholder = charge
+                rate = load_usage_rate(
+                    usage=usage,
+                    billing_metric=billing_metric,
+                    settlement_at=settlement_at,
+                )
+                if rate is None:
+                    continue
+                request = _charge_for_rate(rate, billing_metric, raw_amount)
+                if (
+                    rate.rate_bid == TTS_REQUEST_SEED_BID
+                    and rate.provider == rate.model == "*"
+                    and request.credits_per_unit == _ZERO
+                ):
+                    placeholder = request
+                    continue
+                return [request]
+
+            # Historical usage follows the original metric selection, including
+            # its first-match rule. The common builder skips empty amounts.
+            charge = build_metric_charge(
+                usage,
+                billing_metric=billing_metric,
+                raw_amount=raw_amount,
+                settlement_at=settlement_at,
+            )
+            if charge is None:
                 continue
-            return [charge]
-        return [placeholder] if placeholder is not None else []
+            charges.append(charge)
+            if to_decimal(charge.consumed_credits) > _ZERO:
+                break
+        if not charges and placeholder is not None:
+            return [placeholder]
+        return charges[:1]
 
     return []
 
