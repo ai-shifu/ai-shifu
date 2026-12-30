@@ -27,7 +27,7 @@ from .credit_mutations import reserved_grant_state
 from .cycles import calculate_self_managed_billing_cycle_end_after_boundary
 from .models import BillingOrder, BillingRenewalEvent
 from .order_expiry import SUBSCRIPTION_CHECKOUT_ORDER_TYPES, is_billing_order_expired
-from .payment_policy import MANUAL_PROVIDER, STRIPE_PROVIDER, is_legacy_pingxx_provider
+from .payment_policy import MANUAL_PROVIDER, NATIVE_PAYMENT_PROVIDERS, STRIPE_PROVIDER
 from .preorders import is_active_preorder_order, is_preorder_order
 from .queries import (
     extract_resolved_order_cycle_end_at,
@@ -119,8 +119,6 @@ def _checkout_can_settle(order: BillingOrder, now: datetime) -> bool:
         order, now=now
     ):
         return True
-    if is_legacy_pingxx_provider(order.payment_provider):
-        return False
     metadata = order.metadata_json or {}
     payload = metadata.get("latest_provider_payload") or {}
     reference = order.provider_reference_id
@@ -158,6 +156,7 @@ def has_unsettled_plan_payment(
     query = BillingOrder.query.filter(
         BillingOrder.creator_bid == creator_bid,
         BillingOrder.deleted == 0,
+        BillingOrder.payment_provider.in_((*NATIVE_PAYMENT_PROVIDERS, STRIPE_PROVIDER)),
         BillingOrder.order_type.in_(SUBSCRIPTION_CHECKOUT_ORDER_TYPES),
         (BillingOrder.status == BILLING_ORDER_STATUS_PENDING)
         | (
