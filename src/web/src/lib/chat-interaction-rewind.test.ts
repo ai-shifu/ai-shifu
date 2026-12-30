@@ -25,6 +25,26 @@ const items: ChatContentItem[] = [
   { element_bid: 'later', type: T.CONTENT, content: 'Old result' },
 ];
 
+it('only treats unanswered questions in the active multi-question turn as siblings', () => {
+  const first = { ...items[1], generated_block_bid: 'turn', user_input: '' };
+  const last = { ...items[2], generated_block_bid: 'turn' };
+  const classify = (list: ChatContentItem[]) =>
+    classifyLearnerInteraction(
+      list,
+      'q1',
+      { selectedValues: ['B'] },
+      { isStreaming: false },
+    );
+  expect(classify([first, last])).toBe('answer-sibling');
+  expect(classify([first, last, items[3]])).toBe('rewind');
+  expect(classify([first, { ...last, generated_block_bid: 'later' }])).toBe(
+    'rewind',
+  );
+  expect(classify([first])).toBe('continue');
+  expect(classify([{ ...first, user_input: 'A' }, last])).toBe('rewind');
+  expect(classify([{ ...first, user_input: 'B' }, last])).toBe('repeat');
+});
+
 it('only suppresses a multi-select repeat when the choice order matches', () => {
   const question = {
     ...items[1],

@@ -130,6 +130,7 @@ class RewindPlan:
     source_block_bids: list[str] = field(default_factory=list)
     progress_record_bid: str | None = None
     narrated: NarratedAnswer | None = None
+    question_id: str | None = None
 
 
 def plan_turn_rewind(
@@ -204,6 +205,7 @@ def plan_turn_rewind(
         raise RewindUnavailableError
     checkpoint = record.get("checkpoint")
     values = record.get("values")
+    selected = question_id or record.get("answered_question_id")
     if (
         not isinstance(checkpoint, dict)
         or not {"messages", "memory", "pending", "answers", "turn", "finished"}
@@ -216,9 +218,9 @@ def plan_turn_rewind(
         or any(not isinstance(value, str) for value in values)
         or (answering and narrated is None and not checkpoint["pending"])
         or (
-            answering
-            and question_id is not None
-            and checkpoint["pending"][0].get("tool_call_id") != question_id
+            selected is not None
+            and [q.get("tool_call_id") for q in checkpoint["pending"]].count(selected)
+            != 1
         )
     ):
         raise RewindUnavailableError
@@ -227,6 +229,7 @@ def plan_turn_rewind(
         replay_values=None if answering else list(values),
         retired_block_bids=[turn["block_bid"] for turn in turns[target:]],
         narrated=narrated,
+        question_id=selected,
     )
 
 
@@ -354,12 +357,14 @@ def restore(session: Session, checkpoint: dict[str, Any]) -> None:
     session.interrupted = restored.interrupted
 
 
-def turn_record(checkpoint: dict[str, Any], values: list[str]) -> str:
+def turn_record(
+    checkpoint: dict[str, Any], values: list[str], *, question_id: str | None = None
+) -> str:
     """Return what a turn block keeps so the turn can be taken back to later."""
-    return json.dumps(
-        {_KEY: {"version": _VERSION, "checkpoint": checkpoint, "values": values}},
-        ensure_ascii=False,
-    )
+    record = {"version": _VERSION, "checkpoint": checkpoint, "values": values}
+    if question_id is not None:
+        record["target_question_id"] = question_id
+    return json.dumps({_KEY: record}, ensure_ascii=False)
 
 
 def with_turn_interactions(
@@ -373,11 +378,18 @@ def with_turn_interactions(
     pending = record["checkpoint"].get("pending", [])
     accepted_id = None
     if pending and isinstance(pending[0], dict) and record["values"]:
-        first = pending[0].get("tool_call_id")
-        if isinstance(first, str) and first:
+        selected = record.pop("target_question_id", pending[0].get("tool_call_id"))
+        if isinstance(selected, str) and selected:
             remaining = {item.tool_call_id for item in session.pending}
-            if first not in remaining or first in session.answers:
-                accepted_id = first
+            # A new model turn only starts once every deferred question has
+            # an answer. Its tool calls may reuse an ID from the old queue.
+            prior_turn = record["checkpoint"].get("turn")
+            if (
+                selected not in remaining
+                or selected in session.answers
+                or (isinstance(prior_turn, int) and session.turn > prior_turn)
+            ):
+                accepted_id = selected
     record["question_ids"] = question_ids
     record["answered_question_id"] = accepted_id
     return json.dumps(document, ensure_ascii=False)
@@ -507,6 +519,10 @@ def _question_for_control(
         LearnGeneratedElement.query.filter(
             LearnGeneratedElement.generated_block_bid == block.generated_block_bid,
             LearnGeneratedElement.user_bid == block.user_bid,
+            LearnGeneratedElement.shifu_bid == block.shifu_bid,
+            LearnGeneratedElement.outline_item_bid == block.outline_item_bid,
+            LearnGeneratedElement.progress_record_bid == block.progress_record_bid,
+            LearnGeneratedElement.status == 1,
             LearnGeneratedElement.deleted == 0,
             LearnGeneratedElement.event_type == "element",
             LearnGeneratedElement.element_type == "interaction",
@@ -593,6 +609,62 @@ def _question_for_control(
     except (ValidationError, ValueError):
         return None, None
     return tool_call_id, None
+
+
+@dataclass(frozen=True)
+class PendingAnswer:
+    """A visible question belongs to one model turn, even if later turns reuse a tool ID."""
+
+    session_id: str
+    turn: int
+    question_id: str
+
+    def validate(self, session: Session | None) -> None:
+        """Reject stale or ambiguous targets before opening a block."""
+        if (
+            session is None
+            or not session.started
+            or session.id != self.session_id
+            or session.turn != self.turn
+            or session.finished
+            or [q.tool_call_id for q in session.pending].count(self.question_id) != 1
+        ):
+            raise RewindUnavailableError
+
+
+def pending_answer(
+    *,
+    user_bid: str,
+    shifu_bid: str,
+    outline_bid: str,
+    progress_record_bid: str | None,
+    element_bid: str,
+) -> PendingAnswer:
+    """Resolve an original interaction using its persisted order, never its label."""
+    block = _anchor_block(
+        user_bid=user_bid,
+        shifu_bid=shifu_bid,
+        outline_bid=outline_bid,
+        anchor=element_bid,
+    )
+    if (
+        block is None
+        or block.type != BLOCK_TYPE_MDCONTENT_VALUE
+        or not progress_record_bid
+        or block.progress_record_bid != progress_record_bid
+    ):
+        raise RewindUnavailableError
+    record = read_turn_record(block)
+    if not record:
+        raise RewindUnavailableError
+    question_id, _ = _question_for_control(block, element_bid, [{"record": record}])
+    checkpoint = record["checkpoint"]
+    session_id, turn = checkpoint.get("session_id"), checkpoint.get("turn")
+    if not question_id or not session_id or not isinstance(turn, int):
+        raise RewindUnavailableError
+    # Checkpoints precede the model turn. Answering only part of its deferred
+    # queue does not advance the model, so the original elements stay valid.
+    return PendingAnswer(session_id, turn + 1, question_id)
 
 
 def plan_rewind(

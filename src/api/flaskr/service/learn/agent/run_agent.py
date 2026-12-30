@@ -72,6 +72,7 @@ from flaskr.service.learn.agent.listen import LessonVoice
 from flaskr.service.learn.agent.nickname import refresh_nickname
 from flaskr.service.learn.agent.output_language import configure_output_language
 from flaskr.service.learn.agent.rewind import (
+    PendingAnswer,
     RewindPlan,
     RewindUnavailableError,
     checkpoint_of,
@@ -257,7 +258,9 @@ def _published_outline_for_progress(
     ).first()
 
 
-def _turn_input(session: Session, values: list[str]) -> TurnInput:
+def _turn_input(
+    session: Session, values: list[str], question_id: str | None = None
+) -> TurnInput:
     """Decide what this turn is: a start, an answer, a remark, or simply carrying on.
 
     A session holding a pending interaction answers it, even with nothing: the engine refuses every
@@ -275,11 +278,18 @@ def _turn_input(session: Session, values: list[str]) -> TurnInput:
         return MessageTurn(text=text) if text else StartTurn()
     if session.pending:
         if not any("![learner-image](" in value for value in values):
-            return InteractionResponseTurn(values=list(values))
+            return InteractionResponseTurn(id=question_id, values=list(values))
         from flaskr.service.learn.agent.image_answers import answer_with_images
 
-        answer = answer_with_images(session.pending[0].spec, list(values))
-        return InteractionResponseTurn(values=answer.values, text=answer.text)
+        selected = next(
+            q
+            for q in session.pending
+            if question_id is None or q.tool_call_id == question_id
+        )
+        answer = answer_with_images(selected.spec, list(values))
+        return InteractionResponseTurn(
+            id=question_id, values=answer.values, text=answer.text
+        )
     if text:
         return MessageTurn(text=text)
     return ContinueTurn()
@@ -301,6 +311,7 @@ def _load_or_start(
     memory_deleted_keys: set[str] | None = None,
     use_learner_language: bool | None = None,
     on_session_loaded: Callable[[Session], None] | None = None,
+    answer_target: PendingAnswer | None = None,
 ) -> tuple[Callable[[], Any], bool]:
     """Build the coroutine factory the bridge runs on its producer thread.
 
@@ -331,6 +342,8 @@ def _load_or_start(
             # Written by code whose sessions this one cannot read. Starting over loses the
             # conversation, which is the point of comparing versions rather than parsing hopefully.
             stored = None
+    if answer_target is not None:
+        answer_target.validate(stored)
     if rewind is not None:
         if stored is None:
             # The rows say where to go back to, but there is no conversation to take back.
@@ -466,6 +479,7 @@ def run_agent_lesson(
     lesson_version: ResolvedLessonSource | None = None,
     use_learner_language: bool | None = None,
     tracing: CourseTrace | None = None,
+    answer_target: PendingAnswer | None = None,
 ) -> Generator[RunMarkdownFlowDTO, None, TurnOutcome]:
     """Run one turn of a 2.0 lesson and yield the 1.0 events it produces.
 
@@ -514,6 +528,7 @@ def run_agent_lesson(
         memory_deleted_keys=memory_deleted_keys,
         use_learner_language=use_learner_language,
         on_session_loaded=session_observer,
+        answer_target=answer_target,
     )
     # One turn is one generated block: TTS audio and element rows hang off this identifier, and a
     # turn is the smallest unit this engine produces that a learner sees as a whole.
@@ -565,6 +580,7 @@ def run_agent_lesson(
                 return TurnOutcome(reason=None, taught=False, discarded=True)
         session_holder: dict[str, Any] = {
             "rewind": rewind,
+            "answer_target": answer_target,
             "content_revision": content_revision,
             "memory_generations": memory_generations,
         }
@@ -578,7 +594,18 @@ def run_agent_lesson(
                 checkpoint = checkpoint_of(session)
                 if debug_store is not None:
                     checkpoint["user_memory"] = dict(session.user_memory)
-                session_holder["turn_record"] = turn_record(checkpoint, values)
+                question_id = rewind.question_id if rewind else None
+                siblings = set()
+                if answer_target is not None:
+                    question_id = answer_target.question_id
+                    siblings = {
+                        q.tool_call_id
+                        for q in session.pending
+                        if q.tool_call_id != question_id
+                    }
+                session_holder["turn_record"] = turn_record(
+                    checkpoint, values, question_id=question_id
+                )
                 if debug_store is not None:
                     debug_store.save(
                         session,
@@ -598,8 +625,17 @@ def run_agent_lesson(
                 ):
                     deleted_policy["replaying_input"] = True
                 async for event in engine.run_turn(
-                    session, _turn_input(session, values), **deleted_policy
+                    session, _turn_input(session, values, question_id), **deleted_policy
                 ):
+                    # The engine re-asks the next deferred question. Target-aware
+                    # clients already have its original element and any draft.
+                    if answer_target is not None and isinstance(
+                        event, InteractionRequest
+                    ):
+                        if event.asked_before:
+                            raise RewindUnavailableError
+                        if event.id in siblings:
+                            continue
                     yield event
 
             return events()
@@ -1258,7 +1294,18 @@ def _stream_turn(
     session = session_holder.get("session")
     discarded = False
     if not persisted and session is not None:
-        if debug_store is not None:
+        target = session_holder.get("answer_target")
+        if (
+            target is not None
+            and target.question_id in session.answers
+            and not taught
+            and not question_ids
+        ):
+            # A failed resume left the final answer in the engine's retry
+            # queue but delivered nothing. Retain the previous durable state
+            # so the browser can resubmit that element without losing siblings.
+            _retire_block(app, generated_block_bid=generated_block_bid)
+        elif debug_store is not None:
             debug_store.save(
                 session,
                 generated_block_bid=generated_block_bid,

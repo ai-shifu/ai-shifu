@@ -268,23 +268,28 @@ def project_interaction_inputs(
                 identities = questions.setdefault(question["tool_call_id"], [])
                 if identity not in identities:
                     identities.append(identity)
-        first = pending[0]
+        selected = pending[0]
+        if "answered_question_id" in record:
+            selected = next(
+                (
+                    item
+                    for item in pending
+                    if isinstance(item, dict)
+                    and item.get("tool_call_id") == record["answered_question_id"]
+                ),
+                None,
+            )
         values = read_turn_learner_values(block)
         if (
-            not isinstance(first, dict)
-            or not isinstance(first.get("tool_call_id"), str)
+            not isinstance(selected, dict)
+            or not isinstance(selected.get("tool_call_id"), str)
             or not values
         ):
             continue
-        if (
-            "answered_question_id" in record
-            and record["answered_question_id"] != first["tool_call_id"]
-        ):
-            continue
-        identities = questions.get(first.get("tool_call_id"), [])
+        identities = questions.get(selected["tool_call_id"], [])
         if not identities:
             continue
-        user_input = structured_user_input(first.get("spec"), values)
+        user_input = structured_user_input(selected.get("spec"), values)
         if user_input is None:
             continue
         for identity in identities:

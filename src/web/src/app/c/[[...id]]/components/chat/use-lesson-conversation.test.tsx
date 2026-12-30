@@ -4133,6 +4133,253 @@ describe('useLessonConversation stream cleanup', () => {
     expect(result.current.reGenerateConfirm.open).toBe(false);
   });
 
+  const siblingQuestions = ['place', 'day', 'time'].map(key => ({
+    block_type: 'interaction',
+    element_type: 'interaction',
+    content: `?[{{${key}}} ...${key}]`,
+    generated_block_bid: 'planning-turn',
+    element_bid: key,
+    like_status: 'none',
+    user_input: '',
+  }));
+
+  it('can retry a failed sibling after another answer succeeds', async () => {
+    mockGetLessonStudyRecord.mockResolvedValueOnce({
+      elements: siblingQuestions,
+    });
+    const params = buildBaseParams();
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = (key: string) =>
+      act(async () => {
+        result.current.onSend({ selectedValues: ['choice'] }, key);
+      });
+    await send('place');
+    await act(async () => {
+      activeRun?.onError(new Error('network down'));
+    });
+    await send('day');
+    await act(async () => {
+      await activeRun?.onMessage({
+        type: SSE_OUTPUT_TYPE.TEXT_END,
+        is_terminal: true,
+        content: '',
+      });
+    });
+    await send('place');
+    expect(
+      mockGetRunMessage.mock.calls.map(call => call[3].answer_element_bid),
+    ).toEqual(['place', 'day', 'place']);
+    expect(result.current.reGenerateConfirm.open).toBe(false);
+  });
+
+  it.each(['reissued', 'new', 'unavailable'])(
+    'keeps sibling identities after a multi-question edit (%s)',
+    async outcome => {
+      const answered = siblingQuestions.map(item => ({
+        ...item,
+        user_input: `old ${item.element_bid}`,
+      }));
+      mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: answered });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const initialReads = mockGetLessonStudyRecord.mock.calls.length;
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'Tuesday' },
+          'day',
+        );
+      });
+      await act(async () => {
+        result.current.reGenerateConfirm.onConfirm();
+      });
+      const prompt = {
+        ...siblingQuestions[0],
+        element_bid: 'streamed-control',
+        generated_block_bid: 'next-turn',
+      };
+      const questions = () =>
+        result.current.items.filter(
+          item => item.type === ChatContentItemType.INTERACTION,
+        );
+      expect(questions().map(item => item.element_bid)).toEqual([
+        'place',
+        'day',
+        'time',
+      ]);
+      // A rewind undoes answers by submission order, not by display order.
+      const saved = [
+        outcome === 'new' ? answered[0] : siblingQuestions[0],
+        { ...siblingQuestions[1], user_input: 'Tuesday' },
+        answered[2],
+        ...(outcome === 'new' ? [prompt] : []),
+      ];
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: outcome === 'unavailable' ? [] : saved,
+      });
+      await act(async () => {
+        if (outcome === 'new') {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: {
+              element_bid: 'next-intro',
+              element_type: 'content',
+              generated_block_bid: 'next-turn',
+              content: 'A second plan',
+            },
+          });
+        }
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.ELEMENT,
+          content: prompt,
+        });
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: false,
+          content: '',
+        });
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: true,
+          content: '',
+        });
+      });
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 1);
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      if (outcome === 'unavailable') {
+        expect(questions().map(item => item.element_bid)).toEqual([
+          'place',
+          'day',
+          'time',
+        ]);
+        expect(result.current.hasRunFailed).toBe(true);
+      } else {
+        expect(questions()).toMatchObject(
+          saved.map(({ element_bid, user_input }) => ({
+            element_bid,
+            user_input,
+          })),
+        );
+      }
+      if (outcome === 'reissued') {
+        await act(async () => {
+          result.current.onSend(
+            { variableName: 'place', inputText: 'Library' },
+            'place',
+          );
+        });
+        expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+          answer_element_bid: 'place',
+        });
+      }
+    },
+  );
+
+  it.each([
+    {
+      isListenMode: false,
+      previewMode: false,
+      order: ['place', 'day', 'time'],
+    },
+    { isListenMode: false, previewMode: true, order: ['time', 'day', 'place'] },
+    { isListenMode: true, previewMode: false, order: ['day', 'time', 'place'] },
+  ])(
+    'targets first answers in one turn without rewinding (listen=$isListenMode, preview=$previewMode)',
+    async ({ isListenMode, previewMode, order }) => {
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        mdflow: '',
+        elements: siblingQuestions,
+        slides: [],
+        records: [],
+      });
+      const params = { ...buildBaseParams(), previewMode, isListenMode };
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const count = mockGetRunMessage.mock.calls.length;
+      const questions = () =>
+        result.current.items.filter(
+          item => item.type === ChatContentItemType.INTERACTION,
+        );
+
+      for (const [index, key] of order.entries()) {
+        const before = questions();
+        const inputText = `my ${key}`;
+        await act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+        expect(result.current.reGenerateConfirm.open).toBe(false);
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(count + index + 1);
+        const body = mockGetRunMessage.mock.calls.at(-1)?.[3];
+        expect(body).toMatchObject({
+          input: { [key]: [inputText] },
+          answer_element_bid: key,
+        });
+        expect(body.reload_element_bid).toBeUndefined();
+        expect(body.reload_generated_block_bid).toBeUndefined();
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+            content: '',
+          });
+        });
+        expect(questions()).toEqual(
+          before.map(item =>
+            item.element_bid === key
+              ? { ...item, user_input: inputText }
+              : item,
+          ),
+        );
+      }
+      expect(params.trackEvent).not.toHaveBeenCalledWith(
+        'teacher_preview_rewind_start',
+        expect.anything(),
+      );
+      expect(
+        (params.trackEvent as jest.Mock).mock.calls.filter(
+          ([name]) => name === 'learner_run_start',
+        ),
+      ).toEqual(
+        previewMode
+          ? []
+          : order.map(() => [
+              'learner_run_start',
+              {
+                shifu_bid: 'shifu-1',
+                outline_bid: 'lesson-1',
+                learning_mode: isListenMode ? 'listen' : 'read',
+              },
+            ]),
+      );
+
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'new day' },
+          'day',
+        );
+      });
+      expect(result.current.reGenerateConfirm.open).toBe(true);
+      await act(async () => {
+        result.current.reGenerateConfirm.onConfirm();
+      });
+      const edit = mockGetRunMessage.mock.calls.at(-1)?.[3];
+      expect(edit).toMatchObject({
+        input: { day: ['new day'] },
+        reload_element_bid: 'day',
+        reload_generated_block_bid: 'planning-turn',
+      });
+      expect(edit.answer_element_bid).toBeUndefined();
+    },
+  );
+
   it.each([
     [false, 'A'],
     [false, 'B'],

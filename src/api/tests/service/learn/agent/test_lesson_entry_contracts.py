@@ -524,6 +524,7 @@ def test_agent_turn_always_closes_its_trace_with_the_actual_outcome(
         "shifu_model": DraftShifu if preview_mode else PublishedShifu,
         "heartbeat_interval": 0.1,
         "rewind": None,
+        "answer_target": None,
         "tracing": tracing,
     }
 
