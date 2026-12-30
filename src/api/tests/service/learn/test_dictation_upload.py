@@ -12,7 +12,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Thread, get_ident
 from time import monotonic, sleep
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
@@ -229,6 +229,54 @@ def _usage_rows(lesson: Lesson, count: int) -> list[BillUsageRecord]:
             assert len(rows) == count
             return rows
         sleep(0.01)
+
+
+@pytest.mark.parametrize(
+    "lesson", [True, False], indirect=True, ids=["preview", "published"]
+)
+@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
+def test_dictation_releases_request_connection_before_provider_dispatch(
+    lesson: Lesson, kind: str
+) -> None:
+    """The provider must not wait with a learner's database connection checked out."""
+    with lesson.app.app_context(), unit_of_work():
+        engine = db.engine
+        if kind == "follow_up":
+            model = DraftShifu if lesson.preview else PublishedShifu
+            course = model.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
+            course.ask_enabled_status = ASK_MODE_ENABLE
+
+    request_thread = get_ident()
+    checkouts = checkins = 0
+    at_dispatch: list[tuple[int, int]] = []
+
+    def checkout(_connection: object, _record: object, _proxy: object) -> None:
+        nonlocal checkouts
+        if get_ident() == request_thread:
+            checkouts += 1
+
+    def checkin(_connection: object, _record: object) -> None:
+        nonlocal checkins
+        if get_ident() == request_thread:
+            checkins += 1
+
+    def transcribe(*_args: object) -> TranscriptionResult:
+        at_dispatch.append((checkouts, checkins))
+        return TranscriptionResult("Ready")
+
+    lesson.provider.side_effect = transcribe
+    event.listen(engine, "checkout", checkout)
+    event.listen(engine, "checkin", checkin)
+    try:
+        response = lesson.upload(input_kind=kind)
+    finally:
+        event.remove(engine, "checkout", checkout)
+        event.remove(engine, "checkin", checkin)
+    assert response.get_json()["data"] == {"text": "Ready"}
+    ((borrowed, returned),) = at_dispatch
+    assert borrowed > 0
+    assert returned == borrowed
+    assert _usage_rows(lesson, 1)[0].model == "selected"
 
 
 def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(

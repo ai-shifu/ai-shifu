@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from flask import request
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
+from flaskr.dao import release_session_classified
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
@@ -158,6 +159,8 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
             progress_record_bid=anchor.progress_record_bid,
             preview_mode=preview_mode or source.source.preview_mode,
         )
+        # Only scalar context and the resolved model are needed while ASR runs.
+        release_session_classified(source="lesson dictation")
         return make_common_response(
             {"text": transcribe_recording(app, context, files[0], model)}
         )
