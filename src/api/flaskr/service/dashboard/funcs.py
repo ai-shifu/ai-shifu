@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING
 
 from flaskr.dao import db
+from flaskr.service.billing.api import net_ledger_amount
 from flaskr.service.billing.consts import (
     CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
     CREDIT_SOURCE_TYPE_USAGE,
@@ -1900,7 +1901,7 @@ def _build_dashboard_learning_mode_metrics(
     # of grouping every course's ledger entries in a global derived table.
     # COUNT(DISTINCT user_bid) and SUM(ABS(amount)) remain exact when a single
     # usage splits across multiple bucket deductions or has zero ledger rows.
-    ledger_amount_expr = db.func.coalesce(db.func.abs(CreditLedgerEntry.amount), 0)
+    ledger_amount_expr = db.func.coalesce(db.func.abs(net_ledger_amount()), 0)
     rows = (
         db.session.query(
             inferred_learning_mode_expr.label("learning_mode"),

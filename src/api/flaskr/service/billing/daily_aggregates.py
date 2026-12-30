@@ -35,6 +35,7 @@ from .models import (
 from .ownership import resolve_usage_creator_bid
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
+from .usage_corrections import active_correction, corrected_metrics
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -604,14 +605,18 @@ def _load_settled_usage_metrics(
     normalized_creator_bid = str(creator_bid or "").strip()
     if normalized_creator_bid:
         query = query.filter(CreditLedgerEntry.creator_bid == normalized_creator_bid)
-    rows = query.order_by(CreditLedgerEntry.id.asc()).yield_per(1000)
+    rows = (
+        query.add_columns(active_correction("metadata"))
+        .order_by(CreditLedgerEntry.id.asc())
+        .yield_per(1000)
+    )
 
     metrics: dict[str, dict[int, _DailyMetric]] = {}
-    for row in rows:
+    for row, correction in rows:
         usage_bid = str(row.source_bid or "").strip()
         if not usage_bid:
             continue
-        metric_breakdown = list((row.metadata_json or {}).get("metric_breakdown") or [])
+        metric_breakdown = corrected_metrics(row, correction)
         if not metric_breakdown:
             continue
         for item in metric_breakdown:

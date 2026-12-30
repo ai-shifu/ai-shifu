@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING
 from flaskr.dao import db
 from flaskr.service.billing.api import (
     build_billing_catalog,
+    correction_filter,
     deduct_operator_credit_wallet_balance,
     grant_manual_credits_to_user,
     grant_manual_plan_to_user,
     grant_referral_reward_credits_to_user,
     load_referral_reward_summary,
+    net_ledger_amount,
 )
 from flaskr.service.billing.api import (
     quantize_credit_amount as _quantize_credit_amount,
@@ -459,12 +461,14 @@ def get_operator_user_credits(
                         CreditLedgerEntry.entry_type
                         == CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT,
                         CreditLedgerEntry.amount > 0,
+                        ~correction_filter(),
                     ),
                 )
             )
         elif credit_type == OPERATOR_USER_CREDIT_TYPE_OTHER:
             query = query.filter(
                 or_(
+                    correction_filter(),
                     CreditLedgerEntry.entry_type == CREDIT_LEDGER_ENTRY_TYPE_EXPIRE,
                     CreditLedgerEntry.entry_type == CREDIT_LEDGER_ENTRY_TYPE_REFUND,
                     and_(
@@ -592,7 +596,16 @@ def get_operator_user_credits(
         )
         total = query.count()
         page_offset = (safe_page_index - 1) * safe_page_size
-        paged_rows = order_by_query.offset(page_offset).limit(safe_page_size).all()
+        page_query = order_by_query.offset(page_offset).limit(safe_page_size)
+        # The chronological ledger retains original amounts plus signed postings.
+        # The consumption tab shows the net debit and excludes those postings.
+        net_amounts = {}
+        if credit_type == OPERATOR_USER_CREDIT_TYPE_CONSUME:
+            pairs = page_query.add_columns(net_ledger_amount()).all()
+            paged_rows = [row for row, _ in pairs]
+            net_amounts = {row.ledger_bid: amount for row, amount in pairs}
+        else:
+            paged_rows = page_query.all()
         order_map = _load_billing_order_map(
             _collect_operator_user_credit_order_source_bids(paged_rows)
         )
@@ -604,6 +617,7 @@ def get_operator_user_credits(
                 row,
                 order_map=order_map,
                 usage_context_map=usage_context_map,
+                net_amount=net_amounts.get(row.ledger_bid),
             )
             for row in paged_rows
         ]
@@ -648,7 +662,12 @@ def get_operator_user_credit_usage_detail(
             raise_param_error("usage_bid")
 
         total_consumed_credits = sum(
-            (abs(Decimal(row.amount or 0)) for row in owner_ledger_rows),
+            (
+                abs(amount)
+                for (amount,) in db.session.query(net_ledger_amount())
+                .filter(CreditLedgerEntry.id.in_([row.id for row in owner_ledger_rows]))
+                .all()
+            ),
             Decimal(0),
         )
         context = _resolve_operator_user_credit_usage_context(main_usage_row)

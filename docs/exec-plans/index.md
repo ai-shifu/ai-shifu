@@ -60,6 +60,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Skill Channel Analytics Through Umami](./active/skill-platform-attribution.md)
 - [Account-linked Skill request pageviews](./active/skill-request-analytics.md)
 - [Tab hint completion in MarkdownFlow interactions](./active/tab-placeholder-completion.md)
+- [Read corrected usage consistently](./active/usage-ledger-corrections.md)
 
 ## Completed
 

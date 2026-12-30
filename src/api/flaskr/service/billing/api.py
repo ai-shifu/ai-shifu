@@ -77,6 +77,11 @@ from flaskr.service.billing.subscriptions import (
     cancel_creator_subscription_renewals,
 )
 from flaskr.service.billing.trials import resolve_public_signup_trial
+from flaskr.service.billing.usage_corrections import (
+    correction_filter,
+    is_correction,
+    net_ledger_amount,
+)
 from flaskr.service.billing.wallets import (
     deduct_operator_credit_wallet_balance,
     persist_credit_wallet_snapshot,
@@ -152,6 +157,7 @@ __all__ = [
     "build_usage_metric_charges",
     "cancel_creator_subscription_renewals",
     "capture_reserved_operation_credits",
+    "correction_filter",
     "credit_decimal_to_number",
     "deduct_operator_credit_wallet_balance",
     "dry_run_credit_notifications",
@@ -164,6 +170,7 @@ __all__ = [
     "grant_referral_reward_credits_to_user",
     "is_active_preorder_order",
     "is_billing_enabled",
+    "is_correction",
     "list_credit_notification_email_templates",
     "list_credit_notification_templates",
     "list_credit_notifications",
@@ -173,6 +180,7 @@ __all__ = [
     "load_primary_active_subscription_end_map",
     "load_referral_reward_summary",
     "load_renewing_subscriptions",
+    "net_ledger_amount",
     "normalize_domain_host",
     "persist_credit_wallet_snapshot",
     "quantize_credit_amount",

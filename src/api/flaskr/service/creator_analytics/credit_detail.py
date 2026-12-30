@@ -49,6 +49,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from flaskr.i18n import _
+from flaskr.service.billing.api import net_ledger_amount
 from flaskr.service.billing.consts import CREDIT_SOURCE_TYPE_USAGE
 from flaskr.service.billing.models import CreditLedgerEntry
 from flaskr.service.common.models import ERROR_CODE, AppError
@@ -343,7 +344,7 @@ def _build_detail_statement(params: _Params) -> Select:
             bu.c.usage_scene,
             bu.c.provider,
             bu.c.model,
-            func.abs(cle.c.amount).label("credits"),
+            func.abs(net_ledger_amount()).label("credits"),
             cle.c.creator_bid.label("wallet_creator_bid"),
         )
         .select_from(_join_conditions())
@@ -361,7 +362,9 @@ def _build_summary_statement(params: _Params) -> Select:
     return (
         select(
             func.count().label("total_records"),
-            func.coalesce(func.sum(func.abs(cle.c.amount)), 0).label("total_credits"),
+            func.coalesce(func.sum(func.abs(net_ledger_amount())), 0).label(
+                "total_credits"
+            ),
             func.count(func.distinct(bu.c.user_bid)).label("unique_users"),
             func.count(func.distinct(bu.c.progress_record_bid)).label(
                 "unique_progress"

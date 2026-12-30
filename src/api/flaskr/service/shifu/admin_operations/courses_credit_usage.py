@@ -14,6 +14,7 @@ from flaskr.api.llm import get_current_models
 from flaskr.api.tts import get_all_provider_configs
 from flaskr.common import llm_routing
 from flaskr.dao import db
+from flaskr.service.billing.api import net_ledger_amount
 from flaskr.service.billing.consts import (
     CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
     CREDIT_SOURCE_TYPE_USAGE,
@@ -430,7 +431,7 @@ def _build_operator_course_credit_usage_ledger_totals_subquery(
     return (
         db.session.query(
             CreditLedgerEntry.source_bid.label("usage_bid"),
-            db.func.sum(CreditLedgerEntry.amount).label("ledger_amount"),
+            db.func.sum(net_ledger_amount()).label("ledger_amount"),
         )
         .join(
             course_usage_bids,

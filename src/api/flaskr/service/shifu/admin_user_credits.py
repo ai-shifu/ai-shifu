@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from flask import current_app
 from flaskr.dao import db
 from flaskr.service.billing.api import (
+    is_correction,
     load_primary_active_subscription,
     load_primary_active_subscription_end_map,
 )
@@ -311,6 +312,8 @@ def _resolve_operator_credit_display_entry_type(
         return "consume"
 
     if entry_type == CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT:
+        if is_correction(row):
+            return "adjustment"
         if amount > 0:
             return "manual_credit"
         if amount < 0:
@@ -951,6 +954,7 @@ def _build_operator_user_credit_ledger_item(
     *,
     order_map: dict[str, BillingOrder] | None = None,
     usage_context_map: dict[str, dict[str, str]] | None = None,
+    net_amount: Decimal | None = None,
 ) -> AdminOperationUserCreditLedgerItemDTO:
     merged_metadata = _build_operator_user_credit_merged_metadata(
         row,
@@ -973,7 +977,9 @@ def _build_operator_user_credit_ledger_item(
             row,
             metadata=merged_metadata,
         ),
-        amount=_format_decimal(Decimal(row.amount or 0)),
+        amount=_format_decimal(
+            net_amount if net_amount is not None else Decimal(row.amount or 0)
+        ),
         balance_after=_format_decimal(Decimal(row.balance_after or 0)),
         expires_at=row.expires_at,
         consumable_from=row.consumable_from,

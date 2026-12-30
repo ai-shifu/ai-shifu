@@ -13,12 +13,15 @@ from flaskr.service.billing.consts import (
     BILLING_METRIC_LLM_CACHE_TOKENS,
     BILLING_METRIC_LLM_INPUT_TOKENS,
     BILLING_METRIC_LLM_OUTPUT_TOKENS,
+    CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT,
     CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
     CREDIT_ROUNDING_MODE_CEIL,
+    CREDIT_SOURCE_TYPE_MANUAL,
     CREDIT_SOURCE_TYPE_USAGE,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
 )
 from flaskr.service.billing.daily_aggregates import (
+    _load_settled_usage_metrics,
     aggregate_daily_usage_metrics,
 )
 from flaskr.service.billing.models import (
@@ -26,8 +29,16 @@ from flaskr.service.billing.models import (
     CreditLedgerEntry,
     CreditUsageRate,
 )
+from flaskr.service.billing.usage_corrections import (
+    corrected_metrics,
+    correction_filter,
+    net_ledger_amount,
+)
 from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM
 from flaskr.service.metering.models import BillUsageRecord
+from flaskr.service.shifu.admin_user_credits import (
+    _resolve_operator_credit_display_entry_type,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -560,3 +571,117 @@ def _add_usage_ledger(
         )
     )
     dao.db.session.flush()
+
+
+@pytest.mark.usefixtures("billing_daily_usage_app")
+def test_usage_adjustments_net_by_original_payer_and_reverse() -> None:
+    """A later credit changes consumption on the original usage date."""
+    at = datetime(2026, 4, 8, 11)
+    code = BILLING_METRIC_LLM_INPUT_TOKENS
+    _add_usage(
+        usage_bid="use",
+        shifu_bid="course",
+        created_at=at,
+        input_tokens=12,
+        output_tokens=0,
+    )
+    _add_usage_ledger(
+        creator_bid="owner",
+        usage_bid="use",
+        metric_code=code,
+        amount=Decimal(-3),
+        created_at=at,
+    )
+    debit = CreditLedgerEntry.query.one()
+
+    def post(
+        bid: str, source: str, value: int, *, owner: str = "owner", kind: str = "debit"
+    ) -> CreditLedgerEntry:
+        row = CreditLedgerEntry(
+            creator_bid=owner,
+            wallet_bid=debit.wallet_bid,
+            ledger_bid=bid,
+            entry_type=CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT,
+            source_type=CREDIT_SOURCE_TYPE_MANUAL,
+            source_bid=source,
+            idempotency_key=bid,
+            amount=Decimal(value),
+            balance_after=Decimal(2),
+            metadata_json={
+                "issue": "cn3603",
+                "scope": "effective-origin-7411",
+                "kind": kind,
+                "mode": "apply" if value > 0 else "reverse",
+                "delta": value * 100,
+                "details": {},
+            },
+            created_at=datetime(2026, 5, 9),
+        )
+        dao.db.session.add(row)
+        dao.db.session.flush()
+        return row
+
+    def assert_cost(expected: int) -> None:
+        amount = (
+            dao.db.session.query(net_ledger_amount())
+            .filter(CreditLedgerEntry.id == debit.id)
+            .scalar()
+        )
+        assert amount == -expected
+        charges = _load_settled_usage_metrics(
+            window_started_at=datetime(2026, 4, 8), window_ended_at=datetime(2026, 4, 9)
+        )
+        assert charges["use"][code].consumed_credits == expected
+        assert debit.amount == -3
+
+    other = post("other", debit.ledger_bid, 2, owner="another")
+    post("transfer", debit.ledger_bid, 2, kind="adjustment")
+    grant = post("grant", debit.ledger_bid, 2)
+    grant.metadata_json = {}
+    dao.db.session.flush()
+    assert_cost(3)
+    credit = post("apply", debit.ledger_bid, 2)
+    assert_cost(1)
+    assert CreditLedgerEntry.query.filter(correction_filter()).count() == 3
+    assert (
+        _resolve_operator_credit_display_entry_type(
+            credit, metadata=credit.metadata_json
+        )
+        == "adjustment"
+    )
+    assert (
+        _resolve_operator_credit_display_entry_type(grant, metadata={})
+        == "manual_credit"
+    )
+    post("unrelated", other.ledger_bid, -2)
+    assert_cost(1)
+    undo = post("undo", credit.ledger_bid, -2)
+    assert_cost(3)
+    assert (
+        _resolve_operator_credit_display_entry_type(undo, metadata=undo.metadata_json)
+        == "adjustment"
+    )
+    undo.deleted = 1
+    dao.db.session.flush()
+    assert_cost(1)
+
+
+def test_net_metric_breakdown_preserves_units_and_rejects_wrong_total() -> None:
+    """Use the exact per-metric net amounts, without proportional rounding."""
+    parts = [
+        {"raw_amount": 5, "consumed_credits": "2"},
+        {"raw_amount": 8, "consumed_credits": "1"},
+    ]
+    row = CreditLedgerEntry(
+        amount=Decimal(-3), metadata_json={"metric_breakdown": parts}
+    )
+    net = corrected_metrics(
+        row, {"delta": 200, "details": {"net_metric_credits": ["0.25", "0.75"]}}
+    )
+    assert [x["raw_amount"] for x in net] == [5, 8]
+    assert [x["consumed_credits"] for x in net] == [Decimal("0.25"), Decimal("0.75")]
+    assert parts[0]["consumed_credits"] == "2"
+    with pytest.raises(ValueError, match="Inconsistent"):
+        corrected_metrics(
+            row, {"delta": 200, "details": {"net_metric_credits": ["1", "1"]}}
+        )
