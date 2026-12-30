@@ -54,6 +54,11 @@ from flaskr.service.billing.operation_credits import (
 )
 from flaskr.service.billing.ownership import resolve_shifu_creator_bid
 from flaskr.service.billing.preorders import is_active_preorder_order
+from flaskr.service.billing.queries import (
+    load_primary_active_subscription,
+    load_primary_active_subscription_end_map,
+    load_renewing_subscriptions,
+)
 from flaskr.service.billing.read_models import (
     build_billing_catalog,
     build_operator_credit_orders_overview,
@@ -68,10 +73,9 @@ from flaskr.service.billing.referral_reward_grants import (
     grant_referral_reward_credits_to_user,
     load_referral_reward_summary,
 )
-from flaskr.service.billing.renewal_event_transitions import (
-    cancel_subscription_renewal_events,
+from flaskr.service.billing.subscriptions import (
+    cancel_creator_subscription_renewals,
 )
-from flaskr.service.billing.subscriptions import cancel_billing_subscription
 from flaskr.service.billing.trials import resolve_public_signup_trial
 from flaskr.service.billing.wallets import (
     deduct_operator_credit_wallet_balance,
@@ -146,8 +150,7 @@ __all__ = [
     "build_operator_credit_orders_page",
     "build_provider_config_overrides",
     "build_usage_metric_charges",
-    "cancel_billing_subscription",
-    "cancel_subscription_renewal_events",
+    "cancel_creator_subscription_renewals",
     "capture_reserved_operation_credits",
     "credit_decimal_to_number",
     "deduct_operator_credit_wallet_balance",
@@ -166,7 +169,10 @@ __all__ = [
     "list_credit_notifications",
     "load_credit_notification_policy",
     "load_credit_notification_policy_for_operator",
+    "load_primary_active_subscription",
+    "load_primary_active_subscription_end_map",
     "load_referral_reward_summary",
+    "load_renewing_subscriptions",
     "normalize_domain_host",
     "persist_credit_wallet_snapshot",
     "quantize_credit_amount",

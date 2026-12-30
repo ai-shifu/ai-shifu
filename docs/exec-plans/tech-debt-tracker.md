@@ -97,7 +97,8 @@ provider attempts within an existing business order and does not close this work
   the policy is approved. Existing partial timeout/reuse tests do not prove this
   full matrix; keep unmet cases here or transfer them to a dedicated active plan.
 
-Source owners are `src/api/flaskr/service/billing/checkout.py` and `consts.py`.
+Source owners are `src/api/flaskr/service/billing/checkout.py`,
+`order_expiry.py` and `consts.py`.
 Existing checks are `test_billing_write_routes_subscription_lifecycle.py` and
 `test_checkout_provider_boundary.py` under `src/api/tests/service/billing/`.
 
@@ -129,6 +130,13 @@ Suspected defects, to confirm before fixing:
 - The referral reward queue and `queries.py` may read the
   `applied_cycle_*` and `renewal_cycle_*` metadata keys in opposite order.
   Reported by the audit and not yet verified against the code.
+- `parse_bool_param` in `src/api/flaskr/service/billing/primitives.py`
+  reads the JSON number `1` as true and rejects the JSON number `0`,
+  because it turns a falsy value into an empty string before comparing.
+  It parses the flags of the two operator entitlement grant endpoints and
+  the boolean query arguments of the billing routes.
+  `test_admin_entitlement_grant_routes.py` pins the current behavior. Next
+  evidence: whether any client sends `0` instead of `false`.
 
 Behavior-changing consolidations that need a product decision first:
 
@@ -145,6 +153,23 @@ Behavior-changing consolidations that need a product decision first:
   operator grant with different behavior.
 - The domestic and global web checkout flows, which differ in analytics,
   deduplication and cache refresh.
+
+Layering left after the refactor, each a behavior-preserving move that needs
+its own characterization tests first:
+
+- `src/api/flaskr/service/user/account_cancellation.py` queries billing
+  orders, products and the wallet, and writes ledger entries and wallet
+  buckets when it forfeits the credits of a cancelled account. Only its
+  subscription access went behind `flaskr.service.billing.api`.
+- Twelve more modules outside billing import billing models for their own
+  queries, and `src/api/flaskr/service/shifu/admin_operations/config_rates.py`
+  creates usage rate rows. The architecture boundary check accepts an import
+  of a service's `models` module, so nothing flags these.
+- `src/api/flaskr/service/billing/serializers.py` runs queries while it
+  serializes, so a read path cannot tell from its own code which queries it
+  issues.
+- `flaskr.service.billing.api.is_billing_enabled` has no caller.
+  `src/api/flaskr/route/config.py` imports it from `primitives` instead.
 
 ## Completed Debt and Evidence
 

@@ -14,12 +14,12 @@ from .bucket_categories import (
     wallet_bucket_requires_active_subscription,
 )
 from .consts import CREDIT_BUCKET_CATEGORY_SUBSCRIPTION, CREDIT_BUCKET_STATUS_ACTIVE
+from .credit_grant_windows import load_effective_topup_subscription
 from .entitlements import resolve_creator_entitlement_state
 from .models import BillingSubscription, CreditWalletBucket
 from .ownership import resolve_shifu_creator_bid
 from .primitives import is_billing_enabled
 from .primitives import to_decimal as _to_decimal
-from .subscriptions import load_effective_topup_subscription
 
 if TYPE_CHECKING:
     from flask import Flask

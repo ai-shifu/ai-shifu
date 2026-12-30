@@ -5,14 +5,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from flaskr.service.billing import checkout as billing_checkout
+from flaskr.service.billing import provider_checkout
 from flaskr.service.common.models import AppError
 
 WECHAT_OPEN_ID_REQUIRED_CODE = 5002
 
 
 def _build(provider: str, channel: str) -> dict:
-    return billing_checkout._build_native_provider_options(
+    return provider_checkout._build_native_provider_options(
         creator_bid="creator-jsapi-openid",
         product=SimpleNamespace(product_bid="product-jsapi-openid"),
         provider=provider,
@@ -25,7 +25,7 @@ def test_jsapi_options_reject_missing_open_id(
     monkeypatch: pytest.MonkeyPatch, open_id: str | None
 ) -> None:
     monkeypatch.setattr(
-        billing_checkout,
+        provider_checkout,
         "load_user_aggregate",
         lambda _creator_bid: SimpleNamespace(wechat_open_id=open_id),
     )
@@ -38,7 +38,7 @@ def test_jsapi_options_reject_missing_open_id(
 
 def test_jsapi_options_reject_unknown_user(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        billing_checkout, "load_user_aggregate", lambda _creator_bid: None
+        provider_checkout, "load_user_aggregate", lambda _creator_bid: None
     )
 
     with pytest.raises(AppError) as excinfo:
@@ -49,7 +49,7 @@ def test_jsapi_options_reject_unknown_user(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_jsapi_options_pass_bound_open_id(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        billing_checkout,
+        provider_checkout,
         "load_user_aggregate",
         lambda _creator_bid: SimpleNamespace(wechat_open_id="  o_test_openid  "),
     )
@@ -62,7 +62,7 @@ def test_qr_options_do_not_need_open_id(monkeypatch: pytest.MonkeyPatch) -> None
         message = "QR channels must not load the user aggregate"
         raise AssertionError(message)
 
-    monkeypatch.setattr(billing_checkout, "load_user_aggregate", _fail)
+    monkeypatch.setattr(provider_checkout, "load_user_aggregate", _fail)
 
     assert _build("wechatpay", "wx_pub_qr") == {}
     assert _build("alipay", "alipay_qr") == {}

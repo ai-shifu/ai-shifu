@@ -12,12 +12,15 @@ from typing import TYPE_CHECKING, Any
 
 from flask import current_app
 from flaskr.dao import db
+from flaskr.service.billing.api import (
+    load_primary_active_subscription,
+    load_primary_active_subscription_end_map,
+)
 from flaskr.service.billing.bucket_categories import (
     resolve_wallet_bucket_runtime_category,
     wallet_bucket_requires_active_subscription,
 )
 from flaskr.service.billing.consts import (
-    ACTIVE_SUBSCRIPTION_STATUSES,
     BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
     BILLING_CHECKOUT_TYPE_MANUAL_GRANT,
     BILLING_CHECKOUT_TYPE_SUBSCRIPTION,
@@ -44,7 +47,6 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
-    BillingSubscription,
     CreditLedgerEntry,
     CreditWalletBucket,
 )
@@ -54,7 +56,6 @@ from flaskr.service.billing.primitives import (
 from flaskr.service.billing.primitives import (
     safe_int as _safe_int,
 )
-from flaskr.service.billing.queries import load_primary_active_subscription
 from flaskr.service.learn.models import (
     LearnGeneratedBlock,
     LearnGeneratedElement,
@@ -104,8 +105,8 @@ from flaskr.service.shifu.models import (
     PublishedOutlineItem,
     PublishedShifu,
 )
-from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc
-from sqlalchemy import case, not_, or_
+from flaskr.util.datetime import now_utc
+from sqlalchemy import not_, or_
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -189,67 +190,6 @@ def _build_course_credit_usage_learn_filter(
         generation_name == "",
         not_(_build_course_credit_usage_ask_filter(generation_name)),
     )
-
-
-def _load_active_subscription_end_map(
-    creator_bids: Sequence[str],
-    *,
-    as_of: datetime,
-) -> dict[str, datetime]:
-    normalized_creator_bids = [
-        str(creator_bid or "").strip() for creator_bid in creator_bids if creator_bid
-    ]
-    if not normalized_creator_bids:
-        return {}
-    # One IN(...) query for the whole page instead of one round trip per
-    # creator; the per-creator "primary" pick below mirrors the ordering of
-    # load_primary_active_subscription (product sort order, then latest
-    # period end, then latest created/id).
-    product_sort_order = case(
-        (BillingProduct.sort_order.is_(None), -1),
-        else_=BillingProduct.sort_order,
-    )
-    rows = (
-        db.session.query(
-            BillingSubscription.creator_bid,
-            BillingSubscription.current_period_end_at,
-            product_sort_order.label("product_sort_order"),
-            BillingSubscription.created_at,
-            BillingSubscription.id,
-        )
-        .outerjoin(
-            BillingProduct,
-            (BillingProduct.product_bid == BillingSubscription.product_bid)
-            & (BillingProduct.deleted == 0),
-        )
-        .filter(
-            BillingSubscription.deleted == 0,
-            BillingSubscription.creator_bid.in_(normalized_creator_bids),
-            BillingSubscription.status.in_(ACTIVE_SUBSCRIPTION_STATUSES),
-            or_(
-                BillingSubscription.current_period_start_at.is_(None),
-                BillingSubscription.current_period_start_at <= as_of,
-            ),
-            BillingSubscription.current_period_end_at.isnot(None),
-            BillingSubscription.current_period_end_at > as_of,
-        )
-        .all()
-    )
-    best_by_creator: dict[str, tuple] = {}
-    for row in rows:
-        sort_key = (
-            row.product_sort_order if row.product_sort_order is not None else -1,
-            row.current_period_end_at,
-            row.created_at or NAIVE_DATETIME_MIN,
-            row.id,
-        )
-        current = best_by_creator.get(row.creator_bid)
-        if current is None or sort_key > current[0]:
-            best_by_creator[row.creator_bid] = (sort_key, row.current_period_end_at)
-    return {
-        creator_bid: period_end
-        for creator_bid, (_, period_end) in best_by_creator.items()
-    }
 
 
 def _load_active_subscription_product_display_name_i18n_key(
@@ -527,7 +467,7 @@ def _load_operator_user_credit_summary_map(
         return {}
 
     now = now_utc()
-    active_subscription_end_map = _load_active_subscription_end_map(
+    active_subscription_end_map = load_primary_active_subscription_end_map(
         normalized_user_bids,
         as_of=now,
     )

@@ -18,6 +18,9 @@ import pytest
 from flask import Flask, jsonify, request
 from flaskr import dao
 from flaskr.i18n import _translations, load_translations, set_language
+from flaskr.service.billing.admin_ledger_adjustments import (
+    adjust_admin_billing_ledger,
+)
 from flaskr.service.billing.campaigns import (
     build_admin_billing_campaign_detail,
     build_admin_billing_campaign_product_options,
@@ -70,7 +73,6 @@ from flaskr.service.billing.models import (
 )
 from flaskr.service.billing.provider_price_mappings import ProviderPriceMappingError
 from flaskr.service.billing.read_models import (
-    adjust_admin_billing_ledger,
     build_admin_bill_daily_ledger_summary_page,
     build_admin_bill_daily_usage_metrics_page,
     build_admin_bill_entitlements_page,
@@ -83,6 +85,7 @@ from flaskr.service.user.repository import create_user_entity, upsert_credential
 
 from tests.common.fixtures.bill_products import build_bill_products
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_admin_draft_clear
 from tests.service.billing.route_loader import (
     load_billing_routes_module,
     load_register_billing_routes,
@@ -184,11 +187,7 @@ def admin_billing_client(monkeypatch: object) -> Iterator[dict[str, object]]:
         "is_billing_enabled",
         lambda: True,
     )
-    monkeypatch.setattr(
-        billing_routes_module,
-        "clear_admin_creator_customization_draft",
-        lambda *_args, **_kwargs: {"status": "noop"},
-    )
+    patch_admin_draft_clear(monkeypatch, lambda *_args, **_kwargs: {"status": "noop"})
 
     register_billing_routes(app=app)
 

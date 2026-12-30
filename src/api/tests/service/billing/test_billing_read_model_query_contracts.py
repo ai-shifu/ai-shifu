@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 from flaskr.dao import db
-from flaskr.service.billing import read_models
+from flaskr.service.billing import admin_ledger_adjustments, read_models
 from flaskr.service.billing.consts import (
     BILLING_METRIC_LLM_INPUT_TOKENS,
     BILLING_ORDER_STATUS_PAID,
@@ -160,7 +160,7 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
     admin_billing_client: dict,
 ) -> None:
     with pytest.raises(AppError):
-        read_models.adjust_admin_billing_ledger(
+        admin_ledger_adjustments.adjust_admin_billing_ledger(
             admin_billing_client["app"],
             operator_user_bid="admin-test",
             payload={"creator_bid": creator, "amount": amount, "note": note},

@@ -27,8 +27,8 @@ from .notifications import (
 from .notifications import (
     stage_subscription_purchase_sms_for_paid_order as _stage_subscription_purchase_sms_for_paid_order,
 )
+from .paid_order_grants import grant_paid_order_credits
 from .preorders import is_preorder_order as _is_preorder_order
-from .subscriptions import grant_paid_order_credits as _grant_paid_order_credits
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -56,7 +56,7 @@ def stage_billing_paid_order_side_effects(
     if order is None or order.status != BILLING_ORDER_STATUS_PAID:
         return BillingPaidOrderSideEffects()
 
-    granted = _grant_paid_order_credits(app, order)
+    granted = grant_paid_order_credits(app, order)
     credit_notification_bids: list[str] = []
     if granted and not _is_preorder_order(order):
         grant_notification = _stage_credit_granted_notification_for_order(

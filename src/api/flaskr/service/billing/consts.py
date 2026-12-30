@@ -205,6 +205,14 @@ LIVE_SUBSCRIPTION_STATUSES = (
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
 )
 
+# LIVE_SUBSCRIPTION_STATUSES without cancel_scheduled: the subscription takes
+# another renewal unless its cancel_at_period_end flag is set.
+RENEWING_SUBSCRIPTION_STATUSES = (
+    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
+    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
+    BILLING_SUBSCRIPTION_STATUS_PAUSED,
+)
+
 # Statuses of a subscription that has ended and takes no further renewal.
 ENDED_SUBSCRIPTION_STATUSES = frozenset(
     {

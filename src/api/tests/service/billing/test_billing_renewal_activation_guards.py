@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 from flaskr import dao
-from flaskr.service.billing import subscriptions as subscriptions_mod
+from flaskr.service.billing import subscription_activation
 from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
@@ -28,6 +28,7 @@ from tests.service.billing.cycle_state_test_helpers import (
     create_cycle_state_renewal_order,
     create_cycle_state_renewal_product,
 )
+from tests.service.billing.module_patches import patch_subscription_clock
 
 
 def test_pingxx_renewal_activation_defers_before_cycle_start() -> None:
@@ -38,7 +39,9 @@ def test_pingxx_renewal_activation_defers_before_cycle_start() -> None:
         metadata_json={"renewal_cycle_start_at": renewal_cycle_start.isoformat()},
     )
 
-    assert subscriptions_mod._should_defer_manual_renewal_activation(order) is True
+    assert (
+        subscription_activation._should_defer_manual_renewal_activation(order) is True
+    )
 
 
 @pytest.mark.parametrize(
@@ -76,7 +79,9 @@ def test_pingxx_renewal_activation_does_not_defer_when_guard_fails(
 ) -> None:
     order = create_cycle_state_renewal_order(**order_kwargs)
 
-    assert subscriptions_mod._should_defer_manual_renewal_activation(order) is False
+    assert (
+        subscription_activation._should_defer_manual_renewal_activation(order) is False
+    )
 
 
 @pytest.mark.parametrize(
@@ -114,7 +119,7 @@ def test_subscription_renewal_activation_defers_future_boundary(
 ) -> None:
     current_at = datetime(2026, 4, 10, 0, 0, 0)
     effective_from = datetime(2026, 5, 1, 0, 0, 0)
-    monkeypatch.setattr(subscriptions_mod, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
     order = create_cycle_state_renewal_order(
         paid_at=current_at,
         payment_provider=payment_provider,
@@ -122,7 +127,7 @@ def test_subscription_renewal_activation_defers_future_boundary(
     )
 
     assert (
-        subscriptions_mod._should_defer_subscription_renewal_activation(
+        subscription_activation._should_defer_subscription_renewal_activation(
             order,
             effective_from=effective_from,
         )
@@ -157,14 +162,14 @@ def test_subscription_renewal_activation_does_not_defer_when_guard_fails(
     effective_from: datetime,
 ) -> None:
     current_at = datetime(2026, 4, 10, 0, 0, 0)
-    monkeypatch.setattr(subscriptions_mod, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
     order = create_cycle_state_renewal_order(
         payment_provider="manual",
         metadata_json=metadata_json,
     )
 
     assert (
-        subscriptions_mod._should_defer_subscription_renewal_activation(
+        subscription_activation._should_defer_subscription_renewal_activation(
             order,
             effective_from=effective_from,
         )
@@ -180,7 +185,7 @@ def test_force_activation_advances_future_deferred_renewal(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscriptions_mod, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
 
     with app.app_context():
         dao.db.create_all()
@@ -225,12 +230,12 @@ def test_force_activation_advances_future_deferred_renewal(
         )
         dao.db.session.commit()
 
-        deferred = subscriptions_mod._activate_subscription_for_paid_order(
+        deferred = subscription_activation.activate_subscription_for_paid_order(
             app,
             deferred_order,
             force=False,
         )
-        activated = subscriptions_mod._activate_subscription_for_paid_order(
+        activated = subscription_activation.activate_subscription_for_paid_order(
             app,
             forced_order,
             force=True,
@@ -253,7 +258,7 @@ def test_pingxx_renewal_activation_applies_at_exact_cycle_start(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscriptions_mod, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
 
     with app.app_context():
         dao.db.create_all()
@@ -277,7 +282,7 @@ def test_pingxx_renewal_activation_applies_at_exact_cycle_start(
         dao.db.session.add_all([product, subscription, order])
         dao.db.session.commit()
 
-        activated = subscriptions_mod._activate_subscription_for_paid_order(
+        activated = subscription_activation.activate_subscription_for_paid_order(
             app,
             order,
             force=False,
@@ -297,7 +302,7 @@ def test_force_activation_does_not_bypass_preorder_state_guard(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscriptions_mod, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
 
     with app.app_context():
         dao.db.create_all()
@@ -330,7 +335,7 @@ def test_force_activation_does_not_bypass_preorder_state_guard(
         dao.db.session.add_all([product, subscription, order])
         dao.db.session.commit()
 
-        activated = subscriptions_mod._activate_subscription_for_paid_order(
+        activated = subscription_activation.activate_subscription_for_paid_order(
             app,
             order,
             force=True,
@@ -363,7 +368,7 @@ def test_force_activation_is_idempotent_for_reserved_renewal_grant(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscriptions_mod, "now_utc", lambda: current_cycle_end)
+    patch_subscription_clock(monkeypatch, lambda: current_cycle_end)
 
     with app.app_context():
         dao.db.create_all()
@@ -395,7 +400,7 @@ def test_force_activation_is_idempotent_for_reserved_renewal_grant(
         dao.db.session.add_all([product, subscription, order])
         dao.db.session.commit()
 
-        first_activated = subscriptions_mod._activate_subscription_for_paid_order(
+        first_activated = subscription_activation.activate_subscription_for_paid_order(
             app,
             order,
             force=True,
@@ -462,7 +467,7 @@ def test_force_activation_is_idempotent_for_reserved_renewal_grant(
         order = BillingOrder.query.filter_by(
             bill_order_bid="order-renewal-activation-idempotent"
         ).one()
-        second_activated = subscriptions_mod._activate_subscription_for_paid_order(
+        second_activated = subscription_activation.activate_subscription_for_paid_order(
             app,
             order,
             force=True,

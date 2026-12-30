@@ -9,10 +9,18 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 from flaskr.dao import db
-from flaskr.service.billing import checkout
+from flaskr.service.billing import (
+    checkout_replacement,
+    order_sync,
+    provider_checkout,
+)
 from flaskr.service.common.models import AppError
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import (
+    patch_order_payment_provider,
+    patch_order_sync,
+)
 
 
 @pytest.mark.parametrize(
@@ -28,9 +36,9 @@ def test_paid_or_unknown_checkout_cannot_be_replaced(
     session: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = Mock(retrieve_checkout_session=Mock(return_value=session))
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with pytest.raises(AppError):
-        checkout._reconcile_stored_stripe_checkout_before_replacement(
+        checkout_replacement.reconcile_stored_stripe_checkout_before_replacement(
             Flask(__name__), bill_order_bid="bill-test", checkout_session_id="cs-test"
         )
     provider.expire_checkout_session.assert_not_called()
@@ -47,9 +55,9 @@ def test_provider_failure_prevents_checkout_replacement(
         else provider.expire_checkout_session
     )
     failing.side_effect = RuntimeError("provider unavailable")
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with pytest.raises(AppError):
-        checkout._reconcile_stored_stripe_checkout_before_replacement(
+        checkout_replacement.reconcile_stored_stripe_checkout_before_replacement(
             Flask(__name__), bill_order_bid="bill-test", checkout_session_id="cs-test"
         )
     if failure_stage == "retrieve":
@@ -68,8 +76,8 @@ def test_unpaid_checkout_is_expired_once_before_replacement(
             )
         )
     )
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
-    checkout._reconcile_stored_stripe_checkout_before_replacement(
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
+    checkout_replacement.reconcile_stored_stripe_checkout_before_replacement(
         app, bill_order_bid="bill-test", checkout_session_id="cs-test"
     )
     if session_status == "open":
@@ -84,8 +92,8 @@ def test_missing_checkout_reference_needs_no_provider_operation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     load_provider = Mock()
-    monkeypatch.setattr(checkout, "get_payment_provider", load_provider)
-    checkout._reconcile_stored_stripe_checkout_before_replacement(
+    patch_order_payment_provider(monkeypatch, load_provider)
+    checkout_replacement.reconcile_stored_stripe_checkout_before_replacement(
         Flask(__name__), bill_order_bid="bill-test", checkout_session_id=""
     )
     load_provider.assert_not_called()
@@ -113,7 +121,7 @@ def test_native_checkout_rejects_unsupported_channels_and_unbound_jsapi_accounts
 ) -> None:
     user = SimpleNamespace(wechat_open_id=open_id) if open_id is not None else None
     load_user = Mock(return_value=user)
-    monkeypatch.setattr(checkout, "load_user_aggregate", load_user)
+    monkeypatch.setattr(provider_checkout, "load_user_aggregate", load_user)
     params = {
         "creator_bid": "creator-test",
         "product": SimpleNamespace(),
@@ -121,12 +129,12 @@ def test_native_checkout_rejects_unsupported_channels_and_unbound_jsapi_accounts
         "channel": channel,
     }
     if valid:
-        assert checkout._build_native_provider_options(**params) == (
+        assert provider_checkout._build_native_provider_options(**params) == (
             {"open_id": "open-test"} if channel == "wx_pub" else {}
         )
     else:
         with pytest.raises(AppError):
-            checkout._build_native_provider_options(**params)
+            provider_checkout._build_native_provider_options(**params)
     if provider == "wechatpay" and channel == "wx_pub":
         load_user.assert_called_once_with("creator-test")
     else:
@@ -163,8 +171,8 @@ def test_reference_reconciliation_finds_owned_order_and_passes_stripe_session_on
         )
         db.session.commit()
     sync = Mock(return_value=SimpleNamespace(status="paid"))
-    monkeypatch.setattr(checkout, "sync_billing_order", sync)
-    result = checkout.reconcile_billing_provider_reference(
+    patch_order_sync(monkeypatch, sync)
+    result = order_sync.reconcile_billing_provider_reference(
         app,
         creator_bid=f" {creator_bid} ",
         payment_provider=provider,
@@ -210,8 +218,8 @@ def test_reference_reconciliation_cannot_sync_unmatched_or_deleted_orders(
         )
         db.session.commit()
     sync = Mock()
-    monkeypatch.setattr(checkout, "sync_billing_order", sync)
-    result = checkout.reconcile_billing_provider_reference(
+    patch_order_sync(monkeypatch, sync)
+    result = order_sync.reconcile_billing_provider_reference(
         app,
         creator_bid="unrelated-owner" if mismatch == "creator" else creator_bid,
         payment_provider="alipay" if mismatch == "provider" else "stripe",

@@ -77,16 +77,14 @@ from flaskr.service.billing.models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from flaskr.service.billing.paid_order_grants import grant_paid_order_credits
 from flaskr.service.billing.preorders import mark_preorder_effective_applied
 from flaskr.service.billing.primitives import normalize_mysql_datetime
 from flaskr.service.billing.provider_state import (
     apply_billing_subscription_provider_update,
 )
-from flaskr.service.billing.subscriptions import (
-    grant_paid_order_credits,
-    repair_topup_grant_expiries,
-    sync_subscription_lifecycle_events,
-)
+from flaskr.service.billing.subscription_repairs import repair_topup_grant_expiries
+from flaskr.service.billing.subscriptions import sync_subscription_lifecycle_events
 from flaskr.service.common import payment_channels as payment_channel_resolution
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.order.models import AlipayOrder, StripeOrder, WechatPayOrder
@@ -102,6 +100,7 @@ from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.bill_products import build_bill_products
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_order_payment_provider
 from tests.service.billing.route_loader import (
     load_billing_routes_module,
     load_register_billing_routes,
@@ -680,11 +679,7 @@ def billing_write_client(monkeypatch: object) -> Iterator[dict[str, object]]:
         message = f"Unexpected provider: {channel}"
         raise AssertionError(message)
 
-    monkeypatch.setitem(
-        billing_write_routes_module.create_billing_order_checkout.__globals__,
-        "get_payment_provider",
-        _fake_get_payment_provider,
-    )
+    patch_order_payment_provider(monkeypatch, _fake_get_payment_provider)
     monkeypatch.setitem(
         billing_write_routes_module.cancel_billing_subscription.__globals__,
         "get_payment_provider",

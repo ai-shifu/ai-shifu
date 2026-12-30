@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from flaskr.service.billing.checkout import refund_billing_order
+from flaskr.service.billing.refunds import refund_billing_order
 
 from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing import (

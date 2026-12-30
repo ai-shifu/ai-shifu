@@ -10,27 +10,11 @@
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
-      "key": "backend.cross_service_import|flaskr/service/billing/checkout.py|flaskr.service.order.payment_providers",
+      "key": "backend.cross_service_import|flaskr/service/billing/checkout_replacement.py|flaskr.service.order.payment_providers",
       "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/billing/checkout.py",
+      "source": "flaskr/service/billing/checkout_replacement.py",
       "target": "flaskr.service.order.payment_providers",
-      "message": "flaskr/service/billing/checkout.py imports cross-service module flaskr.service.order.payment_providers outside the shared/common stable entry points.",
-      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
-    },
-    {
-      "key": "backend.cross_service_import|flaskr/service/billing/checkout.py|flaskr.service.order.raw_snapshots",
-      "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/billing/checkout.py",
-      "target": "flaskr.service.order.raw_snapshots",
-      "message": "flaskr/service/billing/checkout.py imports cross-service module flaskr.service.order.raw_snapshots outside the shared/common stable entry points.",
-      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
-    },
-    {
-      "key": "backend.cross_service_import|flaskr/service/billing/checkout.py|flaskr.service.user.repository",
-      "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/billing/checkout.py",
-      "target": "flaskr.service.user.repository",
-      "message": "flaskr/service/billing/checkout.py imports cross-service module flaskr.service.user.repository outside the shared/common stable entry points.",
+      "message": "flaskr/service/billing/checkout_replacement.py imports cross-service module flaskr.service.order.payment_providers outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
@@ -50,11 +34,59 @@
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
+      "key": "backend.cross_service_import|flaskr/service/billing/order_sync.py|flaskr.service.order.payment_providers",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/billing/order_sync.py",
+      "target": "flaskr.service.order.payment_providers",
+      "message": "flaskr/service/billing/order_sync.py imports cross-service module flaskr.service.order.payment_providers outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
       "key": "backend.cross_service_import|flaskr/service/billing/ownership.py|flaskr.service.shifu.utils",
       "rule_id": "backend.cross_service_import",
       "source": "flaskr/service/billing/ownership.py",
       "target": "flaskr.service.shifu.utils",
       "message": "flaskr/service/billing/ownership.py imports cross-service module flaskr.service.shifu.utils outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
+      "key": "backend.cross_service_import|flaskr/service/billing/provider_checkout.py|flaskr.service.order.payment_providers",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/billing/provider_checkout.py",
+      "target": "flaskr.service.order.payment_providers",
+      "message": "flaskr/service/billing/provider_checkout.py imports cross-service module flaskr.service.order.payment_providers outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
+      "key": "backend.cross_service_import|flaskr/service/billing/provider_checkout.py|flaskr.service.user.repository",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/billing/provider_checkout.py",
+      "target": "flaskr.service.user.repository",
+      "message": "flaskr/service/billing/provider_checkout.py imports cross-service module flaskr.service.user.repository outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
+      "key": "backend.cross_service_import|flaskr/service/billing/provider_event_lookups.py|flaskr.service.order.raw_snapshots",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/billing/provider_event_lookups.py",
+      "target": "flaskr.service.order.raw_snapshots",
+      "message": "flaskr/service/billing/provider_event_lookups.py imports cross-service module flaskr.service.order.raw_snapshots outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
+      "key": "backend.cross_service_import|flaskr/service/billing/provider_snapshots.py|flaskr.service.order.raw_snapshots",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/billing/provider_snapshots.py",
+      "target": "flaskr.service.order.raw_snapshots",
+      "message": "flaskr/service/billing/provider_snapshots.py imports cross-service module flaskr.service.order.raw_snapshots outside the shared/common stable entry points.",
+      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
+    },
+    {
+      "key": "backend.cross_service_import|flaskr/service/billing/refunds.py|flaskr.service.order.payment_providers",
+      "rule_id": "backend.cross_service_import",
+      "source": "flaskr/service/billing/refunds.py",
+      "target": "flaskr.service.order.payment_providers",
+      "message": "flaskr/service/billing/refunds.py imports cross-service module flaskr.service.order.payment_providers outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {
@@ -599,14 +631,6 @@
       "source": "flaskr/service/shifu/admin_user_credits.py",
       "target": "flaskr.service.billing.primitives",
       "message": "flaskr/service/shifu/admin_user_credits.py imports cross-service module flaskr.service.billing.primitives outside the shared/common stable entry points.",
-      "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
-    },
-    {
-      "key": "backend.cross_service_import|flaskr/service/shifu/admin_user_credits.py|flaskr.service.billing.queries",
-      "rule_id": "backend.cross_service_import",
-      "source": "flaskr/service/shifu/admin_user_credits.py",
-      "target": "flaskr.service.billing.queries",
-      "message": "flaskr/service/shifu/admin_user_credits.py imports cross-service module flaskr.service.billing.queries outside the shared/common stable entry points.",
       "remediation": "Prefer shared common/config utilities, stable API/DTO/model/const modules, or a deliberate service boundary."
     },
     {

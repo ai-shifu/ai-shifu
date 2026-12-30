@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from flaskr.dao import db
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.util.datetime import now_utc, parse_naive_utc
-from sqlalchemy import case
+from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, parse_naive_utc
+from sqlalchemy import case, or_
 
 from .consts import (
     ACTIVE_SUBSCRIPTION_STATUSES,
@@ -24,6 +24,7 @@ from .consts import (
     BILLING_SUBSCRIPTION_STATUS_LABELS,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
+    RENEWING_SUBSCRIPTION_STATUSES,
 )
 from .models import (
     BillingDailyLedgerSummary,
@@ -48,7 +49,10 @@ from .primitives import coerce_datetime, normalize_bid
 from .value_objects import PageWindow
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import datetime
+
+    from sqlalchemy.sql.elements import ColumnElement
 
 _ACTIVE_SUBSCRIPTION_STATUSES = ACTIVE_SUBSCRIPTION_STATUSES
 
@@ -290,6 +294,33 @@ def load_subscription_renewal_order_by_cycle(
     return None
 
 
+def _plan_sort_order() -> ColumnElement[int]:
+    """Rank a subscription by its plan; without a live product it ranks last."""
+    return case(
+        (BillingProduct.sort_order.is_(None), -1),
+        else_=BillingProduct.sort_order,
+    )
+
+
+def _live_plan_join() -> ColumnElement[bool]:
+    return (BillingProduct.product_bid == BillingSubscription.product_bid) & (
+        BillingProduct.deleted == 0
+    )
+
+
+def _active_period_conditions(as_of: datetime) -> tuple[ColumnElement[bool], ...]:
+    """Conditions of a subscription that entitles its creator at ``as_of``."""
+    return (
+        BillingSubscription.status.in_(_ACTIVE_SUBSCRIPTION_STATUSES),
+        or_(
+            BillingSubscription.current_period_start_at.is_(None),
+            BillingSubscription.current_period_start_at <= as_of,
+        ),
+        BillingSubscription.current_period_end_at.isnot(None),
+        BillingSubscription.current_period_end_at > as_of,
+    )
+
+
 def load_primary_active_subscription(
     creator_bid: str,
     *,
@@ -301,35 +332,86 @@ def load_primary_active_subscription(
         return None
 
     resolved_at = as_of or now_utc()
-    product_sort_order = case(
-        (BillingProduct.sort_order.is_(None), -1),
-        else_=BillingProduct.sort_order,
-    )
     return (
-        BillingSubscription.query.outerjoin(
-            BillingProduct,
-            (BillingProduct.product_bid == BillingSubscription.product_bid)
-            & (BillingProduct.deleted == 0),
-        )
+        BillingSubscription.query.outerjoin(BillingProduct, _live_plan_join())
         .filter(
             BillingSubscription.deleted == 0,
             BillingSubscription.creator_bid == normalized_creator_bid,
-            BillingSubscription.status.in_(_ACTIVE_SUBSCRIPTION_STATUSES),
-            (
-                BillingSubscription.current_period_start_at.is_(None)
-                | (BillingSubscription.current_period_start_at <= resolved_at)
-            ),
-            BillingSubscription.current_period_end_at.isnot(None),
-            BillingSubscription.current_period_end_at > resolved_at,
+            *_active_period_conditions(resolved_at),
         )
         .order_by(
-            product_sort_order.desc(),
+            _plan_sort_order().desc(),
             BillingSubscription.current_period_end_at.desc(),
             BillingSubscription.created_at.desc(),
             BillingSubscription.id.desc(),
         )
         .first()
     )
+
+
+def load_primary_active_subscription_end_map(
+    creator_bids: Sequence[str],
+    *,
+    as_of: datetime,
+) -> dict[str, datetime]:
+    """Map each creator to the period end of their primary active subscription.
+
+    The answer of ``load_primary_active_subscription`` for a whole page of
+    creators, without one query per creator. A creator with no such
+    subscription is left out.
+    """
+    normalized_creator_bids = [
+        str(creator_bid or "").strip() for creator_bid in creator_bids if creator_bid
+    ]
+    if not normalized_creator_bids:
+        return {}
+    # One IN(...) query for the whole page; the pick per creator below applies
+    # the ordering of load_primary_active_subscription (plan sort order, then
+    # latest period end, then latest created/id) to the same rows.
+    rows = (
+        db.session.query(
+            BillingSubscription.creator_bid,
+            BillingSubscription.current_period_end_at,
+            _plan_sort_order().label("product_sort_order"),
+            BillingSubscription.created_at,
+            BillingSubscription.id,
+        )
+        .outerjoin(BillingProduct, _live_plan_join())
+        .filter(
+            BillingSubscription.deleted == 0,
+            BillingSubscription.creator_bid.in_(normalized_creator_bids),
+            *_active_period_conditions(as_of),
+        )
+        .all()
+    )
+    best_by_creator: dict[str, tuple] = {}
+    for row in rows:
+        sort_key = (
+            row.product_sort_order if row.product_sort_order is not None else -1,
+            row.current_period_end_at,
+            row.created_at or NAIVE_DATETIME_MIN,
+            row.id,
+        )
+        current = best_by_creator.get(row.creator_bid)
+        if current is None or sort_key > current[0]:
+            best_by_creator[row.creator_bid] = (sort_key, row.current_period_end_at)
+    return {
+        creator_bid: period_end
+        for creator_bid, (_, period_end) in best_by_creator.items()
+    }
+
+
+def load_renewing_subscriptions(creator_bid: str) -> list[BillingSubscription]:
+    """Load the subscriptions of a creator that would still renew.
+
+    The bid is matched as given: the caller normalizes it.
+    """
+    return BillingSubscription.query.filter(
+        BillingSubscription.creator_bid == creator_bid,
+        BillingSubscription.status.in_(RENEWING_SUBSCRIPTION_STATUSES),
+        BillingSubscription.cancel_at_period_end == 0,
+        BillingSubscription.deleted == 0,
+    ).all()
 
 
 def load_current_subscription(creator_bid: str) -> BillingSubscription | None:
