@@ -11,7 +11,8 @@ LLM and TTS usage. Keep eligibility, the payer and the reported scene intact.
 - [x] 2026-12-30 13:06 CST: Check live rate parity using both API deployments and the settlement worker.
 - [x] 2026-12-30 13:08 CST: Verify shared pricing, exemptions and historical replay.
 - [x] 2026-12-30 13:21 CST: Reproduce the zero request placeholder masking TTS character rates and cover it with regression tests.
-- [ ] 2026-12-30 13:21 CST: Verify production settlement after the application release.
+- [x] 2026-12-30 13:33 CST: Check mixed-version settlement and document worker-first rollout.
+- [ ] 2026-12-30 13:33 CST: Verify production settlement after the application release.
 
 ## Surprises & Discoveries
 
@@ -61,11 +62,15 @@ amounts, and non-billable records still skip settlement.
 
 ## Idempotence and Recovery
 
-Before rolling out writers, upgrade settlement workers or align legacy
-catalogs to production using effective-dated rows. Compare all active keys
-including wildcard rows. Keep old rows for historical lookups. Roll back
-writers first and keep compatible readers for already recorded usage.
-Never rerun bootstrap to synchronize live rates.
+Upgrade all settlement workers before rolling out usage writers. Confirm
+that every worker understands the new pricing marker before any writer
+emits it. Even with identical catalogs, an old worker can select the zero
+TTS request seed over a positive character price and finalize a zero debit.
+
+When aligning prices ahead of release, use effective-dated rows. Compare
+all active keys including wildcards and preserve historical windows.
+Never rerun bootstrap to synchronize live rates. Roll back writers first
+and keep compatible readers for already recorded usage.
 
 ## Interfaces and Dependencies
 
