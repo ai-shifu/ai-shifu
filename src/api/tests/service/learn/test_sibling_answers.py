@@ -13,7 +13,7 @@ from flaskr.dao.uow import unit_of_work
 from flaskr.service.learn.agent import lesson_entry
 from flaskr.service.learn.agent.session_store import load_agent_session
 from flaskr.service.learn.host import run as host_run
-from flaskr.service.learn.models import LearnGeneratedBlock
+from flaskr.service.learn.models import LearnGeneratedBlock, LearnGeneratedElement
 from flaskr.service.user.repository import create_user_entity
 from flaskr.service.user.utils import generate_token
 from pydantic_ai.messages import ToolCallPart
@@ -307,7 +307,16 @@ def test_retry_last_sibling_only_before_feedback_is_delivered(
 
 @pytest.mark.usefixtures("runtime_dependencies")
 @pytest.mark.parametrize(
-    "evidence", ["legacy", "bad_queue", "bad_boundary", "mismatched_id", "null_id"]
+    "evidence",
+    [
+        "legacy",
+        "bad_queue",
+        "bad_boundary",
+        "mismatched_id",
+        "null_id",
+        "missing_ids_bad_control",
+        "explicitly_invalid_ids",
+    ],
 )
 def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
     app: Flask,
@@ -336,6 +345,14 @@ def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
             checkpoint["session_id"] = "other-session"
         elif evidence == "null_id":
             checkpoint["session_id"] = None
+        elif evidence == "missing_ids_bad_control":
+            del record["question_ids"], record["answered_question_id"]
+            # A mismatch in the sibling must invalidate the entire inferred mapping.
+            LearnGeneratedElement.query.filter_by(element_bid=first).update(
+                {"content_text": "?[Left|Right]"}
+            )
+        elif evidence == "explicitly_invalid_ids":
+            record["question_ids"] = None
         block.block_content_conf = json.dumps(document)
 
     events = learner.run("B", answer_element_bid=second)
@@ -346,3 +363,55 @@ def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
     assert learner.answers() == {first: None, second: "B"}
     learner.run("A", answer_element_bid=first)
     assert learner.answers() == {first: "A", second: "B"}
+
+
+@pytest.mark.usefixtures("runtime_dependencies")
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_pre_identity_controls_are_recovered_from_the_deferred_queue(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+    order: tuple[int, int],
+) -> None:
+    course = _questions(app, monkeypatch, ("Same?", "Same?"))
+    monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
+    learner = _Classroom(app, course, course.user_bid)
+    learner.run()
+    ids = list(learner.answers())
+    with app.app_context(), unit_of_work():
+        block = LearnGeneratedBlock.query.filter_by(
+            user_bid=course.user_bid, status=1, deleted=0
+        ).one()
+        document = json.loads(block.block_content_conf)
+        record = document["agent_turn"]
+        del record["checkpoint"]["session_id"]
+        del record["question_ids"], record["answered_question_id"]
+        block.block_content_conf = json.dumps(document)
+    expected = dict.fromkeys(ids)
+    for i in order:
+        expected[ids[i]] = f"Answer {i}"
+        learner.run(expected[ids[i]], answer_element_bid=ids[i])
+        assert learner.answers() == expected
+
+
+@pytest.mark.usefixtures("runtime_dependencies")
+def test_answer_edit_keeps_original_position_when_an_earlier_control_is_inactive(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, mock_redis_client: object
+) -> None:
+    course = _questions(app, monkeypatch, ("Same?", "Same?"))
+    monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
+    learner = _Classroom(app, course, course.user_bid)
+    learner.run()
+    first, second = learner.answers()
+    learner.run("A", answer_element_bid=first)
+    learner.run("B", answer_element_bid=second)
+    with app.app_context(), unit_of_work():
+        LearnGeneratedElement.query.filter_by(element_bid=first).update({"status": 0})
+    events = learner.run("Edited", reload_element_bid=second)
+    assert any(
+        e["type"] == "outline_item_update" and e["content"]["status"] == "completed"
+        for e in events
+    )
+    with app.app_context(), unit_of_work():
+        LearnGeneratedElement.query.filter_by(element_bid=first).update({"status": 1})
+    assert learner.answers() == {first: "A", second: "Edited"}

@@ -505,24 +505,12 @@ def _turn_blocks_from(
     )
 
 
-def _question_for_control(
-    block: LearnGeneratedBlock, element_bid: str, turns: list[dict[str, Any]]
-) -> tuple[str | None, str | None]:
-    """Identify the selected native question or the sole narrated control.
-
-    A turn may ask several questions at once. Its controls, in emission order, match the
-    pending queue of the turn that followed it (as `interaction_history` reads answers).
-    Without that question an answer edit would restore the first question's turn and the
-    new value would answer the first question instead of the one the learner changed.
-    """
-    rows = (
+def _control_rows(block: LearnGeneratedBlock) -> list[LearnGeneratedElement]:
+    """Keep the original emission order, including superseded controls for edits."""
+    return (
         LearnGeneratedElement.query.filter(
             LearnGeneratedElement.generated_block_bid == block.generated_block_bid,
             LearnGeneratedElement.user_bid == block.user_bid,
-            LearnGeneratedElement.shifu_bid == block.shifu_bid,
-            LearnGeneratedElement.outline_item_bid == block.outline_item_bid,
-            LearnGeneratedElement.progress_record_bid == block.progress_record_bid,
-            LearnGeneratedElement.status == 1,
             LearnGeneratedElement.deleted == 0,
             LearnGeneratedElement.event_type == "element",
             LearnGeneratedElement.element_type == "interaction",
@@ -534,14 +522,31 @@ def _question_for_control(
         )
         .all()
     )
+
+
+def _control_identity(row: LearnGeneratedElement) -> str:
+    return (
+        row.target_element_bid
+        if not row.is_new and row.target_element_bid
+        else row.element_bid
+    )
+
+
+def _question_for_control(
+    block: LearnGeneratedBlock, element_bid: str, turns: list[dict[str, Any]]
+) -> tuple[str | None, str | None]:
+    """Identify the selected native question or the sole narrated control.
+
+    A turn may ask several questions at once. Its controls, in emission order, match the
+    pending queue of the turn that followed it (as `interaction_history` reads answers).
+    Without that question an answer edit would restore the first question's turn and the
+    new value would answer the first question instead of the one the learner changed.
+    """
+    rows = _control_rows(block)
     identities: list[str] = []
     selected = None
     for row in rows:
-        identity = (
-            row.target_element_bid
-            if not row.is_new and row.target_element_bid
-            else row.element_bid
-        )
+        identity = _control_identity(row)
         if not identity:
             continue
         if identity not in identities:
@@ -560,13 +565,7 @@ def _question_for_control(
             row
             for row in rows
             if selected is None
-            or element_bid
-            in (
-                row.element_bid,
-                row.target_element_bid
-                if not row.is_new and row.target_element_bid
-                else row.element_bid,
-            )
+            or element_bid in (row.element_bid, _control_identity(row))
         ),
         None,
     )
@@ -632,8 +631,8 @@ class PendingAnswer:
             or [q.tool_call_id for q in session.pending].count(self.question_id) != 1
         ):
             raise RewindUnavailableError
-        if self.session_id is None:
-            # Older checkpoints predate the native session ID. Prove the full
+        if self.session_id is None or self.legacy_question_ids:
+            # Older checkpoints predate question or session IDs. Prove the full
             # queue came from this turn in the currently stored conversation.
             calls = tuple(
                 part.tool_call_id
@@ -645,6 +644,56 @@ class PendingAnswer:
                 {q.tool_call_id for q in session.pending} | session.answers.keys()
             ):
                 raise RewindUnavailableError
+
+
+def _legacy_question_ids(
+    block: LearnGeneratedBlock, controls: dict[str, LearnGeneratedElement]
+) -> list[str]:
+    """Recover a pre-ID queue only when every rendered control still matches."""
+    from flaskr.api.markdownflow import InteractionSpec
+    from flaskr.service.learn.agent.session_store import (
+        StoredSessionUnusable,
+        load_agent_session,
+    )
+    from pydantic import ValidationError
+
+    from .interaction_history import _matches_control
+    from .legacy_protocol import UnrepresentableInteractionError
+
+    # The first answer's checkpoint holds the complete original queue. Until
+    # then only the current session can supply it, never a later partial queue.
+    following = _turn_blocks_from(block, include_it=False)
+    if following:
+        record = read_turn_record(following[0])
+        pending = record["checkpoint"].get("pending") if record else None
+    else:
+        try:
+            session = load_agent_session(
+                current_app, block.user_bid, block.outline_item_bid
+            )
+        except StoredSessionUnusable:
+            raise RewindUnavailableError from None
+        if session is None:
+            raise RewindUnavailableError
+        pending = [
+            {"tool_call_id": question.tool_call_id, "spec": question.spec}
+            for question in session.pending
+        ]
+    if not isinstance(pending, list) or len(pending) != len(controls):
+        raise RewindUnavailableError
+    ids = []
+    for question, row in zip(pending, controls.values(), strict=True):
+        if not isinstance(question, dict):
+            raise RewindUnavailableError
+        try:
+            spec = InteractionSpec.model_validate(question.get("spec"))
+            matches = _matches_control(spec, row.content_text or "")
+        except (ValueError, ValidationError, UnrepresentableInteractionError):
+            raise RewindUnavailableError from None
+        if not matches:
+            raise RewindUnavailableError
+        ids.append(question.get("tool_call_id"))
+    return ids
 
 
 def pending_answer(
@@ -672,23 +721,41 @@ def pending_answer(
     record = read_turn_record(block)
     if not record:
         raise RewindUnavailableError
-    question_id, _ = _question_for_control(block, element_bid, [{"record": record}])
+    controls = {
+        _control_identity(row): row
+        for row in _control_rows(block)
+        if row.status == 1
+        and row.shifu_bid == shifu_bid
+        and row.outline_item_bid == outline_bid
+        and row.progress_record_bid == progress_record_bid
+    }
+    if element_bid not in controls:
+        raise RewindUnavailableError
     checkpoint = record["checkpoint"]
     turn = checkpoint.get("turn")
-    if not question_id or not isinstance(turn, int):
+    session_id = checkpoint.get("session_id")
+    if not isinstance(turn, int) or (
+        "session_id" in checkpoint
+        and (not isinstance(session_id, str) or not session_id)
+    ):
         raise RewindUnavailableError
+    missing_ids = "question_ids" not in record
+    identity_record = (
+        {"question_ids": _legacy_question_ids(block, controls)}
+        if missing_ids
+        else record
+    )
+    ids = recorded_question_ids(identity_record, len(controls))
+    if ids is None:
+        raise RewindUnavailableError
+    question_id = ids[list(controls).index(element_bid)]
     # Checkpoints precede the model turn. Answering only part of its deferred
     # queue does not advance the model, so the original elements stay valid.
-    if "session_id" not in checkpoint:
+    if missing_ids or session_id is None:
         start = checkpoint.get("messages")
         if not isinstance(start, int) or start < 0:
             raise RewindUnavailableError
-        return PendingAnswer(
-            None, turn + 1, question_id, start, tuple(record["question_ids"])
-        )
-    session_id = checkpoint["session_id"]
-    if not isinstance(session_id, str) or not session_id:
-        raise RewindUnavailableError
+        return PendingAnswer(session_id, turn + 1, question_id, start, tuple(ids))
     return PendingAnswer(session_id, turn + 1, question_id)
 
 
