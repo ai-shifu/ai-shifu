@@ -2269,6 +2269,55 @@ def test_audit_shared_rates_checks_intersecting_wildcards(
     ]
 
 
+@pytest.mark.parametrize("provider_default", [False, True])
+def test_audit_shared_rates_quotes_the_configured_model_alias(
+    billing_cli_db_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    provider_default: bool,
+) -> None:
+    install_llm_routes(
+        monkeypatch,
+        {
+            "qwen/qwen-max": ("dashscope", "qwen-max"),
+            "dashscope/qwen-max": ("dashscope", "qwen-max"),
+            "dashscope/qwen/qwen-max": ("dashscope", "qwen/qwen-max"),
+        },
+        exclusive=True,
+    )
+    monkeypatch.setattr(
+        "flaskr.api.llm.model_selection._slot_config",
+        lambda key: "qwen/qwen-max" if key == "LLM_MODEL_1_ID" else "",
+    )
+    prices = [
+        (BILL_USAGE_SCENE_PREVIEW, "*", "qwen/qwen-max", 1),
+        (BILL_USAGE_SCENE_PROD, "*", "qwen/qwen-max", 0),
+        (BILL_USAGE_SCENE_PROD, "dashscope", "qwen-max", 1),
+    ]
+    if provider_default:
+        # The same alias can also appear via a wildcard intersection.
+        prices.append((BILL_USAGE_SCENE_PROD, "dashscope", "*", 0))
+    with unit_of_work():
+        for i, (scene, provider, model, price) in enumerate(prices):
+            dao.db.session.add(
+                CreditUsageRate(
+                    rate_bid=f"price-{i}",
+                    usage_type=BILL_USAGE_TYPE_LLM,
+                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+                    provider=provider,
+                    model=model,
+                    usage_scene=scene,
+                    credits_per_unit=Decimal(price),
+                    effective_from=now_utc() - timedelta(hours=1),
+                )
+            )
+
+    result = billing_cli_db_app.test_cli_runner().invoke(
+        args=["console", "billing", "audit-shared-rates"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["gaps"] == []
+
+
 def test_billing_seed_sample_exception_orders_cli_is_idempotent(
     billing_cli_db_app: Flask,
 ) -> None:

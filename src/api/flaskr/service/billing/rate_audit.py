@@ -38,6 +38,24 @@ def _model_id(kind: int, provider: str, model: str) -> str:
     return model
 
 
+def _configured_probes(models: set[str]) -> set[tuple[int, str, str, str]]:
+    """Quote the original slot ID while reporting the matching catalog name."""
+    if not models:
+        return set()
+    from flaskr.api.llm.model_selection import get_configured_model_slots
+
+    probes = set()
+    for slot in get_configured_model_slots():
+        routed = slot["model"]
+        provider, candidates = resolve_llm_rate_identity(routed)
+        if provider:
+            probes.update(
+                (BILL_USAGE_TYPE_LLM, provider, name, routed)
+                for name in models.intersection(candidates)
+            )
+    return probes
+
+
 def _quote(
     kind: int, provider: str, model: str, scene: int, at: datetime
 ) -> dict[int, Decimal]:
@@ -80,27 +98,22 @@ def find_shared_rate_gaps(*, at: datetime) -> list[dict[str, str | int]]:
     )
     # Include production-only overrides and intersections across scenes.
     # For example, voice/* can mask */special only at voice/special.
-    probes = {(kind, provider, model) for kind, provider, model in identities}
+    catalog = {(kind, provider, model) for kind, provider, model in identities}
+    probes: set[tuple[int, str, str, str]] = set()
     for kind in kinds:
-        providers = {p for k, p, m in probes if k == kind and m == "*" and p != "*"}
-        models = {m for k, p, m in probes if k == kind and p == "*" and m != "*"}
-        probes.update((kind, p, m) for p in providers for m in models)
-        if kind == BILL_USAGE_TYPE_LLM and models:
-            # The bare name may route to a different provider whose default
-            # hides a gap for a configured slot with no provider-specific row.
-            from flaskr.api.llm.model_selection import get_configured_model_slots
+        providers = {p for k, p, m in catalog if k == kind and m == "*" and p != "*"}
+        models = {m for k, p, m in catalog if k == kind and p == "*" and m != "*"}
+        catalog.update((kind, p, m) for p in providers for m in models)
+        if kind == BILL_USAGE_TYPE_LLM:
+            probes.update(_configured_probes(models))
 
-            for slot in get_configured_model_slots():
-                provider, candidates = resolve_llm_rate_identity(slot["model"])
-                if provider:
-                    probes.update(
-                        (kind, provider, name)
-                        for name in models.intersection(candidates)
-                    )
+    # Only catalog names need qualification. Routing an alias like qwen/qwen-max
+    # a second time as dashscope/qwen/qwen-max would quote a different model.
+    configured_ids = {(k, p, m) for k, p, m, routed in probes if m == routed}
+    probes.update((*key, _model_id(*key)) for key in catalog - configured_ids)
 
     gaps = []
-    for kind, provider, model in sorted(probes):
-        routed = _model_id(kind, provider, model)
+    for kind, provider, model, routed in sorted(probes):
         prod = _quote(kind, provider, routed, BILL_USAGE_SCENE_PROD, at)
         for scene in legacy:
             previous = _quote(kind, provider, routed, scene, at)
