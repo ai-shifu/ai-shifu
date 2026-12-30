@@ -415,6 +415,25 @@ def test_dictation_does_not_admit_or_charge_course_credits(
     } == {row.usage_bid: (1103, 0), text: (1101, 1), speech: (1102, 1)}
 
 
+@pytest.mark.parametrize("lesson", [False], indirect=True)
+def test_suspended_dictation_skips_microphone_checks_when_loading_history(
+    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(lesson.app.config, "DICTATION_ENABLED", "false")
+    adapters.register_dictation_catalog(lesson.app)
+    check_access = Mock()
+    monkeypatch.setattr(
+        "flaskr.service.learn.agent.lesson_entry.require_requested_lesson_access",
+        check_access,
+    )
+    record = _read_publication(lesson, f"/records/{lesson.outline}")
+    check_access.assert_not_called()
+    assert record["dictation_enabled"] is False
+    assert record["elements"]
+    lesson.redis.ping.assert_not_called()
+    lesson.provider.assert_not_called()
+
+
 def test_preview_availability_stays_current_and_respects_deployment_suspension(
     lesson: Lesson,
     monkeypatch: pytest.MonkeyPatch,

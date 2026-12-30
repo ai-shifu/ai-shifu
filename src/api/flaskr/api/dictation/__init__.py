@@ -150,6 +150,12 @@ def register_dictation_catalog(app: Flask) -> None:
     )
 
 
+def dictation_catalog_ready(app: Flask) -> bool:
+    """Allow history-only applications to run without transcription adapters."""
+    catalog = app.extensions.get(_CATALOG_EXTENSION)
+    return catalog is not None and catalog.ready
+
+
 def get_dictation_catalog(app: Flask) -> DictationCatalog:
     """Read the catalog registered at application startup."""
     return app.extensions[_CATALOG_EXTENSION]
