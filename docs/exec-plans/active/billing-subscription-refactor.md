@@ -103,9 +103,9 @@ under "Out of scope" so it can be decided separately.
       import aliases that pointed at them. 99 definitions move unchanged
       and 61 names lose a leading underscore. 30 test files follow the new
       homes of the names they import and patch. The six-directory run gives 5902 passed, 24 skipped and the
-      same 6 failures as `main`. Ruff check and format pass. The change is in the working tree, not
-      committed.
-- [ ] 2026-12-30 11:08 CST: Batch 5: commit and pull request pending.
+            Ruff check and format pass.
+- [x] 2026-12-30 11:35 CST: Batch 5: PR #3602 opened against `main`.
+- [ ] 2026-12-30 11:35 CST: Batch 5: PR #3602 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 6: layering (writes to subscriptions from
       outside the billing module, the write in `read_models.py`,
       orchestration in `routes.py`). Not started.
@@ -534,7 +534,7 @@ under "Out of scope" so it can be decided separately.
   order id, yearly renewal after a boundary, an unusable billing
   interval, a day end without offset). Four existing tests of the manual
   flows now also assert currency, paid time, billing anchor and metadata.
-- Batch 5 (working tree, not committed): `checkout.py` has 1268 lines,
+- Batch 5 (PR #3602, not merged): `checkout.py` has 1268 lines,
   down from 3358, and `subscriptions.py` has 570, down from 2447. Twelve
   new modules hold between 98 and 932 lines each and import one another
   in one direction. A function is defined under the name its
