@@ -118,7 +118,7 @@ under "Out of scope" so it can be decided separately.
 - [x] 2026-12-30 16:32 CST: Batch 5 merged to `main` as PR #3602.
 - [x] 2026-12-30 17:19 CST: Batch 6 (layering) implemented on
       `sunner/billing-layering`, cut from `main` after batch 5 merged, and
-      validated locally; not committed. 56 characterization cases were
+      validated locally. 56 characterization cases were
       written first and passed on the unchanged code. Then: account
       cancellation and the operator credit summary read and stop
       subscriptions through `flaskr.service.billing.api`; the one write
@@ -130,8 +130,8 @@ under "Out of scope" so it can be decided separately.
       on `main`. Ruff and the architecture boundary, unit-of-work, UTC
       serialization, naive-UTC and Ruff policy checks pass; the boundary
       baseline loses one entry.
-- [ ] 2026-12-30 17:19 CST: Batch 6: commit, pull request, CI, review and
-      merge pending.
+- [x] 2026-12-30 17:45 CST: Batch 6 committed and opened as PR #3605.
+- [ ] 2026-12-30 17:45 CST: Batch 6: PR #3605 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 7: web structure (pure CTA decision
       function, checkout state hooks). Not started.
 
@@ -692,7 +692,7 @@ under "Out of scope" so it can be decided separately.
   plan never covered `credit_notifications.py` (4885 lines),
   `wallets.py` (3214) and `cli.py` (2719), which are now the three
   largest billing modules.
-- Batch 6 (not committed): no module outside billing refers to the
+- Batch 6 (PR #3605, not merged): no module outside billing refers to the
   `BillingSubscription` model; `read_models.py` only reads; the two entitlement
   grant handlers in `routes.py` check access and call one function.
   `routes.py` has 1037 lines, down from 1109. The copy of the primary
