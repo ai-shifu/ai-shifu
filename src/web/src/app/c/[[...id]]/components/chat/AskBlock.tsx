@@ -652,15 +652,18 @@ export default function AskBlock({
   }
 
   const handleSendCustomQuestion = () => submitQuestion(inputValue);
+  const editDraft = useCallback((value: string) => {
+    pendingSubmissionMethodRef.current = 'button';
+    draftEditRevision.current += 1;
+    restoredFailedDraftRef.current = false;
+    setInputValue(value);
+  }, []);
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-      pendingSubmissionMethodRef.current = 'button';
       if (isLive) liveVoice?.stopMicrophone();
-      draftEditRevision.current += 1;
-      restoredFailedDraftRef.current = false;
-      setInputValue(e.target.value);
+      editDraft(e.target.value);
     },
-    [isLive, liveVoice],
+    [editDraft, isLive, liveVoice],
   );
   const handleInputKeyDownCapture = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1007,11 +1010,8 @@ export default function AskBlock({
     value: inputValue,
     draftRevision: attachedImages,
     onText: (draft, send) => {
-      setInputValue(draft);
-      if (send) {
-        pendingSubmissionMethodRef.current = 'button';
-        void submitQuestion(draft);
-      }
+      editDraft(draft);
+      if (send) void submitQuestion(draft);
     },
   });
   const dictateButton = canDictate ? (

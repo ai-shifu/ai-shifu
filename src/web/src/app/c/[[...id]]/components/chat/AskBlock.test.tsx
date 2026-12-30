@@ -2594,6 +2594,31 @@ describe('AskBlock dictation', () => {
     act(() => frame(samples.buffer));
   };
 
+  it('keeps dictated edits to a restored question when changing slides', async () => {
+    const source = new MockRunSource();
+    mockGetRunMessage.mockReturnValueOnce(source);
+    mockTranscribe.mockResolvedValue({ text: 'again' });
+    const slide = (element_bid: string) =>
+      show({ className: 'listen-slide-ask-block', element_bid });
+    const { rerender } = render(slide('slide-a'));
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(input, { target: { value: 'Explain' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(mockGetRunMessage).toHaveBeenCalledTimes(1));
+    act(() => source.emit('error'));
+    expect(input).toHaveValue('Explain');
+
+    input.setSelectionRange(input.value.length, input.value.length);
+    await startSpeech();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: stopName })),
+    );
+    expect(input).toHaveValue('Explain again');
+    rerender(slide('slide-b'));
+    expect(screen.getByRole('textbox')).toHaveValue('Explain again');
+    expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('tracks one activation before permission and one allowlisted result even when tracking fails', async () => {
     mockTrackEvent.mockImplementation(name => {
       if (name.startsWith('learner_follow_up_dictation_')) {
