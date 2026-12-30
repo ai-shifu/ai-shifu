@@ -18,7 +18,6 @@ from flaskr.service.common.native_payment_status import (
     is_native_payment_payable,
 )
 from flaskr.service.common.payment_channels import resolve_payment_channel
-from flaskr.service.user.models import UserInfo
 from flaskr.util.datetime import now_utc
 from flaskr.util.uuid import generate_id
 
@@ -99,13 +98,12 @@ from .paid_side_effects import (
     stage_billing_paid_order_side_effects as _stage_billing_paid_order_side_effects,
 )
 from .payment_policy import (
-    MANUAL_PROVIDER,
     STRIPE_PROVIDER,
     is_legacy_pingxx_provider,
     is_manual_payment_provider,
     manual_payments_are_compatible,
 )
-from .plan_grant_schedule import has_overdue_plan_grant, has_reserved_operator_plan
+from .plan_grant_schedule import has_overdue_plan_grant
 from .preorders import (
     CHECKOUT_ACTION_PREORDER,
     CHECKOUT_ACTION_UPGRADE_IMMEDIATE,
@@ -219,19 +217,8 @@ def _is_managed_pending_subscription_checkout_order(order: BillingOrder) -> bool
     )
 
 
-def lock_subscription_checkout_account(creator_bid: str) -> bool:
-    """Lock the account shared by plan grants and Stripe upgrade sessions."""
-    account = (
-        db.session.query(UserInfo.id)
-        .filter(UserInfo.user_bid == creator_bid, UserInfo.deleted == 0)
-        .with_for_update()
-        .first()
-    )
-    return account is not None
-
-
 def subscription_checkout_lock_key(app: Flask, creator_bid: str) -> str:
-    """Serialize interactive checkout and operator grant requests per account."""
+    """Serialize interactive checkout and operator grants for one creator."""
     prefix = str(app.config.get("REDIS_KEY_PREFIX", "ai-shifu") or "ai-shifu").rstrip(
         ":"
     )
@@ -340,12 +327,7 @@ def create_billing_subscription_checkout(
             )
         if isinstance(prepared, BillingCheckoutResultDTO):
             return prepared
-        return run_provider_checkout(
-            app,
-            prepared,
-            check_upgrade=_stripe_upgrade_grant_error,
-            reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
-        )
+        return run_provider_checkout(app, prepared)
 
 
 @dataclass(frozen=True)
@@ -391,7 +373,7 @@ def _prepare_subscription_checkout(
             current_subscription is None
             or current_subscription.current_period_end_at <= now
         ):
-            # A worker may finish between the first read and the reservation
+            # A worker may finish between the first read and the scheduled grant
             # check. Look for its newly active period before opening a draft.
             overdue = has_overdue_plan_grant(normalized_creator_bid, as_of=now)
             current_subscription = _load_primary_active_subscription(
@@ -478,10 +460,6 @@ def _prepare_subscription_checkout(
                     target_product=product,
                     active_preorder_order=paid_preorder_order,
                 )
-                if payment_provider == STRIPE_PROVIDER and has_reserved_operator_plan(
-                    subscription.subscription_bid
-                ):
-                    raise_error("server.billing.stripeUpgradePendingGrant")
                 replaced_preorder_order = paid_preorder_order
                 subscription.metadata_json = _normalize_json_object(
                     {
@@ -760,12 +738,7 @@ def create_billing_topup_checkout(
             payment_provider=payment_provider,
             channel=channel,
         )
-        return run_provider_checkout(
-            app,
-            prepared,
-            check_upgrade=_stripe_upgrade_grant_error,
-            reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
-        )
+        return run_provider_checkout(app, prepared)
 
 
 def _prepare_topup_checkout(
@@ -919,57 +892,7 @@ def create_billing_order_checkout(
         )
         if isinstance(prepared, BillingCheckoutResultDTO):
             return prepared
-        return run_provider_checkout(
-            app,
-            prepared,
-            check_upgrade=_stripe_upgrade_grant_error,
-            reconcile_session=reconcile_stored_stripe_checkout_before_replacement,
-        )
-
-
-def _stripe_upgrade_grant_error(order: BillingOrder) -> str | None:
-    if (
-        order.payment_provider != STRIPE_PROVIDER
-        or order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
-    ):
-        return None
-    # Serialize with a grant even if it starts a different subscription
-    # while the provider is creating the session.
-    lock_subscription_checkout_account(order.creator_bid)
-    subscription = load_subscription_by_bid(order.subscription_bid)
-    if subscription is not None:
-        _lock_subscription_for_checkout(subscription)
-    if has_reserved_operator_plan(order.subscription_bid):
-        return "server.billing.stripeUpgradePendingGrant"
-
-    # Immediate grants leave no reservation and can even keep the same
-    # product. Compare orders under the account lock so only checkouts
-    # prepared before the intervening grant are superseded.
-    newer_grants = (
-        db.session.query(BillingOrder.metadata_json)
-        .filter(
-            BillingOrder.deleted == 0,
-            BillingOrder.creator_bid == order.creator_bid,
-            BillingOrder.id > order.id,
-            BillingOrder.payment_provider == MANUAL_PROVIDER,
-            BillingOrder.status == BILLING_ORDER_STATUS_PAID,
-            BillingOrder.order_type.in_(
-                (
-                    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
-                    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
-                    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-                )
-            ),
-        )
-        .with_for_update()
-        .all()
-    )
-    if any(
-        isinstance(metadata, dict) and metadata.get("admin_manual_plan_grant") is True
-        for (metadata,) in newer_grants
-    ):
-        return "server.order.orderPayExpired"
-    return None
+        return run_provider_checkout(app, prepared)
 
 
 def _load_reopen_targets(
@@ -982,9 +905,6 @@ def _load_reopen_targets(
     # of the reopen flow; a settled order must not be reopened.
     if int(order.status or 0) != BILLING_ORDER_STATUS_PENDING:
         raise_error("server.order.orderStatusError")
-    grant_error = _stripe_upgrade_grant_error(order)
-    if grant_error:
-        raise_error(grant_error)
     product = _load_billing_product_by_bid(product_bid)
     if product is None:
         raise_error("server.order.orderNotFound")

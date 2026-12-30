@@ -2,7 +2,7 @@
 title: Operator User Points Grant
 status: implemented
 owner_surface: frontend
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 canonical: true
 ---
 
@@ -26,10 +26,10 @@ Use the server's `package_deferred_start_at` in grant bootstrap, independent
 of the balance and of any manual credit expiry. With no active subscription
 there is no choice and the plan starts immediately. Otherwise default to
 `after_current` and allow an explicit `immediate` override. Show the timing
-again at confirmation. A deferred grant starts at the end of the last
-committed period. Credits stay reserved until that boundary. Immediate
-activation replaces the active period and carries available plan credits
-into the new period. Keep independently granted credits on their own dates.
+again at confirmation. A deferred grant starts at the next available
+boundary. Credits are issued at activation. Immediate activation replaces
+the active period and carries available plan credits into the new period.
+Keep independently granted credits on their own dates.
 
 ### Package timing analytics
 
@@ -44,6 +44,8 @@ request ID. Emit `operator_package_grant_result` once when the call settles.
 Record `success` for a successful response and `error` for a server rejection
 (including a stale timing preview, code `7129`) or a network failure. Use the
 timing and active-plan status shown at confirmation for both outcomes.
+For a scheduled grant, success means the server accepted the request.
+Use the billing ledger to verify actual issuance.
 
 Exclude cancellations, local form validation failures and bootstrap failures
 that prevent submission, along with other grant types, guests and previews.
@@ -103,8 +105,8 @@ The package request accepts `request_id`, `product_bid`, an optional `note`,
 and optional `effective_mode` (`after_current` by default or `immediate`).
 The server rechecks the active subscription at submission. The response
 reports the resolved `effective_mode`, `current_period_start_at` and
-`current_period_end_at` for the granted order. Retries return its stored
-window. The existing restriction on provider-managed plans still applies.
+`current_period_end_at` for the granted order. Retries return the same order
+with an updated estimate while pending and the actual window once issued.
 
 The dialog echoes the bootstrap date as `expected_deferred_start_at`,
 including an explicit null when there was no plan. A changed date, including
@@ -118,23 +120,44 @@ for a retry in the same dialog with the original request ID. Closing the
 dialog ends that retry path. Check the account before issuing a fresh grant.
 
 The bootstrap field `package_deferred_start_at` is null without an active
-plan. It includes consecutive paid preorders and scheduled grants. A later
-paid preorder takes priority, and an immediate change resets the boundary
-for the remaining grants. Their reserved credits follow the revised dates.
-When a paid preorder and an existing referral grant share one start, the
-preview includes both full durations. Saving the operator grant puts the
-preorder first, followed by the reward and the new package.
+plan. The preview accounts for paid renewals, preorders, referral rewards
+and earlier gifts. The operator confirms estimated dates. Later payments
+take priority, so repeated renewals can keep a gift waiting. A replacement
+can also shorten the wait. The service leaves existing orders and ledger
+entries unchanged.
 
-A Stripe upgrade would transfer renewal control to Stripe. Block that
-checkout and any reopen until all scheduled operator plans have started.
-Check for unresolved Stripe upgrades across the account, including orders
-from an expired plan. A late payment can reactivate that plan. Return
-`subscriptionCheckoutBusy` for either grant timing while an upgrade is
-payable or its payment status is uncertain. If a locally timed-out order
-has a checkout session, verify that Stripe reports it expired and unpaid
-before granting. A provider-managed subscription returns
-`adminPlanGrantProviderManagedConflict`. Native one-time upgrades can keep
-the queue.
+A scheduled grant creates a zero-amount manual renewal order in `INIT`.
+Only `scheduled_cycle_*` estimates are recorded. No payment, ledger entry,
+reserved credit, lifetime credit or notification is created at scheduling.
+The existing renewal dispatcher handles one `operator_plan_grant` event
+(type `7507`) at the current boundary. The worker rechecks the account,
+subscription and payments under lock. When the period is free it marks the
+oldest waiting gift paid, sets the actual renewal window, and runs the same
+credit grant and notification path as immediate issuance. Further gifts
+wait for the next boundary. An expired, unopened renewal reminder alone
+does not occupy a period.
+
+An outstanding gift allows customer upgrades, renewals and preorders.
+At expiry a checkout that sees a due gift and no active cycle returns
+`subscriptionCheckoutBusy` until the worker catches up. An immediate
+grant also waits for unresolved payments. The existing renewal worker
+can realign preorders. If a replacement would strand a fixed renewal or
+reward, the operator receives `manualPlanGrantRenewalConflict` (7130) and
+can choose to start after expiry. Provider-managed plans continue to return
+`adminPlanGrantProviderManagedConflict`.
+
+### Deployment and recovery
+
+Deploy the worker first and verify that `BILL_RENEWAL_TASK_CONFIG.enabled`
+and the existing renewal dispatcher are enabled before accepting schedules.
+A failed claim is recoverable through the existing stale-claim mechanism.
+Unresolved payments wait for the normal lifecycle worker. If the payment
+remains uncertain past the order timeout after that worker finishes, or
+if a third party takes over renewal, the event fails for manual review.
+The gift remains unissued. Check failed events of type `7507`, reconcile
+the payment or subscription, then run `console billing run-renewal-event`
+with the original `--renewal-event-bid`. Avoid creating a replacement order.
+During rollback keep the worker running until existing gifts are handled.
 
 ## Credit Accounting and Display
 
@@ -161,6 +184,8 @@ for the related contracts.
 - `src/api/tests/service/billing/test_manual_credit_validity.py` covers expiry,
   input rejection, persisted metadata, and retry behavior.
 - `src/api/tests/service/billing/test_operator_plan_schedule.py` exercises
-  real renewal events, release notifications, preorders and referral grants.
+  real renewal events, activation notifications, preorders and referral grants.
+- `src/api/tests/service/billing/test_operator_plan_stripe_checkout.py` covers
+  checkout at expiry and simultaneous changes to the active plan.
 - `UserCreditGrantDialog.tsx` and its adjacent test cover input, confirmation,
   expiry estimates, and the submitted request.

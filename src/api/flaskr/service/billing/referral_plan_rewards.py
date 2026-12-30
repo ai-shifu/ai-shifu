@@ -39,11 +39,6 @@ from .models import (
 )
 from .paid_order_grants import grant_paid_order_credits
 from .payment_policy import MANUAL_PROVIDER
-from .plan_grant_schedule import (
-    is_operator_plan_renewal,
-    load_overdue_plan_subscription,
-    next_plan_grant_start,
-)
 from .queries import (
     extract_order_metadata_datetime,
     load_primary_active_subscription,
@@ -254,13 +249,12 @@ def _latest_referral_renewal_cycle_end_after(
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
             BillingOrder.payment_provider == MANUAL_PROVIDER,
         )
-        .with_for_update()
         .order_by(BillingOrder.id.asc())
         .all()
     )
     latest_cycle_end_at: datetime | None = None
     for order in rows:
-        if not (_is_referral_reward_order(order) or is_operator_plan_renewal(order)):
+        if not _is_referral_reward_order(order):
             continue
         metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
         cycle_end_at = extract_order_metadata_datetime(
@@ -307,19 +301,7 @@ def _resolve_order_shape(
     active_subscription = load_primary_active_subscription(
         request.inviter_user_bid,
         as_of=now,
-        for_update=True,
     )
-    due_queue_end = None
-    if active_subscription is None:
-        # Invitations are delivered automatically. A delayed expiry worker
-        # must not cause a second subscription or discard the earned reward.
-        active_subscription = load_overdue_plan_subscription(
-            request.inviter_user_bid, as_of=now
-        )
-        if active_subscription is not None:
-            due_queue_end = next_plan_grant_start(active_subscription, for_update=True)
-            if due_queue_end is None or due_queue_end <= now:
-                raise_error("server.billing.manualPlanGrantBusy")
     metadata: dict[str, Any] = {
         BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD,
         "referral_invitation_reward": True,
@@ -357,7 +339,7 @@ def _resolve_order_shape(
     current_product_bid = _normalize_bid(active_subscription.product_bid)
     current_product = _load_product_by_bid(current_product_bid)
 
-    cycle_start_at = due_queue_end or _resolve_referral_renewal_cycle_start_at(
+    cycle_start_at = _resolve_referral_renewal_cycle_start_at(
         active_subscription=active_subscription,
         now=now,
     )

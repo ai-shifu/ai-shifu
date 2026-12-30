@@ -54,7 +54,7 @@ from .payment_policy import (
     WECHATPAY_PROVIDER,
     is_manual_payment_provider,
 )
-from .plan_grant_schedule import is_operator_plan_renewal
+from .plan_grant_schedule import schedule_plan_grant
 from .preorders import (
     is_preorder_order as _is_preorder_order,
 )
@@ -455,41 +455,6 @@ def _has_paid_deferred_manual_renewal_at_boundary(
     ) or is_deferred_compensation_bonus_renewal(order)
 
 
-def align_preorder_cycle_to_boundary(
-    order: BillingOrder,
-    *,
-    boundary_at: datetime | None,
-) -> None:
-    """Use the actual subscription boundary at settlement and activation."""
-    if boundary_at is None or not _is_preorder_order(order):
-        return
-
-    product = _load_billing_product_by_bid(order.product_bid)
-    if product is None:
-        return
-    cycle_end_at = _calc_self_managed_cycle_end_after_boundary(
-        product,
-        cycle_boundary_at=boundary_at,
-    )
-    if cycle_end_at is None:
-        return
-
-    metadata = (
-        dict(order.metadata_json) if isinstance(order.metadata_json, dict) else {}
-    )
-    metadata.update(
-        {
-            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: boundary_at.isoformat(),
-            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: cycle_end_at.isoformat(),
-            "preorder_effective_at": boundary_at.isoformat(),
-            "preorder_effective_at_source": "cycle_boundary",
-        }
-    )
-    order.metadata_json = metadata
-    order.updated_at = now_utc()
-    db.session.add(order)
-
-
 def sync_subscription_lifecycle_events(
     app: Flask,
     subscription: BillingSubscription,
@@ -503,32 +468,6 @@ def sync_subscription_lifecycle_events(
         subscription.grace_period_end_at = None
         _cancel_subscription_renewal_events(subscription.subscription_bid)
         return
-
-    # A paid operator renewal needs one boundary transition and no provider
-    # charge. This also honors a non-renewing subscription's remaining days.
-    if scheduled_at is not None and is_self_managed_billing_provider(provider_name):
-        boundary_order = _load_subscription_renewal_order_by_cycle(
-            subscription.subscription_bid,
-            cycle_start_at=scheduled_at,
-            statuses=(BILLING_ORDER_STATUS_PAID,),
-        )
-        if is_operator_plan_renewal(boundary_order):
-            _cancel_subscription_renewal_events(
-                subscription.subscription_bid,
-                event_types=(
-                    BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
-                    BILLING_RENEWAL_EVENT_TYPE_RETRY,
-                    BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
-                    BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
-                ),
-            )
-            _upsert_subscription_renewal_event(
-                app,
-                subscription,
-                event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
-                scheduled_at=scheduled_at,
-            )
-            return
 
     if subscription.status == BILLING_SUBSCRIPTION_STATUS_PAST_DUE:
         grace_period_end_at = (
@@ -564,6 +503,9 @@ def sync_subscription_lifecycle_events(
     if scheduled_at is None:
         _cancel_subscription_renewal_events(subscription.subscription_bid)
         return
+
+    if is_self_managed_billing_provider(provider_name):
+        schedule_plan_grant(app, subscription, only_if_pending=True)
 
     if subscription.cancel_at_period_end or (
         subscription.status == BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED

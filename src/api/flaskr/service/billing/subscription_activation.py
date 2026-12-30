@@ -35,7 +35,6 @@ from .models import (
     CreditWalletBucket,
 )
 from .payment_policy import STRIPE_PROVIDER, is_manual_payment_provider
-from .plan_grant_schedule import is_operator_plan_renewal, reschedule_reserved_plans
 from .preorders import PREORDER_STATE_PENDING_EFFECTIVE
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
@@ -163,10 +162,6 @@ def _should_defer_subscription_renewal_activation(
     *,
     effective_from: datetime,
 ) -> bool:
-    # Grant settlement writes the ledger after this decision. Only the
-    # boundary worker may activate an operator renewal with that ledger.
-    if is_operator_plan_renewal(order):
-        return True
     if (
         order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
         or order.paid_at is None
@@ -306,10 +301,6 @@ def activate_subscription_for_paid_order(
     ):
         if _is_preorder_order(order):
             _mark_subscription_preorder_pending(subscription, order)
-            if effective_to is not None:
-                reschedule_reserved_plans(
-                    subscription, boundary=effective_to, source_order=order
-                )
         sync_subscription_lifecycle_events(app, subscription)
         db.session.add(subscription)
         return False
@@ -334,9 +325,6 @@ def activate_subscription_for_paid_order(
                     expire_credit_bucket_balance_for_transition
                 ),
             )
-        if is_operator_plan_renewal(order):
-            # A stale plan-change hint must not override the granted product.
-            subscription.next_product_bid = ""
         _apply_paid_subscription_cycle_state(
             subscription,
             creator_bid=order.creator_bid,
@@ -345,12 +333,6 @@ def activate_subscription_for_paid_order(
             effective_from=effective_from,
             effective_to=effective_to,
         )
-        if order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE and effective_to:
-            reschedule_reserved_plans(
-                subscription,
-                boundary=effective_to,
-                source_order=order,
-            )
         if is_manual_payment_provider(order.payment_provider):
             subscription.billing_provider = _normalize_bid(
                 order.payment_provider

@@ -15,7 +15,6 @@ from .bucket_categories import (
     resolve_credit_bucket_priority,
 )
 from .consts import (
-    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
@@ -49,11 +48,9 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
-from .plan_grant_schedule import is_operator_plan_renewal
 from .preorders import (
     PREORDER_STATE_ABSORBED_BY_UPGRADE,
     PREORDER_STATE_PENDING_EFFECTIVE,
-    is_active_preorder_order,
 )
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
@@ -67,12 +64,8 @@ from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
-from .queries import (
-    extract_order_metadata_datetime,
-    load_credit_bucket_by_bid,
-    load_ledger_entry_by_idempotency_key,
-)
 from .queries import load_billing_product_by_bid as _load_billing_product_by_bid
+from .queries import load_credit_bucket_by_bid, load_ledger_entry_by_idempotency_key
 from .queries import load_subscription_by_bid as _load_subscription_by_bid
 from .reserved_renewal_activation import (
     build_bucket_metadata_from_order as _build_bucket_metadata_from_order,
@@ -89,7 +82,6 @@ from .subscription_activation import (
     expire_credit_bucket_balance_for_transition,
     is_stale_manual_cycle,
 )
-from .subscriptions import align_preorder_cycle_to_boundary
 from .wallets import (
     load_or_create_credit_bucket_by_category,
     load_or_create_credit_wallet,
@@ -294,7 +286,7 @@ def _should_reserve_subscription_renewal_grant(
     *,
     effective_from: datetime,
 ) -> bool:
-    return is_operator_plan_renewal(order) or (
+    return (
         order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
         and effective_from > now_utc()
     )
@@ -339,18 +331,15 @@ def _upsert_paid_order_credit_bucket(
     bucket.source_type = resolve_bucket_source_type_for_category(
         grant_context.bucket_category
     )
+    bucket.source_bid = order.bill_order_bid
     bucket.priority = grant_context.priority
     bucket.original_credits = _quantize_credit_amount(
         _to_decimal(bucket.original_credits) + amount
     )
-    # An operator reservation shares the current bucket. The release worker
-    # attributes that bucket to the new order only when its period begins.
-    if not is_operator_plan_renewal(order):
-        bucket.source_bid = order.bill_order_bid
-        bucket.metadata_json = {
-            **(bucket.metadata_json if isinstance(bucket.metadata_json, dict) else {}),
-            **_build_bucket_metadata_from_order(order),
-        }
+    bucket.metadata_json = {
+        **(bucket.metadata_json if isinstance(bucket.metadata_json, dict) else {}),
+        **_build_bucket_metadata_from_order(order),
+    }
 
     reserve_grant = False
     if grant_context.bucket_category == CREDIT_BUCKET_CATEGORY_TOPUP:
@@ -636,6 +625,7 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
     product = _load_billing_product_by_bid(order.product_bid)
     if product is None:
         return False
+    ensure_manual_renewal_applied_cycle(order, product)
 
     amount = _quantize_credit_amount(product.credit_amount)
     if amount <= 0:
@@ -653,22 +643,6 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
             .with_for_update()
             .first()
         )
-    # A checkout may predate an immediate replacement. Align its renewal
-    # window under the subscription lock, before computing any grant dates.
-    if (
-        subscription is not None
-        and is_active_preorder_order(order)
-        and subscription.current_period_end_at is not None
-        and subscription.current_period_end_at > now_utc()
-        and extract_order_metadata_datetime(
-            order.metadata_json, BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
-        )
-        != subscription.current_period_end_at
-    ):
-        align_preorder_cycle_to_boundary(
-            order, boundary_at=subscription.current_period_end_at
-        )
-    ensure_manual_renewal_applied_cycle(order, product)
     if subscription is not None and subscription.current_period_start_at is not None:
         effective_from = resolve_credit_bucket_effective_from(
             order=order,

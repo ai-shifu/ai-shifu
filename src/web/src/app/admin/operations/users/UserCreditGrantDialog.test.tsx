@@ -670,8 +670,13 @@ describe('UserCreditGrantDialog', () => {
       }),
     );
     expect(onGranted).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.operationsUser.grantDialog.packageFields.scheduledTitle',
+      description:
+        'module.operationsUser.grantDialog.packageFields.scheduledPeriod',
+    });
     expect(mockTranslationValues).toHaveBeenCalledWith(
-      'grantDialog.packageFields.actualPeriod',
+      'grantDialog.packageFields.scheduledPeriod',
       {
         start: formatOperatorUtcDateTime('2027-02-02T15:59:59Z'),
         end: formatOperatorUtcDateTime('2027-03-04T15:59:59Z'),

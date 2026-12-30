@@ -404,7 +404,7 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
     )
     package_deferred_start_at: datetime | None = Field(
         default=None,
-        description="Earliest start after all committed subscription periods",
+        description="Estimated start after paid periods and earlier scheduled grants",
     )
     current_subscription_product_display_name_i18n_key: str = Field(
         default="",
@@ -480,11 +480,11 @@ class AdminOperationUserPackageGrantResultDTO(BaseModel):
     )
     current_period_start_at: datetime | None = Field(
         default=None,
-        description="Resolved subscription effective start timestamp",
+        description="Actual start for immediate grants or estimated start for scheduled grants",
     )
     current_period_end_at: datetime | None = Field(
         default=None,
-        description="Resolved subscription effective end timestamp",
+        description="Actual end for immediate grants or estimated end for scheduled grants",
     )
     notification_status: str = Field(
         default="template_pending",

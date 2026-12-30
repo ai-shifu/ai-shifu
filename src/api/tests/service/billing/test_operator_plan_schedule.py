@@ -1,4 +1,4 @@
-"""Exercise operator plan grants through the persisted renewal events."""
+"""Verify that a scheduled operator plan waits for all existing entitlements."""
 
 from __future__ import annotations
 
@@ -9,18 +9,24 @@ from unittest.mock import Mock
 import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.billing import checkout, manual_plan_grants, renewal
+from flaskr.service.billing import manual_plan_grants, renewal
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+    BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
+    BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
+    BILLING_SUBSCRIPTION_STATUS_DRAFT,
+    CREDIT_LEDGER_ENTRY_TYPE_GRANT,
 )
 from flaskr.service.billing.models import (
     BillingOrder,
+    BillingProduct,
     BillingRenewalEvent,
     BillingSubscription,
     CreditLedgerEntry,
@@ -29,6 +35,7 @@ from flaskr.service.billing.models import (
 )
 from flaskr.service.billing.paid_order_grants import grant_paid_order_credits
 from flaskr.service.billing.plan_grant_schedule import next_plan_grant_start
+from flaskr.service.billing.queries import load_latest_billing_order_by_subscription
 from flaskr.service.billing.referral_plan_rewards import (
     ReferralPlanRewardRequest,
     grant_referral_plan_reward,
@@ -38,6 +45,13 @@ from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing.billing_write_routes_test_helpers import seed_creator_user
+from tests.service.billing.module_patches import (
+    patch_order_payment_provider,
+    patch_subscription_clock,
+)
+from tests.service.billing.renewal_execution_test_helpers import (
+    create_renewal_subscription,
+)
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -46,14 +60,23 @@ if TYPE_CHECKING:
 
 pytest_plugins = ["tests.service.billing.renewal_execution_app_fixture"]
 
+USER = "operator-plan-target"
 MONTH = "bill-product-plan-monthly"
 PRO = "bill-product-plan-monthly-pro"
 YEAR = "bill-product-plan-yearly"
+CYCLE = timedelta(days=30)
 
 
 @pytest.fixture(autouse=True)
-def _seed_grant_target(billing_renewal_app: Flask) -> None:
-    seed_creator_user(billing_renewal_app, creator_bid="operator-plan-target")
+def notifications(billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    seed_creator_user(billing_renewal_app, creator_bid=USER)
+    patch_order_payment_provider(monkeypatch, Mock(side_effect=AssertionError))
+    notify = Mock(return_value={})
+    monkeypatch.setattr(
+        manual_plan_grants, "stage_credit_granted_notification_for_order", notify
+    )
+    monkeypatch.setattr(renewal, "_stage_credit_granted_notification_for_order", notify)
+    return notify
 
 
 def _grant(
@@ -61,7 +84,7 @@ def _grant(
 ) -> manual_plan_grants.ManualPlanGrantResult:
     return manual_plan_grants.grant_manual_plan_to_user(
         app,
-        user_bid="operator-plan-target",
+        user_bid=USER,
         operator_user_bid="operator",
         product_bid=product,
         request_id=key,
@@ -69,181 +92,281 @@ def _grant(
     )
 
 
-def _run_boundary(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    boundary: datetime,
-    *,
-    event_type: int = BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
-) -> str:
-    event = BillingRenewalEvent.query.filter_by(
-        event_type=event_type,
-        scheduled_at=boundary,
-        status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
-    ).one()
-    bid = event.renewal_event_bid
+def _balances_and_plan() -> tuple:
+    # Compare persisted rows, including every ledger and the lifetime counters.
+    return tuple(
+        db.session.execute(db.select(model.__table__).order_by(model.id)).all()
+        for model in (
+            BillingSubscription,
+            CreditWallet,
+            CreditWalletBucket,
+            CreditLedgerEntry,
+        )
+    )
+
+
+def _event(boundary: datetime, event_type: int) -> str:
+    return (
+        BillingRenewalEvent.query.filter_by(
+            event_type=event_type,
+            scheduled_at=boundary,
+            status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
+        )
+        .one()
+        .renewal_event_bid
+    )
+
+
+def _at_boundary(monkeypatch: pytest.MonkeyPatch, boundary: datetime) -> None:
     monkeypatch.setattr(renewal, "now_utc", lambda: boundary)
+    monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: boundary)
+    patch_subscription_clock(monkeypatch, lambda: boundary)
+
+
+def _run(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, boundary: datetime, event_type: int
+) -> None:
+    bid = _event(boundary, event_type)
+    _at_boundary(monkeypatch, boundary)
     result = renewal.run_billing_renewal_event(app, renewal_event_bid=bid)
     assert result.status == "applied"
     assert (
         renewal.run_billing_renewal_event(app, renewal_event_bid=bid).status
         != "applied"
     )
-    return result.bill_order_bid
 
 
-def test_operator_grants_release_one_cycle_at_a_time(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+def _assert_month(order_bid: str, product: str, start: datetime) -> None:
+    subscription = BillingSubscription.query.one()
+    assert subscription.product_bid == product
+    assert subscription.current_period_start_at == start
+    assert subscription.current_period_end_at == start + CYCLE
+    entry = CreditLedgerEntry.query.filter_by(
+        source_bid=order_bid, entry_type=CREDIT_LEDGER_ENTRY_TYPE_GRANT
+    ).one()
+    assert entry.consumable_from == start
+    assert entry.expires_at == start + CYCLE
+    wallet = CreditWallet.query.one()
+    assert wallet.available_credits == entry.amount == (100 if product == PRO else 5)
+    assert wallet.reserved_credits == 0
+
+
+def _issue(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    grant: manual_plan_grants.ManualPlanGrantResult,
+    start: datetime,
+) -> None:
+    assert not CreditLedgerEntry.query.filter_by(
+        source_bid=grant.bill_order_bid
+    ).count()
+    _run(app, monkeypatch, start, BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT)
+    order = BillingOrder.query.filter_by(bill_order_bid=grant.bill_order_bid).one()
+    assert order.payable_amount == order.paid_amount == 0
+    _assert_month(grant.bill_order_bid, grant.product_bid, start)
+
+
+@pytest.mark.parametrize(
+    "expiry_first", [True, False], ids=["expiry-first", "gift-first"]
+)
+def test_schedule_does_not_pay_or_credit_until_each_boundary(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    notifications: Mock,
+    expiry_first: bool,
 ) -> None:
     app = billing_renewal_app
-    notifications = Mock(return_value={})
-    monkeypatch.setattr(
-        manual_plan_grants, "stage_credit_granted_notification_for_order", notifications
-    )
-    monkeypatch.setattr(
-        renewal, "_stage_credit_granted_notification_for_order", notifications
-    )
-    original = _grant(app, "original")
-    assert notifications.call_count == 1
-    notifications.reset_mock()
-    second = _grant(app, "second", PRO)
-    third = _grant(app, "third")
-    assert notifications.call_count == 0
-    assert second.current_period_start_at == original.current_period_end_at
-    assert third.current_period_start_at == second.current_period_end_at
-    assert CreditWallet.query.one().available_credits == 5
-    assert CreditWallet.query.one().reserved_credits == 105
-    assert CreditWalletBucket.query.one().source_bid == original.bill_order_bid
-
-    for grant, available, reserved in [(second, 100, 5), (third, 5, 0)]:
-        assert (
-            _run_boundary(app, monkeypatch, grant.current_period_start_at)
-            == grant.bill_order_bid
-        )
-        subscription = BillingSubscription.query.one()
-        assert subscription.product_bid == grant.product_bid
-        assert subscription.current_period_start_at == grant.current_period_start_at
-        assert subscription.current_period_end_at == grant.current_period_end_at
-        assert CreditWalletBucket.query.one().source_bid == grant.bill_order_bid
-        assert CreditWallet.query.one().available_credits == available
-        assert CreditWallet.query.one().reserved_credits == reserved
-        assert notifications.call_count == 1
-        assert notifications.call_args.kwargs["bill_order_bid"] == grant.bill_order_bid
-        notifications.reset_mock()
-
-    replay = _grant(app, "second", PRO)
-    assert replay.current_period_start_at == second.current_period_start_at
-    assert BillingSubscription.query.one().product_bid == MONTH
-    assert CreditWallet.query.one().available_credits == 5
-    assert notifications.call_count == 0
-
-
-def test_immediate_replacement_moves_queued_periods_and_reserved_credits(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = billing_renewal_app
-    first = _grant(app, "original")
-    queued = _grant(app, "queued", PRO)
-    later = _grant(app, "later")
-    replacement = _grant(app, "now", YEAR, immediate=True)
-    end = replacement.current_period_end_at
-    assert end > first.current_period_end_at
-    assert CreditWallet.query.one().available_credits == 10005
-    for index, grant in enumerate([queued, later]):
-        ledger = CreditLedgerEntry.query.filter_by(
-            source_bid=grant.bill_order_bid
-        ).one()
-        assert ledger.consumable_from == end + timedelta(days=index * 30)
-        assert ledger.expires_at == end + timedelta(days=(index + 1) * 30)
-    assert next_plan_grant_start(BillingSubscription.query.one()) == end + timedelta(
-        days=60
-    )
-    assert _run_boundary(app, monkeypatch, end) == queued.bill_order_bid
-    assert CreditWallet.query.one().available_credits == 100
-    assert CreditWallet.query.one().reserved_credits == 5
-
-
-def _preorder_month(
-    app: Flask, original: manual_plan_grants.ManualPlanGrantResult
-) -> BillingOrder:
-    boundary = original.current_period_end_at
-    prepaid_end = boundary + timedelta(days=30)
-    paid = make_billing_order(
-        bill_order_bid="prepaid-month",
-        creator_bid=original.user_bid,
-        subscription_bid=original.subscription_bid,
-        product_bid=MONTH,
-        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-        payment_provider="wechatpay",
-        paid_amount=100,
-        payable_amount=100,
-        status=BILLING_ORDER_STATUS_PAID,
-        paid_at=now_utc(),
-        metadata_json={
-            "checkout_type": "subscription_preorder",
-            "preorder_state": "pending_effective",
-            "renewal_cycle_start_at": to_utc_iso(boundary),
-            "renewal_cycle_end_at": to_utc_iso(prepaid_end),
-        },
-    )
-    db.session.add(paid)
-    db.session.flush()
-    assert grant_paid_order_credits(app, paid)
-    db.session.commit()
-    return paid
-
-
-@pytest.mark.parametrize("preorder_first", [False, True])
-def test_paid_preorder_and_operator_grant_use_distinct_cycles(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch, preorder_first: bool
-) -> None:
-    app = billing_renewal_app
-    original = _grant(app, "original")
-    boundary = original.current_period_end_at
-    if not preorder_first:
-        _grant(app, "queued", PRO)
-    paid = _preorder_month(app, original)
-    prepaid_end = boundary + timedelta(days=30)
-    queued = _grant(app, "queued", PRO)
-    assert not grant_paid_order_credits(app, paid)
-    assert next_plan_grant_start(
-        BillingSubscription.query.one()
-    ) == prepaid_end + timedelta(days=30)
-    assert queued.current_period_start_at == prepaid_end
-    assert BillingSubscription.query.one().next_product_bid == MONTH
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    current = BillingSubscription.query.one()
+    before = _balances_and_plan()
+    boundary = current.current_period_end_at
+    expiry = _event(boundary, BILLING_RENEWAL_EVENT_TYPE_EXPIRE)
+    first = _grant(app, "first", PRO)
+    second = _grant(app, "second")
+    assert first.effective_mode == second.effective_mode == "after_current"
+    assert first.subscription_bid == second.subscription_bid == current.subscription_bid
+    assert first.current_period_start_at == boundary
     assert (
-        _run_boundary(
-            app,
-            monkeypatch,
-            boundary,
-            event_type=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
-        )
-        == paid.bill_order_bid
+        first.current_period_end_at
+        == second.current_period_start_at
+        == boundary + CYCLE
     )
-    assert CreditWallet.query.one().available_credits == 5
-    assert CreditWallet.query.one().reserved_credits == 100
-    assert _run_boundary(app, monkeypatch, prepaid_end) == queued.bill_order_bid
-    assert BillingSubscription.query.one().product_bid == PRO
-    assert CreditWallet.query.one().available_credits == 100
+    assert second.current_period_end_at == boundary + 2 * CYCLE
+    replay = _grant(app, "first", PRO)
+    assert replay.reused_existing_request
+    assert replay.bill_order_bid == first.bill_order_bid
+    assert BillingOrder.query.count() == 3
+    for grant in (first, second):
+        order = BillingOrder.query.filter_by(bill_order_bid=grant.bill_order_bid).one()
+        assert order.payable_amount == order.paid_amount == 0
+        assert order.paid_at is None
+        assert order.status != BILLING_ORDER_STATUS_PAID
+
+    assert _event(boundary, BILLING_RENEWAL_EVENT_TYPE_EXPIRE) == expiry
+    event = _event(boundary, BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT)
+    renewal.run_billing_renewal_event(app, renewal_event_bid=event)
+    assert _balances_and_plan() == before
+    notifications.assert_not_called()
+
+    _at_boundary(monkeypatch, boundary)
+    event_order = (expiry, event) if expiry_first else (event, expiry)
+    for bid in (*event_order, event):
+        renewal.run_billing_renewal_event(app, renewal_event_bid=bid)
+    _assert_month(first.bill_order_bid, PRO, boundary)
+    notifications.assert_called_once()
+    assert notifications.call_args.kwargs["bill_order_bid"] == first.bill_order_bid
+    notifications.reset_mock()
+
+    _issue(app, monkeypatch, second, boundary + CYCLE)
+    notifications.assert_called_once()
+    assert notifications.call_args.kwargs["bill_order_bid"] == second.bill_order_bid
+    notifications.reset_mock()
+    replay = _grant(app, "first", PRO)
+    assert replay.reused_existing_request
+    assert replay.current_period_start_at == boundary
+    assert CreditWallet.query.one().lifetime_granted_credits == 110
+    assert BillingSubscription.query.one().product_bid == MONTH
+    notifications.assert_not_called()
 
 
-@pytest.mark.parametrize("worker_delayed", [False, True])
-def test_operator_and_referral_rewards_append_in_both_directions(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch, worker_delayed: bool
+def _pending_order(
+    kind: int, provider: str = "wechatpay", *, preorder: bool = False
+) -> BillingOrder:
+    metadata = {}
+    product = MONTH
+    with unit_of_work():
+        if kind == BILLING_ORDER_TYPE_SUBSCRIPTION_START:
+            db.session.add(
+                create_renewal_subscription(
+                    "native",
+                    creator_bid=USER,
+                    billing_provider=provider,
+                    status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
+                )
+            )
+        elif kind == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE:
+            product = YEAR
+            metadata["checkout_type"] = "subscription_upgrade"
+        else:
+            boundary = BillingSubscription.query.one().current_period_end_at
+            metadata["renewal_cycle_start_at"] = to_utc_iso(boundary)
+            metadata["renewal_cycle_end_at"] = to_utc_iso(boundary + CYCLE)
+            if preorder:
+                metadata.update(
+                    checkout_type="subscription_preorder",
+                    preorder_state="pending_effective",
+                )
+        order = make_billing_order(
+            bill_order_bid=f"native-{kind}",
+            creator_bid=USER,
+            subscription_bid="native",
+            product_bid=product,
+            order_type=kind,
+            payment_provider=provider,
+            channel="wx_pub_qr" if provider == "wechatpay" else "alipay_qr",
+            payable_amount=990 if product == MONTH else 1500000,
+            status=BILLING_ORDER_STATUS_PENDING,
+            metadata_json=metadata,
+        )
+        db.session.add(order)
+    return order
+
+
+def _settle(app: Flask, order: BillingOrder) -> None:
+    with unit_of_work():
+        order.status = BILLING_ORDER_STATUS_PAID
+        order.paid_amount = order.payable_amount
+        order.paid_at = now_utc()
+        assert grant_paid_order_credits(app, order)
+        assert not grant_paid_order_credits(app, order)
+
+
+@pytest.mark.parametrize(
+    ("provider", "preorder"),
+    [("wechatpay", False), ("alipay", False), ("wechatpay", True)],
+)
+@pytest.mark.parametrize(
+    "paid_first", [False, True], ids=["settled-after-gift", "already-paid"]
+)
+def test_paid_month_always_precedes_gifted_pro(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    preorder: bool,
+    paid_first: bool,
 ) -> None:
     app = billing_renewal_app
-    original = _grant(app, "initial")
-    second = _grant(app, "queued")
-    if worker_delayed:
-        monkeypatch.setattr(
-            "flaskr.service.billing.referral_plan_rewards.now_utc",
-            lambda: original.current_period_end_at + timedelta(minutes=1),
-        )
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START, provider))
+    boundary = BillingSubscription.query.one().current_period_end_at
+    order = _pending_order(
+        BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL, provider, preorder=preorder
+    )
+    if paid_first:
+        _settle(app, order)
+    before = _balances_and_plan()
+    gift = _grant(app, "queued", PRO)
+    assert _balances_and_plan() == before
+    stale_bid = None
+    if paid_first:
+        assert gift.current_period_start_at == boundary + CYCLE
+    else:
+        with pytest.raises(AppError) as exc:
+            _grant(app, "replace", YEAR, immediate=True)
+        assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+        assert _balances_and_plan() == before
+        # A worker may already have fetched the old schedule before payment.
+        stale_bid = _event(boundary, BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT)
+        _settle(app, order)
+    event_type = (
+        BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE
+        if preorder
+        else BILLING_RENEWAL_EVENT_TYPE_EXPIRE
+    )
+    paid_bid = _event(boundary, event_type)
+    _at_boundary(monkeypatch, boundary)
+    if stale_bid:
+        renewal.run_billing_renewal_event(app, renewal_event_bid=stale_bid)
+    renewal.run_billing_renewal_event(app, renewal_event_bid=paid_bid)
+    _assert_month(order.bill_order_bid, MONTH, boundary)
+    assert _grant(app, "queued", PRO).current_period_start_at == boundary + CYCLE
+    _issue(app, monkeypatch, gift, boundary + CYCLE)
+
+
+@pytest.mark.parametrize("action", ["paid-upgrade", "immediate"])
+def test_replacement_moves_both_gifts_after_new_entitlement(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    first = _grant(app, "first", PRO)
+    second = _grant(app, "second")
+    if action == "paid-upgrade":
+        _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE))
+    else:
+        assert _grant(app, "now", YEAR, immediate=True).effective_mode == "immediate"
+    subscription = BillingSubscription.query.one()
+    boundary = subscription.current_period_end_at
+    assert subscription.product_bid == YEAR
+    assert boundary > second.current_period_end_at
+    assert CreditWallet.query.one().reserved_credits == 0
+    _issue(app, monkeypatch, first, boundary)
+    _issue(app, monkeypatch, second, boundary + CYCLE)
+
+
+@pytest.mark.parametrize("referral_first", [False, True])
+def test_referral_reward_has_priority_in_either_submission_order(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch, referral_first: bool
+) -> None:
+    app = billing_renewal_app
+    current = _grant(app, "current")
+    assert current.effective_mode == "immediate"
+    if not referral_first:
+        _grant(app, "queued")
     referral = grant_referral_plan_reward(
         app,
         request=ReferralPlanRewardRequest(
             reward_bid="invitation",
-            inviter_user_bid=original.user_bid,
+            inviter_user_bid=USER,
             campaign_bid="campaign",
             reward_rule_bid="one-month",
             product_code="creator-plan-monthly-pro",
@@ -254,245 +377,159 @@ def test_operator_and_referral_rewards_append_in_both_directions(
             rule_snapshot={},
         ),
     )
-    assert referral.subscription_bid == original.subscription_bid
-    assert BillingSubscription.query.count() == 1
-    assert (
-        _run_boundary(app, monkeypatch, original.current_period_end_at)
-        == second.bill_order_bid
-    )
-    monkeypatch.setattr(
-        manual_plan_grants,
-        "now_utc",
-        lambda: original.current_period_end_at + timedelta(minutes=2),
-    )
-    last = _grant(app, "last")
-    assert last.current_period_start_at == second.current_period_end_at + timedelta(
-        days=30
-    )
-    assert (
-        _run_boundary(app, monkeypatch, second.current_period_end_at)
-        == referral.bill_order_bid
-    )
-    assert CreditWallet.query.one().available_credits == 100
-    assert (
-        _run_boundary(app, monkeypatch, last.current_period_start_at)
-        == last.bill_order_bid
-    )
-    assert CreditWallet.query.one().available_credits == 5
-    assert CreditWallet.query.one().reserved_credits == 0
+    boundary = current.current_period_end_at
+    gift = _grant(app, "queued")
+    assert gift.current_period_start_at == boundary + CYCLE
+    _run(app, monkeypatch, boundary, BILLING_RENEWAL_EVENT_TYPE_EXPIRE)
+    _assert_month(referral.bill_order_bid, PRO, boundary)
+    _issue(app, monkeypatch, gift, boundary + CYCLE)
 
 
-def test_longer_referral_overlapping_preorder_runs_before_operator_grant(
+@pytest.mark.parametrize("missing", [False, True], ids=["overlap", "missing"])
+def test_inconsistent_paid_evidence_cannot_issue_an_overlapping_gift(
+    billing_renewal_app: Flask, missing: bool
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    paid = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL)
+    _settle(app, paid)
+    with unit_of_work():
+        entry = CreditLedgerEntry.query.filter_by(source_bid=paid.bill_order_bid).one()
+        if missing:
+            db.session.delete(entry)
+        else:
+            entry.expires_at += timedelta(days=1)
+    before = _balances_and_plan()
+    with pytest.raises(AppError) as exc:
+        _grant(app, "queued", PRO)
+    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantBusy"]
+    assert BillingOrder.query.count() == 2
+    assert _balances_and_plan() == before
+
+
+def test_unopened_renewal_reminder_does_not_block_a_gift(
     billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = billing_renewal_app
-    original = _grant(app, "original")
-    boundary = original.current_period_end_at
-    paid = _preorder_month(app, original)
-    referral = grant_referral_plan_reward(
-        app,
-        request=ReferralPlanRewardRequest(
-            reward_bid="annual-invitation",
-            inviter_user_bid=original.user_bid,
-            campaign_bid="campaign",
-            reward_rule_bid="one-year",
-            product_code="creator-plan-yearly",
-            cycle_count=1,
-            credit_amount=None,
-            credit_validity_days=365,
-            timing_policy="immediate_extend_or_defer",
-            rule_snapshot={},
-        ),
+    with unit_of_work():
+        BillingProduct.query.filter_by(product_bid=MONTH).one().auto_renew_enabled = 1
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    boundary = BillingSubscription.query.one().current_period_end_at
+    gift = _grant(app, "queued", PRO)
+    reminder = boundary - timedelta(days=7)
+    _at_boundary(monkeypatch, reminder)
+    result = renewal.run_billing_renewal_event(
+        app, renewal_event_bid=_event(reminder, BILLING_RENEWAL_EVENT_TYPE_RENEWAL)
     )
-    referral_entry = CreditLedgerEntry.query.filter_by(
-        source_bid=referral.bill_order_bid
-    ).one()
-    preview = next_plan_grant_start(BillingSubscription.query.one())
-    # The read-only preview must not change an existing queue.
-    assert referral_entry.consumable_from == boundary
-    queued = _grant(app, "queued", PRO)
-    prepaid_end = boundary + timedelta(days=30)
-    assert referral_entry.consumable_from == prepaid_end
-    referral_end = referral_entry.expires_at
-    assert referral_end - prepaid_end in (timedelta(days=365), timedelta(days=366))
-    assert queued.current_period_start_at == preview == referral_end
+    assert result.bill_order_bid != gift.bill_order_bid
+    draft = BillingOrder.query.filter_by(bill_order_bid=result.bill_order_bid).one()
+    assert draft.status == BILLING_ORDER_STATUS_PENDING
+    assert not draft.provider_reference_id
+    _issue(app, monkeypatch, gift, boundary)
 
+
+def test_late_worker_cannot_lose_a_gift_behind_a_paid_renewal(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    boundary = BillingSubscription.query.one().current_period_end_at
+    paid = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL)
+    gift = _grant(app, "queued", PRO)
+    # The Stripe webhook fallback must never mistake the gift for a payment.
     assert (
-        _run_boundary(
-            app,
-            monkeypatch,
-            boundary,
-            event_type=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
-        )
+        load_latest_billing_order_by_subscription("native").bill_order_bid
         == paid.bill_order_bid
     )
-    assert CreditWallet.query.one().available_credits == 5
-    assert CreditWallet.query.one().reserved_credits == 10100
-    assert _run_boundary(app, monkeypatch, prepaid_end) == referral.bill_order_bid
-    assert BillingSubscription.query.one().product_bid == YEAR
-    assert BillingSubscription.query.one().current_period_end_at == referral_end
-    assert CreditWallet.query.one().available_credits == 10000
-    assert CreditWallet.query.one().reserved_credits == 100
-    assert _run_boundary(app, monkeypatch, referral_end) == queued.bill_order_bid
-    assert BillingSubscription.query.one().product_bid == PRO
-    assert CreditWallet.query.one().available_credits == 100
-    assert CreditWallet.query.one().reserved_credits == 0
-
-
-def test_immediate_grant_preserves_a_custom_reserved_reward_window(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = billing_renewal_app
-    original = _grant(app, "original")
-    start = original.current_period_end_at
-    duration = timedelta(days=60)
-    reward = make_billing_order(
-        bill_order_bid="two-month-reward",
-        creator_bid=original.user_bid,
-        subscription_bid=original.subscription_bid,
-        product_bid=MONTH,
-        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-        payment_provider="manual",
-        paid_amount=0,
-        payable_amount=0,
-        status=BILLING_ORDER_STATUS_PAID,
-        paid_at=now_utc(),
-        metadata_json={
-            "checkout_type": "referral_invitation_reward",
-            "renewal_cycle_start_at": to_utc_iso(start),
-            "renewal_cycle_end_at": to_utc_iso(start + duration),
-        },
-    )
-    with unit_of_work():
-        db.session.add(reward)
-        db.session.flush()
-        assert grant_paid_order_credits(app, reward)
-    assert next_plan_grant_start(BillingSubscription.query.one()) == start + duration
-    boundary = _grant(app, "now", YEAR, immediate=True).current_period_end_at
-    entry = CreditLedgerEntry.query.filter_by(source_bid=reward.bill_order_bid).one()
-    assert entry.consumable_from == boundary
-    assert entry.expires_at == boundary + duration
-    assert _grant(app, "later").current_period_start_at == boundary + duration
-    assert _run_boundary(app, monkeypatch, boundary) == reward.bill_order_bid
-    assert BillingSubscription.query.one().current_period_end_at == boundary + duration
-
-
-def test_absorbed_preorder_does_not_block_grant_at_same_boundary(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = billing_renewal_app
-    original = _grant(app, "original")
-    boundary = original.current_period_end_at
-    paid = _preorder_month(app, original)
-    queued = _grant(app, "queued", YEAR)
-    upgrade = make_billing_order(
-        bill_order_bid="upgrade-month",
-        creator_bid=original.user_bid,
-        subscription_bid=original.subscription_bid,
-        product_bid=PRO,
-        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
-        payment_provider="wechatpay",
-        paid_amount=200,
-        payable_amount=200,
-        status=BILLING_ORDER_STATUS_PAID,
-        paid_at=original.current_period_start_at,
-        metadata_json={
-            "checkout_type": "subscription_upgrade",
-            "prepaid_offset_amount": 100,
-            "preorder_order_bid": paid.bill_order_bid,
-        },
-    )
-    db.session.add(upgrade)
-    db.session.flush()
-    assert grant_paid_order_credits(app, upgrade)
-    db.session.commit()
-    assert BillingSubscription.query.one().current_period_end_at == boundary
-    assert _run_boundary(app, monkeypatch, boundary) == queued.bill_order_bid
-    assert CreditWallet.query.one().available_credits == 10000
-
-
-def test_grant_waits_for_an_overdue_reserved_renewal(
-    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = billing_renewal_app
-    first = _grant(app, "first")
-    queued = _grant(app, "queued", PRO)
-    boundary = first.current_period_end_at
-    monkeypatch.setattr(
-        manual_plan_grants, "now_utc", lambda: boundary + timedelta(minutes=1)
-    )
+    _settle(app, paid)
+    _at_boundary(monkeypatch, boundary + timedelta(hours=1))
     with pytest.raises(AppError) as exc:
-        _grant(app, "later", YEAR)
+        _grant(app, "second")
     assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantBusy"]
-    assert BillingSubscription.query.count() == 1
-    assert _run_boundary(app, monkeypatch, boundary) == queued.bill_order_bid
-    assert (
-        _grant(app, "later", YEAR).current_period_start_at
-        == queued.current_period_end_at
-    )
+    for kind in (
+        BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
+        BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+    ):
+        renewal.run_billing_renewal_event(app, renewal_event_bid=_event(boundary, kind))
+    _assert_month(paid.bill_order_bid, MONTH, boundary)
+    _issue(app, monkeypatch, gift, boundary + CYCLE)
 
 
-def test_late_preorder_payment_after_immediate_replacement_preserves_queued_grant(
+def test_bootstrap_never_offers_a_paid_period_with_missing_ledgers(
+    billing_renewal_app: Flask,
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    sub = BillingSubscription.query.one()
+    boundary = sub.current_period_end_at
+    with unit_of_work():
+        for index, days in enumerate((30, 60)):
+            db.session.add(
+                make_billing_order(
+                    bill_order_bid=f"overlap-{index}",
+                    creator_bid=USER,
+                    subscription_bid=sub.subscription_bid,
+                    product_bid=MONTH,
+                    payment_provider="manual",
+                    order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+                    status=BILLING_ORDER_STATUS_PAID,
+                    metadata_json={
+                        "renewal_cycle_start_at": to_utc_iso(boundary),
+                        "renewal_cycle_end_at": to_utc_iso(
+                            boundary + timedelta(days=days)
+                        ),
+                    },
+                )
+            )
+    assert next_plan_grant_start(sub) == boundary + 2 * CYCLE
+    with pytest.raises(AppError) as exc:
+        _grant(app, "queued", PRO)
+    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantBusy"]
+
+
+@pytest.mark.parametrize("preorder", [False, True], ids=["fixed-renewal", "preorder"])
+def test_immediate_replacement_cannot_strand_a_paid_month(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch, preorder: bool
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    paid = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL, preorder=preorder)
+    _settle(app, paid)
+    gift = _grant(app, "queued", PRO)
+    sub = BillingSubscription.query.one()
+    if preorder:
+        _grant(app, "now", YEAR, immediate=True)
+        assert sub.product_bid == YEAR
+    else:
+        before = _balances_and_plan()
+        with pytest.raises(AppError) as exc:
+            _grant(app, "now", YEAR, immediate=True)
+        assert (
+            exc.value.code
+            == ERROR_CODE["server.billing.manualPlanGrantRenewalConflict"]
+        )
+        assert _balances_and_plan() == before
+    boundary = sub.current_period_end_at
+    assert _grant(app, "queued", PRO).current_period_start_at == boundary + CYCLE
+    _run(app, monkeypatch, boundary, BILLING_RENEWAL_EVENT_TYPE_EXPIRE)
+    _assert_month(paid.bill_order_bid, MONTH, boundary)
+    _issue(app, monkeypatch, gift, boundary + CYCLE)
+
+
+def test_due_paid_renewal_cannot_be_replaced_by_a_first_grant(
     billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = billing_renewal_app
-
-    def open_monthly_checkout(action: str) -> BillingOrder:
-        # Persist the actual pending checkout without issuing a provider charge.
-        request = checkout._prepare_subscription_checkout(
-            app,
-            normalized_creator_bid="operator-plan-target",
-            product_bid=MONTH,
-            checkout_action=action,
-            payment_provider="wechatpay",
-            channel="wx_pub_qr",
-        )
-        return BillingOrder.query.filter_by(
-            bill_order_bid=request.bill_order_bid, status=BILLING_ORDER_STATUS_PENDING
-        ).one()
-
-    def settle(order: BillingOrder) -> None:
-        with unit_of_work():
-            order.status = BILLING_ORDER_STATUS_PAID
-            order.paid_amount = order.payable_amount
-            order.paid_at = now_utc()
-            assert grant_paid_order_credits(app, order)
-
-    settle(open_monthly_checkout("upgrade_immediate"))
-    original_end = BillingSubscription.query.one().current_period_end_at
-    preorder = open_monthly_checkout("preorder")
-    assert preorder.metadata_json["renewal_cycle_start_at"] == to_utc_iso(original_end)
-    queued = _grant(app, "queued", PRO)
-    replacement = _grant(app, "replace-now", YEAR, immediate=True)
-    boundary = replacement.current_period_end_at
-    assert boundary > original_end + timedelta(days=30)
-    settle(preorder)
-
-    prepaid_end = boundary + timedelta(days=30)
-    paid_entry = CreditLedgerEntry.query.filter_by(
-        source_bid=preorder.bill_order_bid
-    ).one()
-    queued_entry = CreditLedgerEntry.query.filter_by(
-        source_bid=queued.bill_order_bid
-    ).one()
-    assert paid_entry.consumable_from == boundary
-    assert paid_entry.expires_at == queued_entry.consumable_from == prepaid_end
-    assert queued_entry.expires_at == prepaid_end + timedelta(days=30)
-    assert (
-        next_plan_grant_start(BillingSubscription.query.one())
-        == queued_entry.expires_at
-    )
-    assert (
-        _run_boundary(
-            app,
-            monkeypatch,
-            boundary,
-            event_type=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
-        )
-        == preorder.bill_order_bid
-    )
-    assert CreditWallet.query.one().available_credits == 5
-    assert CreditWallet.query.one().reserved_credits == 100
-    assert _run_boundary(app, monkeypatch, prepaid_end) == queued.bill_order_bid
-    assert CreditWallet.query.one().available_credits == 100
-    assert CreditWallet.query.one().reserved_credits == 0
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    paid = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL)
+    _settle(app, paid)
+    boundary = BillingSubscription.query.one().current_period_end_at
+    _at_boundary(monkeypatch, boundary)
+    before = _balances_and_plan()
+    with pytest.raises(AppError) as exc:
+        _grant(app, "deferred", PRO)
+    assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+    assert _balances_and_plan() == before
+    _run(app, monkeypatch, boundary, BILLING_RENEWAL_EVENT_TYPE_EXPIRE)
+    _assert_month(paid.bill_order_bid, MONTH, boundary)
+    assert _grant(app, "deferred", PRO).current_period_start_at == boundary + CYCLE

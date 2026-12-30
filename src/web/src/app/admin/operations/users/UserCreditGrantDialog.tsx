@@ -815,8 +815,14 @@ export default function UserCreditGrantDialog({
         })) as AdminOperationUserCreditGrantResponse;
       }
 
+      const scheduled =
+        'effective_mode' in result && result.effective_mode === 'after_current';
       toast({
-        title: tOperationsUsers('grantDialog.submitSuccess'),
+        title: tOperationsUsers(
+          scheduled
+            ? 'grantDialog.packageFields.scheduledTitle'
+            : 'grantDialog.submitSuccess',
+        ),
         ...(grantMode === 'credits'
           ? {
               description: tOperationsUsers(
@@ -832,7 +838,9 @@ export default function UserCreditGrantDialog({
           : grantMode === 'package' && 'current_period_start_at' in result
             ? {
                 description: tOperationsUsers(
-                  'grantDialog.packageFields.actualPeriod',
+                  scheduled
+                    ? 'grantDialog.packageFields.scheduledPeriod'
+                    : 'grantDialog.packageFields.actualPeriod',
                   {
                     start: formatOperatorUtcDateTime(
                       result.current_period_start_at,

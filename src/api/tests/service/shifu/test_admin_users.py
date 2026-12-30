@@ -3499,6 +3499,7 @@ def test_grant_operator_user_package_defers_by_default_without_changing_current_
         assert subscription.current_period_end_at == current.current_period_end_at
         wallet = CreditWallet.query.filter_by(creator_bid=user_bid).one()
         assert wallet.available_credits == Decimal(active_credits)
+        assert wallet.reserved_credits == 0
         ledger = _user_credits(app, user_bid)
         assert ledger.total == 1
         assert ledger.summary == result.summary
@@ -4517,15 +4518,17 @@ def test_package_grant_route_immediate_same_plan_adds_credits_now(
     assert result["summary"]["available_credits"] == "10"
 
 
-@pytest.mark.parametrize("cross_before_reservation", [True, False])
+@pytest.mark.parametrize("worker_delay", [timedelta(0), timedelta(minutes=5)])
 def test_operator_grant_crossing_expiry_waits_for_the_worker(
     app: object,
     package_grant_user: str,
     monkeypatch: pytest.MonkeyPatch,
-    cross_before_reservation: bool,
+    worker_delay: timedelta,
 ) -> None:
-    from flaskr.service.billing import paid_order_grants, renewal
-    from flaskr.service.billing.consts import BILLING_RENEWAL_EVENT_TYPE_EXPIRE
+    from flaskr.service.billing import manual_plan_grants, renewal
+    from flaskr.service.billing.consts import (
+        BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
+    )
 
     from tests.service.billing.module_patches import patch_subscription_clock
 
@@ -4540,20 +4543,15 @@ def test_operator_grant_crossing_expiry_waits_for_the_worker(
             ),
         )
         boundary = original.current_period_end_at
-        reserve = paid_order_grants._should_reserve_subscription_renewal_grant
+        schedule = manual_plan_grants.schedule_plan_grant
 
-        def cross_boundary(order: BillingOrder, *, effective_from: datetime) -> bool:
-            if cross_before_reservation:
-                patch_subscription_clock(monkeypatch, lambda: boundary)
-            decision = reserve(order, effective_from=effective_from)
+        def cross_boundary(app: object, subscription: BillingSubscription) -> None:
+            # Scheduling crosses expiry before the write transaction commits.
             patch_subscription_clock(monkeypatch, lambda: boundary)
-            return decision
+            monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: boundary)
+            schedule(app, subscription)
 
-        monkeypatch.setattr(
-            paid_order_grants,
-            "_should_reserve_subscription_renewal_grant",
-            cross_boundary,
-        )
+        monkeypatch.setattr(manual_plan_grants, "schedule_plan_grant", cross_boundary)
         queued = _grant_package(
             app,
             user_bid,
@@ -4563,15 +4561,18 @@ def test_operator_grant_crossing_expiry_waits_for_the_worker(
             ),
         )
         assert BillingSubscription.query.one().current_period_end_at == boundary
-        assert CreditWalletBucket.query.one().reserved_credits == 100
+        assert CreditWalletBucket.query.one().reserved_credits == 0
         event = BillingRenewalEvent.query.filter_by(
-            event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE, scheduled_at=boundary
+            event_type=BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
+            scheduled_at=boundary,
         ).one()
-        monkeypatch.setattr(renewal, "now_utc", lambda: boundary)
+        patch_subscription_clock(monkeypatch, lambda: boundary + worker_delay)
+        monkeypatch.setattr(renewal, "now_utc", lambda: boundary + worker_delay)
         result = renewal.run_billing_renewal_event(
             app, renewal_event_bid=event.renewal_event_bid
         )
         assert result.bill_order_bid == queued.bill_order_bid
+        assert BillingSubscription.query.one().current_period_start_at == boundary
         assert CreditWallet.query.one().available_credits == 100
         assert CreditWallet.query.one().reserved_credits == 0
 

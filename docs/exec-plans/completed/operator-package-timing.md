@@ -2,72 +2,86 @@
 
 ## Purpose / Big Picture
 
-Operators can schedule a plan without consuming the remaining days of the
-current plan. The [product spec](../../product-specs/operator-user-points-grant.md)
-owns the UI, timing and analytics contracts.
+Operators can schedule a plan without using up the current plan's remaining
+days or competing with a customer's purchase. The
+[product spec](../../product-specs/operator-user-points-grant.md) owns the
+timing rules, rollout and analytics contract.
 
 ## Progress
 
-- [x] 2026-12-28 22:43 UTC: Traced manual grants, referral reservations,
-  provider restrictions and renewal events. Defined analytics before UI work.
-- [x] 2026-12-28 22:53 UTC: Implemented the three paths and verified the
-  dialog, grant API, wallet and renewal event execution.
+- [x] 2026-12-28 22:43 UTC. Traced the operator API, billing cycles and
+  provider restrictions. Defined analytics before changing the dialog.
+- [x] 2026-12-28 22:53 UTC. Verified all three timing choices and retries.
+- [x] 2026-12-30 09:55 UTC. Reproduced a paid renewal and an operator gift
+  competing for the same period. Evaluated existing renewal and preorder paths.
+- [x] 2026-12-30 10:04 UTC. Replaced early reservation with a waiting order
+  and an event in the current dispatcher. Removed changes to payment adapters,
+  credit release, referrals and paid subscription activation.
+- [x] 2026-12-30 10:10 UTC. Verified all nine checkout boundary cases and
+  demonstrated that six of them catch a stale clock.
+- [x] 2026-12-30 10:15 UTC. Checked delayed processing, provider takeover,
+  fixed paid periods, notification rollback, dispatcher recovery and replay.
 
 ## Surprises & Discoveries
 
-The grant worker distinguishes one-time payment providers from the manual
-provider. Reserving credits alone does not defer subscription activation.
-Already absorbed preorders must also be excluded from renewal selection.
-If the expiry worker is late, retry the request after the queued period
-activates to avoid opening a second subscription.
+A future paid renewal can release another order's reserved balance at the
+same boundary. The existing worker realigns a paid preorder when the term
+changes. A regular paid renewal instead needs its original boundary. The
+Stripe webhook fallback can select a recent unissued order unless filtered.
 
 ## Decision Log
 
-Keep the existing provider-managed restriction. Treat an explicit immediate
-grant as a period replacement, including for the same product. Queue repeated
-grants after already committed renewals without overwriting a paid preorder.
-Use server time and recompute eligibility at submission.
+Keep payment priority and defer all accounting until the gift starts.
+Use one event per subscription boundary and process gifts in request order.
+Reuse the current credit grant path. A fixed renewal that would lose its
+boundary prevents immediate replacement. A managed plan needs review.
+Keep a locked checkout recheck because the plan can expire during the request.
 
 ## Outcomes & Retrospective
 
-Billing and operations regression tests passed with ten skips for the
-optional SaaS config plugin. The dialog and user page tests passed, as
-did desktop and mobile checks using mocked APIs. The web type check
-reported the same four NavHeader test errors on the base revision.
+The targeted backend tests, the operator dialog and user page tests passed.
+An isolated dispatcher exercise rolled back a failed notification, recovered
+a stale claim and issued credits once. Web type checking reported the same
+four navigation test errors as the base revision. The API and worker tests
+used local databases and mocked payment providers.
 
 ## Context and Orientation
 
-The operations dialog uses the grant bootstrap and package POST in
-`shifu/admin_operations/user_credits.py`. The billing entry point is
-`manual_plan_grants.py`. Renewal events already release reserved grants.
+The operations dialog loads grant bootstrap and submits the package through
+`shifu/admin_operations/user_credits.py`. The manual grant service creates
+the order. `plan_grant_schedule.py` computes estimates and schedules a wake-up.
+`renewal.py` rechecks the live state at the boundary.
 
 ## Plan of Work
 
-Extend both DTOs, the dialog, translations and analytics. Use paid manual
-renewals for deferred grants and the existing start or upgrade path otherwise.
-Check real event execution and replay in addition to form submission.
+Deliver the timing choice, server validation, translated messages, analytics
+and regression tests together. Keep the existing schema and dispatcher.
 
 ## Concrete Steps
 
-1. Exercise the grant API with no subscription, an active subscription,
-   an explicit immediate choice and retries.
-2. Inspect reserved credits, then process expiry events in tests.
-3. Run dialog, service and repository checks before opening a PR.
+1. Run the operator plan tests under `src/api/tests/service/billing/` and
+   the grant routes in `src/api/tests/service/shifu/test_admin_users.py`.
+2. Run the billing, referral and operator suites, including concurrent
+   payment, conflicting ledger and replay cases.
+3. Run the dialog and user page Jest suites, translation and repository checks.
 
 ## Validation and Acceptance
 
-The current period and usable balance survive scheduling. Exactly one new
-cycle starts per boundary. Only available credits trigger notifications.
-The dialog reflects eligibility, confirmation timing and server results.
+Before activation, the subscription, wallet and ledger stay unchanged.
+A paid period always precedes an unissued gift. At an available boundary
+one gift starts and triggers one credit notification. Replaying either the
+request or the event never issues another grant. The dialog distinguishes
+estimated dates from dates of an immediately issued order.
 
 ## Idempotence and Recovery
 
-Serialize grants to one account. Return persisted order windows on retry.
-Use the existing transaction, event retry and ledger idempotency mechanisms.
-Deploy the worker before enabling writes. Keep worker support when rolling
-back the UI until outstanding reservations have been fulfilled.
+Lock the account before looking up the request ID. Recheck the event claim
+in the same transaction as fulfillment. Follow the product spec for worker
+deployment, manual review, safe retries and rollback.
 
 ## Interfaces and Dependencies
 
-Reuse existing order metadata, wallets and lifecycle events. No migration,
-new payment call or new scheduler is required.
+The contract adds optional timing and preview fields. Existing clients can
+omit them. The renewal worker must understand event type `7507` before
+operators can schedule gifts. No new scheduler, provider call or migration
+is required.
