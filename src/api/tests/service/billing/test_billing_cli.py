@@ -65,6 +65,7 @@ from flaskr.service.user.repository import (
 from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.bill_products import build_bill_products
+from tests.common.fixtures.llm_routes import install_llm_routes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -2130,6 +2131,66 @@ def test_audit_shared_rates_checks_effective_prices_without_writing(
     expected = [{**key, "reason": gap} for key in (llm, tts)] if gap else []
     assert sorted(gaps, key=lambda item: item["usage_type"]) == expected
     assert snapshot() == before
+
+
+def test_audit_shared_rates_checks_routed_models_and_wildcard_overrides(
+    billing_cli_db_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_llm_routes(
+        monkeypatch,
+        {
+            "shared": ("direct", "shared"),
+            "hosted/shared": ("hosted", "shared"),
+            "direct/shared": ("direct", "shared"),
+        },
+        exclusive=True,
+    )
+    debug, preview, prod = (
+        BILL_USAGE_SCENE_DEBUG,
+        BILL_USAGE_SCENE_PREVIEW,
+        BILL_USAGE_SCENE_PROD,
+    )
+    with unit_of_work():
+        for i, (scene, provider, model, price) in enumerate(
+            [
+                # The bare model name routes to a different provider.
+                (debug, "hosted", "shared", 2),
+                (prod, "direct", "shared", 1),
+                # A free exception can replace a positive provider default.
+                (preview, "voice", "*", 2),
+                (prod, "voice", "*", 1),
+                (prod, "voice", "special", 0),
+                (preview, "voice", "free", 0),
+                (prod, "voice", "free", 0),
+            ]
+        ):
+            voice = provider == "voice"
+            dao.db.session.add(
+                CreditUsageRate(
+                    rate_bid=f"price-{i}",
+                    provider=provider,
+                    model=model,
+                    usage_scene=scene,
+                    usage_type=BILL_USAGE_TYPE_TTS if voice else BILL_USAGE_TYPE_LLM,
+                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS
+                    if voice
+                    else BILLING_METRIC_LLM_INPUT_TOKENS,
+                    credits_per_unit=Decimal(price),
+                    effective_from=now_utc() - timedelta(hours=1),
+                )
+            )
+
+    result = billing_cli_db_app.test_cli_runner().invoke(
+        args=["console", "billing", "audit-shared-rates"]
+    )
+    assert result.exit_code == 1, result.output
+    assert {
+        (g["provider"], g["model"], g["reason"])
+        for g in json.loads(result.output)["gaps"]
+    } == {
+        ("hosted", "shared", "missing"),
+        ("voice", "special", "zero"),
+    }
 
 
 def test_billing_seed_sample_exception_orders_cli_is_idempotent(
