@@ -284,7 +284,8 @@ async def test_fresh_named_answer_survives_storage_and_legacy_wire_round_trip(
 
 
 @pytest.mark.anyio
-async def test_input_without_a_hint_keeps_its_own_binding() -> None:
+@pytest.mark.parametrize("parsed", [True, False])
+async def test_input_without_a_hint_keeps_its_own_binding(parsed: bool) -> None:
     async def model(
         messages: list[ModelMessage], _info: AgentInfo
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
@@ -307,7 +308,7 @@ async def test_input_without_a_hint_keeps_its_own_binding() -> None:
                 "What is your goal?\n?[{{goal}}]\n"
                 "What comes next?\n?[{{other}} ...Your next step]"
             ),
-            parsed_controls=True,
+            parsed_controls=parsed,
         )
     )
     (request,) = [

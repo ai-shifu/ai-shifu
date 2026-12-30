@@ -1229,7 +1229,7 @@ def _copies_only_this_control(
         return True
     # An unbound tag omits the question supplied by the model. Only a
     # unique authored match can identify it without that wording.
-    shown.pop("question")
+    shown.pop("question", None)
     return copied == shown and [
         control_arguments(q)
         for q in questions
