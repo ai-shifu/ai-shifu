@@ -995,6 +995,7 @@ function useLessonConversation({
       setTrackedContentList(previous => {
         let next = previous.map(item => {
           if (!isSibling(item)) return item;
+          unconfirmedAnswersRef.current.delete(item.element_bid);
           const user_input =
             resolveRecordUserInput(saved.get(item.element_bid)) ?? '';
           return item.user_input === user_input
@@ -1113,6 +1114,17 @@ function useLessonConversation({
       let source: ReturnType<typeof getRunMessage> | null = null;
 
       const cleanupRunStreamState = (awaitingHistory = false) => {
+        // The edit may already be committed even if its terminal event was
+        // lost. Check the saved answers before classifying the next submission.
+        if (editedTurn && pendingControls.size && !awaitingHistory) {
+          pendingSiblingEditRef.current = {
+            turnBid: editedTurn,
+            pendingControls,
+            runSerial,
+            loading: false,
+          };
+          setHasRunFailed(true);
+        }
         clearRunStreamTimeout();
         clearLoadingPlaceholder();
         isStreamingRef.current = false;
@@ -1242,6 +1254,12 @@ function useLessonConversation({
                   ),
                   businessCode,
                 );
+              }
+              if (pendingControls.size) {
+                cleanupRunStreamState();
+                try {
+                  source?.close?.();
+                } catch {}
               }
               return;
             }
@@ -1514,7 +1532,10 @@ function useLessonConversation({
           }
         },
         error => {
-          if (didReachTerminal) {
+          if (
+            didReachTerminal ||
+            (pendingControls.size && sseRef.current !== source)
+          ) {
             return;
           }
           const isLatestRun = runSerial === sseRunSerialRef.current;

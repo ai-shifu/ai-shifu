@@ -4255,6 +4255,106 @@ describe('useLessonConversation stream cleanup', () => {
     },
   );
 
+  it.each([
+    'closed',
+    'transport',
+    'error',
+    'error-without-end',
+    'timeout',
+    'navigated',
+  ])(
+    'recovers a reissued question after the edit stream is interrupted (%s)',
+    async outcome => {
+      const [place, day, time] = siblingQuestions;
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [
+          { ...place, user_input: 'Park' },
+          { ...day, user_input: 'Monday' },
+          time,
+        ],
+      });
+      const params = buildBaseParams();
+      const { result, rerender } = renderHook(
+        ({ lessonId }) =>
+          useLessonConversation({ ...params, lessonId, outlineBid: lessonId }),
+        { wrapper, initialProps: { lessonId: params.lessonId } },
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const initialReads = mockGetLessonStudyRecord.mock.calls.length;
+      const send = (key: string, inputText: string) =>
+        act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+      await send('place', 'Library');
+      if (outcome === 'timeout') jest.useFakeTimers();
+      try {
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: { ...day, element_bid: 'reissued-day' },
+          });
+          if (outcome === 'timeout') {
+            jest.advanceTimersByTime(15000);
+          } else if (outcome === 'transport') {
+            activeRun?.onError(new Error('connection dropped'));
+          } else if (outcome === 'error' || outcome === 'error-without-end') {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.ERROR,
+              content: 'failed',
+            });
+            if (outcome === 'error')
+              await activeRun?.onMessage({
+                type: SSE_OUTPUT_TYPE.TEXT_END,
+                is_terminal: true,
+                content: '',
+              });
+          } else {
+            activeRun?.source.close();
+          }
+        });
+      } finally {
+        if (outcome === 'timeout') jest.useRealTimers();
+      }
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads);
+      const history = createDeferred<{ elements: typeof siblingQuestions }>();
+      mockGetLessonStudyRecord.mockReturnValue(history.promise);
+      await send('day', 'Monday');
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 1);
+      // A late transport callback must not unlock or replace the active read.
+      act(() => activeRun?.onError(new Error('late close')));
+      await send('time', 'Noon');
+      expect(result.current.isOutputInProgress).toBe(true);
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 1);
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      if (outcome === 'navigated') {
+        mockGetLessonStudyRecord.mockResolvedValueOnce({
+          elements: [{ ...day, user_input: 'Friday' }],
+        });
+        rerender({ lessonId: 'lesson-2' });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+      }
+      await act(async () => {
+        history.resolve({
+          elements: [{ ...place, user_input: 'Library' }, day, time],
+        });
+      });
+      if (outcome === 'navigated') {
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        expect(
+          result.current.items.find(item => item.element_bid === 'day')
+            ?.user_input,
+        ).toBe('Friday');
+        return;
+      }
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+    },
+  );
+
   it.each(['reissued', 'new', 'unavailable'])(
     'keeps sibling identities after a multi-question edit (%s)',
     async outcome => {
