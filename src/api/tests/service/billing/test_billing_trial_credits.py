@@ -238,8 +238,19 @@ def test_trial_bootstrap_creates_manual_order_subscription_and_expire_event_once
         assert order.payable_amount == 0
         assert order.paid_amount == 0
         assert order.paid_at is not None
+        assert order.currency == "CNY"
+        assert order.metadata_json["checkout_type"] == "trial_bootstrap"
+        assert order.metadata_json["trial_valid_days"] == 15
+        assert order.metadata_json["trial_starts_at"] == order.paid_at.isoformat()
+        assert (
+            order.metadata_json["trial_expires_at"]
+            == (order.paid_at + timedelta(days=15)).isoformat()
+        )
 
         assert subscription.product_bid == BILLING_TRIAL_PRODUCT_BID
+        assert subscription.billing_anchor_at == order.paid_at
+        assert subscription.metadata_json["trial_bootstrap"] is True
+        assert subscription.metadata_json["trial_valid_days"] == 15
         assert subscription.billing_provider == "manual"
         assert subscription.status == BILLING_SUBSCRIPTION_STATUS_ACTIVE
         assert subscription.current_period_start_at == order.paid_at
@@ -253,6 +264,30 @@ def test_trial_bootstrap_creates_manual_order_subscription_and_expire_event_once
 
         assert renewal_event.status == BILLING_RENEWAL_EVENT_STATUS_PENDING
         assert renewal_event.scheduled_at == subscription.current_period_end_at
+
+
+def test_trial_credits_expire_at_the_end_of_the_trial_period(
+    trial_billing_client: object,
+) -> None:
+    app = trial_billing_client.application
+    with app.app_context():
+        _seed_creator(user_bid="creator-trial")
+        bootstrap_new_creator_trial_credits(app, "creator-trial")
+
+        bucket = CreditWalletBucket.query.filter_by(creator_bid="creator-trial").one()
+        ledger = CreditLedgerEntry.query.filter_by(creator_bid="creator-trial").one()
+        order = BillingOrder.query.filter_by(creator_bid="creator-trial").one()
+        subscription = BillingSubscription.query.filter_by(
+            creator_bid="creator-trial"
+        ).one()
+
+        # The trial length comes from the trial offer (15 days here), not from
+        # the billing interval of the trial product.
+        trial_ends_at = order.paid_at + timedelta(days=15)
+        assert subscription.current_period_end_at == trial_ends_at
+        assert bucket.effective_from == order.paid_at
+        assert bucket.effective_to == trial_ends_at
+        assert ledger.expires_at == trial_ends_at
 
 
 def test_billing_overview_returns_granted_for_bootstrapped_trial_subscription(

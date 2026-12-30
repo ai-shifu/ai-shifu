@@ -16,6 +16,7 @@ from tests.service.billing.test_credit_notifications import (
     _enable_policy,
     _seed_bucket,
     _seed_creator,
+    _seed_credit_ledger,
     _seed_daily_consumption,
     _seed_wallet,
 )
@@ -226,6 +227,28 @@ def test_missing_grant_reference_cannot_stage_notification(
         invalid = "invalid_order"
     assert result["status"] == ("not_found" if source_bid.strip() else invalid)
     assert NotificationRecord.query.count() == 0
+
+
+def test_order_grant_notification_is_staged_for_the_owning_creator_only(
+    scan_app: Flask,
+) -> None:
+    _enable_policy(scan_app)
+    _seed_creator(scan_app)
+    # The grant ledger of an order is keyed "grant:<bill_order_bid>".
+    _seed_credit_ledger(ledger_bid="order-1")
+    foreign = notifications.stage_credit_granted_notification_for_order(
+        scan_app, creator_bid="creator-2", bill_order_bid="order-1"
+    )
+    assert foreign["status"] == "not_found"
+    assert NotificationRecord.query.count() == 0
+    staged = notifications.stage_credit_granted_notification_for_order(
+        scan_app, creator_bid="creator-1", bill_order_bid="order-1"
+    )
+    assert staged["status"] == "pending"
+    record = NotificationRecord.query.one()
+    assert record.creator_bid == "creator-1"
+    assert record.notification_type == "credit_granted"
+    assert record.source_bid == "order-1"
 
 
 @pytest.mark.parametrize("stage", ["missing_identity", "disabled", "enabled"])

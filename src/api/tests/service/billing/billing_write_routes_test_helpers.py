@@ -60,6 +60,10 @@ from flaskr.service.billing.consts import (
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
     CREDIT_SOURCE_TYPE_TOPUP,
 )
+from flaskr.service.billing.cycles import (
+    calculate_self_managed_billing_cycle_end,
+    calculate_self_managed_billing_cycle_end_after_boundary,
+)
 from flaskr.service.billing.models import (
     BillingCampaign,
     BillingCampaignProduct,
@@ -77,10 +81,6 @@ from flaskr.service.billing.preorders import mark_preorder_effective_applied
 from flaskr.service.billing.primitives import normalize_mysql_datetime
 from flaskr.service.billing.provider_state import (
     apply_billing_subscription_provider_update,
-)
-from flaskr.service.billing.queries import (
-    calculate_self_managed_billing_cycle_end,
-    calculate_self_managed_billing_cycle_end_after_boundary,
 )
 from flaskr.service.billing.subscriptions import (
     grant_paid_order_credits,

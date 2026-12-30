@@ -27,6 +27,9 @@ from .credit_notifications import (
     stage_credit_granted_notification,
     suppress_pending_expiring_notifications_for_bucket,
 )
+from .cycles import (
+    add_months as _add_months,
+)
 from .grant_results import ManualCreditGrantResult, ReferralRewardSummary
 from .models import CreditLedgerEntry, CreditWalletBucket
 from .primitives import (
@@ -41,7 +44,7 @@ from .primitives import (
 from .primitives import (
     to_decimal as _to_decimal,
 )
-from .queries import add_months as _add_months
+from .queries import load_ledger_entry_by_idempotency_key
 from .wallets import (
     _expire_credit_wallet_buckets_in_session,
     _load_or_create_credit_wallet,
@@ -167,15 +170,7 @@ def _load_existing_referral_reward_result(
     creator_bid: str,
     ledger_key: str,
 ) -> ManualCreditGrantResult | None:
-    existing_entry = (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == creator_bid,
-            CreditLedgerEntry.idempotency_key == ledger_key,
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
-    )
+    existing_entry = load_ledger_entry_by_idempotency_key(creator_bid, ledger_key)
     if existing_entry is None:
         return None
     return ManualCreditGrantResult(

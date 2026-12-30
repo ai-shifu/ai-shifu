@@ -51,7 +51,6 @@ from .consts import (
     BILLING_MODE_ONE_TIME,
     BILLING_MODE_RECURRING,
     BILLING_ORDER_STATUS_FAILED,
-    BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
@@ -75,13 +74,15 @@ from .consts import (
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
     BILLING_RENEWAL_EVENT_TYPE_RETRY,
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    BILLING_SUBSCRIPTION_STATUS_DRAFT,
     BILLING_SUBSCRIPTION_STATUS_LABELS,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
     CREDIT_USAGE_RATE_SEEDS,
 )
 from .credit_audit import audit_credit_state
+from .cycles import (
+    calculate_self_managed_billing_cycle_end,
+)
 from .daily_aggregates import (
     detect_daily_aggregate_rebuild_range,
     rebuild_daily_aggregates,
@@ -90,6 +91,7 @@ from .manual_credit_grants import (
     MANUAL_CREDIT_GRANT_SOURCES,
     grant_manual_credits_to_user,
 )
+from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import (
     BillingDailyUsageMetric,
     BillingOrder,
@@ -122,7 +124,7 @@ from .provider_price_mappings import (
     validate_provider_price_mapping_by_bid,
 )
 from .queries import (
-    calculate_self_managed_billing_cycle_end,
+    load_plan_product_by_bid,
     load_primary_active_subscription,
 )
 from .renewal import retry_billing_renewal_event, run_billing_renewal_event
@@ -2196,7 +2198,7 @@ def grant_billing_plan_by_identify(
                     "email": aggregate.email,
                     "mobile": aggregate.mobile,
                 }
-            current_product = _load_plan_product_by_bid(
+            current_product = load_plan_product_by_bid(
                 existing_subscription.product_bid
             )
             if not is_self_managed_billing_provider(
@@ -2261,22 +2263,12 @@ def grant_billing_plan_by_identify(
             order_metadata["note"] = normalized_note
 
         if existing_subscription is None:
-            subscription = BillingSubscription(
+            subscription = build_manual_subscription(
                 subscription_bid=generate_id(current_app),
                 creator_bid=aggregate.user_bid,
                 product_bid=product.product_bid,
-                status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
-                billing_provider=MANUAL_PROVIDER,
-                provider_subscription_id="",
-                provider_customer_id="",
-                billing_anchor_at=granted_at,
-                current_period_start_at=granted_at,
-                current_period_end_at=cycle_end_at,
-                grace_period_end_at=None,
-                cancel_at_period_end=0,
-                next_product_bid="",
-                last_renewed_at=None,
-                last_failed_at=None,
+                period_start_at=granted_at,
+                period_end_at=cycle_end_at,
                 metadata_json=subscription_metadata,
             )
         else:
@@ -2293,19 +2285,13 @@ def grant_billing_plan_by_identify(
         db.session.add(subscription)
         db.session.flush()
 
-        order = BillingOrder(
+        order = build_manual_paid_order(
             bill_order_bid=generate_id(current_app),
             creator_bid=aggregate.user_bid,
             order_type=order_type,
             product_bid=product.product_bid,
             subscription_bid=subscription.subscription_bid,
             currency=product.currency,
-            payable_amount=0,
-            paid_amount=0,
-            payment_provider=MANUAL_PROVIDER,
-            channel=MANUAL_PROVIDER,
-            provider_reference_id="",
-            status=BILLING_ORDER_STATUS_PAID,
             paid_at=granted_at,
             metadata_json=order_metadata,
         )
@@ -2618,22 +2604,6 @@ def _load_active_plan_product(
         return None
 
     return query.order_by(BillingProduct.id.desc()).first()
-
-
-def _load_plan_product_by_bid(product_bid: str) -> BillingProduct | None:
-    normalized_product_bid = str(product_bid or "").strip()
-    if not normalized_product_bid:
-        return None
-
-    return (
-        BillingProduct.query.filter(
-            BillingProduct.deleted == 0,
-            BillingProduct.product_bid == normalized_product_bid,
-            BillingProduct.product_type == BILLING_PRODUCT_TYPE_PLAN,
-        )
-        .order_by(BillingProduct.id.desc())
-        .first()
-    )
 
 
 def _parse_effective_to_option(raw_value: str) -> datetime:

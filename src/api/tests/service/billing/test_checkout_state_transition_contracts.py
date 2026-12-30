@@ -33,7 +33,7 @@ from flaskr.service.billing.models import (
     CreditWalletBucket,
 )
 from flaskr.service.billing.subscriptions import grant_paid_order_credits
-from flaskr.service.common.models import AppError
+from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.order.models import AlipayOrder, StripeOrder, WechatPayOrder
 from flaskr.service.order.payment_providers.base import (
     PaymentNotificationResult,
@@ -391,6 +391,27 @@ def test_native_sync_persists_provider_evidence_and_expires_uncreated_orders(
                 == 1
             )
         dispatch.assert_called_once()
+
+
+@pytest.mark.parametrize("gate", ["owner", "missing"])
+def test_sync_reports_an_order_of_another_creator_as_not_found(
+    gate: str, app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = Mock()
+    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    with app.app_context():
+        order, _, _ = _seed()
+        with pytest.raises(AppError) as exc_info:
+            checkout.sync_billing_order(
+                app,
+                "other" if gate == "owner" else order.creator_bid,
+                "absent" if gate == "missing" else order.bill_order_bid,
+                {},
+            )
+        db.session.expire_all()
+        assert exc_info.value.code == ERROR_CODE["server.order.orderNotFound"]
+        assert order.status == BILLING_ORDER_STATUS_PENDING
+        assert provider.mock_calls == []
 
 
 @pytest.mark.parametrize("gate", ["owner", "paid", "expired", "missing-product"])

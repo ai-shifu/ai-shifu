@@ -25,6 +25,9 @@ from flaskr.service.billing.consts import (
     CREDIT_LEDGER_ENTRY_TYPE_GRANT,
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
 )
+from flaskr.service.billing.cycles import (
+    calculate_self_managed_billing_cycle_end_after_boundary,
+)
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
@@ -35,9 +38,6 @@ from flaskr.service.billing.models import (
     CreditWalletBucket,
 )
 from flaskr.service.billing.primitives import normalize_mysql_datetime
-from flaskr.service.billing.queries import (
-    calculate_self_managed_billing_cycle_end_after_boundary,
-)
 from flaskr.service.billing.referral_plan_rewards import (
     ReferralPlanRewardRequest,
     grant_referral_plan_reward,
@@ -109,7 +109,17 @@ def _request(reward_bid: str = "ref-reward-billing-1") -> ReferralPlanRewardRequ
 def test_referral_plan_reward_creates_manual_paid_order_and_credits(
     referral_billing_app: Flask,
 ) -> None:
+    with referral_billing_app.app_context():
+        # Every catalog fixture is priced in CNY; a different currency shows
+        # that the order takes it from the plan and not from a default.
+        BillingProduct.query.filter_by(
+            product_bid="bill-product-plan-monthly-pro"
+        ).update({"currency": "USD"})
+        dao.db.session.commit()
+
+    granted_from = now_utc() - timedelta(seconds=1)
     result = grant_referral_plan_reward(referral_billing_app, request=_request())
+    granted_until = now_utc() + timedelta(seconds=1)
     second = grant_referral_plan_reward(referral_billing_app, request=_request())
 
     assert result.reused_existing_reward is False
@@ -135,9 +145,15 @@ def test_referral_plan_reward_creates_manual_paid_order_and_credits(
         assert order.metadata_json["checkout_type"] == "referral_invitation_reward"
         assert order.metadata_json["campaign_bid"] == "ref-campaign-billing"
         assert order.metadata_json["reward_rule_bid"] == "ref-rule-billing"
+        assert granted_from <= order.paid_at <= granted_until
+        assert order.currency == "USD"
 
         assert subscription.status == BILLING_SUBSCRIPTION_STATUS_ACTIVE
         assert subscription.product_bid == "bill-product-plan-monthly-pro"
+        assert subscription.billing_anchor_at == order.paid_at
+        assert subscription.metadata_json["referral_invitation_reward"] is True
+        assert subscription.metadata_json["campaign_bid"] == "ref-campaign-billing"
+        assert subscription.metadata_json["reward_rule_bid"] == "ref-rule-billing"
         assert subscription.current_period_start_at == order.paid_at
         assert (
             subscription.current_period_end_at.isoformat()

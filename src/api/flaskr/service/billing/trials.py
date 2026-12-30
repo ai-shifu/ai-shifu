@@ -24,10 +24,8 @@ from .consts import (
     BILLING_CHECKOUT_TYPE_TRIAL_BOOTSTRAP,
     BILLING_LEGACY_NEW_CREATOR_TRIAL_PROGRAM_CODE,
     BILLING_METADATA_CHECKOUT_TYPE_KEY,
-    BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_PRODUCT_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_DRAFT,
     BILLING_TRIAL_PRODUCT_BID,
     BILLING_TRIAL_PRODUCT_CODE,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
@@ -45,8 +43,8 @@ from .credit_notifications import (
     stage_credit_granted_notification_for_order as _stage_credit_granted_notification_for_order,
 )
 from .dtos import BillingTrialOfferDTO, BillingTrialWelcomeAckDTO
+from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import BillingOrder, BillingProduct, BillingSubscription, CreditLedgerEntry
-from .payment_policy import MANUAL_PROVIDER
 from .primitives import coerce_bool as _coerce_bool
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
 from .primitives import get_billing_credit_precision as _get_billing_credit_precision
@@ -56,6 +54,7 @@ from .primitives import normalize_json_object as _normalize_json_object
 from .primitives import normalize_mysql_datetime as _normalize_mysql_datetime
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import safe_to_positive_int as _safe_to_positive_int
+from .queries import load_creator_billing_order
 from .subscriptions import grant_paid_order_credits as _grant_paid_order_credits
 
 if TYPE_CHECKING:
@@ -436,37 +435,21 @@ def _bootstrap_trial_subscription(
         }
     ).to_metadata_json()
 
-    subscription = BillingSubscription(
+    subscription = build_manual_subscription(
         subscription_bid=_build_trial_subscription_bid(creator_bid),
         creator_bid=creator_bid,
         product_bid=product_bid,
-        status=BILLING_SUBSCRIPTION_STATUS_DRAFT,
-        billing_provider=MANUAL_PROVIDER,
-        provider_subscription_id="",
-        provider_customer_id="",
-        billing_anchor_at=now,
-        current_period_start_at=now,
-        current_period_end_at=expires_at,
-        grace_period_end_at=None,
-        cancel_at_period_end=0,
-        next_product_bid="",
-        last_renewed_at=None,
-        last_failed_at=None,
+        period_start_at=now,
+        period_end_at=expires_at,
         metadata_json=subscription_metadata,
     )
-    order = BillingOrder(
+    order = build_manual_paid_order(
         bill_order_bid=_build_trial_order_bid(creator_bid),
         creator_bid=creator_bid,
         order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_START,
         product_bid=product_bid,
         subscription_bid=subscription.subscription_bid,
         currency=str(_trial_product_field(product_ref, "currency", "CNY")),
-        payable_amount=0,
-        paid_amount=0,
-        payment_provider=MANUAL_PROVIDER,
-        channel=MANUAL_PROVIDER,
-        provider_reference_id="",
-        status=BILLING_ORDER_STATUS_PAID,
         paid_at=now,
         metadata_json=order_metadata,
     )
@@ -503,15 +486,8 @@ def _enqueue_trial_credit_notification(app: Flask, creator_bid: str) -> None:
     if not normalized_creator_bid:
         return
     with app_context_scope(app):
-        order = (
-            BillingOrder.query.filter(
-                BillingOrder.deleted == 0,
-                BillingOrder.creator_bid == normalized_creator_bid,
-                BillingOrder.bill_order_bid
-                == _build_trial_order_bid(normalized_creator_bid),
-            )
-            .order_by(BillingOrder.id.desc())
-            .first()
+        order = load_creator_billing_order(
+            normalized_creator_bid, _build_trial_order_bid(normalized_creator_bid)
         )
         metadata = order.metadata_json if order is not None else {}
         stored_notification_bids = (

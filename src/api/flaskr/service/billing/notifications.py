@@ -41,6 +41,7 @@ from .primitives import normalize_bid as _normalize_bid
 from .queries import (
     extract_resolved_order_cycle_end_at as _extract_resolved_order_cycle_end_at,
 )
+from .queries import load_billing_order_by_bid
 from .queries import (
     load_subscription_by_bid as _load_subscription_by_bid,
 )
@@ -294,14 +295,7 @@ def requeue_subscription_purchase_sms(
         return _build_result("invalid_bill_order_bid", enqueued=False)
 
     with app.app_context():
-        order = (
-            BillingOrder.query.filter(
-                BillingOrder.deleted == 0,
-                BillingOrder.bill_order_bid == normalized_bill_order_bid,
-            )
-            .order_by(BillingOrder.id.desc())
-            .first()
-        )
+        order = load_billing_order_by_bid(normalized_bill_order_bid)
         if order is None:
             return _build_result(
                 "not_found",

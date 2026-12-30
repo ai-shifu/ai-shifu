@@ -109,6 +109,7 @@ from .queries import (
 from .queries import (
     load_admin_creator_bids as _load_admin_creator_bids,
 )
+from .queries import load_billing_order_by_bid, load_credit_wallet
 from .queries import (
     load_current_subscription as _load_current_subscription,
 )
@@ -669,14 +670,7 @@ def build_billing_overview(
             normalized_creator_bid,
             trigger="billing_overview",
         )
-        wallet = (
-            CreditWallet.query.filter(
-                CreditWallet.deleted == 0,
-                CreditWallet.creator_bid == normalized_creator_bid,
-            )
-            .order_by(CreditWallet.id.desc())
-            .first()
-        )
+        wallet = load_credit_wallet(normalized_creator_bid)
         subscription = _load_current_subscription(normalized_creator_bid)
 
         wallet_payload = _serialize_wallet(wallet)
@@ -1457,14 +1451,7 @@ def get_operator_credit_order_detail(
         raise_param_error("bill_order_bid")
 
     with app.app_context():
-        row = (
-            BillingOrder.query.filter(
-                BillingOrder.deleted == 0,
-                BillingOrder.bill_order_bid == normalized_bill_order_bid,
-            )
-            .order_by(BillingOrder.id.desc())
-            .first()
-        )
+        row = load_billing_order_by_bid(normalized_bill_order_bid)
         if row is None:
             raise_error("server.order.orderNotFound")
 

@@ -30,6 +30,9 @@ from flaskr.service.billing.consts import (
     BILLING_TRIAL_PRODUCT_BID,
     CREDIT_USAGE_RATE_SEEDS,
 )
+from flaskr.service.billing.cycles import (
+    calculate_self_managed_billing_cycle_end,
+)
 from flaskr.service.billing.models import (
     BillingDailyUsageMetric,
     BillingOrder,
@@ -42,7 +45,6 @@ from flaskr.service.billing.models import (
     CreditWallet,
     CreditWalletBucket,
 )
-from flaskr.service.billing.queries import calculate_self_managed_billing_cycle_end
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.config.models import Config
 from flaskr.service.shifu.models import AiCourseAuth
@@ -881,8 +883,13 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
     )
 
     with billing_cli_db_app.app_context():
+        # Every catalog fixture is priced in CNY; a different currency shows
+        # that the order takes it from the plan and not from a default.
         dao.db.session.add_all(
-            build_bill_products(product_bids=["bill-product-plan-monthly"])
+            build_bill_products(
+                product_bids=["bill-product-plan-monthly"],
+                overrides_by_bid={"bill-product-plan-monthly": {"currency": "USD"}},
+            )
         )
         _seed_billing_cli_user(
             billing_cli_db_app,
@@ -893,6 +900,7 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
         )
         dao.db.session.commit()
 
+    granted_from = now_utc() - timedelta(seconds=1)
     result = runner.invoke(
         args=[
             "console",
@@ -906,6 +914,7 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
             "ops grant",
         ]
     )
+    granted_until = now_utc() + timedelta(seconds=1)
 
     payload = json.loads(result.output)
     assert result.exit_code == 0
@@ -949,6 +958,12 @@ def test_billing_grant_plan_cli_grants_manual_plan_by_phone_identify(
         product = BillingProduct.query.filter_by(
             product_code="creator-plan-monthly"
         ).one()
+        assert granted_from <= order.paid_at <= granted_until
+        assert order.currency == product.currency == "USD"
+        assert subscription.billing_anchor_at == order.paid_at
+        assert subscription.metadata_json["manual_grant"] is True
+        assert subscription.metadata_json["manual_grant_source"] == "cli"
+        assert subscription.metadata_json["manual_grant_note"] == "ops grant"
         expected_period_end_at = calculate_self_managed_billing_cycle_end(
             product,
             cycle_start_at=order.paid_at,

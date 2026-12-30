@@ -68,6 +68,15 @@ from .cycle_transitions import (
 from .cycle_transitions import (
     resolve_order_effective_to as _resolve_order_effective_to,
 )
+from .cycles import (
+    calculate_billing_cycle_end as _calc_provider_cycle_end,
+)
+from .cycles import (
+    calculate_self_managed_billing_cycle_end as _calc_self_managed_cycle_end,
+)
+from .cycles import (
+    calculate_self_managed_billing_cycle_end_after_boundary as _calc_self_managed_cycle_end_after_boundary,
+)
 from .models import (
     BillingOrder,
     BillingProduct,
@@ -111,19 +120,14 @@ from .primitives import normalize_json_value as _normalize_json_value
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
 from .queries import (
-    calculate_billing_cycle_end as _calc_provider_cycle_end,
-)
-from .queries import (
-    calculate_self_managed_billing_cycle_end as _calc_self_managed_cycle_end,
-)
-from .queries import (
-    calculate_self_managed_billing_cycle_end_after_boundary as _calc_self_managed_cycle_end_after_boundary,
-)
-from .queries import (
     extract_order_metadata_datetime as _extract_order_metadata_datetime,
 )
 from .queries import (
     load_billing_product_by_bid as _load_billing_product_by_bid,
+)
+from .queries import (
+    load_credit_bucket_by_bid,
+    load_ledger_entry_by_idempotency_key,
 )
 from .queries import (
     load_latest_subscription_renewal_order as _load_latest_subscription_renewal_order,
@@ -170,6 +174,7 @@ from .serializers import serialize_subscription as _serialize_subscription
 from .value_objects import JsonObjectMap
 from .wallets import (
     load_or_create_credit_bucket_by_category,
+    load_or_create_credit_wallet,
     load_primary_credit_bucket_by_category,
     persist_credit_wallet_snapshot,
     refresh_credit_wallet_snapshot,
@@ -1008,7 +1013,7 @@ def _activate_subscription_for_paid_order(
             metadata.pop("active_cycle_order_bid", None)
             subscription.metadata_json = metadata
         if order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL:
-            wallet = _load_or_create_credit_wallet(app, order.creator_bid)
+            wallet = load_or_create_credit_wallet(app, order.creator_bid)
             refresh_credit_wallet_snapshot(wallet, snapshot_at=effective_from)
             persist_credit_wallet_snapshot(
                 wallet,
@@ -1170,7 +1175,7 @@ def _repair_existing_paid_order_grant_bucket(
     bucket.updated_at = now
     db.session.add(bucket)
 
-    wallet = _load_or_create_credit_wallet(app, order.creator_bid)
+    wallet = load_or_create_credit_wallet(app, order.creator_bid)
     refresh_credit_wallet_snapshot(
         wallet,
         snapshot_at=now if is_reserved_grant else effective_from or now,
@@ -1208,14 +1213,8 @@ def _expire_credit_bucket_balance_for_transition(
         return Decimal(0)
 
     idempotency_key = f"cycle_expire:{order.bill_order_bid}"
-    existing_entry = (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == order.creator_bid,
-            CreditLedgerEntry.idempotency_key == idempotency_key,
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
+    existing_entry = load_ledger_entry_by_idempotency_key(
+        order.creator_bid, idempotency_key
     )
     if existing_entry is not None:
         return Decimal(0)
@@ -1378,14 +1377,7 @@ def _void_reserved_subscription_grant_for_order(
 
     bucket = None
     if _normalize_bid(grant_entry.wallet_bucket_bid):
-        bucket = (
-            CreditWalletBucket.query.filter(
-                CreditWalletBucket.deleted == 0,
-                CreditWalletBucket.wallet_bucket_bid == grant_entry.wallet_bucket_bid,
-            )
-            .order_by(CreditWalletBucket.id.desc())
-            .first()
-        )
+        bucket = load_credit_bucket_by_bid(grant_entry.wallet_bucket_bid)
     if bucket is None:
         bucket = load_primary_credit_bucket_by_category(
             order.creator_bid,
@@ -1423,7 +1415,7 @@ def _void_reserved_subscription_grant_for_order(
     grant_entry.updated_at = now
     db.session.add(grant_entry)
 
-    wallet = _load_or_create_credit_wallet(app, order.creator_bid)
+    wallet = load_or_create_credit_wallet(app, order.creator_bid)
     refresh_credit_wallet_snapshot(wallet)
     persist_credit_wallet_snapshot(
         wallet,
@@ -1451,14 +1443,7 @@ def _void_reserved_campaign_bonus_grant_for_order(
     if not _normalize_bid(grant_entry.wallet_bucket_bid):
         return False
 
-    bucket = (
-        CreditWalletBucket.query.filter(
-            CreditWalletBucket.deleted == 0,
-            CreditWalletBucket.wallet_bucket_bid == grant_entry.wallet_bucket_bid,
-        )
-        .order_by(CreditWalletBucket.id.desc())
-        .first()
-    )
+    bucket = load_credit_bucket_by_bid(grant_entry.wallet_bucket_bid)
     if bucket is None:
         return False
 
@@ -1485,7 +1470,7 @@ def _void_reserved_campaign_bonus_grant_for_order(
     grant_entry.updated_at = now
     db.session.add(grant_entry)
 
-    wallet = _load_or_create_credit_wallet(app, order.creator_bid)
+    wallet = load_or_create_credit_wallet(app, order.creator_bid)
     refresh_credit_wallet_snapshot(wallet)
     persist_credit_wallet_snapshot(
         wallet,
@@ -1666,14 +1651,8 @@ def _grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
     )
 
     idempotency_key = f"grant:{order.bill_order_bid}"
-    existing_entry = (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == order.creator_bid,
-            CreditLedgerEntry.idempotency_key == idempotency_key,
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
+    existing_entry = load_ledger_entry_by_idempotency_key(
+        order.creator_bid, idempotency_key
     )
     if existing_entry is not None:
         _activate_subscription_for_paid_order(app, order)
@@ -1691,7 +1670,7 @@ def _grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
         )
         return False
 
-    wallet = _load_or_create_credit_wallet(app, order.creator_bid)
+    wallet = load_or_create_credit_wallet(app, order.creator_bid)
 
     bucket, reserve_grant = _upsert_paid_order_credit_bucket(
         app,
@@ -1789,19 +1768,13 @@ def _grant_paid_campaign_bonus_credits(
         return False
 
     idempotency_key = f"grant:campaign_bonus:{order.bill_order_bid}"
-    existing_entry = (
-        CreditLedgerEntry.query.filter(
-            CreditLedgerEntry.deleted == 0,
-            CreditLedgerEntry.creator_bid == order.creator_bid,
-            CreditLedgerEntry.idempotency_key == idempotency_key,
-        )
-        .order_by(CreditLedgerEntry.id.desc())
-        .first()
+    existing_entry = load_ledger_entry_by_idempotency_key(
+        order.creator_bid, idempotency_key
     )
     if existing_entry is not None:
         return False
 
-    wallet = _load_or_create_credit_wallet(app, order.creator_bid)
+    wallet = load_or_create_credit_wallet(app, order.creator_bid)
     resolved_effective_to = effective_to or _resolve_credit_bucket_effective_to(
         order=order,
         product=product,
@@ -1919,33 +1892,6 @@ def _resolve_credit_grant_context(order: BillingOrder) -> CreditGrantContext | N
             grant_reason="topup",
         )
     return None
-
-
-def _load_or_create_credit_wallet(app: Flask, creator_bid: str) -> CreditWallet:
-    wallet = (
-        CreditWallet.query.filter(
-            CreditWallet.deleted == 0,
-            CreditWallet.creator_bid == creator_bid,
-        )
-        .order_by(CreditWallet.id.desc())
-        .first()
-    )
-    if wallet is not None:
-        return wallet
-
-    wallet = CreditWallet(
-        wallet_bid=generate_id(app),
-        creator_bid=creator_bid,
-        available_credits=Decimal(0),
-        reserved_credits=Decimal(0),
-        lifetime_granted_credits=Decimal(0),
-        lifetime_consumed_credits=Decimal(0),
-        last_settled_usage_id=0,
-        version=0,
-    )
-    db.session.add(wallet)
-    db.session.flush()
-    return wallet
 
 
 def _resolve_credit_bucket_effective_to(

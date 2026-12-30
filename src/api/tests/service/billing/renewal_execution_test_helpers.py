@@ -18,6 +18,10 @@ from flaskr.service.billing.consts import (
     CREDIT_LEDGER_ENTRY_TYPE_GRANT,
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
 )
+from flaskr.service.billing.cycles import (
+    calculate_self_managed_billing_cycle_end,
+    calculate_self_managed_billing_cycle_end_after_boundary,
+)
 from flaskr.service.billing.models import (
     BillingProduct,
     BillingRenewalEvent,
@@ -25,10 +29,6 @@ from flaskr.service.billing.models import (
     CreditLedgerEntry,
     CreditWallet,
     CreditWalletBucket,
-)
-from flaskr.service.billing.queries import (
-    calculate_self_managed_billing_cycle_end,
-    calculate_self_managed_billing_cycle_end_after_boundary,
 )
 from flaskr.util.datetime import now_utc
 
