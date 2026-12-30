@@ -17,6 +17,7 @@ from markdownflow.engine import (
     InteractionRequest,
     InteractionResponseTurn,
     InteractionSpec,
+    MessageTurn,
     Option,
     ScriptBundle,
     Session,
@@ -571,6 +572,37 @@ async def test_prose_counts_when_the_call_reuses_a_rejected_call_id() -> None:
     events = [e async for e in engine.run_turn(session)]
     assert calls == 2
     assert _said(events) == "Paper bends easily when flat.\n\nWhy?"
+    assert len([e for e in events if isinstance(e, InteractionRequest)]) == 1
+
+
+@pytest.mark.anyio
+async def test_a_reply_to_a_learner_message_does_not_show_a_control_alone() -> None:
+    calls = 0
+
+    async def model(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            (retry,) = _retries(messages)
+            assert "without writing anything in this turn" in retry
+            yield "Paper is pressed plant fibre.\n\nWhy?"
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(SPEC), tool_call_id=f"why-{calls}"
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(
+        _parsed("Show the paper.\n?[{{Why?}} ...Explain]")
+    )
+    events = [
+        e async for e in engine.run_turn(session, MessageTurn(text="What is paper?"))
+    ]
+    assert calls == 2
+    assert _said(events) == "Paper is pressed plant fibre.\n\nWhy?"
     assert len([e for e in events if isinstance(e, InteractionRequest)]) == 1
 
 

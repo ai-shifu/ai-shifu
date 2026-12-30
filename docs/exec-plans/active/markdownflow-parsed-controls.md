@@ -2,7 +2,7 @@
 title: Hand Authored Controls to the Model Already Parsed
 status: in-progress
 owner_surface: learner
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-30
 canonical: false
 ---
 
@@ -242,6 +242,13 @@ parser.
   place. An explicit retry of the original question keeps its key. Translate
   required details together when teaching in another language. Keep model
   selection, tool validation, repair limits and the evaluation catalog fixed.
+- 2026-12-30: Keep deriving a session's form from its script on every turn
+  instead of saving the outcome. Editor debug can replace the script of a
+  session in progress and rewrites the first message from it, so the prompt
+  and that message change together only while both come from the same
+  reading. The cost is bounded: a later release that changes which scripts
+  can be rendered moves a lesson in progress to the notation prompt while its
+  first message keeps the tags, until that lesson is restarted.
 
 ## Outcomes & Retrospective
 
