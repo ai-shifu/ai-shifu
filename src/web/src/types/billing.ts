@@ -635,6 +635,7 @@ export type AdminBillingFocusTeacherItem = {
   production_credits_30d: number;
   debug_preview_credits_30d: number;
   total_credits_30d: number;
+  scene_credits_30d?: Partial<Record<BillingUsageScene, number>>;
   production_ratio_30d: number;
   latest_usage_at: string | null;
   attention_reasons: AdminBillingFocusAttentionReason[];

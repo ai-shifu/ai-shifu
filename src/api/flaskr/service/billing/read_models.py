@@ -17,10 +17,8 @@ from flaskr.service.common.pagination import (
 )
 from flaskr.service.metering.api import reporting_scene
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_TRYOUT,
-    normalize_usage_scene,
     usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
@@ -1611,8 +1609,7 @@ def build_admin_billing_focus_teachers_page(
                     "credits_30d": Decimal(0),
                     "record_count_7d": 0,
                     "active_days_7d": set(),
-                    "production_credits_30d": Decimal(0),
-                    "debug_preview_credits_30d": Decimal(0),
+                    "scene_credits_30d": {},
                     "total_credits_30d": Decimal(0),
                     "latest_usage_at": None,
                 },
@@ -1629,11 +1626,10 @@ def build_admin_billing_focus_teachers_page(
 
             item["credits_30d"] += credit_amount
             item["total_credits_30d"] += credit_amount
-            scene = normalize_usage_scene(row.usage_scene, default=-1)
-            if scene == BILL_USAGE_SCENE_LEARN:
-                item["production_credits_30d"] += credit_amount
-            elif scene in (BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_SCENE_PREVIEW):
-                item["debug_preview_credits_30d"] += credit_amount
+            scene = usage_scene_name(row.usage_scene)
+            if scene:
+                by_scene = item["scene_credits_30d"]
+                by_scene[scene] = by_scene.get(scene, Decimal(0)) + credit_amount
 
             if latest_usage_at is not None and (
                 item["latest_usage_at"] is None
@@ -1655,8 +1651,13 @@ def build_admin_billing_focus_teachers_page(
             credits_prev_7d = stats["credits_prev_7d"]
             credits_30d = stats["credits_30d"]
             total_credits_30d = stats["total_credits_30d"]
-            production_credits_30d = stats["production_credits_30d"]
-            debug_preview_credits_30d = stats["debug_preview_credits_30d"]
+            by_scene = stats["scene_credits_30d"]
+            # Preserve the two legacy API fields and their denominator while
+            # showing all seven purposes in the breakdown.
+            production_credits_30d = by_scene.get("learn", Decimal(0))
+            debug_preview_credits_30d = by_scene.get(
+                "tryout", Decimal(0)
+            ) + by_scene.get("preview", Decimal(0))
             record_count_7d = int(stats["record_count_7d"] or 0)
             active_days_7d = len(stats["active_days_7d"])
 
@@ -1709,6 +1710,10 @@ def build_admin_billing_focus_teachers_page(
                         debug_preview_credits_30d
                     ),
                     total_credits_30d=credit_decimal_to_number(total_credits_30d),
+                    scene_credits_30d={
+                        scene: credit_decimal_to_number(amount)
+                        for scene, amount in by_scene.items()
+                    },
                     production_ratio_30d=round(float(production_ratio_30d), 4),
                     latest_usage_at=stats["latest_usage_at"],
                     attention_reasons=_sort_admin_billing_focus_attention_reasons(

@@ -752,6 +752,7 @@ class AdminBillingFocusTeacherDTO(BillingBaseDTO):
     production_credits_30d: int | float = 0
     debug_preview_credits_30d: int | float = 0
     total_credits_30d: int | float = 0
+    scene_credits_30d: dict[str, int | float] = Field(default_factory=dict)
     production_ratio_30d: int | float = 0
     latest_usage_at: datetime | None = None
     attention_reasons: list[str] = Field(default_factory=list)

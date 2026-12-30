@@ -21,6 +21,8 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
+    USAGE_SCENE_NAMES,
+    usage_scene_name,
 )
 
 from tests.common.fixtures.bill_products import build_billing_product
@@ -188,6 +190,11 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
         ("3", "0", 3, BILL_USAGE_SCENE_DEBUG, {"sustained_activity"}),
         ("0", "0", 1, BILL_USAGE_SCENE_DEBUG, set()),
         ("1", "0", 1, BILL_USAGE_SCENE_PROD, set()),
+        *(
+            ("8", "4", 1, scene, {"high_consumption"})
+            for scene, name in USAGE_SCENE_NAMES.items()
+            if name in {"profile", "publish", "gateway", "system"}
+        ),
     ],
 )
 def test_focus_teacher_attention_rules_use_current_and_previous_windows(
@@ -252,6 +259,8 @@ def test_focus_teacher_attention_rules_use_current_and_previous_windows(
         assert set(item.attention_reasons) == expected
         assert item.credits_7d == Decimal(current)
         assert item.credits_30d == Decimal(current) + Decimal(previous)
+        assert item.scene_credits_30d == {usage_scene_name(scene): item.credits_30d}
+        assert sum(item.scene_credits_30d.values()) == item.total_credits_30d
         assert item.active_days_7d == active_days
         assert item.latest_usage_at == clock.replace(hour=0)
         assert item.production_ratio_30d == (1 if scene == BILL_USAGE_SCENE_PROD else 0)
