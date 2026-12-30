@@ -10,6 +10,7 @@ import {
   resolveBillingProductPayableAmount,
   resolveFirstAvailableBillingProvider,
 } from '@/lib/billing';
+import { buildBillingTopupCheckoutKey } from '@/lib/billing-checkout';
 import type {
   BillingPlan,
   BillingProvider,
@@ -155,7 +156,7 @@ export function BillingOverviewShowcase({
                 wechatpayAvailable,
               );
               const checkoutKey = provider
-                ? `topup:${provider}:${product.product_bid}`
+                ? buildBillingTopupCheckoutKey(provider, product.product_bid)
                 : '';
 
               return (

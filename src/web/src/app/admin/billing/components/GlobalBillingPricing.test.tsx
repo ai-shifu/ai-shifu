@@ -1285,4 +1285,35 @@ describe('GlobalBillingPricing', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('Choose plan')).not.toBeInTheDocument();
   });
+
+  test('opens the Stripe checkout again from the transition state', async () => {
+    const user = userEvent.setup();
+    mockCheckoutSubscription.mockResolvedValue({
+      bill_order_bid: 'order-growth',
+      provider: 'stripe',
+      payment_mode: 'subscription',
+      status: 'pending',
+      redirect_url: 'https://checkout.stripe.test/growth',
+    });
+    renderPricing();
+
+    const growth = await screen.findByTestId('global-plan-growth');
+    await act(async () => {
+      await user.click(
+        within(growth).getByRole('button', { name: 'Choose plan' }),
+      );
+    });
+    expect(mockOpenBillingCheckoutUrl).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await user.click(
+        screen.getByRole('button', { name: 'Open checkout again' }),
+      );
+    });
+
+    expect(mockOpenBillingCheckoutUrl).toHaveBeenCalledTimes(2);
+    expect(mockOpenBillingCheckoutUrl).toHaveBeenLastCalledWith(
+      'https://checkout.stripe.test/growth',
+    );
+  });
 });
