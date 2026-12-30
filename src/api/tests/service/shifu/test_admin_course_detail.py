@@ -18,7 +18,6 @@ from flaskr.service.billing.consts import (
     CREDIT_ROUNDING_MODE_CEIL,
     CREDIT_SOURCE_TYPE_USAGE,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
-    TTS_REQUEST_SEED_BID,
 )
 from flaskr.service.billing.models import CreditLedgerEntry, CreditUsageRate
 from flaskr.service.common.models import ERROR_CODE, AppError
@@ -1095,7 +1094,7 @@ def test_admin_operation_course_detail_route_returns_latest_detail(
 @pytest.mark.parametrize(
     ("request_price", "output_price", "tts_range", "listen_range"),
     [
-        pytest.param(None, "1", (27, 33), (74, 118), id="seed-defers-to-output"),
+        pytest.param(None, "1", (27, 33), (74, 118), id="character-price"),
         pytest.param("0", "1", (0, 0), (47, 85), id="free-request"),
         pytest.param(None, "0", (0, 0), (47, 85), id="free-output-before-paid-input"),
         pytest.param("2", "1", (4, 4), (51, 89), id="one-request-per-lesson"),
@@ -1237,15 +1236,6 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
             model="*",
             billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
             credits_per_unit="1",
-            effective_from=datetime(2026, 1, 1, 0, 0, 0),
-        )
-        _seed_credit_usage_rate(
-            rate_bid=TTS_REQUEST_SEED_BID,
-            usage_type=BILL_USAGE_TYPE_TTS,
-            provider="*",
-            model="*",
-            billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
-            credits_per_unit="0",
             effective_from=datetime(2026, 1, 1, 0, 0, 0),
         )
         for metric, price in (

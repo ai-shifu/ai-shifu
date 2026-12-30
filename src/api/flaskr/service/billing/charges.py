@@ -26,7 +26,6 @@ from .consts import (
     CREDIT_ROUNDING_MODE_ROUND,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
     RENAMED_LLM_BILLING_PROVIDERS,
-    TTS_REQUEST_SEED_BID,
 )
 from .models import CreditUsageRate
 from .primitives import (
@@ -233,53 +232,23 @@ def build_usage_metric_charges(
     rate_cache: _RateCache | None = None,
 ) -> list[UsageMetricCharge]:
     """Price recorded usage and estimates against the same effective windows."""
-    amounts = usage_metric_amounts(usage)
-    if int(usage.usage_type or 0) == BILL_USAGE_TYPE_LLM:
-        charges = []
-        for metric, amount in amounts.items():
-            charge = build_metric_charge(
-                usage,
-                billing_metric=metric,
-                raw_amount=amount,
-                settlement_at=settlement_at,
-                rate_cache=rate_cache,
-            )
-            if charge is not None:
-                charges.append(charge)
-        return charges
-
-    if int(usage.usage_type or 0) == BILL_USAGE_TYPE_TTS:
-        request = None
-        rate = _load_usage_rate_cached(
-            usage=usage,
-            billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
+    charges: list[UsageMetricCharge] = []
+    for metric, amount in usage_metric_amounts(usage).items():
+        charge = build_metric_charge(
+            usage,
+            billing_metric=metric,
+            raw_amount=amount,
             settlement_at=settlement_at,
             rate_cache=rate_cache,
         )
-        if rate is not None:
-            request = _charge_for_rate(rate, BILLING_METRIC_TTS_REQUEST_COUNT, 1)
-            # Only the zero bootstrap wildcard defers to character pricing.
-            # An explicit free request still takes precedence.
-            if not (
-                rate.rate_bid == TTS_REQUEST_SEED_BID
-                and rate.provider == rate.model == "*"
-                and request.credits_per_unit == _ZERO
-            ):
-                return [request]
-
-        for metric in (BILLING_METRIC_TTS_OUTPUT_CHARS, BILLING_METRIC_TTS_INPUT_CHARS):
-            charge = build_metric_charge(
-                usage,
-                billing_metric=metric,
-                raw_amount=amounts[metric],
-                settlement_at=settlement_at,
-                rate_cache=rate_cache,
-            )
-            if charge is not None:
-                return [charge]
-        return [request] if request is not None else []
-
-    return []
+        if charge is None:
+            continue
+        charges.append(charge)
+        # Speech uses the first applicable metric, including an explicit
+        # free price or a rounded zero. Empty character counts have no charge.
+        if int(usage.usage_type or 0) == BILL_USAGE_TYPE_TTS:
+            break
+    return charges
 
 
 def _load_usage_rate_cached(
@@ -331,12 +300,6 @@ def build_metric_charge(
     if rate is None:
         return None
 
-    return _charge_for_rate(rate, billing_metric, raw_amount)
-
-
-def _charge_for_rate(
-    rate: CreditUsageRate, billing_metric: int, raw_amount: int
-) -> UsageMetricCharge:
     rounded_units = round_usage_units(
         raw_amount=raw_amount,
         unit_size=int(rate.unit_size or 1),

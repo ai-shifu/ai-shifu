@@ -35,6 +35,7 @@ from flaskr.service.billing.consts import (
     CREDIT_SOURCE_TYPE_USAGE,
     CREDIT_USAGE_RATE_SEEDS,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
+    CREDIT_USAGE_RATE_STATUS_INACTIVE,
 )
 from flaskr.service.billing.daily_aggregates import aggregate_daily_usage_metrics
 from flaskr.service.billing.models import (
@@ -1179,22 +1180,29 @@ def _tts_request_seed() -> CreditUsageRate:
 
 
 @pytest.mark.parametrize(
-    ("request_price", "custom", "expected_metric", "expected_credits"),
+    ("request_price", "active", "custom", "expected_metric", "expected_credits"),
     [
-        ("0", False, BILLING_METRIC_TTS_OUTPUT_CHARS, 2),
-        ("1", False, BILLING_METRIC_TTS_REQUEST_COUNT, 1),
-        ("0", True, BILLING_METRIC_TTS_REQUEST_COUNT, 0),
+        ("0", False, False, BILLING_METRIC_TTS_OUTPUT_CHARS, 2),
+        ("0", True, False, BILLING_METRIC_TTS_REQUEST_COUNT, 0),
+        ("1", True, False, BILLING_METRIC_TTS_REQUEST_COUNT, 1),
+        ("0", True, True, BILLING_METRIC_TTS_REQUEST_COUNT, 0),
     ],
 )
-def test_only_the_initial_zero_tts_request_rate_defers_to_character_prices(
+def test_tts_request_priority_uses_activation_not_the_identifier(
     billing_settlement_app: Flask,
     request_price: str,
+    active: bool,
     custom: bool,
     expected_metric: int,
     expected_credits: int,
 ) -> None:
     with billing_settlement_app.app_context():
         request = _tts_request_seed()
+        request.status = (
+            CREDIT_USAGE_RATE_STATUS_ACTIVE
+            if active
+            else CREDIT_USAGE_RATE_STATUS_INACTIVE
+        )
         request.credits_per_unit = Decimal(request_price)
         if custom:
             request.rate_bid = "custom-free-request"
@@ -1339,7 +1347,7 @@ def test_tts_skips_empty_output_but_respects_free_output(
         assert charge.consumed_credits == expected_credits
 
 
-def test_tts_uses_the_free_seed_until_the_character_price_takes_effect(
+def test_tts_keeps_free_requests_until_their_window_ends(
     billing_settlement_app: Flask,
 ) -> None:
     with billing_settlement_app.app_context():
@@ -1361,11 +1369,19 @@ def test_tts_uses_the_free_seed_until_the_character_price_takes_effect(
             total=100,
             usage_scene=BILL_USAGE_SCENE_DEBUG,
         )
-        dao.db.session.add_all([_tts_request_seed(), rate, usage])
+        request = _tts_request_seed()
+        request.status = CREDIT_USAGE_RATE_STATUS_ACTIVE
+        request.effective_to = rate.effective_from
+        dao.db.session.add_all([request, rate, usage])
         dao.db.session.flush()
         (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
         assert charge.billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
         assert charge.consumed_credits == 0
+        (next_charge,) = build_usage_metric_charges(
+            usage, settlement_at=rate.effective_from
+        )
+        assert next_charge.billing_metric == BILLING_METRIC_TTS_OUTPUT_CHARS
+        assert next_charge.consumed_credits == 2
 
 
 def test_rebuild_keeps_settled_tts_requests_and_prices_pending_usage_by_character(

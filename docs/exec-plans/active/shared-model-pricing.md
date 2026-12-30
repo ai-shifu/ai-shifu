@@ -60,9 +60,12 @@ Run the full API suite and the Web rate configuration tests.
 Verify matching input, cache, output and speech prices across all scenes
 before and at a price change. Verify that nonbillable usage remains exempt
 and previously settled usage cannot debit twice. Confirm that a paid legacy
-price cannot replace a missing or free shared price. Only the zero bootstrap
-speech request wildcard defers to character prices. An explicitly free
-request keeps priority. Use a distinct rate ID for intentional free requests.
+price cannot replace a missing or free shared price. The first applicable
+speech metric wins, even when free or rounded to zero. Course estimates
+and settlement use the same calculation. Existing active per-request prices
+keep priority regardless of ID. To switch to character pricing, confirm the
+scope of each applicable request price and close its effective window at
+the intended switch time. Preserve its historical interval.
 
 ## Idempotence and Recovery
 
@@ -71,7 +74,9 @@ release. Keep the existing database as is. Do not rerun bootstrap on an
 existing catalog. Upgrade processes that settle usage together and verify
 their versions before relying on shared prices. Older workers still consult
 the individual scene rows. New sites start with the updated application and
-workers and seed just the four shared defaults.
+workers and seed just the four shared defaults. The speech request wildcard
+starts inactive on new sites so character prices can take effect. Reseeding
+only inserts missing rates and never resets a site's existing prices.
 
 To roll back, restore the previous application versions. Older workers resume
 scene-based price selection, so verify each scene's coverage before allowing

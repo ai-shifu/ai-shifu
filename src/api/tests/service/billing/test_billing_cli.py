@@ -18,6 +18,8 @@ from flaskr.service.billing.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
+    BILLING_METRIC_LLM_INPUT_TOKENS,
+    BILLING_METRIC_TTS_REQUEST_COUNT,
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
@@ -29,6 +31,8 @@ from flaskr.service.billing.consts import (
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
     BILLING_TRIAL_PRODUCT_BID,
     CREDIT_USAGE_RATE_SEEDS,
+    CREDIT_USAGE_RATE_STATUS_ACTIVE,
+    CREDIT_USAGE_RATE_STATUS_INACTIVE,
 )
 from flaskr.service.billing.cycles import (
     calculate_self_managed_billing_cycle_end,
@@ -2031,6 +2035,25 @@ def test_billing_seed_bootstrap_data_cli_is_idempotent(
     runner = billing_cli_db_app.test_cli_runner()
 
     first_result = runner.invoke(args=["console", "billing", "seed-bootstrap-data"])
+    with billing_cli_db_app.app_context():
+        request = (
+            CreditUsageRate.shared_query()
+            .filter_by(billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT)
+            .one()
+        )
+        assert request.status == CREDIT_USAGE_RATE_STATUS_INACTIVE
+        # Simulate an older site with an active, deliberately free request.
+        request.status = CREDIT_USAGE_RATE_STATUS_ACTIVE
+        request.effective_to = datetime(2027, 1, 1)
+        # A custom ID can already occupy a seed's versioned key.
+        custom = (
+            CreditUsageRate.shared_query()
+            .filter_by(billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS)
+            .one()
+        )
+        custom.rate_bid = "custom-input"
+        custom.credits_per_unit = Decimal(4)
+        dao.db.session.commit()
     second_result = runner.invoke(args=["console", "billing", "seed-bootstrap-data"])
 
     first_payload = json.loads(first_result.output)
@@ -2040,12 +2063,27 @@ def test_billing_seed_bootstrap_data_cli_is_idempotent(
     assert second_result.exit_code == 0
     assert first_payload["rates"]["inserted"] == len(CREDIT_USAGE_RATE_SEEDS)
     assert first_payload["configs"]["inserted"] == len(BILL_SYS_CONFIG_SEEDS)
-    assert second_payload["rates"]["updated"] == len(CREDIT_USAGE_RATE_SEEDS)
+    assert second_payload["rates"]["updated"] == 0
+    assert second_payload["rates"]["inserted"] == 0
     assert second_payload["configs"]["updated"] == len(BILL_SYS_CONFIG_SEEDS)
     assert second_payload["products"]["count"] == 0
 
     with billing_cli_db_app.app_context():
         assert CreditUsageRate.query.count() == len(CREDIT_USAGE_RATE_SEEDS)
+        request = (
+            CreditUsageRate.shared_query()
+            .filter_by(billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT)
+            .one()
+        )
+        assert request.status == CREDIT_USAGE_RATE_STATUS_ACTIVE
+        assert request.effective_to == datetime(2027, 1, 1)
+        assert (
+            CreditUsageRate.shared_query()
+            .filter_by(rate_bid="custom-input")
+            .one()
+            .credits_per_unit
+            == 4
+        )
         assert Config.query.count() == len(BILL_SYS_CONFIG_SEEDS)
 
 

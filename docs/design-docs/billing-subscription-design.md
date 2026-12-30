@@ -602,13 +602,12 @@ v1 冻结 bucket 规则：
   - `7452=llm_cache_tokens`
   - `7453=llm_output_tokens`
 - TTS 只启用一个主扣费 metric，依次匹配以下项目
-  - 先尝试 `7454=tts_request_count`。仅将初始化时预置的零价按次通配行作为兜底，有按字数费率时采用按字数费率。正常按次费率和明确配置的零价仍然优先。
-  - `TTS_REQUEST_SEED_BID` 是初始化占位行的保留标识。运营后台只允许编辑 TTS 输出字符费率，不能把这行改成免费按次费率。若导入价目表时复用该标识并将 `*/*` 按次价格写为零，系统无法区分操作意图，仍会优先采用可用的字符费率。需要明确免费按次时，使用独立的 `rate_bid` 和生效区间，保留旧区间。
-  - 若该 provider/model 没有激活的 `tts_request_count` 费率，再回退到 `7455=tts_output_chars`
-  - 若仍未命中，再回退到 `7456=tts_input_chars`
+  - 按次（`7454=tts_request_count`）、输出字符（`7455=tts_output_chars`）、输入字符（`7456=tts_input_chars`）依次匹配。只有该项用量为零或没有生效费率时，才尝试下一项。
+  - 已启用的零价和舍入后为零的金额都有效。保留该计费项及零金额，不根据费率 ID 判断是否免费。课程预估与实际结算共用这一规则。
+  - 旧站原有的按次通配费率继续生效，包括已启用的零价。若要切换到按字符计费，先确认按次费率的覆盖范围，在切换时刻结束对应按次费率的生效区间。只修改字符价不会替代生效中的按次价。
   - 单条 TTS usage 最终只允许落 1 个主 metric，避免按次和按字数重复计费
 - provider/model 的费率匹配优先级固定为：`provider=exact + model=exact` > `provider=exact + model=*` > `provider=* + model=exact` > `provider=* + model=*`
-- 新库预置三条 LLM 通配费率和一条 TTS 按次通配费率，沿用原 PROD 费率 ID。
+- 新库预置三条启用的 LLM 通配费率和一条停用的 TTS 按次通配费率，沿用原 PROD 费率 ID。这样新站配置字符价后即可使用。重复初始化只补缺失费率，保留已有价格、启用状态和生效区间。
 
 ### 3.8 `bill_renewal_events`
 

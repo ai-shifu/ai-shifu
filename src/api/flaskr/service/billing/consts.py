@@ -546,9 +546,6 @@ def _seed_rate_bid(name: str) -> str:
     return name[:_CREDIT_USAGE_RATE_BID_MAX_LENGTH]
 
 
-TTS_REQUEST_SEED_BID = _seed_rate_bid("credit-rate-tts-production-request-default")
-
-
 def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
     seeds: list[CreditUsageRateSeed] = []
     effective_from = datetime(2026, 1, 1, 0, 0, 0)
@@ -578,7 +575,7 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
         )
     seeds.append(
         CreditUsageRateSeed(
-            rate_bid=TTS_REQUEST_SEED_BID,
+            rate_bid=_seed_rate_bid("credit-rate-tts-production-request-default"),
             usage_type=BILL_USAGE_TYPE_TTS,
             provider="*",
             model="*",
@@ -589,7 +586,9 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
             rounding_mode=CREDIT_ROUNDING_MODE_CEIL,
             effective_from=effective_from,
             effective_to=None,
-            status=CREDIT_USAGE_RATE_STATUS_ACTIVE,
+            # New catalogs accept character prices until per-request pricing
+            # is explicitly enabled. Existing active rates retain priority.
+            status=CREDIT_USAGE_RATE_STATUS_INACTIVE,
         )
     )
     return tuple(seeds)
