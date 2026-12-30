@@ -90,7 +90,7 @@ from flaskr.service.shifu.admin_user_credits import (
     _build_operator_user_credit_ledger_item,
     _build_operator_user_credit_summary,
     _collect_operator_user_credit_order_source_bids,
-    _load_active_subscription_product_display_name_i18n_key,
+    _load_active_package_grant_context,
     _load_billing_order_map,
     _load_generated_block_content_map,
     _load_listen_segment_content_map,
@@ -292,8 +292,8 @@ def get_operator_user_grant_bootstrap(
         _assert_operator_user_grant_target_supported(user)
         catalog = build_billing_catalog(app)
         server_time = now_utc()
-        current_subscription_product_display_name_i18n_key = (
-            _load_active_subscription_product_display_name_i18n_key(
+        product_name_key, deferred_start_at, restriction = (
+            _load_active_package_grant_context(
                 normalized_user_bid,
                 as_of=server_time,
             )
@@ -305,9 +305,9 @@ def get_operator_user_grant_bootstrap(
         )
         return AdminOperationUserGrantBootstrapDTO(
             plans=catalog.plans,
-            current_subscription_product_display_name_i18n_key=(
-                current_subscription_product_display_name_i18n_key
-            ),
+            package_deferred_start_at=deferred_start_at,
+            package_grant_restriction=restriction,
+            current_subscription_product_display_name_i18n_key=product_name_key,
             notification_status="template_pending",
             server_time=server_time,
             referral_reward_summary=AdminOperationUserReferralRewardSummaryDTO(
@@ -348,6 +348,9 @@ def grant_operator_user_package(
             request_id=str(payload.request_id or "").strip(),
             note=str(payload.note or "").strip(),
             grant_channel="operator_user_management",
+            effective_mode=payload.effective_mode,
+            verify_preview="expected_deferred_start_at" in payload.model_fields_set,
+            expected_deferred_start_at=payload.expected_deferred_start_at,
         )
 
         credit_summary_map = _load_operator_user_credit_summary_map(
@@ -362,6 +365,7 @@ def grant_operator_user_package(
             product_bid=grant_result.product_bid,
             subscription_bid=grant_result.subscription_bid,
             bill_order_bid=grant_result.bill_order_bid,
+            effective_mode=grant_result.effective_mode,
             current_period_start_at=grant_result.current_period_start_at,
             current_period_end_at=grant_result.current_period_end_at,
             notification_status=grant_result.notification_status,

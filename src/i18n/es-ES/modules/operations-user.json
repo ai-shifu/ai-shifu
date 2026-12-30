@@ -48,7 +48,7 @@
       "creditsHint": "El saldo de créditos se eliminará sin reembolso.",
       "creditsLabel": "Saldo de créditos",
       "paidPackages": "Plan pagado:",
-      "preorders": "Plan de prepago pendiente:",
+      "preorders": "Planes pendientes de activación:",
       "subscriptions": "Suscripción con renovación automática:"
     },
     "title": "Dar de baja la cuenta",
@@ -361,7 +361,6 @@
       "package": "Plan",
       "packageCredits": "Créditos",
       "packageExpireAt": "Fecha estimada de caducidad",
-      "packageValidity": "Validez",
       "referralCurrentCredits": "Créditos actuales por invitaciones",
       "referralCurrentExpireAt": "Caducidad actual de la recompensa por invitaciones",
       "referralEstimatedCredits": "Créditos estimados tras la asignación",
@@ -398,15 +397,22 @@
       "package": "Asignar plan",
       "referralReward": "Recompensa por invitación"
     },
-    "packageConfirmDescription": "Comprueba los detalles de la asignación del plan. Se aplicará inmediatamente tras la confirmación.",
+    "packageConfirmDescription": "El plan se activa de inmediato y sus créditos quedan disponibles en ese momento.",
     "packageConfirmTitle": "Confirmar asignación del plan",
     "packageFields": {
+      "actualPeriod": "El plan estará vigente desde {start} hasta {end}.",
+      "afterCurrent": "Al vencer",
       "credits": "Créditos",
-      "expiryHintPending": "El plan se activará en cuanto se asigne; la fecha de caducidad se calculará automáticamente según su periodo de validez.",
-      "expiryHintResolved": "El plan se activará en cuanto se asigne. Fecha estimada de caducidad: {dateTime}.",
+      "deferredHint": "Reserva gratis un período del mismo nivel o de uno inferior. Los créditos se añadirán al activarse el plan. Hasta entonces, el usuario no podrá volver a reservar ni subir de nivel.",
+      "immediate": "De inmediato",
+      "immediateHint": "El nuevo plan comienza ahora. Los créditos restantes del plan se trasladan al nuevo periodo, pero los días sin usar se pierden.",
+      "immediateOnly": "Este plan no admite reservas. Para reemplazarlo ahora, elige la activación inmediata.",
       "packageName": "Nombre del plan",
+      "preorderTitle": "Reserva gratuita del plan confirmada",
       "product": "Plan",
-      "validity": "Validez"
+      "retryUnconfirmed": "No se pudo confirmar la asignación del plan. Reintenta en esta ventana para evitar duplicados. Si la cierras, revisa los planes del usuario antes de volver a asignar uno.",
+      "timing": "Activación",
+      "timingUnavailable": "No se puede confirmar la fecha de activación. Vuelve a abrir la ventana de asignación más tarde."
     },
     "placeholders": {
       "amount": "Introduce el número de créditos",

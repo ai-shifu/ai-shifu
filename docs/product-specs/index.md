@@ -59,7 +59,7 @@ User-facing workflow and page behavior specifications live here.
 - [Operator User Points](../product-specs/operator-user-points-columns.md)
   - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Operator User Points Grant](../product-specs/operator-user-points-grant.md)
-  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-11-09` | Canonical: `true`
+  - Status: `implemented` | Owner: `frontend` | Last reviewed: `2026-12-30` | Canonical: `true`
 - [Backend-owned outline learning permission default](../product-specs/outline-learning-permission-default.md)
   - Status: `implemented` | Owner: `shared` | Last reviewed: `2026-10-11` | Canonical: `true`
 - [Password Login Feature Design](../product-specs/password-login-design.md)

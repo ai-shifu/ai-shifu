@@ -62,6 +62,7 @@ def test_manual_plan_grant_lock_conflict_returns_busy_error(
             product_bid="bill-product-plan-monthly",
             operator_user_bid="operator-1",
             request_id="request-busy",
+            effective_mode="immediate",
         )
 
     assert exc_info.value.code == ERROR_CODE["server.billing.manualPlanGrantBusy"]

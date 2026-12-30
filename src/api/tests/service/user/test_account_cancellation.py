@@ -507,7 +507,14 @@ def test_cancel_subscription_renewals_prepares_manual_subscription(
         assert result["preview"]["subscription_renewal_count"] == 0
 
 
-def test_preview_warns_about_paid_preorder_for_manual_refund(app: object) -> None:
+@pytest.mark.parametrize(
+    ("provider", "channel", "amount", "refund_count"),
+    [("pingxx", "wechat", 9900, 1), ("manual", "manual", 0, 0)],
+    ids=["paid", "free-operator-preorder"],
+)
+def test_preview_warns_about_paid_preorder_for_manual_refund(
+    app: object, provider: str, channel: str, amount: int, refund_count: int
+) -> None:
     user_bid = uuid.uuid4().hex[:32]
     subscription_bid = uuid.uuid4().hex
     with app.app_context():
@@ -519,10 +526,10 @@ def test_preview_warns_about_paid_preorder_for_manual_refund(app: object) -> Non
                 order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
                 product_bid="future-product",
                 subscription_bid=subscription_bid,
-                payable_amount=9900,
-                paid_amount=9900,
-                payment_provider="pingxx",
-                channel="wechat",
+                payable_amount=amount,
+                paid_amount=amount,
+                payment_provider=provider,
+                channel=channel,
                 provider_reference_id="paid-preorder",
                 status=BILLING_ORDER_STATUS_PAID,
                 paid_at=now_utc(),
@@ -538,12 +545,12 @@ def test_preview_warns_about_paid_preorder_for_manual_refund(app: object) -> Non
             app, user_bid=user_bid, operator_user_bid="operator"
         )
 
-        assert preview["paid_preorder_count"] == 1
+        assert preview["paid_preorder_count"] == refund_count
         assert preview["can_cancel"] is True
         assert preview["blockers"] == []
-        assert {item["code"] for item in preview["warnings"]} == {
-            "paid_preorder_refund_required"
-        }
+        assert {item["code"] for item in preview["warnings"]} == (
+            {"paid_preorder_refund_required"} if refund_count else set()
+        )
 
 
 def test_batch_transfer_moves_published_courses_and_matching_drafts(

@@ -443,9 +443,11 @@ class TestBillingWriteRoutesPreorder:
             dao.db.session.add(subscription)
             dao.db.session.commit()
 
-        def fake_lock_subscription_for_checkout(
-            subscription: BillingSubscription,
-        ) -> BillingSubscription:
+        load_locked = billing_checkout_module.load_subscription_for_checkout
+
+        def load_with_concurrent_preorder(creator_bid: str) -> BillingSubscription:
+            subscription = load_locked(creator_bid)
+            assert subscription is not None
             dao.db.session.add(
                 BillingOrder(
                     bill_order_bid="bill-preorder-lock-race",
@@ -474,9 +476,8 @@ class TestBillingWriteRoutesPreorder:
 
         monkeypatch.setattr(
             billing_checkout_module,
-            "_lock_subscription_for_checkout",
-            fake_lock_subscription_for_checkout,
-            raising=False,
+            "load_subscription_for_checkout",
+            load_with_concurrent_preorder,
         )
 
         response = client.post(

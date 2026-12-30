@@ -129,6 +129,8 @@
   "server.billing.creditDeductionRequestConflict": 7126,
   "server.billing.creditDeductionInsufficient": 7127,
   "server.billing.creditDeductionOriginAmbiguous": 7128,
+  "server.billing.manualPlanGrantTimingChanged": 7129,
+  "server.billing.manualPlanGrantRenewalConflict": 7130,
 
   "server.file.fileUploadError": 6001,
   "server.file.fileTypeNotSupport": 6002,
