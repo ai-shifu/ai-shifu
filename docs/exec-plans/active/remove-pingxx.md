@@ -80,7 +80,8 @@ To be written after SIM acceptance and release.
 - Learner orders: `src/api/flaskr/service/order/funs.py`, callbacks in
   `src/api/flaskr/route/callback.py`.
 - Creator billing: `src/api/flaskr/service/billing/` (`checkout.py`,
-  `webhooks.py`, `renewal.py`, `customization.py`).
+  `checkout_replacement.py`, `order_sync.py`, `webhooks.py`, `renewal.py`,
+  `customization.py`).
 - Design: `docs/design-docs/native-cn-payments.md`.
 
 ## Plan of Work

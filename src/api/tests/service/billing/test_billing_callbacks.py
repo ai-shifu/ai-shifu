@@ -24,7 +24,7 @@ from flaskr.service.billing.models import (
     BillingSubscription,
     CreditLedgerEntry,
 )
-from flaskr.service.billing.provider_state import _apply_billing_order_provider_update
+from flaskr.service.billing.provider_state import apply_billing_order_provider_update
 from flaskr.service.billing.webhooks import (
     apply_billing_native_notification,
 )
@@ -110,7 +110,7 @@ def test_replaced_package_canceled_order_cannot_be_revived_by_provider_sync() ->
         metadata_json={"invalidated_reason": "replaced_by_new_package"},
     )
 
-    result = _apply_billing_order_provider_update(
+    result = apply_billing_order_provider_update(
         order,
         provider="stripe",
         event_type="manual_sync",

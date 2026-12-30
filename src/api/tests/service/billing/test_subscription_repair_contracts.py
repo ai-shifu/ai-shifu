@@ -12,7 +12,11 @@ from uuid import uuid4
 import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.billing import subscriptions
+from flaskr.service.billing import (
+    paid_order_grants,
+    subscription_repairs,
+    subscriptions,
+)
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
@@ -42,7 +46,7 @@ if TYPE_CHECKING:
 
 def _grant(app: Flask, order: BillingOrder) -> bool:
     with unit_of_work():
-        return subscriptions.grant_paid_order_credits(app, order)
+        return paid_order_grants.grant_paid_order_credits(app, order)
 
 
 @pytest.mark.parametrize("operation", ["cancel", "resume"])
@@ -259,7 +263,7 @@ def test_campaign_bonus_snapshot_failure_rolls_back_base_grant_and_bonus_togethe
         order.campaign_bid = uuid4().hex
         order.campaign_bonus_credit_amount = Decimal("2.5")
         db.session.commit()
-        original = subscriptions.persist_credit_wallet_snapshot
+        original = paid_order_grants.persist_credit_wallet_snapshot
         writes: list[str] = []
 
         def persist_then_fail(*args: object, **kwargs: object) -> object:
@@ -278,7 +282,7 @@ def test_campaign_bonus_snapshot_failure_rolls_back_base_grant_and_bonus_togethe
             return result
 
         monkeypatch.setattr(
-            subscriptions, "persist_credit_wallet_snapshot", persist_then_fail
+            paid_order_grants, "persist_credit_wallet_snapshot", persist_then_fail
         )
         with pytest.raises(RuntimeError, match="bonus snapshot failed"):
             _grant(app, order)
@@ -336,7 +340,7 @@ def test_topup_expiry_repair_skips_unsupported_or_unchanged_evidence(
                     creator_bid=order.creator_bid
                 ).one().expires_at = bucket.effective_to
             db.session.commit()
-        result = subscriptions.repair_topup_grant_expiries(
+        result = subscription_repairs.repair_topup_grant_expiries(
             app, creator_bid=" " if gate == "missing-creator" else order.creator_bid
         )
         assert result["status"] == "noop"
@@ -398,7 +402,7 @@ def test_subscription_cycle_repair_requires_evidence_and_replays_idempotently(
                 )
             )
         db.session.commit()
-        result = subscriptions.repair_subscription_cycle_mismatches(
+        result = subscription_repairs.repair_subscription_cycle_mismatches(
             app, creator_bid=order.creator_bid, subscription_bid=plan.subscription_bid
         )
         should_repair = evidence in {"paid-order", "expired-bucket"}
@@ -412,7 +416,7 @@ def test_subscription_cycle_repair_requires_evidence_and_replays_idempotently(
                 if evidence == "expired-bucket"
                 else "latest_paid_subscription_order"
             )
-            repeat = subscriptions.repair_subscription_cycle_mismatches(
+            repeat = subscription_repairs.repair_subscription_cycle_mismatches(
                 app, subscription_bid=plan.subscription_bid
             )
             assert repeat.status == "noop"

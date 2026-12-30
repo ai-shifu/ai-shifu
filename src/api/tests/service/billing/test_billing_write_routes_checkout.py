@@ -44,6 +44,7 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     seed_active_stripe_provider_price_mappings,
     timedelta,
 )
+from tests.service.billing.provider_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -619,9 +620,8 @@ class TestBillingWriteRoutesCheckout:
                     charge_id=None,
                 )
 
-        monkeypatch.setitem(
-            billing_write_routes_module.create_billing_order_checkout.__globals__,
-            "get_payment_provider",
+        patch_order_payment_provider(
+            monkeypatch,
             lambda channel: InvalidStripeProvider() if channel == "stripe" else None,
         )
 

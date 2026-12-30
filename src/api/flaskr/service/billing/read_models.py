@@ -170,7 +170,7 @@ from .serializers import (
 from .serializers import (
     serialize_wallet_bucket as _serialize_wallet_bucket,
 )
-from .trials import resolve_new_creator_trial_offer as _resolve_new_creator_trial_offer
+from .trials import resolve_new_creator_trial_offer
 from .wallets import (
     adjust_credit_wallet_balance,
     calculate_credit_wallet_snapshot_values,
@@ -666,7 +666,7 @@ def build_billing_overview(
     """Return the wallet snapshot, current subscription, and alerts."""
     normalized_creator_bid = _normalize_bid(creator_bid)
     with app.app_context():
-        trial_offer = _resolve_new_creator_trial_offer(
+        trial_offer = resolve_new_creator_trial_offer(
             normalized_creator_bid,
             trigger="billing_overview",
         )

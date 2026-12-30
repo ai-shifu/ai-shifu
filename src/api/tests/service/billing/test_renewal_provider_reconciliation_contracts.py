@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from flaskr.dao import db
-from flaskr.service.billing import checkout, renewal
+from flaskr.service.billing import renewal
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_PAID,
@@ -33,6 +33,7 @@ from flaskr.service.order.payment_providers.base import PaymentNotificationResul
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.provider_patches import patch_order_payment_provider
 from tests.service.billing.renewal_execution_test_helpers import create_renewal_event
 from tests.service.billing.test_checkout_state_transition_contracts import _seed
 
@@ -80,7 +81,7 @@ def test_provider_reconciliation_preserves_one_order_and_one_credit_grant_on_ret
     event_type: int, outcome: str, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = Mock()
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with app.app_context():
         order, plan, event, boundary, cycle_end = _renewal_context(event_type)
         provider_payload = {
@@ -155,7 +156,7 @@ def test_uncreated_pingxx_charge_remains_queued_without_provider_or_credit_mutat
     event_type: int, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = Mock()
-    monkeypatch.setattr(checkout, "get_payment_provider", provider)
+    patch_order_payment_provider(monkeypatch, provider)
     with app.app_context():
         order, plan, event, _, _ = _renewal_context(event_type, provider="pingxx")
         result = renewal.run_billing_renewal_event(
@@ -196,7 +197,7 @@ def test_retry_by_order_bid_syncs_that_order_and_reports_its_stored_status(
     outcome: str, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = Mock()
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with app.app_context():
         order, plan, event, boundary, cycle_end = _renewal_context(
             BILLING_RENEWAL_EVENT_TYPE_RETRY

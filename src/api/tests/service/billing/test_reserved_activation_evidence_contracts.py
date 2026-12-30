@@ -11,7 +11,7 @@ import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.billing import reserved_renewal_activation as activation
-from flaskr.service.billing import subscriptions
+from flaskr.service.billing import subscription_activation
 from flaskr.service.billing.consts import (
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
@@ -124,7 +124,7 @@ def _activate(
         order=state.order,
         effective_from=state.start,
         effective_to=state.end,
-        expire_bucket_balance_for_transition=subscriptions._expire_credit_bucket_balance_for_transition,
+        expire_bucket_balance_for_transition=subscription_activation.expire_credit_bucket_balance_for_transition,
     )
 
 
@@ -362,7 +362,7 @@ def test_cycle_expiry_is_recorded_once_per_transition_order(
     cycle = reserved_cycle
 
     def expire() -> Decimal:
-        return subscriptions._expire_credit_bucket_balance_for_transition(
+        return subscription_activation.expire_credit_bucket_balance_for_transition(
             cycle.app,
             wallet=cycle.wallet,
             bucket=cycle.bucket,

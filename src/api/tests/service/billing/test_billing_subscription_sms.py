@@ -12,7 +12,6 @@ import pytest
 from flask import Flask
 from flaskr import dao
 from flaskr.i18n import load_translations
-from flaskr.service.billing.checkout import sync_billing_order
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_PAID,
@@ -39,6 +38,7 @@ from flaskr.service.billing.notifications import (
 from flaskr.service.billing.notifications import (
     TASK_NAME as SUBSCRIPTION_SMS_TASK_NAME,
 )
+from flaskr.service.billing.order_sync import sync_billing_order
 from flaskr.service.billing.tasks import (
     BillingPaidFeishuRetryableError,
     SubscriptionPurchaseSmsRetryableError,
@@ -288,7 +288,7 @@ def test_sync_billing_order_enqueues_subscription_purchase_sms_once(
             )
 
     monkeypatch.setattr(
-        "flaskr.service.billing.checkout.get_payment_provider",
+        "flaskr.service.billing.order_sync.get_payment_provider",
         lambda _channel: FakeStripeProvider(),
     )
     monkeypatch.setattr(
@@ -656,7 +656,7 @@ def test_sync_billing_order_enqueues_subscription_paid_feishu_once(
             )
 
     monkeypatch.setattr(
-        "flaskr.service.billing.checkout.get_payment_provider",
+        "flaskr.service.billing.order_sync.get_payment_provider",
         lambda _channel: FakeStripeProvider(),
     )
 
@@ -831,7 +831,7 @@ def test_sync_billing_topup_enqueues_billing_paid_feishu_once(
             )
 
     monkeypatch.setattr(
-        "flaskr.service.billing.checkout.get_payment_provider",
+        "flaskr.service.billing.order_sync.get_payment_provider",
         lambda _channel: FakeAlipayProvider(),
     )
     monkeypatch.setattr(
@@ -918,7 +918,7 @@ def test_sync_native_order_syncs_manual_trial_subscription_provider(
             )
 
     monkeypatch.setattr(
-        "flaskr.service.billing.checkout.get_payment_provider",
+        "flaskr.service.billing.order_sync.get_payment_provider",
         lambda _channel: FakeWechatPayProvider(),
     )
 
@@ -1051,7 +1051,7 @@ def test_sync_native_order_completes_only_on_the_payable_amount(
             )
 
     monkeypatch.setattr(
-        "flaskr.service.billing.checkout.get_payment_provider",
+        "flaskr.service.billing.order_sync.get_payment_provider",
         lambda _channel: FakeNativeProvider(),
     )
 

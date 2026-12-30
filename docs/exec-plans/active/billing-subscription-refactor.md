@@ -95,10 +95,17 @@ under "Out of scope" so it can be decided separately.
       USD. The retry-by-order test adds a newer unsettled order that the
       event points to, so it fails when the order id given by the caller
       is ignored. Each of the two deliberate changes fails those tests.
-- [ ] 2026-12-29 19:12 CST: Batch 4: PR #3598 CI, review and merge pending.
-- [ ] 2026-12-29 12:29 CST: Batch 5: split `checkout.py` and
-      `subscriptions.py` by responsibility and remove the three-layer alias
-      pattern. Not started.
+- [x] 2026-12-30 10:05 CST: Batch 4: PR #3598 merged into `main`.
+- [x] 2026-12-30 11:08 CST: Batch 5: `checkout.py` (3358 lines) is split into
+      nine modules and `subscriptions.py` (2447 lines) into five; the 34
+      alias assignments at the end of `checkout.py`, `subscriptions.py`,
+      `provider_state.py` and `trials.py` are gone, with the private
+      import aliases that pointed at them. 99 definitions move unchanged
+      and 61 names lose a leading underscore. 30 test files follow the new
+      homes of the names they import and patch. The six-directory run gives 5902 passed, 24 skipped and the
+      same 6 failures as `main`. Ruff check and format pass. The change is in the working tree, not
+      committed.
+- [ ] 2026-12-30 11:08 CST: Batch 5: commit and pull request pending.
 - [ ] 2026-12-29 12:29 CST: Batch 6: layering (writes to subscriptions from
       outside the billing module, the write in `read_models.py`,
       orchestration in `routes.py`). Not started.
@@ -225,6 +232,48 @@ under "Out of scope" so it can be decided separately.
 - `tests/common` has three cases that fail on the Windows machine used
   here (one needs `time.tzset`, two fail in a subprocess they spawn).
   The six-directory run uses `tests/service/common`, which has none.
+- A test patch reaches only the module it names. On `main` one
+  `monkeypatch.setattr(checkout, "get_payment_provider", fake)` covered
+  checkout creation, replacement of a pending order, order sync and
+  refund, because all four lived in `checkout.py`. After the split four
+  modules read that name, and a patch left on `checkout` would let the
+  code under test reach the real provider factory. The baseline run
+  recorded 2954 patches; 232 tests in 24 files patch one of the four
+  modules of this batch.
+- Three patches go through `function.__globals__`
+  (`monkeypatch.setitem(create_billing_order_checkout.__globals__,
+  "get_payment_provider", fake)`). A search for `setattr` or for the
+  module name does not find them. Two of them name a `checkout.py`
+  function and would after the split patch `checkout.py` only, without
+  an error.
+- Two route test files reach `checkout` and `subscriptions` through the
+  names `billing_checkout_module` and `billing_subscriptions_module` that
+  `billing_write_routes_test_helpers.py` re-exports. The rewrite did not
+  follow that indirection and five tests failed on the first run.
+- `subscriptions.now_utc` was patched at ten sites. The clock is now
+  read in `paid_order_grants.py` and `subscription_activation.py`; three
+  sites run both and patch both, the others patch the one their test
+  reaches.
+- Some patches were already dead on `main`: seven `get_payment_provider`
+  sites, one `now_utc` site and the `subscriptions.datetime` site patch a
+  name their test never reads. They are kept and point at the module the
+  name now lives in.
+- The architecture boundary baseline keys an entry by file and imported
+  module. A function that imports `order.payment_providers` and moves to
+  a new file is reported as a new violation plus a stale entry, though no
+  dependency was added.
+- A function that loses its underscore falls under Ruff D103. 49
+  functions needed a docstring for that reason alone.
+- Nine of the 34 alias assignments had no user or only renamed a
+  `queries` function: `load_subscription_by_bid` and
+  `load_latest_subscription_renewal_order` are now imported from
+  `queries.py` by their users, and
+  `load_subscription_renewal_order_by_cycle` and
+  `void_reserved_preorder_grant` had no user at all.
+- `test_settle_usage_task_serializes_same_creator_concurrent_usage` in
+  `test_billing_tasks.py` passes in the six-directory run and fails when
+  the file runs alone, on `main` as well. It is not counted among the six
+  failures and this batch does not touch it.
 - The same "latest row that is not deleted" query was written inline 35
   times in 13 billing modules for five keys: wallet by creator (6), ledger
   entry by creator and idempotency key (11), bucket by bid (6), order by
@@ -379,6 +428,67 @@ under "Out of scope" so it can be decided separately.
   the creator's primary subscription bucket (1), and the trial order
   lookup whose order id is derived from the creator id (1).
 
+- 2026-12-30: Batch 5 reads "three-layer alias" as this pattern: a
+  module defines `_f`, assigns `f = _f` at its end, and the user writes
+  `from .m import f as _f`. Four modules had 34 such assignments. The
+  definition now carries the public name and the user imports and calls
+  it by that name. The other imports of the form `import x as _x` in the
+  billing package (about 200) alias a name that is already public at its
+  definition. They are left for a change of their own, because removing
+  them touches every billing module and no module boundary depends on it.
+- 2026-12-30: A name another module uses is public; a name used only in
+  its own module keeps its underscore. A private function that the split
+  leaves on the far side of a module boundary from its caller therefore
+  loses the underscore, and nothing else is renamed.
+- 2026-12-30: `checkout.py` is divided by what a function does to an
+  order: `order_expiry.py` (when a pending order expires),
+  `checkout_pricing.py` (payable amount, provider price and campaign
+  discount), `provider_checkout.py` (the request sent to the provider and
+  the response returned to the client), `checkout_replacement.py` (what
+  happens to an existing pending order), `provider_snapshots.py` (raw
+  provider payloads), `order_sync.py` (order status from the provider),
+  `refunds.py`, and `provider_event_lookups.py` (the order or subscription
+  a webhook event refers to). `checkout.py` keeps the three
+  `create_billing_*_checkout` entry points and what only they use.
+- 2026-12-30: `subscriptions.py` is divided into
+  `subscription_activation.py` (a paid order moves the subscription
+  cycle), `paid_order_grants.py` (credits for a paid order),
+  `credit_grant_windows.py` (the validity window of a bucket) and
+  `subscription_repairs.py` (the two repair commands). `subscriptions.py`
+  keeps cancel, resume, the renewal order and the renewal events.
+- 2026-12-30: The three loaders that find the row behind a webhook event
+  go to their own module, not to `provider_state.py`. Only `webhooks.py`
+  calls them, and they would bring a cross-service import of
+  `order.raw_snapshots` into a module that has none.
+- 2026-12-30: `checkout.py` still has 1268 lines. The three checkout
+  entry points and their preparation steps share private helpers and a
+  lock, and separating the domestic flow from the global one is the
+  merge of the two flows that this plan lists as out of scope.
+- 2026-12-30: Tests replace the payment provider through one helper,
+  `tests/service/billing/provider_patches.patch_order_payment_provider`,
+  which patches `get_payment_provider` in the four modules that read it.
+  That keeps what each test said on `main`: every order flow gets this
+  provider. Patching only the module a test reaches today would make the
+  test depend on the call path. Other patched names go to the module, or
+  modules, in which the test reads them, taken from per-test coverage of
+  `main`.
+- 2026-12-30: The architecture boundary baseline is regenerated for
+  batch 5. Three `checkout.py` entries leave and seven entries for the
+  new files enter; the imported modules are the same three
+  (`order.payment_providers`, `order.raw_snapshots`, `user.repository`).
+- 2026-12-30: Batch 5 does not change the callback parameters of
+  `cycle_transitions.resolve_order_effective_to`, although the batch 4
+  entry above expected it to. Its one caller moved to
+  `credit_grant_windows.py` with the function body unchanged. Replacing
+  the five callbacks by imports changes a signature that
+  `test_billing_cycle_transitions.py` pins, which is more than moving and
+  renaming; it is left as a follow-up.
+- 2026-12-30: Batch 5 adds no test case. It moves and renames
+  definitions without changing a statement, and the syntax tree
+  comparison below shows that for every definition; the existing tests
+  already describe the behavior, once they patch the modules that now
+  read the patched names.
+
 ## Outcomes & Retrospective
 
 - Batch 1 (merged): one definition each for the passive
@@ -406,7 +516,7 @@ under "Out of scope" so it can be decided separately.
   The PR also adds 97 regression test cases for the sites that use the
   status sets and for three changed branches no test ran. Merged as
   PR #3597.
-- Batch 4 (PR #3598, not merged): cycle arithmetic lives in
+- Batch 4 (merged as PR #3598): cycle arithmetic lives in
   `cycles.py` (nine functions moved unchanged out of `queries.py`).
   Six loaders in `queries.py` replace 35 inline queries in 13 modules and
   six private loader functions with 16 callers. One wallet creation
@@ -424,6 +534,18 @@ under "Out of scope" so it can be decided separately.
   order id, yearly renewal after a boundary, an unusable billing
   interval, a day end without offset). Four existing tests of the manual
   flows now also assert currency, paid time, billing anchor and metadata.
+- Batch 5 (working tree, not committed): `checkout.py` has 1268 lines,
+  down from 3358, and `subscriptions.py` has 570, down from 2447. Twelve
+  new modules hold between 98 and 932 lines each and import one another
+  in one direction. A function is defined under the name its
+  callers use: 34 alias assignments and the private import aliases that
+  pointed at them are gone from four modules. No statement inside a
+  function changes, so no query, written row, route or response changes.
+  Left for later: the private import aliases of names that were already
+  public, and the size of `checkout.py` (see the Decision Log). The
+  plan never covered `credit_notifications.py` (4885 lines),
+  `wallets.py` (3214) and `cli.py` (2719), which are now the three
+  largest billing modules.
 
 ## Context and Orientation
 
@@ -580,6 +702,34 @@ Batch 4, cycle arithmetic and data access:
    merged function used to read, and for model classes patched in a module
    whose query moved. Add `test_shared_loaders_and_manual_records.py`.
 
+Batch 5, module split and aliases:
+
+1. Record the baseline on `main` in a second worktree: the six-directory
+   test run with per-test coverage of `flaskr/service/billing`, and a
+   pytest plugin that logs every `monkeypatch.setattr` and `mock.patch`
+   with the test, the module, the attribute and the test line.
+2. Write one manifest per module that says where each top-level
+   definition goes and which names change. A script moves the source
+   text of each definition as it is, applies the renames, derives the
+   imports of every module from the names it uses, leaves the rest of the
+   source file untouched, rewrites the imports of the other billing
+   modules, refuses an import cycle and records every move and rename in
+   a ledger.
+3. Rename in place in `provider_state.py` and `trials.py`, where nothing
+   moves.
+4. Add a one-line docstring to each function that became public, and let
+   Ruff move annotation-only imports under `TYPE_CHECKING`, sort and
+   format.
+5. Compare with `main` (see Validation).
+6. Rewrite the tests from the ledger and the baseline: imports and
+   attribute access follow the new home of a name; a patch goes to every
+   new module in which that test read the name on `main`.
+7. Run the tests with the same plugin and coverage and check that no
+   test reads a patched name in a module where it is not patched.
+8. Regenerate the architecture boundary baseline and update the file
+   lists in the design documents and the active plans that named
+   `checkout.py` or `subscriptions.py` for a function that moved.
+
 ## Validation and Acceptance
 
 Batch 1 is accepted when, compared with the unmodified checkout:
@@ -653,6 +803,37 @@ Batch 4 is accepted when:
   the reason each cannot change a result.
 - The import probe and the repository checks listed for batch 2 pass.
 
+Batch 5:
+
+- For each of the 29 production files that differ from `main`, every
+  top-level definition is found at the place the ledger gives and its
+  syntax tree equals the one on `main` after the recorded renames: 494
+  definitions, of which 99 moved to another module and 61 were renamed.
+  The only difference allowed inside a definition is a docstring added to
+  a function that had none (49). Every reference to a module-level name
+  (5595) resolves to the same definition as on `main`, no module gains a
+  definition, and the statements outside imports and definitions are the
+  same. The 34 alias assignments are the only statements removed. Four
+  deliberate changes (an import taken from another module, twice; a
+  changed literal; an added definition) each made the comparison fail.
+- The six-directory run gives 5902 passed, 24 skipped and 6 failed, the
+  same counts and the same six failures as `main` at `ef73ddd74`.
+- No test reads a patched name where it is not patched. On `main` 232
+  tests patch a name on one of the four modules, 318 pairs of test and
+  name. Run again with per-test coverage, those tests read a patched name
+  in 294 pairs of name and module, and each of them is patched by that
+  test in that module. In 53 pairs the test never reads the name it
+  patches, as on `main`. Removing the patches of one name in one module
+  from the record, for three names in turn, made the check report 5, 14
+  and 27 unpatched reads.
+- Each of the 75 billing modules imports in a fresh interpreter, except
+  `auth_hooks`, which fails the same way on `main`.
+- `ruff check` and `ruff format --check` pass for `flaskr` and `tests`.
+  `check_architecture_boundaries.py --fail-on-stale-baseline`,
+  `check_uow_commit_sites.py`, `check_utc_iso_serialization.py`,
+  `check_naive_utc.py`, `check_ruff_policies.py` and
+  `check_backend_hardcoded_cn.py` pass.
+
 ## Idempotence and Recovery
 
 Every batch is code-only: no schema change, no data migration, no i18n value
@@ -692,6 +873,19 @@ the previous state.
   `queries.py` and `wallets.load_or_create_credit_wallet`, and removes
   seven private functions. Nothing outside the billing module imported a
   moved or removed name.
+- Batch 5 changes no route, request, response, model, migration, i18n key
+  or event, and no query or row written to the database. Inside the
+  billing module, 99 definitions are imported from a new module (see the
+  Decision Log for the modules) and 61 functions are called by a name
+  without the leading underscore. `subscriptions._calculate_billing_cycle_end`
+  is now `subscriptions.calculate_subscription_cycle_end`. Nothing
+  outside the billing module imported `checkout`, `subscriptions`,
+  `provider_state` or `trials`. `tests/service/billing/provider_patches.py`
+  is new and is the one place that lists the modules reading
+  `get_payment_provider` for an order.
+- PR #3590 touches functions that batch 5 moved out of `checkout.py` and
+  `subscriptions.py`; if it lands after batch 5 its changes to those
+  functions have to be applied in the new modules.
 - PR #3590 is open and may not land. It changes `checkout.py`,
   `subscriptions.py`, `renewal.py`, `manual_plan_grants.py`, `queries.py`,
   `preorders.py`, `referral_plan_rewards.py`,

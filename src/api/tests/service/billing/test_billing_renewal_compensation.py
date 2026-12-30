@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import pytest
 from flask import Flask
 from flaskr import dao
-from flaskr.service.billing.checkout import sync_billing_order
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
@@ -23,6 +22,7 @@ from flaskr.service.billing.models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from flaskr.service.billing.order_sync import sync_billing_order
 from flaskr.service.billing.webhooks import apply_billing_stripe_notification
 from flaskr.service.order.payment_providers.base import PaymentNotificationResult
 
@@ -73,7 +73,7 @@ def billing_renewal_compensation_env(
             )
 
     monkeypatch.setattr(
-        "flaskr.service.billing.checkout.get_payment_provider",
+        "flaskr.service.billing.order_sync.get_payment_provider",
         lambda _channel: FakeStripeProvider(),
     )
 

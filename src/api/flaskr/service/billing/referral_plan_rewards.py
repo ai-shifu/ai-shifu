@@ -37,12 +37,12 @@ from .models import (
     CreditLedgerEntry,
     CreditWalletBucket,
 )
+from .paid_order_grants import grant_paid_order_credits
 from .payment_policy import MANUAL_PROVIDER
 from .queries import (
     extract_order_metadata_datetime,
     load_primary_active_subscription,
 )
-from .subscriptions import grant_paid_order_credits
 
 if TYPE_CHECKING:
     from datetime import datetime

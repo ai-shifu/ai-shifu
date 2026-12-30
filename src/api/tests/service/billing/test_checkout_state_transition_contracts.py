@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.billing import checkout
+from flaskr.service.billing import checkout, order_sync, refunds
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
@@ -32,7 +32,7 @@ from flaskr.service.billing.models import (
     CreditWallet,
     CreditWalletBucket,
 )
-from flaskr.service.billing.subscriptions import grant_paid_order_credits
+from flaskr.service.billing.paid_order_grants import grant_paid_order_credits
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.order.models import AlipayOrder, StripeOrder, WechatPayOrder
 from flaskr.service.order.payment_providers.base import (
@@ -43,6 +43,7 @@ from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.bill_products import build_billing_product
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.provider_patches import patch_order_payment_provider
 from tests.service.billing.test_billing_tasks import (
     billing_task_integration_app as catalog_app,
 )
@@ -110,7 +111,7 @@ def test_refund_requires_owned_paid_supported_order_before_provider_call(
     gate: str, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = Mock()
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with app.app_context():
         order, _, _ = _seed(
             provider=gate if gate in {"pingxx", "alipay", "wechatpay"} else "stripe",
@@ -122,14 +123,14 @@ def test_refund_requires_owned_paid_supported_order_before_provider_call(
         )
         if gate in {"owner", "missing", "unpaid"}:
             with pytest.raises(AppError):
-                checkout.refund_billing_order(
+                refunds.refund_billing_order(
                     app,
                     "other" if gate == "owner" else order.creator_bid,
                     "absent" if gate == "missing" else order.bill_order_bid,
                     {},
                 )
         else:
-            result = checkout.refund_billing_order(
+            result = refunds.refund_billing_order(
                 app, order.creator_bid, order.bill_order_bid, {}
             )
             assert result.status == (
@@ -147,11 +148,11 @@ def test_refund_failure_leaves_subscription_and_credits_unchanged(
     )
     if failure == "transport":
         provider.refund_payment.side_effect = RuntimeError("provider unavailable")
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with app.app_context():
         order, _, plan = _seed(status=BILLING_ORDER_STATUS_PAID, subscription=True)
         with pytest.raises(RuntimeError if failure == "transport" else AppError):
-            checkout.refund_billing_order(
+            refunds.refund_billing_order(
                 app, order.creator_bid, order.bill_order_bid, {"amount": "400"}
             )
         db.session.expire_all()
@@ -176,7 +177,7 @@ def test_subscription_refund_commits_without_granting_credits_atomically(
             )
         )
     )
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with app.app_context():
         order, _, plan = _seed(status=BILLING_ORDER_STATUS_PAID, subscription=True)
         with unit_of_work():
@@ -205,7 +206,7 @@ def test_subscription_refund_commits_without_granting_credits_atomically(
         )
         db.session.add(snapshot)
         db.session.commit()
-        original_sync = checkout._sync_subscription_lifecycle_events
+        original_sync = refunds.sync_subscription_lifecycle_events
         observed: list[str] = []
 
         def sync_then_fail(*args: object, **kwargs: object) -> object:
@@ -218,20 +219,20 @@ def test_subscription_refund_commits_without_granting_credits_atomically(
             return result
 
         monkeypatch.setattr(
-            checkout, "_sync_subscription_lifecycle_events", sync_then_fail
+            refunds, "sync_subscription_lifecycle_events", sync_then_fail
         )
         if late_failure:
             with pytest.raises(
                 RuntimeError, match="failure after subscription cancellation"
             ):
-                checkout.refund_billing_order(
+                refunds.refund_billing_order(
                     app,
                     order.creator_bid,
                     order.bill_order_bid,
                     {"amount": "1000", "reason": " requested "},
                 )
         else:
-            result = checkout.refund_billing_order(
+            result = refunds.refund_billing_order(
                 app,
                 order.creator_bid,
                 order.bill_order_bid,
@@ -274,7 +275,7 @@ def test_subscription_refund_commits_without_granting_credits_atomically(
                 "status": "succeeded",
             }
             assert json.loads(snapshot.metadata_json)["last_refund_id"] == reference
-            checkout.refund_billing_order(
+            refunds.refund_billing_order(
                 app, order.creator_bid, order.bill_order_bid, {}
             )
             provider.refund_payment.assert_called_once()
@@ -349,9 +350,7 @@ def test_native_sync_persists_provider_evidence_and_expires_uncreated_orders(
                 )
             )
         )
-        monkeypatch.setattr(
-            checkout, "get_payment_provider", Mock(return_value=provider)
-        )
+        patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
         # Keep dispatch external; state transitions and wallet writes remain real.
         from flaskr.service.billing import provider_state
 
@@ -361,7 +360,7 @@ def test_native_sync_persists_provider_evidence_and_expires_uncreated_orders(
             "dispatch_after_commit",
             dispatch,
         )
-        result = checkout.sync_billing_order(
+        result = order_sync.sync_billing_order(
             app, order.creator_bid, order.bill_order_bid, {}
         )
         db.session.expire_all()
@@ -398,11 +397,11 @@ def test_sync_reports_an_order_of_another_creator_as_not_found(
     gate: str, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = Mock()
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with app.app_context():
         order, _, _ = _seed()
         with pytest.raises(AppError) as exc_info:
-            checkout.sync_billing_order(
+            order_sync.sync_billing_order(
                 app,
                 "other" if gate == "owner" else order.creator_bid,
                 "absent" if gate == "missing" else order.bill_order_bid,
@@ -419,7 +418,7 @@ def test_reopen_checkout_rejects_unusable_orders_and_persists_timeout(
     gate: str, app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = Mock()
-    monkeypatch.setattr(checkout, "get_payment_provider", Mock(return_value=provider))
+    patch_order_payment_provider(monkeypatch, Mock(return_value=provider))
     with app.app_context():
         order, product, _ = _seed(
             status=BILLING_ORDER_STATUS_PAID

@@ -36,9 +36,9 @@ _GUARDED = (
     ("service/billing/notifications.py", "deliver_billing_paid_feishu"),
     ("service/billing/notifications.py", "deliver_subscription_purchase_sms"),
     ("service/billing/checkout.py", "create_billing_order_checkout"),
-    ("service/billing/checkout.py", "sync_billing_order"),
-    ("service/billing/trials.py", "_bootstrap_new_creator_trial_credits"),
-    ("service/billing/trials.py", "_backfill_missing_creator_trial_credits"),
+    ("service/billing/order_sync.py", "sync_billing_order"),
+    ("service/billing/trials.py", "bootstrap_new_creator_trial_credits"),
+    ("service/billing/trials.py", "backfill_missing_creator_trial_credits"),
     ("service/user/utils.py", "_prepare_verification_challenge"),
     ("service/user/onboarding.py", "complete_onboarding_scene"),
 )

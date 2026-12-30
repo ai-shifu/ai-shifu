@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from flaskr.service.billing import paid_order_grants, subscription_activation
 
 from tests.service.billing import (
     billing_write_routes_test_helpers as write_route_helpers,
@@ -58,6 +59,7 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     timedelta,
     to_utc_iso,
 )
+from tests.service.billing.provider_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -194,14 +196,12 @@ class TestBillingWriteRoutesSubscriptionLifecycle:
         bill_order_bid = checkout["data"]["bill_order_bid"]
 
         # Reopening asks Alipay first; the code is reused only while payable.
-        from flaskr.service.billing import checkout as billing_checkout
         from flaskr.service.order.payment_providers.base import (
             PaymentNotificationResult,
         )
 
-        monkeypatch.setattr(
-            billing_checkout,
-            "get_payment_provider",
+        patch_order_payment_provider(
+            monkeypatch,
             lambda _name: SimpleNamespace(
                 sync_reference=lambda *, provider_reference, **_kwargs: (
                     PaymentNotificationResult(
@@ -1046,11 +1046,12 @@ class TestBillingWriteRoutesSubscriptionLifecycle:
                 return frozen_now
 
         monkeypatch.setattr(billing_subscriptions_module, "datetime", FrozenDateTime)
-        monkeypatch.setattr(
-            billing_subscriptions_module,
-            "now_utc",
-            lambda: datetime(2026, 4, 24, 10, 0, 0),
-        )
+        for module in (paid_order_grants, subscription_activation):
+            monkeypatch.setattr(
+                module,
+                "now_utc",
+                lambda: datetime(2026, 4, 24, 10, 0, 0),
+            )
 
         with app.app_context():
             subscription = BillingSubscription(

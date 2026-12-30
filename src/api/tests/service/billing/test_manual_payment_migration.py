@@ -11,7 +11,16 @@ from unittest.mock import Mock
 import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.billing import checkout, provider_state, renewal, subscriptions
+from flaskr.service.billing import (
+    checkout,
+    checkout_replacement,
+    order_sync,
+    paid_order_grants,
+    provider_state,
+    renewal,
+    subscription_activation,
+    subscriptions,
+)
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_FAILED,
@@ -36,6 +45,7 @@ from flaskr.service.order.payment_providers.base import (
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.provider_patches import patch_order_payment_provider
 from tests.service.billing.renewal_execution_test_helpers import (
     create_renewal_subscription,
 )
@@ -168,8 +178,10 @@ def test_manual_paid_renewal_preserves_credit_timing_and_is_idempotent(
         )
         db.session.add(order)
         db.session.flush()
-        assert subscriptions.grant_paid_order_credits(billing_renewal_app, order)
-        assert not subscriptions.grant_paid_order_credits(billing_renewal_app, order)
+        assert paid_order_grants.grant_paid_order_credits(billing_renewal_app, order)
+        assert not paid_order_grants.grant_paid_order_credits(
+            billing_renewal_app, order
+        )
         assert subscription.cancel_at_period_end == 1
         assert (
             CreditLedgerEntry.query.filter_by(source_bid=order.bill_order_bid).count()
@@ -265,7 +277,7 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
             raw_response={},
             extra={"credential": {}},
         )
-        monkeypatch.setattr(checkout, "get_payment_provider", lambda _: fake)
+        patch_order_payment_provider(monkeypatch, lambda _: fake)
         result = checkout.create_billing_subscription_checkout(
             billing_renewal_app,
             subscription.creator_bid,
@@ -283,7 +295,7 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
             order.status = BILLING_ORDER_STATUS_PAID
             order.paid_at = now_utc()
             order.paid_amount = order.payable_amount
-            subscriptions.grant_paid_order_credits(billing_renewal_app, order)
+            paid_order_grants.grant_paid_order_credits(billing_renewal_app, order)
         assert subscription.billing_provider == "pingxx"
         assert subscription.current_period_end_at == end_at
         assert order.metadata_json["preorder_state"] == "pending_effective"
@@ -293,12 +305,13 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
         assert bucket.reserved_credits > 0
         assert bucket.available_credits == 0
         assert subscription.cancel_at_period_end == 1
-        monkeypatch.setattr(subscriptions, "now_utc", lambda: end_at)
+        monkeypatch.setattr(paid_order_grants, "now_utc", lambda: end_at)
+        monkeypatch.setattr(subscription_activation, "now_utc", lambda: end_at)
         with unit_of_work():
-            assert subscriptions.activate_subscription_for_paid_order(
+            assert subscription_activation.activate_subscription_for_paid_order(
                 billing_renewal_app, order
             )
-            assert not subscriptions.grant_paid_order_credits(
+            assert not paid_order_grants.grant_paid_order_credits(
                 billing_renewal_app, order
             )
         assert subscription.billing_provider == provider
@@ -363,7 +376,7 @@ def test_paid_preorder_can_fund_native_upgrade_once(
             )
             db.session.add(preorder)
             db.session.flush()
-            subscriptions.grant_paid_order_credits(billing_renewal_app, preorder)
+            paid_order_grants.grant_paid_order_credits(billing_renewal_app, preorder)
         monkeypatch.setattr(
             checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
         )
@@ -381,7 +394,7 @@ def test_paid_preorder_can_fund_native_upgrade_once(
             raw_response={},
             extra={"credential": {}},
         )
-        monkeypatch.setattr(checkout, "get_payment_provider", lambda _: fake)
+        patch_order_payment_provider(monkeypatch, lambda _: fake)
         result = checkout.create_billing_subscription_checkout(
             billing_renewal_app,
             subscription.creator_bid,
@@ -398,8 +411,10 @@ def test_paid_preorder_can_fund_native_upgrade_once(
             order.status = BILLING_ORDER_STATUS_PAID
             order.paid_at = now_utc()
             order.paid_amount = order.payable_amount
-            assert subscriptions.grant_paid_order_credits(billing_renewal_app, order)
-            assert not subscriptions.grant_paid_order_credits(
+            assert paid_order_grants.grant_paid_order_credits(
+                billing_renewal_app, order
+            )
+            assert not paid_order_grants.grant_paid_order_credits(
                 billing_renewal_app, order
             )
         assert preorder.payment_provider == preorder_provider
@@ -454,7 +469,9 @@ def test_expired_preorder_offset_is_recorded_for_settlement_review(
         db.session.add(order)
         db.session.flush()
         old_product = subscription.product_bid
-        assert not subscriptions.grant_paid_order_credits(billing_renewal_app, order)
+        assert not paid_order_grants.grant_paid_order_credits(
+            billing_renewal_app, order
+        )
         assert order.status == BILLING_ORDER_STATUS_PAID
         assert (
             order.metadata_json["settlement_review_reason"]
@@ -492,7 +509,9 @@ def test_old_paid_notification_cannot_replace_new_cycle(
         )
         db.session.add(order)
         db.session.flush()
-        assert not subscriptions.grant_paid_order_credits(billing_renewal_app, order)
+        assert not paid_order_grants.grant_paid_order_credits(
+            billing_renewal_app, order
+        )
         assert subscription.billing_provider == provider
         assert order.payment_provider == "pingxx"
         assert (
@@ -581,16 +600,16 @@ def test_replacement_requires_confirmed_closure_and_preserves_paid_orders(
         fake = Mock()
         fake.sync_reference.side_effect = sync_reference
         fake.cancel_payment.side_effect = cancel_payment
-        monkeypatch.setattr(checkout, "get_payment_provider", lambda _: fake)
-        monkeypatch.setattr(checkout, "_credit_ledger_lock", lambda *_: nullcontext())
+        patch_order_payment_provider(monkeypatch, lambda _: fake)
+        monkeypatch.setattr(order_sync, "_credit_ledger_lock", lambda *_: nullcontext())
         if outcome == "closed":
-            checkout._close_manual_payment_before_replacement(
+            checkout_replacement.close_manual_payment_before_replacement(
                 billing_renewal_app, "owner", "old-order"
             )
             assert order.status == BILLING_ORDER_STATUS_CANCELED
         else:
             with pytest.raises((AppError, RuntimeError)):
-                checkout._close_manual_payment_before_replacement(
+                checkout_replacement.close_manual_payment_before_replacement(
                     billing_renewal_app, "owner", "old-order"
                 )
             assert order.status == (
@@ -637,8 +656,8 @@ def test_repeated_native_checkout_reuses_credential_and_original_subscription(
                 }
             },
         )
-        monkeypatch.setattr(checkout, "get_payment_provider", lambda _: fake)
-        monkeypatch.setattr(checkout, "_credit_ledger_lock", lambda *_: nullcontext())
+        patch_order_payment_provider(monkeypatch, lambda _: fake)
+        monkeypatch.setattr(order_sync, "_credit_ledger_lock", lambda *_: nullcontext())
         payload = {"product_bid": "bill-product-plan-monthly"}
         first = checkout.create_billing_subscription_checkout(
             billing_renewal_app, "owner", payload
@@ -713,8 +732,8 @@ def test_reopening_attempt_without_stored_credential_creates_new_order_after_clo
             raw_response={},
             extra={"credential": {channel: "https://payments.test/new-qr"}},
         )
-        monkeypatch.setattr(checkout, "get_payment_provider", lambda _: fake)
-        monkeypatch.setattr(checkout, "_credit_ledger_lock", lambda *_: nullcontext())
+        patch_order_payment_provider(monkeypatch, lambda _: fake)
+        monkeypatch.setattr(order_sync, "_credit_ledger_lock", lambda *_: nullcontext())
         monkeypatch.setattr(
             checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
         )
@@ -743,7 +762,7 @@ def test_reopening_a_historical_pingxx_order_asks_for_a_new_order(
         message = "Ping++ orders must not reach any payment provider"
         raise AssertionError(message)
 
-    monkeypatch.setattr(checkout, "get_payment_provider", fail_provider)
+    patch_order_payment_provider(monkeypatch, fail_provider)
     with billing_renewal_app.app_context():
         with unit_of_work():
             db.session.add(
@@ -805,7 +824,7 @@ def test_historical_pingxx_attempt_does_not_block_a_new_native_checkout(
             raise ValueError(message)
         return fake
 
-    monkeypatch.setattr(checkout, "get_payment_provider", provider_for)
+    patch_order_payment_provider(monkeypatch, provider_for)
     monkeypatch.setattr(
         checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
     )
@@ -859,10 +878,8 @@ def test_historical_pingxx_attempt_does_not_block_a_new_native_checkout(
 def test_syncing_a_historical_pingxx_order_keeps_its_provider_evidence(
     billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        checkout,
-        "get_payment_provider",
-        Mock(side_effect=AssertionError("Ping++ must not be called")),
+    patch_order_payment_provider(
+        monkeypatch, Mock(side_effect=AssertionError("Ping++ must not be called"))
     )
     evidence = {"charge": {"id": "ch_evidence", "paid": False}}
     with billing_renewal_app.app_context():
@@ -883,7 +900,7 @@ def test_syncing_a_historical_pingxx_order_keeps_its_provider_evidence(
                 )
             )
 
-        checkout.sync_billing_order(
+        order_sync.sync_billing_order(
             billing_renewal_app, "owner", "historical-pingxx-evidence", {}
         )
 

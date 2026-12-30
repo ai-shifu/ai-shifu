@@ -6,6 +6,11 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from flaskr.service.billing import (
+    paid_order_grants,
+    provider_checkout,
+    subscription_activation,
+)
 from flaskr.service.order.payment_providers.base import (
     PaymentCancellationResult,
     PaymentNotificationResult,
@@ -37,7 +42,6 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     CreditWalletBucket,
     Decimal,
     billing_checkout_module,
-    billing_subscriptions_module,
     calculate_self_managed_billing_cycle_end,
     dao,
     datetime,
@@ -49,6 +53,7 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     timedelta,
     to_utc_iso,
 )
+from tests.service.billing.provider_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -85,7 +90,7 @@ def billing_write_client(monkeypatch: object) -> Iterator[dict[str, object]]:
 
 
 def _install_unpaid_alipay_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = billing_checkout_module.get_payment_provider("alipay")
+    provider = provider_checkout.get_payment_provider("alipay")
     closed_references: set[str] = set()
 
     def sync_reference(
@@ -115,9 +120,8 @@ def _install_unpaid_alipay_provider(monkeypatch: pytest.MonkeyPatch) -> None:
             provider_reference=provider_reference, raw_response={}, status="cancelled"
         )
 
-    monkeypatch.setattr(
-        billing_checkout_module,
-        "get_payment_provider",
+    patch_order_payment_provider(
+        monkeypatch,
         lambda _: SimpleNamespace(
             create_payment=provider.create_payment,
             sync_reference=sync_reference,
@@ -646,11 +650,8 @@ class TestBillingWriteRoutesPreorder:
         current_period_end = datetime(2026, 7, 23, 15, 59, 59)
         next_period_end = datetime(2026, 8, 22, 15, 59, 59)
         replayed_at = datetime(2026, 7, 20, 0, 0, 0)
-        monkeypatch.setattr(
-            billing_subscriptions_module,
-            "now_utc",
-            lambda: replayed_at,
-        )
+        monkeypatch.setattr(paid_order_grants, "now_utc", lambda: replayed_at)
+        monkeypatch.setattr(subscription_activation, "now_utc", lambda: replayed_at)
 
         with app.app_context():
             wallet = CreditWallet(
@@ -1544,13 +1545,11 @@ class TestBillingWriteRoutesPreorder:
             dao.db.session.add(order)
             dao.db.session.flush()
 
-            activated = (
-                billing_subscriptions_module.activate_subscription_for_paid_order(
-                    app,
-                    order,
-                    subscription=subscription,
-                    force=True,
-                )
+            activated = subscription_activation.activate_subscription_for_paid_order(
+                app,
+                order,
+                subscription=subscription,
+                force=True,
             )
             dao.db.session.commit()
 

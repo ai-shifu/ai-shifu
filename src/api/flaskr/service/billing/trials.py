@@ -45,6 +45,7 @@ from .credit_notifications import (
 from .dtos import BillingTrialOfferDTO, BillingTrialWelcomeAckDTO
 from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import BillingOrder, BillingProduct, BillingSubscription, CreditLedgerEntry
+from .paid_order_grants import grant_paid_order_credits
 from .primitives import coerce_bool as _coerce_bool
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
 from .primitives import get_billing_credit_precision as _get_billing_credit_precision
@@ -55,7 +56,6 @@ from .primitives import normalize_mysql_datetime as _normalize_mysql_datetime
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import safe_to_positive_int as _safe_to_positive_int
 from .queries import load_creator_billing_order
-from .subscriptions import grant_paid_order_credits as _grant_paid_order_credits
 
 if TYPE_CHECKING:
     from decimal import Decimal
@@ -459,7 +459,7 @@ def _bootstrap_trial_subscription(
     db.session.add(order)
     db.session.flush()
 
-    granted = _grant_paid_order_credits(app, order)
+    granted = grant_paid_order_credits(app, order)
     if not granted:
         message = "trial_order_credit_grant_failed"
         raise RuntimeError(message)
@@ -549,12 +549,13 @@ def _resolve_trial_bootstrap_status(
     return "grantable", resolved_product_ref
 
 
-def _backfill_missing_creator_trial_credits(
+def backfill_missing_creator_trial_credits(
     app: Flask,
     *,
     creator_bid: str = "",
     limit: int | None = None,
 ) -> dict[str, object]:
+    """Grant the trial to creators who never received it and report the outcome per creator."""
     # One unit of work per creator with its own IntegrityError handler: nested,
     # the per-creator durability and that handler are both lost.
     require_transaction_owner("creator trial backfill", app)
@@ -721,11 +722,12 @@ def _backfill_missing_creator_trial_credits(
         }
 
 
-def _resolve_new_creator_trial_offer(
+def resolve_new_creator_trial_offer(
     creator_bid: str,
     *,
     trigger: str,
 ) -> BillingTrialOfferDTO:
+    """Return the trial offer state shown to a creator."""
     del trigger
 
     product_ref = _resolve_trial_product_reference()
@@ -804,10 +806,11 @@ def _serialize_trial_offer(state: TrialOfferState) -> BillingTrialOfferDTO:
     return state.to_dto()
 
 
-def _acknowledge_trial_welcome_dialog(
+def acknowledge_trial_welcome_dialog(
     app: Flask,
     creator_bid: str,
 ) -> BillingTrialWelcomeAckDTO:
+    """Record that a creator has seen the trial welcome dialog."""
     normalized_creator_bid = _normalize_bid(creator_bid)
     if not normalized_creator_bid:
         return BillingTrialWelcomeAckDTO(acknowledged=False, acknowledged_at=None)
@@ -854,7 +857,8 @@ def _acknowledge_trial_welcome_dialog(
         )
 
 
-def _bootstrap_new_creator_trial_credits(app: Flask, creator_bid: str) -> None:
+def bootstrap_new_creator_trial_credits(app: Flask, creator_bid: str) -> None:
+    """Grant the trial plan to a new creator once."""
     # Losing the bootstrap race is absorbed by the IntegrityError handler
     # below, which requires this call to own the outermost unit of work.
     require_transaction_owner("creator trial bootstrap", app)
@@ -884,9 +888,3 @@ def _bootstrap_new_creator_trial_credits(app: Flask, creator_bid: str) -> None:
             # Another request bootstrapped the trial first; the unit of work
             # already rolled ours back.
             pass
-
-
-resolve_new_creator_trial_offer = _resolve_new_creator_trial_offer
-bootstrap_new_creator_trial_credits = _bootstrap_new_creator_trial_credits
-acknowledge_trial_welcome_dialog = _acknowledge_trial_welcome_dialog
-backfill_missing_creator_trial_credits = _backfill_missing_creator_trial_credits

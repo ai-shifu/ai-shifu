@@ -29,7 +29,9 @@ from flaskr.service.billing.models import (
     CreditWallet,
     CreditWalletBucket,
 )
-from flaskr.service.billing.subscriptions import repair_subscription_cycle_mismatches
+from flaskr.service.billing.subscription_repairs import (
+    repair_subscription_cycle_mismatches,
+)
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
