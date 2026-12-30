@@ -171,7 +171,7 @@ const allViews = [
       'Balance After',
       'Note',
     ],
-    type: 'Learning Consumption',
+    type: 'Learning usage',
     source: 'Learning',
   },
   {
