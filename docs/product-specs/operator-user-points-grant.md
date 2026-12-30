@@ -110,6 +110,13 @@ reports the resolved `effective_mode`, `current_period_start_at` and
 `current_period_end_at` for the granted order. Retries return the same order
 with an updated estimate while pending and the actual window once issued.
 
+**Migration for existing callers.** Previously, a successful grant applied
+immediately. If a user has an active plan, omitting `effective_mode` now
+schedules the grant. Scripts that require an immediate switch must send
+`"effective_mode": "immediate"` and check the returned mode before reporting
+that credits are available. A user without an active plan still gets
+immediate access.
+
 The dialog echoes the bootstrap date as `expected_deferred_start_at`,
 including an explicit null when there was no plan. A changed date, including
 a change to or from null, returns `manualPlanGrantTimingChanged` before a
