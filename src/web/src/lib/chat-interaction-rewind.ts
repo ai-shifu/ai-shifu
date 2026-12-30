@@ -165,7 +165,7 @@ export const updateInteractionItems = (
     }
     const helpers = preserveHelpers
       ? next
-          .slice(index + 1)
+          .slice(end + 1)
           .filter(
             item =>
               item.parent_element_bid === elementBid &&

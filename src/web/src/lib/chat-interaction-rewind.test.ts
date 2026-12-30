@@ -164,6 +164,37 @@ it('ignores helper rows when detecting an earlier answer and preserves helpers o
   ).toHaveLength(2);
 });
 
+it('preserves helpers exactly once when they straddle a sibling question', () => {
+  const helper = {
+    element_bid: 'like',
+    parent_element_bid: 'q1',
+    type: T.LIKE_STATUS,
+  };
+  const ask = { element_bid: 'ask', parent_element_bid: 'q1', type: T.ASK };
+  const result = updateInteractionItems(
+    [
+      { ...items[1], generated_block_bid: 'turn' },
+      helper,
+      { ...items[2], generated_block_bid: 'turn' },
+      ask,
+      items[3],
+    ],
+    { selectedValues: ['B'] },
+    'q1',
+    {
+      truncateFollowingItems: true,
+      preserveHelpers: true,
+      preserveSiblingQuestions: true,
+    },
+  );
+  expect(result.items.map(item => item.element_bid)).toEqual([
+    'q1',
+    'like',
+    'q2',
+    'ask',
+  ]);
+});
+
 it('preserves the learner scan while Debug ignores business-error rows', () => {
   const list: ChatContentItem[] = [
     items[0],
