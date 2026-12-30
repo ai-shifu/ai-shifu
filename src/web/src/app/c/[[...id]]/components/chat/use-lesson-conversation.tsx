@@ -1097,7 +1097,7 @@ function useLessonConversation({
   // Only the saved group identifies accepted and undone answers. Keep
   // unrelated drafts mounted while reconciling this group and new controls.
   const reconcileSiblingAnswers = useCallback(
-    async (turnBid: string, runSerial: number, checkUnsavedBid?: string) => {
+    async (turnBid: string, runSerial: number) => {
       const refreshSerial = refreshDataSerialRef.current;
       const sync = { turnBid, runSerial };
       setIsOutputInProgress(true);
@@ -1176,17 +1176,7 @@ function useLessonConversation({
       });
       pendingSiblingSyncRef.current = null;
       setIsOutputInProgress(false);
-      // A silent disconnect needs feedback only if the answer was not saved.
-      const unsaved = Boolean(
-        checkUnsavedBid && !resolveRecordUserInput(saved.get(checkUnsavedBid)),
-      );
-      setHasRunFailed(unsaved);
-      if (unsaved) {
-        toast({
-          title: t('module.chat.requestFailed'),
-          variant: 'destructive',
-        });
-      }
+      setHasRunFailed(false);
       return true;
     },
     [
@@ -1293,7 +1283,7 @@ function useLessonConversation({
 
       let source: ReturnType<typeof getRunMessage> | null = null;
 
-      const cleanupRunStreamState = (checkUnsavedBid?: string) => {
+      const cleanupRunStreamState = async (silentClose = false) => {
         // Both initial answers and edits can be saved before the connection
         // drops. Only a clean terminal event confirms the submitted answer.
         const interrupted = !didReachTerminal || didStreamFail;
@@ -1313,12 +1303,27 @@ function useLessonConversation({
         currentContentRef.current = '';
         setCurrentStreamingElementBid('');
         setCurrentTypewriterElementBid('');
-        if (siblingTurn && needsHistory) {
-          return reconcileSiblingAnswers(
-            siblingTurn,
-            runSerial,
-            checkUnsavedBid,
+        if (!siblingTurn || !needsHistory) return;
+        const submittedBid = answerBid || sseParams.reload_element_bid;
+        const before =
+          submittedBid && unconfirmedAnswersRef.current.get(submittedBid);
+        const synced = await reconcileSiblingAnswers(siblingTurn, runSerial);
+        if (!synced || runSerial !== sseRunSerialRef.current) return;
+        // The JSON business-error handler can run after CLOSED. Its specific
+        // message takes precedence over the generic disconnect notification.
+        if (didStreamFail) {
+          setHasRunFailed(true);
+        } else if (silentClose && submittedBid) {
+          const saved = contentListRef.current.find(
+            item => item.element_bid === submittedBid,
           );
+          if ((saved?.user_input ?? '') === (before ?? '')) {
+            setHasRunFailed(true);
+            toast({
+              title: t('module.chat.requestFailed'),
+              variant: 'destructive',
+            });
+          }
         }
       };
 
@@ -1704,25 +1709,26 @@ function useLessonConversation({
           }
         },
         error => {
-          if (didReachTerminal || (siblingTurn && sseRef.current !== source)) {
-            return;
-          }
+          if (didReachTerminal) return;
           const isLatestRun = runSerial === sseRunSerialRef.current;
           const isCurrentSource =
             sseRef.current === source || sseRef.current === null;
           if (!isLatestRun || !isCurrentSource) {
             return;
           }
-          finishPreviewRewind?.('failed');
           const businessError = (
             error as { detail?: { code?: number; message?: string } }
           )?.detail;
+          const alreadyClosed = siblingTurn && sseRef.current !== source;
+          if (alreadyClosed && !businessError) return;
+          if (businessError) didStreamFail = true;
+          finishPreviewRewind?.('failed');
           if (
             effectivePreviewMode &&
             isCreditInsufficientBusinessCode(businessError?.code) &&
             businessError?.message?.trim()
           ) {
-            cleanupRunStreamState();
+            if (!alreadyClosed) void cleanupRunStreamState();
             setHasRunFailed(true);
             appendRunBusinessError(
               getCreditInsufficientMessage(
@@ -1734,7 +1740,7 @@ function useLessonConversation({
             return;
           }
           setHasRunFailed(true);
-          cleanupRunStreamState(answerBid);
+          if (!alreadyClosed) void cleanupRunStreamState(!businessError);
         },
       );
       sseRef.current = source;
@@ -1755,7 +1761,7 @@ function useLessonConversation({
             // Always clear the loading placeholder when the active stream closes.
             // Some interaction flows may only emit control events before closing,
             // which still leaves the placeholder visible without this cleanup.
-            cleanupRunStreamState(answerBid);
+            void cleanupRunStreamState(true);
           }
         }
       });
@@ -2441,19 +2447,30 @@ function useLessonConversation({
         stopActiveRunStream();
       }
 
-      const applyAnswer = () => {
-        setTrackedContentList(
-          items =>
-            updateInteractionItems(items, content, blockBid, {
+      // Keep the renderer's draft until the server acknowledges the answer.
+      // An edit still removes the old suffix immediately, but changing the
+      // input and rolling it back on failure would erase the learner's text.
+      const isSiblingEdit =
+        isReGenerate &&
+        Boolean(resolveSiblingBlockBid(contentListRef.current, blockBid));
+      const applyAnswer = (confirmed: boolean) => {
+        setTrackedContentList(previous => {
+          const { items, index } = updateInteractionItems(
+            previous,
+            content,
+            blockBid,
+            {
               truncateFollowingItems:
-                isReGenerate || (!isListenMode && !isSiblingAnswer),
+                !confirmed && (isReGenerate || !isListenMode),
               preserveHelpers: !isReGenerate && !isListenMode,
               preserveSiblingQuestions: isReGenerate,
-            }).items,
-        );
+            },
+          );
+          if (isSiblingEdit && !confirmed && index >= 0)
+            items[index] = previous[index];
+          return items;
+        });
       };
-      // The renderer owns the draft. Setting user_input and then rolling it
-      // back on a disconnect would clear the text the learner needs to retry.
       if (!isSiblingAnswer) {
         if (currentInteractionItem?.type === ChatContentItemType.INTERACTION) {
           unconfirmedAnswersRef.current.set(
@@ -2461,7 +2478,7 @@ function useLessonConversation({
             beforeSubmission ?? currentInteractionItem.user_input ?? '',
           );
         }
-        applyAnswer();
+        applyAnswer(false);
       }
 
       pendingInteractionAnchorBidRef.current =
@@ -2488,7 +2505,7 @@ function useLessonConversation({
           reload_generated_block_bid,
         },
         undefined,
-        isSiblingAnswer ? applyAnswer : undefined,
+        isSiblingAnswer || isSiblingEdit ? () => applyAnswer(true) : undefined,
       );
     },
     [

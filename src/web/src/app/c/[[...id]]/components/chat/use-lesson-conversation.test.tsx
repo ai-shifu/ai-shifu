@@ -4384,10 +4384,8 @@ describe('useLessonConversation stream cleanup', () => {
         result.current.items
           .filter(
             item =>
-              ![
-                ChatContentItemType.LIKE_STATUS,
-                ChatContentItemType.ASK,
-              ].includes(item.type),
+              item.type !== ChatContentItemType.LIKE_STATUS &&
+              item.type !== ChatContentItemType.ASK,
           )
           .map(item => item.element_bid),
       ).toEqual(['place', 'day', 'time', 'intro', 'next']);
@@ -4398,6 +4396,81 @@ describe('useLessonConversation stream cleanup', () => {
       expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('keeps a rejected edit retryable without replacing its draft with saved text', async () => {
+    const group = siblingQuestions.map(item => ({
+      ...item,
+      user_input: 'Monday',
+    }));
+    mockGetLessonStudyRecord.mockResolvedValue({ elements: group });
+    const { result } = renderHook(
+      () => useLessonConversation(buildBaseParams()),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = () =>
+      act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'Tuesday' },
+          'day',
+        );
+      });
+    await send();
+    await act(async () => result.current.reGenerateConfirm.onConfirm());
+    const value = () =>
+      result.current.items.find(item => item.element_bid === 'day')?.user_input;
+    expect(value()).toBe('Monday');
+    await act(async () => activeRun?.onError(new Error('offline')));
+    expect(value()).toBe('Monday');
+    expect(result.current.hasRunFailed).toBe(true);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'module.chat.requestFailed' }),
+    );
+    await send();
+    expect(result.current.reGenerateConfirm.open).toBe(true);
+    await act(async () => {
+      result.current.reGenerateConfirm.onConfirm();
+      await activeRun?.onMessage({
+        type: SSE_OUTPUT_TYPE.TEXT_END,
+        is_terminal: true,
+      });
+    });
+    expect(value()).toBe('Tuesday');
+  });
+
+  it('keeps a late preview credit failure when a sibling stream closes first', async () => {
+    mockGetLessonStudyRecord.mockResolvedValue({ elements: siblingQuestions });
+    const params = { ...buildBaseParams(), previewMode: true };
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const reads = mockGetLessonStudyRecord.mock.calls.length;
+    await act(async () => {
+      result.current.onSend(
+        { variableName: 'day', inputText: 'Monday' },
+        'day',
+      );
+    });
+    await act(async () => {
+      activeRun?.source.close();
+      await Promise.resolve();
+      activeRun?.onError({
+        detail: { code: 7101, message: 'Credit unavailable' },
+      });
+    });
+    expect(
+      result.current.items.find(
+        item => item.type === ChatContentItemType.ERROR,
+      ),
+    ).toMatchObject({
+      business_code: 7101,
+      content: 'module.billing.creditInsufficient.teacher',
+    });
+    expect(toast).not.toHaveBeenCalled();
+    expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 1);
+    expect(result.current.hasRunFailed).toBe(true);
+  });
 
   it('can retry a failed sibling after another answer succeeds', async () => {
     mockGetLessonStudyRecord.mockResolvedValue({
