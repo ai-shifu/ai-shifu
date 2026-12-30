@@ -71,6 +71,10 @@ Before upgrading an existing installation, run
 the target catalog. This read-only command checks active positive debug and
 preview rates at one UTC instant. It uses the same production quotes as
 settlement, including wildcards, aliases and the selected speech metric.
+It checks where provider and model wildcards overlap. For example, a zero
+price for `voice/*` can override a paid `*/special` rate for `voice/special`
+even when the catalog has no explicit entry for that pair. Verify that each
+flagged route is enabled before making any price changes.
 
 Exit 1 lists each price that would be missing or zero. Reconcile these
 entries before rollout. Confirm intentional free pricing with the operator,

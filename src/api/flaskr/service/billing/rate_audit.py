@@ -62,6 +62,7 @@ def _quote(
 def find_shared_rate_gaps(*, at: datetime) -> list[dict[str, str | int]]:
     """Flag positive legacy rates that would lose coverage at the given time."""
     legacy = (BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW)
+    kinds = (BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS)
     identities = (
         CreditUsageRate.query.with_entities(
             CreditUsageRate.usage_type, CreditUsageRate.provider, CreditUsageRate.model
@@ -69,7 +70,7 @@ def find_shared_rate_gaps(*, at: datetime) -> list[dict[str, str | int]]:
         .filter(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
-            CreditUsageRate.usage_type.in_((BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS)),
+            CreditUsageRate.usage_type.in_(kinds),
             CreditUsageRate.usage_scene.in_((*legacy, BILL_USAGE_SCENE_PROD)),
             CreditUsageRate.effective_from <= at,
             (CreditUsageRate.effective_to.is_(None))
@@ -77,10 +78,16 @@ def find_shared_rate_gaps(*, at: datetime) -> list[dict[str, str | int]]:
         )
         .distinct()
     )
-    # Include production-only identities. An exact zero price can mask a
-    # positive wildcard that covered this model in a legacy scene.
+    # Include production-only overrides and intersections across scenes.
+    # For example, voice/* can mask */special only at voice/special.
+    probes = {(kind, provider, model) for kind, provider, model in identities}
+    for kind in kinds:
+        providers = {p for k, p, m in probes if k == kind and m == "*" and p != "*"}
+        models = {m for k, p, m in probes if k == kind and p == "*" and m != "*"}
+        probes.update((kind, p, m) for p in providers for m in models)
+
     gaps = []
-    for kind, provider, model in sorted(identities):
+    for kind, provider, model in sorted(probes):
         routed = _model_id(kind, provider, model)
         prod = _quote(kind, provider, routed, BILL_USAGE_SCENE_PROD, at)
         for scene in legacy:

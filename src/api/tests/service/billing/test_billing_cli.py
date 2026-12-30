@@ -2193,6 +2193,70 @@ def test_audit_shared_rates_checks_routed_models_and_wildcard_overrides(
     }
 
 
+@pytest.mark.parametrize(
+    ("usage_type", "metric"),
+    [
+        (BILL_USAGE_TYPE_TTS, BILLING_METRIC_TTS_OUTPUT_CHARS),
+        (BILL_USAGE_TYPE_LLM, BILLING_METRIC_LLM_INPUT_TOKENS),
+    ],
+)
+def test_audit_shared_rates_checks_intersecting_wildcards(
+    billing_cli_db_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    usage_type: int,
+    metric: int,
+) -> None:
+    if usage_type == BILL_USAGE_TYPE_LLM:
+        install_llm_routes(
+            monkeypatch,
+            {
+                "special": ("direct", "special"),
+                "voice/special": ("voice", "special"),
+                "covered/special": ("covered", "special"),
+            },
+            exclusive=True,
+        )
+    preview, prod = BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD
+    with unit_of_work():
+        for i, (scene, provider, model, price) in enumerate(
+            [
+                (preview, "*", "special", 1),
+                (prod, "*", "special", 1),
+                (prod, "voice", "*", 0),
+                # A more specific positive rate still wins at this intersection.
+                (prod, "covered", "*", 0),
+                (prod, "covered", "special", 1),
+            ]
+        ):
+            dao.db.session.add(
+                CreditUsageRate(
+                    rate_bid=f"price-{i}",
+                    usage_type=usage_type,
+                    billing_metric=metric,
+                    provider=provider,
+                    model=model,
+                    usage_scene=scene,
+                    credits_per_unit=Decimal(price),
+                    effective_from=now_utc() - timedelta(hours=1),
+                )
+            )
+
+    result = billing_cli_db_app.test_cli_runner().invoke(
+        args=["console", "billing", "audit-shared-rates"]
+    )
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.output)["gaps"] == [
+        {
+            "usage_scene": preview,
+            "usage_type": usage_type,
+            "provider": "voice",
+            "model": "special",
+            "billing_metric": metric,
+            "reason": "zero",
+        }
+    ]
+
+
 def test_billing_seed_sample_exception_orders_cli_is_idempotent(
     billing_cli_db_app: Flask,
 ) -> None:
