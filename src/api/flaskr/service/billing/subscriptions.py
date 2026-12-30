@@ -54,7 +54,6 @@ from .payment_policy import (
     WECHATPAY_PROVIDER,
     is_manual_payment_provider,
 )
-from .plan_grant_schedule import schedule_plan_grant
 from .preorders import (
     is_preorder_order as _is_preorder_order,
 )
@@ -503,9 +502,6 @@ def sync_subscription_lifecycle_events(
     if scheduled_at is None:
         _cancel_subscription_renewal_events(subscription.subscription_bid)
         return
-
-    if is_self_managed_billing_provider(provider_name):
-        schedule_plan_grant(app, subscription, only_if_pending=True)
 
     if subscription.cancel_at_period_end or (
         subscription.status == BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED

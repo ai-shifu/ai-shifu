@@ -18,7 +18,6 @@ from .consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-    BILLING_PENDING_ORDER_TIMEOUT_DELTA,
     BILLING_RENEWAL_EVENT_STATUS_CANCELED,
     BILLING_RENEWAL_EVENT_STATUS_FAILED,
     BILLING_RENEWAL_EVENT_STATUS_LABELS,
@@ -29,11 +28,9 @@ from .consts import (
     BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
     BILLING_RENEWAL_EVENT_TYPE_LABELS,
-    BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
     BILLING_RENEWAL_EVENT_TYPE_RECONCILE,
     BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
     BILLING_RENEWAL_EVENT_TYPE_RETRY,
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     BILLING_SUBSCRIPTION_STATUS_CANCELED,
     BILLING_SUBSCRIPTION_STATUS_EXPIRED,
     BILLING_SUBSCRIPTION_STATUS_LABELS,
@@ -52,17 +49,9 @@ from .credit_notifications import (
 from .cycles import (
     calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
 )
-from .manual_plan_grants import settle_manual_plan_order
 from .models import BillingOrder, BillingRenewalEvent, BillingSubscription
 from .order_sync import sync_billing_order
 from .payment_policy import is_manual_payment_provider
-from .plan_grant_schedule import (
-    eligible_plan_grant_end,
-    has_unsettled_plan_payment,
-    lock_plan_grant_account,
-    pending_plan_grants,
-    schedule_plan_grant,
-)
 from .preorders import (
     is_preorder_order as _is_preorder_order,
 )
@@ -76,15 +65,12 @@ from .queries import (
 from .queries import (
     load_billing_order_by_bid,
     load_latest_subscription_renewal_order,
-    load_plan_product_by_bid,
-    load_primary_active_subscription,
     load_subscription_by_bid,
 )
 from .queries import (
     load_billing_product_by_bid as _load_billing_product_by_bid,
 )
 from .renewal_event_transitions import (
-    MANAGED_RENEWAL_EVENT_TYPES,
     RenewalEventClaimLostError,
 )
 from .renewal_event_transitions import (
@@ -107,7 +93,6 @@ from .subscription_activation import activate_subscription_for_paid_order
 from .subscriptions import (
     ensure_subscription_renewal_order,
     is_paid_referral_invitation_renewal,
-    is_self_managed_billing_provider,
     sync_subscription_lifecycle_events,
 )
 from .wallets import _expire_credit_wallet_buckets_in_session
@@ -412,8 +397,6 @@ def run_billing_renewal_event(
                 == BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE
             ):
                 return _execute_downgrade_effective(app, event, now=now)
-            if event.event_type == BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT:
-                return _execute_operator_plan_grant(app, event, now=now)
             if int(event.event_type or 0) == BILLING_RENEWAL_EVENT_TYPE_RENEWAL:
                 return _execute_subscription_renewal(app, event, now=now)
             if int(event.event_type or 0) in {
@@ -478,115 +461,6 @@ def retry_billing_renewal_event(
             )
 
         return _sync_billing_renewal_order(app, order=order, event=event)
-
-
-def _execute_operator_plan_grant(
-    app: Flask, event: BillingRenewalEvent, *, now: datetime
-) -> RenewalEventResult:
-    """Issue one gift only after customer payments at this boundary settle."""
-
-    def review(reason: str) -> RenewalEventResult:
-        _fail_renewal_event(event, now=now, error=reason)
-        return _result_from_event("failed", event)
-
-    with unit_of_work():
-        if not lock_plan_grant_account(event.creator_bid):
-            return review("operator_grant_account_unavailable")
-        subscription = _load_subscription_by_bid_for_update(event.subscription_bid)
-        _ensure_renewal_event_claim_current(event)
-        if subscription is None or subscription.creator_bid != event.creator_bid:
-            return review("subscription_not_found")
-        gifts = pending_plan_grants(event.creator_bid, for_update=True)
-        if not gifts:
-            _complete_renewal_event(event, now=now)
-            return _result_from_event("already_applied", event)
-
-        current = load_primary_active_subscription(
-            event.creator_bid, as_of=now, for_update=True
-        )
-        target = current or subscription
-        if (
-            not is_self_managed_billing_provider(target.billing_provider)
-            or target.cancel_at_period_end
-            or target.status
-            not in (
-                BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-                BILLING_SUBSCRIPTION_STATUS_EXPIRED,
-            )
-        ):
-            return review("operator_grant_subscription_requires_review")
-        if current is not None:
-            schedule_plan_grant(app, current)
-            _complete_renewal_event(event, now=now)
-            return _result_from_event("postponed", event)
-
-        # Serialize with the standard expiry worker. If it has already
-        # claimed this boundary, let it finish before checking the new period.
-        active_states = (
-            BILLING_RENEWAL_EVENT_STATUS_PENDING,
-            BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
-        )
-        lifecycle = (
-            db.session.query(BillingRenewalEvent.status)
-            .filter(
-                BillingRenewalEvent.subscription_bid == subscription.subscription_bid,
-                BillingRenewalEvent.deleted == 0,
-                BillingRenewalEvent.event_type.in_(MANAGED_RENEWAL_EVENT_TYPES),
-                BillingRenewalEvent.status.in_(active_states),
-            )
-            .with_for_update()
-            .all()
-        )
-        start = subscription.current_period_end_at
-        if not start or start > now:
-            return review("operator_grant_invalid_boundary")
-        if (
-            any(
-                row.status == BILLING_RENEWAL_EVENT_STATUS_PROCESSING
-                for row in lifecycle
-            )
-            or subscription.next_product_bid
-            or has_unsettled_plan_payment(event.creator_bid, now=now, at_boundary=True)
-            or _load_paid_renewal_order_for_cycle(
-                subscription_bid=subscription.subscription_bid, boundary_at=start
-            )
-            is not None
-        ):
-            # A delayed batch can process this event before a paid renewal.
-            # Keep the gift pending so activation can move it to the next end.
-            if (
-                not lifecycle
-                and now >= event.scheduled_at + BILLING_PENDING_ORDER_TIMEOUT_DELTA
-            ):
-                return review("operator_grant_unsettled_payment")
-            _release_renewal_event(event, now=now)
-            return _result_from_event("pending_payment", event)
-
-        # Keep unavailable orders for recovery without delaying other gifts.
-        for order in gifts:
-            end = eligible_plan_grant_end(
-                load_plan_product_by_bid(order.product_bid), start
-            )
-            if end is not None:
-                break
-        else:
-            return review("operator_grant_product_unavailable")
-        if end <= now:
-            return review("operator_grant_invalid_period")
-        order.subscription_bid = subscription.subscription_bid
-        order.status = BILLING_ORDER_STATUS_PAID
-        order.paid_at = now
-        order.metadata_json = {
-            **order.metadata_json,
-            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: to_utc_iso(start),
-            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: to_utc_iso(end),
-        }
-        db.session.flush()
-        settle_manual_plan_order(app, order)
-        if len(gifts) > 1:
-            schedule_plan_grant(app, subscription)
-        _complete_renewal_event(event, now=now)
-        return _result_from_event("applied", event, bill_order_bid=order.bill_order_bid)
 
 
 def _execute_cancel_effective(

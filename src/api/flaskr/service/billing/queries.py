@@ -13,7 +13,6 @@ from .consts import (
     ACTIVE_SUBSCRIPTION_STATUSES,
     BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
     BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
-    BILLING_ORDER_STATUS_INIT,
     BILLING_ORDER_STATUS_LABELS,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_PRODUCT_STATUS_ACTIVE,
@@ -21,7 +20,6 @@ from .consts import (
     BILLING_RENEWAL_EVENT_STATUS_FAILED,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
-    BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
     BILLING_SUBSCRIPTION_STATUS_LABELS,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
@@ -44,7 +42,6 @@ from .models import (
 from .payment_policy import (
     ALIPAY_PROVIDER,
     LEGACY_PINGXX_PROVIDER,
-    MANUAL_PROVIDER,
     STRIPE_PROVIDER,
     WECHATPAY_PROVIDER,
 )
@@ -208,11 +205,6 @@ def load_latest_billing_order_by_subscription(
         BillingOrder.query.filter(
             BillingOrder.deleted == 0,
             BillingOrder.subscription_bid == normalized_subscription_bid,
-            # An unissued gift cannot be the target of a payment webhook.
-            ~(
-                (BillingOrder.status == BILLING_ORDER_STATUS_INIT)
-                & (BillingOrder.payment_provider == MANUAL_PROVIDER)
-            ),
         )
         .order_by(BillingOrder.created_at.desc(), BillingOrder.id.desc())
         .first()
@@ -523,8 +515,6 @@ def load_latest_renewal_event_map(
         BillingRenewalEvent.query.filter(
             BillingRenewalEvent.deleted == 0,
             BillingRenewalEvent.subscription_bid.in_(normalized_subscription_bids),
-            BillingRenewalEvent.event_type
-            != BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
         )
         .order_by(
             BillingRenewalEvent.subscription_bid.asc(),

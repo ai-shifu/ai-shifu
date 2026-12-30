@@ -404,7 +404,7 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
     )
     package_deferred_start_at: datetime | None = Field(
         default=None,
-        description="Estimated start after paid periods and earlier scheduled grants",
+        description="End of the active period, or null when a grant takes effect immediately",
     )
     current_subscription_product_display_name_i18n_key: str = Field(
         default="",
@@ -451,11 +451,11 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
     )
     effective_mode: Literal["after_current", "immediate"] = Field(
         default="after_current",
-        description="Start after existing periods or activate now",
+        description="Preorder the next period or activate now",
     )
     expected_deferred_start_at: datetime | None = Field(
         default=None,
-        description="Previewed queue end, or explicit null if there was no active plan",
+        description="Previewed current period end, or explicit null if there was no active plan",
     )
     note: str = Field(default="", description="Optional operator note")
 
@@ -480,11 +480,11 @@ class AdminOperationUserPackageGrantResultDTO(BaseModel):
     )
     current_period_start_at: datetime | None = Field(
         default=None,
-        description="Actual start for immediate grants or estimated start for scheduled grants",
+        description="Period start for the immediate grant or the free preorder",
     )
     current_period_end_at: datetime | None = Field(
         default=None,
-        description="Actual end for immediate grants or estimated end for scheduled grants",
+        description="Period end for the immediate grant or the free preorder",
     )
     notification_status: str = Field(
         default="template_pending",

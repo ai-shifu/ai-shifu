@@ -1638,63 +1638,6 @@ def test_billing_backfill_authoring_permission_creators_grants_roles_and_trials(
         )
 
 
-def test_billing_grant_plan_cli_waits_for_due_operator_grant(
-    billing_cli_db_app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from flaskr.service.billing import manual_plan_grants
-
-    app = billing_cli_db_app
-    identify = "scheduled-grant@example.com"
-    dao.db.session.add_all(
-        build_bill_products(product_bids=["bill-product-plan-monthly"])
-    )
-    _seed_billing_cli_user(
-        app,
-        user_bid="scheduled-grant",
-        identify=identify,
-        email=identify,
-        is_creator=True,
-    )
-    dao.db.session.commit()
-    monkeypatch.setattr(
-        manual_plan_grants,
-        "stage_credit_granted_notification_for_order",
-        lambda *_args, **_kwargs: {},
-    )
-    monkeypatch.setattr(
-        billing_cli_module,
-        "stage_subscription_purchase_sms_for_paid_order",
-        lambda *_args, **_kwargs: False,
-    )
-    for request_id in ("original", "queued"):
-        grant = manual_plan_grants.grant_manual_plan_to_user(
-            app,
-            user_bid="scheduled-grant",
-            product_bid="bill-product-plan-monthly",
-            operator_user_bid="operator",
-            request_id=request_id,
-        )
-    monkeypatch.setattr(
-        billing_cli_module, "now_utc", lambda: grant.current_period_start_at
-    )
-    result = app.test_cli_runner().invoke(
-        args=[
-            "console",
-            "billing",
-            "grant-plan",
-            "--identify",
-            identify,
-            "--product-code",
-            "creator-plan-monthly",
-        ]
-    )
-    assert result.exit_code != 0
-    assert "scheduled plan" in result.output
-    assert BillingSubscription.query.count() == 1
-    assert BillingOrder.query.count() == 2
-
-
 def test_billing_grant_plan_cli_accepts_explicit_effective_to(
     billing_cli_db_app: Flask,
     monkeypatch: pytest.MonkeyPatch,

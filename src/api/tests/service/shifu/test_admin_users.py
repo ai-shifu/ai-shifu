@@ -3446,65 +3446,6 @@ def test_manual_plan_grant_repeat_reports_the_same_plan_and_order(
     assert second_result.bill_order_bid == first_result.bill_order_bid
 
 
-@pytest.mark.parametrize(
-    ("active_plan", "granted_plan", "active_credits"),
-    [
-        ("monthly", "monthly", "5"),
-        ("monthly", "monthly-pro", "5"),
-        ("monthly-pro", "monthly", "100"),
-    ],
-    ids=["same-plan", "higher-tier", "lower-tier"],
-)
-def test_grant_operator_user_package_defers_by_default_without_changing_current_access(
-    app: object,
-    package_grant_user: str,
-    active_plan: str,
-    granted_plan: str,
-    active_credits: str,
-) -> None:
-    user_bid = package_grant_user
-    with app.app_context():
-        current = _grant_package(
-            app,
-            user_bid,
-            AdminOperationUserPackageGrantRequestDTO(
-                request_id="active-package",
-                product_bid=f"bill-product-plan-{active_plan}",
-            ),
-        )
-        result = _grant_package(
-            app,
-            user_bid,
-            AdminOperationUserPackageGrantRequestDTO(
-                request_id="deferred-package",
-                product_bid=f"bill-product-plan-{granted_plan}",
-            ),
-        )
-
-        assert result.current_period_start_at == current.current_period_end_at
-        assert (
-            result.current_period_end_at
-            == current.current_period_end_at + timedelta(days=30)
-        )
-        assert result.effective_mode == "after_current"
-        assert result.product_bid == f"bill-product-plan-{granted_plan}"
-        assert result.summary.available_credits == active_credits
-        assert result.summary.subscription_credits == active_credits
-        assert result.summary.credits_expire_at == current.current_period_end_at
-        subscription = BillingSubscription.query.filter_by(
-            creator_bid=user_bid, status=BILLING_SUBSCRIPTION_STATUS_ACTIVE
-        ).one()
-        assert subscription.product_bid == current.product_bid
-        assert subscription.current_period_start_at == current.current_period_start_at
-        assert subscription.current_period_end_at == current.current_period_end_at
-        wallet = CreditWallet.query.filter_by(creator_bid=user_bid).one()
-        assert wallet.available_credits == Decimal(active_credits)
-        assert wallet.reserved_credits == 0
-        ledger = _user_credits(app, user_bid)
-        assert ledger.total == 1
-        assert ledger.summary == result.summary
-
-
 def test_grant_operator_user_package_upgrades_active_pingxx_subscription(
     app: object,
 ) -> None:
@@ -4518,114 +4459,56 @@ def test_package_grant_route_immediate_same_plan_adds_credits_now(
     assert result["summary"]["available_credits"] == "10"
 
 
-@pytest.mark.parametrize("worker_delay", [timedelta(0), timedelta(minutes=5)])
-def test_operator_grant_crossing_expiry_waits_for_the_worker(
+@pytest.mark.parametrize("active_plan", ["monthly", "monthly-pro"])
+def test_operator_package_grant_preorders_once_and_replays_original_period(
     app: object,
+    test_client: object,
     package_grant_user: str,
-    monkeypatch: pytest.MonkeyPatch,
-    worker_delay: timedelta,
-) -> None:
-    from flaskr.service.billing import manual_plan_grants, renewal
-    from flaskr.service.billing.consts import (
-        BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
-    )
-
-    from tests.service.billing.module_patches import patch_subscription_clock
-
-    user_bid = package_grant_user
-    with app.app_context():
-        original = _grant_package(
-            app,
-            user_bid,
-            AdminOperationUserPackageGrantRequestDTO(
-                request_id="start-near-boundary",
-                product_bid="bill-product-plan-monthly",
-            ),
-        )
-        boundary = original.current_period_end_at
-        schedule = manual_plan_grants.schedule_plan_grant
-
-        def cross_boundary(app: object, subscription: BillingSubscription) -> None:
-            # Scheduling crosses expiry before the write transaction commits.
-            patch_subscription_clock(monkeypatch, lambda: boundary)
-            monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: boundary)
-            schedule(app, subscription)
-
-        monkeypatch.setattr(manual_plan_grants, "schedule_plan_grant", cross_boundary)
-        queued = _grant_package(
-            app,
-            user_bid,
-            AdminOperationUserPackageGrantRequestDTO(
-                request_id="across-boundary",
-                product_bid="bill-product-plan-monthly-pro",
-            ),
-        )
-        assert BillingSubscription.query.one().current_period_end_at == boundary
-        assert CreditWalletBucket.query.one().reserved_credits == 0
-        event = BillingRenewalEvent.query.filter_by(
-            event_type=BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
-            scheduled_at=boundary,
-        ).one()
-        patch_subscription_clock(monkeypatch, lambda: boundary + worker_delay)
-        monkeypatch.setattr(renewal, "now_utc", lambda: boundary + worker_delay)
-        result = renewal.run_billing_renewal_event(
-            app, renewal_event_bid=event.renewal_event_bid
-        )
-        assert result.bill_order_bid == queued.bill_order_bid
-        assert BillingSubscription.query.one().current_period_start_at == boundary
-        assert CreditWallet.query.one().available_credits == 100
-        assert CreditWallet.query.one().reserved_credits == 0
-
-
-def test_package_grant_route_stacks_periods_and_replays_original_window(
-    app: object, test_client: object, package_grant_user: str
+    active_plan: str,
 ) -> None:
     user_bid = package_grant_user
     url = f"{_USERS_URL}/{user_bid}"
+    boundary = (now_utc() + timedelta(days=7)).replace(
+        hour=15, minute=59, second=59, microsecond=0
+    )
     with app.app_context():
         _seed_billing_subscription(
             creator_bid=user_bid,
-            subscription_bid="existing-stack",
-            product_bid="bill-product-plan-monthly",
-            current_period_start_at=datetime(2026, 1, 1),
-            current_period_end_at=datetime(2099, 1, 1, 15, 59, 59),
+            subscription_bid="existing-paid",
+            product_bid=f"bill-product-plan-{active_plan}",
+            billing_provider="alipay",
+            current_period_start_at=boundary - timedelta(days=30),
+            current_period_end_at=boundary,
         )
 
+    preview = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"]
+    assert preview["package_deferred_start_at"] == to_utc_iso(boundary)
     grant_url = f"{url}/packages/grant"
     first_request = {
-        "request_id": "first-in-queue",
-        "product_bid": "bill-product-plan-monthly-pro",
-        "effective_mode": "after_current",
+        "request_id": "free-preorder",
+        "product_bid": "bill-product-plan-monthly",
+        "expected_deferred_start_at": preview["package_deferred_start_at"],
     }
     first = post_ok(test_client, grant_url, json=first_request)["data"]
-    assert first["current_period_start_at"] == "2099-01-01T15:59:59Z"
-    assert first["current_period_end_at"] == "2099-01-31T15:59:59Z"
+    assert first["current_period_start_at"] == to_utc_iso(boundary)
+    assert first["current_period_end_at"] == to_utc_iso(boundary + timedelta(days=30))
     assert first["effective_mode"] == "after_current"
-    second = post_ok(
-        test_client,
-        grant_url,
-        json={
-            "request_id": "second-in-queue",
-            "product_bid": "bill-product-plan-monthly",
-        },
-    )["data"]
-    assert second["effective_mode"] == "after_current"
-    assert second["current_period_start_at"] == first["current_period_end_at"]
-    assert second["current_period_end_at"] == "2099-03-02T15:59:59Z"
-    assert second["bill_order_bid"] != first["bill_order_bid"]
+    second = post_json(
+        test_client, grant_url, json={**first_request, "request_id": "second"}
+    )
+    assert (
+        second["code"] == ERROR_CODE["server.billing.subscriptionPreorderAlreadyExists"]
+    )
 
     replay = post_ok(
         test_client, grant_url, json={**first_request, "effective_mode": "immediate"}
     )["data"]
     assert replay == first
-    preview = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"]
-    assert preview["package_deferred_start_at"] == second["current_period_end_at"]
-    assert (
-        preview["current_subscription_product_display_name_i18n_key"]
-        == "module.billing.catalog.plans.creatorMonthly.title"
-    )
     with app.app_context():
-        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 2
+        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 1
+        current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
+        assert current.current_period_end_at == boundary
+        assert current.product_bid == f"bill-product-plan-{active_plan}"
 
 
 def test_grant_rejects_a_zero_credit_plan_before_settlement(
@@ -4675,13 +4558,14 @@ def test_package_grant_checks_the_preview_before_writing_but_after_replay(
     payload["request_id"] = "second-preview"
     stale = post_json(test_client, url, json=payload)
     assert stale["code"] == ERROR_CODE["server.billing.manualPlanGrantTimingChanged"]
-    payload["expected_deferred_start_at"] = first["current_period_end_at"]
-    next_order = post_ok(test_client, url, json=payload)["data"]
-    assert next_order["current_period_start_at"] == first["current_period_end_at"]
-    stale_date = post_json(
-        test_client, url, json={**payload, "request_id": "third-preview"}
-    )
+    payload["expected_deferred_start_at"] = to_utc_iso(now_utc() + timedelta(days=3))
+    stale_date = post_json(test_client, url, json=payload)
     assert stale_date["code"] == stale["code"]
+    payload["expected_deferred_start_at"] = first["current_period_end_at"]
+    payload["effective_mode"] = "immediate"
+    assert (
+        post_ok(test_client, url, json=payload)["data"]["effective_mode"] == "immediate"
+    )
     with app.app_context():
         assert BillingOrder.query.filter_by(creator_bid=package_grant_user).count() == 2
 

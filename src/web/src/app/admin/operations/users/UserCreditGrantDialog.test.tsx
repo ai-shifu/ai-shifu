@@ -614,7 +614,7 @@ describe('UserCreditGrantDialog', () => {
     return { onGranted, rerender };
   };
 
-  test('defaults to the next available cycle, previews a full month, and tracks once on settlement', async () => {
+  test('defaults to one free preorder, confirms its period, and tracks once on settlement', async () => {
     let finish!: (value: unknown) => void;
     mockGrantAdminOperationUserPackage.mockImplementationOnce(
       () =>
@@ -665,21 +665,21 @@ describe('UserCreditGrantDialog', () => {
     await act(async () =>
       finish({
         effective_mode: 'after_current',
-        current_period_start_at: '2027-02-02T15:59:59Z',
-        current_period_end_at: '2027-03-04T15:59:59Z',
+        current_period_start_at: deferredStart,
+        current_period_end_at: '2027-03-03T15:59:59Z',
       }),
     );
     expect(onGranted).toHaveBeenCalledTimes(1);
     expect(mockToast).toHaveBeenCalledWith({
-      title: 'module.operationsUser.grantDialog.packageFields.scheduledTitle',
+      title: 'module.operationsUser.grantDialog.packageFields.preorderTitle',
       description:
-        'module.operationsUser.grantDialog.packageFields.scheduledPeriod',
+        'module.operationsUser.grantDialog.packageFields.actualPeriod',
     });
     expect(mockTranslationValues).toHaveBeenCalledWith(
-      'grantDialog.packageFields.scheduledPeriod',
+      'grantDialog.packageFields.actualPeriod',
       {
-        start: formatOperatorUtcDateTime('2027-02-02T15:59:59Z'),
-        end: formatOperatorUtcDateTime('2027-03-04T15:59:59Z'),
+        start: formatOperatorUtcDateTime(deferredStart),
+        end: formatOperatorUtcDateTime('2027-03-03T15:59:59Z'),
       },
     );
     expect(mockTrackEvent.mock.calls).toEqual([
@@ -876,7 +876,7 @@ describe('UserCreditGrantDialog', () => {
     );
   });
 
-  test('omits an unavailable scheduled period when replaying a gift', async () => {
+  test('omits missing period dates on a preorder response', async () => {
     mockGrantAdminOperationUserPackage.mockResolvedValueOnce({
       effective_mode: 'after_current',
       current_period_start_at: null,
@@ -887,7 +887,7 @@ describe('UserCreditGrantDialog', () => {
     submitGrant();
     await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
     expect(mockToast).toHaveBeenCalledWith({
-      title: 'module.operationsUser.grantDialog.packageFields.scheduledTitle',
+      title: 'module.operationsUser.grantDialog.packageFields.preorderTitle',
     });
     expect(mockTrackEvent.mock.calls).toEqual([
       [

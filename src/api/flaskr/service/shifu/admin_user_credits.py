@@ -15,7 +15,6 @@ from flaskr.dao import db
 from flaskr.service.billing.api import (
     load_primary_active_subscription,
     load_primary_active_subscription_end_map,
-    next_plan_grant_start,
 )
 from flaskr.service.billing.bucket_categories import (
     resolve_wallet_bucket_runtime_category,
@@ -202,7 +201,7 @@ def _load_active_package_grant_context(
     if subscription is None:
         return "", None
 
-    deferred_start_at = next_plan_grant_start(subscription)
+    deferred_start_at = subscription.current_period_end_at
     normalized_product_bid = str(subscription.product_bid or "").strip()
     if not normalized_product_bid:
         return "", deferred_start_at

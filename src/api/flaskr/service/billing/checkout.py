@@ -56,6 +56,7 @@ from .consts import (
     BILLING_PRODUCT_STATUS_ACTIVE,
     BILLING_PRODUCT_TYPE_PLAN,
     BILLING_PRODUCT_TYPE_TOPUP,
+    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
     BILLING_TRIAL_PRODUCT_CODE,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
@@ -103,7 +104,6 @@ from .payment_policy import (
     is_manual_payment_provider,
     manual_payments_are_compatible,
 )
-from .plan_grant_schedule import has_overdue_plan_grant
 from .preorders import (
     CHECKOUT_ACTION_PREORDER,
     CHECKOUT_ACTION_UPGRADE_IMMEDIATE,
@@ -148,6 +148,7 @@ from .serializers import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from datetime import datetime
 
     from flask import Flask
 
@@ -359,31 +360,8 @@ def _prepare_subscription_checkout(
                 product=product,
             )
 
-        current_subscription = _load_primary_active_subscription(
-            normalized_creator_bid,
-            as_of=now_utc(),
-            for_update=True,
-        )
-        if current_subscription is not None:
-            current_subscription = _lock_subscription_for_checkout(current_subscription)
-
-        # The period can end while checkout waits for the subscription lock.
+        current_subscription = load_subscription_for_checkout(normalized_creator_bid)
         now = now_utc()
-        if (
-            current_subscription is None
-            or current_subscription.current_period_end_at <= now
-        ):
-            # A worker may finish between the first read and the scheduled grant
-            # check. Look for its newly active period before opening a draft.
-            overdue = has_overdue_plan_grant(normalized_creator_bid, as_of=now)
-            current_subscription = _load_primary_active_subscription(
-                normalized_creator_bid,
-                as_of=now,
-                for_update=True,
-            )
-            if current_subscription is None and overdue:
-                raise_error("server.billing.subscriptionCheckoutBusy")
-
         prepaid_offset_amount = 0
         replaced_preorder_order = None
         if current_subscription is None:
@@ -1092,22 +1070,37 @@ def _resolve_billing_payment_channel(
     )
 
 
-def _lock_subscription_for_checkout(
-    subscription: BillingSubscription,
-) -> BillingSubscription:
-    normalized_subscription_bid = _normalize_bid(subscription.subscription_bid)
-    if not normalized_subscription_bid:
-        return subscription
-    locked_subscription = (
+def _has_due_preorder(creator_bid: str, *, as_of: datetime) -> bool:
+    """Check for a prepaid next period waiting on the normal renewal worker."""
+    return (
         BillingSubscription.query.filter(
             BillingSubscription.deleted == 0,
-            BillingSubscription.subscription_bid == normalized_subscription_bid,
+            BillingSubscription.creator_bid == creator_bid,
+            BillingSubscription.status == BILLING_SUBSCRIPTION_STATUS_ACTIVE,
+            BillingSubscription.next_product_bid != "",
+            BillingSubscription.current_period_end_at <= as_of,
         )
+        .with_entities(BillingSubscription.id)
         .with_for_update()
-        .order_by(BillingSubscription.id.desc())
         .first()
+        is not None
     )
-    return locked_subscription or subscription
+
+
+def load_subscription_for_checkout(creator_bid: str) -> BillingSubscription | None:
+    """Lock the current period before a user purchase or an operator grant."""
+    current = _load_primary_active_subscription(
+        creator_bid, as_of=now_utc(), for_update=True
+    )
+    # Waiting for the lock can take us past the end of this period.
+    now = now_utc()
+    if current is not None and current.current_period_end_at > now:
+        return current
+    if _has_due_preorder(creator_bid, as_of=now):
+        raise_error("server.billing.subscriptionCheckoutBusy")
+    # A worker can activate the preorder between the first read and the
+    # check above. Re-read under lock before starting a new subscription.
+    return _load_primary_active_subscription(creator_bid, as_of=now, for_update=True)
 
 
 def _validate_immediate_upgrade_checkout(
@@ -1161,6 +1154,27 @@ def _assert_same_plan_preorder_within_single_cycle(
         raise_error("server.billing.subscriptionPreorderAlreadyExists")
 
 
+def prepare_free_preorder(
+    subscription: BillingSubscription,
+    target_product: BillingProduct,
+) -> dict[str, object]:
+    """Apply normal preorder eligibility without starting a provider checkout."""
+    if _is_trial_product(target_product):
+        raise_error("server.billing.subscriptionPreorderUnavailable")
+    return _prepare_subscription_preorder_checkout_metadata(
+        subscription=subscription,
+        current_product=_load_billing_product_by_bid(subscription.product_bid),
+        target_product=target_product,
+        active_preorder_order=_load_active_preorder_order(
+            subscription.subscription_bid
+        ),
+        # Only check the plan's provider eligibility. The zero-value order
+        # itself keeps the platform's manual provider.
+        payment_provider=subscription.billing_provider,
+        checkout_started=False,
+    )
+
+
 def _prepare_subscription_preorder_checkout_metadata(
     *,
     subscription: BillingSubscription,
@@ -1168,6 +1182,7 @@ def _prepare_subscription_preorder_checkout_metadata(
     target_product: BillingProduct,
     active_preorder_order: BillingOrder | None,
     payment_provider: str,
+    checkout_started: bool = True,
 ) -> dict[str, object]:
     if payment_provider == STRIPE_PROVIDER:
         raise_error("server.billing.subscriptionPreorderProviderUnsupported")
@@ -1210,6 +1225,7 @@ def _prepare_subscription_preorder_checkout_metadata(
         target_product=target_product,
         effective_at=cycle_start_at,
         cycle_end_at=cycle_end_at,
+        checkout_started=checkout_started,
     )
 
 
