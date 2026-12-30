@@ -2568,7 +2568,10 @@ async def test_an_earlier_question_of_a_batch_asked_again_is_not_put() -> None:
     assert session.pending == []
 
 
-def test_only_the_text_before_each_question_is_compared() -> None:
+@pytest.mark.parametrize("rejected_id", [None, "q1", "q3"])
+def test_only_the_text_before_each_question_is_compared(
+    rejected_id: str | None,
+) -> None:
     """A response can go on writing after a call, and write between two calls.
 
     The gateway keeps such text as its own part after the call. The first question of a batch,
@@ -2586,9 +2589,19 @@ def test_only_the_text_before_each_question_is_compared() -> None:
         ToolReturnPart,
     )
 
+    def rejected_attempt(call_id: str) -> list[ModelMessage]:
+        if call_id != rejected_id:
+            return []
+        rejected = ToolCallPart(tool_name="interact", args={}, tool_call_id=call_id)
+        retry = RetryPromptPart(
+            content="Missing type", tool_name="interact", tool_call_id=call_id
+        )
+        return [ModelResponse(parts=[rejected]), ModelRequest(parts=[retry])]
+
     genre = {"type": "text", "prompt": "你平时爱读哪类书？", "variable": "genre"}
-    messages = [
+    history = [
         ModelRequest(parts=[UserPromptPart(content="start")]),
+        *rejected_attempt("q1"),
         ModelResponse(
             parts=[
                 TextPart(content=_LEAD),
@@ -2605,6 +2618,10 @@ def test_only_the_text_before_each_question_is_compared() -> None:
                 ToolReturnPart(tool_name="interact", content="小说", tool_call_id="q2"),
             ]
         ),
+    ]
+    messages = [
+        *history,
+        *rejected_attempt("q3"),
         ModelResponse(
             parts=[
                 TextPart(content=_LEAD),
@@ -2615,7 +2632,9 @@ def test_only_the_text_before_each_question_is_compared() -> None:
     ]
     ctx = SimpleNamespace(
         messages=messages,
-        deps=SimpleNamespace(history_len=3, script_options={}, interaction_specs={}),
+        deps=SimpleNamespace(
+            history_len=len(history), script_options={}, interaction_specs={}
+        ),
         tool_call_id="q3",
     )
 

@@ -45,6 +45,7 @@ from .session import answer_fingerprint
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
+    from pydantic_ai.messages import ModelMessage
     from pydantic_ai.tools import ToolDefinition
 
 
@@ -976,12 +977,8 @@ def _has_prose_before_call(ctx: RunContext[Deps]) -> bool:
     A buffered host has not released the current response at tool validation
     time. Apply the stream filter at the same part and response boundaries.
     """
+    current = current_tool_response(ctx)
     markup = InteractionMarkupFilter(ctx.deps.literal_interaction_markup)
-    # A model can reuse the ID of a call rejected earlier in this turn, so only the
-    # response making this call ends the search.
-    current = next(
-        (msg for msg in reversed(ctx.messages) if isinstance(msg, ModelResponse)), None
-    )
     for msg in ctx.messages[ctx.deps.history_len :]:
         if (
             not isinstance(msg, ModelResponse)
@@ -1308,14 +1305,19 @@ def asks_the_answered_question_in_silence(
     return False
 
 
-def _text_up_to(messages: list, call_id: str | None) -> list[str]:
+def _text_up_to(messages: Sequence[ModelMessage], call_id: str | None) -> list[str]:
     """Return the model's text in `messages`, stopping at the call `call_id` if they hold it."""
+    current = _response_for_call(messages, call_id)
     parts: list[str] = []
     for msg in messages:
         if not isinstance(msg, ModelResponse):
             continue
         for part in msg.parts:
-            if isinstance(part, ToolCallPart) and part.tool_call_id == call_id:
+            if (
+                msg is current
+                and isinstance(part, ToolCallPart)
+                and part.tool_call_id == call_id
+            ):
                 return parts
             if isinstance(part, TextPart):
                 parts.append(part.content)
@@ -1343,13 +1345,20 @@ def _turn_text_before(messages: list, index: int, call_id: str) -> str:
 
 def current_tool_response(ctx: RunContext[Deps]) -> ModelResponse | None:
     """Find the complete response containing this tool, including concurrent siblings."""
+    return _response_for_call(ctx.messages, ctx.tool_call_id)
+
+
+def _response_for_call(
+    messages: Sequence[ModelMessage], call_id: str | None
+) -> ModelResponse | None:
+    """Use the latest matching response because a retry can reuse a rejected call's ID."""
     return next(
         (
             m
-            for m in reversed(ctx.messages)
+            for m in reversed(messages)
             if isinstance(m, ModelResponse)
             and any(
-                isinstance(p, ToolCallPart) and p.tool_call_id == ctx.tool_call_id
+                isinstance(p, ToolCallPart) and p.tool_call_id == call_id
                 for p in m.parts
             )
         ),
