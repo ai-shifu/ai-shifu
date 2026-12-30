@@ -136,8 +136,14 @@ The existing renewal dispatcher handles one `operator_plan_grant` event
 subscription and payments under lock. When the period is free it marks the
 oldest waiting gift paid, sets the actual renewal window, and runs the same
 credit grant and notification path as immediate issuance. Further gifts
-wait for the next boundary. An expired, unopened renewal reminder alone
-does not occupy a period.
+wait for the next boundary.
+
+A renewal reminder can still open a checkout during its payment window.
+After expiry, an order with no payment attempt no longer blocks a grant.
+A local timeout alone cannot close an issued payment link. The service
+uses stored payment evidence to ignore closed native trades and expired
+unpaid Stripe sessions for the matching attempt. An open or unconfirmed
+payment still requires reconciliation.
 
 An outstanding gift allows customer upgrades, renewals and preorders.
 At expiry a checkout that sees a due gift and no active cycle returns

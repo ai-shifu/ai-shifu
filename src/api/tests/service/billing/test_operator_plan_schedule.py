@@ -13,6 +13,7 @@ from flaskr.service.billing import manual_plan_grants, renewal
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
+    BILLING_ORDER_STATUS_TIMEOUT,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
@@ -477,6 +478,76 @@ def test_inconsistent_paid_evidence_cannot_issue_an_overlapping_gift(
     assert _balances_and_plan() == before
 
 
+def _expired_session(reference: str, payment: str = "unpaid") -> dict:
+    return {
+        "checkout_session": {
+            "id": reference,
+            "status": "expired",
+            "payment_status": payment,
+        }
+    }
+
+
+def _trade(reference: str, **state: str) -> dict:
+    return {"trade": {"out_trade_no": reference, **state}}
+
+
+@pytest.mark.parametrize(
+    ("provider", "reference", "evidence", "blocked"),
+    [
+        ("wechatpay", "", {}, False),
+        ("pingxx", "retired", {}, False),
+        ("wechatpay", "wx", _trade("wx", trade_state="CLOSED"), False),
+        ("alipay", "ali", _trade("ali", trade_status="TRADE_CLOSED"), False),
+        ("stripe", "cs", _expired_session("cs"), False),
+        ("stripe", "cs", _expired_session("old"), True),
+        ("stripe", "cs", _expired_session("cs", "paid"), True),
+        ("wechatpay", "wx", _trade("wx", trade_state="NOTPAY"), True),
+        ("alipay", "ali", {}, True),
+    ],
+)
+def test_timed_out_checkout_blocks_only_while_payment_is_uncertain(
+    billing_renewal_app: Flask,
+    provider: str,
+    reference: str,
+    evidence: dict,
+    blocked: bool,
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    old = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE, provider)
+    with unit_of_work():
+        old.status = BILLING_ORDER_STATUS_TIMEOUT
+        old.failure_code = "timeout"
+        old.expires_at = now_utc() - timedelta(days=60)
+        old.created_at = old.expires_at - timedelta(minutes=30)
+        old.provider_reference_id = reference
+        old.metadata_json = {
+            "latest_source": "sync",
+            "latest_provider_payload": evidence,
+        }
+    if blocked:
+        with pytest.raises(AppError) as exc:
+            _grant(app, "now", immediate=True)
+        assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
+    else:
+        assert _grant(app, "now", immediate=True).effective_mode == "immediate"
+    assert old.status == BILLING_ORDER_STATUS_TIMEOUT
+
+
+def test_unissued_expired_checkout_cannot_stall_a_due_gift(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    gift = _grant(app, "queued", PRO)
+    stale = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE)
+    with unit_of_work():
+        stale.provider_reference_id = ""
+        stale.expires_at = gift.current_period_start_at - timedelta(days=1)
+    _issue(app, monkeypatch, gift, gift.current_period_start_at)
+
+
 def test_unopened_renewal_reminder_does_not_block_a_gift(
     billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -495,6 +566,12 @@ def test_unopened_renewal_reminder_does_not_block_a_gift(
     draft = BillingOrder.query.filter_by(bill_order_bid=result.bill_order_bid).one()
     assert draft.status == BILLING_ORDER_STATUS_PENDING
     assert not draft.provider_reference_id
+    # The customer can still open this reminder during the checkout window.
+    with unit_of_work():
+        draft.created_at = reminder
+    with pytest.raises(AppError) as exc:
+        _grant(app, "replace", immediate=True)
+    assert exc.value.code == ERROR_CODE["server.billing.subscriptionCheckoutBusy"]
     _issue(app, monkeypatch, gift, boundary)
 
 

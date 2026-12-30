@@ -5,11 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flaskr.service.common.models import raise_error
+from flaskr.service.common.native_payment_status import (
+    NATIVE_PAYMENT_STATE_CANCELED,
+    extract_native_trade_payload,
+    resolve_native_payment_state,
+)
 from flaskr.service.user.models import UserInfo
 
 from .consts import (
-    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL,
-    BILLING_METADATA_CHECKOUT_TYPE_KEY,
     BILLING_ORDER_STATUS_INIT,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
@@ -24,7 +27,7 @@ from .credit_mutations import reserved_grant_state
 from .cycles import calculate_self_managed_billing_cycle_end_after_boundary
 from .models import BillingOrder, BillingRenewalEvent
 from .order_expiry import SUBSCRIPTION_CHECKOUT_ORDER_TYPES, is_billing_order_expired
-from .payment_policy import MANUAL_PROVIDER, is_manual_payment_provider
+from .payment_policy import MANUAL_PROVIDER, STRIPE_PROVIDER, is_legacy_pingxx_provider
 from .preorders import is_active_preorder_order, is_preorder_order
 from .queries import (
     extract_resolved_order_cycle_end_at,
@@ -110,6 +113,38 @@ def has_overdue_plan_grant(creator_bid: str, *, as_of: datetime) -> bool:
     return query.with_for_update().first() is not None
 
 
+def _checkout_can_settle(order: BillingOrder, now: datetime) -> bool:
+    # A customer can still open a renewal reminder until its local deadline.
+    if order.status == BILLING_ORDER_STATUS_PENDING and not is_billing_order_expired(
+        order, now=now
+    ):
+        return True
+    if is_legacy_pingxx_provider(order.payment_provider):
+        return False
+    metadata = order.metadata_json or {}
+    payload = metadata.get("latest_provider_payload") or {}
+    reference = order.provider_reference_id
+    if not reference:
+        return bool(metadata.get("checkout") or payload)
+
+    # Local timeout does not invalidate a provider session. Only trust
+    # closure evidence for this attempt, never a previous checkout.
+    if order.payment_provider == STRIPE_PROVIDER:
+        session = payload.get("checkout_session") or {}
+        return not (
+            session.get("id") == reference
+            and session.get("status") == "expired"
+            and session.get("payment_status") == "unpaid"
+            and not payload.get("payment_intent")
+        )
+    trade = extract_native_trade_payload(payload)
+    return not (
+        trade.get("out_trade_no") == reference
+        and resolve_native_payment_state(order.payment_provider, trade)
+        == NATIVE_PAYMENT_STATE_CANCELED
+    )
+
+
 def has_unsettled_plan_payment(
     creator_bid: str, *, now: datetime, at_boundary: bool
 ) -> bool:
@@ -130,20 +165,10 @@ def has_unsettled_plan_payment(
             & (BillingOrder.failure_code == "timeout")
         ),
     )
-    for order in query.populate_existing().with_for_update().all():
-        # The seven-day renewal reminder may never have been opened for payment.
-        metadata = order.metadata_json or {}
-        if (
-            is_manual_payment_provider(order.payment_provider)
-            and not order.provider_reference_id
-            and not metadata.get("checkout")
-            and metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY)
-            == BILLING_CHECKOUT_TYPE_SUBSCRIPTION_RENEWAL
-            and is_billing_order_expired(order, now=now)
-        ):
-            continue
-        return True
-    return False
+    return any(
+        _checkout_can_settle(order, now)
+        for order in query.populate_existing().with_for_update().all()
+    )
 
 
 def _project_cycle_end(order: BillingOrder, start: datetime) -> datetime:
