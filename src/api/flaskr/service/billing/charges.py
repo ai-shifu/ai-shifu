@@ -28,6 +28,7 @@ from .consts import (
     CREDIT_ROUNDING_MODE_ROUND,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
     RENAMED_LLM_BILLING_PROVIDERS,
+    TTS_REQUEST_SEED_BID,
 )
 from .models import CreditUsageRate
 from .primitives import (
@@ -246,40 +247,52 @@ def build_usage_metric_charges(
         ]
 
     if usage_type == BILL_USAGE_TYPE_TTS:
-        charges: list[UsageMetricCharge] = []
+        placeholder = None
         for billing_metric, raw_amount in (
             (BILLING_METRIC_TTS_REQUEST_COUNT, 1),
             (BILLING_METRIC_TTS_OUTPUT_CHARS, int(usage.output or 0)),
             (BILLING_METRIC_TTS_INPUT_CHARS, int(usage.input or 0)),
         ):
-            charge = build_metric_charge(
-                usage,
-                billing_metric=billing_metric,
-                raw_amount=raw_amount,
-                settlement_at=settlement_at,
-            )
-            if charge is None:
+            if raw_amount <= 0:
                 continue
-            charges.append(charge)
-            if to_decimal(charge.consumed_credits) > _ZERO:
-                break
-        return charges[:1]
+            rate = load_usage_rate(
+                usage=usage, billing_metric=billing_metric, settlement_at=settlement_at
+            )
+            if rate is None:
+                continue
+            charge = _charge_for_rate(rate, billing_metric, raw_amount)
+            # The initial zero wildcard must not mask operator-managed character
+            # prices. Explicit free rates and historical records keep priority.
+            if (
+                billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
+                and rate.rate_bid == TTS_REQUEST_SEED_BID
+                and rate.provider == rate.model == "*"
+                and charge.credits_per_unit == _ZERO
+                and _uses_shared_rates(usage)
+            ):
+                placeholder = charge
+                continue
+            return [charge]
+        return [placeholder] if placeholder is not None else []
 
     return []
 
 
-def _rate_scene(usage: BillUsageRecord) -> int:
-    """Quote new usage at production rates and replay legacy rows as recorded."""
-    scene = int(usage.usage_scene or 0)
-    if usage.id is None or scene == BILL_USAGE_SCENE_PROD:
-        return BILL_USAGE_SCENE_PROD
+def _uses_shared_rates(usage: BillUsageRecord) -> bool:
+    """Quotes and newly recorded usage use the shared catalog."""
+    if usage.id is None:
+        return True
     extra = usage.extra
-    if (
+    return (
         isinstance(extra, dict)
         and extra.get(USAGE_RATE_SCENE_KEY) == BILL_USAGE_SCENE_PROD
-    ):
+    )
+
+
+def _rate_scene(usage: BillUsageRecord) -> int:
+    if _uses_shared_rates(usage):
         return BILL_USAGE_SCENE_PROD
-    return scene
+    return int(usage.usage_scene or 0)
 
 
 def _load_usage_rate_cached(
@@ -334,6 +347,12 @@ def build_metric_charge(
     if rate is None:
         return None
 
+    return _charge_for_rate(rate, billing_metric, raw_amount)
+
+
+def _charge_for_rate(
+    rate: CreditUsageRate, billing_metric: int, raw_amount: int
+) -> UsageMetricCharge:
     rounded_units = round_usage_units(
         raw_amount=raw_amount,
         unit_size=int(rate.unit_size or 1),

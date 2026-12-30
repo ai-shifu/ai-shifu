@@ -10,7 +10,8 @@ LLM and TTS usage. Keep eligibility, the payer and the reported scene intact.
 - [x] 2026-12-30 13:01 CST: Trace rate selection, recording and operator updates.
 - [x] 2026-12-30 13:06 CST: Check live rate parity using both API deployments and the settlement worker.
 - [x] 2026-12-30 13:08 CST: Verify shared pricing, exemptions and historical replay.
-- [ ] 2026-12-30 13:10 CST: Verify production settlement after the application release.
+- [x] 2026-12-30 13:21 CST: Reproduce the zero request placeholder masking TTS character rates and cover it with regression tests.
+- [ ] 2026-12-30 13:21 CST: Verify production settlement after the application release.
 
 ## Surprises & Discoveries
 
@@ -20,10 +21,12 @@ a per-character price.
 
 ## Decision Log
 
-Record the production rate source on new non-production usage in existing
+Record the production rate source on all new usage in existing
 server-owned metadata. An unmarked historical record retains its own rate
 source. This avoids a global cutover date across independent installations.
 Estimates use the shared catalog. Keep all effective windows and scene labels.
+Only the zero-priced bootstrap request wildcard defers to character rates
+for new usage. Keep explicit free prices and historical metric selection.
 
 ## Outcomes & Retrospective
 

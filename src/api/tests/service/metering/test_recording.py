@@ -98,6 +98,7 @@ def test_record_llm_usage_attaches_learning_mode_metadata(
     assert record.extra == {
         "usage_source": "lesson",
         "learning_mode": "classroom",
+        "rate_scene": BILL_USAGE_SCENE_PROD,
     }
 
 

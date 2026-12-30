@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ from flaskr.service.billing.consts import (
     CREDIT_ROUNDING_MODE_CEIL,
     CREDIT_SOURCE_TYPE_MANUAL,
     CREDIT_SOURCE_TYPE_USAGE,
+    CREDIT_USAGE_RATE_SEEDS,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
 )
 from flaskr.service.billing.models import (
@@ -1074,6 +1076,7 @@ def test_new_usage_shares_production_rates_without_changing_eligibility(
                     provider="openai",
                     model="gpt-test",
                 ),
+                _tts_request_seed(),
                 _create_rate(
                     rate_bid="prod-chars",
                     usage_type=BILL_USAGE_TYPE_TTS,
@@ -1141,6 +1144,106 @@ def test_new_usage_shares_production_rates_without_changing_eligibility(
             else:
                 assert result["reason"] == "non_billable"
                 assert not entries
+
+
+def _tts_request_seed() -> CreditUsageRate:
+    seed = next(
+        row
+        for row in CREDIT_USAGE_RATE_SEEDS
+        if row.billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
+    )
+    return CreditUsageRate(**asdict(seed))
+
+
+@pytest.mark.parametrize(
+    ("request_price", "custom", "historical", "expected"),
+    [
+        ("0", False, False, BILLING_METRIC_TTS_OUTPUT_CHARS),
+        ("1", False, False, BILLING_METRIC_TTS_REQUEST_COUNT),
+        ("0", True, False, BILLING_METRIC_TTS_REQUEST_COUNT),
+        ("0", False, True, BILLING_METRIC_TTS_REQUEST_COUNT),
+    ],
+)
+def test_only_new_usage_treats_the_zero_tts_seed_as_a_placeholder(
+    billing_settlement_app: Flask,
+    request_price: str,
+    custom: bool,
+    historical: bool,
+    expected: int,
+) -> None:
+    with billing_settlement_app.app_context():
+        request = _tts_request_seed()
+        request.credits_per_unit = Decimal(request_price)
+        if custom:
+            request.rate_bid = "custom-free-request"
+        dao.db.session.add_all(
+            [
+                request,
+                _create_rate(
+                    rate_bid="voice-characters",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
+                    credits_per_unit="1",
+                    provider="voice",
+                    model="speech",
+                ),
+            ]
+        )
+        usage = _create_usage(
+            usage_bid="old-voice",
+            usage_type=BILL_USAGE_TYPE_TTS,
+            provider="voice",
+            model="speech",
+            input_value=1000,
+            input_cache=0,
+            output=1000,
+            total=1000,
+        )
+        if historical:
+            dao.db.session.add(usage)
+        dao.db.session.flush()
+        (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
+        assert charge.billing_metric == expected
+
+
+def test_default_tts_price_does_not_reprice_a_missing_historical_rate(
+    billing_settlement_app: Flask,
+) -> None:
+    with billing_settlement_app.app_context():
+        dao.db.session.add(_tts_request_seed())
+        usage = _create_usage(
+            usage_bid="legacy-unpriced-voice",
+            usage_type=BILL_USAGE_TYPE_TTS,
+            provider="voice",
+            model="speech",
+            input_value=100,
+            input_cache=0,
+            output=100,
+            total=100,
+            usage_scene=BILL_USAGE_SCENE_DEBUG,
+        )
+        # A new quote can use the placeholder when no character rate exists.
+        (quote,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
+        assert quote.billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
+        assert quote.consumed_credits == 0
+
+        # An unmarked persisted row predates the shared catalog. A newly
+        # configured production price must not create a historical charge.
+        dao.db.session.add_all(
+            [
+                usage,
+                _create_rate(
+                    rate_bid="prod-voice",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
+                    credits_per_unit="1",
+                    provider="voice",
+                    model="speech",
+                ),
+            ]
+        )
+        dao.db.session.flush()
+        assert build_usage_metric_charges(usage, settlement_at=usage.created_at) == []
 
 
 def test_settle_usage_rebuilds_wallet_snapshot_from_bucket_balances(
