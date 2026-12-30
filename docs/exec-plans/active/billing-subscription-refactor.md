@@ -102,8 +102,9 @@ under "Out of scope" so it can be decided separately.
       `provider_state.py` and `trials.py` are gone, with the private
       import aliases that pointed at them. 99 definitions move unchanged
       and 61 names lose a leading underscore. 30 test files follow the new
-      homes of the names they import and patch. The six-directory run gives 5902 passed, 24 skipped and the
-            Ruff check and format pass.
+      homes of the names they import and patch. The six-directory run
+      gives 5902 passed, 24 skipped and the same 6 failures as `main`.
+      Ruff check and format pass.
 - [x] 2026-12-30 11:35 CST: Batch 5: PR #3602 opened against `main`.
 - [ ] 2026-12-30 11:35 CST: Batch 5: PR #3602 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 6: layering (writes to subscriptions from
