@@ -152,6 +152,7 @@ def _build_cancellation_state(user: UserInfo, operator_user_bid: str) -> dict[st
             BillingOrder.creator_bid == user_bid,
             BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
+            BillingOrder.paid_amount > 0,
             BillingOrder.deleted == 0,
         ).all()
         if is_active_preorder_order(order)
