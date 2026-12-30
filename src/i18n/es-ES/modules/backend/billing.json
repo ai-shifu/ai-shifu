@@ -21,6 +21,7 @@
     "manualCreditGrantFailed": "No se han podido asignar los créditos. Inténtalo más tarde.",
     "manualPlanGrantBusy": "La solicitud de asignación del plan aún se está procesando. Inténtalo más tarde.",
     "manualPlanGrantFailed": "No se ha podido asignar el plan. Revisa su configuración e inténtalo de nuevo.",
+    "manualPlanGrantLedgerConflict": "El pedido de renovación no coincide con el registro de créditos. Revisa ambos antes de asignar el plan.",
     "manualPlanGrantRenewalConflict": "La activación inmediata afectaría a una renovación o recompensa programada. Selecciona «Al vencer».",
     "manualPlanGrantScheduleUnavailable": "Para programar la asignación, el plan debe estar activo y sin cancelación prevista. Revisa su estado o asigna el nuevo plan cuando venza el actual.",
     "manualPlanGrantTimingChanged": "Las fechas del plan han cambiado. Vuelve a abrir la ventana de asignación para confirmar el inicio.",

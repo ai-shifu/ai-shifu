@@ -515,26 +515,39 @@ def test_referral_reward_has_priority_in_either_submission_order(
     _issue(app, monkeypatch, gift, boundary + CYCLE)
 
 
-@pytest.mark.parametrize("missing", [False, True], ids=["overlap", "missing"])
+@pytest.mark.parametrize("immediate", [False, True], ids=["scheduled", "immediate"])
+@pytest.mark.parametrize("preorder", [False, True], ids=["renewal", "preorder"])
+@pytest.mark.parametrize("problem", ["dates", "missing", "available"])
 def test_inconsistent_paid_evidence_cannot_issue_an_overlapping_gift(
-    billing_renewal_app: Flask, missing: bool
+    billing_renewal_app: Flask,
+    notifications: Mock,
+    immediate: bool,
+    preorder: bool,
+    problem: str,
 ) -> None:
     app = billing_renewal_app
     _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
-    paid = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL)
+    paid = _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL, preorder=preorder)
     _settle(app, paid)
     with unit_of_work():
         entry = CreditLedgerEntry.query.filter_by(source_bid=paid.bill_order_bid).one()
-        if missing:
+        if problem == "missing":
             db.session.delete(entry)
+        elif problem == "available":
+            entry.metadata_json = {
+                **entry.metadata_json,
+                "bucket_credit_state": "available",
+            }
         else:
             entry.expires_at += timedelta(days=1)
+    notifications.reset_mock()
     before = _balances_and_plan()
     with pytest.raises(AppError) as exc:
-        _grant(app, "queued", PRO)
-    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantBusy"]
+        _grant(app, "gift", PRO, immediate=immediate)
+    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantLedgerConflict"]
     assert BillingOrder.query.count() == 2
     assert _balances_and_plan() == before
+    notifications.assert_not_called()
 
 
 def _expired_session(reference: str, payment: str = "unpaid") -> dict:
@@ -690,7 +703,7 @@ def test_bootstrap_never_offers_a_paid_period_with_missing_ledgers(
     assert next_plan_grant_start(sub) == boundary + 2 * CYCLE
     with pytest.raises(AppError) as exc:
         _grant(app, "queued", PRO)
-    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantBusy"]
+    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantLedgerConflict"]
 
 
 @pytest.mark.parametrize("preorder", [False, True], ids=["fixed-renewal", "preorder"])

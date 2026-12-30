@@ -3840,6 +3840,7 @@ export type I18nKey =
   | 'server.billing.manualCreditGrantFailed'
   | 'server.billing.manualPlanGrantBusy'
   | 'server.billing.manualPlanGrantFailed'
+  | 'server.billing.manualPlanGrantLedgerConflict'
   | 'server.billing.manualPlanGrantRenewalConflict'
   | 'server.billing.manualPlanGrantScheduleUnavailable'
   | 'server.billing.manualPlanGrantTimingChanged'

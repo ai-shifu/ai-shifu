@@ -232,7 +232,7 @@ def _paid_plan_end(
                 or entry.consumable_from != start
                 or entry.expires_at != end
             ):
-                raise_error("server.billing.manualPlanGrantBusy")
+                raise_error("server.billing.manualPlanGrantLedgerConflict")
         # The existing worker realigns paid preorders to a replacement
         # period. Regular renewals and rewards have a fixed start instead.
         if preorder:

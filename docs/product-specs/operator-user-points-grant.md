@@ -168,6 +168,11 @@ reward, the operator receives `manualPlanGrantRenewalConflict` (7130) and
 can choose to start after expiry. Provider-managed plans continue to return
 `adminPlanGrantProviderManagedConflict`.
 
+If a paid renewal or preorder has missing, already released or mismatched
+reserved credits, both modes return `manualPlanGrantLedgerConflict` (7132).
+Reconcile the order and credit records before granting a plan. Retrying
+alone cannot repair the mismatch.
+
 Scheduling requires an active subscription with no pending cancellation.
 If the user has already scheduled cancellation or the plan is paused or
 past due, the server returns `manualPlanGrantScheduleUnavailable` (7131)
