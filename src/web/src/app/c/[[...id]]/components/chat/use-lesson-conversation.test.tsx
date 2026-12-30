@@ -4175,7 +4175,7 @@ describe('useLessonConversation stream cleanup', () => {
     expect(result.current.reGenerateConfirm.open).toBe(false);
   });
 
-  it.each(['delayed', 'failed', 'navigated'])(
+  it.each(['delayed', 'failed', 'timeout', 'navigated', 'unmounted'])(
     'waits for sibling history before accepting another answer (%s)',
     async outcome => {
       const [place, day, time] = siblingQuestions;
@@ -4191,7 +4191,7 @@ describe('useLessonConversation stream cleanup', () => {
         })
         .mockReturnValueOnce(history.promise);
       const params = buildBaseParams();
-      const { result, rerender } = renderHook(
+      const { result, rerender, unmount } = renderHook(
         ({ lessonId }) =>
           useLessonConversation({ ...params, lessonId, outlineBid: lessonId }),
         { wrapper, initialProps: { lessonId: params.lessonId } },
@@ -4203,6 +4203,7 @@ describe('useLessonConversation stream cleanup', () => {
         });
       await send('place', edited.user_input);
       let terminal: Promise<void> | void;
+      if (outcome === 'timeout') jest.useFakeTimers();
       await act(async () => {
         result.current.reGenerateConfirm.onConfirm();
         await activeRun?.onMessage({
@@ -4220,16 +4221,37 @@ describe('useLessonConversation stream cleanup', () => {
       expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
       expect(result.current.isOutputInProgress).toBe(true);
       expect(params.showOutputInProgressToast).toHaveBeenCalledTimes(1);
+      const signal = mockGetLessonStudyRecord.mock.calls.at(-1)?.[0].signal;
+      if (outcome === 'unmounted') {
+        unmount();
+        expect(signal?.aborted).toBe(true);
+        expect(toast).not.toHaveBeenCalled();
+        return;
+      }
+      if (outcome === 'timeout') {
+        try {
+          // Even a transport that ignores cancellation cannot keep the UI locked.
+          await act(async () => {
+            jest.advanceTimersByTime(15000);
+          });
+          expect(result.current.isOutputInProgress).toBe(false);
+          expect(signal?.aborted).toBe(true);
+        } finally {
+          jest.useRealTimers();
+        }
+      }
       if (outcome === 'navigated') {
         mockGetLessonStudyRecord.mockResolvedValueOnce({
           elements: [{ ...day, user_input: 'Friday' }],
         });
         rerender({ lessonId: 'lesson-2' });
         await waitFor(() => expect(result.current.isLoading).toBe(false));
+        expect(signal?.aborted).toBe(true);
       }
       const saved = { elements: [edited, day, time] };
       await act(async () => {
-        history.resolve(outcome === 'failed' ? { elements: [] } : saved);
+        if (outcome !== 'timeout')
+          history.resolve(outcome === 'failed' ? { elements: [] } : saved);
         await terminal;
       });
       expect(result.current.isOutputInProgress).toBe(false);
@@ -4240,7 +4262,7 @@ describe('useLessonConversation stream cleanup', () => {
         expect(dayAnswer()).toBe('Friday');
         return;
       }
-      if (outcome === 'failed') {
+      if (outcome === 'failed' || outcome === 'timeout') {
         expect(result.current.hasRunFailed).toBe(true);
         mockGetLessonStudyRecord.mockResolvedValueOnce(saved);
       } else {
@@ -4252,6 +4274,11 @@ describe('useLessonConversation stream cleanup', () => {
         answer_element_bid: 'day',
         input: { day: ['Monday'] },
       });
+      if (outcome === 'timeout') {
+        await act(async () => history.resolve(saved));
+        expect(dayAnswer()).toBe('Monday');
+        expect(result.current.isOutputInProgress).toBe(true);
+      }
     },
   );
 

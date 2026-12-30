@@ -126,6 +126,7 @@ import type {
 
 const LESSON_FEEDBACK_DISMISS_CACHE_LIMIT = 200;
 const RUN_STREAM_IDLE_TIMEOUT_MS = 15000;
+const SIBLING_HISTORY_TIMEOUT_MS = 15000;
 const MOBILE_RUN_STREAM_IDLE_TIMEOUT_MS = 60000;
 const TTS_BACKFILL_IDLE_TIMEOUT_MS = 120000;
 const STREAM_TIMEOUT_ITEM_BID_PREFIX = 'stream-timeout-error';
@@ -355,7 +356,7 @@ function useLessonConversation({
     turnBid: string;
     pendingControls: Set<string>;
     runSerial: number;
-    loading: boolean;
+    controller?: AbortController;
   } | null>(null);
   const runRef = useRef<
     | ((
@@ -955,14 +956,33 @@ function useLessonConversation({
       runSerial: number,
     ) => {
       const refreshSerial = refreshDataSerialRef.current;
-      const edit = { turnBid, pendingControls, runSerial, loading: true };
-      pendingSiblingEditRef.current = edit;
+      const controller = new AbortController();
+      const { signal } = controller;
+      const edit = { turnBid, pendingControls, runSerial };
+      pendingSiblingEditRef.current = { ...edit, controller };
       setIsOutputInProgress(true);
-      const history = await getLessonStudyRecord({
-        shifu_bid: shifuBid,
-        outline_bid: outlineBid,
-        preview_mode: effectivePreviewMode,
-      }).catch(() => null);
+      // Bound the whole read, including request setup before fetch sees the signal.
+      const timeout = setTimeout(
+        () => controller.abort(),
+        SIBLING_HISTORY_TIMEOUT_MS,
+      );
+      const cancelled = new Promise<null>(resolve => {
+        signal.onabort = () => resolve(null);
+      });
+      const history = await Promise.race([
+        getLessonStudyRecord({
+          shifu_bid: shifuBid,
+          outline_bid: outlineBid,
+          preview_mode: effectivePreviewMode,
+          signal,
+        }),
+        cancelled,
+      ])
+        .catch(() => null)
+        .finally(() => {
+          clearTimeout(timeout);
+          signal.onabort = null;
+        });
       if (
         sseRunSerialRef.current !== runSerial ||
         refreshDataSerialRef.current !== refreshSerial
@@ -983,7 +1003,7 @@ function useLessonConversation({
           item => isSibling(item) && !saved.has(item.element_bid),
         )
       ) {
-        edit.loading = false;
+        pendingSiblingEditRef.current = edit;
         setIsOutputInProgress(false);
         setHasRunFailed(true);
         toast({
@@ -1042,6 +1062,7 @@ function useLessonConversation({
       }
       const runSerial = sseRunSerialRef.current + 1;
       sseRunSerialRef.current = runSerial;
+      pendingSiblingEditRef.current?.controller?.abort();
       pendingSiblingEditRef.current = null;
       const editedTurn =
         sseParams.reload_element_bid && sseParams.input
@@ -1123,7 +1144,6 @@ function useLessonConversation({
             turnBid: editedTurn,
             pendingControls,
             runSerial,
-            loading: false,
           };
           setHasRunFailed(true);
         }
@@ -1634,6 +1654,7 @@ function useLessonConversation({
       // lesson and content version.
       refreshDataSerialRef.current += 1;
       sseRunSerialRef.current += 1;
+      pendingSiblingEditRef.current?.controller?.abort();
       pendingSiblingEditRef.current = null;
       clearRunStreamTimeout();
       previewRewindResultRef.current?.('cancelled');
@@ -1787,6 +1808,7 @@ function useLessonConversation({
 
     unconfirmedAnswersRef.current.clear();
     if (pendingSiblingEditRef.current) {
+      pendingSiblingEditRef.current.controller?.abort();
       pendingSiblingEditRef.current = null;
       setIsOutputInProgress(false);
     }
@@ -2095,7 +2117,7 @@ function useLessonConversation({
         return true;
       }
 
-      if (runningRes?.is_running || pendingSiblingEditRef.current?.loading) {
+      if (runningRes?.is_running || pendingSiblingEditRef.current?.controller) {
         return true;
       }
 
@@ -2170,7 +2192,7 @@ function useLessonConversation({
       // Retry a failed history read before checking for a repeat or an edit.
       const pendingEdit = pendingSiblingEditRef.current;
       if (pendingEdit) {
-        if (pendingEdit.loading) {
+        if (pendingEdit.controller) {
           showOutputInProgressToast();
           return;
         }
