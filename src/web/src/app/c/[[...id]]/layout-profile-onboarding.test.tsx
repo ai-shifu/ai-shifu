@@ -8,6 +8,7 @@ import { useCourseStore, useEnvStore } from '@/store';
 import { useSystemStore } from '@/store/use-system-store';
 import { useUserStore } from '@/store/use-user-store';
 import { getCourseInfo } from '@/api/course';
+import { useDictationEnabled } from '@/components/follow-up-dictation/dictation-availability';
 import { readLearningModeFromStorage } from './components/learning-mode-storage';
 import ChatLayout from './layout';
 import ChatPage from './page';
@@ -41,7 +42,7 @@ const mockI18n = {
   resolvedLanguage: 'en-US',
   changeLanguage: jest.fn(),
 };
-const mockTranslate = (key: string) => key;
+let mockTranslate = (key: string) => key;
 const openLearnerProfileLabel = 'open learner profile';
 
 jest.mock('sse.js', () => ({ SSE: jest.fn() }));
@@ -277,6 +278,7 @@ describe('course layout and page WeChat authorization integration', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    mockTranslate = key => key;
     jest.mocked(getCourseInfo).mockResolvedValue(mockCourseInfo);
     sessionStorage.clear();
     localStorage.clear();
@@ -603,6 +605,46 @@ describe('course layout and page WeChat authorization integration', () => {
       'data-ready',
       'true',
     );
+  });
+
+  test('keeps answer microphones mounted when translations finish loading', async () => {
+    mockInWechat = false;
+    mockGetProfileOnboarding.mockResolvedValue({
+      ...onboardingStatus,
+      should_show: false,
+    });
+    const settings = { ...mockCourseInfo, course_dictation_enabled: true };
+    jest.mocked(getCourseInfo).mockResolvedValue(settings);
+    function AnswerInput() {
+      return useDictationEnabled() ? <span data-testid='recorder' /> : null;
+    }
+    const lesson = () => (
+      <ChatLayout>
+        <ChatPage />
+        <AnswerInput />
+      </ChatLayout>
+    );
+    const view = render(lesson());
+    await flush();
+    const recording = screen.getByTestId('recorder');
+
+    // A late translation must not clear settings and unmount active recorders.
+    const pending = deferred<typeof settings>();
+    jest.mocked(getCourseInfo).mockReturnValue(pending.promise);
+    mockTranslate = key =>
+      key === 'module.preview.previewAll' ? 'Preview' : key;
+    view.rerender(lesson());
+    await flush();
+    expect(recording).toBeInTheDocument();
+    expect(document.title).toBe('Course');
+
+    setQuery('preview=true');
+    view.rerender(lesson());
+    await flush();
+    expect(recording).not.toBeInTheDocument();
+    pending.resolve({ ...settings, course_name: 'Draft' });
+    await flush();
+    expect(document.title).toBe('Preview - Draft');
   });
 
   test('preserves the chosen learning mode when the draft disables listening', async () => {

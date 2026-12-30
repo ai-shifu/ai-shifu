@@ -100,7 +100,7 @@ export default function ChatLayout({
   const initialStoredLearningModesRef = useRef<
     Map<string, LearningMode | null>
   >(new Map());
-  const { i18n, t } = useTranslation();
+  const { i18n } = useTranslation();
   const { trackEvent } = useTracking();
   const routeParams = useParams<{ id?: string[] }>();
   const searchParams = useSearchParams();
@@ -563,8 +563,6 @@ export default function ChatLayout({
             setClassroomAccessCourseId(storageCourseId);
             updateCanUseClassroomMode(true);
           }
-          const titleSuffix = t('common.core.brandName');
-          document.title = `${resp.course_name} - ${titleSuffix}`;
           const metaDescription = document.querySelector(
             'meta[name="description"]',
           );
@@ -647,7 +645,6 @@ export default function ChatLayout({
     storageCourseId,
     envDataInitialized,
     setShowVip,
-    t,
     updateCourseName,
     updateCourseDescription,
     updateCourseAvatar,
