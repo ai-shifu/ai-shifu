@@ -1156,14 +1156,15 @@ def _assert_same_plan_preorder_within_single_cycle(
 
 def prepare_free_preorder(
     subscription: BillingSubscription,
+    current_product: BillingProduct | None,
     target_product: BillingProduct,
 ) -> dict[str, object]:
     """Apply normal preorder eligibility without starting a provider checkout."""
-    if _is_trial_product(target_product):
+    if is_trial_product(target_product):
         raise_error("server.billing.subscriptionPreorderUnavailable")
     return _prepare_subscription_preorder_checkout_metadata(
         subscription=subscription,
-        current_product=_load_billing_product_by_bid(subscription.product_bid),
+        current_product=current_product,
         target_product=target_product,
         active_preorder_order=_load_active_preorder_order(
             subscription.subscription_bid
@@ -1194,7 +1195,7 @@ def _prepare_subscription_preorder_checkout_metadata(
         raise_error("server.billing.subscriptionPreorderProviderUnsupported")
     if active_preorder_order is not None:
         raise_error("server.billing.subscriptionPreorderAlreadyExists")
-    if current_product is None or _is_trial_product(current_product):
+    if current_product is None or is_trial_product(current_product):
         raise_error("server.billing.subscriptionPreorderUnavailable")
     _assert_same_plan_preorder_within_single_cycle(
         subscription=subscription,
@@ -1229,7 +1230,8 @@ def _prepare_subscription_preorder_checkout_metadata(
     )
 
 
-def _is_trial_product(product: BillingProduct) -> bool:
+def is_trial_product(product: BillingProduct) -> bool:
+    """Identify a trial by its catalog code or public offer flag."""
     metadata = product.metadata_json if isinstance(product.metadata_json, dict) else {}
     return str(
         product.product_code or ""
@@ -1252,7 +1254,7 @@ def _load_catalog_product(product_bid: str, expected_type: int) -> BillingProduc
     )
     if product is None or product.product_type != expected_type:
         raise_error("server.order.orderNotFound")
-    if _is_trial_product(product):
+    if is_trial_product(product):
         raise_error("server.order.orderNotFound")
     return product
 

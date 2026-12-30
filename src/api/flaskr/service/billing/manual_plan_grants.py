@@ -21,6 +21,7 @@ from flaskr.util.uuid import generate_id
 from redis.exceptions import LockError
 
 from .checkout import (
+    is_trial_product,
     load_subscription_for_checkout,
     prepare_free_preorder,
     subscription_checkout_lock_key,
@@ -44,10 +45,15 @@ from .cycles import (
     calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
 )
 from .manual_records import build_manual_paid_order, build_manual_subscription
-from .models import BillingOrder, BillingProduct
+from .models import BillingOrder, BillingProduct, BillingSubscription
 from .order_expiry import SUBSCRIPTION_CHECKOUT_ORDER_TYPES, is_billing_order_expired
 from .paid_order_grants import grant_paid_order_credits
-from .payment_policy import MANUAL_PROVIDER, NATIVE_PAYMENT_PROVIDERS, STRIPE_PROVIDER
+from .payment_policy import (
+    MANUAL_PROVIDER,
+    NATIVE_PAYMENT_PROVIDERS,
+    STRIPE_PROVIDER,
+    is_manual_payment_provider,
+)
 from .preorders import is_preorder_order
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import quantize_credit_amount
@@ -234,6 +240,31 @@ def _grant_result(
     )
 
 
+def load_manual_plan_grant_options(
+    subscription: BillingSubscription | None,
+) -> tuple[
+    BillingProduct | None,
+    Literal["provider_managed", "preorder_pending", "immediate_only"] | None,
+]:
+    """Return the current product and account restrictions shared by preview and submit."""
+    if subscription is None:
+        return None, None
+    product = load_plan_product_by_bid(subscription.product_bid)
+    if not is_self_managed_billing_provider(subscription.billing_provider):
+        return product, "provider_managed"
+    if subscription.next_product_bid:
+        return product, "preorder_pending"
+    if (
+        subscription.cancel_at_period_end
+        or subscription.status != BILLING_SUBSCRIPTION_STATUS_ACTIVE
+        or not is_manual_payment_provider(subscription.billing_provider)
+        or product is None
+        or is_trial_product(product)
+    ):
+        return product, "immediate_only"
+    return product, None
+
+
 def grant_manual_plan_to_user(
     app: Flask,
     *,
@@ -314,15 +345,13 @@ def grant_manual_plan_to_user(
                     raise_error("server.billing.manualPlanGrantTimingChanged")
 
                 granted_at = now_utc()
-                if subscription is not None:
-                    if not is_self_managed_billing_provider(
-                        subscription.billing_provider
-                    ):
-                        raise_error(
-                            "server.billing.adminPlanGrantProviderManagedConflict"
-                        )
-                    if subscription.next_product_bid:
-                        raise_error("server.billing.subscriptionPreorderAlreadyExists")
+                current_product, restriction = load_manual_plan_grant_options(
+                    subscription
+                )
+                if restriction == "provider_managed":
+                    raise_error("server.billing.adminPlanGrantProviderManagedConflict")
+                if restriction == "preorder_pending":
+                    raise_error("server.billing.subscriptionPreorderAlreadyExists")
                 _check_plan_payments(normalized_user_bid, granted_at)
 
                 subscription_metadata = {
@@ -335,13 +364,18 @@ def grant_manual_plan_to_user(
                     subscription_metadata["note"] = normalized_note
 
                 if subscription is not None and effective_mode == "after_current":
-                    if (
-                        subscription.cancel_at_period_end
-                        or subscription.status != BILLING_SUBSCRIPTION_STATUS_ACTIVE
-                    ):
+                    if restriction == "immediate_only":
+                        if not is_manual_payment_provider(
+                            subscription.billing_provider
+                        ):
+                            raise_error(
+                                "server.billing.subscriptionPreorderProviderUnsupported"
+                            )
                         raise_error("server.billing.subscriptionPreorderUnavailable")
                     order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
-                    order_metadata = prepare_free_preorder(subscription, product)
+                    order_metadata = prepare_free_preorder(
+                        subscription, current_product, product
+                    )
                 else:
                     cycle_end_at = _resolve_manual_plan_cycle_end(
                         product=product, granted_at=granted_at

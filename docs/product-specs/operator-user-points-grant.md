@@ -41,8 +41,9 @@ now. Independently granted credits keep their own dates.
 
 The operations team uses the weekly Umami event breakdown to decide whether
 to keep the default. Among attempts with `has_active_plan=true`, measure
-the share with `timing=immediate`. Compare error rates by timing across all
-submitted attempts.
+the share with `timing=immediate`. This includes users who cannot preorder,
+so the share measures how often operators use immediate grants.
+Compare error rates by timing across all submitted attempts.
 
 In Operations > Users, count each confirmed package grant submitted to the
 API as one attempt. Each retry counts separately, even if it reuses the
@@ -62,7 +63,7 @@ deduplication, both outcomes, and independence from tracking failures.
 | Field | Type | Allowed values | Cardinality | Privacy | Purpose |
 | --- | --- | --- | --- | --- | --- |
 | timing | string | after_current, immediate | low | non-personal | Confirmed choice or immediate for a new subscription |
-| has_active_plan | boolean | true, false | low | non-personal | Select attempts with a choice |
+| has_active_plan | boolean | true, false | low | non-personal | Identify attempts with an existing plan |
 | result | string | success, error | low | non-personal | Measure terminal errors |
 
 ## Ordinary Credit Grant
@@ -113,6 +114,13 @@ requests a free preorder (`after_current`). Clients requiring immediate
 activation must explicitly send `immediate`. The response reports the
 resolved mode and the order's `current_period_start_at` and
 `current_period_end_at` in UTC.
+
+Bootstrap also reports `package_grant_restriction`. For `immediate_only`,
+the operator must explicitly choose immediate activation. Both choices are
+blocked for `provider_managed` and `preorder_pending`. The active period end
+remains visible to the client in all three cases. A blocked choice makes no
+request and produces no grant result event. Checkout validates the selected
+target and rechecks the account on submission.
 
 The dialog echoes `package_deferred_start_at` from bootstrap as
 `expected_deferred_start_at`. This is the current period end or an explicit

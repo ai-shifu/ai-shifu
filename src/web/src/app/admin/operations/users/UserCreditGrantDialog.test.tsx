@@ -614,6 +614,85 @@ describe('UserCreditGrantDialog', () => {
     return { onGranted, rerender };
   };
 
+  test('requires an explicit immediate choice for an active plan that cannot be preordered', async () => {
+    mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+      ...packageBootstrap,
+      package_grant_restriction: 'immediate_only',
+    });
+    render(
+      <UserCreditGrantDialog
+        open
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={jest.fn()}
+      />,
+    );
+    await selectPackage();
+    expect(screen.getByRole('button', { name: afterCurrent })).toBeDisabled();
+    const startNow = screen.getByRole('button', { name: immediate });
+    expect(startNow).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'module.operationsUser.grantDialog.packageFields.immediateOnly',
+    );
+    expect(
+      screen.getByRole('button', {
+        name: 'module.operationsUser.grantDialog.confirmButton',
+      }),
+    ).toBeDisabled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    fireEvent.click(startNow);
+    confirmGrant();
+    submitGrant();
+    await waitFor(() =>
+      expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          effective_mode: 'immediate',
+          expected_deferred_start_at: deferredStart,
+        }),
+      ),
+    );
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'immediate', has_active_plan: true, result: 'success' },
+      ],
+    ]);
+  });
+
+  test.each([
+    [
+      'provider_managed',
+      'server.billing.adminPlanGrantProviderManagedConflict',
+    ],
+    ['preorder_pending', 'server.billing.subscriptionPreorderAlreadyExists'],
+  ])(
+    'prevents both timing choices for %s subscriptions',
+    async (restriction, message) => {
+      mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+        ...packageBootstrap,
+        package_grant_restriction: restriction,
+      });
+      render(
+        <UserCreditGrantDialog
+          open
+          user={baseUser}
+          onOpenChange={jest.fn()}
+          onGranted={jest.fn()}
+        />,
+      );
+      await selectPackage();
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+      expect(
+        screen.getByRole('button', {
+          name: 'module.operationsUser.grantDialog.confirmButton',
+        }),
+      ).toBeDisabled();
+      expect(screen.queryByRole('button', { name: immediate })).toBeNull();
+      expect(mockGrantAdminOperationUserPackage).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    },
+  );
+
   test('defaults to one free preorder, confirms its period, and tracks once on settlement', async () => {
     let finish!: (value: unknown) => void;
     mockGrantAdminOperationUserPackage.mockImplementationOnce(

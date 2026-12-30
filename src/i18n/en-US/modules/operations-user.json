@@ -406,6 +406,7 @@
       "deferredHint": "Preorder one period at the same or a lower tier for free. Credits arrive when it starts. Until then, the user cannot preorder again or upgrade.",
       "immediate": "Immediately",
       "immediateHint": "The new plan starts now. Remaining plan credits carry over, but unused days are lost.",
+      "immediateOnly": "This plan does not support preorders. To replace it now, select “Immediately”.",
       "packageName": "Package Name",
       "preorderTitle": "Free plan preorder confirmed",
       "product": "Package",

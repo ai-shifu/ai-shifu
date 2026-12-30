@@ -406,6 +406,12 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         default=None,
         description="End of the active period, or null when a grant takes effect immediately",
     )
+    package_grant_restriction: (
+        Literal["provider_managed", "preorder_pending", "immediate_only"] | None
+    ) = Field(
+        default=None,
+        description="Account-level restriction on the available grant options",
+    )
     current_subscription_product_display_name_i18n_key: str = Field(
         default="",
         description="Current active subscription product display name i18n key",
@@ -428,6 +434,7 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         return {
             "plans": [item.__json__() for item in self.plans],
             "package_deferred_start_at": self.package_deferred_start_at,
+            "package_grant_restriction": self.package_grant_restriction,
             "current_subscription_product_display_name_i18n_key": (
                 self.current_subscription_product_display_name_i18n_key
             ),

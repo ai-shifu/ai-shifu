@@ -406,6 +406,7 @@
       "deferredHint": "Bestellen Sie eine Periode der gleichen oder einer niedrigeren Tarifstufe kostenlos vor. Die Credits werden bei Tarifbeginn gutgeschrieben. Bis dahin sind weitere Vorbestellungen und Upgrades gesperrt.",
       "immediate": "Sofort",
       "immediateHint": "Der neue Tarif beginnt sofort. Übrige Credits aus dem Tarif werden übernommen, ungenutzte Tage verfallen.",
+      "immediateOnly": "Für diesen Tarif ist keine Vorbestellung möglich. Wählen Sie den sofortigen Beginn, um ihn jetzt zu ersetzen.",
       "packageName": "Paketname",
       "preorderTitle": "Kostenlose Tarifvorbestellung bestätigt",
       "product": "Tarif",

@@ -43,7 +43,10 @@ from flaskr.service.billing.domains import (
     resolve_effective_custom_origin,
 )
 from flaskr.service.billing.manual_credit_grants import grant_manual_credits_to_user
-from flaskr.service.billing.manual_plan_grants import grant_manual_plan_to_user
+from flaskr.service.billing.manual_plan_grants import (
+    grant_manual_plan_to_user,
+    load_manual_plan_grant_options,
+)
 from flaskr.service.billing.operation_credits import (
     OperationCreditCaptureResult,
     OperationCreditReleaseResult,
@@ -169,6 +172,7 @@ __all__ = [
     "list_credit_notifications",
     "load_credit_notification_policy",
     "load_credit_notification_policy_for_operator",
+    "load_manual_plan_grant_options",
     "load_primary_active_subscription",
     "load_primary_active_subscription_end_map",
     "load_referral_reward_summary",

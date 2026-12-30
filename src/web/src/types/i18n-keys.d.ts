@@ -2796,6 +2796,7 @@ export type I18nKey =
   | 'module.operationsUser.grantDialog.packageFields.deferredHint'
   | 'module.operationsUser.grantDialog.packageFields.immediate'
   | 'module.operationsUser.grantDialog.packageFields.immediateHint'
+  | 'module.operationsUser.grantDialog.packageFields.immediateOnly'
   | 'module.operationsUser.grantDialog.packageFields.packageName'
   | 'module.operationsUser.grantDialog.packageFields.preorderTitle'
   | 'module.operationsUser.grantDialog.packageFields.product'

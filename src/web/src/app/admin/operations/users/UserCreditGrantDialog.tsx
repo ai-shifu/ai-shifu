@@ -552,14 +552,25 @@ export default function UserCreditGrantDialog({
   const deferredStart = parseOperatorUtcDateTime(
     bootstrapPayload?.package_deferred_start_at,
   );
+  const restriction = bootstrapPayload?.package_grant_restriction;
+  const blockedReasonKey =
+    restriction === 'provider_managed'
+      ? 'server.billing.adminPlanGrantProviderManagedConflict'
+      : restriction === 'preorder_pending'
+        ? 'server.billing.subscriptionPreorderAlreadyExists'
+        : '';
   // An older server can ignore an unrecognized timing choice and apply it now.
   const timingUnavailable = Boolean(
     staleTimingMessage ||
+    blockedReasonKey ||
     (bootstrapPayload &&
       bootstrapPayload.package_deferred_start_at !== null &&
       !deferredStart),
   );
   const packageTiming = deferredStart ? packageFormState.timing : 'immediate';
+  const needsImmediateChoice =
+    restriction === 'immediate_only' && packageTiming !== 'immediate';
+  const packageTimingBlocked = timingUnavailable || needsImmediateChoice;
   const estimatedPlanExpiry = formatOperatorUtcDateTime(
     resolveEstimatedPlanExpiry(
       selectedPlan,
@@ -703,7 +714,7 @@ export default function UserCreditGrantDialog({
         );
       }
     } else if (grantMode === 'package') {
-      if (timingUnavailable) {
+      if (packageTimingBlocked) {
         return false;
       }
       if (!packageFormState.productBid) {
@@ -1317,9 +1328,11 @@ export default function UserCreditGrantDialog({
                       className='text-sm text-destructive'
                     >
                       {staleTimingMessage ||
-                        tOperationsUsers(
-                          'grantDialog.packageFields.timingUnavailable',
-                        )}
+                        (blockedReasonKey
+                          ? t(blockedReasonKey)
+                          : tOperationsUsers(
+                              'grantDialog.packageFields.timingUnavailable',
+                            ))}
                     </div>
                   ) : deferredStart ? (
                     <div
@@ -1333,7 +1346,7 @@ export default function UserCreditGrantDialog({
                         {tOperationsUsers('grantDialog.packageFields.timing')}
                       </div>
                       <ChoiceChipGroup
-                        value={packageTiming}
+                        value={needsImmediateChoice ? '' : packageTiming}
                         onChange={value =>
                           updatePackageField(
                             'timing',
@@ -1343,6 +1356,7 @@ export default function UserCreditGrantDialog({
                         options={[
                           {
                             value: 'after_current',
+                            disabled: restriction === 'immediate_only',
                             label: tOperationsUsers(
                               'grantDialog.packageFields.afterCurrent',
                             ),
@@ -1358,7 +1372,17 @@ export default function UserCreditGrantDialog({
                     </div>
                   ) : null}
 
-                  {selectedPlan && !timingUnavailable ? (
+                  {needsImmediateChoice && !timingUnavailable ? (
+                    <p
+                      role='alert'
+                      className='text-sm text-muted-foreground'
+                    >
+                      {tOperationsUsers(
+                        'grantDialog.packageFields.immediateOnly',
+                      )}
+                    </p>
+                  ) : null}
+                  {selectedPlan && !packageTimingBlocked ? (
                     <div className='rounded-xl border border-border/70 bg-muted/[0.12] px-4 py-3'>
                       <div className='grid gap-x-5 gap-y-3 sm:grid-cols-2'>
                         <SummaryField
@@ -1559,7 +1583,7 @@ export default function UserCreditGrantDialog({
             <Button
               onClick={handleOpenConfirm}
               disabled={
-                submitting || (grantMode === 'package' && timingUnavailable)
+                submitting || (grantMode === 'package' && packageTimingBlocked)
               }
             >
               {packageRetry

@@ -406,6 +406,7 @@
       "deferredHint": "Reserva gratis un período del mismo nivel o de uno inferior. Los créditos se añadirán al activarse el plan. Hasta entonces, el usuario no podrá volver a reservar ni subir de nivel.",
       "immediate": "De inmediato",
       "immediateHint": "El nuevo plan comienza ahora. Los créditos restantes del plan se trasladan al nuevo periodo, pero los días sin usar se pierden.",
+      "immediateOnly": "Este plan no admite reservas. Para reemplazarlo ahora, elige la activación inmediata.",
       "packageName": "Nombre del plan",
       "preorderTitle": "Reserva gratuita del plan confirmada",
       "product": "Plan",

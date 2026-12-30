@@ -4409,6 +4409,7 @@ def test_admin_operation_user_package_grant_route_returns_payload(
         f"{_USERS_URL}/user-package-grant-route/credit-grant/bootstrap",
     )
     assert bootstrap["data"]["package_deferred_start_at"] is None
+    assert bootstrap["data"]["package_grant_restriction"] is None
     before_grant = now_utc().replace(microsecond=0)
     payload = post_ok(
         test_client,
@@ -4457,6 +4458,52 @@ def test_package_grant_route_immediate_same_plan_adds_credits_now(
     start = to_naive_utc(datetime.fromisoformat(result["current_period_start_at"]))
     assert before_grant <= start <= now_utc()
     assert result["summary"]["available_credits"] == "10"
+
+
+@pytest.mark.parametrize(
+    ("provider", "state", "restriction"),
+    [
+        ("alipay", "active", None),
+        ("manual", "active", "immediate_only"),
+        ("wechatpay", "trial", "immediate_only"),
+        ("alipay", "canceling", "immediate_only"),
+        ("alipay", "preordered", "preorder_pending"),
+        ("stripe", "active", "provider_managed"),
+    ],
+)
+def test_package_grant_bootstrap_preserves_the_period_and_reports_restrictions(
+    app: object,
+    test_client: object,
+    package_grant_user: str,
+    provider: str,
+    state: str,
+    restriction: str | None,
+) -> None:
+    boundary = (now_utc() + timedelta(days=9)).replace(microsecond=0)
+    with app.app_context():
+        _seed_billing_subscription(
+            creator_bid=package_grant_user,
+            subscription_bid="current",
+            product_bid="bill-product-plan-monthly",
+            billing_provider=provider,
+            current_period_start_at=boundary - timedelta(days=30),
+            current_period_end_at=boundary,
+        )
+        sub = BillingSubscription.query.filter_by(subscription_bid="current").one()
+        if state == "canceling":
+            sub.cancel_at_period_end = 1
+        elif state == "preordered":
+            sub.next_product_bid = sub.product_bid
+        elif state == "trial":
+            product = BillingProduct.query.filter_by(product_bid=sub.product_bid).one()
+            product.metadata_json = {"public_trial_offer": True}
+        db.session.commit()
+
+    preview = get_ok(
+        test_client, f"{_USERS_URL}/{package_grant_user}/credit-grant/bootstrap"
+    )["data"]
+    assert preview["package_deferred_start_at"] == to_utc_iso(boundary)
+    assert preview["package_grant_restriction"] == restriction
 
 
 @pytest.mark.parametrize("active_plan", ["monthly", "monthly-pro"])

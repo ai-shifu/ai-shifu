@@ -406,6 +406,7 @@
       "deferredHint": "Précommandez gratuitement une période au même niveau ou à un niveau inférieur. Les crédits seront versés à l’activation. D’ici là, l’utilisateur ne pourra ni précommander à nouveau ni passer à un forfait supérieur.",
       "immediate": "Immédiatement",
       "immediateHint": "Le nouveau forfait prend effet maintenant. Les crédits restants sont reportés, mais les jours inutilisés sont perdus.",
+      "immediateOnly": "Ce forfait ne peut pas être précommandé. Pour le remplacer maintenant, choisissez l’activation immédiate.",
       "packageName": "Nom du forfait",
       "preorderTitle": "Précommande gratuite du forfait confirmée",
       "product": "Forfait",
