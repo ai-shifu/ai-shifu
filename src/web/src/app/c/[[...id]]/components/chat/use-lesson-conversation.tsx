@@ -1005,6 +1005,8 @@ function useLessonConversation({
         for (const bid of pendingControls) {
           const record = saved.get(bid);
           if (!record || record.generated_block_bid === turnBid) continue;
+          // A patch can target an existing control from a different turn.
+          if (next.some(item => item.element_bid === bid)) continue;
           next.push(buildContentItem(record));
           next = finalizeElementOutputInList(next, bid);
         }

@@ -4355,7 +4355,7 @@ describe('useLessonConversation stream cleanup', () => {
     },
   );
 
-  it.each(['reissued', 'new', 'unavailable'])(
+  it.each(['reissued', 'retargeted', 'new', 'unavailable'])(
     'keeps sibling identities after a multi-question edit (%s)',
     async outcome => {
       const answered = siblingQuestions.map(item => ({
@@ -4382,6 +4382,9 @@ describe('useLessonConversation stream cleanup', () => {
         ...siblingQuestions[0],
         element_bid: 'streamed-control',
         generated_block_bid: 'next-turn',
+        ...(outcome === 'retargeted'
+          ? { target_element_bid: 'place', is_new: false }
+          : {}),
       };
       const questions = () =>
         result.current.items.filter(
@@ -4399,8 +4402,13 @@ describe('useLessonConversation stream cleanup', () => {
         answered[2],
         ...(outcome === 'new' ? [prompt] : []),
       ];
+      const records = [...saved];
+      if (outcome === 'retargeted') {
+        // Both the stream and history identify the original control explicitly.
+        records[0] = { ...prompt, element_bid: 'saved-control' };
+      }
       mockGetLessonStudyRecord.mockResolvedValueOnce({
-        elements: outcome === 'unavailable' ? [] : saved,
+        elements: outcome === 'unavailable' ? [] : records,
       });
       await act(async () => {
         if (outcome === 'new') {
@@ -4447,7 +4455,7 @@ describe('useLessonConversation stream cleanup', () => {
           })),
         );
       }
-      if (outcome === 'reissued') {
+      if (outcome === 'reissued' || outcome === 'retargeted') {
         await act(async () => {
           result.current.onSend(
             { variableName: 'place', inputText: 'Library' },
