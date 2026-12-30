@@ -1,9 +1,13 @@
 {
   "__namespace__": "server.metering",
   "__flat__": {
-    "usageSceneDebug": "التصحيح",
+    "usageSceneGateway": "البوابة",
+    "usageSceneLearn": "التعلّم",
     "usageScenePreview": "المعاينة",
-    "usageSceneProduction": "الإنتاج",
+    "usageSceneProfile": "الملف الشخصي",
+    "usageScenePublish": "النشر",
+    "usageSceneSystem": "النظام",
+    "usageSceneTryout": "التجربة",
     "usageTypeLlm": "LLM",
     "usageTypeTts": "TTS"
   }

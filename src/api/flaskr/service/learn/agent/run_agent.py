@@ -111,7 +111,10 @@ from flaskr.service.memory.api import (
     load_memory,
     stage_memory,
 )
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PREVIEW
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_PREVIEW,
+)
 from flaskr.service.order.consts import (
     LEARN_STATUS_IN_PROGRESS,
     LEARN_STATUS_LOCKED,
@@ -654,7 +657,9 @@ def run_agent_lesson(
                 progress_record_bid=progress_record_bid,
                 user_bid=user_bid,
                 generated_block_bid=generated_block_bid,
-                usage_scene=BILL_USAGE_SCENE_PREVIEW if preview_mode else None,
+                usage_scene=BILL_USAGE_SCENE_PREVIEW
+                if preview_mode
+                else BILL_USAGE_SCENE_LEARN,
                 **(
                     {}
                     if lesson_version is None

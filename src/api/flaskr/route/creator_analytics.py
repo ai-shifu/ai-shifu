@@ -124,7 +124,7 @@ def register_creator_analytics_handler(app: Flask, path_prefix: str) -> Flask:
                         type: array
                         items:
                             type: integer
-                        description: Optional list, subset of [1201, 1202, 1203].
+                        description: Optional list of 1202 preview, 1203 learn, 1204 tryout, 1205 publish, 1206 profile, 1207 gateway or 1208 system. Legacy 1201 selects tryout.
                     usage_type:
                         type: array
                         items:

@@ -209,12 +209,12 @@ describe('BillingRecentActivitySection', () => {
     ).toHaveClass('text-xl');
     expect(
       await screen.findByText(
-        'module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
+        'module.billing.ledger.usageScene.learn - module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
       ),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(
-        'module.billing.ledger.usageScene.debug - Debug Course 1 - 15811237246',
+        'module.billing.ledger.usageScene.preview - Debug Course 1 - 15811237246',
       ),
     ).toBeInTheDocument();
     const dateCells = await screen.findAllByText(/^2026-04-06 /);
@@ -255,7 +255,7 @@ describe('BillingRecentActivitySection', () => {
     ).toBeInTheDocument();
     expect(
       within(scrollContainer).getByText(
-        'module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
+        'module.billing.ledger.usageScene.learn - module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
       ),
     ).toBeInTheDocument();
   });
@@ -266,7 +266,7 @@ describe('BillingRecentActivitySection', () => {
 
     expect(
       await screen.findByText(
-        'module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
+        'module.billing.ledger.usageScene.learn - module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
       ),
     ).toBeInTheDocument();
     expect(scrollIntoViewMock).not.toHaveBeenCalled();
@@ -328,7 +328,7 @@ describe('BillingRecentActivitySection', () => {
 
     expect(
       await screen.findByText(
-        'module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
+        'module.billing.ledger.usageScene.learn - module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
       ),
     ).toBeInTheDocument();
 
@@ -515,12 +515,12 @@ describe('BillingRecentActivitySection', () => {
 
     expect(
       await screen.findByText(
-        'module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
+        'module.billing.ledger.usageScene.learn - module.billing.ledger.usageScene.tts - Published Course 1 - learner@example.com',
       ),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(
-        'module.billing.ledger.usageScene.debug - Debug Course 1 - 15811237246',
+        'module.billing.ledger.usageScene.preview - Debug Course 1 - 15811237246',
       ),
     ).toBeInTheDocument();
 

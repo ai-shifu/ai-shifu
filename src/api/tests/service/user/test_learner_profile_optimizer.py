@@ -11,7 +11,7 @@ from flaskr.api.check import CHECK_RESULT_UNKNOWN
 from flaskr.dao import db
 from flaskr.service.check_risk.models import RiskControlResult
 from flaskr.service.common.models import AppError
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROFILE
 from flaskr.service.profile import learner_profile_optimizer as optimizer
 from flaskr.service.profile.learner_profile import PROFILE_ONBOARDING_STATE_VERSION
 from flaskr.service.user.models import UserInfo, UserOnboardingState
@@ -131,8 +131,9 @@ def test_optimize_returns_reviewable_draft_without_changing_business_state(
     assert "json" not in captured["kwargs"]
     assert captured["kwargs"]["temperature"] == 0.5
     assert captured["kwargs"]["timeout"] == 15
-    assert captured["kwargs"]["usage_scene"] == BILL_USAGE_SCENE_PROD
+    assert captured["kwargs"]["usage_scene"] == BILL_USAGE_SCENE_PROFILE
     assert captured["kwargs"]["billable"] == 0
+    assert captured["kwargs"]["usage_context"].usage_scene == BILL_USAGE_SCENE_PROFILE
     assert captured["kwargs"]["usage_context"].billable == 0
     assert captured["call_count"] == 1
     assert "attempt" not in captured["kwargs"]["usage_metadata"]

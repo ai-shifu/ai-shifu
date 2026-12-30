@@ -32,6 +32,7 @@ from flaskr.service.learn.models import LearnGeneratedBlock, LearnGeneratedEleme
 from flaskr.service.learn.utils_v2 import AskInfo
 from flaskr.service.memory import MemorySnapshot
 from flaskr.service.metering import BillUsageRecord
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_LEARN
 from flaskr.service.order.consts import LEARN_STATUS_IN_PROGRESS
 from flaskr.service.shifu.consts import (
     BLOCK_TYPE_MDANSWER_VALUE,
@@ -194,6 +195,7 @@ def test_live_turn_persists_interrupted_empty_answer_idempotently(app: Flask) ->
 
         usage_row = BillUsageRecord.query.filter_by(usage_bid=first.usage_bid).one()
         assert usage_row.billable == 0
+        assert usage_row.usage_scene == BILL_USAGE_SCENE_LEARN
         assert usage_row.input == 31
         assert usage_row.input_cache == 5
         assert usage_row.output == 17

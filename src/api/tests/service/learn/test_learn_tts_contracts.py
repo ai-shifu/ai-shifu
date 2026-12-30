@@ -9,10 +9,7 @@ from flask import Flask
 from flaskr.api.tts import AudioSettings, VoiceSettings
 from flaskr.service.learn import learn_funcs as learn
 from flaskr.service.learn.learn_dtos import GeneratedType
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
-)
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PREVIEW
 
 
 @pytest.fixture
@@ -97,8 +94,9 @@ def test_preview_tts_streams_segments_then_complete_with_matching_usage(
     assert summary.kwargs["segment_count"] == 2
     assert summary.kwargs["output"] == 11
     assert summary.kwargs["duration_ms"] == 300
-    assert summary.args[1].usage_scene == (
-        BILL_USAGE_SCENE_PREVIEW if preview else BILL_USAGE_SCENE_PROD
+    assert all(
+        call.args[1].usage_scene == BILL_USAGE_SCENE_PREVIEW
+        for call in tts.usage.call_args_list
     )
     assert summary.args[1].learning_mode == "listen"
     tts.save.assert_not_called()

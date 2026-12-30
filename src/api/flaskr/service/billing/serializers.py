@@ -5,11 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
+    usage_scene_name,
 )
 from flaskr.util.datetime import now_utc
 
@@ -96,11 +94,6 @@ if TYPE_CHECKING:
         CreditWalletBucket,
     )
 
-_USAGE_SCENE_LABELS = {
-    BILL_USAGE_SCENE_DEBUG: "debug",
-    BILL_USAGE_SCENE_PREVIEW: "preview",
-    BILL_USAGE_SCENE_PROD: "production",
-}
 
 _USAGE_TYPE_LABELS = {
     BILL_USAGE_TYPE_LLM: "llm",
@@ -584,7 +577,7 @@ def serialize_daily_usage_metric(
         daily_usage_metric_bid=row.daily_usage_metric_bid,
         stat_date=row.stat_date,
         shifu_bid=row.shifu_bid,
-        usage_scene=_USAGE_SCENE_LABELS.get(row.usage_scene, "production"),
+        usage_scene=usage_scene_name(row.usage_scene),
         usage_type=_USAGE_TYPE_LABELS.get(row.usage_type, "llm"),
         provider=str(row.provider or ""),
         model=str(row.model or ""),

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
+from flaskr.service.metering.api import reporting_scene
 from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.util.datetime import now_utc, parse_naive_utc
@@ -219,11 +220,12 @@ def aggregate_daily_usage_metrics(
                 continue
 
             usage_count += 1
+            scene = reporting_scene(usage)
             for metric_code, metric in metrics.items():
                 aggregate_key = (
                     resolved_creator_bid,
                     str(usage.shifu_bid or "").strip(),
-                    int(usage.usage_scene or 0),
+                    scene,
                     int(usage.usage_type or 0),
                     str(usage.provider or "").strip(),
                     str(usage.model or "").strip(),
@@ -234,7 +236,7 @@ def aggregate_daily_usage_metrics(
                     {
                         "creator_bid": resolved_creator_bid,
                         "shifu_bid": str(usage.shifu_bid or "").strip(),
-                        "usage_scene": int(usage.usage_scene or 0),
+                        "usage_scene": scene,
                         "usage_type": int(usage.usage_type or 0),
                         "provider": str(usage.provider or "").strip(),
                         "model": str(usage.model or "").strip(),

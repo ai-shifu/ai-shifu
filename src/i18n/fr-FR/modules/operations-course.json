@@ -172,10 +172,10 @@
         "title": "Détails de consommation des crédits"
       },
       "filters": {
-        "mode": "Scène d'utilisation",
+        "mode": "Mode d’utilisation",
         "modeAll": "Tous",
         "reset": "Réinitialiser",
-        "scene": "Type d’utilisation",
+        "scene": "Scène d’utilisation",
         "sceneAll": "Tous",
         "time": "Heure",
         "timePlaceholder": "Heure de début ~ Heure de fin",
@@ -188,16 +188,23 @@
       },
       "modes": {
         "ask": "Question",
+        "audition": "Essai vocal",
         "learn": "Lecture",
         "listen": "Écoute",
         "mixed": "Mixte",
-        "unknown": "Scène inconnue"
+        "other": "Autre",
+        "test_ask": "Question test",
+        "unknown": "Mode inconnu"
       },
       "scenes": {
-        "debug": "Débogage",
-        "learning": "Apprentissage",
+        "gateway": "Passerelle",
+        "learn": "Apprentissage",
         "preview": "Aperçu",
-        "unknown": "Type inconnu"
+        "profile": "Profil",
+        "publish": "Publication",
+        "system": "Système",
+        "tryout": "Essai",
+        "unknown": "Contexte inconnu"
       },
       "table": {
         "chapter": "Chapitre",
@@ -205,10 +212,10 @@
         "credits": "Total des crédits consommés",
         "empty": "Aucun enregistrement de consommation de crédits",
         "lesson": "Leçon",
-        "mode": "Scène",
+        "mode": "Mode d’utilisation",
         "model": "Modèle",
         "nickname": "Surnom",
-        "scene": "Type d’utilisation",
+        "scene": "Scène d’utilisation",
         "usageCount": "Nombre d'utilisations"
       },
       "title": "Consommation de crédits"

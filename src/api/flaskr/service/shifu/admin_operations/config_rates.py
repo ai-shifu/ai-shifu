@@ -21,6 +21,7 @@ from flaskr.service.billing.consts import (
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
     CREDIT_USAGE_RATE_STATUS_INACTIVE,
     CREDIT_USAGE_RATE_STATUS_LABELS,
+    SHARED_RATE_CATALOG_KEY,
 )
 from flaskr.service.billing.models import CreditUsageRate
 from flaskr.service.common.credit_rate_references import (
@@ -30,7 +31,6 @@ from flaskr.service.common.credit_rate_references import (
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.config.funcs import get_config
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
@@ -827,7 +827,7 @@ def update_operator_rate_config(
                     usage_type=usage_type,
                     provider=provider,
                     model=model,
-                    usage_scene=BILL_USAGE_SCENE_PROD,
+                    usage_scene=SHARED_RATE_CATALOG_KEY,
                     billing_metric=metric,
                     unit_size=next_unit_size,
                     credits_per_unit=next_credits_per_unit,

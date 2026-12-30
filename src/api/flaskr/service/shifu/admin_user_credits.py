@@ -60,12 +60,7 @@ from flaskr.service.learn.models import (
     LearnGeneratedBlock,
     LearnGeneratedElement,
 )
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
-    BILL_USAGE_TYPE_TTS,
-)
+from flaskr.service.metering.consts import usage_scene_name
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_course_summaries import (
     _load_latest_courses_by_shifu_bids,
@@ -79,18 +74,16 @@ from flaskr.service.shifu.admin_dtos_users import (
 # Course-level query helpers are owned by admin_operations; reuse them here.
 from flaskr.service.shifu.admin_operations.courses_credit_usage import (
     _build_latest_bill_usage_record_subquery,
+    _resolve_course_credit_usage_mode,
+)
+from flaskr.service.shifu.admin_operations.courses_credit_usage import (
+    _resolve_course_credit_usage_scene as _resolve_operator_user_credit_usage_scene,
 )
 from flaskr.service.shifu.admin_operations.courses_shared import (
     _build_course_outline_context_map,
     _load_latest_outline_items,
 )
 from flaskr.service.shifu.admin_shared import (
-    COURSE_CREDIT_USAGE_MODE_ASK,
-    COURSE_CREDIT_USAGE_MODE_LEARN,
-    COURSE_CREDIT_USAGE_MODE_LISTEN,
-    COURSE_CREDIT_USAGE_SCENE_DEBUG,
-    COURSE_CREDIT_USAGE_SCENE_LEARNING,
-    COURSE_CREDIT_USAGE_SCENE_PREVIEW,
     OPERATOR_USER_CREDIT_FILTER_GRANT_SOURCE_ALL,
     OPERATOR_USER_CREDIT_FILTER_GRANT_SOURCES,
     OPERATOR_USER_CREDIT_FILTER_TYPES,
@@ -106,7 +99,7 @@ from flaskr.service.shifu.models import (
     PublishedShifu,
 )
 from flaskr.util.datetime import now_utc
-from sqlalchemy import not_, or_
+from sqlalchemy import or_
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -114,81 +107,6 @@ if TYPE_CHECKING:
 
     from flaskr.service.user.models import (
         UserInfo as UserEntity,
-    )
-
-
-def _resolve_course_credit_usage_mode(row: BillUsageRecord) -> str:
-    usage_type = int(getattr(row, "usage_type", 0) or 0)
-    if usage_type == BILL_USAGE_TYPE_TTS:
-        return COURSE_CREDIT_USAGE_MODE_LISTEN
-
-    metadata = _normalize_metadata_json(getattr(row, "extra", None))
-    generation_name = str(metadata.get("generation_name", "") or "").strip().lower()
-    if "/user_follow_ask/" in generation_name or generation_name.startswith(
-        ("lesson_ask/", "lesson_preview_ask/")
-    ):
-        return COURSE_CREDIT_USAGE_MODE_ASK
-
-    return COURSE_CREDIT_USAGE_MODE_LEARN
-
-
-def _resolve_course_credit_usage_mode_filter(value: str) -> str:
-    normalized = str(value or "").strip().lower()
-    if normalized in {
-        "",
-        "all",
-        COURSE_CREDIT_USAGE_MODE_LEARN,
-        COURSE_CREDIT_USAGE_MODE_LISTEN,
-        COURSE_CREDIT_USAGE_MODE_ASK,
-    }:
-        return normalized
-    return ""
-
-
-def _resolve_course_credit_usage_scene_filter(value: str) -> str:
-    normalized = str(value or "").strip().lower()
-    if normalized in {
-        "",
-        "all",
-        COURSE_CREDIT_USAGE_SCENE_LEARNING,
-        COURSE_CREDIT_USAGE_SCENE_PREVIEW,
-        COURSE_CREDIT_USAGE_SCENE_DEBUG,
-    }:
-        return normalized
-    return ""
-
-
-def _build_course_credit_usage_generation_name_expr() -> object:
-    return db.func.lower(BillUsageRecord.extra["generation_name"].as_string())
-
-
-def _build_course_credit_usage_ask_filter(
-    generation_name: object | None = None,
-) -> object:
-    generation_name = (
-        generation_name
-        if generation_name is not None
-        else _build_course_credit_usage_generation_name_expr()
-    )
-    return or_(
-        generation_name.contains("/user_follow_ask/"),
-        generation_name.startswith("lesson_ask/"),
-        generation_name.startswith("lesson_preview_ask/"),
-    )
-
-
-def _build_course_credit_usage_learn_filter(
-    generation_name: object | None = None,
-) -> object:
-    generation_name = (
-        generation_name
-        if generation_name is not None
-        else _build_course_credit_usage_generation_name_expr()
-    )
-    return or_(
-        generation_name.is_(None),
-        generation_name == "",
-        not_(_build_course_credit_usage_ask_filter(generation_name)),
     )
 
 
@@ -256,14 +174,6 @@ def _collect_operator_user_credit_order_source_bids(
     ]
 
 
-def _resolve_operator_credit_usage_scene(metadata: dict[str, object]) -> int:
-    raw_usage_scene = metadata.get("usage_scene")
-    try:
-        return int(raw_usage_scene or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
 def _operator_credit_int(value: object, default: int = 0) -> int:
     candidate = _safe_int(value)
     return candidate if candidate is not None else default
@@ -274,7 +184,6 @@ def _resolve_operator_credit_display_entry_type(
     *,
     metadata: dict[str, object],
 ) -> str:
-    usage_scene = _resolve_operator_credit_usage_scene(metadata)
     amount = Decimal(row.amount or 0)
     entry_type = _operator_credit_int(row.entry_type)
     source_type = _operator_credit_int(row.source_type)
@@ -302,12 +211,9 @@ def _resolve_operator_credit_display_entry_type(
 
     if entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME:
         if source_type == CREDIT_SOURCE_TYPE_USAGE:
-            if usage_scene == BILL_USAGE_SCENE_PREVIEW:
-                return "preview_consume"
-            if usage_scene == BILL_USAGE_SCENE_DEBUG:
-                return "debug_consume"
-            if usage_scene == BILL_USAGE_SCENE_PROD:
-                return "learning_consume"
+            scene = usage_scene_name(metadata.get("usage_scene"))
+            if scene:
+                return f"{scene}_consume"
         return "consume"
 
     if entry_type == CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT:
@@ -339,14 +245,7 @@ def _resolve_operator_credit_display_source_type(
 ) -> str:
     source_type = _operator_credit_int(row.source_type)
     if source_type == CREDIT_SOURCE_TYPE_USAGE:
-        usage_scene = _resolve_operator_credit_usage_scene(metadata)
-        if usage_scene == BILL_USAGE_SCENE_PREVIEW:
-            return "preview"
-        if usage_scene == BILL_USAGE_SCENE_DEBUG:
-            return "debug"
-        if usage_scene == BILL_USAGE_SCENE_PROD:
-            return "learning"
-        return "usage"
+        return usage_scene_name(metadata.get("usage_scene")) or "usage"
 
     if source_type == CREDIT_SOURCE_TYPE_SUBSCRIPTION:
         checkout_type = (
@@ -408,10 +307,7 @@ def _resolve_operator_credit_note_code(
         row,
         metadata=metadata,
     )
-    if display_entry_type in {
-        "learning_consume",
-        "preview_consume",
-        "debug_consume",
+    if display_entry_type.endswith("_consume") or display_entry_type in {
         "manual_credit",
         "manual_debit",
         "manual_grant",
@@ -608,17 +504,6 @@ def _build_operator_user_credit_summary(
             (credit_summary or {}).get("has_active_subscription", False)
         ),
     )
-
-
-def _resolve_operator_user_credit_usage_scene(row: BillUsageRecord) -> str:
-    usage_scene = int(getattr(row, "usage_scene", 0) or 0)
-    if usage_scene == BILL_USAGE_SCENE_DEBUG:
-        return "debug"
-    if usage_scene == BILL_USAGE_SCENE_PREVIEW:
-        return "preview"
-    if usage_scene == BILL_USAGE_SCENE_PROD:
-        return "learning"
-    return ""
 
 
 def _load_operator_user_credit_usage_context_map(
@@ -956,10 +841,21 @@ def _build_operator_user_credit_ledger_item(
         row,
         order_map=order_map,
     )
-    usage_context = (usage_context_map or {}).get(
-        str(row.source_bid or "").strip(),
-        {},
-    )
+    usage_context = {}
+    scene = ""
+    if (
+        row.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME
+        and row.source_type == CREDIT_SOURCE_TYPE_USAGE
+    ):
+        usage_context = (usage_context_map or {}).get(
+            str(row.source_bid or "").strip(), {}
+        )
+        # Old snapshots lack the usage metadata needed to identify a gateway
+        # request or a publish operation. Prefer the classified usage row.
+        scene = usage_scene_name(
+            usage_context.get("usage_scene", merged_metadata.get("usage_scene"))
+        )
+        merged_metadata["usage_scene"] = scene
     return AdminOperationUserCreditLedgerItemDTO(
         ledger_bid=str(row.ledger_bid or "").strip(),
         created_at=row.created_at,
@@ -987,6 +883,6 @@ def _build_operator_user_credit_ledger_item(
         course_name=str(usage_context.get("course_name", "") or ""),
         chapter_title=str(usage_context.get("chapter_title", "") or ""),
         lesson_title=str(usage_context.get("lesson_title", "") or ""),
-        usage_scene=str(usage_context.get("usage_scene", "") or ""),
+        usage_scene=scene,
         usage_mode=str(usage_context.get("usage_mode", "") or ""),
     )

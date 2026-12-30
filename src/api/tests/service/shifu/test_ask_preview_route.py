@@ -28,8 +28,8 @@ from flaskr.service.common.models import ERROR_CODE
 from flaskr.service.learn.ask.providers import AskProviderError
 from flaskr.service.metering import record_llm_usage
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
     BILL_USAGE_TYPE_LLM,
 )
 from flaskr.service.metering.models import BillUsageRecord
@@ -667,7 +667,6 @@ def test_ask_preview_route_bills_course_owner(
     assert captured["admission"] == {
         "creator_bid": _PREVIEW_OWNER,
         "shifu_bid": _PREVIEW_SHIFU,
-        "usage_scene": BILL_USAGE_SCENE_DEBUG,
     }
     chat_llm_kwargs = captured["chat_llm"]
     assert chat_llm_kwargs["model"] == user_bid
@@ -688,12 +687,12 @@ def test_ask_preview_route_bills_course_owner(
     usage_context = chat_llm_kwargs["usage_context"]
     assert usage_context.user_bid == user_bid
     assert usage_context.shifu_bid == _PREVIEW_SHIFU
-    assert usage_context.usage_scene == BILL_USAGE_SCENE_DEBUG
+    assert usage_context.usage_scene == BILL_USAGE_SCENE_TRYOUT
     assert usage_context.billable == 1
     with test_client.application.app_context():
         record = BillUsageRecord.query.filter_by(usage_bid=captured["usage_bid"]).one()
         assert record.billable == 1
-        assert record.usage_scene == BILL_USAGE_SCENE_DEBUG
+        assert record.usage_scene == BILL_USAGE_SCENE_TRYOUT
         assert record.user_bid == user_bid
         assert record.shifu_bid == _PREVIEW_SHIFU
         assert (
@@ -715,7 +714,7 @@ def test_ask_preview_route_bills_course_owner(
         assert CreditWallet.query.filter_by(creator_bid=user_bid).count() == 0
 
 
-def test_ask_preview_route_passes_debug_usage_context_for_creator(
+def test_ask_preview_route_passes_tryout_usage_context_for_creator(
     monkeypatch: object, test_client: object
 ) -> None:
     fake_langfuse = _FakeLangfuseClient()
@@ -740,10 +739,9 @@ def test_ask_preview_route_passes_debug_usage_context_for_creator(
     )
     monkeypatch.setattr(
         "flaskr.service.shifu.route.admit_creator_usage",
-        lambda _app, creator_bid, shifu_bid, usage_scene: {
+        lambda _app, creator_bid, shifu_bid: {
             "creator_bid": creator_bid,
             "shifu_bid": shifu_bid,
-            "usage_scene": usage_scene,
         },
         raising=False,
     )
@@ -778,9 +776,9 @@ def test_ask_preview_route_passes_debug_usage_context_for_creator(
     assert resp.status_code == 200
     assert payload["code"] == 0
     assert payload["data"]["answer"] == "debug answer"
-    assert captured["usage_scene"] == BILL_USAGE_SCENE_DEBUG
+    assert captured["usage_scene"] == BILL_USAGE_SCENE_TRYOUT
     assert captured["billable"] == 1
     usage_context = captured["usage_context"]
     assert usage_context.user_bid == "creator-debug-1"
-    assert usage_context.usage_scene == BILL_USAGE_SCENE_DEBUG
+    assert usage_context.usage_scene == BILL_USAGE_SCENE_TRYOUT
     assert usage_context.billable == 1

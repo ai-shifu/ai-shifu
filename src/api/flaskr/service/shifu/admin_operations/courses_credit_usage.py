@@ -33,11 +33,16 @@ from flaskr.service.learn.models import (
     LearnGeneratedElement,
     LearnProgressRecord,
 )
+from flaskr.service.metering.api import reporting_scene, reporting_scene_expr
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
+    BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
+    USAGE_SCENE_NAMES,
+    normalize_usage_scene_name,
+    usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_dtos_courses import (
@@ -49,11 +54,11 @@ from flaskr.service.shifu.admin_dtos_courses import (
 from flaskr.service.shifu.admin_operations.courses_shared import (
     COURSE_CREDIT_USAGE_LIST_MAX_PAGE_SIZE,
     COURSE_CREDIT_USAGE_MODE_ASK,
+    COURSE_CREDIT_USAGE_MODE_AUDITION,
     COURSE_CREDIT_USAGE_MODE_LEARN,
     COURSE_CREDIT_USAGE_MODE_LISTEN,
-    COURSE_CREDIT_USAGE_SCENE_DEBUG,
-    COURSE_CREDIT_USAGE_SCENE_LEARNING,
-    COURSE_CREDIT_USAGE_SCENE_PREVIEW,
+    COURSE_CREDIT_USAGE_MODE_OTHER,
+    COURSE_CREDIT_USAGE_MODE_TEST_ASK,
     COURSE_CREDIT_USAGE_VIEW_GROUPED,
     COURSE_CREDIT_USAGE_VIEW_RAW,
     _build_course_outline_context_map,
@@ -74,7 +79,7 @@ from flaskr.service.user.models import (
 from flaskr.service.user.models import (
     UserInfo as UserEntity,
 )
-from sqlalchemy import and_, case, false, literal, not_, or_
+from sqlalchemy import and_, case, false, literal, or_
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -84,66 +89,119 @@ if TYPE_CHECKING:
     from sqlalchemy.sql.selectable import Subquery
 
 
+_LESSON_SCENES = (BILL_USAGE_SCENE_LEARN, BILL_USAGE_SCENE_PREVIEW)
+# Historical records use the original type codes alongside the old scenes.
+_LLM_TYPES = (BILL_USAGE_TYPE_LLM, 1)
+_TTS_TYPES = (BILL_USAGE_TYPE_TTS, 2)
+_COURSE_LEVEL_SCENES = tuple(
+    code for code in USAGE_SCENE_NAMES if code not in _LESSON_SCENES
+)
+_SCENE_CODES = {name: code for code, name in USAGE_SCENE_NAMES.items()}
+_ASK_PREFIXES = ("lesson_ask/", "lesson_preview_ask/")
+_FOLLOW_ASK = "/user_follow_ask/"
+
+
 def _resolve_course_credit_usage_mode(row: BillUsageRecord) -> str:
-    usage_type = int(getattr(row, "usage_type", 0) or 0)
-    if usage_type == BILL_USAGE_TYPE_TTS:
+    scene = reporting_scene(row)
+    usage_type = int(row.usage_type or 0)
+    if scene == BILL_USAGE_SCENE_TRYOUT:
+        if usage_type in _TTS_TYPES:
+            return COURSE_CREDIT_USAGE_MODE_AUDITION
+        if usage_type in _LLM_TYPES:
+            return COURSE_CREDIT_USAGE_MODE_TEST_ASK
+        return COURSE_CREDIT_USAGE_MODE_OTHER
+    if scene not in _LESSON_SCENES:
+        return COURSE_CREDIT_USAGE_MODE_OTHER
+    if usage_type in _TTS_TYPES:
+        if scene == BILL_USAGE_SCENE_PREVIEW and row.outline_item_bid == "":
+            return COURSE_CREDIT_USAGE_MODE_AUDITION
         return COURSE_CREDIT_USAGE_MODE_LISTEN
-
-    metadata = _normalize_metadata_json(getattr(row, "extra", None))
-    generation_name = str(metadata.get("generation_name", "") or "").strip().lower()
-    if "/user_follow_ask/" in generation_name or generation_name.startswith(
-        ("lesson_ask/", "lesson_preview_ask/")
-    ):
+    metadata = _normalize_metadata_json(row.extra)
+    generation = str(metadata.get("generation_name", "") or "").strip().lower()
+    if _FOLLOW_ASK in generation or generation.startswith(_ASK_PREFIXES):
         return COURSE_CREDIT_USAGE_MODE_ASK
-
     return COURSE_CREDIT_USAGE_MODE_LEARN
+
+
+def _editor_audition_expr(usage: object, scene: object) -> object:
+    """Editor speech previews, unlike lesson playback, have no lesson ID."""
+    return and_(
+        scene == BILL_USAGE_SCENE_PREVIEW,
+        usage.usage_type.in_(_TTS_TYPES),
+        usage.outline_item_bid == "",
+    )
+
+
+def _course_credit_usage_mode_expr(usage: object, scene: object) -> object:
+    """Apply the same mode rules to grouped rows and both operator filters."""
+    generation = db.func.lower(db.func.trim(usage.extra["generation_name"].as_string()))
+    is_ask = or_(
+        generation.contains(_FOLLOW_ASK, autoescape=True),
+        *(generation.startswith(prefix, autoescape=True) for prefix in _ASK_PREFIXES),
+    )
+    return case(
+        (_editor_audition_expr(usage, scene), COURSE_CREDIT_USAGE_MODE_AUDITION),
+        (
+            scene == BILL_USAGE_SCENE_TRYOUT,
+            case(
+                (
+                    usage.usage_type.in_(_TTS_TYPES),
+                    COURSE_CREDIT_USAGE_MODE_AUDITION,
+                ),
+                (
+                    usage.usage_type.in_(_LLM_TYPES),
+                    COURSE_CREDIT_USAGE_MODE_TEST_ASK,
+                ),
+                else_=COURSE_CREDIT_USAGE_MODE_OTHER,
+            ),
+        ),
+        (
+            scene.in_(_LESSON_SCENES),
+            case(
+                (
+                    usage.usage_type.in_(_TTS_TYPES),
+                    COURSE_CREDIT_USAGE_MODE_LISTEN,
+                ),
+                (is_ask, COURSE_CREDIT_USAGE_MODE_ASK),
+                else_=COURSE_CREDIT_USAGE_MODE_LEARN,
+            ),
+        ),
+        else_=COURSE_CREDIT_USAGE_MODE_OTHER,
+    )
 
 
 def _resolve_course_credit_usage_mode_filter(value: str) -> str:
     normalized = str(value or "").strip().lower()
     if normalized in {
-        "",
         "all",
         COURSE_CREDIT_USAGE_MODE_LEARN,
         COURSE_CREDIT_USAGE_MODE_LISTEN,
         COURSE_CREDIT_USAGE_MODE_ASK,
+        COURSE_CREDIT_USAGE_MODE_AUDITION,
+        COURSE_CREDIT_USAGE_MODE_TEST_ASK,
+        COURSE_CREDIT_USAGE_MODE_OTHER,
     }:
         return normalized
     return ""
 
 
 def _resolve_course_credit_usage_scene(row: BillUsageRecord) -> str:
-    usage_scene = int(getattr(row, "usage_scene", 0) or 0)
-    if usage_scene == BILL_USAGE_SCENE_DEBUG:
-        return COURSE_CREDIT_USAGE_SCENE_DEBUG
-    if usage_scene == BILL_USAGE_SCENE_PREVIEW:
-        return COURSE_CREDIT_USAGE_SCENE_PREVIEW
-    if usage_scene == BILL_USAGE_SCENE_PROD:
-        return COURSE_CREDIT_USAGE_SCENE_LEARNING
-    return ""
+    return usage_scene_name(reporting_scene(row))
 
 
 def _resolve_course_credit_usage_scene_filter(value: str) -> str:
-    normalized = str(value or "").strip().lower()
-    if normalized in {
-        "",
-        "all",
-        COURSE_CREDIT_USAGE_SCENE_LEARNING,
-        COURSE_CREDIT_USAGE_SCENE_PREVIEW,
-        COURSE_CREDIT_USAGE_SCENE_DEBUG,
-    }:
-        return normalized
-    return ""
+    if str(value or "").strip().lower() == "all":
+        return "all"
+    return normalize_usage_scene_name(value)
 
 
-def _build_course_credit_usage_scene_filter(value: str) -> object | None:
-    if value == COURSE_CREDIT_USAGE_SCENE_LEARNING:
-        return BillUsageRecord.usage_scene == BILL_USAGE_SCENE_PROD
-    if value == COURSE_CREDIT_USAGE_SCENE_PREVIEW:
-        return BillUsageRecord.usage_scene == BILL_USAGE_SCENE_PREVIEW
-    if value == COURSE_CREDIT_USAGE_SCENE_DEBUG:
-        return BillUsageRecord.usage_scene == BILL_USAGE_SCENE_DEBUG
-    return None
+def _build_course_credit_usage_scene_filter(
+    value: str, usage: object = BillUsageRecord
+) -> object | None:
+    code = _SCENE_CODES.get(normalize_usage_scene_name(value))
+    if code is None:
+        return None
+    return reporting_scene_expr(usage) == code
 
 
 def _resolve_course_credit_usage_view(value: str) -> str:
@@ -266,7 +324,7 @@ class _CourseCreditUsageModelLabelResolver:
 
         label_map = (
             self._load_tts_label_map()
-            if int(usage_type or 0) == BILL_USAGE_TYPE_TTS
+            if int(usage_type or 0) in _TTS_TYPES
             else self._load_llm_label_map()
         )
         label = label_map.get((normalized_provider, normalized_model), "")
@@ -284,7 +342,7 @@ def _build_course_credit_usage_group_key(
     usage_bid: str,
 ) -> str:
     normalized_progress_record_bid = str(progress_record_bid or "").strip()
-    normalized_usage_scene = str(usage_scene or "").strip()
+    normalized_usage_scene = normalize_usage_scene_name(usage_scene)
     normalized_usage_mode = str(usage_mode or "").strip()
     normalized_usage_bid = str(usage_bid or "").strip()
     if normalized_progress_record_bid:
@@ -372,40 +430,6 @@ def _build_operator_course_credit_usage_item(
     )
 
 
-def _build_course_credit_usage_generation_name_expr() -> object:
-    return db.func.lower(BillUsageRecord.extra["generation_name"].as_string())
-
-
-def _build_course_credit_usage_ask_filter(
-    generation_name: object | None = None,
-) -> object:
-    generation_name = (
-        generation_name
-        if generation_name is not None
-        else _build_course_credit_usage_generation_name_expr()
-    )
-    return or_(
-        generation_name.contains("/user_follow_ask/"),
-        generation_name.startswith("lesson_ask/"),
-        generation_name.startswith("lesson_preview_ask/"),
-    )
-
-
-def _build_course_credit_usage_learn_filter(
-    generation_name: object | None = None,
-) -> object:
-    generation_name = (
-        generation_name
-        if generation_name is not None
-        else _build_course_credit_usage_generation_name_expr()
-    )
-    return or_(
-        generation_name.is_(None),
-        generation_name == "",
-        not_(_build_course_credit_usage_ask_filter(generation_name)),
-    )
-
-
 def _build_operator_course_credit_usage_ledger_totals_subquery(
     shifu_bid: str,
 ) -> Subquery:
@@ -417,13 +441,6 @@ def _build_operator_course_credit_usage_ledger_totals_subquery(
             BillUsageRecord.billable == 1,
             BillUsageRecord.status == 0,
             BillUsageRecord.record_level == 0,
-            BillUsageRecord.usage_scene.in_(
-                (
-                    BILL_USAGE_SCENE_DEBUG,
-                    BILL_USAGE_SCENE_PREVIEW,
-                    BILL_USAGE_SCENE_PROD,
-                )
-            ),
         )
         .subquery()
     )
@@ -461,19 +478,14 @@ def _build_operator_course_credit_usage_base_query(
         ledger_totals,
         ledger_totals.c.usage_bid == BillUsageRecord.usage_bid,
     )
+    scene = reporting_scene_expr(BillUsageRecord)
     query = query.filter(
         BillUsageRecord.shifu_bid == shifu_bid,
         BillUsageRecord.deleted == 0,
         BillUsageRecord.billable == 1,
         BillUsageRecord.status == 0,
         BillUsageRecord.record_level == 0,
-        BillUsageRecord.usage_scene.in_(
-            (
-                BILL_USAGE_SCENE_DEBUG,
-                BILL_USAGE_SCENE_PREVIEW,
-                BILL_USAGE_SCENE_PROD,
-            )
-        ),
+        scene.in_(tuple(USAGE_SCENE_NAMES)),
         ledger_totals.c.ledger_amount < 0,
     )
     if outline_item_bids is not None:
@@ -482,8 +494,16 @@ def _build_operator_course_credit_usage_base_query(
             for outline_item_bid in outline_item_bids
             if str(outline_item_bid or "").strip()
         ]
+        # Settings previews belong to the course and have no lesson ID.
         query = query.filter(
-            BillUsageRecord.outline_item_bid.in_(normalized_outline_item_bids)
+            or_(
+                BillUsageRecord.outline_item_bid.in_(normalized_outline_item_bids),
+                _editor_audition_expr(BillUsageRecord, scene),
+                and_(
+                    BillUsageRecord.outline_item_bid == "",
+                    scene.in_(_COURSE_LEVEL_SCENES),
+                ),
+            )
         )
     return query
 
@@ -723,6 +743,8 @@ def _build_operator_course_credit_usage_detail_item(
 ) -> AdminOperationCourseCreditUsageDetailItemDTO:
     return AdminOperationCourseCreditUsageDetailItemDTO(
         usage_bid=str(getattr(usage_row, "usage_bid", "") or ""),
+        usage_scene=_resolve_course_credit_usage_scene(usage_row),
+        usage_mode=_resolve_course_credit_usage_mode(usage_row),
         consumed_credits=credit_decimal_to_number(
             abs(Decimal(str(ledger_amount or 0)))
         ),
@@ -772,18 +794,12 @@ def _apply_course_credit_usage_filters(query: object, filters: dict) -> object:
     if end_time:
         query = query.filter(BillUsageRecord.created_at <= end_time)
 
-    generation_name_expr = _build_course_credit_usage_generation_name_expr()
-    if mode_filter == COURSE_CREDIT_USAGE_MODE_LISTEN:
-        query = query.filter(BillUsageRecord.usage_type == BILL_USAGE_TYPE_TTS)
-    elif mode_filter == COURSE_CREDIT_USAGE_MODE_ASK:
+    if mode_filter not in {"", "all"}:
         query = query.filter(
-            BillUsageRecord.usage_type != BILL_USAGE_TYPE_TTS,
-            _build_course_credit_usage_ask_filter(generation_name_expr),
-        )
-    elif mode_filter == COURSE_CREDIT_USAGE_MODE_LEARN:
-        query = query.filter(
-            BillUsageRecord.usage_type != BILL_USAGE_TYPE_TTS,
-            _build_course_credit_usage_learn_filter(generation_name_expr),
+            _course_credit_usage_mode_expr(
+                BillUsageRecord, reporting_scene_expr(BillUsageRecord)
+            )
+            == mode_filter
         )
 
     return query
@@ -1080,42 +1096,14 @@ def get_operator_course_credit_usages(
                 page_count=math.ceil(total / safe_page_size) if safe_page_size else 0,
             )
 
-        usage_rows = query.subquery("operator_course_credit_usage_filtered")
-        generation_name_expr = db.func.lower(
-            usage_rows.c.extra["generation_name"].as_string()
-        )
-        usage_mode_expr = case(
-            (
-                usage_rows.c.usage_type == BILL_USAGE_TYPE_TTS,
-                COURSE_CREDIT_USAGE_MODE_LISTEN,
-            ),
-            (
-                and_(
-                    usage_rows.c.usage_type != BILL_USAGE_TYPE_TTS,
-                    or_(
-                        generation_name_expr.contains("/user_follow_ask/"),
-                        generation_name_expr.startswith("lesson_ask/"),
-                        generation_name_expr.startswith("lesson_preview_ask/"),
-                    ),
-                ),
-                COURSE_CREDIT_USAGE_MODE_ASK,
-            ),
-            else_=COURSE_CREDIT_USAGE_MODE_LEARN,
+        usage_rows = query.add_columns(
+            reporting_scene_expr(BillUsageRecord).label("reporting_scene")
+        ).subquery("operator_course_credit_usage_filtered")
+        usage_mode_expr = _course_credit_usage_mode_expr(
+            usage_rows.c, usage_rows.c.reporting_scene
         ).label("usage_mode")
         usage_scene_expr = case(
-            (
-                usage_rows.c.usage_scene == BILL_USAGE_SCENE_DEBUG,
-                COURSE_CREDIT_USAGE_SCENE_DEBUG,
-            ),
-            (
-                usage_rows.c.usage_scene == BILL_USAGE_SCENE_PREVIEW,
-                COURSE_CREDIT_USAGE_SCENE_PREVIEW,
-            ),
-            (
-                usage_rows.c.usage_scene == BILL_USAGE_SCENE_PROD,
-                COURSE_CREDIT_USAGE_SCENE_LEARNING,
-            ),
-            else_="",
+            USAGE_SCENE_NAMES, value=usage_rows.c.reporting_scene, else_=""
         ).label("usage_scene")
         group_key_expr = db.func.concat(
             usage_rows.c.user_bid,
@@ -1170,6 +1158,7 @@ def get_operator_course_credit_usages(
             usage_rows.c.generated_block_bid.label("generated_block_bid"),
             usage_rows.c.provider.label("provider"),
             usage_rows.c.model.label("model"),
+            usage_rows.c.usage_type.label("usage_type"),
             db.func.row_number()
             .over(
                 partition_by=[
@@ -1203,6 +1192,7 @@ def get_operator_course_credit_usages(
                 grouped_subquery.c.usage_mode,
                 latest_usage_subquery.c.provider,
                 latest_usage_subquery.c.model,
+                latest_usage_subquery.c.usage_type,
                 grouped_subquery.c.usage_count,
                 grouped_subquery.c.model_variant_count,
                 grouped_subquery.c.consumed_credits,
@@ -1274,12 +1264,7 @@ def get_operator_course_credit_usages(
                     provider=str(getattr(row, "provider", "") or ""),
                     model=str(getattr(row, "model", "") or ""),
                     model_label=model_label_resolver.resolve(
-                        usage_type=(
-                            BILL_USAGE_TYPE_TTS
-                            if str(getattr(row, "usage_mode", "") or "")
-                            == COURSE_CREDIT_USAGE_MODE_LISTEN
-                            else 0
-                        ),
+                        usage_type=int(row.usage_type or 0),
                         provider=str(getattr(row, "provider", "") or ""),
                         model=str(getattr(row, "model", "") or ""),
                     ),
@@ -1333,7 +1318,16 @@ def get_operator_course_credit_usage_details(
         )
         if not user_bid:
             raise_param_error("user_bid")
-        if not outline_item_bid:
+        scene_code = _SCENE_CODES.get(scene_filter)
+        editor_audition = (
+            scene_code == BILL_USAGE_SCENE_PREVIEW
+            and mode_filter == COURSE_CREDIT_USAGE_MODE_AUDITION
+        )
+        if (
+            not outline_item_bid
+            and scene_code not in _COURSE_LEVEL_SCENES
+            and not editor_audition
+        ):
             raise_param_error("outline_item_bid")
         if str(filters.get("mode", "") or "").strip() and not mode_filter:
             raise_param_error("mode")

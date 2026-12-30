@@ -175,7 +175,7 @@
         "mode": "Modo de consumo",
         "modeAll": "Todos",
         "reset": "Restablecer",
-        "scene": "Tipo de consumo",
+        "scene": "Contexto de consumo",
         "sceneAll": "Todos",
         "time": "Fecha",
         "timePlaceholder": "Fecha de inicio ~ Fecha de fin",
@@ -187,17 +187,24 @@
         "variants": "{count} variantes"
       },
       "modes": {
-        "ask": "Pregunta de seguimiento",
+        "ask": "Preguntas de seguimiento",
+        "audition": "Prueba de voz",
         "learn": "Lectura",
         "listen": "Escucha",
         "mixed": "Mixto",
+        "other": "Otro",
+        "test_ask": "Pregunta de prueba",
         "unknown": "Modo desconocido"
       },
       "scenes": {
-        "debug": "Depuración",
-        "learning": "Aprendizaje",
+        "gateway": "Pasarela",
+        "learn": "Aprendizaje",
         "preview": "Vista previa",
-        "unknown": "Tipo desconocido"
+        "profile": "Perfil",
+        "publish": "Publicación",
+        "system": "Sistema",
+        "tryout": "Prueba",
+        "unknown": "Contexto desconocido"
       },
       "table": {
         "chapter": "Capítulo",
@@ -208,7 +215,7 @@
         "mode": "Modo de consumo",
         "model": "Modelo",
         "nickname": "Apodo",
-        "scene": "Tipo de consumo",
+        "scene": "Contexto de consumo",
         "usageCount": "Número de consumos"
       },
       "title": "Consumo de créditos"

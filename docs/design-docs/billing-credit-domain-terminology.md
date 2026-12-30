@@ -30,7 +30,7 @@ review 前置条件。
 | 积分包 | Credit Pack | 一次性购买的积分商品。积分包积分不因订阅失效或套餐周期结束而过期。 | `BillingProduct.product_type` 为 `BILLING_PRODUCT_TYPE_TOPUP`，标签为 `topup`。 |
 | 老师 | Teacher | 建课、付费和管理课程的人。 | 通常对应 `creator_bid` 或课程负责人归属。 |
 | 学员 | Learner | 学习课程的人。 | learning usage 的触发用户。 |
-| 使用场景 | Usage Scene | 学习、调试、预览等积分消耗场景。 | `usage_scene`，如 production / debug / preview。 |
+| 使用场景 | Usage Scene | 记录调用用途，与是否计费、付款人及费率分开。 | `usage_scene`，学习、预览、试用、发布、画像、网关、系统。 |
 | 订阅 | Subscription | 老师与积分套餐之间的合同关系。 | `BillingSubscription` |
 | 续订 | Renew | 购买同档下一周期。 | renewal order、renewal event |
 | 升级 | Upgrade | 切换到高档套餐。立即升级时旧套餐剩余积分合并到新套餐周期。 | `subscription_upgrade` order、preorder absorption path |
@@ -70,7 +70,7 @@ review 前置条件。
 | --- | --- | --- | --- | --- |
 | 购买 | Purchase | 用户购买积分套餐或积分包。购买是原因，不是积分入账结果。 | 订单和支付记录。 | order / checkout / provider state |
 | 充值 | Top-up | 购买完成后，积分进入老师账户的结果。 | 正向入账变动，如购买积分套餐后套餐积分入账、购买积分包后积分包积分入账。 | grant ledger、bucket available/reserved 增加、wallet snapshot 刷新 |
-| 消耗 | Usage | 使用积分完成学习、调试或预览中的任务。 | 负向变动，关联操作人和具体操作。 | usage settlement、consume ledger、bucket consumed 增加 |
+| 消耗 | Usage | 使用积分完成学习、预览或试用等任务。 | 负向变动，关联操作人和具体操作。 | usage settlement、consume ledger、bucket consumed 增加 |
 | 过期 | Expired | 套餐周期结束后，未用完的套餐积分过期。 | 负向系统变动，操作名称可为“套餐到期清零”。 | expire ledger、subscription bucket available 减少、expired 增加 |
 | 冻结 | Frozen | 没有有效积分套餐时，积分包积分不可用。冻结不是扣除，积分包余额仍归老师所有。 | 可展示为不可用/冻结状态，不应减少拥有的积分包余额。 | 当前主要由 eligibility/admission 投影表达，尚无独立 frozen mutation。 |
 | 解冻 | Unfrozen | 恢复有效积分套餐后，积分包积分恢复可用。 | 可展示为恢复可用状态，不应重复充值。 | 当前主要由 eligibility/admission 投影表达，尚无独立 unfrozen mutation。 |

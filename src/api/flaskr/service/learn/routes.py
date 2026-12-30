@@ -48,10 +48,6 @@ from flaskr.service.learn.preview_permissions import (
     resolve_preview_request_user,
 )
 from flaskr.service.learn.request_stream import RequestCompletion
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
-)
 from flaskr.service.shifu.demo_courses import is_builtin_demo_shifu
 from flaskr.service.shifu.models import DraftOutlineItem, PublishedOutlineItem
 from flaskr.service.shifu.utils import get_shifu_creator_bid
@@ -269,17 +265,13 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
                 return
         raise_error("server.shifu.lessonNotFoundInCourse")
 
-    def _admit_creator_usage_for_shifu(shifu_bid: str, usage_scene: int) -> None:
+    def _admit_creator_usage_for_shifu(shifu_bid: str, *, preview_mode: bool) -> None:
         if is_builtin_demo_shifu(app, shifu_bid):
             return
-        if usage_scene == BILL_USAGE_SCENE_PREVIEW:
+        if preview_mode:
             admit_creator_preview_usage(app, shifu_bid=shifu_bid)
             return
-        admit_creator_usage(
-            app,
-            shifu_bid=shifu_bid,
-            usage_scene=usage_scene,
-        )
+        admit_creator_usage(app, shifu_bid=shifu_bid)
 
     @app.route(path_prefix + "/shifu/<shifu_bid>", methods=["GET"])
     @bypass_token_validation
@@ -479,10 +471,7 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
             outline_bid,
             preview_mode=preview_mode,
         )
-        _admit_creator_usage_for_shifu(
-            shifu_bid,
-            BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD,
-        )
+        _admit_creator_usage_for_shifu(shifu_bid, preview_mode=preview_mode)
         shifu_context_snapshot = get_shifu_context_snapshot()
         # Capture the request language now: the streaming generator below runs
         # after request teardown on Flask >= 3.1, when the request-scoped
@@ -600,10 +589,7 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
             preview_request.block_index,
         )
         require_shifu_preview_permission(app, user_bid, shifu_bid)
-        _admit_creator_usage_for_shifu(
-            shifu_bid,
-            BILL_USAGE_SCENE_PREVIEW,
-        )
+        _admit_creator_usage_for_shifu(shifu_bid, preview_mode=True)
 
         # Every editor bundle sends one; a request without it comes from a bundle
         # old enough to expect the retired 1.0 block preview.
@@ -1128,10 +1114,7 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
             require_shifu_preview_permission(app, user_bid, shifu_bid)
         # TTS is gated by billing admission, but it should not consume a second
         # creator runtime slot alongside the active learn stream.
-        _admit_creator_usage_for_shifu(
-            shifu_bid,
-            BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD,
-        )
+        _admit_creator_usage_for_shifu(shifu_bid, preview_mode=preview_mode)
 
         return _stream_sse_response(
             app,
@@ -1197,10 +1180,7 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
         require_shifu_preview_permission(app, user_bid, shifu_bid)
         # Preview TTS reuses the same creator admission gate without claiming an
         # extra runtime slot, so authors can preview audio during an active run.
-        _admit_creator_usage_for_shifu(
-            shifu_bid,
-            BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD,
-        )
+        _admit_creator_usage_for_shifu(shifu_bid, preview_mode=preview_mode)
 
         return _stream_sse_response(
             app,

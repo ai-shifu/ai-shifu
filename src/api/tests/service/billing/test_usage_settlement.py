@@ -57,8 +57,10 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
+    USAGE_SCENE_NAMES,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.models import DraftShifu
@@ -232,8 +234,10 @@ def _create_usage(
     )
 
 
-def test_settle_preview_usage_charges_course_owner_not_preview_operator(
+@pytest.mark.parametrize("scene", USAGE_SCENE_NAMES)
+def test_settle_usage_charges_course_owner_in_every_scene(
     billing_settlement_app: Flask,
+    scene: int,
 ) -> None:
     owner_bid = "owner-preview-settlement"
     collaborator_bid = "collaborator-preview-settlement"
@@ -281,7 +285,7 @@ def test_settle_preview_usage_charges_course_owner_not_preview_operator(
                     input_cache=0,
                     output=0,
                     total=1000,
-                    usage_scene=BILL_USAGE_SCENE_PREVIEW,
+                    usage_scene=scene,
                     user_bid=collaborator_bid,
                     shifu_bid=shifu_bid,
                 ),
@@ -971,7 +975,7 @@ def _scene_input_rates() -> list[CreditUsageRate]:
 
 @pytest.mark.parametrize(
     "scene",
-    [BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD, 0],
+    [BILL_USAGE_SCENE_DEBUG, *USAGE_SCENE_NAMES, 0],
 )
 def test_delayed_settlement_uses_the_rate_at_usage_time_in_every_scene(
     billing_settlement_app: Flask, scene: int
@@ -1027,9 +1031,7 @@ def test_delayed_settlement_uses_the_rate_at_usage_time_in_every_scene(
         assert wallet.available_credits == 7
 
 
-@pytest.mark.parametrize(
-    "scene", [BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD]
-)
+@pytest.mark.parametrize("scene", USAGE_SCENE_NAMES)
 def test_non_production_rates_never_fill_a_missing_production_price(
     billing_settlement_app: Flask, scene: int
 ) -> None:
@@ -1063,9 +1065,7 @@ def test_non_production_rates_never_fill_a_missing_production_price(
         assert CreditLedgerEntry.query.count() == 0
 
 
-@pytest.mark.parametrize(
-    "scene", [BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD]
-)
+@pytest.mark.parametrize("scene", USAGE_SCENE_NAMES)
 @pytest.mark.parametrize("billable", [0, 1])
 def test_new_usage_shares_rates_without_changing_eligibility(
     billing_settlement_app: Flask,
@@ -1463,8 +1463,8 @@ def test_rebuild_keeps_settled_tts_requests_and_prices_pending_usage_by_characte
             )
             for row in BillingDailyUsageMetric.query.all()
         } == {
-            (scene, BILLING_METRIC_TTS_REQUEST_COUNT): (1, 3),
-            (scene, BILLING_METRIC_TTS_OUTPUT_CHARS): (500, 0),
+            (BILL_USAGE_SCENE_TRYOUT, BILLING_METRIC_TTS_REQUEST_COUNT): (1, 3),
+            (BILL_USAGE_SCENE_TRYOUT, BILLING_METRIC_TTS_OUTPUT_CHARS): (500, 0),
         }
 
         replay = replay_bill_usage_settlement(

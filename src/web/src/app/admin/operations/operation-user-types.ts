@@ -1,4 +1,8 @@
-import type { BillingPlan } from '@/types/billing';
+import type {
+  BillingPlan,
+  BillingUsageMode,
+  BillingUsageScene,
+} from '@/types/billing';
 
 type LooseString = string & {};
 
@@ -183,17 +187,11 @@ export type AdminOperationUserCreditGrantSourceFilter =
   | 'topup'
   | 'manual';
 
-export type AdminOperationUserCreditUsageModeFilter =
-  | 'all'
-  | 'learn'
-  | 'listen'
-  | 'ask';
+export type AdminOperationUserCreditUsageModeFilter = 'all' | BillingUsageMode;
 
 export type AdminOperationUserCreditUsageSceneFilter =
   | 'all'
-  | 'learning'
-  | 'preview'
-  | 'debug';
+  | BillingUsageScene;
 
 export type AdminOperationUserCreditFilters = {
   creditType: AdminOperationUserCreditTypeFilter;

@@ -339,6 +339,7 @@ def test_live_cli_wires_required_trace(
     from flaskr.dao.uow import unit_of_work
     from flaskr.service.learn.agent import lesson_entry
     from flaskr.service.metering.api import UsageContext
+    from flaskr.service.metering.consts import BILL_USAGE_SCENE_SYSTEM
     from flaskr.service.user.repository import create_user_entity
 
     identity = uuid4().hex
@@ -403,7 +404,10 @@ def test_live_cli_wires_required_trace(
     assert value["model"] == "resolved-model"
     assert calls[0][3]["usage_metadata"] == {"source": "evaluation-test"}
     assert calls[0][3]["usage_context"] == UsageContext(
-        user_bid=identity, shifu_bid="course", outline_item_bid="lesson"
+        user_bid=identity,
+        shifu_bid="course",
+        outline_item_bid="lesson",
+        usage_scene=BILL_USAGE_SCENE_SYSTEM,
     )
     selection.assert_called_once_with("selected", {})
     assert finalize.call_args.kwargs["trace"] is trace

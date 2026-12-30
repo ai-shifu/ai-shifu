@@ -630,11 +630,11 @@ class AdminOperationCourseCreditUsageItemDTO(BaseModel):
     lesson_title: str = Field(default="", description="Lesson title")
     usage_scene: str = Field(
         default="",
-        description="Credit usage scene: learning/preview/debug",
+        description="Credit usage scene: learn/preview/tryout/publish/profile/gateway/system",
     )
     usage_mode: str = Field(
         default="",
-        description="Credit usage mode: learn/listen/ask",
+        description="Credit usage mode: learn/listen/ask/audition/test_ask/other",
     )
     provider: str = Field(default="", description="Provider name")
     model: str = Field(default="", description="Provider model")
@@ -665,6 +665,8 @@ class AdminOperationCourseCreditUsageDetailItemDTO(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
     usage_bid: str = Field(..., description="Usage business identifier")
+    usage_scene: str = Field(default="", description="Usage scene")
+    usage_mode: str = Field(default="", description="Usage mode")
     consumed_credits: int | float = Field(
         default=0,
         description="Consumed credits",

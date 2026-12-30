@@ -11,6 +11,7 @@ import logging
 
 import pytest
 from flaskr.service.learn.agent import capability
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_SYSTEM
 
 
 class _App:
@@ -69,6 +70,7 @@ def test_a_model_that_calls_the_tool_can_teach(monkeypatch: pytest.MonkeyPatch) 
         "question",
     ]
     assert asked["model"] == "ark/some-model"
+    assert asked["usage_scene"] == BILL_USAGE_SCENE_SYSTEM
 
 
 def test_arguments_split_across_chunks_are_stitched_back_together(

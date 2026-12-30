@@ -139,8 +139,12 @@ from flaskr.service.common import credit_rate_references
 from flaskr.service.common.models import AppError
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_GATEWAY,
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_PROFILE,
+    BILL_USAGE_SCENE_SYSTEM,
     BILL_USAGE_TYPE_LLM,
 )
 
@@ -2851,7 +2855,18 @@ def test_llm_content_and_credentials_stay_out_of_application_logs(
     assert "response_chars" in str(logged)
 
 
-def test_chat_llm_streams(monkeypatch: object, app: object) -> None:
+@pytest.mark.parametrize(
+    ("scene", "expected"),
+    [
+        pytest.param(None, BILL_USAGE_SCENE_PREVIEW, id="inherit-context"),
+        pytest.param(
+            BILL_USAGE_SCENE_LEARN, BILL_USAGE_SCENE_LEARN, id="explicit-scene"
+        ),
+    ],
+)
+def test_chat_llm_streams(
+    monkeypatch: object, app: object, scene: int | None, expected: int
+) -> None:
     captured_kwargs = {}
     captured_usage = {}
 
@@ -2877,7 +2892,9 @@ def test_chat_llm_streams(monkeypatch: object, app: object) -> None:
     monkeypatch.setattr(
         llm,
         "record_llm_usage",
-        lambda *_args, **kwargs: captured_usage.update(kwargs),
+        lambda _app, context, **kwargs: captured_usage.update(
+            context=context, **kwargs
+        ),
     )
     install_llm_routes(monkeypatch, {"gpt-test": ("openai", "gpt-test")})
 
@@ -2895,6 +2912,10 @@ def test_chat_llm_streams(monkeypatch: object, app: object) -> None:
             messages=messages,
             temperature="0.7",
             generation_name="chat-test",
+            usage_context=llm.UsageContext(
+                usage_scene=BILL_USAGE_SCENE_PREVIEW, billable=0
+            ),
+            usage_scene=scene,
         )
     )
 
@@ -2905,6 +2926,8 @@ def test_chat_llm_streams(monkeypatch: object, app: object) -> None:
     assert span.generation_args["name"] == "chat-test"
     assert span.generation_args["trace_id"] == "trace-1"
     assert span.generation_args["parent_observation_id"] == "span-1"
+    assert captured_usage["context"].usage_scene == expected
+    assert captured_usage["context"].billable == 0
     assert captured_usage["input"] == 3
     assert captured_usage["output"] == 2
     assert captured_usage["total"] == 5
@@ -3795,13 +3818,12 @@ def test_gateway_optional_limits_reaches_provider_and_records_actual_usage(
     else:
         assert captured["max_tokens"] == requested
     assert "default_to_model_limit" not in captured
-    assert admitted == [
-        {"creator_bid": "gateway-user", "usage_scene": BILL_USAGE_SCENE_PROD}
-    ]
+    assert admitted == [{"creator_bid": "gateway-user"}]
     assert claimed == [("gateway-user", request.request_id)]
     assert len(recorded) == 1
     context, record = recorded[0]
     assert context.user_bid == "gateway-user"
+    assert context.usage_scene == BILL_USAGE_SCENE_GATEWAY
     assert context.request_id == request.request_id
     assert context.billable == 1
     assert record["model"] == model
@@ -3812,7 +3834,7 @@ def test_gateway_optional_limits_reaches_provider_and_records_actual_usage(
         record["output"],
         record["total"],
     ) == (12, 3, 2, 14)
-    assert record["extra"]["billing_source"] == "model_gateway"
+    assert context.bill_to_account is True
     assert record["extra"]["usage_source"] == "litellm"
     assert "enqueue_settlement" not in record
 
@@ -4004,7 +4026,7 @@ def test_non_stream_gateway_completion_uses_shared_recorder_defaults(
     monkeypatch.setattr(
         llm,
         "record_llm_usage",
-        lambda *_args, **kwargs: recorded.update(kwargs),
+        lambda _app, ctx, **kwargs: recorded.update(context=ctx, **kwargs),
     )
 
     payload = llm.complete_openai_chat_completion(
@@ -4014,6 +4036,7 @@ def test_non_stream_gateway_completion_uses_shared_recorder_defaults(
         model="rated-model",
         messages=[{"role": "user", "content": "hello"}],
         request_id="gateway-request",
+        usage_metadata={"billing_source": "untrusted", "billing_payer": "course"},
         fallback_input_tokens=3,
         max_tokens=32,
     )
@@ -4021,7 +4044,7 @@ def test_non_stream_gateway_completion_uses_shared_recorder_defaults(
     assert payload["id"] == "chatcmpl-1"
     assert "usage_bid" not in recorded
     assert "enqueue_settlement" not in recorded
-    assert recorded["extra"]["billing_source"] == "model_gateway"
+    assert recorded["context"].bill_to_account is True
     assert recorded["input"] == 3
     assert recorded["input_cache"] == 1
     assert recorded["output"] == 2
@@ -4084,7 +4107,7 @@ def test_stream_gateway_completion_preserves_tool_call_chunks(
     monkeypatch.setattr(
         llm,
         "record_llm_usage",
-        lambda *_args, **kwargs: recorded.update(kwargs),
+        lambda _app, ctx, **kwargs: recorded.update(context=ctx, **kwargs),
     )
 
     payloads = list(
@@ -4095,6 +4118,7 @@ def test_stream_gateway_completion_preserves_tool_call_chunks(
             model="rated-model",
             messages=[{"role": "user", "content": "use a tool"}],
             request_id="gateway-stream-request",
+            usage_metadata={"billing_source": "untrusted", "billing_payer": "course"},
             fallback_input_tokens=4,
             max_tokens=32,
         )
@@ -4103,7 +4127,7 @@ def test_stream_gateway_completion_preserves_tool_call_chunks(
     assert payloads[0]["choices"][0]["delta"]["tool_calls"][0]["id"] == "call-1"
     assert "usage_bid" not in recorded
     assert "enqueue_settlement" not in recorded
-    assert recorded["extra"]["billing_source"] == "model_gateway"
+    assert recorded["context"].bill_to_account is True
     assert recorded["input"] == 4
     assert recorded["output"] == 3
 
@@ -4214,7 +4238,9 @@ def test_internal_profile_tasks_fit_output_budgets_to_known_limits(
     monkeypatch.setattr(module, "get_langfuse_client", lambda: None)
     records = []
     monkeypatch.setattr(
-        llm, "record_llm_usage", lambda *_args, **kwargs: records.append(kwargs)
+        llm,
+        "record_llm_usage",
+        lambda _app, context, **kwargs: records.append((context, kwargs)),
     )
     captured = {}
     output = "Generated prompt"
@@ -4255,7 +4281,12 @@ def test_internal_profile_tasks_fit_output_budgets_to_known_limits(
     assert captured["max_tokens"] == (budget if metadata == "unknown" else 1024)
     assert captured["model"] == "openai/responses/gpt-test"
     assert len(records) == 1
-    assert records[0]["status"] == 0
+    context, record = records[0]
+    assert record["status"] == 0
+    assert context.usage_scene == (
+        BILL_USAGE_SCENE_PROFILE if task == "optimize" else BILL_USAGE_SCENE_SYSTEM
+    )
+    assert context.billable == 0
 
 
 def _tool_call_chunk(
@@ -5153,7 +5184,7 @@ def test_agent_entry_attributes_all_model_usage_to_the_course(
             assert row.shifu_bid == course_bid
             assert row.outline_item_bid == outline_bid
             assert row.usage_scene == (
-                BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD
+                BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_LEARN
             )
             assert row.extra["learning_mode"] == learning_mode
             assert row.request_id == "course-usage-request"
@@ -5284,7 +5315,7 @@ def test_quality_cli_attributes_every_family_without_fabricating_classroom_recor
             assert row.shifu_bid == course
             assert row.outline_item_bid == lesson
             assert row.progress_record_bid == row.generated_block_bid == ""
-            assert row.usage_scene == BILL_USAGE_SCENE_PROD
+            assert row.usage_scene == BILL_USAGE_SCENE_SYSTEM
             assert row.billable == int(not demo)
             assert row.request_id == "evaluation-usage-request"
             assert (row.input, row.input_cache, row.output, row.total) == (

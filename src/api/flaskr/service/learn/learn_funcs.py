@@ -87,8 +87,8 @@ from flaskr.service.learn.models import (
 from flaskr.service.learn.progress_ordering import progress_record_order
 from flaskr.service.metering import UsageContext, record_tts_usage
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
 )
 from flaskr.service.order.consts import (
     LEARN_STATUS_COMPLETED,
@@ -1842,7 +1842,9 @@ def _yield_run_tts_audio_events(
         tts_model=tts_model,
         stream_element_number=stream_element_number,
         stream_element_type=stream_element_type,
-        usage_scene=BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD,
+        usage_scene=BILL_USAGE_SCENE_PREVIEW
+        if preview_mode
+        else BILL_USAGE_SCENE_LEARN,
         learning_mode=learning_mode,
     )
     emitted_audio_complete = False
@@ -2228,14 +2230,12 @@ def stream_preview_tts_audio(
             )
 
         audio_bid = uuid.uuid4().hex
-        usage_scene = (
-            BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD
-        )
+        # The editor can read draft or published voice settings. Both are previews.
         usage_context = _build_tts_usage_context(
             user_bid=user_bid,
             shifu_bid=shifu_bid,
             audio_bid=audio_bid,
-            usage_scene=usage_scene,
+            usage_scene=BILL_USAGE_SCENE_PREVIEW,
             learning_mode="listen",
         )
         parent_usage_bid = generate_id(app)

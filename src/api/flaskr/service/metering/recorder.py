@@ -22,7 +22,7 @@ from flaskr.util.uuid import generate_id
 from sqlalchemy.exc import SQLAlchemyError
 
 from .consts import (
-    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
     normalize_usage_scene,
@@ -45,9 +45,10 @@ class UsageContext:
     audio_bid: str = ""
     request_id: str = ""
     trace_id: str = ""
-    usage_scene: int = BILL_USAGE_SCENE_PROD
+    usage_scene: int = BILL_USAGE_SCENE_LEARN
     billable: int | None = None
     learning_mode: str = ""
+    bill_to_account: bool = False
 
 
 def _normalize_usage_extra(
@@ -55,13 +56,25 @@ def _normalize_usage_extra(
     extra: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
     payload = dict(extra or {})
+    # Account payment can only be bound by the trusted request context.
+    # Never let arbitrary metadata look like a legacy self-paid request.
+    payload.pop("billing_payer", None)
+    if context.bill_to_account:
+        payload.update(billing_source="model_gateway", billing_payer="account")
+    else:
+        if payload.get("billing_source") == "model_gateway":
+            payload.pop("billing_source")
+        # Explicitly mark unbound standalone requests. Only old records can
+        # lack a payer decision and need the pre-split storage decoder.
+        if not str(context.shifu_bid or "").strip() and context.user_bid:
+            payload["billing_payer"] = "none"
     learning_mode = str(context.learning_mode or "").strip().lower()
     if learning_mode in {"read", "listen", "classroom"}:
         payload.setdefault("learning_mode", learning_mode)
     return payload or None
 
 
-def _resolve_billable(app: Flask, *, context: UsageContext, usage_scene: int) -> int:
+def _resolve_billable(app: Flask, *, context: UsageContext) -> int:
     """Classify usage in a bounded app scope, including native engine callers.
 
     Cold demo lookups read configuration and course rows. Reuse any caller
@@ -88,7 +101,6 @@ def _resolve_billable(app: Flask, *, context: UsageContext, usage_scene: int) ->
                     "Demo course lookup failed for usage classification, shifu_bid=%s",
                     context.shifu_bid,
                 )
-    normalize_usage_scene(usage_scene)
     return 1
 
 
@@ -171,11 +183,7 @@ def record_llm_usage(
     """Record LLM usage."""
     resolved_usage_bid = str(usage_bid or "").strip() or generate_id(app)
     normalized_usage_scene = normalize_usage_scene(context.usage_scene)
-    resolved_billable = _resolve_billable(
-        app,
-        context=context,
-        usage_scene=normalized_usage_scene,
-    )
+    resolved_billable = _resolve_billable(app, context=context)
     record = BillUsageRecord(
         usage_bid=resolved_usage_bid,
         parent_usage_bid="",
@@ -270,11 +278,7 @@ def record_tts_usage(
     """Record TTS usage."""
     resolved_usage_bid = usage_bid or generate_id(app)
     normalized_usage_scene = normalize_usage_scene(context.usage_scene)
-    resolved_billable = _resolve_billable(
-        app,
-        context=context,
-        usage_scene=normalized_usage_scene,
-    )
+    resolved_billable = _resolve_billable(app, context=context)
     record = BillUsageRecord(
         usage_bid=resolved_usage_bid,
         parent_usage_bid=parent_usage_bid or "",

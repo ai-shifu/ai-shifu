@@ -27,6 +27,7 @@ from flaskr.api.langfuse import (
     get_langfuse_client,
 )
 from flaskr.api.llm import chat_llm
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_SYSTEM
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -101,6 +102,7 @@ def probe_model(app: Flask, model: str, *, user_bid: str = "") -> ModelCapabilit
             model=model,
             messages=_PROBE_MESSAGES,
             generation_name="agent_model_probe",
+            usage_scene=BILL_USAGE_SCENE_SYSTEM,
             emit_tool_calls=True,
             temperature=0,
             tools=_PROBE_TOOLS,

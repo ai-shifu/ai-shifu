@@ -15,10 +15,13 @@ from flaskr.service.common.pagination import (
     DEFAULT_PAGE_SIZE,
     normalize_pagination,
 )
+from flaskr.service.metering.api import reporting_scene
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
+    normalize_usage_scene,
+    usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.models import DraftShifu, PublishedShifu
@@ -576,7 +579,10 @@ def _resolve_usage_course_name(
 
     published_title = str(published_titles.get(shifu_bid) or "").strip()
     draft_title = str(draft_titles.get(shifu_bid) or "").strip()
-    if int(usage.usage_scene or 0) == BILL_USAGE_SCENE_PROD:
+    if reporting_scene(usage) not in (
+        BILL_USAGE_SCENE_PREVIEW,
+        BILL_USAGE_SCENE_TRYOUT,
+    ):
         return published_title or draft_title
     return draft_title or published_title
 
@@ -612,7 +618,9 @@ def _build_usage_metadata_map(
         )
         user_identify = user_identify_map.get(str(usage.user_bid or "").strip(), "")
 
-        metadata: dict[str, Any] = {}
+        metadata: dict[str, Any] = {
+            "usage_scene": usage_scene_name(reporting_scene(usage))
+        }
         if course_name:
             metadata["course_name"] = course_name
         if user_identify:
@@ -1621,9 +1629,10 @@ def build_admin_billing_focus_teachers_page(
 
             item["credits_30d"] += credit_amount
             item["total_credits_30d"] += credit_amount
-            if row.usage_scene == BILL_USAGE_SCENE_PROD:
+            scene = normalize_usage_scene(row.usage_scene, default=-1)
+            if scene == BILL_USAGE_SCENE_LEARN:
                 item["production_credits_30d"] += credit_amount
-            elif row.usage_scene in (BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW):
+            elif scene in (BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_SCENE_PREVIEW):
                 item["debug_preview_credits_30d"] += credit_amount
 
             if latest_usage_at is not None and (

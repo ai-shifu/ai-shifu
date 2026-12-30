@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 from flaskr.dao import cleanup_session_after
 from flaskr.service.learn.lesson_tts import create_tts_processor
 from flaskr.service.learn.stream_tts_finalize import StreamTTSFinalizeDrainer
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_LEARN
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -57,7 +58,7 @@ class LessonVoice:
         progress_record_bid: str,
         user_bid: str,
         generated_block_bid: str,
-        usage_scene: int | None = None,
+        usage_scene: int = BILL_USAGE_SCENE_LEARN,
         course_row_id: int | None = None,
     ) -> None:
         """Bind what the processors will need, without creating any yet."""
@@ -68,8 +69,6 @@ class LessonVoice:
         self._progress_record_bid = progress_record_bid
         self._user_bid = user_bid
         self._generated_block_bid = generated_block_bid
-        # What this lesson's audio is billed and reported as: an author previewing is not a
-        # learner taking the course, and counting it as one overstates production usage.
         self._usage_scene = usage_scene
         self._course_row_id = course_row_id
         self._processor: object | None = None

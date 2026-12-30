@@ -1346,12 +1346,12 @@ def test_actual_llm_routes_snapshot_selection_model_and_metadata(
     assert usage_context.outline_item_bid == "selection-outline"
     assert usage_context.learning_mode == "read"
     from flaskr.service.metering.consts import (
+        BILL_USAGE_SCENE_LEARN,
         BILL_USAGE_SCENE_PREVIEW,
-        BILL_USAGE_SCENE_PROD,
     )
 
     assert usage_context.usage_scene == (
-        BILL_USAGE_SCENE_PREVIEW if preview else BILL_USAGE_SCENE_PROD
+        BILL_USAGE_SCENE_PREVIEW if preview else BILL_USAGE_SCENE_LEARN
     )
     assert llm_calls[0]["usage_metadata"] == {
         "model_selection_scope": "course",
@@ -1579,8 +1579,8 @@ def test_guardrail_reply_usage_belongs_to_the_current_answer(
     from flaskr.service.learn import check_text
     from flaskr.service.learn.ask import handler as module
     from flaskr.service.metering.consts import (
+        BILL_USAGE_SCENE_LEARN,
         BILL_USAGE_SCENE_PREVIEW,
-        BILL_USAGE_SCENE_PROD,
     )
 
     config = {"provider": "llm", "mode": "provider_then_llm", "config": {}}
@@ -1644,7 +1644,7 @@ def test_guardrail_reply_usage_belongs_to_the_current_answer(
     assert (
         usage.usage_scene
         == calls[0]["usage_scene"]
-        == (BILL_USAGE_SCENE_PREVIEW if preview else BILL_USAGE_SCENE_PROD)
+        == (BILL_USAGE_SCENE_PREVIEW if preview else BILL_USAGE_SCENE_LEARN)
     )
 
 

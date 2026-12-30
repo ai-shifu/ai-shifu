@@ -19,7 +19,7 @@ from flaskr.dao import cleanup_session_after, invalidate_session
 from flaskr.service.common import raise_error
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.metering import UsageContext, record_tts_usage
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_DEBUG
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_TRYOUT
 from flaskr.service.tts import preprocess_for_tts, resolve_tts_billable_chars
 from flaskr.service.tts.api import supports_cloned_voices
 from flaskr.service.tts.pipeline import split_text_for_tts
@@ -116,7 +116,7 @@ def build_tts_preview_response(
         user_bid=str(request_user_id or "").strip(),
         shifu_bid=shifu_bid,
         audio_bid=audio_bid,
-        usage_scene=BILL_USAGE_SCENE_DEBUG,
+        usage_scene=BILL_USAGE_SCENE_TRYOUT,
         billable=1,
     )
     parent_usage_bid = generate_id(app)

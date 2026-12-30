@@ -13,6 +13,7 @@ from flask import Flask
 from flaskr.dao import db
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.learn.live_ask_config import GEMINI_LIVE_MODEL_ID
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PUBLISH
 from flaskr.service.shifu.models import (
     DraftOutlineItem,
     DraftShifu,
@@ -193,16 +194,13 @@ def test_get_summary_updates_trace_and_span_output(monkeypatch: object) -> None:
         lambda: fake_langfuse,
         raising=False,
     )
-    monkeypatch.setattr(
-        module,
-        "invoke_llm",
-        lambda *_args, **_kwargs: iter(
-            [
-                types.SimpleNamespace(result="summary "),
-                types.SimpleNamespace(result="result"),
-            ]
-        ),
+    invoke = Mock(
+        return_value=[
+            types.SimpleNamespace(result="summary "),
+            types.SimpleNamespace(result="result"),
+        ]
     )
+    monkeypatch.setattr(module, "invoke_llm", invoke)
 
     app = Flask("shifu-summary")
     summary = module._get_summary(
@@ -214,6 +212,10 @@ def test_get_summary_updates_trace_and_span_output(monkeypatch: object) -> None:
     )
 
     assert summary == "summary result"
+    kwargs = invoke.call_args.kwargs
+    assert kwargs["usage_scene"] == BILL_USAGE_SCENE_PUBLISH
+    assert kwargs["usage_context"].usage_scene == BILL_USAGE_SCENE_PUBLISH
+    assert kwargs["billable"] == kwargs["usage_context"].billable == 0
     assert len(fake_langfuse.traces) == 1
     trace = fake_langfuse.traces[0]
     assert trace.kwargs["name"] == "shifu_summary"

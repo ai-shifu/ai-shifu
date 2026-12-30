@@ -8,6 +8,7 @@ import { useAdminResizableColumns } from '@/app/admin/hooks/use-admin-resizable-
 import { formatAdminUtcDateTime } from '@/app/admin/lib/date-time';
 import { formatAdminCount } from '@/app/admin/lib/number-format';
 import { useEnvStore } from '@/store';
+import { normalizeUsageMode, normalizeUsageScene } from '@/lib/billing-usage';
 import { copyText } from '@/lib/text-utils';
 import ErrorDisplay from '@/components/ErrorDisplay';
 import Loading from '@/components/loading';
@@ -300,13 +301,20 @@ const createCourseCreditUsageFilters =
  * t('module.operationsCourse.detail.creditUsage.filters.time')
  * t('module.operationsCourse.detail.creditUsage.filters.timePlaceholder')
  * t('module.operationsCourse.detail.creditUsage.filters.reset')
- * t('module.operationsCourse.detail.creditUsage.scenes.learning')
+ * t('module.operationsCourse.detail.creditUsage.scenes.learn')
  * t('module.operationsCourse.detail.creditUsage.scenes.preview')
- * t('module.operationsCourse.detail.creditUsage.scenes.debug')
+ * t('module.operationsCourse.detail.creditUsage.scenes.tryout')
+ * t('module.operationsCourse.detail.creditUsage.scenes.publish')
+ * t('module.operationsCourse.detail.creditUsage.scenes.profile')
+ * t('module.operationsCourse.detail.creditUsage.scenes.gateway')
+ * t('module.operationsCourse.detail.creditUsage.scenes.system')
  * t('module.operationsCourse.detail.creditUsage.scenes.unknown')
  * t('module.operationsCourse.detail.creditUsage.modes.learn')
  * t('module.operationsCourse.detail.creditUsage.modes.listen')
  * t('module.operationsCourse.detail.creditUsage.modes.ask')
+ * t('module.operationsCourse.detail.creditUsage.modes.audition')
+ * t('module.operationsCourse.detail.creditUsage.modes.test_ask')
+ * t('module.operationsCourse.detail.creditUsage.modes.other')
  * t('module.operationsCourse.detail.creditUsage.modes.mixed')
  * t('module.operationsCourse.detail.creditUsage.modes.unknown')
  * t('module.operationsCourse.detail.creditUsage.table.createdAt')
@@ -634,9 +642,12 @@ export default function AdminOperationCourseDetailPage() {
         page,
         page_size: COURSE_CREDIT_USAGE_DETAIL_PAGE_SIZE,
         user_bid: row.user_bid,
-        outline_item_bid: row.lesson_outline_item_bid,
-        usage_scene: row.usage_scene,
-        mode: row.usage_mode === 'mixed' ? '' : row.usage_mode,
+        outline_item_bid: row.lesson_outline_item_bid || '',
+        usage_scene: normalizeUsageScene(row.usage_scene) ?? row.usage_scene,
+        mode:
+          row.usage_mode === 'mixed'
+            ? ''
+            : normalizeUsageMode(row.usage_scene, row.usage_mode),
       })) as AdminOperationCourseCreditUsageDetailListResponse;
     },
     [shifuBid, creditUsageDetailsLoadErrorMessage],

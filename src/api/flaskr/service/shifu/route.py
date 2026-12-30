@@ -86,9 +86,7 @@ from flaskr.service.learn.langfuse_naming import (
     build_langfuse_span_name,
     build_langfuse_trace_name,
 )
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-)
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_TRYOUT
 from flaskr.service.shifu.admin_operations.route import (
     register_admin_operations_routes,
 )
@@ -342,7 +340,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                 normalized.append(trimmed)
         return normalized
 
-    def _admit_creator_debug_usage(raw_shifu_bid: object) -> str:
+    def _admit_creator_tryout_usage(raw_shifu_bid: object) -> str:
         request_user = getattr(request, "user", None)
         user_bid = str(getattr(request_user, "user_id", "") or "").strip()
         if not user_bid:
@@ -360,12 +358,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         # Resolve the payer from the authorized course, never from client fields
         # or the caller's teacher role. Settings previews cannot opt out of billing.
         assert_creator_debug_allowed(app, creator_bid)
-        admit_creator_usage(
-            app,
-            creator_bid=creator_bid,
-            shifu_bid=shifu_bid,
-            usage_scene=BILL_USAGE_SCENE_DEBUG,
-        )
+        admit_creator_usage(app, creator_bid=creator_bid, shifu_bid=shifu_bid)
         return shifu_bid
 
     def _admit_creator_preview_usage_for_shifu(shifu_bid: str) -> None:
@@ -2219,7 +2212,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
             or requested_provider in ASK_PROVIDERS_WITH_LLM_SYNTHESIS
         )
 
-        preview_shifu_bid = _admit_creator_debug_usage(json_data.get("shifu_bid"))
+        preview_shifu_bid = _admit_creator_tryout_usage(json_data.get("shifu_bid"))
         preview_course = get_latest_shifu_draft(preview_shifu_bid)
         if preview_course is None:
             raise_error("server.shifu.shifuNotFound")
@@ -2293,10 +2286,10 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                     usage_context=UsageContext(
                         user_bid=preview_user_id,
                         shifu_bid=preview_shifu_bid,
-                        usage_scene=BILL_USAGE_SCENE_DEBUG,
+                        usage_scene=BILL_USAGE_SCENE_TRYOUT,
                         billable=1,
                     ),
-                    usage_scene=BILL_USAGE_SCENE_DEBUG,
+                    usage_scene=BILL_USAGE_SCENE_TRYOUT,
                     billable=1,
                     stream=True,
                 )
@@ -2512,7 +2505,7 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
         from flaskr.service.shifu.tts_preview import build_tts_preview_response
 
         json_data = request.get_json() or {}
-        preview_shifu_bid = _admit_creator_debug_usage(json_data.get("shifu_bid"))
+        preview_shifu_bid = _admit_creator_tryout_usage(json_data.get("shifu_bid"))
         request_user = getattr(request, "user", None)
         return build_tts_preview_response(
             json_data,

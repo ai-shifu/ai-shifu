@@ -20,7 +20,7 @@ from flaskr.common.cache_provider import (
     InMemoryCacheProvider,
     redis_cache,
 )
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_DEBUG
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROFILE
 from flaskr.service.profile_research import api
 from flaskr.service.profile_research import runtime as profile_research_runtime
 from flaskr.service.profile_research.document import _profile_summary_prompt
@@ -689,7 +689,8 @@ def test_llm_provider_uses_shared_non_billable_route_without_redaction(
     for call_app, user_id, _span, kwargs in calls:
         assert call_app is runtime.app
         assert user_id == "user-1"
-        assert kwargs["usage_scene"] == BILL_USAGE_SCENE_DEBUG
+        assert kwargs["usage_scene"] == BILL_USAGE_SCENE_PROFILE
+        assert kwargs["usage_context"].usage_scene == BILL_USAGE_SCENE_PROFILE
         assert kwargs["usage_context"].billable == 0
         assert kwargs["billable"] == 0
         assert "usage_metadata" not in kwargs

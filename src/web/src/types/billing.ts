@@ -227,7 +227,32 @@ export type BillingMetricName =
 
 export type BillingRoundingMode = 'ceil' | 'floor' | 'round';
 
-export type BillingUsageScene = 'debug' | 'preview' | 'production';
+export const BILLING_USAGE_SCENES = [
+  'learn',
+  'preview',
+  'tryout',
+  'publish',
+  'profile',
+  'gateway',
+  'system',
+] as const;
+
+export const BILLING_USAGE_MODES = [
+  'learn',
+  'listen',
+  'ask',
+  'audition',
+  'test_ask',
+  'other',
+] as const;
+
+export type BillingUsageScene = (typeof BILLING_USAGE_SCENES)[number];
+export type BillingUsageMode = (typeof BILLING_USAGE_MODES)[number];
+export type BillingUsageSceneValue =
+  | BillingUsageScene
+  | 'debug'
+  | 'learning'
+  | 'production';
 
 export type BillingRenewalEventType =
   | 'renewal'
@@ -363,7 +388,7 @@ export type BillingBucketBreakdownItem = {
 export type BillingLedgerMetadata = {
   usage_bid?: string;
   usage_type?: BillingUsageType | number | null;
-  usage_scene?: BillingUsageScene;
+  usage_scene?: BillingUsageSceneValue;
   course_name?: string;
   user_identify?: string;
   provider?: string;

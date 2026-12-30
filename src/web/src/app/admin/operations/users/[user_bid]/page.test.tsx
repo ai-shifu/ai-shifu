@@ -564,12 +564,12 @@ describe('AdminOperationUserDetailPage', () => {
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.preview',
+        name: 'module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.tryout',
       }),
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'module.operationsUser.detail.creditLedgerFilters.usageModeOptions.ask',
+        name: 'module.operationsUser.detail.creditLedgerFilters.usageModeOptions.test_ask',
       }),
     );
     fireEvent.click(
@@ -584,8 +584,8 @@ describe('AdminOperationUserDetailPage', () => {
         credit_type: 'consume',
         grant_source: '',
         course_query: 'course-42',
-        usage_scene: 'preview',
-        usage_mode: 'ask',
+        usage_scene: 'tryout',
+        usage_mode: 'test_ask',
         start_time: '',
         end_time: '',
       });
@@ -628,6 +628,53 @@ describe('AdminOperationUserDetailPage', () => {
       screen.getByText('module.operationsUser.detail.creditLedgerColumns.user'),
     ).toBeInTheDocument();
   });
+
+  test.each([
+    ['debug', 'tryout'],
+    ['learning', 'learn'],
+    ['preview', 'preview'],
+    ['tryout', 'tryout'],
+    ['publish', 'publish'],
+    ['profile', 'profile'],
+    ['gateway', 'gateway'],
+    ['system', 'system'],
+  ])(
+    'uses matching entry, source and note labels for %s',
+    async (scene, expected) => {
+      mockGetAdminOperationUserCredits.mockResolvedValue({
+        ...creditsResponse,
+        items: [
+          {
+            ...creditsResponse.items[0],
+            entry_type: 'consume',
+            source_type: 'usage',
+            display_entry_type: `${scene}_consume`,
+            display_source_type: scene,
+            note: '',
+            note_code: `${scene}_consume`,
+            amount: '-1',
+            usage_scene: scene,
+          },
+        ],
+      });
+      render(<AdminOperationUserDetailPage />);
+      expect(
+        await screen.findByText(
+          `module.operationsUser.detail.creditLedgerTypeLabels.${expected}_consume`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `module.operationsUser.detail.creditLedgerSourceLabels.${expected}`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `module.operationsUser.detail.creditLedgerNoteLabels.${expected}_consume`,
+        ),
+      ).toBeInTheDocument();
+    },
+  );
 
   test('renders consume context columns and opens course credit usage tab', async () => {
     mockGetAdminOperationUserCredits.mockResolvedValue({
@@ -676,7 +723,7 @@ describe('AdminOperationUserDetailPage', () => {
       expect(screen.getAllByText('Nick').length).toBeGreaterThan(0);
       expect(
         screen.getByText(
-          'module.operationsUser.detail.creditLedgerUsageSceneLabels.learning',
+          'module.operationsUser.detail.creditLedgerUsageSceneLabels.learn',
         ),
       ).toBeInTheDocument();
       expect(

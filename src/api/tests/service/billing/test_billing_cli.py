@@ -17,9 +17,6 @@ from flaskr.service.billing import notifications as billing_notifications
 from flaskr.service.billing.cli import register_billing_commands
 from flaskr.service.billing.consts import (
     BILL_SYS_CONFIG_SEEDS,
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
     BILLING_METRIC_LLM_CACHE_TOKENS,
@@ -58,6 +55,12 @@ from flaskr.service.billing.models import (
 )
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.config.models import Config
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_PREVIEW,
+    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
+)
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.models import AiCourseAuth
 from flaskr.service.user.consts import USER_STATE_REGISTERED
@@ -2541,7 +2544,7 @@ def test_billing_seed_sample_focus_teachers_cli_is_idempotent(
         assert len(metrics) == 14
         assert {row.usage_scene for row in metrics} == {
             BILL_USAGE_SCENE_PROD,
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_TRYOUT,
             BILL_USAGE_SCENE_PREVIEW,
         }
         assert (

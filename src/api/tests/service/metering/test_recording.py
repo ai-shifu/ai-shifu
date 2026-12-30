@@ -8,12 +8,23 @@ from flaskr import dao
 from flaskr.service.metering import UsageContext, record_llm_usage, record_tts_usage
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_DICT,
+    BILL_USAGE_SCENE_GATEWAY,
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_PROFILE,
+    BILL_USAGE_SCENE_PUBLISH,
+    BILL_USAGE_SCENE_SYSTEM,
+    BILL_USAGE_SCENE_TRYOUT,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
+    USAGE_SCENE_NAMES,
+    normalize_usage_scene,
+    usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
+from flaskr.service.metering.scenes import reporting_scene, reporting_scene_expr
 from flaskr.service.shifu.models import PublishedShifu
 from flaskr.util.uuid import generate_id
 from sqlalchemy.exc import OperationalError
@@ -653,7 +664,6 @@ def test_classification_reuses_the_caller_session_without_committing(
                 _resolve_billable(
                     metering_app,
                     context=UsageContext(shifu_bid="pending-title-demo"),
-                    usage_scene=BILL_USAGE_SCENE_PROD,
                 )
                 == 0
             )
@@ -661,7 +671,6 @@ def test_classification_reuses_the_caller_session_without_committing(
                 _resolve_billable(
                     metering_app,
                     context=UsageContext(shifu_bid="ordinary-unpublished-course"),
-                    usage_scene=BILL_USAGE_SCENE_PROD,
                 )
                 == 1
             )
@@ -679,3 +688,91 @@ def test_classification_reuses_the_caller_session_without_committing(
     assert (
         PublishedShifu.query.filter_by(shifu_bid="pending-title-demo").first() is None
     )
+
+
+def test_usage_dictionary_and_write_codes_are_exclusively_current() -> None:
+    assert set(BILL_USAGE_SCENE_DICT.values()) == set(USAGE_SCENE_NAMES)
+    assert list(USAGE_SCENE_NAMES.values()) == [
+        "learn",
+        "preview",
+        "tryout",
+        "publish",
+        "profile",
+        "gateway",
+        "system",
+    ]
+    for code, name in USAGE_SCENE_NAMES.items():
+        assert normalize_usage_scene(code, strict=True) == code
+        assert usage_scene_name(code) == name
+    assert normalize_usage_scene(BILL_USAGE_SCENE_DEBUG) == BILL_USAGE_SCENE_TRYOUT
+    assert usage_scene_name("debug") == "tryout"
+    assert usage_scene_name("production") == usage_scene_name("learning") == "learn"
+    assert usage_scene_name(9999) == ""
+
+
+@pytest.mark.usefixtures("metering_app")
+def test_historical_scene_is_identical_in_python_and_sql_without_updates() -> None:
+    cases = [
+        (
+            BILL_USAGE_SCENE_DEBUG,
+            {"generation_name": "shifu_summary"},
+            BILL_USAGE_SCENE_PUBLISH,
+        ),
+        (
+            BILL_USAGE_SCENE_DEBUG,
+            {"generation_name": "questionnaire"},
+            BILL_USAGE_SCENE_PROFILE,
+        ),
+        (
+            BILL_USAGE_SCENE_DEBUG,
+            {"generation_name": "profile.model"},
+            BILL_USAGE_SCENE_PROFILE,
+        ),
+        (
+            BILL_USAGE_SCENE_DEBUG,
+            {"generation_name": "profile_onboarding_assistant_compiler"},
+            BILL_USAGE_SCENE_SYSTEM,
+        ),
+        (
+            BILL_USAGE_SCENE_DEBUG,
+            {"generation_name": "profile_onboarding_assistant_localizer"},
+            BILL_USAGE_SCENE_SYSTEM,
+        ),
+        (BILL_USAGE_SCENE_DEBUG, None, BILL_USAGE_SCENE_TRYOUT),
+        (
+            BILL_USAGE_SCENE_PROD,
+            {"generation_name": "agent_model_probe"},
+            BILL_USAGE_SCENE_SYSTEM,
+        ),
+        (
+            BILL_USAGE_SCENE_PROD,
+            {"generation_name": "agent_memory_quality_read"},
+            BILL_USAGE_SCENE_SYSTEM,
+        ),
+        (
+            BILL_USAGE_SCENE_PROD,
+            {"generation_name": "learner_profile_optimize"},
+            BILL_USAGE_SCENE_PROFILE,
+        ),
+        (
+            BILL_USAGE_SCENE_PROD,
+            {"billing_source": "model_gateway"},
+            BILL_USAGE_SCENE_GATEWAY,
+        ),
+        (BILL_USAGE_SCENE_PROD, ["old"], BILL_USAGE_SCENE_LEARN),
+        *((code, {}, code) for code in USAGE_SCENE_NAMES),
+    ]
+    for index, (raw, extra, _) in enumerate(cases):
+        dao.db.session.add(
+            BillUsageRecord(usage_bid=f"history-{index}", usage_scene=raw, extra=extra)
+        )
+    dao.db.session.flush()
+    result = (
+        dao.db.session.query(BillUsageRecord, reporting_scene_expr(BillUsageRecord))
+        .order_by(BillUsageRecord.id)
+        .all()
+    )
+    for (record, sql_code), (raw, extra, expected) in zip(result, cases, strict=True):
+        assert sql_code == reporting_scene(record) == expected
+        assert record.usage_scene == raw
+        assert record.extra == extra

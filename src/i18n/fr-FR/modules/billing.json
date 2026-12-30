@@ -298,8 +298,8 @@
         "viewOrders": "Voir les commandes"
       },
       "attentionReasons": {
-        "active_production": "Usage en production actif",
-        "debug_preview_heavy": "Consommation élevée en débogage",
+        "active_production": "Apprentissage actif",
+        "debug_preview_heavy": "Part élevée d’essais et d’aperçus",
         "high_consumption": "Consommation élevée",
         "high_frequency": "Appels fréquents",
         "rapid_growth": "Consommation en forte hausse",
@@ -307,16 +307,16 @@
       },
       "description": "Recense les enseignants dont la consommation récente, l’activité ou la répartition des usages est inhabituelle, afin d’aider les équipes opérationnelles à prioriser le suivi.",
       "empty": "Aucun enseignant ne nécessite un suivi prioritaire pour le moment.",
-      "emptyHint": "Les enseignants sont affichés lorsqu’ils remplissent au moins une condition : consommation élevée, appels fréquents, usage actif en production, forte part de débogage, activité soutenue ou consommation en forte hausse.",
+      "emptyHint": "Les enseignants sont affichés en cas de consommation élevée, d’appels fréquents, d’apprentissage actif, de part élevée d’essais et d’aperçus, d’activité soutenue ou de forte hausse de consommation.",
       "filters": {
-        "active_production": "Usage actif en production",
+        "active_production": "Apprentissage actif",
         "all": "Tous les enseignants à suivre",
-        "debug_preview_heavy": "Consommation élevée en débogage",
+        "debug_preview_heavy": "Part élevée d’essais et d’aperçus",
         "rapid_growth": "Consommation en forte hausse"
       },
       "sections": {
         "usage": {
-          "description": "Seuls les enseignants remplissant les conditions de suivi sont affichés. Triez par croissance, part de débogage ou consommation des 30 derniers jours.",
+          "description": "Seuls les enseignants remplissant les critères de suivi sont affichés. Triez par croissance, part des essais et des aperçus ou consommation des 30 derniers jours.",
           "title": "Enseignants à suivre"
         }
       },
@@ -324,15 +324,15 @@
         "label": "Trier par",
         "options": {
           "credits_30d": "Consommation des 30 derniers jours",
-          "debug_ratio": "Part de débogage",
+          "debug_ratio": "Part des essais et des aperçus",
           "growth": "Croissance en priorité"
         }
       },
       "summary": {
         "activeTeachers7d": "Encore actifs sur 7 j",
         "activeTeachers7dHint": "Enseignants suivis ayant des consommations enregistrées au cours des 7 derniers jours",
-        "debugHeavyCount": "Part de débogage élevée",
-        "debugHeavyCountHint": "Enseignants dont la part de consommation en débogage ou aperçu est élevée sur les 30 derniers jours",
+        "debugHeavyCount": "Part élevée d’essais et d’aperçus",
+        "debugHeavyCountHint": "Enseignants ayant consacré une part élevée de leurs crédits aux essais et aperçus sur les 30 derniers jours",
         "focusCount": "Nombre d’enseignants à suivre",
         "focusCountHint": "Remplit au moins une condition de suivi de la consommation",
         "totalCredits": "Consommation des enseignants suivis sur 30 jours",
@@ -345,13 +345,13 @@
         "attentionReasonsMore": "{count} éléments",
         "creator": "Enseignant",
         "credits30d": "Consommation sur 30 jours",
-        "credits30dBreakdown": "Production {production} · Débogage/aperçu {debugPreview}",
-        "credits30dDebugPreview": "Débogage/aperçu {debugPreview}",
-        "credits30dProduction": "Production {production}",
+        "credits30dBreakdown": "Apprentissage {production} · Essais et aperçus {debugPreview}",
+        "credits30dDebugPreview": "Essais et aperçus {debugPreview}",
+        "credits30dProduction": "Apprentissage {production}",
         "credits7d": "Consommation sur 7 jours",
         "latestActivity": "Dernière activité",
         "latestActivityHint": "Actif {days} jours sur les 7 derniers jours",
-        "productionRatio": "Part de consommation en production",
+        "productionRatio": "Part des crédits consacrés à l’apprentissage",
         "recordCount7d": "Appels sur 7 j"
       },
       "title": "Vue d’ensemble des usages à suivre"
@@ -810,9 +810,15 @@
       "status": "Statut"
     },
     "usageScene": {
-      "debug": "Déboguer",
-      "preview": "Prévisualisation",
-      "production": "Étude",
+      "audition": "Essai vocal",
+      "gateway": "Passerelle",
+      "learn": "Apprentissage",
+      "preview": "Aperçu",
+      "profile": "Profil",
+      "publish": "Publication",
+      "system": "Système",
+      "test_ask": "Question test",
+      "tryout": "Essai",
       "tts": "Voix"
     }
   },

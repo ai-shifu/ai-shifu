@@ -172,10 +172,10 @@
         "title": "积分消耗明细"
       },
       "filters": {
-        "mode": "消耗场景",
+        "mode": "消耗方式",
         "modeAll": "全部",
         "reset": "重置",
-        "scene": "消耗类型",
+        "scene": "消耗场景",
         "sceneAll": "全部",
         "time": "时间",
         "timePlaceholder": "开始时间 ~ 结束时间",
@@ -188,16 +188,23 @@
       },
       "modes": {
         "ask": "追问",
+        "audition": "试听",
         "learn": "阅读",
         "listen": "听课",
         "mixed": "混合",
-        "unknown": "未知场景"
+        "other": "其他",
+        "test_ask": "试问",
+        "unknown": "未知方式"
       },
       "scenes": {
-        "debug": "调试",
-        "learning": "学习",
+        "gateway": "网关",
+        "learn": "学习",
         "preview": "预览",
-        "unknown": "未知类型"
+        "profile": "画像",
+        "publish": "发布",
+        "system": "系统",
+        "tryout": "试用",
+        "unknown": "未知场景"
       },
       "table": {
         "chapter": "章",
@@ -205,10 +212,10 @@
         "credits": "总消耗积分",
         "empty": "暂无积分消耗记录",
         "lesson": "节",
-        "mode": "消耗场景",
+        "mode": "消耗方式",
         "model": "模型",
         "nickname": "昵称",
-        "scene": "消耗类型",
+        "scene": "消耗场景",
         "usageCount": "消耗次数"
       },
       "title": "积分消耗"

@@ -49,8 +49,10 @@ from flaskr.service.learn.models import (
     LearnProgressRecord,
 )
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
@@ -1796,6 +1798,90 @@ def test_get_operator_user_credits_maps_usage_rows_to_operator_display_codes(
     assert result.items[0].display_source_type == "preview"
     assert result.items[0].note == ""
     assert result.items[0].note_code == "preview_consume"
+
+
+def test_operator_credit_ledger_matches_usage_scene_in_filters_notes_and_details(
+    app: object,
+) -> None:
+    owner = "scene-owner"
+    when = datetime(2026, 4, 18, 9)
+    with app.app_context():
+        _seed_paid_creator(app, owner, "scene-owner@example.com", "Scene Owner")
+        _seed_credit_wallet(creator_bid=owner, available_credits="9")
+        for bid, scene, kind, extra in (
+            (
+                "gateway-call",
+                BILL_USAGE_SCENE_PROD,
+                BILL_USAGE_TYPE_LLM,
+                {"billing_source": "model_gateway"},
+            ),
+            ("voice-test", BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_TTS, {}),
+            ("editor-voice", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
+            (
+                "old-summary",
+                BILL_USAGE_SCENE_DEBUG,
+                BILL_USAGE_TYPE_LLM,
+                {"generation_name": "shifu_summary"},
+            ),
+            ("snapshot", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, None),
+        ):
+            if extra is not None:
+                _seed_bill_usage_record(
+                    usage_bid=bid,
+                    user_bid="actor",
+                    shifu_bid="",
+                    progress_record_bid="",
+                    outline_item_bid="",
+                    usage_type=kind,
+                    usage_scene=scene,
+                    extra=extra,
+                    created_at=when,
+                )
+            _seed_credit_ledger_entry(
+                creator_bid=owner,
+                wallet_bucket_bid="scene-bucket",
+                ledger_bid=f"ledger-{bid}",
+                entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                source_type=CREDIT_SOURCE_TYPE_USAGE,
+                source_bid=bid,
+                amount="-1",
+                balance_after="9",
+                created_at=when,
+                metadata_json={"usage_scene": scene},
+            )
+
+        for bid, scene, mode in (
+            ("gateway-call", "gateway", "other"),
+            ("voice-test", "tryout", "audition"),
+            ("editor-voice", "preview", "audition"),
+            ("old-summary", "publish", "other"),
+        ):
+            result = _user_credits(
+                app,
+                owner,
+                {"credit_type": "consume", "usage_scene": scene, "usage_mode": mode},
+            )
+            (item,) = result.items
+            assert item.usage_bid == bid
+            assert item.usage_scene == item.display_source_type == scene
+            assert item.usage_mode == mode
+            assert item.display_entry_type == item.note_code == f"{scene}_consume"
+            detail = get_operator_user_credit_usage_detail(
+                app, user_bid=owner, usage_bid=bid
+            )
+            assert (detail.usage_scene, detail.usage_mode) == (scene, mode)
+
+        legacy = _user_credits(
+            app, owner, {"credit_type": "consume", "usage_scene": "debug"}
+        )
+        assert {item.ledger_bid for item in legacy.items} == {
+            "ledger-voice-test",
+            "ledger-snapshot",
+        }
+        assert all(item.usage_scene == "tryout" for item in legacy.items)
+        assert not _user_credits(
+            app, owner, {"credit_type": "consume", "usage_scene": "learning"}
+        ).items
 
 
 def test_get_operator_user_credits_enriches_consume_rows_with_course_context(
@@ -4193,14 +4279,14 @@ def test_admin_operation_user_credits_route_returns_payload(
                 "created_at": _z(datetime(2026, 4, 10, 12, 30, 0)),
                 "entry_type": "consume",
                 "source_type": "usage",
-                "display_entry_type": "consume",
-                "display_source_type": "usage",
+                "display_entry_type": "preview_consume",
+                "display_source_type": "preview",
                 "amount": "-1",
                 "balance_after": "6",
                 "expires_at": None,
                 "consumable_from": None,
                 "note": "",
-                "note_code": "",
+                "note_code": "preview_consume",
                 "usage_bid": "usage-preview-route",
                 "course_bid": "course-preview-route",
                 "course_name": "Preview Route Course",

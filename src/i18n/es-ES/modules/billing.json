@@ -298,8 +298,8 @@
         "viewOrders": "Ver pedidos"
       },
       "attentionReasons": {
-        "active_production": "Uso activo en producción",
-        "debug_preview_heavy": "Alto consumo en depuración y vista previa",
+        "active_production": "Aprendizaje activo",
+        "debug_preview_heavy": "Alta proporción de pruebas y vistas previas",
         "high_consumption": "Alto consumo",
         "high_frequency": "Alta frecuencia de llamadas",
         "rapid_growth": "Consumo en rápido crecimiento",
@@ -307,16 +307,16 @@
       },
       "description": "Resume los profesores con consumo, actividad o patrones de uso recientes que requieren atención para ayudar a operaciones a priorizar el seguimiento.",
       "empty": "No hay profesores que requieran atención prioritaria en este momento.",
-      "emptyHint": "Se muestran los profesores que cumplen alguna condición de consumo elevado, llamadas frecuentes, actividad en producción, alta proporción de depuración, actividad continuada o crecimiento rápido del consumo.",
+      "emptyHint": "Se muestran los profesores con consumo elevado, llamadas frecuentes, aprendizaje activo, alta proporción de pruebas y vistas previas, actividad sostenida o crecimiento rápido del consumo.",
       "filters": {
-        "active_production": "Producción activa",
+        "active_production": "Aprendizaje activo",
         "all": "Todos los profesores prioritarios",
-        "debug_preview_heavy": "Alto consumo en depuración",
+        "debug_preview_heavy": "Alta proporción de pruebas y vistas previas",
         "rapid_growth": "Crece rápido"
       },
       "sections": {
         "usage": {
-          "description": "Solo se muestran los profesores que cumplen alguna condición de atención. Ordena por crecimiento, proporción de depuración o consumo de los últimos 30 días.",
+          "description": "Solo se muestran los profesores que cumplen los criterios. Ordena por crecimiento, proporción de pruebas y vistas previas o consumo en los últimos 30 días.",
           "title": "Profesores que requieren seguimiento"
         }
       },
@@ -324,15 +324,15 @@
         "label": "Ordenar por",
         "options": {
           "credits_30d": "Consumo de los últimos 30 días",
-          "debug_ratio": "Relación de depuración",
+          "debug_ratio": "Proporción de pruebas y vistas previas",
           "growth": "Prioridad para el crecimiento"
         }
       },
       "summary": {
         "activeTeachers7d": "Activos en los últimos 7 días",
         "activeTeachers7dHint": "Profesores revisados con registros de uso en los últimos 7 días",
-        "debugHeavyCount": "Profesores con alta proporción de depuración",
-        "debugHeavyCountHint": "Profesores con alta proporción de consumo en depuración o vista previa durante los últimos 30 días",
+        "debugHeavyCount": "Alta proporción de pruebas y vistas previas",
+        "debugHeavyCountHint": "Profesores con una alta proporción de créditos usados en pruebas y vistas previas en los últimos 30 días",
         "focusCount": "Profesores a revisar",
         "focusCountHint": "Coincide con una o más reglas de atención de uso",
         "totalCredits": "Consumo de los profesores supervisados en 30 días",
@@ -345,13 +345,13 @@
         "attentionReasonsMore": "{count} elementos",
         "creator": "Profesor",
         "credits30d": "Créditos de 30 días",
-        "credits30dBreakdown": "Producción {production} · Depuración/vista previa {debugPreview}",
-        "credits30dDebugPreview": "Depuración/vista previa {debugPreview}",
-        "credits30dProduction": "Producción {production}",
+        "credits30dBreakdown": "Aprendizaje {production} · Pruebas y vistas previas {debugPreview}",
+        "credits30dDebugPreview": "Pruebas y vistas previas {debugPreview}",
+        "credits30dProduction": "Aprendizaje {production}",
         "credits7d": "Créditos de 7 días",
         "latestActivity": "Última actividad",
         "latestActivityHint": "Activo {days} días en los últimos 7 días",
-        "productionRatio": "Proporción de consumo en producción",
+        "productionRatio": "Proporción de consumo en aprendizaje",
         "recordCount7d": "Llamadas de 7 días"
       },
       "title": "Resumen de consumo que requiere atención"
@@ -810,9 +810,15 @@
       "status": "Estado"
     },
     "usageScene": {
-      "debug": "Depuración",
+      "audition": "Prueba de voz",
+      "gateway": "Pasarela",
+      "learn": "Aprendizaje",
       "preview": "Vista previa",
-      "production": "Aprendizaje",
+      "profile": "Perfil",
+      "publish": "Publicación",
+      "system": "Sistema",
+      "test_ask": "Pregunta de prueba",
+      "tryout": "Prueba",
       "tts": "Voz"
     }
   },

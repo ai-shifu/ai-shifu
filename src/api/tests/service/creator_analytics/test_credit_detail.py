@@ -291,8 +291,21 @@ def test_credit_detail_results_are_scoped_to_requested_shifu(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("stored", "selected", "reported"),
+    [
+        (1201, 1201, 1204),
+        (1201, 1204, 1204),
+        *((code, code, code) for code in range(1203, 1209)),
+    ],
+)
 def test_credit_detail_filters_by_usage_scene(
-    mock_request_user: object, test_client: object, app: object
+    mock_request_user: object,
+    test_client: object,
+    app: object,
+    stored: int,
+    selected: int,
+    reported: int,
 ) -> None:
     mock_request_user(user_id="teacher-1")
     with app.app_context():
@@ -303,7 +316,7 @@ def test_credit_detail_filters_by_usage_scene(
             creator_bid="teacher-1",
             suffix="prod",
             amount=-1.0,
-            usage_scene=1203,
+            usage_scene=stored,
         )
         _seed_usage_with_ledger(
             shifu_bid="shifu-a",
@@ -314,10 +327,10 @@ def test_credit_detail_filters_by_usage_scene(
             usage_scene=1202,
         )
 
-    response = _post(test_client, {"shifu_bid": "shifu-a", "usage_scene": [1203]})
+    response = _post(test_client, {"shifu_bid": "shifu-a", "usage_scene": [selected]})
     data = response.get_json(force=True)["data"]
     assert data["summary"]["total_records"] == 1
-    assert all(row["usage_scene"] == 1203 for row in data["rows"])
+    assert all(row["usage_scene"] == reported for row in data["rows"])
 
 
 def test_credit_detail_filters_by_usage_type(

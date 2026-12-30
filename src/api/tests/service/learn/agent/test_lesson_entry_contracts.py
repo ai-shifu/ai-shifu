@@ -21,8 +21,8 @@ from flaskr.service.learn.learn_dtos import GeneratedType, RunMarkdownFlowDTO
 from flaskr.service.learn.llmsetting import LLMSettings
 from flaskr.service.metering import UsageContext
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
 )
 from flaskr.service.order.consts import ORDER_STATUS_INIT, ORDER_STATUS_SUCCESS
 from flaskr.service.order.models import Order
@@ -113,7 +113,7 @@ def test_all_lesson_models_send_the_current_attempt_and_block_to_the_gateway(
             generated_block_bid=f"block-{attempt}-{index % 4 // 2 + 1}",
             usage_scene=BILL_USAGE_SCENE_PREVIEW
             if preview_mode
-            else BILL_USAGE_SCENE_PROD,
+            else BILL_USAGE_SCENE_LEARN,
             learning_mode=learning_mode,
         )
     assert [r["generation_name"] for r in requests[:2]] == [
@@ -456,14 +456,16 @@ def test_agent_turn_always_closes_its_trace_with_the_actual_outcome(
         generation_name="teaching",
         lesson_stream=True,
         usage_metadata=settings.usage_metadata,
-        usage_scene=BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD,
+        usage_scene=BILL_USAGE_SCENE_PREVIEW
+        if preview_mode
+        else BILL_USAGE_SCENE_LEARN,
         usage_context=UsageContext(
             user_bid="learner",
             shifu_bid="course",
             outline_item_bid="lesson",
             usage_scene=BILL_USAGE_SCENE_PREVIEW
             if preview_mode
-            else BILL_USAGE_SCENE_PROD,
+            else BILL_USAGE_SCENE_LEARN,
             learning_mode=learning_mode or ("listen" if listen else "read"),
         ),
     )
@@ -475,14 +477,16 @@ def test_agent_turn_always_closes_its_trace_with_the_actual_outcome(
         span=span,
         generation_name="memory_check",
         usage_metadata=settings.usage_metadata,
-        usage_scene=BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_PROD,
+        usage_scene=BILL_USAGE_SCENE_PREVIEW
+        if preview_mode
+        else BILL_USAGE_SCENE_LEARN,
         usage_context=UsageContext(
             user_bid="learner",
             shifu_bid="course",
             outline_item_bid="lesson",
             usage_scene=BILL_USAGE_SCENE_PREVIEW
             if preview_mode
-            else BILL_USAGE_SCENE_PROD,
+            else BILL_USAGE_SCENE_LEARN,
             learning_mode=learning_mode or ("listen" if listen else "read"),
         ),
     )

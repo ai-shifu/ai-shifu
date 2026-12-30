@@ -25,7 +25,7 @@ v1 只解决最小可上线的 creator billing 闭环：
 
 - 老师购买套餐和积分包
 - 套餐自动续费
-- 学员 `production`、老师 `preview`、老师 `debug` 三类场景统一扣课程负责人积分
+- 课程内的可计费用量统一扣课程负责人积分
 - LLM 按 `input/cache/output` 三维扣分
 - TTS 同时支持 `按次` 和 `按字数` 两种费率模型
 - 支付、订阅、账户、积分桶、账本、费率、续费排期形成完整真相源
@@ -42,7 +42,7 @@ v1.1 再补充下列扩展能力：
 ### 1.3 本文冻结的关键决策
 
 - 计费主体固定为 `creator_bid`
-- 课程学习、预览、调试的 LLM/TTS 消耗都由课程负责人承担
+- 课程学习、预览、设置试用的 LLM/TTS 消耗都由课程负责人承担
 - 商品目录统一使用 `bill_products` 单表，API 仍按 `plans[]` / `topups[]` 投影
 - 支付持久化统一以 `bill_orders` 为业务真相源；provider 最新摘要保留在 `bill_orders.metadata`，provider raw snapshot 复用 `order_pingxx_orders` / `order_stripe_orders`，native 国内直连 provider 写入 `order_alipay_orders` / `order_wechatpay_orders`，并通过 `biz_domain`、`bill_order_bid`、`creator_bid` 隔离
 - 账户/积分桶/账本三层分离：`credit_wallets` 只做总余额快照，`credit_wallet_buckets` 负责按来源管理可消费积分桶，`credit_ledger_entries` 才是不可变真相源
@@ -151,9 +151,17 @@ serialization before that sink. See the
 
 | 编码 | 含义 |
 | --- | --- |
-| `1201` | `debug` |
-| `1202` | `preview` |
-| `1203` | `production` |
+| `1203` | `learn` 学习 |
+| `1202` | `preview` 预览 |
+| `1204` | `tryout` 试用 |
+| `1205` | `publish` 发布 |
+| `1206` | `profile` 画像 |
+| `1207` | `gateway` 网关 |
+| `1208` | `system` 系统 |
+
+场景只记录调用用途。课程设置中的试问和试听属于试用，编辑器试运行和试听属于预览。发布摘要、画像问卷及优化、平台提示词处理和评测分别标记为发布、画像和系统。内置演示课、实时语音追问上报、分段记录的原有规则保持不变。评测仍按原有课程归属和计费资格处理。
+
+历史记录不回写。原 `debug`（1201）及 `production`（1203）明细有明确调用来源时按来源显示，否则分别归入试用和学习。旧版已汇总的日报无法还原逐笔来源，沿用原分组，按需重建时才使用明细分类。没有独立账户标记的旧网关和无课程调试记录沿用原付款人。
 
 #### 2.2.4 `billing_metric`
 
@@ -719,7 +727,7 @@ v1 冻结 bucket 规则：
 | `stat_date` | `String(10)` | `not null, default="", index=True` | `YYYY-MM-DD` | `Statistic date` | 统计日期 |
 | `creator_bid` | `String(36)` | `not null, default="", index=True` | 老师维度 | `Creator business identifier` | 老师业务 ID |
 | `shifu_bid` | `String(36)` | `not null, default="", index=True` | 课程维度 | `Shifu business identifier` | 师傅业务 ID |
-| `usage_scene` | `SmallInteger` | `not null, index=True` | `1201=debug; 1202=preview; 1203=production` | `Usage scene code` | 使用场景 |
+| `usage_scene` | `SmallInteger` | `not null, index=True` | 见 2.2.3 的用量场景表 | `Usage scene code` | 使用场景 |
 | `usage_type` | `SmallInteger` | `not null, index=True` | `1101=LLM; 1102=TTS` | `Usage type code` | usage 类型 |
 | `provider` | `String(32)` | `not null, default="", index=True` | provider | `Provider name` | provider |
 | `model` | `String(100)` | `not null, default="", index=True` | model | `Provider model` | 模型 |
@@ -836,7 +844,7 @@ v1 的改造要求：
 - 当前实现中，billing v1.1 的所有表结构已统一收敛到 `src/api/migrations/versions/b114d7f5e2c1_add_billing_core_phase.py`
 - 当前实现中，`credit_usage_rates` 与 billing `sys_configs` 的 bootstrap 已移出 Alembic，改由 `flask console billing seed-bootstrap-data` 手工执行；付费 plan/topup/custom SKU 改由 `flask console billing upsert-product` 手工录入，不再在 migration 中写死产品目录
 - 当前实现中，creator 侧 entitlement/domain/report 的底层表、resolver、聚合任务与 runtime-config 扩展已落地；但 creator 运行时 `/admin/billing` 仍只保留 `packages` / `details` 两个 tab，不额外暴露独立 entitlements/domains/reports 接口
-- 当前实现中，learn / preview / debug 的 runtime admission 仅校验 subscription / credits 可用性；不再做 `creator_bid` 维度的 runtime slot 并发限流
+- 当前实现中，学习、预览和设置试用 的 runtime admission 仅校验 subscription / credits 可用性；不再做 `creator_bid` 维度的 runtime slot 并发限流
 - 当前实现中，admin 域名面已收敛为 `GET /admin/billing/domain-audits` 审核视图；creator 自助 bind / verify / disable 不属于当前 active surface
 - 当前实现中，`billing.verify_domain_binding` task 已复用 `src/api/flaskr/service/billing/domains.py` 的既有 verify flow：可按 `domain_binding_bid` 或 `host` 加载 binding，并在未显式传 `verification_token` 时回退到绑定上已有 token 做后台刷新
 - 当前实现中，`src/api/flaskr/common/shifu_context.py` 已开始在缺少 `shifu_bid` 时回退按 `Host` / `X-Forwarded-Host` 解析 `bill_domain_bindings.host`，但只认可 `status=verified` 且 creator 仍具备 `custom_domain_enabled` 权益的域名
@@ -853,12 +861,12 @@ v1 的改造要求：
 - 当前实现中，usage settlement 已固定按 `subscription > topup` 扣减；同优先级内按 `effective_to` 最早优先，再按 `created_at` 最早优先，`effective_to = null` 排在最后；历史 `free` bucket 会在运行时归并进 `subscription/topup`
 - 当前实现中，LLM usage 已拆成 `input`、`cache`、`output` 三个 billing metric 独立计算费率与扣分，并把每个 metric 的 breakdown 写入 `credit_ledger_entries.metadata`
 - 当前实现中，TTS usage 已支持两种 billing mode：有 `tts_request_count` 费率时按次扣分；未配置按次费率时回退到 `tts_output_chars`，再回退到 `tts_input_chars` 的按字数扣分
-- 当前实现中，`production`、`preview`、`debug` 三种 billing scene 都统一通过 `src/api/flaskr/service/billing/ownership.py` 的 `resolve_usage_creator_bid` 解析归属 creator；优先按 `shifu_bid -> creator_bid`，无 `shifu_bid` 的 debug authoring usage 则回落到 `user_bid`
+- 课程用量按 `shifu_bid` 解析课程负责人。网关由服务端写入 `billing_source=model_gateway`、`billing_payer=account`，使用已认证的调用者账户。新记录不会因为某个场景标签而改用个人账户。准入校验由入口显式调用，结算按 `billable`、请求状态和记录层级判断。
 - 当前实现中，`src/api/flaskr/service/billing/settlement.py` 会在 creator 归属解析完成后，按 `creator_bid` 获取 `billing:settle_usage:{creator_bid}` cache lock，串行执行同一 creator 的 usage settlement 并在异常时释放锁
 - 当前实现中，`credit_ledger_entries` 继续只做 append-only 新增写入；`credit_wallets.version` 已用于 optimistic update，grant / settlement 会按 `id + version` compare-and-set 持久化账户快照，冲突时抛出 `credit_wallet_version_conflict`
 - 当前实现中，`credit_ledger_entries.wallet_bucket_bid` 已成为必填字段；usage consume 的 `idempotency_key` 采用 `usage:{usage_bid}:{billing_metric}:{wallet_bucket_bid}:consume`，grant 也会把 ledger 与 bucket 一一关联
 - 当前实现中，`src/api/flaskr/service/billing/wallets.py` 已提供 bucket 生命周期 helper：扣空 bucket 进入 `exhausted`；`expire_credit_wallet_buckets` 会把到期 bucket 迁移为 `expired` 并写 `expire` ledger；`grant_refund_return_credits` 目前无生产调用方，仅保留为未来退回已消耗用量积分的领域 helper，不得用于支付订单退款
-- 当前实现中，admission 前置拦截只认可“当前可消费”的 bucket：必须 `status=active`、`available_credits>0`、`effective_from<=now` 且 `effective_to>now/null`；已到期 bucket、未来生效 bucket 和失效订阅都不会放行 learn / preview / debug 请求
+- 当前实现中，admission 前置拦截只认可“当前可消费”的 bucket：必须 `status=active`、`available_credits>0`、`effective_from<=now` 且 `effective_to>now/null`；已到期 bucket、未来生效 bucket 和失效订阅都不会放行 学习、预览和设置试用 请求
 - 当前实现中，`replay_bill_usage_settlement` / `billing.replay_usage_settlement` 已落地：重放时会复用既有 usage 幂等检查，已结算 usage 返回 `already_settled` 而不会重复扣分；若传入的 `creator_bid` 与 usage 实际归属不一致，则直接返回 `creator_mismatch`
 - 旧 `service/order/payment_providers/` 继续作为 provider 能力来源；如需 billing-specific 参数或返回结构，可在 adapter 层做最小扩展，但不把 creator billing 挂回旧订单表
 
@@ -881,41 +889,35 @@ v1 的改造要求：
 当前已存在的事实：
 
 - LLM/TTS usage 已经会落到 `bill_usage`
-- `record_llm_usage` / `record_tts_usage` 默认把 `production` / `preview` / `debug` 都视为可计费 usage
-- 只有显式传入 `billable=0` 的内部调用才会保留免计费语义
+- `record_llm_usage` / `record_tts_usage` 记录实际用途。是否计费沿用显式 `billable`、内置演示课及分段规则。
+- 计费准入、结算和费率查询独立于用途。可计费的根记录成功写入后异步投递结算。
+- `billing/ownership.py` 优先通过 `shifu_bid` 查找课程负责人。无课程的网关请求由服务端绑定付款账户，普通调用的附加信息不能指定付款人。
+- 历史记录缺少付款标记时，`metering.api` 兼容读取原有的独立账户归属。仅用于保留旧记录的付款人。
 
-当前约束：
-
-- `production`、`preview`、`debug` 三种 scene 都允许计费
-- 是否真正扣费不再由 metering 常量决定，而由 billing service 的 admission / settlement 规则决定
-- `record_llm_usage` / `record_tts_usage` 继续只负责原始 usage 落库，并在 billable 的 root usage 成功写入后异步投递 settlement，不直接承担 creator 账务逻辑
-- 结算层新增 `creator ownership resolver`，优先把 `shifu_bid -> creator_bid` 固化给 billing settlement 使用，debug authoring 的无 `shifu_bid` usage 再回落到 `user_bid`
-- 当前实现将该边界收敛到 `src/api/flaskr/service/billing/ownership.py`，由 billing 域统一复用 `resolve_shifu_creator_bid` / `resolve_usage_creator_bid`
-
-### 5.3 Learn / Preview / Debug 入口改造
+### 5.3 学习、预览和试用入口
 
 当前学习与预览链路已经会写 usage，包括：
 
 - learn 正式学习链路
 - preview block 链路
 - preview tts 链路
-- debug 场景下的模型和语音调用
+- 设置中试问与试听的模型和语音调用
 
 v1 需要新增的改造点：
 
-- 在 learn / preview / debug 的 billable 动作入口前增加 `admission service`
+- 在学习、预览和设置试用的可计费操作前调用 `admission service`
 - admission 至少校验：
   - creator 账户余额
   - creator 订阅状态
 - admission 拒绝后，不进入新的 billable LLM/TTS 调用
 - 当前实现已落到 `src/api/flaskr/service/billing/admission.py`，并接入 `src/api/flaskr/service/learn/routes.py` 与 `src/api/flaskr/service/shifu/route.py` 的 billable 入口
-- `POST /api/shifu/ask/preview` 和 `POST /api/shifu/tts/preview` 是需要登录的课程设置调试入口，使用 `debug(1201)` 场景。请求体必须包含 `shifu_bid`，后端以同一个规范化后的课程 ID 校验当前用户的编辑权限、解析课程负责人并写入用量记录。缺失课程 ID、无编辑权限或找不到负责人时拒绝请求，不回退到调用者账户。
-- 设置调试的付款主体是课程负责人，是否由负责人本人调用、调用者是否有老师身份都不改变付款主体。先检查负责人的调试限额，再按其既有 subscription / credits 规则准入；拒绝时不调用外部知识服务、LLM 或 TTS，也不开始 SSE。前端只对课程负责人应用本人的账户预检查，协作者由后端检查课程负责人账户；错误提示使用协作者文案。
-- 设置调试产生的 LLM/TTS usage 固定传入 `billable=1`，`user_bid` 保留真实操作者，`shifu_bid` 指向已校验的课程，结算使用既有课程负责人归属规则。追问的直接 LLM、知识合成和失败后 LLM 回退共用此契约；仅调用外部知识服务不会凭空产生平台 LLM usage。TTS 私有克隆音色仍校验调用者的音色访问权限，付款主体变更不会授予他人私有音色权限。
-- 客户端不能通过 `creator_bid`、`user_bid`、`billable`、内部调用标记或查询参数覆盖请求体课程的准入与计费归属。显式 `billable=0` 只保留给服务端代码直接调用底层 LLM / metering 的内部操作；设置调试不会因选择内置演示课程而免费。
-- 课程预览 `POST /api/shifu/shifus/<shifu_bid>/preview` 保留课程查看权限、课程负责人计费及既有内置演示课程例外。设置调试客户端与 API 应协调发布；旧客户端缺少 `shifu_bid` 时会返回参数错误，不允许通过兼容回退恢复个人扣费或免费调用。
+- `POST /api/shifu/ask/preview` 和 `POST /api/shifu/tts/preview` 是需要登录的课程设置试用入口，使用 `tryout(1204)` 场景。请求体必须包含 `shifu_bid`，后端以同一个规范化后的课程 ID 校验当前用户的编辑权限、解析课程负责人并写入用量记录。缺失课程 ID、无编辑权限或找不到负责人时拒绝请求，不回退到调用者账户。
+- 设置试用的付款主体是课程负责人，是否由负责人本人调用、调用者是否有老师身份都不改变付款主体。先检查负责人的调试限额，再按其既有 subscription / credits 规则准入；拒绝时不调用外部知识服务、LLM 或 TTS，也不开始 SSE。前端只对课程负责人应用本人的账户预检查，协作者由后端检查课程负责人账户；错误提示使用协作者文案。
+- 设置试用产生的 LLM/TTS usage 固定传入 `billable=1`，`user_bid` 保留真实操作者，`shifu_bid` 指向已校验的课程，结算使用既有课程负责人归属规则。追问的直接 LLM、知识合成和失败后 LLM 回退共用此契约；仅调用外部知识服务不会凭空产生平台 LLM usage。TTS 私有克隆音色仍校验调用者的音色访问权限，付款主体变更不会授予他人私有音色权限。
+- 客户端不能通过 `creator_bid`、`user_bid`、`billable`、内部调用标记或查询参数覆盖请求体课程的准入与计费归属。显式 `billable=0` 只保留给服务端代码直接调用底层 LLM / metering 的内部操作；设置试用不会因选择内置演示课程而免费。
+- 课程预览 `POST /api/shifu/shifus/<shifu_bid>/preview` 保留课程查看权限、课程负责人计费及既有内置演示课程例外。设置试用客户端与 API 应协调发布；旧客户端缺少 `shifu_bid` 时会返回参数错误，不允许通过兼容回退恢复个人扣费或免费调用。
 - usage 落库成功后，统一投递 Celery settlement task，再由 task 消费 `bill_usage` 并写入 `credit_ledger_entries`
-- 不允许在 learn / preview / debug 的请求线程内直接扣减积分、更新 `credit_wallet_buckets` 或刷新 `credit_wallets`
+- 不允许在 学习、预览和设置试用 的请求线程内直接扣减积分、更新 `credit_wallet_buckets` 或刷新 `credit_wallets`
 - 当前 `src/api/flaskr/service/metering/recorder.py` 仍只负责 `bill_usage` 持久化，不触碰 `credit_wallets`、`credit_wallet_buckets`、`credit_ledger_entries`
 - v1 不做运行时并发配额控制，但必须在结算层实现 `creator_bid` 维度串行化，避免多个学生同时学习同一 creator 课程时发生并发扣减算错
 - 当前版本已确认不再引入 creator runtime 并发配额；entitlement 侧只保留 `priority_class`、branding、domain、analytics、support 等扩展能力
@@ -1115,7 +1117,7 @@ v1 需要新增：
 
 ### 7.2 扣分与结算
 
-- 学员正式学习 `production`、老师 `preview`、老师 `debug` 统一扣课程负责人积分
+- 学员学习、老师预览与设置试用的可计费用量统一扣课程负责人积分
 - LLM 一条 usage 默认按三条费率结算：
   - `7451=llm_input_tokens`
   - `7452=llm_cache_tokens`
@@ -1533,7 +1535,7 @@ type BillingLedgerItem = {
   consumable_from: string | null;
   metadata: {
     usage_bid?: string;
-    usage_scene?: 'debug' | 'preview' | 'production';
+    usage_scene?: 'learn' | 'preview' | 'tryout' | 'publish' | 'profile' | 'gateway' | 'system';
     provider?: string;
     model?: string;
     metric_breakdown?: Array<{
@@ -1611,7 +1613,7 @@ type CreatorBrandingConfig = {
 ### 9.2 v1 完整目标必测
 
 - 套餐购买、积分包购买、自动续费、失败重试、取消自动续费、恢复订阅
-- `production` / `preview` / `debug` 三场景 creator 归属是否正确
+- 切换七种用量场景时，课程负责人、网关付款账户和免计费规则是否保持一致
 - 多个学生并发学习同一 creator 课程时，Celery 串行扣减是否仍然准确
 - `subscription > topup` 的 bucket 扣减优先级是否严格生效，历史 `free` bucket 是否按兼容逻辑处理
 - 同一 bucket category 下是否按最早到期优先、再按最早创建优先

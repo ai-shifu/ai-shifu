@@ -20,7 +20,10 @@ import pytest
 from flaskr.service.learn.agent import run_agent
 from flaskr.service.learn.agent.session_store import StoredSessionUnusable
 from flaskr.service.learn.learn_dtos import GeneratedType, LearnStatus
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PREVIEW
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_PREVIEW,
+)
 from markdownflow.engine.events import (
     ContentDelta,
     ErrorEvent,
@@ -2208,17 +2211,13 @@ def test_an_author_previewing_in_listening_mode_hears_the_lesson(
     ("preview_mode", "expected"),
     [
         pytest.param(True, BILL_USAGE_SCENE_PREVIEW, id="preview"),
-        pytest.param(False, None, id="learner"),
+        pytest.param(False, BILL_USAGE_SCENE_LEARN, id="learner"),
     ],
 )
-def test_a_preview_s_audio_is_not_billed_as_a_lesson_taken(
-    monkeypatch: pytest.MonkeyPatch, preview_mode: bool, expected: object
+def test_lesson_audio_records_the_request_scene(
+    monkeypatch: pytest.MonkeyPatch, preview_mode: bool, expected: int
 ) -> None:
-    """An author previewing is not a learner taking the course.
-
-    Counting their listening as production overstates what the course cost to teach, in the
-    billing record and in every report drawn from it.
-    """
+    """Report author previews separately from learner listening."""
     asked: dict = {}
 
     class _Processor:

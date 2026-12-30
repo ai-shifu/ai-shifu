@@ -62,7 +62,7 @@ from flaskr.service.common.models import ERROR_CODE, AppError, raise_error_with_
 from flaskr.service.config import get_config
 from flaskr.service.metering import UsageContext, record_llm_usage
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_GATEWAY,
     BILL_USAGE_TYPE_LLM,
     normalize_usage_scene,
 )
@@ -1254,9 +1254,8 @@ def chat_llm(
     # and must not receive a partial answer as if it were complete.
     emit_finish = bool(kwargs.pop("emit_finish", False))
     retry_cancelled = kwargs.pop("retry_cancelled", None)
-    usage_scene = (
-        usage_scene if usage_scene is not None else kwargs.pop("usage_scene", None)
-    )
+    if usage_scene is None and usage_context is not None:
+        usage_scene = usage_context.usage_scene
     billable = billable if billable is not None else kwargs.pop("billable", None)
     request_id = request_id or kwargs.pop("request_id", None) or get_request_id()
     trace_id = resolve_langfuse_trace_id(span, trace_id or kwargs.pop("trace_id", None))
@@ -1688,7 +1687,6 @@ def _record_gateway_llm_usage(
         {
             **dict(usage_metadata or {}),
             "usage_source": usage_source,
-            "billing_source": "model_gateway",
         },
         output_capture,
     )
@@ -1698,7 +1696,8 @@ def _record_gateway_llm_usage(
             user_bid=user_id,
             request_id=request_id,
             trace_id=trace_id,
-            usage_scene=BILL_USAGE_SCENE_PROD,
+            usage_scene=BILL_USAGE_SCENE_GATEWAY,
+            bill_to_account=True,
             billable=int(status == 0),
         ),
         provider=provider,

@@ -530,11 +530,11 @@ class AdminOperationUserCreditLedgerItemDTO(BaseModel):
     )
     usage_scene: str = Field(
         default="",
-        description="Usage scene: debug/preview/learning",
+        description="Usage scene: learn/preview/tryout/publish/profile/gateway/system",
     )
     usage_mode: str = Field(
         default="",
-        description="Usage mode: learn/listen/ask",
+        description="Usage mode: learn/listen/ask/audition/test_ask/other",
     )
 
     def __json__(self) -> dict[str, object]:

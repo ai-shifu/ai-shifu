@@ -1466,7 +1466,7 @@ class TestBillingRoutes:
                 "daily_usage_metric_bid": "daily-usage-1",
                 "stat_date": "2026-04-06",
                 "shifu_bid": "shifu-1",
-                "usage_scene": "production",
+                "usage_scene": "learn",
                 "usage_type": "llm",
                 "provider": "openai",
                 "model": "gpt-4o-mini",
@@ -1507,10 +1507,7 @@ class TestBillingRoutes:
         assert ledger_payload["data"]["total"] == 2
         assert ledger_payload["data"]["page_count"] == 2
         assert ledger_payload["data"]["items"][0]["ledger_bid"] == "ledger-consume"
-        assert (
-            ledger_payload["data"]["items"][0]["metadata"]["usage_scene"]
-            == "production"
-        )
+        assert ledger_payload["data"]["items"][0]["metadata"]["usage_scene"] == "learn"
         assert (
             ledger_payload["data"]["items"][0]["metadata"]["course_name"]
             == "Published Course 1"
@@ -1924,7 +1921,7 @@ class TestBillingRoutes:
         assert items_by_bid["ledger-preview"].metadata["course_name"] == (
             "Draft Course 1"
         )
-        assert items_by_bid["ledger-debug"].metadata["usage_scene"] == "debug"
+        assert items_by_bid["ledger-debug"].metadata["usage_scene"] == "tryout"
         assert items_by_bid["ledger-debug"].metadata["course_name"] == (
             "Draft Course 1"
         )

@@ -84,7 +84,6 @@ from flaskr.service.billing.wallets import (
     sync_credit_bucket_status,
 )
 from flaskr.service.common.models import raise_error
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PREVIEW
 
 if TYPE_CHECKING:
     from decimal import Decimal
@@ -131,7 +130,6 @@ def admit_creator_preview_usage(
         app,
         creator_bid=creator_bid,
         shifu_bid=shifu_bid,
-        usage_scene=BILL_USAGE_SCENE_PREVIEW,
     )
 
 

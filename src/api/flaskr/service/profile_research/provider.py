@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from flaskr.api.markdownflow import GatewayModel
 from flaskr.service.metering.api import UsageContext
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_DEBUG
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROFILE
 from flaskr.service.profile_research.langfuse_tracing import (
     PROFILE_GENERATION_NAME,
     PROFILE_PRIVATE_GENERATION_NAME,
@@ -67,10 +67,10 @@ def _gateway_model(
         **budget,
         usage_context=UsageContext(
             user_bid=session.user_bid,
-            usage_scene=BILL_USAGE_SCENE_DEBUG,
+            usage_scene=BILL_USAGE_SCENE_PROFILE,
             billable=0,
         ),
-        usage_scene=BILL_USAGE_SCENE_DEBUG,
+        usage_scene=BILL_USAGE_SCENE_PROFILE,
         billable=0,
     )
 
