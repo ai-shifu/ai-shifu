@@ -123,15 +123,11 @@ def test_billing_trial_constants_remain_stable() -> None:
     assert BILLING_LEGACY_NEW_CREATOR_TRIAL_PROGRAM_CODE == "new_creator_v1"
 
 
-def test_credit_usage_rate_seeds_cover_all_scenes_with_bootstrap_defaults() -> None:
-    assert len(CREDIT_USAGE_RATE_SEEDS) == 12
+def test_credit_usage_rate_seeds_cover_only_the_shared_catalog() -> None:
+    assert len(CREDIT_USAGE_RATE_SEEDS) == 4
     assert {row["provider"] for row in CREDIT_USAGE_RATE_SEEDS} == {"*"}
     assert {row["model"] for row in CREDIT_USAGE_RATE_SEEDS} == {"*"}
-    assert {row["usage_scene"] for row in CREDIT_USAGE_RATE_SEEDS} == {
-        1201,
-        1202,
-        1203,
-    }
+    assert {row["usage_scene"] for row in CREDIT_USAGE_RATE_SEEDS} == {1203}
     assert {row["billing_metric"] for row in CREDIT_USAGE_RATE_SEEDS} == {
         BILLING_METRIC_LLM_INPUT_TOKENS,
         BILLING_METRIC_LLM_CACHE_TOKENS,
@@ -555,15 +551,30 @@ def test_self_managed_day_end_reads_a_time_without_offset_as_shanghai_time() -> 
     ) == datetime(2026, 4, 16, 15, 59, 59)
 
 
-def test_credit_usage_rate_model_registers_unique_constraints() -> None:
-    unique_constraint_names = {
-        constraint.name
-        for constraint in CreditUsageRate.__table__.constraints
-        if getattr(constraint, "name", None)
+def test_credit_usage_rate_model_preserves_existing_storage_keys() -> None:
+    table = CreditUsageRate.__table__
+    unique_constraints = {
+        constraint.name: tuple(column.name for column in constraint.columns)
+        for constraint in table.constraints
+        if constraint.name
     }
+    indexes = {
+        index.name: tuple(column.name for column in index.columns)
+        for index in table.indexes
+    }
+    lookup = (
+        "usage_type",
+        "provider",
+        "model",
+        "usage_scene",
+        "billing_metric",
+        "effective_from",
+    )
+    assert not table.c.usage_scene.nullable
 
-    assert "uq_credit_usage_rates_rate_bid" in unique_constraint_names
-    assert "uq_credit_usage_rates_lookup" in unique_constraint_names
+    assert unique_constraints["uq_credit_usage_rates_rate_bid"] == ("rate_bid",)
+    assert unique_constraints["uq_credit_usage_rates_lookup"] == lookup
+    assert indexes["ix_credit_usage_rates_lookup"] == lookup
 
 
 def test_billing_sys_config_seeds_cover_required_bootstrap_keys() -> None:

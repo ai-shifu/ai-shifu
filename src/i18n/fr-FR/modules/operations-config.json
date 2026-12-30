@@ -68,7 +68,7 @@
     "baselineUnitCost": "Référence par token",
     "effectScope": "Périmètre d’effet",
     "fixedBaseline": "Cette référence globale est fixe et ne change pas avec le modèle par défaut ni les mises à jour de multiplicateur.",
-    "futureOnly": "Seuls les usages futurs sont affectés. Les factures historiques ne sont pas recalculées.",
+    "futureOnly": "Le nouveau tarif du modèle s’applique aux usages facturables à venir dans tous les cas de figure. Les factures passées ne sont pas recalculées.",
     "intro": "Valeurs de référence fixes utilisées pour calculer les multiplicateurs de consommation, uniquement pour vérification opérationnelle.",
     "tooltipAriaLabel": "Voir la référence tarifaire",
     "ttsFactor": "Facteur de conversion des caractères TTS"

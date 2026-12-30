@@ -12,6 +12,7 @@ from flaskr.api.llm import get_current_models
 from flaskr.api.tts import get_all_provider_configs
 from flaskr.service.billing.api import (
     build_metric_charge,
+    build_usage_metric_charges,
     credit_decimal_to_number,
     resolve_credit_multiplier_label,
 )
@@ -22,11 +23,7 @@ from flaskr.service.billing.consts import (
     BILLING_METRIC_TTS_OUTPUT_CHARS,
     BILLING_METRIC_TTS_REQUEST_COUNT,
 )
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PROD,
-    BILL_USAGE_TYPE_LLM,
-    BILL_USAGE_TYPE_TTS,
-)
+from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_dtos_courses import (
     AdminOperationEstimatedCreditAssumptionsDTO,
@@ -219,35 +216,10 @@ def _estimate_metric_credits(
     calculated_at: datetime,
     rate_cache: dict | None = None,
 ) -> Decimal:
-    consumed = _estimate_metric_credits_optional(
-        usage_type=usage_type,
-        provider=provider,
-        model=model,
-        billing_metric=billing_metric,
-        raw_amount=raw_amount,
-        calculated_at=calculated_at,
-        rate_cache=rate_cache,
-    )
-    return consumed if consumed is not None else _ZERO
-
-
-def _estimate_metric_credits_optional(
-    *,
-    usage_type: int,
-    provider: str,
-    model: str,
-    billing_metric: int,
-    raw_amount: int,
-    calculated_at: datetime,
-    rate_cache: dict | None = None,
-) -> Decimal | None:
-    if raw_amount <= 0:
-        return None
     usage = BillUsageRecord(
         usage_type=usage_type,
         provider=provider,
         model=model,
-        usage_scene=BILL_USAGE_SCENE_PROD,
     )
     charge = build_metric_charge(
         usage,
@@ -256,9 +228,7 @@ def _estimate_metric_credits_optional(
         settlement_at=calculated_at,
         rate_cache=rate_cache,
     )
-    if charge is None:
-        return None
-    return Decimal(str(charge.consumed_credits))
+    return charge.consumed_credits if charge is not None else _ZERO
 
 
 def _estimate_llm_cost(
@@ -381,7 +351,6 @@ def _estimate_tts_cost(
     low = _estimate_tts_credits_with_metric_priority(
         provider=normalized_provider,
         model=normalized_model,
-        request_count=1,
         input_chars=tts_char_count,
         output_chars=low_chars,
         calculated_at=calculated_at,
@@ -390,7 +359,6 @@ def _estimate_tts_cost(
     high = _estimate_tts_credits_with_metric_priority(
         provider=normalized_provider,
         model=normalized_model,
-        request_count=1,
         input_chars=tts_char_count,
         output_chars=high_chars,
         calculated_at=calculated_at,
@@ -411,29 +379,24 @@ def _estimate_tts_credits_with_metric_priority(
     *,
     provider: str,
     model: str,
-    request_count: int,
     input_chars: int,
     output_chars: int,
     calculated_at: datetime,
     rate_cache: dict | None = None,
 ) -> Decimal:
-    for billing_metric, raw_amount in (
-        (BILLING_METRIC_TTS_REQUEST_COUNT, request_count),
-        (BILLING_METRIC_TTS_OUTPUT_CHARS, output_chars),
-        (BILLING_METRIC_TTS_INPUT_CHARS, input_chars),
-    ):
-        consumed = _estimate_metric_credits_optional(
+    # Each lesson contributes one speech request, just as it does in settlement.
+    charges = build_usage_metric_charges(
+        BillUsageRecord(
             usage_type=BILL_USAGE_TYPE_TTS,
             provider=provider,
             model=model,
-            billing_metric=billing_metric,
-            raw_amount=raw_amount,
-            calculated_at=calculated_at,
-            rate_cache=rate_cache,
-        )
-        if consumed is not None and consumed > _ZERO:
-            return consumed
-    return _ZERO
+            input=input_chars,
+            output=output_chars,
+        ),
+        settlement_at=calculated_at,
+        rate_cache=rate_cache,
+    )
+    return charges[0].consumed_credits if charges else _ZERO
 
 
 def _sum_tts_cost(

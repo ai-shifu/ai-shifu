@@ -325,11 +325,19 @@ def test_get_current_models_adds_output_token_credit_multiplier(
                     billing_metric=BILLING_METRIC_LLM_CACHE_TOKENS,
                 ),
                 _create_credit_rate(
+                    rate_bid="doubao-output",
+                    provider="volcengine",
+                    model="ark/doubao-seed-2-0-lite-260428",
+                    credits_per_unit="0.0001800009",
+                ),
+                # A newer legacy price must never win over the shared price.
+                _create_credit_rate(
                     rate_bid="doubao-debug-ignored",
                     provider="volcengine",
                     model="ark/doubao-seed-2-0-lite-260428",
                     credits_per_unit="7",
                     usage_scene=BILL_USAGE_SCENE_DEBUG,
+                    effective_from=datetime(2026, 1, 2),
                 ),
                 _create_credit_rate(
                     rate_bid="doubao-preview-ignored",
@@ -337,12 +345,14 @@ def test_get_current_models_adds_output_token_credit_multiplier(
                     model="ark/doubao-seed-2-0-lite-260428",
                     credits_per_unit="6",
                     usage_scene=BILL_USAGE_SCENE_PREVIEW,
+                    effective_from=datetime(2026, 1, 3),
                 ),
                 _create_credit_rate(
-                    rate_bid="doubao-output",
-                    provider="volcengine",
-                    model="ark/doubao-seed-2-0-lite-260428",
-                    credits_per_unit="0.0001800009",
+                    rate_bid="preview-only-ignored",
+                    provider="dashscope",
+                    model="qwen/no-rate-model",
+                    credits_per_unit="5",
+                    usage_scene=BILL_USAGE_SCENE_PREVIEW,
                 ),
             ]
         )

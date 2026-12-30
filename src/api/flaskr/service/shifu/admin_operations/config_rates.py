@@ -55,7 +55,6 @@ _USAGE_TYPE_LABELS = {
     BILL_USAGE_TYPE_TTS: "tts",
 }
 _USAGE_TYPE_CODES = {value: key for key, value in _USAGE_TYPE_LABELS.items()}
-_SCENE_LABELS = {BILL_USAGE_SCENE_PROD: "production"}
 _METRIC_CODES = {value: key for key, value in BILLING_METRIC_LABELS.items()}
 _LLM_MISSING_RATE_FALLBACK_RATIOS = {
     BILLING_METRIC_LLM_INPUT_TOKENS: Decimal("0.25"),
@@ -261,11 +260,11 @@ def _rate_for_identity(
     }
     settlement_at = now_utc()
     rows = (
-        CreditUsageRate.query.filter(
+        CreditUsageRate.shared_query()
+        .filter(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
             CreditUsageRate.usage_type == usage_type,
-            CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
             CreditUsageRate.billing_metric == billing_metric,
         )
         .order_by(CreditUsageRate.effective_from.desc(), CreditUsageRate.id.desc())
@@ -300,11 +299,11 @@ def _load_active_rate_index() -> _ActiveRateIndex:
         {metric for metrics in _RATE_METRICS.values() for metric in metrics}
     )
     rows = (
-        CreditUsageRate.query.filter(
+        CreditUsageRate.shared_query()
+        .filter(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
             CreditUsageRate.usage_type.in_(tuple(_RATE_METRICS)),
-            CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
             CreditUsageRate.billing_metric.in_(billing_metrics),
             CreditUsageRate.effective_from <= effective_at,
         )
@@ -375,8 +374,6 @@ def _serialize_rate_row(
         "model": model,
         "rate_model": resolved_rate_model,
         "display_name": display_name or model or provider or "*",
-        "usage_scene": _SCENE_LABELS[BILL_USAGE_SCENE_PROD],
-        "usage_scene_code": BILL_USAGE_SCENE_PROD,
         "billing_metric": BILLING_METRIC_LABELS.get(
             billing_metric, str(billing_metric)
         ),
@@ -704,13 +701,13 @@ def update_operator_rate_config(
         )
         if create_only:
             existing_exact_rate = (
-                CreditUsageRate.query.filter(
+                CreditUsageRate.shared_query()
+                .filter(
                     CreditUsageRate.deleted == 0,
                     CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
                     CreditUsageRate.usage_type == usage_type,
                     CreditUsageRate.provider == provider,
                     CreditUsageRate.model == model,
-                    CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
                     CreditUsageRate.billing_metric.in_(metrics_to_update),
                     CreditUsageRate.effective_from <= now,
                 )
@@ -750,12 +747,12 @@ def update_operator_rate_config(
                 else model_candidates
             )
             existing_rows = (
-                CreditUsageRate.query.filter(
+                CreditUsageRate.shared_query()
+                .filter(
                     CreditUsageRate.deleted == 0,
                     CreditUsageRate.usage_type == usage_type,
                     CreditUsageRate.provider == provider,
                     CreditUsageRate.model.in_(models_to_supersede),
-                    CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
                     CreditUsageRate.billing_metric.in_(metrics_to_update),
                     CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
                 )
@@ -805,15 +802,18 @@ def update_operator_rate_config(
                         next_credits_per_unit
                     )
                 _validate_create_only_credits_per_unit(next_credits_per_unit)
-            same_second_row = CreditUsageRate.query.filter(
-                CreditUsageRate.deleted == 0,
-                CreditUsageRate.usage_type == usage_type,
-                CreditUsageRate.provider == provider,
-                CreditUsageRate.model == model,
-                CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
-                CreditUsageRate.billing_metric == metric,
-                CreditUsageRate.effective_from == now,
-            ).first()
+            same_second_row = (
+                CreditUsageRate.shared_query()
+                .filter(
+                    CreditUsageRate.deleted == 0,
+                    CreditUsageRate.usage_type == usage_type,
+                    CreditUsageRate.provider == provider,
+                    CreditUsageRate.model == model,
+                    CreditUsageRate.billing_metric == metric,
+                    CreditUsageRate.effective_from == now,
+                )
+                .first()
+            )
             if same_second_row is not None:
                 same_second_row.unit_size = next_unit_size
                 same_second_row.credits_per_unit = next_credits_per_unit

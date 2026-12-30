@@ -26,7 +26,7 @@ from flaskr.service.user.repository import (
     update_user_entity_fields,
     upsert_credential,
 )
-from flaskr.util.datetime import now_utc
+from flaskr.util.datetime import now_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 
 from .consts import (
@@ -384,8 +384,25 @@ def register_billing_commands(console: object) -> None:
     @billing_group.command(name="seed-bootstrap-data")
     @with_appcontext
     def seed_bootstrap_data_command() -> None:
-        """Upsert billing bootstrap rates and config rows."""
+        """Add missing billing defaults and upsert config rows."""
         _echo_payload(seed_billing_bootstrap_data())
+
+    @billing_group.command(name="check-rate-coverage")
+    @click.option(
+        "--at",
+        type=click.DateTime(formats=["%Y-%m-%dT%H:%M:%SZ"]),
+        help="UTC instant, e.g. 2026-01-01T00:00:00Z. Defaults to now.",
+    )
+    @with_appcontext
+    def check_rate_coverage_command(at: datetime | None) -> None:
+        """Report missing shared rates and paid routes priced at zero. Read only."""
+        from .rate_coverage import find_rate_gaps
+
+        instant = at or now_utc()
+        gaps = find_rate_gaps(at=instant)
+        _echo_payload({"as_of": to_utc_iso(instant), "gaps": gaps})
+        if gaps:
+            raise click.exceptions.Exit(1)
 
     @billing_group.command(name="seed-sample-exception-orders")
     @with_appcontext
@@ -1360,14 +1377,33 @@ def register_billing_commands(console: object) -> None:
         _echo_payload(payload)
 
 
+def _seed_missing_rates() -> dict[str, int]:
+    """Preserve operator edits, active free requests and closed price windows."""
+    inserted = 0
+    for seed in CREDIT_USAGE_RATE_SEEDS:
+        # Both the business identifier and the effective-dated key are unique.
+        # A renamed or retired rate still owns its key.
+        existing = CreditUsageRate.query.filter(
+            (CreditUsageRate.rate_bid == seed.rate_bid)
+            | (
+                (CreditUsageRate.usage_type == seed.usage_type)
+                & (CreditUsageRate.provider == seed.provider)
+                & (CreditUsageRate.model == seed.model)
+                & (CreditUsageRate.usage_scene == seed.usage_scene)
+                & (CreditUsageRate.billing_metric == seed.billing_metric)
+                & (CreditUsageRate.effective_from == seed.effective_from)
+            )
+        ).first()
+        if existing is None:
+            db.session.add(CreditUsageRate(**asdict(seed)))
+            inserted += 1
+    return {"count": len(CREDIT_USAGE_RATE_SEEDS), "inserted": inserted, "updated": 0}
+
+
 def seed_billing_bootstrap_data() -> dict[str, object]:
     """Seed billing bootstrap data."""
     with unit_of_work():
-        rate_result = _upsert_bootstrap_rows(
-            model=CreditUsageRate,
-            key_field="rate_bid",
-            rows=[asdict(row) for row in CREDIT_USAGE_RATE_SEEDS],
-        )
+        rate_result = _seed_missing_rates()
         config_result = _upsert_bootstrap_rows(
             model=Config,
             key_field="key",

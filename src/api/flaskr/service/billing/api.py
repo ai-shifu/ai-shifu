@@ -8,6 +8,7 @@ from flaskr.service.billing import primitives as billing_primitives
 from flaskr.service.billing.admission import CreatorUsageAdmission, admit_creator_usage
 from flaskr.service.billing.charges import (
     build_metric_charge,
+    build_usage_metric_charges,
     resolve_credit_multiplier_label,
 )
 from flaskr.service.billing.credit_notifications import (
@@ -148,6 +149,7 @@ __all__ = [
     "build_operator_credit_orders_overview",
     "build_operator_credit_orders_page",
     "build_provider_config_overrides",
+    "build_usage_metric_charges",
     "cancel_creator_subscription_renewals",
     "capture_reserved_operation_credits",
     "credit_decimal_to_number",
