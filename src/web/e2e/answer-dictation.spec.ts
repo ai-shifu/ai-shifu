@@ -35,6 +35,7 @@ type Fixtures = {
   expectField?: boolean;
   liveSession?: (route: Route) => Promise<void>;
   transcribe?: (route: Route) => Promise<void>;
+  submit?: (route: Route) => Promise<void>;
 };
 
 async function openAnswer(
@@ -198,6 +199,7 @@ async function openAnswer(
       pathname === `${courseApi}/run/${lessonId}` &&
       request.method() === 'PUT'
     ) {
+      if (options.submit) return options.submit(route);
       const body = request.postDataJSON();
       if (body.input?.fixture_answer) answers.push(body.input);
       return route.fulfill({
@@ -678,6 +680,79 @@ test('the answer microphone yields to a pending Live voice session', async ({
   resume();
   await expect(mic).toBeVisible();
   expect(uploads).toEqual([]);
+});
+
+test.describe('Submitting answers on a phone', () => {
+  test.use(layouts.phone);
+
+  test('dictates and submits siblings one at a time across a reload', async ({
+    page,
+  }) => {
+    const history = ['first', 'second'].map(key => ({
+      ...record,
+      element_bid: `${key}-interaction`,
+      content: `?[%{{${key}_answer}}...${key} answer]`,
+      user_input: '',
+    }));
+    const requests: Record<string, unknown>[] = [];
+    const { draft, mic, stop, uploads } = await openAnswer(page, 'read', {
+      history,
+      submit: route => {
+        const body = route.request().postDataJSON();
+        requests.push(body);
+        const saved = history.find(
+          q => q.element_bid === body.answer_element_bid,
+        );
+        if (saved) {
+          const [inputText] = Object.values<string[]>(body.input)[0];
+          saved.user_input = JSON.stringify({ inputText, selectedValues: [] });
+        }
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body: 'data: {"type":"done","content":"","is_terminal":true}\n\n',
+        });
+      },
+    });
+    const first = page.getByPlaceholder('first answer');
+    const second = page.getByPlaceholder('second answer');
+    await expect(mic).toHaveCount(3);
+    await first.fill('Typed');
+    for (const [index, { key, field, text }] of [
+      { key: 'second', field: second, text: 'spoken words' },
+      { key: 'first', field: first, text: 'Typed spoken words' },
+      { key: 'fixture', field: draft, text: 'spoken words' },
+    ].entries()) {
+      const group = page.getByRole('group').filter({ has: field });
+      await group.locator(mic).tap();
+      await expect(stop).toBeEnabled();
+      await page.waitForTimeout(500);
+      await stop.tap();
+      await expect(field).toHaveValue(text);
+      const bid = `${key}-interaction`;
+      expect(uploads[index].toString()).toContain(
+        `name="anchor_element_bid"\r\n\r\n${bid}\r\n`,
+      );
+      const edited = `${text} for ${key}`;
+      await field.fill(edited);
+      expect(requests).toHaveLength(index);
+      await group.getByRole('button', { name: 'Send', exact: true }).tap();
+      await expect(group.locator(mic)).toHaveCount(0);
+      await expect(mic).toHaveCount(2 - index);
+      expect(requests).toHaveLength(index + 1);
+      expect(requests[index].answer_element_bid).toBe(bid);
+      expect(requests[index].input_type).toBe('normal');
+      expect(requests[index].input).toEqual({ [`${key}_answer`]: [edited] });
+      await expect(field).toHaveValue(edited);
+      if (index === 0) await expect(first).toHaveValue('Typed');
+      if (index === 1) {
+        await page.reload();
+        await expect(first).toHaveValue('Typed spoken words for first');
+        await expect(second).toHaveValue('spoken words for second');
+        await expect(mic).toHaveCount(1);
+      }
+    }
+    expect(uploads).toHaveLength(3);
+  });
 });
 
 for (const [name, layout] of Object.entries(layouts)) {

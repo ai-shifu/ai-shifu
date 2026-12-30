@@ -10,6 +10,11 @@ from flaskr.common.shifu_context import with_shifu_context
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
+from flaskr.service.learn.agent.rewind import RewindUnavailableError, pending_answer
+from flaskr.service.learn.agent.session_store import (
+    StoredSessionUnusable,
+    load_agent_session,
+)
 from flaskr.service.learn.const import CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
 from flaskr.service.learn.dictation import (
     MAX_MULTIPART_BYTES,
@@ -38,12 +43,10 @@ if TYPE_CHECKING:
     from flaskr.service.learn.models import LearnGeneratedElement
 
 
-def _require_answer_input(anchor: LearnGeneratedElement) -> None:
-    if (
-        anchor.element_type != ElementType.INTERACTION.value
-        or not anchor.is_final
-        or not is_pending_lesson_answer(anchor)
-    ):
+def _require_answer_input(
+    app: Flask, anchor: LearnGeneratedElement, element_bid: str
+) -> None:
+    if anchor.element_type != ElementType.INTERACTION.value or not anchor.is_final:
         raise_param_error("anchor_element_bid")
     control = InteractionParser().parse(anchor.content_text or "")
     if (
@@ -54,6 +57,25 @@ def _require_answer_input(anchor: LearnGeneratedElement) -> None:
             for option in control.get("buttons", [])
         )
     ):
+        raise_param_error("anchor_element_bid")
+
+    if is_pending_lesson_answer(anchor):
+        return
+
+    # A partial answer creates a new block without reissuing the other controls.
+    # Validate the original ID against the same session used for submission.
+    try:
+        target = pending_answer(
+            user_bid=anchor.user_bid,
+            shifu_bid=anchor.shifu_bid,
+            outline_bid=anchor.outline_item_bid,
+            progress_record_bid=anchor.progress_record_bid,
+            element_bid=element_bid,
+        )
+        target.validate(
+            load_agent_session(app, anchor.user_bid, anchor.outline_item_bid)
+        )
+    except (RewindUnavailableError, StoredSessionUnusable):
         raise_param_error("anchor_element_bid")
 
 
@@ -111,7 +133,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         ):
             raise_param_error("anchor_element_bid")
         if input_kind == "interaction":
-            _require_answer_input(anchor)
+            _require_answer_input(app, anchor, element)
         elif (
             lesson_ask_info(
                 app,
