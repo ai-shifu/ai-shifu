@@ -544,6 +544,36 @@ async def test_a_host_that_allows_no_retries_still_shows_a_silent_opening_contro
     assert session.pending[0].tool_call_id == "why-1"
 
 
+@pytest.mark.anyio
+async def test_prose_counts_when_the_call_reuses_a_rejected_call_id() -> None:
+    calls = 0
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            args = {"type": "banana", "question": "Why?"}
+        else:
+            args = SPEC
+            yield "Paper bends easily when flat.\n\nWhy?"
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(args), tool_call_id="why"
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(
+        _parsed("Show the paper.\n?[{{Why?}} ...Explain]")
+    )
+    events = [e async for e in engine.run_turn(session)]
+    assert calls == 2
+    assert _said(events) == "Paper bends easily when flat.\n\nWhy?"
+    assert len([e for e in events if isinstance(e, InteractionRequest)]) == 1
+
+
 def test_an_unbound_choice_only_dismisses_its_own_printed_tag() -> None:
     questions = tuple(_script_questions("?[A | B]\n?[C | D]"))
     args = control_arguments(questions[0])

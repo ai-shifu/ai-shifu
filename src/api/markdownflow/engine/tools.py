@@ -977,6 +977,11 @@ def _has_prose_before_call(ctx: RunContext[Deps]) -> bool:
     time. Apply the stream filter at the same part and response boundaries.
     """
     markup = InteractionMarkupFilter(ctx.deps.literal_interaction_markup)
+    # A model can reuse the ID of a call rejected earlier in this turn, so only the
+    # response making this call ends the search.
+    current = next(
+        (msg for msg in reversed(ctx.messages) if isinstance(msg, ModelResponse)), None
+    )
     for msg in ctx.messages[ctx.deps.history_len :]:
         if (
             not isinstance(msg, ModelResponse)
@@ -984,7 +989,11 @@ def _has_prose_before_call(ctx: RunContext[Deps]) -> bool:
         ):
             continue
         for part in msg.parts:
-            if isinstance(part, ToolCallPart) and part.tool_call_id == ctx.tool_call_id:
+            if (
+                msg is current
+                and isinstance(part, ToolCallPart)
+                and part.tool_call_id == ctx.tool_call_id
+            ):
                 return False
             if (
                 isinstance(part, TextPart)
