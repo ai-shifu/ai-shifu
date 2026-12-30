@@ -26,7 +26,7 @@ from flaskr.service.user.repository import (
     update_user_entity_fields,
     upsert_credential,
 )
-from flaskr.util.datetime import now_utc
+from flaskr.util.datetime import now_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 
 from .checkout import reconcile_billing_provider_reference
@@ -127,6 +127,7 @@ from .queries import (
     load_plan_product_by_bid,
     load_primary_active_subscription,
 )
+from .rate_audit import find_shared_rate_gaps
 from .renewal import retry_billing_renewal_event, run_billing_renewal_event
 from .settlement import backfill_bill_usage_settlement
 from .subscriptions import (
@@ -386,6 +387,16 @@ def register_billing_commands(console: object) -> None:
     def seed_bootstrap_data_command() -> None:
         """Upsert billing bootstrap rates and config rows."""
         _echo_payload(seed_billing_bootstrap_data())
+
+    @billing_group.command(name="audit-shared-rates")
+    @with_appcontext
+    def audit_shared_rates_command() -> None:
+        """Report missing or zero production prices before switching usage writers."""
+        at = now_utc()
+        gaps = find_shared_rate_gaps(at=at)
+        _echo_payload({"as_of": to_utc_iso(at), "gaps": gaps})
+        if gaps:
+            raise click.exceptions.Exit(1)
 
     @billing_group.command(name="seed-sample-exception-orders")
     @with_appcontext

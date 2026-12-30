@@ -13,7 +13,8 @@ LLM and TTS usage. Keep eligibility, the payer and the reported scene intact.
 - [x] 2026-12-30 13:21 CST: Reproduce the zero request placeholder masking TTS character rates and cover it with regression tests.
 - [x] 2026-12-30 13:33 CST: Check mixed-version settlement and document worker-first rollout.
 - [x] 2026-12-30 14:02 CST: Verify the price source on new ORM inserts and preserve unmarked historical rows on update.
-- [ ] 2026-12-30 14:02 CST: Verify production settlement after the application release.
+- [x] 2026-12-30 14:04 CST: Check production coverage before rollout with a read-only billing command.
+- [ ] 2026-12-30 14:04 CST: Verify production settlement after the application release.
 
 ## Surprises & Discoveries
 
@@ -64,6 +65,19 @@ operator changes only affect subsequent usage, old records retain historical
 amounts, and non-billable records still skip settlement.
 
 ## Idempotence and Recovery
+
+Before upgrading an existing installation, run
+`flask console billing audit-shared-rates` from the candidate release against
+the target catalog. This read-only command checks active positive debug and
+preview rates at one UTC instant. It uses the same production quotes as
+settlement, including wildcards, aliases and the selected speech metric.
+
+Exit 1 lists each price that would be missing or zero. Reconcile these
+entries before rollout. Confirm intentional free pricing with the operator,
+and configure any missing paid prices in the production catalog with the
+approved effective time. Rerun the check and review any remaining exceptions.
+Do not copy a legacy price automatically. Different scenes can disagree.
+Repeat the check after scheduled changes because it evaluates current rates.
 
 Upgrade all settlement workers before rolling out usage writers. Confirm
 that every worker understands the new pricing marker before any writer
