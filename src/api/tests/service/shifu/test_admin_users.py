@@ -1884,7 +1884,7 @@ def test_operator_credit_ledger_matches_usage_scene_in_filters_notes_and_details
         ).items
 
 
-def test_get_operator_user_credits_enriches_consume_rows_with_course_context(
+def test_get_operator_user_credits_enriches_usage_rows_with_course_context(
     app: object,
 ) -> None:
     with app.app_context():
@@ -1943,26 +1943,43 @@ def test_get_operator_user_credits_enriches_consume_rows_with_course_context(
         _seed_credit_ledger_entry(
             creator_bid="credits-context-user",
             wallet_bucket_bid="bucket-credits-context",
+            ledger_bid="ledger-context-refund",
+            entry_type=CREDIT_LEDGER_ENTRY_TYPE_REFUND,
+            source_type=CREDIT_SOURCE_TYPE_USAGE,
+            source_bid="usage-context",
+            amount="1.5000000000",
+            balance_after="10.5000000000",
+            created_at=datetime(2026, 4, 18, 9, 30, 0),
+        )
+        _seed_credit_ledger_entry(
+            creator_bid="credits-context-user",
+            wallet_bucket_bid="bucket-credits-context",
             ledger_bid="ledger-context-grant",
             entry_type=CREDIT_LEDGER_ENTRY_TYPE_GRANT,
             source_type=CREDIT_SOURCE_TYPE_MANUAL,
-            source_bid="manual-context",
+            # A matching ID from another source must not expose usage details.
+            source_bid="usage-context",
             amount="3.0000000000",
-            balance_after="12.0000000000",
+            balance_after="13.5000000000",
             created_at=datetime(2026, 4, 18, 10, 0, 0),
         )
 
         result = _user_credits(app, "credits-context-user")
+        other = _user_credits(app, "credits-context-user", {"credit_type": "other"})
 
     rows_by_bid = {item.ledger_bid: item for item in result.items}
-    consume_item = rows_by_bid["ledger-context-consume"]
-    assert consume_item.usage_bid == "usage-context"
-    assert consume_item.course_bid == "course-context"
-    assert consume_item.course_name == "Context Course"
-    assert consume_item.chapter_title == "Context Chapter"
-    assert consume_item.lesson_title == "Context Lesson"
-    assert consume_item.usage_scene == "preview"
-    assert consume_item.usage_mode == "listen"
+    refund_item = rows_by_bid["ledger-context-refund"]
+    assert refund_item.display_entry_type == "refund_return"
+    (filtered_refund,) = other.items
+    assert filtered_refund.ledger_bid == refund_item.ledger_bid
+    for item in (rows_by_bid["ledger-context-consume"], refund_item, filtered_refund):
+        assert item.usage_bid == "usage-context"
+        assert item.course_bid == "course-context"
+        assert item.course_name == "Context Course"
+        assert item.chapter_title == "Context Chapter"
+        assert item.lesson_title == "Context Lesson"
+        assert item.usage_scene == "preview"
+        assert item.usage_mode == "listen"
 
     grant_item = rows_by_bid["ledger-context-grant"]
     assert grant_item.usage_bid == ""

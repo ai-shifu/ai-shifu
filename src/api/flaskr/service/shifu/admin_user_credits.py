@@ -513,8 +513,7 @@ def _load_operator_user_credit_usage_context_map(
         {
             str(row.source_bid or "").strip()
             for row in ledger_rows
-            if row.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME
-            and row.source_type == CREDIT_SOURCE_TYPE_USAGE
+            if row.source_type == CREDIT_SOURCE_TYPE_USAGE
             and str(row.source_bid or "").strip()
         }
     )
@@ -842,14 +841,16 @@ def _build_operator_user_credit_ledger_item(
         order_map=order_map,
     )
     usage_context = {}
-    scene = ""
+    # Legacy refunds can reference usage even when the debit is on another page.
+    if row.source_type == CREDIT_SOURCE_TYPE_USAGE:
+        usage_context = (usage_context_map or {}).get(
+            str(row.source_bid or "").strip(), {}
+        )
+    scene = usage_context.get("usage_scene", "")
     if (
         row.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME
         and row.source_type == CREDIT_SOURCE_TYPE_USAGE
     ):
-        usage_context = (usage_context_map or {}).get(
-            str(row.source_bid or "").strip(), {}
-        )
         # Old snapshots lack the usage metadata needed to identify a gateway
         # request or a publish operation. Prefer the classified usage row.
         scene = usage_scene_name(
