@@ -579,21 +579,28 @@ for (const courseEnabled of [false, true]) {
   });
 }
 
-test('earlier interactions do not offer dictation', async ({ page }) => {
+test('answered, inactive and older questions do not offer dictation', async ({
+  page,
+}) => {
   const { mic } = await openAnswer(page, 'read', {
     history: [
-      {
-        ...record,
-        element_bid: 'previous-interaction',
-        generated_block_bid: 'previous-block',
-        content: '?[%{{previous}}...Previous answer]',
-        user_input: 'Already submitted',
-      },
       {
         ...record,
         element_bid: 'older-open-interaction',
         generated_block_bid: 'older-open-block',
         content: '?[%{{older_open}}...Earlier empty answer]',
+      },
+      {
+        ...record,
+        element_bid: 'previous-interaction',
+        content: '?[%{{previous}}...Previous answer]',
+        user_input: 'Already submitted',
+      },
+      {
+        ...record,
+        element_bid: 'inactive-interaction',
+        is_dictation_anchor: false,
+        content: '?[%{{inactive}}...Inactive answer]',
       },
     ],
   });
@@ -664,6 +671,50 @@ test('the answer microphone yields to a pending Live voice session', async ({
 for (const [name, layout] of Object.entries(layouts)) {
   test.describe(`Answers on ${name}`, () => {
     test.use(layout);
+    test('dictates each pending answer in the current teaching block independently', async ({
+      page,
+    }) => {
+      const { draft, mic, stop, uploads, answers } = await openAnswer(
+        page,
+        'read',
+        {
+          history: [
+            {
+              ...record,
+              element_bid: 'first-interaction',
+              content: '?[%{{first_answer}}...First answer]',
+            },
+          ],
+        },
+      );
+      const first = page.getByPlaceholder('First answer');
+      await expect(first).toBeEditable();
+      await draft.fill('Second draft');
+      await expect(mic).toHaveCount(2);
+
+      await mic.first().click();
+      await expect(stop).toBeEnabled();
+      await page.waitForTimeout(500);
+      await stop.click();
+      await expect(first).toHaveValue('spoken words');
+      await expect(draft).toHaveValue('Second draft');
+
+      await mic.last().click();
+      await expect(stop).toBeEnabled();
+      await page.waitForTimeout(500);
+      await stop.click();
+      await expect(draft).toHaveValue('Second draft spoken words');
+      await expect(first).toHaveValue('spoken words');
+      expect(uploads).toHaveLength(2);
+      expect(uploads[0].toString()).toContain(
+        'name="anchor_element_bid"\r\n\r\nfirst-interaction\r\n',
+      );
+      expect(uploads[1].toString()).toContain(
+        `name="anchor_element_bid"\r\n\r\n${record.element_bid}\r\n`,
+      );
+      expect(answers).toEqual([]);
+    });
+
     for (const mode of ['read', 'listen'] as const) {
       test(`keeps a one-line dictation bar and restores the ${mode} draft`, async ({
         page,

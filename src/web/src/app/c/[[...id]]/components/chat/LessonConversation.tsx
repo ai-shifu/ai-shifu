@@ -90,6 +90,7 @@ import {
   resolveCourseCreditInsufficientAudience,
 } from '@/lib/credit-insufficient-toast';
 import { Button } from '@/components/ui/Button';
+import { isInCurrentReadBlock } from './read-mode-items';
 import { shouldHideReadModeContentForLoading } from './read-mode-render-state';
 import {
   projectListenModeItems,
@@ -1830,7 +1831,7 @@ export const LessonConversation = ({
                         answerCourseId={shifuBid}
                         answerLessonId={
                           !isOutputInProgress &&
-                          item.element_bid === lastReadLessonItem?.element_bid
+                          isInCurrentReadBlock(item, lastReadLessonItem)
                             ? lessonId
                             : undefined
                         }
