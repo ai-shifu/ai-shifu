@@ -33,7 +33,9 @@ from flaskr.service.billing.consts import (
     CREDIT_USAGE_RATE_SEEDS,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
 )
+from flaskr.service.billing.daily_aggregates import aggregate_daily_usage_metrics
 from flaskr.service.billing.models import (
+    BillingDailyUsageMetric,
     BillingSubscription,
     CreditLedgerEntry,
     CreditUsageRate,
@@ -1218,6 +1220,70 @@ def test_only_new_usage_treats_the_zero_tts_seed_as_a_placeholder(
         dao.db.session.flush()
         (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
         assert charge.billing_metric == expected
+
+
+def test_historical_tts_distinguishes_free_requests_from_zero_characters(
+    billing_settlement_app: Flask,
+) -> None:
+    with billing_settlement_app.app_context():
+        dao.db.session.add_all(
+            [
+                DraftShifu(shifu_bid="shifu-1", created_user_bid="owner"),
+                _create_wallet("owner", "0"),
+                _create_rate(
+                    rate_bid="custom-free-request",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
+                    credits_per_unit="0",
+                    provider="voice",
+                    model="free",
+                    unit_size=1,
+                ),
+                _create_rate(
+                    rate_bid="paid-characters",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
+                    credits_per_unit="1",
+                ),
+            ]
+        )
+        for model, chars in (("free", 1000), ("characters", 0)):
+            _insert_legacy_usage(
+                _create_usage(
+                    usage_bid=model,
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    provider="voice",
+                    model=model,
+                    input_value=chars,
+                    input_cache=0,
+                    output=chars,
+                    total=chars,
+                )
+            )
+        dao.db.session.commit()
+
+        # The legacy loop returned charges[:1] even if a later metric cost more.
+        free = settle_bill_usage(billing_settlement_app, usage_bid="free")
+        empty = settle_bill_usage(billing_settlement_app, usage_bid="characters")
+        assert free["status"] == "settled"
+        assert empty["status"] == "noop"
+        entry = CreditLedgerEntry.query.one()
+        assert entry.source_bid == "free"
+        assert entry.amount == 0
+        assert entry.metadata_json["metric_breakdown"][0]["billing_metric"] == (
+            "tts_request_count"
+        )
+
+        # Zero usage produces no character metric, even with a configured price.
+        daily = aggregate_daily_usage_metrics(
+            billing_settlement_app, stat_date="2026-04-08", now=datetime(2026, 4, 9, 12)
+        )
+        assert daily.skipped_usage_count == 1
+        row = BillingDailyUsageMetric.query.one()
+        assert row.model == "free"
+        assert row.billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
+        assert row.raw_amount == 1
+        assert row.consumed_credits == 0
 
 
 def test_default_tts_price_does_not_reprice_a_missing_historical_rate(
