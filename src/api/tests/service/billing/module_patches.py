@@ -1,10 +1,11 @@
 """Patch a name in every billing module that binds it.
 
-``checkout.py`` and ``subscriptions.py`` were each one module, so a test that
-patched a name there reached every function of the flow. Those functions now
-live in several modules, and each reads the name bound in its own module. The
-helpers here patch all of them, so a test keeps its reach when a call moves
-from one of these modules to another.
+``checkout.py`` and ``subscriptions.py`` were each one module, and ``routes.py``
+held the flows its handlers ran, so a test that patched a name there reached
+every function of the flow. Those functions now live in several modules, and
+each reads the name bound in its own module. The helpers here patch all of
+them, so a test keeps its reach when a call moves from one of these modules to
+another.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flaskr.service.billing import (
+    admin_entitlement_grants,
+    admin_ledger_adjustments,
     checkout,
     checkout_pricing,
     checkout_replacement,
@@ -23,6 +26,7 @@ from flaskr.service.billing import (
     provider_event_lookups,
     provider_snapshots,
     refunds,
+    routes,
     subscription_activation,
     subscription_repairs,
     subscriptions,
@@ -34,7 +38,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-# The modules that hold what checkout.py held, and what subscriptions.py held.
+# The modules that hold what checkout.py, subscriptions.py and routes.py held.
 CHECKOUT_MODULES = (
     checkout,
     checkout_pricing,
@@ -54,6 +58,8 @@ SUBSCRIPTION_MODULES = (
     subscriptions,
 )
 
+ROUTE_MODULES = (admin_entitlement_grants, admin_ledger_adjustments, routes)
+
 # For each patched name, the modules of its group that bind it.
 # test_module_patch_targets.py fails when one of these lists goes stale.
 ORDER_PAYMENT_PROVIDER_MODULES = (
@@ -71,6 +77,7 @@ SUBSCRIPTION_CLOCK_MODULES = (
 )
 SUBSCRIPTION_DATETIME_MODULES = (subscription_activation, subscriptions)
 WALLET_SNAPSHOT_MODULES = (paid_order_grants, subscription_activation)
+ADMIN_DRAFT_CLEAR_MODULES = (admin_entitlement_grants, routes)
 
 
 def _patch(
@@ -122,4 +129,17 @@ def patch_wallet_snapshot_writer(
     """Replace ``persist_credit_wallet_snapshot`` for activation and credit grants."""
     _patch(
         monkeypatch, WALLET_SNAPSHOT_MODULES, "persist_credit_wallet_snapshot", writer
+    )
+
+
+def patch_admin_draft_clear(
+    monkeypatch: pytest.MonkeyPatch,
+    clear: Callable[..., object],
+) -> None:
+    """Replace ``clear_admin_creator_customization_draft`` for every admin flow."""
+    _patch(
+        monkeypatch,
+        ADMIN_DRAFT_CLEAR_MODULES,
+        "clear_admin_creator_customization_draft",
+        clear,
     )

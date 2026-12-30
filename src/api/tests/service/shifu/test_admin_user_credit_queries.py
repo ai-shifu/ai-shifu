@@ -264,7 +264,6 @@ def test_usage_context_survives_a_removed_course_without_leaking_other_course_ti
 
 
 def test_empty_usage_identifiers_do_not_run_unscoped_queries() -> None:
-    assert credit_service._load_active_subscription_end_map([], as_of=now_utc()) == {}
     assert credit_service._load_operator_user_credit_summary_map([" ", ""]) == {}
     assert credit_service._load_operator_user_credit_usage_main_row(" ") is None
     assert credit_service._load_operator_user_credit_usage_segment_rows("") == []

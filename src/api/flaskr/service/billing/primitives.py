@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from flask import has_app_context
 from flaskr.common.config import get_config as get_common_config
+from flaskr.service.common.models import raise_param_error
 from flaskr.service.config.funcs import get_config
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
@@ -146,6 +147,19 @@ def coerce_bool(value: object, *, default: bool = False) -> bool:
         return bool(value)
     normalized = str(value or "").strip().lower()
     return normalized in {"1", "true", "yes", "on"}
+
+
+def parse_bool_param(value: object, field_name: str) -> bool:
+    """Read a request value as a boolean, or reject the field it came in."""
+    if isinstance(value, bool):
+        return value
+    normalized = str(value or "").strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise_param_error(field_name)
+    return None
 
 
 def safe_to_positive_int(value: object, *, default: int) -> int:

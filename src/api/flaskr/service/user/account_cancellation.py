@@ -12,9 +12,9 @@ from flaskr.common.cache_provider import cache as redis
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, on_commit, unit_of_work
 from flaskr.service.billing.api import (
-    cancel_billing_subscription,
-    cancel_subscription_renewal_events,
+    cancel_creator_subscription_renewals,
     is_active_preorder_order,
+    load_renewing_subscriptions,
     persist_credit_wallet_snapshot,
     refresh_credit_wallet_snapshot,
     sync_credit_bucket_status,
@@ -26,10 +26,6 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-    BILLING_SUBSCRIPTION_STATUS_PAUSED,
     CREDIT_LEDGER_ENTRY_TYPE_ADJUSTMENT,
     CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
     CREDIT_LEDGER_ENTRY_TYPE_HOLD,
@@ -38,7 +34,6 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
-    BillingSubscription,
     CreditLedgerEntry,
     CreditWallet,
     CreditWalletBucket,
@@ -67,11 +62,6 @@ if TYPE_CHECKING:
 
 REASON_MIN_LENGTH = 5
 REASON_MAX_LENGTH = 500
-ACTIVE_RENEWAL_STATUSES = {
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
-    BILLING_SUBSCRIPTION_STATUS_PAUSED,
-}
 ACCOUNT_CANCELLATION_STATUS_PENDING = "pending"
 ACCOUNT_CANCELLATION_STATUS_PROCESSING = "processing"
 ACCOUNT_CANCELLATION_STATUS_RETRYING = "retrying"
@@ -154,12 +144,7 @@ def _build_cancellation_state(user: UserInfo, operator_user_bid: str) -> dict[st
             {"shifu_bid": shifu_bid, "course_name": str(row.title or "")}
         )
 
-    active_subscriptions = BillingSubscription.query.filter(
-        BillingSubscription.creator_bid == user_bid,
-        BillingSubscription.status.in_(ACTIVE_RENEWAL_STATUSES),
-        BillingSubscription.cancel_at_period_end == 0,
-        BillingSubscription.deleted == 0,
-    ).all()
+    active_subscriptions = load_renewing_subscriptions(user_bid)
     renewal_count = len(active_subscriptions)
     paid_preorders = [
         order
@@ -372,27 +357,7 @@ def cancel_account_subscription_renewals(
         if blocking_codes & {"self", "operator"}:
             raise_error("server.user.accountCancellationBlocked")
 
-        subscriptions = BillingSubscription.query.filter(
-            BillingSubscription.creator_bid == str(user_bid or "").strip(),
-            BillingSubscription.status.in_(ACTIVE_RENEWAL_STATUSES),
-            BillingSubscription.cancel_at_period_end == 0,
-            BillingSubscription.deleted == 0,
-        ).all()
-        cancelled_count = 0
-        for subscription in subscriptions:
-            if str(subscription.billing_provider or "").strip().lower() == "manual":
-                with unit_of_work():
-                    subscription.cancel_at_period_end = 1
-                    subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED
-                    subscription.updated_at = now_utc()
-                    cancel_subscription_renewal_events(subscription.subscription_bid)
-            else:
-                cancel_billing_subscription(
-                    app,
-                    str(user_bid or "").strip(),
-                    {"subscription_bid": subscription.subscription_bid},
-                )
-            cancelled_count += 1
+        cancelled_count = cancel_creator_subscription_renewals(app, user_bid)
 
         # Provider cancellation may commit through a nested application context.
         # End the preview transaction before rebuilding state so MySQL does not

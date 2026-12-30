@@ -115,10 +115,23 @@ under "Out of scope" so it can be decided separately.
       and `test_module_patch_targets.py` (10 cases) fails when a helper's
       module list goes stale. The six-directory run gives 5912 passed, 24
       skipped and the same 6 failures; no production code changes.
-- [ ] 2026-12-30 11:35 CST: Batch 5: PR #3602 CI, review and merge pending.
-- [ ] 2026-12-29 12:29 CST: Batch 6: layering (writes to subscriptions from
-      outside the billing module, the write in `read_models.py`,
-      orchestration in `routes.py`). Not started.
+- [x] 2026-12-30 16:32 CST: Batch 5 merged to `main` as PR #3602.
+- [x] 2026-12-30 17:19 CST: Batch 6 (layering) implemented on
+      `sunner/billing-layering`, cut from `main` after batch 5 merged, and
+      validated locally; not committed. 56 characterization cases were
+      written first and passed on the unchanged code. Then: account
+      cancellation and the operator credit summary read and stop
+      subscriptions through `flaskr.service.billing.api`; the one write
+      in `read_models.py` moved to `admin_ledger_adjustments.py`; the
+      entitlement grant flow moved out of `routes.py` into
+      `admin_entitlement_grants.py`. The six-directory run gives 5970
+      passed, 24 skipped and the same 6 failures as `main`. The 327
+      tests around the changed code emit the same 5329 SQL statements as
+      on `main`. Ruff and the architecture boundary, unit-of-work, UTC
+      serialization, naive-UTC and Ruff policy checks pass; the boundary
+      baseline loses one entry.
+- [ ] 2026-12-30 17:19 CST: Batch 6: commit, pull request, CI, review and
+      merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 7: web structure (pure CTA decision
       function, checkout state hooks). Not started.
 
@@ -295,6 +308,41 @@ under "Out of scope" so it can be decided separately.
   Run on the branch and on `main`, both give 11150 passed, 96 skipped, 44
   failed and 11 errors with the same names; none of the failing files
   refers to a module of this batch.
+- Each of the three layering leaks of batch 6 was narrower than its
+  headline. Outside the billing package only two modules touch
+  `bill_subscriptions`: `service/user/account_cancellation.py` (the same
+  query twice and one write) and `service/shifu/admin_user_credits.py`
+  (a page-sized copy of the primary subscription rule, whose comment
+  says it mirrors `load_primary_active_subscription`). `read_models.py`
+  holds one write, `adjust_admin_billing_ledger`. `routes.py` has one
+  handler that runs a flow of several steps, the entitlement grant, and
+  a second handler that repeats its validation.
+- The write in account cancellation was not a copy of
+  `cancel_billing_subscription`. That function refuses a manually
+  granted subscription, so account cancellation scheduled such a
+  subscription to end by writing the row and cancelling its renewal
+  events itself. The rule existed only outside billing.
+- The code that moved had almost no tests. One test covered what account
+  cancellation does to a subscription, for the manual case only. No test
+  ordered two subscriptions of one creator for the page-sized pick. The
+  entitlement grant endpoint had tests for accepted requests only: none
+  for a rejected field, for the rollback of a newly made account, for
+  the cleared draft or for post-auth.
+- The flag parser of the entitlement endpoints and of boolean query
+  arguments reads the number `1` as true and rejects the number `0`: it
+  turns a falsy value into an empty string before comparing. A
+  characterization test pins this; it is listed in the tech debt
+  tracker.
+- The entitlement grant handler parsed the flags by iterating a `set`,
+  so with two invalid flags the field named in the error depended on the
+  hash seed of the process.
+- `api.cancel_billing_subscription` and
+  `api.cancel_subscription_renewal_events` had one caller outside
+  billing, the code that moved.
+- The architecture boundary check already defines the entrance of a
+  service: modules named `api`, `dtos`, `models` and `consts`. The import
+  of `billing.queries` by `admin_user_credits.py` was one of its
+  baseline entries.
 - `test_settle_usage_task_serializes_same_creator_concurrent_usage` in
   `test_billing_tasks.py` passes in the six-directory run and fails when
   the file runs alone, on `main` as well. It is not counted among the six
@@ -528,6 +576,64 @@ under "Out of scope" so it can be decided separately.
   read the patched names. The 10 cases of
   `test_module_patch_targets.py` test the patch helpers, not the
   product.
+- 2026-12-30: Batch 6 reads "the billing entrance" as
+  `flaskr.service.billing.api`, the module the boundary check accepts
+  for an import from another service.
+- 2026-12-30: "Subscriptions outside billing" means the
+  `bill_subscriptions` table. Account cancellation also queries billing
+  orders, products and the wallet and writes ledger entries and buckets
+  when it forfeits credits. Twelve more modules outside billing import
+  billing models for their own queries, and one of them,
+  `shifu/admin_operations/config_rates.py`, writes usage rates. Moving
+  those is not part of this batch: the credit forfeiture is a flow of
+  its own that needs its own characterization tests. The comparison of
+  `billing_provider` with the literal `"manual"` in the cancellation
+  preview also stays, because `MANUAL_PROVIDER` lives in
+  `payment_policy.py`, which is not an entrance module.
+- 2026-12-30: The rule for a manually granted subscription moves into
+  billing unchanged, as `subscriptions.cancel_creator_subscription_renewals`.
+  It is not merged into `cancel_billing_subscription`, which a creator
+  calls and which must keep refusing a manual subscription.
+- 2026-12-30: The three statuses of a subscription that still renews get
+  the name `RENEWING_SUBSCRIPTION_STATUSES`. Account cancellation held
+  them as a private set.
+- 2026-12-30: `api.cancel_billing_subscription` and
+  `api.cancel_subscription_renewal_events` leave the entrance with their
+  last outside caller. `api.is_billing_enabled` stays without a caller:
+  the one module that could use it, `route/config.py`, is a root route
+  module, imports one more name from `primitives`, and has nothing to
+  do with subscriptions.
+- 2026-12-30: The page-sized pick moves to `queries.py` next to
+  `load_primary_active_subscription`, and both build their join, their
+  conditions and their plan ranking from three private helpers, so the
+  copy can no longer drift. The SQL text of both queries is unchanged.
+- 2026-12-30: The moved write and the moved flow each get a module named
+  like the existing `admin_ops_state.py` and `admin_provider_prices.py`
+  (`admin_ledger_adjustments.py`, `admin_entitlement_grants.py`) instead
+  of growing `wallets.py` (3214 lines) or `entitlements.py`.
+- 2026-12-30: Both entitlement grant handlers move, not only the one
+  with several steps, so the list of flags and its parsing exist once.
+  The service function parses the flags in declared order: with two
+  invalid flags the error names the first, which is one of the outcomes
+  the handler could produce before.
+- 2026-12-30: The flag parser becomes `primitives.parse_bool_param`,
+  because both the routes (query arguments) and the service function
+  need it and a service module must not import `routes.py`.
+- 2026-12-30: `routes.py` keeps what belongs to a request: the access
+  checks, reading arguments and the body, resolving the creator an
+  operator names for the other admin endpoints, the unit of work around
+  the one service call of each of the five provider price handlers, and
+  for those and the four campaign discount handlers the translation of
+  a provider error into the response. None of those runs a flow of
+  several steps.
+- 2026-12-30: `serializers.py` runs queries while it serializes. The
+  audit listed that next to the three items of batch 6, but it is not
+  one of them, and removing it changes when queries run on every read
+  path. It stays.
+- 2026-12-30: Batch 6 writes its tests before the change and keeps them
+  unchanged across it, apart from the module a test patches or imports
+  from. A test that replaces a helper of the grant flow names the module
+  that reads it in one constant.
 
 ## Outcomes & Retrospective
 
@@ -574,7 +680,7 @@ under "Out of scope" so it can be decided separately.
   order id, yearly renewal after a boundary, an unusable billing
   interval, a day end without offset). Four existing tests of the manual
   flows now also assert currency, paid time, billing anchor and metadata.
-- Batch 5 (PR #3602, not merged): `checkout.py` has 1268 lines,
+- Batch 5 (merged as PR #3602): `checkout.py` has 1268 lines,
   down from 3358, and `subscriptions.py` has 570, down from 2447. Twelve
   new modules hold between 98 and 932 lines each and import one another
   in one direction. A function is defined under the name its
@@ -586,6 +692,15 @@ under "Out of scope" so it can be decided separately.
   plan never covered `credit_notifications.py` (4885 lines),
   `wallets.py` (3214) and `cli.py` (2719), which are now the three
   largest billing modules.
+- Batch 6 (not committed): no module outside billing refers to the
+  `BillingSubscription` model; `read_models.py` only reads; the two entitlement
+  grant handlers in `routes.py` check access and call one function.
+  `routes.py` has 1037 lines, down from 1109. The copy of the primary
+  subscription rule is gone, and one boundary baseline entry with it.
+  No query, written row, route or response changes. 58 test cases are
+  added. Left for later: the other billing tables that account
+  cancellation and twelve more modules reach directly, the queries in
+  `serializers.py`, and `api.is_billing_enabled`, which has no caller.
 
 ## Context and Orientation
 
@@ -771,6 +886,33 @@ Batch 5, module split and aliases:
    lists in the design documents and the active plans that named
    `checkout.py` or `subscriptions.py` for a function that moved.
 
+Batch 6, layering:
+
+1. Write the characterization tests against the unchanged code and run
+   them: `tests/service/user/test_account_cancellation_subscriptions.py`
+   (16), `tests/service/billing/test_primary_subscription_end_map.py`
+   (22) and `tests/service/billing/test_admin_entitlement_grant_routes.py`
+   (18).
+2. Record, with a pytest plugin, the SQL statements each test of 13 test
+   files around the changed code emits.
+3. Subscriptions: add `RENEWING_SUBSCRIPTION_STATUSES` to `consts.py`,
+   `load_renewing_subscriptions` and
+   `load_primary_active_subscription_end_map` to `queries.py`, and
+   `cancel_creator_subscription_renewals` to `subscriptions.py`; export
+   them and `load_primary_active_subscription` from `api.py`; call them
+   from `account_cancellation.py` and `admin_user_credits.py` and delete
+   the inline queries, the private status set and the copied function.
+4. Move `adjust_admin_billing_ledger` from `read_models.py` to the new
+   `admin_ledger_adjustments.py`.
+5. Move the bodies of the two entitlement grant handlers to the new
+   `admin_entitlement_grants.py` and the flag parser to `primitives.py`.
+6. Point the tests at the new homes: imports, the constant that names
+   the module of the grant flow, and the fixtures that replace
+   `clear_admin_creator_customization_draft`, which now go through
+   `module_patches.patch_admin_draft_clear`.
+7. Record the SQL again and compare; run the checks under Validation.
+8. Regenerate the architecture boundary baseline.
+
 ## Validation and Acceptance
 
 Batch 1 is accepted when, compared with the unmodified checkout:
@@ -892,6 +1034,49 @@ Batch 5:
   `check_naive_utc.py`, `check_ruff_policies.py` and
   `check_backend_hardcoded_cn.py` pass.
 
+Batch 6:
+
+- The 56 characterization cases pass on the branch, and their final
+  version passes on an export of `main` at `e4cbb9c9b` once the four
+  lines that name the module under test point at its old home.
+- 13 test files around the changed code (550 tests) pass before and
+  after, and the 327 of them that reach the database emit the same
+  statements in the same order: 5329 statements, compared as SQL text
+  with the number of bound parameters.
+- `adjust_admin_billing_ledger` and `parse_bool_param` have the syntax
+  tree of the function they replace, after the three import aliases the
+  first one used are resolved and apart from the docstring the second
+  one gained. In the nine production files that changed, six existing
+  top-level definitions differ from `main`:
+  `queries.load_primary_active_subscription`,
+  `routes.register_billing_routes`, `routes._get_optional_bool_query_arg`,
+  `admin_user_credits._load_operator_user_credit_summary_map`,
+  `account_cancellation._build_cancellation_state` and
+  `account_cancellation.cancel_account_subscription_renewals`.
+- The six-directory run gives 5970 passed, 24 skipped and 6 failed: the
+  5912 of `main` plus the 58 new cases, and the same six failures, which
+  come from the Windows environment.
+- No test patch lost its reach. Of the names tests patch on `routes.py`,
+  `read_models.py`, `account_cancellation.py` and
+  `admin_user_credits.py`, the moved code read one,
+  `clear_admin_creator_customization_draft`; the two fixtures that
+  replace it now do so in both modules that bind it, and
+  `test_module_patch_targets.py` checks that list.
+- 34 deliberate defects were put into the new and the moved code one at
+  a time, among them a status added to or dropped from the renewing
+  set, the manual branch without its event cancellation, post-auth
+  inside the transaction, the account made outside it, a flag left out
+  treated as false, the ranking of the page-sized pick reversed, and the
+  patch helper without the new module. 33 make a test fail. The other
+  removes the assignment of `updated_at` in the manual branch, which the
+  `onupdate` of the column repeats.
+- Every name imported from a billing module exists (3536 imports
+  checked), and each of the twelve changed or dependent modules imports
+  in a fresh interpreter.
+- Ruff and the architecture boundary, unit-of-work, UTC serialization,
+  naive-UTC and Ruff policy checks pass. The boundary check reports no
+  new violation and its baseline has 104 entries, one fewer.
+
 ## Idempotence and Recovery
 
 Every batch is code-only: no schema change, no data migration, no i18n value
@@ -941,6 +1126,28 @@ the previous state.
   `provider_state` or `trials`. `tests/service/billing/module_patches.py`
   is new and is the one place that lists, for each name tests patch, the
   modules that bind it.
+- Batch 6 changes no route, request, response, model, migration, i18n
+  key or event, and no query or row written to the database. It adds
+  `consts.RENEWING_SUBSCRIPTION_STATUSES`,
+  `queries.load_renewing_subscriptions`,
+  `queries.load_primary_active_subscription_end_map`,
+  `subscriptions.cancel_creator_subscription_renewals`,
+  `primitives.parse_bool_param` and the modules
+  `admin_ledger_adjustments.py` (`adjust_admin_billing_ledger`, no longer
+  in `read_models.py`) and `admin_entitlement_grants.py`
+  (`grant_admin_creator_entitlements`,
+  `grant_admin_entitlements_to_creator`). `flaskr.service.billing.api`
+  gains `cancel_creator_subscription_renewals`,
+  `load_renewing_subscriptions`, `load_primary_active_subscription` and
+  `load_primary_active_subscription_end_map` and loses
+  `cancel_billing_subscription` and `cancel_subscription_renewal_events`,
+  which stay importable from their own modules.
+  `account_cancellation.ACTIVE_RENEWAL_STATUSES` and
+  `admin_user_credits._load_active_subscription_end_map` are gone.
+- PR #3590 also adds a `for_update` argument to
+  `queries.load_primary_active_subscription`, whose body batch 6
+  rewrites, and edits `admin_user_credits.py` next to the function
+  batch 6 removes. Whichever lands second has to merge by hand.
 - PR #3590 touches functions that batch 5 moved out of `checkout.py` and
   `subscriptions.py`; if it lands after batch 5 its changes to those
   functions have to be applied in the new modules.

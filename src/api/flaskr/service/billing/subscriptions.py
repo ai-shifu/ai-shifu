@@ -63,6 +63,7 @@ from .primitives import normalize_json_value as _normalize_json_value
 from .queries import (
     load_billing_product_by_bid as _load_billing_product_by_bid,
 )
+from .queries import load_renewing_subscriptions
 from .queries import (
     load_subscription_renewal_order_by_cycle as _load_subscription_renewal_order_by_cycle,
 )
@@ -185,6 +186,33 @@ def cancel_billing_subscription(
         sync_subscription_lifecycle_events(app, subscription)
         db.session.add(subscription)
         return _serialize_subscription(app, subscription)
+
+
+def cancel_creator_subscription_renewals(app: Flask, creator_bid: str) -> int:
+    """Stop every renewing subscription of a creator at its period end.
+
+    For an account that is itself being cancelled. A manually granted
+    subscription, which ``cancel_billing_subscription`` refuses, is scheduled
+    to end here and loses its open renewal events. Returns the number of
+    subscriptions stopped. Runs in the caller's app context.
+    """
+    normalized_creator_bid = _normalize_bid(creator_bid)
+    cancelled_count = 0
+    for subscription in load_renewing_subscriptions(normalized_creator_bid):
+        if _normalize_bid(subscription.billing_provider).lower() == MANUAL_PROVIDER:
+            with unit_of_work():
+                subscription.cancel_at_period_end = 1
+                subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED
+                subscription.updated_at = now_utc()
+                _cancel_subscription_renewal_events(subscription.subscription_bid)
+        else:
+            cancel_billing_subscription(
+                app,
+                normalized_creator_bid,
+                {"subscription_bid": subscription.subscription_bid},
+            )
+        cancelled_count += 1
+    return cancelled_count
 
 
 def resume_billing_subscription(
