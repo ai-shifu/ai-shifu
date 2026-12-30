@@ -229,7 +229,7 @@ def test_failed_grant_rolls_back_subscription_order_wallet_and_renewal(
     trial_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _seed_creator(user_bid="failed-grant")
-    real_grant = trials._grant_paid_order_credits
+    real_grant = trials.grant_paid_order_credits
 
     def grant_then_reject(app: Flask, order: BillingOrder) -> bool:
         assert real_grant(app, order) is True
@@ -237,7 +237,7 @@ def test_failed_grant_rolls_back_subscription_order_wallet_and_renewal(
         assert CreditLedgerEntry.query.count() == 1
         return False
 
-    monkeypatch.setattr(trials, "_grant_paid_order_credits", grant_then_reject)
+    monkeypatch.setattr(trials, "grant_paid_order_credits", grant_then_reject)
     with pytest.raises(RuntimeError, match="trial_order_credit_grant_failed"):
         trials.bootstrap_new_creator_trial_credits(trial_app, "failed-grant")
     db.session.expire_all()

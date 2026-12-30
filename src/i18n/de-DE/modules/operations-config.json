@@ -68,7 +68,7 @@
     "baselineUnitCost": "Ausgangswert je Token",
     "effectScope": "Wirksamer Anwendungsbereich",
     "fixedBaseline": "Dies ist eine feste globale Basislinie und ändert sich nicht mit dem Standardmodell oder Modell-Multiplikator-Updates.",
-    "futureOnly": "Nur die zukünftige Nutzung ist betroffen. Historische Rechnungen werden nicht neu berechnet.",
+    "futureOnly": "Der neue Modelltarif gilt in allen Szenarien für die künftige abrechenbare Nutzung. Frühere Rechnungen werden nicht neu berechnet.",
     "intro": "Feste Referenzwerte, die zur Berechnung von Creditverbrauchsmultiplikatoren verwendet werden, nur für die Überprüfung von Operationen.",
     "tooltipAriaLabel": "Hinweise zur Tarifberechnung anzeigen",
     "ttsFactor": "TTS-Zeichenumwandlungsfaktor"

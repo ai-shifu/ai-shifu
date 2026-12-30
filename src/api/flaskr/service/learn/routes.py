@@ -414,6 +414,10 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
                         type: boolean
                         required: false
                         description: Whether to enable segmented listen-mode TTS during learning (default: false)
+                    answer_element_bid:
+                        type: string
+                        required: false
+                        description: Original interaction element for a pending answer. Cannot be combined with Ask or reload.
                     reload_generated_block_bid:
                         type: string
                         required: false
@@ -438,6 +442,16 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
         input_type = payload.get("input_type", None)
         reload_generated_block_bid = payload.get("reload_generated_block_bid", None)
         reload_element_bid = payload.get("reload_element_bid", None)
+        answer_element_bid = payload.get("answer_element_bid")
+        if "answer_element_bid" in payload and (
+            not isinstance(answer_element_bid, str)
+            or not answer_element_bid.strip()
+            or len(answer_element_bid) > 64
+            or input_type not in (None, "normal")
+            or reload_element_bid
+            or reload_generated_block_bid
+        ):
+            raise_param_error("answer_element_bid")
         listen_raw = payload.get("listen", False)
         if isinstance(listen_raw, str):
             listen = listen_raw.strip().lower() == "true"
@@ -486,6 +500,7 @@ def register_learn_routes(app: Flask, path_prefix: str = "/api/learn") -> Flask:
                 input_type=input_type,
                 reload_generated_block_bid=reload_generated_block_bid,
                 reload_element_bid=reload_element_bid,
+                answer_element_bid=answer_element_bid,
                 listen=listen,
                 learning_mode=learning_mode,
                 preview_mode=preview_mode,

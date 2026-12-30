@@ -30,17 +30,19 @@ const createPicker = async () => {
 it('shows a close icon with one accessible name after the language changes', async () => {
   const i18n = await createPicker();
   const onClose = jest.fn();
+  const onToggle = jest.fn();
   render(
     <I18nextProvider i18n={i18n}>
       <NavHeader
         showCollapseBtn={false}
         showCloseBtn
         onClose={onClose}
+        onToggle={onToggle}
       />
     </I18nextProvider>,
   );
 
-  const close = screen.getByRole('button', { name: 'Close', exact: true });
+  const close = screen.getByRole('button', { name: 'Close' });
   expect(close).not.toHaveTextContent('X');
   expect(close.querySelector('svg')).toBeInTheDocument();
   expect(
@@ -50,20 +52,18 @@ it('shows a close icon with one accessible name after the language changes', asy
 
   fireEvent.click(close);
   expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onToggle).not.toHaveBeenCalled();
 
   await act(async () => {
     await i18n.changeLanguage('fr-FR');
   });
 
-  const frenchClose = screen.getByRole('button', {
-    name: 'Fermer',
-    exact: true,
-  });
+  const frenchClose = screen.getByRole('button', { name: 'Fermer' });
   expect(frenchClose).not.toHaveTextContent('X');
   expect(
     screen.queryByRole('button', { name: 'Fermer Fermer' }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: 'Close', exact: true }),
+    screen.queryByRole('button', { name: 'Close' }),
   ).not.toBeInTheDocument();
 });

@@ -14,7 +14,7 @@ from markdownflow import InteractionParser
 from pydantic import ValidationError
 
 from .image_answers import answer_with_images
-from .legacy_protocol import render_interaction
+from .legacy_protocol import UnrepresentableInteractionError, render_interaction
 from .rewind import (
     narrated_answer,
     read_turn_learner_values,
@@ -134,12 +134,17 @@ def _project_repeated_controls(
     blocks: list[LearnGeneratedBlock],
     controls: dict[str, dict[str, LearnGeneratedElement]],
     repeated: dict[str, dict[str, str]],
+    recovered: dict[str, list[str]],
 ) -> None:
     visible: dict[tuple[str, str, str, str], dict[str, str]] = {}
     for block in blocks:
         scope = _scope(block)
         identities = controls.get(block.generated_block_bid, {})
-        question_ids = recorded_question_ids(read_turn_record(block), len(identities))
+        question_ids = recovered.get(block.generated_block_bid)
+        if question_ids is None:
+            question_ids = recorded_question_ids(
+                read_turn_record(block), len(identities)
+            )
         if (
             not block.progress_record_bid
             or question_ids is None
@@ -187,9 +192,7 @@ def project_interaction_inputs(
         if identity:
             controls.setdefault(row.generated_block_bid, {})[identity] = row
 
-    if repeated_controls is not None:
-        _project_repeated_controls(blocks, controls, repeated_controls)
-
+    recovered: dict[str, list[str]] = {}
     previous_by_scope: dict[tuple[str, str, str, str], LearnGeneratedBlock] = {}
     questions_by_scope: dict[tuple[str, str, str, str], dict[str, list[str]]] = {}
     result: dict[str, str] = {}
@@ -250,6 +253,7 @@ def project_interaction_inputs(
                     if identity not in identities:
                         identities.append(identity)
         elif len(previous_controls) <= len(pending):
+            matched_ids: list[str] = []
             for (identity, row), question in zip(
                 previous_controls.items(), pending, strict=False
             ):
@@ -263,30 +267,55 @@ def project_interaction_inputs(
                     spec = InteractionSpec.model_validate(question.get("spec"))
                     if not _matches_control(spec, row.content_text):
                         continue
-                except (ValidationError, ValueError):
+                except (ValidationError, ValueError, UnrepresentableInteractionError):
                     continue
+                matched_ids.append(question["tool_call_id"])
                 identities = questions.setdefault(question["tool_call_id"], [])
                 if identity not in identities:
                     identities.append(identity)
-        first = pending[0]
+            # Only a complete, ordered match at the next model boundary can
+            # identify an older group for hiding reissued controls on reload.
+            if previous_record is not None and "question_ids" not in previous_record:
+                before = previous_record["checkpoint"]
+                after = record["checkpoint"]
+                turn = before.get("turn")
+                if (
+                    isinstance(turn, int)
+                    and after.get("turn") == turn + 1
+                    and (
+                        "session_id" not in before
+                        or before["session_id"] == after.get("session_id")
+                    )
+                    and len(set(matched_ids)) == len(pending)
+                    and record.get("answered_question_id") in matched_ids
+                ):
+                    recovered[previous.generated_block_bid] = matched_ids
+        selected = pending[0]
+        if "answered_question_id" in record:
+            selected = next(
+                (
+                    item
+                    for item in pending
+                    if isinstance(item, dict)
+                    and item.get("tool_call_id") == record["answered_question_id"]
+                ),
+                None,
+            )
         values = read_turn_learner_values(block)
         if (
-            not isinstance(first, dict)
-            or not isinstance(first.get("tool_call_id"), str)
+            not isinstance(selected, dict)
+            or not isinstance(selected.get("tool_call_id"), str)
             or not values
         ):
             continue
-        if (
-            "answered_question_id" in record
-            and record["answered_question_id"] != first["tool_call_id"]
-        ):
-            continue
-        identities = questions.get(first.get("tool_call_id"), [])
+        identities = questions.get(selected["tool_call_id"], [])
         if not identities:
             continue
-        user_input = structured_user_input(first.get("spec"), values)
+        user_input = structured_user_input(selected.get("spec"), values)
         if user_input is None:
             continue
         for identity in identities:
             result[identity] = user_input
+    if repeated_controls is not None:
+        _project_repeated_controls(blocks, controls, repeated_controls, recovered)
     return result

@@ -19,6 +19,7 @@ export interface LessonFeedbackPopupState {
 export interface SSEParams {
   input: string | Record<string, any>;
   input_type: SSE_INPUT_TYPE;
+  answer_element_bid?: string;
   reload_generated_block_bid?: string;
   reload_element_bid?: string;
 }

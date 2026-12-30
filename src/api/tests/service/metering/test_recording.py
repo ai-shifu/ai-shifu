@@ -179,6 +179,7 @@ def test_record_tts_usage_preview_defaults_to_billable_on(metering_app: object) 
         assert parent_record is not None
         assert parent_record.usage_type == BILL_USAGE_TYPE_TTS
         assert parent_record.billable == 1
+        assert parent_record.extra is None
         assert parent_record.record_level == 0
         assert parent_record.segment_count == 1
 

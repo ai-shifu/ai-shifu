@@ -3,9 +3,9 @@ import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 import { resolveInteractionSubmission } from './interaction-user-input';
 
 /** Rendering helpers do not advance the lesson's interaction position. */
-const resolveLastActionableElementBid = (
+const resolveLastActionableElement = (
   items: ChatContentItem[],
-  debug = false,
+  lessonOnly = false,
 ) =>
   [...items]
     .reverse()
@@ -13,12 +13,32 @@ const resolveLastActionableElementBid = (
       item =>
         item?.element_bid &&
         item.element_bid !== 'loading' &&
-        (debug
+        (lessonOnly
           ? item.type === ChatContentItemType.CONTENT ||
             item.type === ChatContentItemType.INTERACTION
           : item.type !== ChatContentItemType.LIKE_STATUS &&
             item.type !== ChatContentItemType.ASK),
-    )?.element_bid || '';
+    );
+
+/** Count answered siblings too, so the last pending answer keeps its identity. */
+export const resolveSiblingBlockBid = (
+  items: ChatContentItem[],
+  elementBid?: string,
+) => {
+  const question = elementBid
+    ? items.find(item => item.element_bid === elementBid)
+    : resolveLastActionableElement(items, true);
+  const blockBid = question?.generated_block_bid;
+  if (!blockBid || question.type !== ChatContentItemType.INTERACTION) return;
+  const hasSibling = items.some(
+    item =>
+      item.type === ChatContentItemType.INTERACTION &&
+      item.generated_block_bid === blockBid &&
+      item.element_bid &&
+      item.element_bid !== question.element_bid,
+  );
+  return hasSibling ? blockBid : undefined;
+};
 
 export const requiresInteractionRewind = (
   items: ChatContentItem[],
@@ -26,7 +46,10 @@ export const requiresInteractionRewind = (
   debugRun?: { isStreaming: boolean; content: OnSendContentParams },
 ) => {
   // Keep the learner scan unchanged; Debug ignores non-lesson status rows.
-  const last = resolveLastActionableElementBid(items, Boolean(debugRun));
+  const last = resolveLastActionableElement(
+    items,
+    Boolean(debugRun),
+  )?.element_bid;
   if (last && last !== elementBid) return true;
   if (!debugRun?.isStreaming) return false;
   const previousAnswer = items.find(
@@ -49,15 +72,22 @@ export const classifyLearnerInteraction = (
     isStreaming,
     beforeSubmission,
   }: { isStreaming: boolean; beforeSubmission?: string },
-): 'continue' | 'repeat' | 'rewind' => {
-  const previous =
-    beforeSubmission ??
-    items.find(
-      item =>
-        item.element_bid === elementBid &&
-        item.type === ChatContentItemType.INTERACTION,
-    )?.user_input;
+): 'continue' | 'answer-sibling' | 'repeat' | 'rewind' => {
+  const question = items.find(
+    item =>
+      item.element_bid === elementBid &&
+      item.type === ChatContentItemType.INTERACTION,
+  );
+  const previous = beforeSubmission ?? question?.user_input;
   const submission = resolveInteractionSubmission(content);
+  if (
+    !previous?.trim() &&
+    submission.values.length &&
+    question?.generated_block_bid &&
+    question.generated_block_bid === resolveSiblingBlockBid(items)
+  ) {
+    return 'answer-sibling';
+  }
   if (previous?.trim() && submission.values.length) {
     let identical = previous.trim() === submission.userInput;
     try {
@@ -95,9 +125,11 @@ export const updateInteractionItems = (
   {
     truncateFollowingItems,
     preserveHelpers = false,
+    preserveSiblingQuestions = false,
   }: {
     truncateFollowingItems: boolean;
     preserveHelpers?: boolean;
+    preserveSiblingQuestions?: boolean;
   },
 ): { items: ChatContentItem[]; index: number } => {
   const next = [...items];
@@ -116,9 +148,24 @@ export const updateInteractionItems = (
     user_input: resolveInteractionSubmission(content).userInput,
   };
   if (truncateFollowingItems) {
+    // Rewinding an answer replaces subsequent turns. The other questions
+    // were asked together, regardless of the order in which they were answered.
+    let end = index;
+    const blockBid = next[index].generated_block_bid;
+    if (preserveSiblingQuestions && blockBid) {
+      for (let i = next.length - 1; i > index; i--) {
+        if (
+          next[i].type === ChatContentItemType.INTERACTION &&
+          next[i].generated_block_bid === blockBid
+        ) {
+          end = i;
+          break;
+        }
+      }
+    }
     const helpers = preserveHelpers
       ? next
-          .slice(index + 1)
+          .slice(end + 1)
           .filter(
             item =>
               item.parent_element_bid === elementBid &&
@@ -126,7 +173,7 @@ export const updateInteractionItems = (
                 item.type === ChatContentItemType.ASK),
           )
       : [];
-    next.length = index + 1;
+    next.length = end + 1;
     next.push(...helpers);
   }
   return { items: next, index };

@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
 from flaskr.api.markdownflow import InteractionSpec
 from flaskr.service.learn.agent.interaction_history import structured_user_input
+from flaskr.service.learn.agent.rewind import RewindUnavailableError
 from flaskr.service.learn.agent.run_agent import _turn_input
 
 _MULTI = {
@@ -36,6 +38,35 @@ def test_single_choice_plus_image_survives_execution_and_history() -> None:
     saved = json.loads(structured_user_input(spec, ["plums", "See this: " + marker]))
     assert saved["selectedValues"] == ["plums"]
     assert saved["inputText"] == "See this: " + marker
+
+
+def test_image_answer_only_uses_the_selected_pending_question() -> None:
+    marker = (
+        "![learner-image](https://images.example/learner-images/" + "b" * 32 + ".png)"
+    )
+    session = SimpleNamespace(
+        started=True,
+        pending=[
+            SimpleNamespace(
+                tool_call_id="first",
+                spec=InteractionSpec.model_validate(
+                    {"type": "text", "question": "Explain?"}
+                ),
+            ),
+            SimpleNamespace(
+                tool_call_id="second",
+                spec=InteractionSpec.model_validate(
+                    {**_MULTI, "type": "single_or_text"}
+                ),
+            ),
+        ],
+    )
+    turn = _turn_input(session, ["plums", marker], "second")
+    assert turn.id == "second"
+    assert turn.values == ["plums"]
+    assert turn.text == marker
+    with pytest.raises(RewindUnavailableError):
+        _turn_input(session, ["plums", marker], "stale")
 
 
 def test_choices_containing_commas_stay_separate_values() -> None:

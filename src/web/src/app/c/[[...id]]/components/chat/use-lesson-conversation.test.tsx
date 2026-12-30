@@ -4133,6 +4133,1032 @@ describe('useLessonConversation stream cleanup', () => {
     expect(result.current.reGenerateConfirm.open).toBe(false);
   });
 
+  const siblingQuestions = ['place', 'day', 'time'].map(key => ({
+    block_type: 'interaction',
+    element_type: 'interaction',
+    content: `?[{{${key}}} ...${key}]`,
+    generated_block_bid: 'planning-turn',
+    element_bid: key,
+    like_status: 'none',
+    user_input: '',
+  }));
+
+  it('protects the first sibling through its status check and first event', async () => {
+    mockGetLessonStudyRecord.mockResolvedValueOnce({
+      elements: siblingQuestions,
+    });
+    const status = createDeferred<{ is_running: boolean }>();
+    mockCheckIsRunning.mockReturnValueOnce(status.promise);
+    const params = buildBaseParams();
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = (key: string) =>
+      result.current.onSend({ variableName: key, inputText: key }, key);
+
+    await act(async () => {
+      send('day');
+      send('place');
+    });
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+    await act(async () => status.resolve({ is_running: false }));
+    const first = activeRun;
+    expect(first).toBeDefined();
+    await act(async () => send('place'));
+    expect(mockCheckIsRunning).toHaveBeenCalledTimes(1);
+    expect(first?.source.close).not.toHaveBeenCalled();
+    expect(params.showOutputInProgressToast).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await first?.onMessage({
+        type: SSE_OUTPUT_TYPE.TEXT_END,
+        is_terminal: true,
+      });
+      send('place');
+    });
+    expect(
+      mockGetRunMessage.mock.calls.map(call => call[3].answer_element_bid),
+    ).toEqual(['day', 'place']);
+  });
+
+  it('releases a stalled status check without sending the old answer or cancelling the retry', async () => {
+    mockGetLessonStudyRecord.mockResolvedValueOnce({
+      elements: siblingQuestions,
+    });
+    const stalled = createDeferred<{ is_running: boolean }>();
+    const retry = createDeferred<{ is_running: boolean }>();
+    mockCheckIsRunning
+      .mockReturnValueOnce(stalled.promise)
+      .mockReturnValueOnce(retry.promise);
+    const params = buildBaseParams();
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = (key: string) => {
+      result.current.onSend({ variableName: key, inputText: key }, key);
+    };
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        send('day');
+        jest.advanceTimersByTime(15000);
+      });
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      await act(async () => send('place'));
+      expect(mockCheckIsRunning).toHaveBeenCalledTimes(2);
+      expect(mockCheckIsRunning.mock.calls[0][2].aborted).toBe(true);
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'module.chat.requestFailed' }),
+      );
+      await act(async () => stalled.resolve({ is_running: false }));
+      await act(async () => send('day'));
+      expect(mockCheckIsRunning).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      await act(async () => retry.resolve({ is_running: false }));
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      expect(mockGetRunMessage.mock.calls[0][3].answer_element_bid).toBe(
+        'place',
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('cancels the pending sibling check when leaving the lesson', async () => {
+    mockGetLessonStudyRecord.mockResolvedValueOnce({
+      elements: siblingQuestions,
+    });
+    const stalled = createDeferred<{ is_running: boolean }>();
+    mockCheckIsRunning.mockReturnValueOnce(stalled.promise);
+    const params = buildBaseParams();
+    const { result, unmount } = renderHook(
+      () => useLessonConversation(params),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      result.current.onSend(
+        { variableName: 'day', inputText: 'Monday' },
+        'day',
+      );
+    });
+    unmount();
+    await act(async () => stalled.resolve({ is_running: false }));
+    expect(mockCheckIsRunning.mock.calls[0][2]?.aborted).toBe(true);
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(params.showOutputInProgressToast).not.toHaveBeenCalled();
+  });
+
+  describe('interrupted first sibling answer', () => {
+    const savedDay = JSON.stringify({
+      inputText: 'Monday',
+      selectedValues: [],
+      buttonText: '',
+    });
+    const savedHistory = {
+      elements: siblingQuestions.map(item =>
+        item.element_bid === 'day'
+          ? {
+              ...item,
+              user_input: undefined,
+              payload: { user_input: savedDay },
+            }
+          : item,
+      ),
+    };
+
+    const submitDay = async () => {
+      mockGetLessonStudyRecord.mockResolvedValue({
+        elements: siblingQuestions,
+      });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const send = (key: string, inputText: string) =>
+        act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+      const questions = () =>
+        result.current.items.filter(
+          item => item.type === ChatContentItemType.INTERACTION,
+        );
+      await send('day', 'Monday');
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+      expect(questions()[1].user_input).toBe('');
+      return { result, questions, send };
+    };
+
+    it.each(['closed', 'transport', 'timeout'])(
+      'restores a saved answer without submitting it again (%s)',
+      async outcome => {
+        if (outcome === 'timeout') jest.useFakeTimers();
+        const { result, questions, send } = await submitDay();
+        const reads = mockGetLessonStudyRecord.mock.calls.length;
+        mockGetLessonStudyRecord.mockResolvedValue(savedHistory);
+        try {
+          await act(async () => {
+            if (outcome === 'timeout') jest.advanceTimersByTime(15000);
+            else if (outcome === 'closed') activeRun?.source.close();
+            else activeRun?.onError(new Error('connection dropped'));
+          });
+        } finally {
+          if (outcome === 'timeout') jest.useRealTimers();
+        }
+        expect(questions()).toMatchObject([
+          { element_bid: 'place', user_input: '' },
+          { element_bid: 'day', user_input: savedDay },
+          { element_bid: 'time', user_input: '' },
+        ]);
+        expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 1);
+        expect(result.current.isOutputInProgress).toBe(false);
+        if (outcome !== 'timeout') expect(toast).not.toHaveBeenCalled();
+        await send('day', 'Monday');
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        expect(result.current.reGenerateConfirm.open).toBe(false);
+        await send('day', 'Tuesday');
+        expect(result.current.reGenerateConfirm.open).toBe(true);
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+        });
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+        const edit = mockGetRunMessage.mock.calls.at(-1)?.[3];
+        expect(edit).toMatchObject({
+          reload_element_bid: 'day',
+          reload_generated_block_bid: 'planning-turn',
+          input: { day: ['Tuesday'] },
+        });
+        expect(edit.answer_element_bid).toBeUndefined();
+      },
+    );
+
+    it.each(['transport', 'error', 'unavailable'])(
+      'keeps an unsaved question open after a different answer succeeds (%s)',
+      async outcome => {
+        const { result, questions, send } = await submitDay();
+        await act(async () => {
+          if (outcome === 'unavailable') {
+            mockGetLessonStudyRecord
+              .mockResolvedValueOnce({ elements: [] })
+              .mockResolvedValueOnce({ elements: [] });
+          }
+          if (outcome !== 'error') {
+            activeRun?.onError(new Error('connection dropped'));
+          } else {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.ERROR,
+              content: 'failed',
+            });
+          }
+        });
+        expect(questions()[1]).toMatchObject({
+          element_bid: 'day',
+          user_input: '',
+        });
+        if (outcome === 'transport') {
+          expect(result.current.hasRunFailed).toBe(true);
+          expect(toast).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: 'module.chat.requestFailed',
+            }),
+          );
+        }
+        expect(result.current.isOutputInProgress).toBe(false);
+        await send('place', 'Library');
+        expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+          answer_element_bid: 'place',
+          input: { place: ['Library'] },
+        });
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+            content: '',
+          });
+        });
+        expect(questions()).toMatchObject([
+          { element_bid: 'place', user_input: 'Library' },
+          { element_bid: 'day', user_input: '' },
+          { element_bid: 'time', user_input: '' },
+        ]);
+        await send('day', 'Monday');
+        expect(result.current.reGenerateConfirm.open).toBe(false);
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(3);
+        expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+          answer_element_bid: 'day',
+          input: { day: ['Monday'] },
+        });
+      },
+    );
+  });
+
+  it.each([
+    { editing: false, prefix: '' },
+    { editing: true, prefix: '' },
+    { editing: false, prefix: 'Next les' },
+  ])(
+    'recovers the next turn after a disconnect (edit=$editing, prefix=$prefix)',
+    async ({ editing, prefix }) => {
+      const group = siblingQuestions.map(item => ({
+        ...item,
+        user_input: item.element_bid === 'time' && !editing ? '' : 'old',
+      }));
+      mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: group });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'time', inputText: 'Noon' },
+          'time',
+        );
+      });
+      if (editing)
+        await act(async () => result.current.reGenerateConfirm.onConfirm());
+
+      const intro = {
+        element_type: 'text',
+        block_type: 'content',
+        generated_block_bid: 'next-turn',
+        element_bid: 'intro',
+        content: 'Next lesson question',
+        is_final: true,
+      };
+      const feedback = () =>
+        result.current.items.filter(item => item.element_bid === 'intro');
+      if (prefix) {
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: { ...intro, content: prefix, is_final: false },
+          });
+        });
+        expect(feedback()).toMatchObject([{ content: prefix }]);
+      }
+      const next = {
+        ...group[0],
+        generated_block_bid: 'next-turn',
+        element_bid: 'next',
+        user_input: '',
+      };
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [
+          group[0],
+          group[1],
+          { ...group[2], user_input: 'Noon' },
+          intro,
+          next,
+        ],
+        outline_progress_updates: [
+          {
+            outline_bid: params.outlineBid,
+            status: 'completed',
+            has_children: false,
+          },
+        ],
+      });
+      await act(async () => activeRun?.source.close());
+      expect(
+        result.current.items
+          .filter(
+            item =>
+              item.type !== ChatContentItemType.LIKE_STATUS &&
+              item.type !== ChatContentItemType.ASK,
+          )
+          .map(item => item.element_bid),
+      ).toEqual(['place', 'day', 'time', 'intro', 'next']);
+      expect(feedback()).toMatchObject([
+        { content: intro.content, is_final: true },
+      ]);
+      expect(params.lessonUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: params.outlineBid, status: 'completed' }),
+        { refreshMissingLesson: true },
+      );
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a rejected edit retryable without replacing its draft with saved text', async () => {
+    const group = siblingQuestions.map(item => ({
+      ...item,
+      user_input: 'Monday',
+    }));
+    mockGetLessonStudyRecord.mockResolvedValue({ elements: group });
+    const { result } = renderHook(
+      () => useLessonConversation(buildBaseParams()),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = () =>
+      act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'Tuesday' },
+          'day',
+        );
+      });
+    await send();
+    await act(async () => result.current.reGenerateConfirm.onConfirm());
+    const value = () =>
+      result.current.items.find(item => item.element_bid === 'day')?.user_input;
+    expect(value()).toBe('Monday');
+    await act(async () => activeRun?.onError(new Error('offline')));
+    expect(value()).toBe('Monday');
+    expect(result.current.hasRunFailed).toBe(true);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'module.chat.requestFailed' }),
+    );
+    await send();
+    expect(result.current.reGenerateConfirm.open).toBe(true);
+    await act(async () => {
+      result.current.reGenerateConfirm.onConfirm();
+      await activeRun?.onMessage({
+        type: SSE_OUTPUT_TYPE.TEXT_END,
+        is_terminal: true,
+      });
+    });
+    expect(value()).toBe('Tuesday');
+  });
+
+  it('keeps a late preview credit failure when a sibling stream closes first', async () => {
+    mockGetLessonStudyRecord.mockResolvedValue({ elements: siblingQuestions });
+    const params = { ...buildBaseParams(), previewMode: true };
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const reads = mockGetLessonStudyRecord.mock.calls.length;
+    await act(async () => {
+      result.current.onSend(
+        { variableName: 'day', inputText: 'Monday' },
+        'day',
+      );
+    });
+    await act(async () => {
+      activeRun?.source.close();
+      await Promise.resolve();
+      activeRun?.onError({
+        detail: { code: 7101, message: 'Credit unavailable' },
+      });
+    });
+    expect(
+      result.current.items.find(
+        item => item.type === ChatContentItemType.ERROR,
+      ),
+    ).toMatchObject({
+      business_code: 7101,
+      content: 'module.billing.creditInsufficient.teacher',
+    });
+    expect(toast).not.toHaveBeenCalled();
+    expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 1);
+    expect(result.current.hasRunFailed).toBe(true);
+  });
+
+  it('can retry a failed sibling after another answer succeeds', async () => {
+    mockGetLessonStudyRecord.mockResolvedValue({
+      elements: siblingQuestions,
+    });
+    const params = buildBaseParams();
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = (key: string) =>
+      act(async () => {
+        result.current.onSend({ selectedValues: ['choice'] }, key);
+      });
+    await send('place');
+    await act(async () => {
+      activeRun?.onError(new Error('network down'));
+    });
+    await send('day');
+    await act(async () => {
+      await activeRun?.onMessage({
+        type: SSE_OUTPUT_TYPE.TEXT_END,
+        is_terminal: true,
+        content: '',
+      });
+    });
+    await send('place');
+    expect(
+      mockGetRunMessage.mock.calls.map(call => call[3].answer_element_bid),
+    ).toEqual(['place', 'day', 'place']);
+    expect(result.current.reGenerateConfirm.open).toBe(false);
+  });
+
+  it.each(['delayed', 'failed', 'timeout', 'navigated', 'unmounted'])(
+    'waits for sibling history before accepting another answer (%s)',
+    async outcome => {
+      const [place, day, time] = siblingQuestions;
+      const edited = { ...place, user_input: 'Library' };
+      const history = createDeferred<{ elements: typeof siblingQuestions }>();
+      mockGetLessonStudyRecord
+        .mockResolvedValueOnce({
+          elements: [
+            { ...place, user_input: 'Park' },
+            { ...day, user_input: 'Monday' },
+            time,
+          ],
+        })
+        .mockReturnValueOnce(history.promise);
+      const params = buildBaseParams();
+      const { result, rerender, unmount } = renderHook(
+        ({ lessonId }) =>
+          useLessonConversation({ ...params, lessonId, outlineBid: lessonId }),
+        { wrapper, initialProps: { lessonId: params.lessonId } },
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const send = (key: string, inputText: string) =>
+        act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+      await send('place', edited.user_input);
+      let terminal: Promise<void> | void;
+      if (outcome === 'timeout') jest.useFakeTimers();
+      await act(async () => {
+        result.current.reGenerateConfirm.onConfirm();
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.ELEMENT,
+          content: { ...day, element_bid: 'reissued-day' },
+        });
+        terminal = activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: true,
+          content: '',
+        });
+      });
+      // The server is already idle, but the old Monday answer is still visible.
+      await send('time', 'Noon');
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      expect(result.current.isOutputInProgress).toBe(true);
+      expect(params.showOutputInProgressToast).toHaveBeenCalledTimes(1);
+      const signal = mockGetLessonStudyRecord.mock.calls.at(-1)?.[0].signal;
+      if (outcome === 'unmounted') {
+        unmount();
+        expect(signal?.aborted).toBe(true);
+        expect(toast).not.toHaveBeenCalled();
+        return;
+      }
+      if (outcome === 'timeout') {
+        try {
+          // Even a transport that ignores cancellation cannot keep the UI locked.
+          await act(async () => {
+            jest.advanceTimersByTime(15000);
+          });
+          expect(result.current.isOutputInProgress).toBe(false);
+          expect(signal?.aborted).toBe(true);
+        } finally {
+          jest.useRealTimers();
+        }
+      }
+      if (outcome === 'navigated') {
+        mockGetLessonStudyRecord.mockResolvedValueOnce({
+          elements: [{ ...day, user_input: 'Friday' }],
+        });
+        rerender({ lessonId: 'lesson-2' });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        expect(signal?.aborted).toBe(true);
+      }
+      const saved = { elements: [edited, day, time] };
+      await act(async () => {
+        if (outcome !== 'timeout')
+          history.resolve(outcome === 'failed' ? { elements: [] } : saved);
+        await terminal;
+      });
+      expect(result.current.isOutputInProgress).toBe(false);
+      const dayAnswer = () =>
+        result.current.items.find(item => item.element_bid === 'day')
+          ?.user_input;
+      if (outcome === 'navigated') {
+        expect(dayAnswer()).toBe('Friday');
+        return;
+      }
+      if (outcome === 'failed' || outcome === 'timeout') {
+        expect(result.current.hasRunFailed).toBe(true);
+        mockGetLessonStudyRecord.mockResolvedValueOnce(saved);
+      } else {
+        expect(dayAnswer()).toBe('');
+      }
+      await send('day', 'Monday');
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+      if (outcome === 'timeout') {
+        // A late read must not confirm or cancel the newer submission.
+        await act(async () => history.resolve(saved));
+        expect(dayAnswer()).toBe('');
+        expect(result.current.isOutputInProgress).toBe(true);
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+          });
+        });
+        expect(dayAnswer()).toBe('Monday');
+      }
+    },
+  );
+
+  it.each([
+    'closed',
+    'transport',
+    'error',
+    'error-without-end',
+    'timeout',
+    'navigated',
+  ])(
+    'recovers a reissued question after the edit stream is interrupted (%s)',
+    async outcome => {
+      const [place, day, time] = siblingQuestions;
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [
+          { ...place, user_input: 'Park' },
+          { ...day, user_input: 'Monday' },
+          time,
+        ],
+      });
+      const params = buildBaseParams();
+      const { result, rerender } = renderHook(
+        ({ lessonId }) =>
+          useLessonConversation({ ...params, lessonId, outlineBid: lessonId }),
+        { wrapper, initialProps: { lessonId: params.lessonId } },
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const initialReads = mockGetLessonStudyRecord.mock.calls.length;
+      const send = (key: string, inputText: string) =>
+        act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+      await send('place', 'Library');
+      if (outcome === 'timeout') jest.useFakeTimers();
+      try {
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: { ...day, element_bid: 'reissued-day' },
+          });
+          if (outcome === 'timeout') {
+            jest.advanceTimersByTime(15000);
+          } else if (outcome === 'transport') {
+            activeRun?.onError(new Error('connection dropped'));
+          } else if (outcome === 'error' || outcome === 'error-without-end') {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.ERROR,
+              content: 'failed',
+            });
+            if (outcome === 'error')
+              await activeRun?.onMessage({
+                type: SSE_OUTPUT_TYPE.TEXT_END,
+                is_terminal: true,
+                content: '',
+              });
+          } else {
+            activeRun?.source.close();
+          }
+        });
+      } finally {
+        if (outcome === 'timeout') jest.useRealTimers();
+      }
+      // Both automatic reads returned empty history. A subsequent submission
+      // must retry the read and wait for it before deciding whether to rewind.
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 2);
+      const history = createDeferred<{ elements: typeof siblingQuestions }>();
+      mockGetLessonStudyRecord.mockReturnValue(history.promise);
+      await send('day', 'Monday');
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 3);
+      // A late transport callback must not unlock or replace the active read.
+      act(() => activeRun?.onError(new Error('late close')));
+      await send('time', 'Noon');
+      expect(result.current.isOutputInProgress).toBe(true);
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 3);
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      if (outcome === 'navigated') {
+        mockGetLessonStudyRecord.mockResolvedValueOnce({
+          elements: [{ ...day, user_input: 'Friday' }],
+        });
+        rerender({ lessonId: 'lesson-2' });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+      }
+      await act(async () => {
+        history.resolve({
+          elements: [{ ...place, user_input: 'Library' }, day, time],
+        });
+      });
+      if (outcome === 'navigated') {
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        expect(
+          result.current.items.find(item => item.element_bid === 'day')
+            ?.user_input,
+        ).toBe('Friday');
+        return;
+      }
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+    },
+  );
+
+  it.each(['closed', 'transport', 'error', 'timeout'])(
+    'restores an undone answer when an edit ends before any control (%s)',
+    async outcome => {
+      const [place, day, time] = siblingQuestions;
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [
+          { ...place, user_input: 'Park' },
+          { ...day, user_input: 'Monday' },
+          time,
+        ],
+      });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const reads = mockGetLessonStudyRecord.mock.calls.length;
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'place', inputText: 'Library' },
+          'place',
+        );
+      });
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [{ ...place, user_input: 'Library' }, day, time],
+      });
+      if (outcome === 'timeout') jest.useFakeTimers();
+      try {
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+          if (outcome === 'timeout') jest.advanceTimersByTime(15000);
+          if (outcome === 'closed') activeRun?.source.close();
+          if (outcome === 'transport')
+            activeRun?.onError(new Error('disconnected'));
+          if (outcome === 'error') {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.ERROR,
+              content: 'failed',
+            });
+          }
+        });
+      } finally {
+        if (outcome === 'timeout') jest.useRealTimers();
+      }
+      expect(
+        result.current.items.find(item => item.element_bid === 'day')
+          ?.user_input,
+      ).toBe('');
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 1);
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'Monday' },
+          'day',
+        );
+      });
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+    },
+  );
+
+  it.each(['empty', 'rejected', 'timeout'])(
+    'recovers a new question after a transient history failure (%s)',
+    async failure => {
+      const answered = siblingQuestions.map(item => ({
+        ...item,
+        user_input: 'Monday',
+      }));
+      const next = {
+        ...siblingQuestions[0],
+        element_bid: 'new-question',
+        generated_block_bid: 'next-turn',
+      };
+      mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: answered });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const reads = mockGetLessonStudyRecord.mock.calls.length;
+      await act(async () => {
+        result.current.onSend(
+          { inputText: 'Tuesday', variableName: 'day' },
+          'day',
+        );
+      });
+      if (failure === 'timeout') {
+        jest.useFakeTimers();
+        mockGetLessonStudyRecord.mockReturnValueOnce(new Promise(() => {}));
+      } else if (failure === 'rejected') {
+        mockGetLessonStudyRecord.mockRejectedValueOnce(new Error('offline'));
+      } else {
+        mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: [] });
+      }
+      mockGetLessonStudyRecord.mockResolvedValue({
+        elements: [
+          answered[0],
+          { ...answered[1], user_input: 'Tuesday' },
+          answered[2],
+          next,
+        ],
+      });
+      try {
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: next,
+          });
+          const terminal = activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+            content: '',
+          });
+          if (failure === 'timeout') jest.advanceTimersByTime(15000);
+          await terminal;
+        });
+        expect(
+          result.current.items.filter(
+            item => item.element_bid === next.element_bid,
+          ),
+        ).toHaveLength(1);
+        expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 2);
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        expect(result.current.hasRunFailed).toBe(false);
+        expect(result.current.isOutputInProgress).toBe(false);
+        expect(toast).not.toHaveBeenCalled();
+      } finally {
+        if (failure === 'timeout') jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['reissued', 'retargeted', 'new', 'unavailable'])(
+    'keeps sibling identities after a multi-question edit (%s)',
+    async outcome => {
+      const answered = siblingQuestions.map(item => ({
+        ...item,
+        user_input: `old ${item.element_bid}`,
+      }));
+      mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: answered });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const initialReads = mockGetLessonStudyRecord.mock.calls.length;
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'Tuesday' },
+          'day',
+        );
+      });
+      await act(async () => {
+        result.current.reGenerateConfirm.onConfirm();
+      });
+      const prompt = {
+        ...siblingQuestions[0],
+        element_bid: 'streamed-control',
+        generated_block_bid: 'next-turn',
+        ...(outcome === 'retargeted'
+          ? { target_element_bid: 'place', is_new: false }
+          : {}),
+      };
+      const questions = () =>
+        result.current.items.filter(
+          item => item.type === ChatContentItemType.INTERACTION,
+        );
+      expect(questions().map(item => item.element_bid)).toEqual([
+        'place',
+        'day',
+        'time',
+      ]);
+      // A rewind undoes answers by submission order, not by display order.
+      const saved = [
+        outcome === 'new' ? answered[0] : siblingQuestions[0],
+        { ...siblingQuestions[1], user_input: 'Tuesday' },
+        answered[2],
+        ...(outcome === 'new' ? [prompt] : []),
+      ];
+      const records = [...saved];
+      if (outcome === 'retargeted') {
+        // Both the stream and history identify the original control explicitly.
+        records[0] = { ...prompt, element_bid: 'saved-control' };
+      }
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: outcome === 'unavailable' ? [] : records,
+      });
+      await act(async () => {
+        if (outcome === 'new') {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: {
+              element_bid: 'next-intro',
+              element_type: 'content',
+              generated_block_bid: 'next-turn',
+              content: 'A second plan',
+            },
+          });
+        }
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.ELEMENT,
+          content: prompt,
+        });
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: false,
+          content: '',
+        });
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: true,
+          content: '',
+        });
+      });
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(
+        initialReads + (outcome === 'unavailable' ? 2 : 1),
+      );
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      if (outcome === 'unavailable') {
+        expect(questions().map(item => item.element_bid)).toEqual([
+          'place',
+          'day',
+          'time',
+        ]);
+        expect(result.current.hasRunFailed).toBe(true);
+      } else {
+        expect(questions()).toMatchObject(
+          saved.map(({ element_bid, user_input }) => ({
+            element_bid,
+            user_input,
+          })),
+        );
+      }
+      if (outcome === 'reissued' || outcome === 'retargeted') {
+        await act(async () => {
+          result.current.onSend(
+            { variableName: 'place', inputText: 'Library' },
+            'place',
+          );
+        });
+        expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+          answer_element_bid: 'place',
+        });
+      }
+    },
+  );
+
+  it.each([
+    {
+      isListenMode: false,
+      previewMode: false,
+      order: ['place', 'day', 'time'],
+    },
+    { isListenMode: false, previewMode: true, order: ['time', 'day', 'place'] },
+    { isListenMode: true, previewMode: false, order: ['day', 'time', 'place'] },
+  ])(
+    'targets first answers in one turn without rewinding (listen=$isListenMode, preview=$previewMode)',
+    async ({ isListenMode, previewMode, order }) => {
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        mdflow: '',
+        elements: siblingQuestions,
+        slides: [],
+        records: [],
+      });
+      const params = { ...buildBaseParams(), previewMode, isListenMode };
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const count = mockGetRunMessage.mock.calls.length;
+      const questions = () =>
+        result.current.items.filter(
+          item => item.type === ChatContentItemType.INTERACTION,
+        );
+
+      for (const [index, key] of order.entries()) {
+        const before = questions();
+        const inputText = `my ${key}`;
+        await act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+        expect(result.current.reGenerateConfirm.open).toBe(false);
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(count + index + 1);
+        const body = mockGetRunMessage.mock.calls.at(-1)?.[3];
+        expect(body).toMatchObject({
+          input: { [key]: [inputText] },
+          answer_element_bid: key,
+        });
+        expect(body.reload_element_bid).toBeUndefined();
+        expect(body.reload_generated_block_bid).toBeUndefined();
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+            content: '',
+          });
+        });
+        expect(questions()).toEqual(
+          before.map(item =>
+            item.element_bid === key
+              ? { ...item, user_input: inputText }
+              : item,
+          ),
+        );
+      }
+      expect(params.trackEvent).not.toHaveBeenCalledWith(
+        'teacher_preview_rewind_start',
+        expect.anything(),
+      );
+      expect(
+        (params.trackEvent as jest.Mock).mock.calls.filter(
+          ([name]) => name === 'learner_run_start',
+        ),
+      ).toEqual(
+        previewMode
+          ? []
+          : order.map(() => [
+              'learner_run_start',
+              {
+                shifu_bid: 'shifu-1',
+                outline_bid: 'lesson-1',
+                learning_mode: isListenMode ? 'listen' : 'read',
+              },
+            ]),
+      );
+
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'new day' },
+          'day',
+        );
+      });
+      expect(result.current.reGenerateConfirm.open).toBe(true);
+      await act(async () => {
+        result.current.reGenerateConfirm.onConfirm();
+      });
+      const edit = mockGetRunMessage.mock.calls.at(-1)?.[3];
+      expect(edit).toMatchObject({
+        input: { day: ['new day'] },
+        reload_element_bid: 'day',
+        reload_generated_block_bid: 'planning-turn',
+      });
+      expect(edit.answer_element_bid).toBeUndefined();
+    },
+  );
+
   it.each([
     [false, 'A'],
     [false, 'B'],

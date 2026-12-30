@@ -103,6 +103,7 @@ def _lesson_events(
     stop_event: threading.Event,
     element_adapter: ListenElementRunAdapter,
     heartbeat_interval: float,
+    answer_element_bid: str | None = None,
 ) -> Generator[RunMarkdownFlowDTO | RunElementSSEMessageDTO, None, None]:
     """Produce this lesson's events: every lesson is taught by the 2.0 engine.
 
@@ -164,6 +165,7 @@ def _lesson_events(
             heartbeat_interval=heartbeat_interval,
             reload_generated_block_bid=reload_generated_block_bid,
             reload_element_bid=reload_element_bid,
+            answer_element_bid=answer_element_bid,
         )
         # Final snapshots are staged by the adapter on DONE. Adapt here so the commit and
         # readiness notification precede terminal DONE, on which the browser closes SSE.
@@ -231,7 +233,7 @@ def _lesson_events(
         # busy is something a learner can act on; being told nothing is not.
         raise_error("server.learn.agentTurnCapacity")
     except LessonNotTeachable:
-        if reload_generated_block_bid or reload_element_bid:
+        if reload_generated_block_bid or reload_element_bid or answer_element_bid:
             # A lesson with no script has no turn to take the learner back to.
             raise_error("server.learn.agentRewindUnavailable")
         app.logger.info(

@@ -46,10 +46,7 @@ from .queries import (
 from .queries import (
     load_subscription_renewal_order_by_cycle as _load_subscription_renewal_order_by_cycle,
 )
-from .subscriptions import merge_provider_metadata as _merge_provider_metadata
-from .subscriptions import (
-    sync_subscription_lifecycle_events as _sync_subscription_lifecycle_events,
-)
+from .subscriptions import merge_provider_metadata, sync_subscription_lifecycle_events
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -122,7 +119,7 @@ class BillingOrderProviderUpdateResult:
         )
 
 
-def _apply_billing_order_provider_update(
+def apply_billing_order_provider_update(
     order: BillingOrder,
     *,
     provider: str,
@@ -134,13 +131,14 @@ def _apply_billing_order_provider_update(
     failure_code: str = "",
     failure_message: str = "",
 ) -> BillingOrderProviderUpdateResult:
+    """Apply a provider event to an order and report which status change it caused."""
     result = BillingOrderProviderUpdateResult(
         previous_status=int(order.status or 0),
     )
     event_time = _extract_provider_event_time(payload)
     if provider_reference_id:
         order.provider_reference_id = provider_reference_id
-    order.metadata_json = _merge_provider_metadata(
+    order.metadata_json = merge_provider_metadata(
         existing=order.metadata_json,
         provider=provider,
         source=source,
@@ -222,10 +220,11 @@ def _can_transition_billing_order_status(
     return True
 
 
-def _map_stripe_order_status(
+def map_stripe_order_status(
     event_type: str,
     data_object: dict[str, object] | None = None,
 ) -> int | None:
+    """Map a Stripe event type to a billing order status, or None when it settles nothing."""
     if event_type == "checkout.session.completed":
         payment_status = (
             str((data_object or {}).get("payment_status") or "").strip().lower()
@@ -244,10 +243,11 @@ def _map_stripe_order_status(
     return None
 
 
-def _resolve_stripe_subscription_order_status(
+def resolve_stripe_subscription_order_status(
     order: BillingOrder,
     data_object: dict[str, object],
 ) -> int | None:
+    """Derive the status of a renewal order from the state of its Stripe subscription."""
     if order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL:
         return None
 
@@ -288,10 +288,11 @@ def _stripe_subscription_cycle_matches_renewal_order(
     return False
 
 
-def _load_billing_renewal_order_for_stripe_event(
+def load_billing_renewal_order_for_stripe_event(
     subscription_bid: str,
     data_object: dict[str, object],
 ) -> BillingOrder | None:
+    """Find the renewal order that a Stripe subscription event settles."""
     subscription_status = str(data_object.get("status") or "").strip().lower()
     current_period_start = _coerce_datetime(data_object.get("current_period_start"))
     current_period_end = _coerce_datetime(data_object.get("current_period_end"))
@@ -313,24 +314,27 @@ def _load_billing_renewal_order_for_stripe_event(
     return None
 
 
-def _extract_stripe_provider_reference(
+def extract_stripe_provider_reference(
     *,
     order: BillingOrder,
     event_type: str,
     data_object: dict[str, object],
 ) -> str:
+    """Return the checkout session id of a completed session, else the reference stored on the order."""
     reference = _normalize_bid(data_object.get("id"))
     if event_type == "checkout.session.completed" and reference.startswith("cs_"):
         return reference
     return order.provider_reference_id
 
 
-def _extract_stripe_failure_code(data_object: dict[str, object]) -> str:
+def extract_stripe_failure_code(data_object: dict[str, object]) -> str:
+    """Return the code of the last payment error in a Stripe object."""
     error_info = data_object.get("last_payment_error", {}) or {}
     return str(error_info.get("code") or "")
 
 
-def _extract_stripe_failure_message(data_object: dict[str, object]) -> str:
+def extract_stripe_failure_message(data_object: dict[str, object]) -> str:
+    """Return the message of the last payment error in a Stripe object."""
     error_info = data_object.get("last_payment_error", {}) or {}
     return str(error_info.get("message") or "")
 
@@ -372,7 +376,7 @@ def extract_stripe_paid_currency(payload: dict[str, Any]) -> str:
     return str(session.get("currency") or intent.get("currency") or "").upper()
 
 
-def _apply_billing_subscription_provider_update(
+def apply_billing_subscription_provider_update(
     app: Flask,
     subscription: BillingSubscription,
     *,
@@ -383,6 +387,7 @@ def _apply_billing_subscription_provider_update(
     source: str = "webhook",
     allow_activation: bool = True,
 ) -> bool:
+    """Apply a provider subscription event to a subscription; return whether it was applied."""
     event_time = _extract_provider_event_time(payload)
     if not _should_apply_subscription_event(subscription, event_time):
         return False
@@ -444,11 +449,11 @@ def _apply_billing_subscription_provider_update(
     if mapped_status == BILLING_SUBSCRIPTION_STATUS_PAST_DUE:
         subscription.last_failed_at = now
     subscription.updated_at = now_utc()
-    _sync_subscription_lifecycle_events(app, subscription)
+    sync_subscription_lifecycle_events(app, subscription)
     return True
 
 
-def _apply_subscription_checkout_success(
+def apply_subscription_checkout_success(
     app: Flask,
     subscription: BillingSubscription,
     *,
@@ -457,6 +462,7 @@ def _apply_subscription_checkout_success(
     event_type: str,
     source: str = "webhook",
 ) -> bool:
+    """Record a successful provider checkout on its subscription; return whether it was applied."""
     # One-time payments change entitlement only through paid-order activation.
     # In particular, future preorders and failed upgrades keep the current plan.
     if is_manual_payment_provider(provider):
@@ -496,11 +502,11 @@ def _apply_subscription_checkout_success(
     now = event_time or now_utc()
     subscription.last_renewed_at = now
     subscription.updated_at = now_utc()
-    _sync_subscription_lifecycle_events(app, subscription)
+    sync_subscription_lifecycle_events(app, subscription)
     return True
 
 
-def _apply_subscription_checkout_failure(
+def apply_subscription_checkout_failure(
     app: Flask,
     subscription: BillingSubscription,
     *,
@@ -509,6 +515,7 @@ def _apply_subscription_checkout_failure(
     payload: dict[str, object],
     source: str = "webhook",
 ) -> bool:
+    """Record a failed provider checkout on its subscription; return whether it was applied."""
     # One-time payments change entitlement only through paid-order activation.
     # In particular, future preorders and failed upgrades keep the current plan.
     if is_manual_payment_provider(provider):
@@ -530,7 +537,7 @@ def _apply_subscription_checkout_failure(
     subscription.status = BILLING_SUBSCRIPTION_STATUS_PAST_DUE
     subscription.last_failed_at = event_time or now_utc()
     subscription.updated_at = now_utc()
-    _sync_subscription_lifecycle_events(app, subscription)
+    sync_subscription_lifecycle_events(app, subscription)
     return True
 
 
@@ -560,7 +567,7 @@ def _record_subscription_provider_event(
     event_time: datetime | None,
     source: str,
 ) -> None:
-    subscription.metadata_json = _merge_provider_metadata(
+    subscription.metadata_json = merge_provider_metadata(
         existing=subscription.metadata_json,
         provider=provider,
         source=source,
@@ -601,29 +608,11 @@ def _extract_provider_event_time(payload: object) -> datetime | None:
     return None
 
 
-def _is_stripe_checkout_paid(
+def is_stripe_checkout_paid(
     session: dict[str, object],
     intent: dict[str, object] | None,
 ) -> bool:
+    """Tell whether a Stripe checkout session or its payment intent is paid."""
     if session.get("payment_status") in {"paid", "no_payment_required"}:
         return True
     return bool(intent and intent.get("status") == "succeeded")
-
-
-apply_billing_order_provider_update = _apply_billing_order_provider_update
-map_stripe_order_status = _map_stripe_order_status
-resolve_stripe_subscription_order_status = _resolve_stripe_subscription_order_status
-load_billing_renewal_order_for_stripe_event = (
-    _load_billing_renewal_order_for_stripe_event
-)
-extract_stripe_provider_reference = _extract_stripe_provider_reference
-extract_stripe_failure_code = _extract_stripe_failure_code
-extract_stripe_failure_message = _extract_stripe_failure_message
-resolve_stripe_paid_amount = extract_stripe_paid_amount
-resolve_stripe_paid_currency = extract_stripe_paid_currency
-apply_billing_subscription_provider_update = _apply_billing_subscription_provider_update
-apply_subscription_checkout_success = _apply_subscription_checkout_success
-apply_subscription_checkout_failure = _apply_subscription_checkout_failure
-coerce_datetime = _coerce_datetime
-is_stripe_checkout_paid = _is_stripe_checkout_paid
-normalize_bid = _normalize_bid

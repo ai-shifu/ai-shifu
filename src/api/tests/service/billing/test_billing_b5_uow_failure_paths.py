@@ -104,13 +104,13 @@ def test_trial_bootstrap_enqueues_notification_only_after_commit(
 
     monkeypatch.setattr(trials, "_bootstrap_trial_subscription", failing_bootstrap)
     with app.app_context(), pytest.raises(RuntimeError, match="bootstrap boom"):
-        trials._bootstrap_new_creator_trial_credits(app, creator_bid)
+        trials.bootstrap_new_creator_trial_credits(app, creator_bid)
     assert seen == []
 
     # Clean run: the notification is enqueued exactly once, after the commit.
     monkeypatch.setattr(trials, "_bootstrap_trial_subscription", lambda *_a, **_k: None)
     with app.app_context():
-        trials._bootstrap_new_creator_trial_credits(app, creator_bid)
+        trials.bootstrap_new_creator_trial_credits(app, creator_bid)
     assert seen == [creator_bid]
 
 

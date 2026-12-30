@@ -11,11 +11,13 @@ from uuid import uuid4
 import pytest
 from flaskr.dao import db
 from flaskr.service.billing import (
-    checkout,
     notifications,
+    order_sync,
+    provider_event_lookups,
     provider_state,
     renewal,
     serializers,
+    subscription_repairs,
     subscriptions,
     trials,
 )
@@ -197,7 +199,7 @@ def test_topup_credits_expire_only_with_a_live_subscription(
     with app.app_context():
         plan = _seed_subscription(status)
 
-        found = subscriptions._load_topup_expiry_subscription_for_bucket(
+        found = subscription_repairs._load_topup_expiry_subscription_for_bucket(
             plan.creator_bid,
             bucket_effective_from=now_utc(),
             bucket_effective_to=None,
@@ -229,7 +231,7 @@ def test_failed_stripe_subscription_event_finds_only_an_unsettled_renewal_order(
     with app.app_context():
         order = _seed_renewal_order(status)
 
-        found = provider_state._load_billing_renewal_order_for_stripe_event(
+        found = provider_state.load_billing_renewal_order_for_stripe_event(
             order.subscription_bid, {"status": stripe_status}
         )
 
@@ -266,7 +268,7 @@ def test_paid_stripe_subscription_event_finds_only_an_unsettled_order_of_its_cyc
         db.session.add(other_cycle)
         db.session.commit()
 
-        found = provider_state._load_billing_renewal_order_for_stripe_event(
+        found = provider_state.load_billing_renewal_order_for_stripe_event(
             order.subscription_bid,
             {
                 "status": stripe_status,
@@ -352,7 +354,7 @@ def test_provider_reference_type_follows_the_payment_provider(
         payment_provider=provider, order_type=order_type, metadata_json=metadata
     )
 
-    assert checkout._resolve_billing_order_provider_reference_type(order) == expected
+    assert order_sync._resolve_billing_order_provider_reference_type(order) == expected
 
 
 @pytest.mark.parametrize(
@@ -382,7 +384,7 @@ def test_stripe_checkout_session_event_finds_only_a_stripe_order(
         db.session.add(order)
         db.session.commit()
 
-        found = checkout._load_billing_order_for_stripe_event(
+        found = provider_event_lookups.load_billing_order_for_stripe_event(
             bill_order_bid="", data_object={"id": session_id}
         )
 
@@ -409,7 +411,7 @@ def test_stripe_event_without_a_checkout_session_id_finds_no_order(app: Flask) -
         db.session.commit()
 
         assert (
-            checkout._load_billing_order_for_stripe_event(
+            provider_event_lookups.load_billing_order_for_stripe_event(
                 bill_order_bid="", data_object={"id": reference_id}
             )
             is None

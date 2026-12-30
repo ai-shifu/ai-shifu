@@ -28,9 +28,9 @@ from .consts import (
     CREDIT_SOURCE_TYPE_MANUAL,
     CREDIT_SOURCE_TYPE_USAGE,
 )
+from .credit_grant_windows import load_effective_topup_subscription
 from .models import CreditLedgerEntry, CreditWallet, CreditWalletBucket
 from .queries import load_ledger_entry_by_idempotency_key
-from .subscriptions import load_effective_topup_subscription
 from .wallets import persist_credit_wallet_snapshot, sync_credit_bucket_status
 
 if TYPE_CHECKING:

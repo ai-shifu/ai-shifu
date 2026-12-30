@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from flaskr.dao import db
 from flaskr.util.datetime import now_utc
 from sqlalchemy import (
@@ -20,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import BIGINT
 
 from .consts import (
+    BILL_USAGE_SCENE_PROD,
     BILLING_CAMPAIGN_PROVIDER_DISCOUNT_STATUS_ACTIVE,
     BILLING_CAMPAIGN_PROVIDER_DISCOUNT_STATUS_DRAFT,
     BILLING_DOMAIN_BINDING_STATUS_PENDING,
@@ -42,6 +45,9 @@ from .consts import (
     CREDIT_ROUNDING_MODE_CEIL,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
 )
+
+if TYPE_CHECKING:
+    from flask_sqlalchemy.query import Query
 
 CREDIT_NUMERIC = Numeric(20, 10)
 
@@ -2102,6 +2108,14 @@ class CreditUsageRate(BillingTableMixin, db.Model):
         default=CREDIT_USAGE_RATE_STATUS_ACTIVE,
         comment="Credit usage rate status code",
     )
+
+    @classmethod
+    def shared_query(cls) -> Query[CreditUsageRate]:
+        """Read the single price catalog stored in the existing PROD rows.
+
+        Keep other rows intact. A request's scene never selects a price.
+        """
+        return cls.query.filter(cls.usage_scene == BILL_USAGE_SCENE_PROD)
 
 
 class BillingRenewalEvent(BillingTableMixin, db.Model):

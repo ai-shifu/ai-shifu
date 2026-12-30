@@ -68,7 +68,7 @@
     "baselineUnitCost": "单词元基准",
     "effectScope": "生效范围",
     "fixedBaseline": "该基准为全局固定值，不随默认模型和模型倍率调整而变化",
-    "futureOnly": "仅影响后续新产生的用量，历史账单不回算",
+    "futureOnly": "模型费率调整后，各场景新增的可计费用量统一按新费率结算，历史账单不重算。",
     "intro": "当前系统用于计算消耗倍率的固定参考值，仅供运营配置时核对。",
     "tooltipAriaLabel": "查看费率参考",
     "ttsFactor": "TTS 字符折算系数"

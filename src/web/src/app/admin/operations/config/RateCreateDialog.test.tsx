@@ -116,8 +116,6 @@ const rateRow = (overrides: Partial<RateRow>): RateRow =>
     model: 'qwen/deepseek-v4-flash',
     rate_model: 'deepseek-v4-flash',
     display_name: 'DeepSeek V4 Flash',
-    usage_scene: 'production',
-    usage_scene_code: 7411,
     billing_metric: 'llm_output_tokens',
     billing_metric_code: 7453,
     unit_size: 1,

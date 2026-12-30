@@ -559,7 +559,7 @@ v1 冻结 bucket 规则：
 
 ### 3.7 `credit_usage_rates`
 
-角色：费率真相源；不是账本；不是报表表。
+模型计价和估价使用这张费率表。已扣积分以账本记录为准。
 
 | 字段名 | SQL/ORM 类型 | 约束/默认值/索引 | 状态/类型说明 | DB Comment(English) | 说明(中文) |
 | --- | --- | --- | --- | --- | --- |
@@ -567,7 +567,7 @@ v1 冻结 bucket 规则：
 | `usage_type` | `SmallInteger` | `not null, index=True` | `1101=LLM; 1102=TTS` | `Usage type code` | usage 类型 |
 | `provider` | `String(32)` | `not null, default="", index=True` | provider 名称，可允许 `*` 作为 wildcard | `Provider name` | provider |
 | `model` | `String(100)` | `not null, default="", index=True` | model 名称，可允许 `*` 作为 wildcard | `Provider model` | 模型名 |
-| `usage_scene` | `SmallInteger` | `not null, index=True` | `1201=debug; 1202=preview; 1203=production` | `Usage scene code` | 场景编码 |
+| `usage_scene` | `SmallInteger` | `not null`，参与原有联合索引 | `1201=debug`、`1202=preview`、`1203=production` | `Usage scene code` | 保留原字段，统一价目表使用 1203 的记录 |
 | `billing_metric` | `SmallInteger` | `not null, index=True` | `7451=llm_input_tokens; 7452=llm_cache_tokens; 7453=llm_output_tokens; 7454=tts_request_count; 7455=tts_output_chars; 7456=tts_input_chars` | `Billing metric code` | 计费 metric |
 | `unit_size` | `Integer` | `not null, default=1` | 计费单位分母，如 `1000 tokens` | `Billing unit size` | 费率分母 |
 | `credits_per_unit` | `Numeric(20,10)` | `not null, default=0` | 每个计费单位对应积分 | `Credits per unit` | 单位积分消耗 |
@@ -590,28 +590,24 @@ v1 冻结 bucket 规则：
 
 本表职责与边界：
 
-- LLM 默认要求同一 provider/model/scene 至少配置三条 metric：`7451/7452/7453`
-- TTS 默认只启用一种主 metric：`7454` 或 `7455`
-- 如果找不到精确 model，可按 `model="*"` 或 `provider="*"` fallback
-- 当前 bootstrap seed 使用 `provider="*"`、`model="*"` 的 wildcard 费率，并先以 `0.0000000000` 占位；待费率规则冻结后替换为正式值
+- 同一供应商、模型、用量类型和计费项共用一套按时间生效的费率。运营后台只维护这套价格。费率接口不再返回 `usage_scene` 和 `usage_scene_code`。
+- 新增用量、延迟结算和历史重算均按 `bill_usage.created_at` 选择有效费率。生效区间包含起点，不包含终点，未设置终点的费率持续生效。估价使用估价时刻。
+- `bill_usage.usage_scene`、账本元数据和日报保留实际使用场景。计费资格、付款主体、`billable`、状态和分段规则保持不变。
+- 已有扣款以原流水为准，重复结算不会再扣款。重建用量日报时，已结算的用量保留原计费项、数量和实际扣款。若旧流水缺少模型用量明细，仅补记用量发生时费率有效且应扣为零的 token 数。已计入输入的缓存不重复统计。待结算用量按发生时的费率确定计费项，实际扣款暂记为零。
+- 保留费率表的原结构、索引和已有数据。读写统一费率时固定使用原 PROD（1203）记录，不按请求的场景选价。DEBUG 和 PREVIEW 的旧价格保留在原表中，后台改价不会修改它们。缺少精确价格时仅匹配同一时段的 PROD 通配价格。
+- 本次发布无需数据库迁移，也无需在已有站点重新初始化费率。
 
-v1 冻结 scene/provider/model/metric 矩阵：
-
-- 三个计费 scene 固定全部进入 creator billing：`production(1203)`、`preview(1202)`、`debug(1201)` 都允许 admission 和 settlement，不再存在“debug 固定免计费”的常量例外
-- LLM 费率矩阵固定为每个 scene 都需要 3 个独立 metric：
+- LLM 分三项计价
   - `7451=llm_input_tokens`
   - `7452=llm_cache_tokens`
   - `7453=llm_output_tokens`
-- TTS 费率矩阵固定为每个 scene 只启用 1 个主扣费 metric，结算优先级固定为：
-  - 先尝试 `7454=tts_request_count`
-  - 若当前 scene/provider/model 没有激活的 `tts_request_count` 费率，再回退到 `7455=tts_output_chars`
-  - 若仍未命中，再回退到 `7456=tts_input_chars`
+- TTS 只启用一个主扣费 metric，依次匹配以下项目
+  - 按次（`7454=tts_request_count`）、输出字符（`7455=tts_output_chars`）、输入字符（`7456=tts_input_chars`）依次匹配。只有该项用量为零或没有生效费率时，才尝试下一项。
+  - 已启用的零价和舍入后为零的金额都有效。保留该计费项及零金额，不根据费率 ID 判断是否免费。课程预估与实际结算共用这一规则。
+  - 旧站原有的按次通配费率继续生效，包括已启用的零价。若要切换到按字符计费，先确认按次费率的覆盖范围，在切换时刻结束对应按次费率的生效区间。只修改字符价不会替代生效中的按次价。
   - 单条 TTS usage 最终只允许落 1 个主 metric，避免按次和按字数重复计费
 - provider/model 的费率匹配优先级固定为：`provider=exact + model=exact` > `provider=exact + model=*` > `provider=* + model=exact` > `provider=* + model=*`
-- 当前批次的 bootstrap seed 继续为每个 scene 预置 wildcard 默认行：
-  - LLM：每个 scene 3 条 `*/*` 默认 rate
-  - TTS：每个 scene 1 条 `tts_request_count` 的 `*/*` 默认 rate
-- v1 允许按 provider/model 增加精确覆盖费率，但不新增 scene 级特殊结算逻辑；`production`、`preview`、`debug` 仅通过 `credit_usage_rates` 配置差异体现成本差异
+- 新库预置三条启用的 LLM 通配费率和一条停用的 TTS 按次通配费率，沿用原 PROD 费率 ID。这样新站配置字符价后即可使用。重复初始化只补缺失费率，保留已有价格、启用状态和生效区间。
 
 ### 3.8 `bill_renewal_events`
 
@@ -801,9 +797,23 @@ v1 的改造要求：
   - `queries.py`
   - `serializers.py`
   - `read_models.py`
+  - `admin_ledger_adjustments.py`
+  - `admin_entitlement_grants.py`
   - `checkout.py`
+  - `checkout_pricing.py`
+  - `checkout_replacement.py`
+  - `provider_checkout.py`
+  - `provider_snapshots.py`
+  - `order_expiry.py`
+  - `order_sync.py`
+  - `refunds.py`
   - `subscriptions.py`
+  - `subscription_activation.py`
+  - `paid_order_grants.py`
+  - `credit_grant_windows.py`
+  - `subscription_repairs.py`
   - `provider_state.py`
+  - `provider_event_lookups.py`
   - `webhooks.py`
   - `trials.py`
   - `settlement.py`
@@ -834,8 +844,8 @@ v1 的改造要求：
 - 当前实现中，`bill_daily_usage_metrics`、`bill_daily_ledger_summary` 已由 `src/api/flaskr/service/billing/models.py` 和 `src/api/migrations/versions/b114d7f5e2c1_add_billing_core_phase.py` 落地；其中 usage / ledger 两条日报表都已由 `src/api/flaskr/service/billing/daily_aggregates.py` 和 `src/api/flaskr/service/billing/tasks.py` 补齐 `stat_date + creator_bid` 维度的重算任务，增量窗口按 `day_start -> min(now, day_end)` 回填，`finalize=true` 时会重算整天窗口；`billing.finalize_daily_ledger_summary` 已通过 Celery beat 默认每天 01:30 finalize 前一自然日 ledger summary；同时 `rebuild_daily_aggregates` 已支持按 `creator_bid + date window` 全量重算 usage / ledger 报表，若再传 `shifu_bid`，则只重算 usage 报表并跳过 ledger summary，因为 `bill_daily_ledger_summary` 本身不含 `shifu_bid` 维度
 - 当前实现中，`src/api/flaskr/service/billing/renewal.py` 已落地 renewal executor：`bill_renewal_events` 通过 `pending/failed -> processing` compare-and-set 抢占；未来排期会释放回 `pending`；`cancel_effective`、`downgrade_effective`、`expire` 会直接推进 `bill_subscriptions` 并把事件标记为 `succeeded`
 - 当前实现中，`renewal/retry/reconcile` 已复用同一条 renewal order 补偿链路：`subscription_renewal` 订单会写入 `bill_orders.metadata.provider_reference_type=subscription` 与 `renewal_cycle_*` 周期快照，`POST /billing/orders/{bill_order_bid}/sync`、`billing.retry_failed_renewal` 和 Stripe `customer.subscription.updated` webhook 都会围绕这笔 renewal order 做 paid/failed 状态推进与幂等 grant
-- 当前实现中，billing checkout / webhook / sync 编排已分别落在 `src/api/flaskr/service/billing/checkout.py`、`src/api/flaskr/service/billing/webhooks.py`、`src/api/flaskr/service/billing/provider_state.py`，并且只通过 shared `src/api/flaskr/service/order/payment_providers/` adapter 暴露的接口访问 Stripe / Pingxx；`src/api/flaskr/service/billing/funcs.py` 仅保留兼容导出层
-- 当前实现中，subscription lifecycle 已由 `src/api/flaskr/service/billing/subscriptions.py` 维护：`subscription_start/subscription_upgrade/subscription_renewal` 的 paid apply 会推进 `bill_subscriptions` 周期字段，并同步维护 `bill_renewal_events`
+- 当前实现中，billing checkout / webhook / sync / refund 编排已分别落在 `src/api/flaskr/service/billing/checkout.py`（下单与续付，配合 `checkout_pricing.py`、`checkout_replacement.py`、`provider_checkout.py`）、`src/api/flaskr/service/billing/webhooks.py`、`src/api/flaskr/service/billing/order_sync.py`、`src/api/flaskr/service/billing/refunds.py`、`src/api/flaskr/service/billing/provider_state.py`，并且只通过 shared `src/api/flaskr/service/order/payment_providers/` adapter 暴露的接口访问 Stripe / Pingxx；`src/api/flaskr/service/billing/funcs.py` 仅保留兼容导出层
+- 当前实现中，subscription lifecycle 已由 `src/api/flaskr/service/billing/subscriptions.py` 维护（取消、恢复、续费订单与 `bill_renewal_events`）：`subscription_start/subscription_upgrade/subscription_renewal` 的 paid apply 由 `src/api/flaskr/service/billing/subscription_activation.py` 推进 `bill_subscriptions` 周期字段，积分发放在 `src/api/flaskr/service/billing/paid_order_grants.py`
 - 当前实现中，`bill_usage -> credit_ledger_entries` 的多维度结算 helper 已由 `src/api/flaskr/service/billing/settlement.py` 落地；`billing.settle_usage` task entrypoint 已由 `src/api/flaskr/service/billing/tasks.py` 提供，`record_llm_usage` / `record_tts_usage` 会在 billable 的 root usage 落库后投递该异步入口，Celery app factory、worker/beat 基础设施和 creator 维度串行化仍留在后续任务
 - 当前实现中，`credit_wallet_buckets` 已承担 source bucket snapshot：paid grant 会按 order type 创建 `subscription` / `topup` bucket，wallet 总余额与冻结余额会从 bucket 表重算，consume 结算会把扣空 bucket 推进到 `exhausted`
 - 当前实现中，topup bucket / ledger 仍可能携带 subscription-window 字段；这些字段只能视为可消费资格窗口，不表示积分包所有权过期。产品规则是积分包积分不过期，订阅失效时只是冻结/不可消耗，恢复有效套餐后解冻/恢复可消耗；bucket expiration 不会把 topup bucket 迁移为 ownership expired，续订或恢复套餐会把 topup 可消费窗口重新对齐到当前套餐周期

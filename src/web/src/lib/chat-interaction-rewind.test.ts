@@ -25,6 +25,26 @@ const items: ChatContentItem[] = [
   { element_bid: 'later', type: T.CONTENT, content: 'Old result' },
 ];
 
+it('only treats unanswered questions in the active multi-question turn as siblings', () => {
+  const first = { ...items[1], generated_block_bid: 'turn', user_input: '' };
+  const last = { ...items[2], generated_block_bid: 'turn' };
+  const classify = (list: ChatContentItem[]) =>
+    classifyLearnerInteraction(
+      list,
+      'q1',
+      { selectedValues: ['B'] },
+      { isStreaming: false },
+    );
+  expect(classify([first, last])).toBe('answer-sibling');
+  expect(classify([first, last, items[3]])).toBe('rewind');
+  expect(classify([first, { ...last, generated_block_bid: 'later' }])).toBe(
+    'rewind',
+  );
+  expect(classify([first])).toBe('continue');
+  expect(classify([{ ...first, user_input: 'A' }, last])).toBe('rewind');
+  expect(classify([{ ...first, user_input: 'B' }, last])).toBe('repeat');
+});
+
 it('only suppresses a multi-select repeat when the choice order matches', () => {
   const question = {
     ...items[1],
@@ -142,6 +162,37 @@ it('ignores helper rows when detecting an earlier answer and preserves helpers o
       truncateFollowingItems: true,
     }).items,
   ).toHaveLength(2);
+});
+
+it('preserves helpers exactly once when they straddle a sibling question', () => {
+  const helper = {
+    element_bid: 'like',
+    parent_element_bid: 'q1',
+    type: T.LIKE_STATUS,
+  };
+  const ask = { element_bid: 'ask', parent_element_bid: 'q1', type: T.ASK };
+  const result = updateInteractionItems(
+    [
+      { ...items[1], generated_block_bid: 'turn' },
+      helper,
+      { ...items[2], generated_block_bid: 'turn' },
+      ask,
+      items[3],
+    ],
+    { selectedValues: ['B'] },
+    'q1',
+    {
+      truncateFollowingItems: true,
+      preserveHelpers: true,
+      preserveSiblingQuestions: true,
+    },
+  );
+  expect(result.items.map(item => item.element_bid)).toEqual([
+    'q1',
+    'like',
+    'q2',
+    'ask',
+  ]);
 });
 
 it('preserves the learner scan while Debug ignores business-error rows', () => {

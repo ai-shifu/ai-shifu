@@ -47,7 +47,6 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     Decimal,
     StripeOrder,
     apply_billing_subscription_provider_update,
-    billing_subscriptions_module,
     calculate_self_managed_billing_cycle_end,
     dao,
     datetime,
@@ -57,6 +56,11 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     sync_subscription_lifecycle_events,
     timedelta,
     to_utc_iso,
+)
+from tests.service.billing.module_patches import (
+    patch_order_payment_provider,
+    patch_subscription_clock,
+    patch_subscription_datetime,
 )
 
 if TYPE_CHECKING:
@@ -194,14 +198,12 @@ class TestBillingWriteRoutesSubscriptionLifecycle:
         bill_order_bid = checkout["data"]["bill_order_bid"]
 
         # Reopening asks Alipay first; the code is reused only while payable.
-        from flaskr.service.billing import checkout as billing_checkout
         from flaskr.service.order.payment_providers.base import (
             PaymentNotificationResult,
         )
 
-        monkeypatch.setattr(
-            billing_checkout,
-            "get_payment_provider",
+        patch_order_payment_provider(
+            monkeypatch,
             lambda _name: SimpleNamespace(
                 sync_reference=lambda *, provider_reference, **_kwargs: (
                     PaymentNotificationResult(
@@ -1045,12 +1047,8 @@ class TestBillingWriteRoutesSubscriptionLifecycle:
                     return frozen_now.replace(tzinfo=tz)
                 return frozen_now
 
-        monkeypatch.setattr(billing_subscriptions_module, "datetime", FrozenDateTime)
-        monkeypatch.setattr(
-            billing_subscriptions_module,
-            "now_utc",
-            lambda: datetime(2026, 4, 24, 10, 0, 0),
-        )
+        patch_subscription_datetime(monkeypatch, FrozenDateTime)
+        patch_subscription_clock(monkeypatch, lambda: datetime(2026, 4, 24, 10, 0, 0))
 
         with app.app_context():
             subscription = BillingSubscription(

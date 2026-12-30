@@ -12,6 +12,7 @@ import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { Maximize2 } from 'lucide-react';
 import { getDocumentFullscreenElement } from '@/lib/browser-fullscreen';
+import { resolveSiblingBlockBid } from '@/lib/chat-interaction-rewind';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarImage } from '@/components/ui/Avatar';
 import { LoadingDots } from '@/components/loading';
@@ -668,6 +669,7 @@ const buildSlideElementList = ({
   let hasResolvedFirstContentType = false;
   let hasLeadingTextContentElement = false;
   const elementList: ListenSlideElement[] = [];
+  const siblingBlockBid = resolveSiblingBlockBid(items);
 
   items.forEach(item => {
     if (item.type === ChatContentItemType.CONTENT) {
@@ -734,7 +736,9 @@ const buildSlideElementList = ({
     const question = item.payload?.interaction_question;
     const trimmedQuestion = typeof question === 'string' ? question.trim() : '';
     const isLatestEditable =
-      lastItemIsInteraction && item.element_bid === lastInteractionBid;
+      lastItemIsInteraction &&
+      (item.element_bid === lastInteractionBid ||
+        (siblingBlockBid && item.generated_block_bid === siblingBlockBid));
     const askList = askListByAnchorElementBid.get(item.element_bid);
 
     sequenceNumber += 1;
@@ -1492,7 +1496,9 @@ const ListenModeSlideRenderer = ({
       const submittedValue = content.images?.length
         ? JSON.stringify(content)
         : resolveInteractionSubmission(submission).userInput;
-      if (submittedValue) {
+      // A sibling edit can undo this answer. Follow the conversation's
+      // optimistic and saved values so a slide-local copy cannot restore it.
+      if (submittedValue && !resolveSiblingBlockBid(items, blockBid)) {
         setInteractionInputMap(prev => ({
           ...prev,
           [blockBid]: submittedValue,
@@ -1501,7 +1507,7 @@ const ListenModeSlideRenderer = ({
 
       onSend?.(submission, blockBid);
     },
-    [disableInteractionEdits, onSend, imagesUploading],
+    [disableInteractionEdits, onSend, imagesUploading, items],
   );
 
   const handleMobileAskToggle = useCallback(() => {

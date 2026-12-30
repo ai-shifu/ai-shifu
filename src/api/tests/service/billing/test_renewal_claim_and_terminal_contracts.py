@@ -194,7 +194,7 @@ def test_lost_claim_does_not_commit_stale_subscription_cancellation(
         db.session.add(event)
         db.session.commit()
         event_id = event.id
-        original_loader = renewal._load_subscription_by_bid
+        original_loader = renewal.load_subscription_by_bid
         raced: list[int] = []
 
         def concurrent_worker_claim(subscription_bid: str) -> object:
@@ -218,7 +218,7 @@ def test_lost_claim_does_not_commit_stale_subscription_cancellation(
             return subscription
 
         monkeypatch.setattr(
-            renewal, "_load_subscription_by_bid", concurrent_worker_claim
+            renewal, "load_subscription_by_bid", concurrent_worker_claim
         )
         result = renewal.run_billing_renewal_event(
             app, renewal_event_bid=event.renewal_event_bid

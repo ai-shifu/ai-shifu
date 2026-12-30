@@ -68,7 +68,7 @@ reported account or all five confirmed affected accounts.
 ## Context and Orientation
 
 Subscription credit grants are orchestrated in
-`src/api/flaskr/service/billing/subscriptions.py`. Start and upgrade grants call
+`src/api/flaskr/service/billing/paid_order_grants.py`. Start and upgrade grants call
 the shared realignment helper in
 `src/api/flaskr/service/billing/cycle_state_transitions.py`. Bucket runtime
 classification and subscription-dependency semantics live in

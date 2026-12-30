@@ -9,7 +9,6 @@ from flaskr.dao import db, retry_on_deadlock, uow
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_utc_iso
 
-from .checkout import sync_billing_order
 from .consts import (
     BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
     BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
@@ -51,6 +50,7 @@ from .cycles import (
     calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
 )
 from .models import BillingOrder, BillingRenewalEvent, BillingSubscription
+from .order_sync import sync_billing_order
 from .payment_policy import is_manual_payment_provider
 from .preorders import (
     is_preorder_order as _is_preorder_order,
@@ -62,7 +62,11 @@ from .primitives import normalize_bid as _normalize_bid
 from .queries import (
     extract_resolved_order_cycle_start_at as _extract_resolved_order_cycle_start_at,
 )
-from .queries import load_billing_order_by_bid
+from .queries import (
+    load_billing_order_by_bid,
+    load_latest_subscription_renewal_order,
+    load_subscription_by_bid,
+)
 from .queries import (
     load_billing_product_by_bid as _load_billing_product_by_bid,
 )
@@ -85,23 +89,11 @@ from .renewal_event_transitions import (
     release_renewal_event as _release_renewal_event,
 )
 from .reserved_renewal_activation import IncompleteReservedGrantActivationError
-from .subscriptions import (
-    activate_subscription_for_paid_order as _activate_subscription_for_paid_order,
-)
+from .subscription_activation import activate_subscription_for_paid_order
 from .subscriptions import (
     ensure_subscription_renewal_order,
-)
-from .subscriptions import (
-    is_paid_referral_invitation_renewal as _is_paid_referral_invitation_renewal,
-)
-from .subscriptions import (
-    load_latest_subscription_renewal_order as _load_latest_subscription_renewal_order,
-)
-from .subscriptions import (
-    load_subscription_by_bid as _load_subscription_by_bid,
-)
-from .subscriptions import (
-    sync_subscription_lifecycle_events as _sync_subscription_lifecycle_events,
+    is_paid_referral_invitation_renewal,
+    sync_subscription_lifecycle_events,
 )
 from .wallets import _expire_credit_wallet_buckets_in_session
 
@@ -478,7 +470,7 @@ def _execute_cancel_effective(
     now: datetime,
 ) -> RenewalEventResult:
     with unit_of_work():
-        subscription = _load_subscription_by_bid(event.subscription_bid)
+        subscription = load_subscription_by_bid(event.subscription_bid)
         if subscription is None:
             _fail_renewal_event(event, now=now, error="subscription_not_found")
             return _result_from_event("failed", event)
@@ -497,7 +489,7 @@ def _execute_cancel_effective(
         subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCELED
         subscription.updated_at = now
         db.session.add(subscription)
-        _sync_subscription_lifecycle_events(app, subscription)
+        sync_subscription_lifecycle_events(app, subscription)
         _complete_renewal_event(event, now=now)
         return _result_from_event("applied", event, subscription_status="canceled")
 
@@ -509,7 +501,7 @@ def _execute_expire_subscription(
     now: datetime,
 ) -> RenewalEventResult:
     with unit_of_work():
-        subscription = _load_subscription_by_bid(event.subscription_bid)
+        subscription = load_subscription_by_bid(event.subscription_bid)
         boundary_at = event.scheduled_at or (
             subscription.current_period_end_at if subscription is not None else None
         )
@@ -548,7 +540,7 @@ def _execute_expire_subscription(
                 boundary_at=boundary_at,
             )
             try:
-                activated = _activate_subscription_for_paid_order(
+                activated = activate_subscription_for_paid_order(
                     app,
                     paid_renewal_order,
                     subscription=subscription,
@@ -597,7 +589,7 @@ def _execute_expire_subscription(
         subscription.status = BILLING_SUBSCRIPTION_STATUS_EXPIRED
         subscription.updated_at = now
         db.session.add(subscription)
-        _sync_subscription_lifecycle_events(app, subscription)
+        sync_subscription_lifecycle_events(app, subscription)
         _complete_renewal_event(event, now=now)
         return _result_from_event("applied", event, subscription_status="expired")
 
@@ -609,7 +601,7 @@ def _execute_downgrade_effective(
     now: datetime,
 ) -> RenewalEventResult:
     with unit_of_work():
-        subscription = _load_subscription_by_bid(event.subscription_bid)
+        subscription = load_subscription_by_bid(event.subscription_bid)
         if subscription is None:
             _fail_renewal_event(event, now=now, error="subscription_not_found")
             return _result_from_event("failed", event)
@@ -634,7 +626,7 @@ def _execute_downgrade_effective(
                 boundary_at=boundary_at,
             )
             try:
-                activated = _activate_subscription_for_paid_order(
+                activated = activate_subscription_for_paid_order(
                     app,
                     paid_renewal_order,
                     subscription=subscription,
@@ -680,7 +672,7 @@ def _execute_downgrade_effective(
         subscription.next_product_bid = ""
         subscription.updated_at = now
         db.session.add(subscription)
-        _sync_subscription_lifecycle_events(app, subscription)
+        sync_subscription_lifecycle_events(app, subscription)
         _complete_renewal_event(event, now=now)
         return _result_from_event(
             "applied", event, product_bid=subscription.product_bid
@@ -729,7 +721,7 @@ def _load_paid_renewal_order_for_cycle(
             preorder_order is not None
             and int(preorder_order.status or 0) == BILLING_ORDER_STATUS_PAID
             and (
-                exact_order is None or _is_paid_referral_invitation_renewal(exact_order)
+                exact_order is None or is_paid_referral_invitation_renewal(exact_order)
             )
         ):
             return preorder_order
@@ -773,7 +765,7 @@ def _load_primary_paid_renewal_order_for_cycle(
             if int(row.paid_amount or 0) > 0 or int(row.payable_amount or 0) > 0
             else 1,
             0 if _is_preorder_order(row) else 1,
-            1 if _is_paid_referral_invitation_renewal(row) else 0,
+            1 if is_paid_referral_invitation_renewal(row) else 0,
             row.paid_at or row.created_at or NAIVE_DATETIME_MIN,
             row.created_at or NAIVE_DATETIME_MIN,
             row.id,
@@ -860,7 +852,7 @@ def _execute_subscription_renewal(
         event.payload_json = payload_json
         db.session.add(event)
 
-        if _is_paid_referral_invitation_renewal(order):
+        if is_paid_referral_invitation_renewal(order):
             _complete_renewal_event(event, now=now)
             return _result_from_event(
                 "queued_for_reconcile",
@@ -993,7 +985,7 @@ def _resolve_retry_target_order(
     target_subscription_bid = _normalize_bid(subscription_bid) or (
         event.subscription_bid if event is not None else ""
     )
-    return _load_latest_subscription_renewal_order(
+    return load_latest_subscription_renewal_order(
         target_subscription_bid,
         statuses=UNSETTLED_RENEWAL_ORDER_STATUSES,
     )

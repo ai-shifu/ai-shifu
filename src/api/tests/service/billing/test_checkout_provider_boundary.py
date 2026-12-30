@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 from flaskr import dao
-from flaskr.service.billing import checkout
+from flaskr.service.billing import checkout, order_sync
 from flaskr.service.billing.consts import (
     ALLOCATION_INTERVAL_PER_CYCLE,
     BILLING_MODE_ONE_TIME,
@@ -26,6 +26,7 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import BillingOrder, BillingProduct
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 _CREATOR = "checkout-boundary-creator"
 
@@ -97,10 +98,8 @@ def _seed_pending_topup_order(
 
 
 def _install_provider(monkeypatch: object, create_payment: object) -> None:
-    monkeypatch.setattr(
-        checkout,
-        "get_payment_provider",
-        lambda _name: SimpleNamespace(create_payment=create_payment),
+    patch_order_payment_provider(
+        monkeypatch, lambda _name: SimpleNamespace(create_payment=create_payment)
     )
 
 
@@ -113,10 +112,8 @@ def _install_sync_provider(
         _ = (provider_reference, reference_type, app)
         return SimpleNamespace(provider_payload=provider_payload)
 
-    monkeypatch.setattr(
-        checkout,
-        "get_payment_provider",
-        lambda _name: SimpleNamespace(sync_reference=sync_reference),
+    patch_order_payment_provider(
+        monkeypatch, lambda _name: SimpleNamespace(sync_reference=sync_reference)
     )
 
 
@@ -318,7 +315,7 @@ def test_an_expired_topup_leaves_pending_after_a_sync(app: object) -> None:
         order.expires_at = now_utc() - timedelta(minutes=5)
         dao.db.session.commit()
 
-    checkout.sync_billing_order(app, _CREATOR, bill_order_bid, {})
+    order_sync.sync_billing_order(app, _CREATOR, bill_order_bid, {})
 
     persisted = _committed_order(app, bill_order_bid)
     assert persisted.status == BILLING_ORDER_STATUS_TIMEOUT
@@ -352,7 +349,7 @@ def test_an_abandoned_stripe_checkout_times_out(
         },
     )
 
-    checkout.sync_billing_order(app, _CREATOR, bill_order_bid, {})
+    order_sync.sync_billing_order(app, _CREATOR, bill_order_bid, {})
 
     persisted = _committed_order(app, bill_order_bid)
     assert persisted.status == BILLING_ORDER_STATUS_TIMEOUT
@@ -385,7 +382,7 @@ def test_a_paid_stripe_checkout_without_evidence_is_refused(
     )
 
     with pytest.raises(AppError):
-        checkout.sync_billing_order(app, _CREATOR, bill_order_bid, {})
+        order_sync.sync_billing_order(app, _CREATOR, bill_order_bid, {})
 
     persisted = _committed_order(app, bill_order_bid)
     assert persisted.status == BILLING_ORDER_STATUS_PENDING
@@ -414,7 +411,7 @@ def test_a_stripe_checkout_belonging_to_another_order_is_refused(
     )
 
     with pytest.raises(AppError):
-        checkout.sync_billing_order(app, _CREATOR, bill_order_bid, {})
+        order_sync.sync_billing_order(app, _CREATOR, bill_order_bid, {})
 
     persisted = _committed_order(app, bill_order_bid)
     assert persisted.status == BILLING_ORDER_STATUS_PENDING
@@ -449,7 +446,7 @@ def test_an_unpaid_stripe_checkout_naming_another_creator_is_refused(
     )
 
     with pytest.raises(AppError):
-        checkout.sync_billing_order(app, _CREATOR, bill_order_bid, {})
+        order_sync.sync_billing_order(app, _CREATOR, bill_order_bid, {})
 
     persisted = _committed_order(app, bill_order_bid)
     assert persisted.status == BILLING_ORDER_STATUS_PENDING
@@ -478,7 +475,7 @@ def test_an_unpaid_stripe_checkout_naming_another_product_is_refused(
     )
 
     with pytest.raises(AppError):
-        checkout.sync_billing_order(app, _CREATOR, bill_order_bid, {})
+        order_sync.sync_billing_order(app, _CREATOR, bill_order_bid, {})
 
     persisted = _committed_order(app, bill_order_bid)
     assert persisted.status == BILLING_ORDER_STATUS_PENDING

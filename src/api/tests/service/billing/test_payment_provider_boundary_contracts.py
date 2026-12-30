@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from flaskr.service.billing import checkout, subscriptions
+from flaskr.service.billing import provider_checkout, subscriptions
 from flaskr.service.order.payment_providers import (
     PaymentProvider,
     PaymentRequest,
     get_payment_provider,
 )
 
+from tests.service.billing.module_patches import ORDER_PAYMENT_PROVIDER_MODULES
+
 
 def test_billing_modules_reuse_shared_payment_provider_adapter() -> None:
-    assert checkout.PaymentRequest is PaymentRequest
-    assert checkout.get_payment_provider is get_payment_provider
+    assert provider_checkout.PaymentRequest is PaymentRequest
+    for module in ORDER_PAYMENT_PROVIDER_MODULES:
+        assert module.get_payment_provider is get_payment_provider
     assert subscriptions.get_payment_provider is get_payment_provider
 
 

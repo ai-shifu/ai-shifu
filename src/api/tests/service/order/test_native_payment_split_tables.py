@@ -10,13 +10,15 @@ import pytest
 from flask import Flask
 from flaskr import dao
 from flaskr.dao import uow
-from flaskr.service.billing.checkout import (
-    _persist_billing_native_raw_snapshot,
-    load_billing_order_for_native_event,
-)
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_TOPUP,
+)
+from flaskr.service.billing.provider_event_lookups import (
+    load_billing_order_for_native_event,
+)
+from flaskr.service.billing.provider_snapshots import (
+    persist_billing_native_raw_snapshot,
 )
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.order import funs as order_funs
@@ -824,7 +826,7 @@ def test_billing_native_snapshot_and_transaction_lookup_use_wechat_table(
         dao.db.session.add(order)
         dao.db.session.commit()
 
-        _persist_billing_native_raw_snapshot(
+        persist_billing_native_raw_snapshot(
             order,
             create_if_missing=True,
             provider_attempt_id="wx-bill-attempt-1",
