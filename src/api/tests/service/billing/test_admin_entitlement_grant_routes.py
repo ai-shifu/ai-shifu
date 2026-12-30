@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 from flaskr.service.billing import admin_entitlement_grants
 from flaskr.service.billing.models import BillingEntitlement
-from flaskr.service.common.models import AppError
+from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.user import utils as user_utils
 from flaskr.service.user.models import UserInfo
 
@@ -273,13 +273,22 @@ def test_the_per_creator_endpoint_grants_without_the_account_steps(
     post_auth.assert_not_called()
 
 
-@pytest.mark.parametrize("path", [_GRANTS, "/api/admin/billing/entitlements/creator-1"])
-def test_only_an_operator_may_grant(path: str, admin_billing_client: dict) -> None:
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (_GRANTS, {"creator_bid": "creator-1", "branding_enabled": True}),
+        ("/api/admin/billing/entitlements/creator-1", {"branding_enabled": True}),
+    ],
+)
+def test_only_an_operator_may_grant(
+    path: str, body: dict, admin_billing_client: dict
+) -> None:
+    # Each body is one the endpoint accepts from an operator, so the request
+    # can only fail on the access check.
     response = admin_billing_client["client"].post(
-        path,
-        json={"creator_bid": "creator-1", "branding_enabled": True},
-        headers={"X-Operator": "0"},
+        path, json=body, headers={"X-Operator": "0"}
     )
 
-    assert response.get_json(force=True)["code"] != 0
+    code = response.get_json(force=True)["code"]
+    assert code == ERROR_CODE["server.shifu.noPermission"]
     assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
