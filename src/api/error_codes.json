@@ -131,6 +131,7 @@
   "server.billing.creditDeductionOriginAmbiguous": 7128,
   "server.billing.manualPlanGrantTimingChanged": 7129,
   "server.billing.manualPlanGrantRenewalConflict": 7130,
+  "server.billing.manualPlanGrantScheduleUnavailable": 7131,
 
   "server.file.fileUploadError": 6001,
   "server.file.fileTypeNotSupport": 6002,

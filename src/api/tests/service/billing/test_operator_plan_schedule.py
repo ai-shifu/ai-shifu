@@ -21,7 +21,9 @@ from flaskr.service.billing.consts import (
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
     BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
     BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
+    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
+    BILLING_SUBSCRIPTION_STATUS_PAUSED,
     CREDIT_LEDGER_ENTRY_TYPE_GRANT,
 )
 from flaskr.service.billing.models import (
@@ -39,6 +41,10 @@ from flaskr.service.billing.queries import load_latest_billing_order_by_subscrip
 from flaskr.service.billing.referral_plan_rewards import (
     ReferralPlanRewardRequest,
     grant_referral_plan_reward,
+)
+from flaskr.service.billing.subscriptions import (
+    cancel_billing_subscription,
+    resume_billing_subscription,
 )
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.util.datetime import now_utc, to_utc_iso
@@ -279,6 +285,55 @@ def _settle(app: Flask, order: BillingOrder) -> None:
         order.paid_at = now_utc()
         assert grant_paid_order_credits(app, order)
         assert not grant_paid_order_credits(app, order)
+
+
+@pytest.mark.parametrize("provider", ["alipay", "wechatpay"])
+def test_canceling_a_plan_prevents_scheduling_until_resumed(
+    billing_renewal_app: Flask, notifications: Mock, provider: str
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START, provider))
+    payload = {"subscription_bid": "native"}
+    cancel_billing_subscription(app, USER, payload)
+    before = _balances_and_plan()
+    with pytest.raises(AppError) as exc:
+        _grant(app, "queued", PRO)
+    assert (
+        exc.value.code
+        == ERROR_CODE["server.billing.manualPlanGrantScheduleUnavailable"]
+    )
+    assert _balances_and_plan() == before
+    assert BillingOrder.query.count() == 1
+    assert not BillingRenewalEvent.query.filter_by(
+        event_type=BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT
+    ).count()
+    notifications.assert_not_called()
+
+    resume_billing_subscription(app, USER, payload)
+    gift = _grant(app, "queued", PRO)
+    assert not gift.reused_existing_request
+    assert gift.effective_mode == "after_current"
+
+
+@pytest.mark.parametrize(
+    ("status", "cancel_at_end"),
+    [(BILLING_SUBSCRIPTION_STATUS_ACTIVE, 1), (BILLING_SUBSCRIPTION_STATUS_PAUSED, 0)],
+)
+def test_schedule_checks_both_subscription_status_and_cancellation_flag(
+    billing_renewal_app: Flask, status: int, cancel_at_end: int
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    with unit_of_work():
+        current = BillingSubscription.query.one()
+        current.status = status
+        current.cancel_at_period_end = cancel_at_end
+    with pytest.raises(AppError) as exc:
+        _grant(app, "queued")
+    assert (
+        exc.value.code
+        == ERROR_CODE["server.billing.manualPlanGrantScheduleUnavailable"]
+    )
 
 
 @pytest.mark.parametrize(

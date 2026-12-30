@@ -3841,6 +3841,7 @@ export type I18nKey =
   | 'server.billing.manualPlanGrantBusy'
   | 'server.billing.manualPlanGrantFailed'
   | 'server.billing.manualPlanGrantRenewalConflict'
+  | 'server.billing.manualPlanGrantScheduleUnavailable'
   | 'server.billing.manualPlanGrantTimingChanged'
   | 'server.billing.notificationPolicySaveFailed'
   | 'server.billing.rateConfigAlreadyExists'

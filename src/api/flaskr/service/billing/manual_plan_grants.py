@@ -23,6 +23,7 @@ from .consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
 )
 from .credit_notifications import (
     stage_credit_granted_notification_for_order,
@@ -312,6 +313,11 @@ def grant_manual_plan_to_user(
                         )
                     if subscription.current_period_end_at <= granted_at:
                         raise_error("server.billing.manualPlanGrantBusy")
+                    if deferred and (
+                        subscription.cancel_at_period_end
+                        or subscription.status != BILLING_SUBSCRIPTION_STATUS_ACTIVE
+                    ):
+                        raise_error("server.billing.manualPlanGrantScheduleUnavailable")
                     order_type = (
                         BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
                         if deferred

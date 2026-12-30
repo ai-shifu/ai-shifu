@@ -22,6 +22,7 @@
     "manualPlanGrantBusy": "Die Tarifvergabe wird gerade verarbeitet. Bitte versuchen Sie es später erneut.",
     "manualPlanGrantFailed": "Der Tarif konnte nicht vergeben werden. Prüfen Sie die Tarifkonfiguration und versuchen Sie es erneut.",
     "manualPlanGrantRenewalConflict": "Ein sofortiger Start würde eine geplante Verlängerung oder Prämie beeinträchtigen. Wählen Sie „Nach Ablauf“.",
+    "manualPlanGrantScheduleUnavailable": "Eine geplante Vergabe erfordert einen aktiven Tarif ohne vorgemerkte Kündigung. Prüfen Sie den Tarifstatus oder vergeben Sie den neuen Tarif nach Ablauf.",
     "manualPlanGrantTimingChanged": "Die Laufzeit des Tarifs hat sich geändert. Öffnen Sie das Vergabefenster erneut und bestätigen Sie den Beginn.",
     "notificationPolicySaveFailed": "Die Credit-Benachrichtigungsrichtlinie konnte nicht gespeichert werden. Bitte versuchen Sie es später noch einmal.",
     "rateConfigAlreadyExists": "Eine Rate existiert bereits für diesen Anbieter und Modell. Bearbeiten Sie stattdessen die bestehende Rate.",

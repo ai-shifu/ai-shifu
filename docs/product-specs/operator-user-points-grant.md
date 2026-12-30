@@ -146,6 +146,12 @@ reward, the operator receives `manualPlanGrantRenewalConflict` (7130) and
 can choose to start after expiry. Provider-managed plans continue to return
 `adminPlanGrantProviderManagedConflict`.
 
+Scheduling requires an active subscription with no pending cancellation.
+If the user has already scheduled cancellation or the plan is paused or
+past due, the server returns `manualPlanGrantScheduleUnavailable` (7131)
+without creating an order or changing the subscription. After the user
+resumes the plan, the operator can schedule the gift again.
+
 ### Deployment and recovery
 
 Deploy the worker first and verify that `BILL_RENEWAL_TASK_CONFIG.enabled`
@@ -153,7 +159,8 @@ and the existing renewal dispatcher are enabled before accepting schedules.
 A failed claim is recoverable through the existing stale-claim mechanism.
 Unresolved payments wait for the normal lifecycle worker. If the payment
 remains uncertain past the order timeout after that worker finishes, or
-if a third party takes over renewal, the event fails for manual review.
+if a third party takes over renewal or the user cancels after scheduling,
+the event fails for manual review.
 The gift remains unissued. Check failed events of type `7507`, reconcile
 the payment or subscription, then run `console billing run-renewal-event`
 with the original `--renewal-event-bid`. Avoid creating a replacement order.
