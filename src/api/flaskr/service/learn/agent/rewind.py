@@ -678,23 +678,38 @@ class PendingAnswer:
                 raise RewindUnavailableError
 
 
-def _legacy_following_blocks(block: LearnGeneratedBlock) -> list[LearnGeneratedBlock]:
-    """Skip only empty turns whose producer can no longer save an answer."""
+def _legacy_answer_checkpoint(
+    block: LearnGeneratedBlock, expected_turn: int
+) -> dict[str, Any] | None:
+    """Return the first answer checkpoint only if the whole queue is still current."""
     following = _turn_blocks_from(block, include_it=False)
-    if not any(not (item.block_content_conf or "").strip() for item in following):
-        return following
-    abandoned = set(
-        abandoned_turn_block_bids(
-            user_bid=block.user_bid,
-            outline_bid=block.outline_item_bid,
-            progress_record_bid=block.progress_record_bid,
+    abandoned = set()
+    if any(not (item.block_content_conf or "").strip() for item in following):
+        abandoned.update(
+            abandoned_turn_block_bids(
+                user_bid=block.user_bid,
+                outline_bid=block.outline_item_bid,
+                progress_record_bid=block.progress_record_bid,
+            )
         )
-    )
-    return [item for item in following if item.generated_block_bid not in abandoned]
+    first = None
+    for item in following:
+        if item.generated_block_bid in abandoned:
+            continue
+        # Partial answers never advance the model. A later turn or a restart
+        # invalidates the original controls even if tool IDs are reused.
+        record = read_turn_record(item)
+        if record is None or record["checkpoint"].get("turn") != expected_turn:
+            raise RewindUnavailableError
+        if first is None:
+            first = record["checkpoint"]
+    return first
 
 
 def _legacy_question_ids(
-    block: LearnGeneratedBlock, controls: dict[str, LearnGeneratedElement]
+    block: LearnGeneratedBlock,
+    controls: dict[str, LearnGeneratedElement],
+    first_answer: dict[str, Any] | None,
 ) -> list[str]:
     """Recover a pre-ID queue only when every rendered control still matches."""
     from flaskr.api.markdownflow import InteractionSpec
@@ -709,10 +724,8 @@ def _legacy_question_ids(
 
     # The first answer's checkpoint holds the complete original queue. Until
     # then only the current session can supply it, never a later partial queue.
-    following = _legacy_following_blocks(block)
-    if following:
-        record = read_turn_record(following[0])
-        pending = record["checkpoint"].get("pending") if record else None
+    if first_answer is not None:
+        pending = first_answer.get("pending")
     else:
         try:
             session = load_agent_session(
@@ -787,12 +800,13 @@ def pending_answer(
     ):
         raise RewindUnavailableError
     missing_ids = "question_ids" not in record
-    identity_record = (
-        {"question_ids": _legacy_question_ids(block, controls)}
-        if missing_ids
-        else record
-    )
-    ids = recorded_question_ids(identity_record, len(controls))
+    if missing_ids or session_id is None:
+        first_answer = _legacy_answer_checkpoint(block, turn + 1)
+        if missing_ids:
+            record = {
+                "question_ids": _legacy_question_ids(block, controls, first_answer)
+            }
+    ids = recorded_question_ids(record, len(controls))
     if ids is None:
         raise RewindUnavailableError
     question_id = ids[list(controls).index(element_bid)]

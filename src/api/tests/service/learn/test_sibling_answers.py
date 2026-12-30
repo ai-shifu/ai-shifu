@@ -419,7 +419,9 @@ def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
     assert learner.answers() == {first: "A", second: "B"}
 
 
-def _remove_opening_ids(app: Flask, course: SimpleNamespace) -> str:
+def _remove_opening_ids(
+    app: Flask, course: SimpleNamespace, *, keep_question_ids: bool = False
+) -> str:
     with app.app_context(), unit_of_work():
         block = LearnGeneratedBlock.query.filter_by(
             user_bid=course.user_bid, status=1, deleted=0
@@ -427,7 +429,8 @@ def _remove_opening_ids(app: Flask, course: SimpleNamespace) -> str:
         document = json.loads(block.block_content_conf)
         record = document["agent_turn"]
         del record["checkpoint"]["session_id"]
-        del record["question_ids"], record["answered_question_id"]
+        if not keep_question_ids:
+            del record["question_ids"], record["answered_question_id"]
         block.block_content_conf = json.dumps(document)
         return block.progress_record_bid
 
@@ -513,3 +516,56 @@ def test_legacy_answer_retry_waits_for_the_empty_turn_to_be_abandoned(
             .status
             == 0
         )
+
+
+@pytest.mark.usefixtures("runtime_dependencies")
+@pytest.mark.parametrize("keep_question_ids", [False, True])
+@pytest.mark.parametrize("answer_first", [False, True])
+def test_legacy_target_cannot_answer_a_restarted_lesson_with_reused_tool_ids(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+    keep_question_ids: bool,
+    answer_first: bool,
+) -> None:
+    course = _questions(app, monkeypatch, ("Same?", "Same?"))
+    monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
+    learner = _Classroom(app, course, course.user_bid)
+    learner.run()
+    first, second = learner.answers()
+    progress = _remove_opening_ids(app, course, keep_question_ids=keep_question_ids)
+    if answer_first:
+        learner.run("A", answer_element_bid=first)
+        assert learner.answers() == {first: "A", second: None}
+
+    # A version mismatch starts a new conversation on the same progress record.
+    # A previous partial answer, if present, still has the expected turn.
+    with app.app_context(), unit_of_work():
+        saved = LearnAgentSession.query.filter_by(user_bid=course.user_bid).one()
+        saved.pydantic_ai_version = "incompatible-version"
+    learner.run()
+    with app.app_context():
+        blocks = (
+            LearnGeneratedBlock.query.filter_by(
+                progress_record_bid=progress, status=1, deleted=0
+            )
+            .order_by(LearnGeneratedBlock.id)
+            .all()
+        )
+        assert [
+            json.loads(block.block_content_conf)["agent_turn"]["checkpoint"]["turn"]
+            for block in blocks
+        ] == ([0, 1, 0] if answer_first else [0, 0])
+    restarted = load_agent_session(app, course.user_bid, course.outline_bid)
+    assert [q.tool_call_id for q in restarted.pending] == ["question-0", "question-1"]
+    assert learner.run("Stale", answer_element_bid=second)[0]["type"] == "error"
+    assert not load_agent_session(app, course.user_bid, course.outline_bid).answers
+    current = list(learner.answers())[-1]
+    assert current != second
+    learner.run("Current", answer_element_bid=current)
+    assert (
+        "Current"
+        in load_agent_session(app, course.user_bid, course.outline_bid).answers[
+            "question-1"
+        ]
+    )
