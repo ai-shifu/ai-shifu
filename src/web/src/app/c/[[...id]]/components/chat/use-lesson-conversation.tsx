@@ -25,6 +25,7 @@ import { useUserStore } from '@/store';
 import { useShallow } from 'zustand/react/shallow';
 import {
   StudyRecordItem,
+  type GetLessonStudyRecordParams,
   AudioCompleteData,
   AudioSegmentData,
   type LessonAskMode,
@@ -132,6 +133,32 @@ const TTS_BACKFILL_IDLE_TIMEOUT_MS = 120000;
 const STREAM_TIMEOUT_ITEM_BID_PREFIX = 'stream-timeout-error';
 export { ChatContentItemType };
 export type { ChatContentItem };
+
+const readSiblingHistory = async (
+  params: GetLessonStudyRecordParams,
+  controller: AbortController,
+) => {
+  const { signal } = controller;
+  // Bound setup as well as fetch, even when the transport ignores cancellation.
+  const timeout = setTimeout(
+    () => controller.abort(),
+    SIBLING_HISTORY_TIMEOUT_MS,
+  );
+  const cancelled = new Promise<null>(resolve => {
+    signal.onabort = () => resolve(null);
+  });
+  try {
+    return await Promise.race([
+      getLessonStudyRecord({ ...params, signal }),
+      cancelled,
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    signal.onabort = null;
+  }
+};
 
 const findAudioTargetItem = (items: ChatContentItem[], bid: string) => {
   if (!bid) {
@@ -957,53 +984,44 @@ function useLessonConversation({
       runSerial: number,
     ) => {
       const refreshSerial = refreshDataSerialRef.current;
-      const controller = new AbortController();
-      const { signal } = controller;
       const edit = { turnBid, pendingControls, runSerial };
-      pendingSiblingEditRef.current = { ...edit, controller };
       setIsOutputInProgress(true);
-      // Bound the whole read, including request setup before fetch sees the signal.
-      const timeout = setTimeout(
-        () => controller.abort(),
-        SIBLING_HISTORY_TIMEOUT_MS,
-      );
-      const cancelled = new Promise<null>(resolve => {
-        signal.onabort = () => resolve(null);
-      });
-      const history = await Promise.race([
-        getLessonStudyRecord({
-          shifu_bid: shifuBid,
-          outline_bid: outlineBid,
-          preview_mode: effectivePreviewMode,
-          signal,
-        }),
-        cancelled,
-      ])
-        .catch(() => null)
-        .finally(() => {
-          clearTimeout(timeout);
-          signal.onabort = null;
-        });
-      if (
-        sseRunSerialRef.current !== runSerial ||
-        refreshDataSerialRef.current !== refreshSerial
-      ) {
-        return false;
-      }
-      const saved = new Map(
-        (history?.elements ?? []).map(record => [
-          resolveElementItemBid(record),
-          record,
-        ]),
-      );
       const isSibling = (item: ChatContentItem) =>
         item.generated_block_bid === turnBid &&
         item.type === ChatContentItemType.INTERACTION;
-      if (
-        contentListRef.current.some(
-          item => isSibling(item) && !saved.has(item.element_bid),
-        )
-      ) {
+      const siblings = contentListRef.current.filter(isSibling);
+      const saved = new Map<string, StudyRecordItem>();
+      // A failed records request can look like empty history. Retry only the
+      // read, never the learner's answer or the model turn.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        pendingSiblingEditRef.current = { ...edit, controller };
+        const history = await readSiblingHistory(
+          {
+            shifu_bid: shifuBid,
+            outline_bid: outlineBid,
+            preview_mode: effectivePreviewMode,
+          },
+          controller,
+        );
+        if (
+          sseRunSerialRef.current !== runSerial ||
+          refreshDataSerialRef.current !== refreshSerial
+        ) {
+          return false;
+        }
+        for (const record of history?.elements ?? []) {
+          saved.set(resolveElementItemBid(record), record);
+        }
+        if (
+          siblings.length &&
+          siblings.every(item => saved.has(item.element_bid))
+        ) {
+          break;
+        }
+        saved.clear();
+      }
+      if (!saved.size) {
         pendingSiblingEditRef.current = edit;
         setIsOutputInProgress(false);
         setHasRunFailed(true);

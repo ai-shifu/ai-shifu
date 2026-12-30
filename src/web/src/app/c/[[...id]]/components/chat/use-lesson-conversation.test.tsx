@@ -4420,6 +4420,78 @@ describe('useLessonConversation stream cleanup', () => {
     },
   );
 
+  it.each(['empty', 'rejected', 'timeout'])(
+    'recovers a new question after a transient history failure (%s)',
+    async failure => {
+      const answered = siblingQuestions.map(item => ({
+        ...item,
+        user_input: 'Monday',
+      }));
+      const next = {
+        ...siblingQuestions[0],
+        element_bid: 'new-question',
+        generated_block_bid: 'next-turn',
+      };
+      mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: answered });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const reads = mockGetLessonStudyRecord.mock.calls.length;
+      await act(async () => {
+        result.current.onSend(
+          { inputText: 'Tuesday', variableName: 'day' },
+          'day',
+        );
+      });
+      if (failure === 'timeout') {
+        jest.useFakeTimers();
+        mockGetLessonStudyRecord.mockReturnValueOnce(new Promise(() => {}));
+      } else if (failure === 'rejected') {
+        mockGetLessonStudyRecord.mockRejectedValueOnce(new Error('offline'));
+      } else {
+        mockGetLessonStudyRecord.mockResolvedValueOnce({ elements: [] });
+      }
+      mockGetLessonStudyRecord.mockResolvedValue({
+        elements: [
+          answered[0],
+          { ...answered[1], user_input: 'Tuesday' },
+          answered[2],
+          next,
+        ],
+      });
+      try {
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: next,
+          });
+          const terminal = activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.TEXT_END,
+            is_terminal: true,
+            content: '',
+          });
+          if (failure === 'timeout') jest.advanceTimersByTime(15000);
+          await terminal;
+        });
+        expect(
+          result.current.items.filter(
+            item => item.element_bid === next.element_bid,
+          ),
+        ).toHaveLength(1);
+        expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 2);
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+        expect(result.current.hasRunFailed).toBe(false);
+        expect(result.current.isOutputInProgress).toBe(false);
+        expect(toast).not.toHaveBeenCalled();
+      } finally {
+        if (failure === 'timeout') jest.useRealTimers();
+      }
+    },
+  );
+
   it.each(['reissued', 'retargeted', 'new', 'unavailable'])(
     'keeps sibling identities after a multi-question edit (%s)',
     async outcome => {
@@ -4503,7 +4575,9 @@ describe('useLessonConversation stream cleanup', () => {
           content: '',
         });
       });
-      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 1);
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(
+        initialReads + (outcome === 'unavailable' ? 2 : 1),
+      );
       expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
       if (outcome === 'unavailable') {
         expect(questions().map(item => item.element_bid)).toEqual([
