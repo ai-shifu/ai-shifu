@@ -44,7 +44,14 @@ from flaskr.service.shifu.consts import (
 )
 from flaskr.util.datetime import now_utc
 from markdownflow import InteractionParser
-from pydantic_ai.messages import ModelRequest, TextPart, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    RetryPromptPart,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
 
 if TYPE_CHECKING:
     from flaskr.api.markdownflow import Session
@@ -610,6 +617,36 @@ def _question_for_control(
     return tool_call_id, None
 
 
+def _deferred_call_ids(session: Session, start: int) -> tuple[str, ...]:
+    """Exclude only explicitly rejected calls from this turn's ordered evidence."""
+    calls: list[str] = []
+    for index in range(start, len(session.messages)):
+        message = session.messages[index]
+        if not isinstance(message, ModelResponse):
+            continue
+        ids = [
+            part.tool_call_id
+            for part in message.parts
+            if isinstance(part, ToolCallPart) and part.tool_name == "interact"
+        ]
+        if len(set(ids)) != len(ids):
+            raise RewindUnavailableError
+        # Retry evidence belongs to the immediately preceding response. A
+        # corrected call in a later response may reuse the rejected ID.
+        rejected = set()
+        if index + 1 < len(session.messages):
+            following = session.messages[index + 1]
+            if isinstance(following, ModelRequest):
+                rejected = {
+                    part.tool_call_id
+                    for part in following.parts
+                    if isinstance(part, RetryPromptPart)
+                    and part.tool_name == "interact"
+                }
+        calls.extend(call_id for call_id in ids if call_id not in rejected)
+    return tuple(calls)
+
+
 @dataclass(frozen=True)
 class PendingAnswer:
     """A visible question belongs to one model turn, even if later turns reuse a tool ID."""
@@ -634,12 +671,7 @@ class PendingAnswer:
         if self.session_id is None or self.legacy_question_ids:
             # Older checkpoints predate question or session IDs. Prove the full
             # queue came from this turn in the currently stored conversation.
-            calls = tuple(
-                part.tool_call_id
-                for message in session.messages[self.legacy_message_start :]
-                for part in message.parts
-                if isinstance(part, ToolCallPart) and part.tool_name == "interact"
-            )
+            calls = _deferred_call_ids(session, self.legacy_message_start)
             if calls != self.legacy_question_ids or set(calls) != (
                 {q.tool_call_id for q in session.pending} | session.answers.keys()
             ):

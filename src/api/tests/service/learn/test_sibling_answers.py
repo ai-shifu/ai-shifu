@@ -11,6 +11,7 @@ from flaskr.api import langfuse_markdownflow
 from flaskr.api.langfuse import MockClient
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.learn.agent import lesson_entry
+from flaskr.service.learn.agent.models import LearnAgentSession
 from flaskr.service.learn.agent.session_store import load_agent_session
 from flaskr.service.learn.host import run as host_run
 from flaskr.service.learn.models import LearnGeneratedBlock, LearnGeneratedElement
@@ -41,6 +42,7 @@ def _questions(
     choice: bool = False,
     follow_up: tuple[str, ...] = (),
     fail_after: str | None = None,
+    rejected_id: str | None = None,
 ) -> SimpleNamespace:
     course = published_course._seed_course(app)
     with app.app_context(), unit_of_work():
@@ -59,6 +61,17 @@ def _questions(
             for part in message.parts
             if isinstance(part, ToolCallPart)
         ]
+        if rejected_id:
+            if not calls:
+                yield {
+                    0: DeltaToolCall(
+                        name="interact",
+                        tool_call_id=rejected_id,
+                        json_args='{"type":"banana","question":"Invalid?"}',
+                    )
+                }
+                return
+            calls = calls[1:]
         if "finish" in calls:
             return
         if "interact" in calls and (
@@ -310,6 +323,10 @@ def test_retry_last_sibling_only_before_feedback_is_delivered(
     "evidence",
     [
         "legacy",
+        "rejected_call",
+        "reused_id",
+        "unrelated_retry",
+        "swapped_ids",
         "bad_queue",
         "bad_boundary",
         "mismatched_id",
@@ -324,7 +341,14 @@ def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
     mock_redis_client: object,
     evidence: str,
 ) -> None:
-    course = _questions(app, monkeypatch, ("First?", "Second?"))
+    rejected_id = {
+        "rejected_call": "invalid",
+        "reused_id": "question-0",
+        "unrelated_retry": "invalid",
+    }.get(evidence)
+    course = _questions(
+        app, monkeypatch, ("First?", "Second?"), rejected_id=rejected_id
+    )
     monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
     learner = _Classroom(app, course, course.user_bid)
     learner.run()
@@ -337,7 +361,20 @@ def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
         record = document["agent_turn"]
         checkpoint = record["checkpoint"]
         del checkpoint["session_id"]
-        if evidence == "bad_queue":
+        if evidence == "unrelated_retry":
+            session = LearnAgentSession.query.filter_by(user_bid=course.user_bid).one()
+            stored = json.loads(session.session_data)
+            retry = next(
+                part
+                for message in stored["messages"]
+                for part in message["parts"]
+                if part.get("part_kind") == "retry-prompt"
+            )
+            retry["tool_name"] = "remember"
+            session.session_data = json.dumps(stored)
+        elif evidence == "swapped_ids":
+            record["question_ids"].reverse()
+        elif evidence == "bad_queue":
             record["question_ids"][0] = "unrelated"
         elif evidence == "bad_boundary":
             checkpoint["messages"] = 999
@@ -356,7 +393,7 @@ def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
         block.block_content_conf = json.dumps(document)
 
     events = learner.run("B", answer_element_bid=second)
-    if evidence != "legacy":
+    if evidence not in ("legacy", "rejected_call", "reused_id"):
         assert events[0]["type"] == "error"
         assert learner.answers() == {first: None, second: None}
         return
