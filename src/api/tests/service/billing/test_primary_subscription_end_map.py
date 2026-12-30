@@ -137,6 +137,9 @@ def test_only_a_subscription_whose_period_covers_the_moment_counts(
     _subscription(creator, **{"ends_in_days": 7, **overrides})
 
     assert _end_map([creator], as_of=_AS_OF) == ({creator: _ends(7)} if counts else {})
+    # The lookup for one creator applies the same filter.
+    single = load_primary_active_subscription(creator, as_of=_AS_OF)
+    assert (single is not None) == counts
 
 
 def test_each_creator_of_a_page_gets_their_own_plan_end(creator: str) -> None:
