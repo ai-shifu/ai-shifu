@@ -1087,7 +1087,11 @@ def _has_due_preorder(creator_bid: str, *, as_of: datetime) -> bool:
     )
 
 
-def load_subscription_for_checkout(creator_bid: str) -> BillingSubscription | None:
+def load_subscription_for_checkout(
+    creator_bid: str,
+    *,
+    due_preorder_error: str = "server.billing.subscriptionCheckoutBusy",
+) -> BillingSubscription | None:
     """Lock the current period before a user purchase or an operator grant."""
     current = _load_primary_active_subscription(
         creator_bid, as_of=now_utc(), for_update=True
@@ -1097,7 +1101,7 @@ def load_subscription_for_checkout(creator_bid: str) -> BillingSubscription | No
     if current is not None and current.current_period_end_at > now:
         return current
     if _has_due_preorder(creator_bid, as_of=now):
-        raise_error("server.billing.subscriptionCheckoutBusy")
+        raise_error(due_preorder_error)
     # A worker can activate the preorder between the first read and the
     # check above. Re-read under lock before starting a new subscription.
     return _load_primary_active_subscription(creator_bid, as_of=now, for_update=True)

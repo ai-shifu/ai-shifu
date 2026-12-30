@@ -541,6 +541,33 @@ def test_paid_renewal_keeps_its_plan_and_period(
     )
 
 
+@pytest.mark.parametrize("reservation", ["renewal", "preorder"])
+def test_expired_plan_explains_pending_reservations_before_a_new_grant(
+    billing_write_client: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    reservation: str,
+) -> None:
+    app = billing_write_client["app"]
+    sub = _paid_plan(app)
+    boundary = sub.current_period_end_at
+    if reservation == "renewal":
+        _pay_regular_renewal(app, sub, "wechatpay")
+    else:
+        _grant(app, "reserved")
+    monkeypatch.setattr(checkout, "now_utc", lambda: boundary)
+    monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: boundary)
+
+    with pytest.raises(AppError) as exc:
+        _grant(app, "new-plan", immediate=True)
+    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantRenewalConflict"]
+    assert manual_plan_grants.load_manual_plan_grant_options(
+        None, creator_bid=sub.creator_bid
+    ) == (None, "renewal_pending")
+    assert BillingSubscription.query.count() == 1
+    assert BillingOrder.query.count() == 2
+    assert CreditWallet.query.one().reserved_credits == 5
+
+
 @pytest.mark.parametrize("operator", [False, True], ids=["customer", "operator"])
 def test_a_referral_reservation_is_not_a_preorder(
     billing_write_client: dict[str, object],

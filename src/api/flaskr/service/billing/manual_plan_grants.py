@@ -241,8 +241,17 @@ def _grant_result(
     )
 
 
+def _has_reserved_plan_credits(creator_bid: str) -> bool:
+    bucket = load_primary_credit_bucket_by_category(
+        creator_bid, bucket_category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION
+    )
+    return bool(bucket and bucket.reserved_credits > 0)
+
+
 def load_manual_plan_grant_options(
     subscription: BillingSubscription | None,
+    *,
+    creator_bid: str,
 ) -> tuple[
     BillingProduct | None,
     Literal["provider_managed", "preorder_pending", "renewal_pending", "immediate_only"]
@@ -250,6 +259,8 @@ def load_manual_plan_grant_options(
 ]:
     """Return the current product and account restrictions shared by preview and submit."""
     if subscription is None:
+        if _has_reserved_plan_credits(creator_bid):
+            return None, "renewal_pending"
         return None, None
     product = load_plan_product_by_bid(subscription.product_bid)
     if not is_self_managed_billing_provider(subscription.billing_provider):
@@ -345,7 +356,10 @@ def grant_manual_plan_to_user(
                 if quantize_credit_amount(product.credit_amount) <= 0:
                     raise_error("server.billing.manualPlanGrantFailed")
 
-                subscription = load_subscription_for_checkout(normalized_user_bid)
+                subscription = load_subscription_for_checkout(
+                    normalized_user_bid,
+                    due_preorder_error="server.billing.manualPlanGrantRenewalConflict",
+                )
                 boundary = subscription.current_period_end_at if subscription else None
                 if verify_preview and boundary != (
                     to_naive_utc(expected_deferred_start_at)
@@ -356,7 +370,7 @@ def grant_manual_plan_to_user(
 
                 granted_at = now_utc()
                 current_product, restriction = load_manual_plan_grant_options(
-                    subscription
+                    subscription, creator_bid=normalized_user_bid
                 )
                 if restriction == "provider_managed":
                     raise_error("server.billing.adminPlanGrantProviderManagedConflict")
@@ -392,17 +406,13 @@ def grant_manual_plan_to_user(
                     cycle_end_at = _resolve_manual_plan_cycle_end(
                         product=product, granted_at=granted_at
                     )
-                    # Only immediate replacement can move the end of a period
-                    # carrying a fixed renewal or referral reward.
-                    if boundary != cycle_end_at:
-                        bucket = load_primary_credit_bucket_by_category(
-                            normalized_user_bid,
-                            bucket_category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
-                        )
-                        if bucket and bucket.reserved_credits > 0:
-                            if subscription is None:
-                                raise_error("server.billing.subscriptionCheckoutBusy")
-                            raise_error("server.billing.manualPlanGrantRenewalConflict")
+                    # Keep any referral reward tied to its existing period end.
+                    if (
+                        subscription is not None
+                        and boundary != cycle_end_at
+                        and _has_reserved_plan_credits(normalized_user_bid)
+                    ):
+                        raise_error("server.billing.manualPlanGrantRenewalConflict")
                     if subscription is None:
                         order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
                         subscription = build_manual_subscription(
