@@ -147,9 +147,9 @@ under "Out of scope" so it can be decided separately.
       passed, and the whole Jest run 325 suites and 4442 tests passed,
       with the same failing suites as `main`. The old and the new
       decision agree on 12,955,456 generated inputs. Type-check and lint
-      report nothing new. Not committed.
-- [ ] 2026-12-30 19:43 CST: Batch 7: commit, PR, CI, review and merge
-      pending.
+      report nothing new.
+- [x] 2026-12-30 19:50 CST: Batch 7 committed and opened as PR #3606.
+- [ ] 2026-12-30 19:50 CST: Batch 7: PR #3606 CI, review and merge pending.
 
 ## Surprises & Discoveries
 
@@ -791,7 +791,7 @@ under "Out of scope" so it can be decided separately.
   added. Left for later: the other billing tables that account
   cancellation and twelve more modules reach directly, the queries in
   `serializers.py`, and `api.is_billing_enabled`, which has no caller.
-- Batch 7 (not committed): what a plan button says and does is decided
+- Batch 7 (PR #3606, not merged): what a plan button says and does is decided
   by two pure functions that need no React and no translator, and the two
   checkout flows are hooks that a test can drive without rendering a
   page. `BillingOverviewTab.tsx` has 406 lines, down from 952;
