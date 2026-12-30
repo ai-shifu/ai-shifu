@@ -136,6 +136,9 @@ from .serializers import (
     build_billing_alerts as _build_billing_alerts,
 )
 from .serializers import (
+    daily_usage_scene_name as _daily_usage_scene_name,
+)
+from .serializers import (
     serialize_admin_daily_ledger_summary as _serialize_admin_daily_ledger_summary,
 )
 from .serializers import (
@@ -1626,7 +1629,7 @@ def build_admin_billing_focus_teachers_page(
 
             item["credits_30d"] += credit_amount
             item["total_credits_30d"] += credit_amount
-            scene = usage_scene_name(row.usage_scene)
+            scene = _daily_usage_scene_name(row)
             if scene:
                 by_scene = item["scene_credits_30d"]
                 by_scene[scene] = by_scene.get(scene, Decimal(0)) + credit_amount
@@ -1652,9 +1655,9 @@ def build_admin_billing_focus_teachers_page(
             credits_30d = stats["credits_30d"]
             total_credits_30d = stats["total_credits_30d"]
             by_scene = stats["scene_credits_30d"]
-            # Preserve the two legacy API fields and their denominator while
-            # showing all seven purposes in the breakdown.
-            production_credits_30d = by_scene.get("learn", Decimal(0))
+            # The legacy production fields report learning only. Both shares
+            # use the full total, so gateway use cannot trigger either flag.
+            learning_credits = by_scene.get("learn", Decimal(0))
             debug_preview_credits_30d = by_scene.get(
                 "tryout", Decimal(0)
             ) + by_scene.get("preview", Decimal(0))
@@ -1666,7 +1669,7 @@ def build_admin_billing_focus_teachers_page(
                 reasons.add("high_consumption")
             if record_count_7d >= 5:
                 reasons.add("high_frequency")
-            if production_credits_30d >= Decimal(8):
+            if learning_credits >= Decimal(8):
                 reasons.add("active_production")
             if (
                 total_credits_30d >= Decimal(8)
@@ -1690,7 +1693,7 @@ def build_admin_billing_focus_teachers_page(
 
             production_ratio_30d = Decimal(0)
             if total_credits_30d > 0:
-                production_ratio_30d = production_credits_30d / total_credits_30d
+                production_ratio_30d = learning_credits / total_credits_30d
 
             creator = creator_map.get(creator_bid, {})
             focus_items.append(
@@ -1703,9 +1706,7 @@ def build_admin_billing_focus_teachers_page(
                     credits_30d=credit_decimal_to_number(credits_30d),
                     record_count_7d=record_count_7d,
                     active_days_7d=active_days_7d,
-                    production_credits_30d=credit_decimal_to_number(
-                        production_credits_30d
-                    ),
+                    production_credits_30d=credit_decimal_to_number(learning_credits),
                     debug_preview_credits_30d=credit_decimal_to_number(
                         debug_preview_credits_30d
                     ),

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
     usage_scene_name,
@@ -567,6 +568,20 @@ def serialize_ledger_entry(
     )
 
 
+def daily_usage_scene_name(row: BillingDailyUsageMetric) -> str:
+    """Read pre-split gateway totals without rewriting the stored aggregate."""
+    # The daily job omits unowned usage. Among old production rows, only
+    # gateway LLM requests could have an owner without a course.
+    if (
+        row.usage_scene == BILL_USAGE_SCENE_LEARN
+        and row.usage_type == BILL_USAGE_TYPE_LLM
+        and not str(row.shifu_bid or "").strip()
+        and str(row.creator_bid or "").strip()
+    ):
+        return "gateway"
+    return usage_scene_name(row.usage_scene)
+
+
 def serialize_daily_usage_metric(
     app: Flask,
     row: BillingDailyUsageMetric,
@@ -577,7 +592,7 @@ def serialize_daily_usage_metric(
         daily_usage_metric_bid=row.daily_usage_metric_bid,
         stat_date=row.stat_date,
         shifu_bid=row.shifu_bid,
-        usage_scene=usage_scene_name(row.usage_scene),
+        usage_scene=daily_usage_scene_name(row),
         usage_type=_USAGE_TYPE_LABELS.get(row.usage_type, "llm"),
         provider=str(row.provider or ""),
         model=str(row.model or ""),
