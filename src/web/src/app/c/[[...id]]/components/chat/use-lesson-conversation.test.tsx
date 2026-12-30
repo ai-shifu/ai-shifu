@@ -4381,16 +4381,18 @@ describe('useLessonConversation stream cleanup', () => {
       } finally {
         if (outcome === 'timeout') jest.useRealTimers();
       }
-      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads);
+      // Both automatic reads returned empty history. A subsequent submission
+      // must retry the read and wait for it before deciding whether to rewind.
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 2);
       const history = createDeferred<{ elements: typeof siblingQuestions }>();
       mockGetLessonStudyRecord.mockReturnValue(history.promise);
       await send('day', 'Monday');
-      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 1);
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 3);
       // A late transport callback must not unlock or replace the active read.
       act(() => activeRun?.onError(new Error('late close')));
       await send('time', 'Noon');
       expect(result.current.isOutputInProgress).toBe(true);
-      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 1);
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(initialReads + 3);
       expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
       if (outcome === 'navigated') {
         mockGetLessonStudyRecord.mockResolvedValueOnce({
@@ -4413,6 +4415,68 @@ describe('useLessonConversation stream cleanup', () => {
         return;
       }
       expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+    },
+  );
+
+  it.each(['closed', 'transport', 'error', 'timeout'])(
+    'restores an undone answer when an edit ends before any control (%s)',
+    async outcome => {
+      const [place, day, time] = siblingQuestions;
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [
+          { ...place, user_input: 'Park' },
+          { ...day, user_input: 'Monday' },
+          time,
+        ],
+      });
+      const params = buildBaseParams();
+      const { result } = renderHook(() => useLessonConversation(params), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const reads = mockGetLessonStudyRecord.mock.calls.length;
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'place', inputText: 'Library' },
+          'place',
+        );
+      });
+      mockGetLessonStudyRecord.mockResolvedValueOnce({
+        elements: [{ ...place, user_input: 'Library' }, day, time],
+      });
+      if (outcome === 'timeout') jest.useFakeTimers();
+      try {
+        await act(async () => {
+          result.current.reGenerateConfirm.onConfirm();
+          if (outcome === 'timeout') jest.advanceTimersByTime(15000);
+          if (outcome === 'closed') activeRun?.source.close();
+          if (outcome === 'transport')
+            activeRun?.onError(new Error('disconnected'));
+          if (outcome === 'error') {
+            await activeRun?.onMessage({
+              type: SSE_OUTPUT_TYPE.ERROR,
+              content: 'failed',
+            });
+          }
+        });
+      } finally {
+        if (outcome === 'timeout') jest.useRealTimers();
+      }
+      expect(
+        result.current.items.find(item => item.element_bid === 'day')
+          ?.user_input,
+      ).toBe('');
+      expect(mockGetLessonStudyRecord).toHaveBeenCalledTimes(reads + 1);
+      await act(async () => {
+        result.current.onSend(
+          { variableName: 'day', inputText: 'Monday' },
+          'day',
+        );
+      });
       expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
         answer_element_bid: 'day',
         input: { day: ['Monday'] },

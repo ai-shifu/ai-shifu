@@ -1155,21 +1155,16 @@ function useLessonConversation({
 
       let source: ReturnType<typeof getRunMessage> | null = null;
 
-      const cleanupRunStreamState = (awaitingHistory = false) => {
-        // The edit may already be committed even if its terminal event was
-        // lost. Check the saved answers before classifying the next submission.
-        if (editedTurn && pendingControls.size && !awaitingHistory) {
-          pendingSiblingEditRef.current = {
-            turnBid: editedTurn,
-            pendingControls,
-            runSerial,
-          };
-          setHasRunFailed(true);
-        }
+      const cleanupRunStreamState = () => {
+        // An edit can already be durable even if the connection dropped
+        // before the first replacement control reached the browser.
+        const needsHistory =
+          editedTurn &&
+          (!didReachTerminal || didStreamFail || pendingControls.size > 0);
         clearRunStreamTimeout();
         clearLoadingPlaceholder();
         isStreamingRef.current = false;
-        setIsOutputInProgress(awaitingHistory);
+        setIsOutputInProgress(Boolean(needsHistory));
         sseRef.current = null;
         const completedElementBid = currentBlockIdRef.current || '';
         if (completedElementBid) {
@@ -1181,6 +1176,9 @@ function useLessonConversation({
         currentContentRef.current = '';
         setCurrentStreamingElementBid('');
         setCurrentTypewriterElementBid('');
+        if (editedTurn && needsHistory) {
+          return reconcileSiblingEdit(editedTurn, pendingControls, runSerial);
+        }
       };
 
       const handleRunStreamTimeout = () => {
@@ -1296,7 +1294,7 @@ function useLessonConversation({
                   businessCode,
                 );
               }
-              if (pendingControls.size) {
+              if (editedTurn) {
                 cleanupRunStreamState();
                 try {
                   source?.close?.();
@@ -1467,20 +1465,11 @@ function useLessonConversation({
                   );
                   setHasRunFailed(false);
                 }
-                const needsHistory = Boolean(
-                  editedTurn && pendingControls.size && !didStreamFail,
-                );
-                cleanupRunStreamState(needsHistory);
+                const sync = cleanupRunStreamState();
                 try {
                   source?.close?.();
                 } catch {}
-                if (editedTurn && needsHistory) {
-                  await reconcileSiblingEdit(
-                    editedTurn,
-                    pendingControls,
-                    runSerial,
-                  );
-                }
+                await sync;
                 return;
               }
 
@@ -1573,10 +1562,7 @@ function useLessonConversation({
           }
         },
         error => {
-          if (
-            didReachTerminal ||
-            (pendingControls.size && sseRef.current !== source)
-          ) {
+          if (didReachTerminal || (editedTurn && sseRef.current !== source)) {
             return;
           }
           const isLatestRun = runSerial === sseRunSerialRef.current;
