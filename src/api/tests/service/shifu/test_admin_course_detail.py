@@ -2103,6 +2103,56 @@ def test_course_credit_usages_group_and_filter_old_and_new_course_level_activity
     assert other_user["total"] == 0
 
 
+@pytest.mark.parametrize(
+    ("scene", "kind", "lesson"),
+    [
+        (BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM, "lesson-1"),
+        (BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_LLM, ""),
+        (BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, ""),
+    ],
+)
+def test_credit_usage_details_match_group_date_range_before_pagination(
+    app: object, test_client: object, scene: int, kind: int, lesson: str
+) -> None:
+    created_at = datetime(2026, 4, 1)
+    with app.app_context():
+        _seed_user(app, user_bid="creator-1", phone="13800001234")
+        _seed_course(created_at=created_at)
+        with unit_of_work():
+            _seed_chapter_with_lesson(updated_at=created_at)
+            for bid, timestamp in (
+                ("before", datetime(2026, 4, 6, 23, 59, 59)),
+                ("first", datetime(2026, 4, 7)),
+                ("last", datetime(2026, 4, 8, 23, 59, 59)),
+                ("after", datetime(2026, 4, 9)),
+            ):
+                _seed_credit_usage(
+                    usage_bid=bid,
+                    user_bid="creator-1",
+                    outline_item_bid=lesson,
+                    usage_scene=scene,
+                    usage_type=kind,
+                    provider="test",
+                    model="model",
+                    consumed_credits=Decimal(1),
+                    created_at=timestamp,
+                )
+
+    url = f"{COURSE_URL}/credit-usages"
+    dates = "start_time=2026-04-07&end_time=2026-04-08"
+    (group,) = get_ok(test_client, f"{url}?{dates}")["data"]["items"]
+    assert group["usage_count"] == 2
+    for page, expected in enumerate(("last", "first"), start=1):
+        detail = get_ok(
+            test_client,
+            f"{url}/details?{dates}&page={page}&page_size=1"
+            f"&user_bid={group['user_bid']}&outline_item_bid={lesson}"
+            f"&usage_scene={group['usage_scene']}&mode={group['usage_mode']}",
+        )["data"]
+        assert detail["total"] == detail["page_count"] == group["usage_count"]
+        assert [row["usage_bid"] for row in detail["items"]] == [expected]
+
+
 def test_admin_operation_course_credit_usage_model_labels_are_cached_per_request(
     app: object, test_client: object, monkeypatch: object
 ) -> None:
@@ -3446,6 +3496,19 @@ _PAGE = "page=1&page_size=20"
             f"{_PAGE}&start_time=2026-05-02&end_time=2026-05-01",
             "start_time",
             id="credit-inverted-time-range",
+        ),
+        pytest.param(
+            "credit-usages/details",
+            f"{_PAGE}&user_bid=creator-1&usage_scene=tryout"
+            "&start_time=2026-05-02&end_time=2026-05-01",
+            "start_time",
+            id="credit-details-inverted-time-range",
+        ),
+        pytest.param(
+            "credit-usages/details",
+            f"{_PAGE}&user_bid=creator-1&usage_scene=tryout&end_time=bad",
+            "end_time",
+            id="credit-details-invalid-end-time",
         ),
         pytest.param(
             "credit-usages", f"{_PAGE}&view=invalid_view", "view", id="credit-view"

@@ -644,13 +644,20 @@ export default function AdminOperationCourseDetailPage() {
         user_bid: row.user_bid,
         outline_item_bid: row.lesson_outline_item_bid || '',
         usage_scene: normalizeUsageScene(row.usage_scene) ?? row.usage_scene,
+        start_time: courseCreditUsageFilters.startTime,
+        end_time: courseCreditUsageFilters.endTime,
         mode:
           row.usage_mode === 'mixed'
             ? ''
             : normalizeUsageMode(row.usage_scene, row.usage_mode),
       })) as AdminOperationCourseCreditUsageDetailListResponse;
     },
-    [shifuBid, creditUsageDetailsLoadErrorMessage],
+    [
+      shifuBid,
+      creditUsageDetailsLoadErrorMessage,
+      courseCreditUsageFilters.startTime,
+      courseCreditUsageFilters.endTime,
+    ],
   );
 
   useEffect(() => {

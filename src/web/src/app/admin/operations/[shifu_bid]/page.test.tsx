@@ -83,6 +83,32 @@ jest.mock('@/api', () => ({
   },
 }));
 
+jest.mock('@/app/admin/components/AdminDateRangeFilter', () => ({
+  __esModule: true,
+  default: ({
+    startValue,
+    placeholder,
+    onChange,
+  }: {
+    startValue: string;
+    placeholder: string;
+    onChange: (range: { start: string; end: string }) => void;
+  }) => (
+    <button
+      type='button'
+      onClick={() =>
+        onChange(
+          startValue
+            ? { start: '', end: '' }
+            : { start: '2026-04-07', end: '2026-04-08' },
+        )
+      }
+    >
+      {placeholder}
+    </button>
+  ),
+}));
+
 jest.mock('@/store', () => ({
   __esModule: true,
   useUserStore: (selector: (state: typeof mockUserState) => unknown) =>
@@ -943,10 +969,25 @@ describe('AdminOperationCourseDetailPage', () => {
     });
   });
 
-  test('opens credit usage detail dialog from usage count', async () => {
+  test('opens usage details with the applied date range even after a draft change', async () => {
     render(<AdminOperationCourseDetailPage />);
 
     await openCreditUsageTab();
+
+    const datePicker = screen.getByRole('button', {
+      name: 'module.operationsCourse.detail.creditUsage.filters.timePlaceholder',
+    });
+    fireEvent.click(datePicker);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.order.filters.search' }),
+    );
+    const appliedDates = { start_time: '2026-04-07', end_time: '2026-04-08' };
+    await waitFor(() => {
+      expect(mockGetAdminOperationCourseCreditUsages).toHaveBeenCalledWith(
+        expect.objectContaining(appliedDates),
+      );
+    });
+    fireEvent.click(datePicker);
 
     const usageRow = (await screen.findByText('Lesson 1')).closest('tr');
     expect(usageRow).not.toBeNull();
@@ -967,6 +1008,7 @@ describe('AdminOperationCourseDetailPage', () => {
         outline_item_bid: 'lesson-1',
         usage_scene: 'learn',
         mode: 'learn',
+        ...appliedDates,
       });
     });
 
@@ -1063,6 +1105,8 @@ describe('AdminOperationCourseDetailPage', () => {
           usage_scene: sceneKey,
           mode: modeKey,
           outline_item_bid: lesson,
+          start_time: '',
+          end_time: '',
         }),
       );
       if (isSpeech) {

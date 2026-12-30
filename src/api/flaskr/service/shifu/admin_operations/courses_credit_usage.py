@@ -1346,9 +1346,7 @@ def get_operator_course_credit_usage_details(
             BillUsageRecord.user_bid == user_bid,
             BillUsageRecord.outline_item_bid == outline_item_bid,
         )
-        query = _apply_course_credit_usage_filters(
-            query, {"mode": mode_filter, "usage_scene": scene_filter}
-        )
+        query = _apply_course_credit_usage_filters(query, filters)
 
         total = query.count()
         rows = (
