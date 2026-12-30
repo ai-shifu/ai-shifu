@@ -282,10 +282,15 @@ def _turn_input(
         from flaskr.service.learn.agent.image_answers import answer_with_images
 
         selected = next(
-            q
-            for q in session.pending
-            if question_id is None or q.tool_call_id == question_id
+            (
+                q
+                for q in session.pending
+                if question_id is None or q.tool_call_id == question_id
+            ),
+            None,
         )
+        if selected is None:
+            raise RewindUnavailableError
         answer = answer_with_images(selected.spec, list(values))
         return InteractionResponseTurn(
             id=question_id, values=answer.values, text=answer.text
