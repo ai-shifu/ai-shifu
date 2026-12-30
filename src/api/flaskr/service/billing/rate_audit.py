@@ -85,6 +85,18 @@ def find_shared_rate_gaps(*, at: datetime) -> list[dict[str, str | int]]:
         providers = {p for k, p, m in probes if k == kind and m == "*" and p != "*"}
         models = {m for k, p, m in probes if k == kind and p == "*" and m != "*"}
         probes.update((kind, p, m) for p in providers for m in models)
+        if kind == BILL_USAGE_TYPE_LLM and models:
+            # The bare name may route to a different provider whose default
+            # hides a gap for a configured slot with no provider-specific row.
+            from flaskr.api.llm.model_selection import get_configured_model_slots
+
+            for slot in get_configured_model_slots():
+                provider, candidates = resolve_llm_rate_identity(slot["model"])
+                if provider:
+                    probes.update(
+                        (kind, provider, name)
+                        for name in models.intersection(candidates)
+                    )
 
     gaps = []
     for kind, provider, model in sorted(probes):

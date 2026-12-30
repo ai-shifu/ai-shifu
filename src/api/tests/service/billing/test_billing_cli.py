@@ -2142,8 +2142,15 @@ def test_audit_shared_rates_checks_routed_models_and_wildcard_overrides(
             "shared": ("direct", "shared"),
             "hosted/shared": ("hosted", "shared"),
             "direct/shared": ("direct", "shared"),
+            "alias": ("direct", "alias"),
+            "direct/alias": ("direct", "alias"),
+            "hosted/alias": ("hosted", "alias"),
         },
         exclusive=True,
+    )
+    monkeypatch.setattr(
+        "flaskr.api.llm.model_selection._slot_config",
+        lambda key: "hosted/alias" if key == "LLM_MODEL_1_ID" else "",
     )
     debug, preview, prod = (
         BILL_USAGE_SCENE_DEBUG,
@@ -2156,6 +2163,10 @@ def test_audit_shared_rates_checks_routed_models_and_wildcard_overrides(
                 # The bare model name routes to a different provider.
                 (debug, "hosted", "shared", 2),
                 (prod, "direct", "shared", 1),
+                # The direct default hides a free wildcard for the configured route.
+                (preview, "*", "alias", 1),
+                (prod, "*", "alias", 0),
+                (prod, "direct", "*", 1),
                 # A free exception can replace a positive provider default.
                 (preview, "voice", "*", 2),
                 (prod, "voice", "*", 1),
@@ -2189,6 +2200,7 @@ def test_audit_shared_rates_checks_routed_models_and_wildcard_overrides(
         for g in json.loads(result.output)["gaps"]
     } == {
         ("hosted", "shared", "missing"),
+        ("hosted", "alias", "zero"),
         ("voice", "special", "zero"),
     }
 

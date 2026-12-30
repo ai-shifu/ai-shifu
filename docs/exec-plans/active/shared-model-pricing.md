@@ -74,7 +74,9 @@ settlement, including wildcards, aliases and the selected speech metric.
 It checks where provider and model wildcards overlap. For example, a zero
 price for `voice/*` can override a paid `*/special` rate for `voice/special`
 even when the catalog has no explicit entry for that pair. Verify that each
-flagged route is enabled before making any price changes.
+flagged route is enabled before making any price changes. Run with the target
+site's model settings so the audit checks rates such as `*/special` for each
+configured provider of the same model.
 
 Exit 1 lists each price that would be missing or zero. Reconcile these
 entries before rollout. Confirm intentional free pricing with the operator,
