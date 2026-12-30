@@ -81,6 +81,28 @@ def test_orm_insert_owns_price_source_without_rewriting_existing_usage(
         assert legacy.extra == {"usage_source": "legacy"}
 
 
+@pytest.mark.parametrize("value", ["{}", ["example"], 0, False, []])
+def test_orm_insert_preserves_non_object_metadata(
+    metering_app: Flask, value: object
+) -> None:
+    with metering_app.app_context():
+        record = BillUsageRecord(
+            usage_bid="non-object",
+            usage_type=BILL_USAGE_TYPE_LLM,
+            usage_scene=BILL_USAGE_SCENE_PREVIEW,
+            extra=value,
+        )
+        dao.db.session.add(record)
+        dao.db.session.flush()
+        dao.db.session.expire_all()
+
+        assert record.extra == {
+            "raw_extra": value,
+            "rate_scene": BILL_USAGE_SCENE_PROD,
+        }
+        assert record.usage_scene == BILL_USAGE_SCENE_PREVIEW
+
+
 def test_record_llm_usage_persists(metering_app: object) -> None:
     with metering_app.app_context():
         context = UsageContext(

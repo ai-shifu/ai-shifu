@@ -281,4 +281,11 @@ def _set_usage_rate_scene(
     _mapper: object, _connection: object, record: BillUsageRecord
 ) -> None:
     """Stamp all new ORM rows, leaving unmarked history intact on load and update."""
-    record.extra = {**(record.extra or {}), USAGE_RATE_SCENE_KEY: BILL_USAGE_SCENE_PROD}
+    extra = record.extra
+    if extra is None:
+        extra = {}
+    elif not isinstance(extra, dict):
+        # Direct ORM callers may store any JSON value. Preserve it verbatim.
+        extra = {"raw_extra": extra}
+    # Pricing is server-owned even when the caller supplies a rate_scene.
+    record.extra = {**extra, USAGE_RATE_SCENE_KEY: BILL_USAGE_SCENE_PROD}
