@@ -4506,12 +4506,61 @@ def test_package_grant_bootstrap_preserves_the_period_and_reports_restrictions(
     assert preview["package_grant_restriction"] == restriction
 
 
+@pytest.mark.parametrize(
+    ("provider", "error"),
+    [
+        ("wechatpay", "subscriptionPreorderTargetInvalid"),
+        ("manual", "subscriptionPreorderProviderUnsupported"),
+    ],
+)
+def test_legacy_package_upgrade_requires_an_explicit_immediate_choice(
+    app: object,
+    test_client: object,
+    package_grant_user: str,
+    provider: str,
+    error: str,
+) -> None:
+    user_bid = package_grant_user
+    boundary = now_utc().replace(microsecond=0) + timedelta(days=7)
+    with app.app_context():
+        _seed_billing_subscription(
+            creator_bid=user_bid,
+            subscription_bid="legacy-upgrade",
+            product_bid="bill-product-plan-monthly",
+            billing_provider=provider,
+            current_period_start_at=boundary - timedelta(days=30),
+            current_period_end_at=boundary,
+        )
+
+    url = f"{_USERS_URL}/{user_bid}/packages/grant"
+    payload = {
+        "request_id": "upgrade",
+        "product_bid": "bill-product-plan-monthly-pro",
+        "note": "Upgrade",
+    }
+    assert (
+        post_json(test_client, url, json=payload)["code"]
+        == ERROR_CODE[f"server.billing.{error}"]
+    )
+    with app.app_context():
+        assert not BillingOrder.query.filter_by(creator_bid=user_bid).count()
+        current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
+        assert current.product_bid == "bill-product-plan-monthly"
+        assert current.current_period_end_at == boundary
+        assert not current.next_product_bid
+
+    result = post_ok(test_client, url, json={**payload, "effective_mode": "immediate"})
+    assert result["data"]["effective_mode"] == "immediate"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
 @pytest.mark.parametrize("active_plan", ["monthly", "monthly-pro"])
 def test_operator_package_grant_preorders_once_and_replays_original_period(
     app: object,
     test_client: object,
     package_grant_user: str,
     active_plan: str,
+    legacy: bool,
 ) -> None:
     user_bid = package_grant_user
     url = f"{_USERS_URL}/{user_bid}"
@@ -4534,8 +4583,12 @@ def test_operator_package_grant_preorders_once_and_replays_original_period(
     first_request = {
         "request_id": "free-preorder",
         "product_bid": "bill-product-plan-monthly",
-        "expected_deferred_start_at": preview["package_deferred_start_at"],
+        "note": "Next period",
     }
+    if not legacy:
+        first_request["expected_deferred_start_at"] = preview[
+            "package_deferred_start_at"
+        ]
     first = post_ok(test_client, grant_url, json=first_request)["data"]
     assert first["current_period_start_at"] == to_utc_iso(boundary)
     assert first["current_period_end_at"] == to_utc_iso(boundary + timedelta(days=30))

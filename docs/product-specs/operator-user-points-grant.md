@@ -115,6 +115,12 @@ activation must explicitly send `immediate`. The response reports the
 resolved mode and the order's `current_period_start_at` and
 `current_period_end_at` in UTC.
 
+Older versions of the Operations dialog send only `request_id`, `product_bid`
+and `note`. Without an active plan these requests still start the plan now.
+With an eligible active plan they preorder the same or a lower tier.
+An upgrade from a cached dialog now fails without changing the account.
+Refresh the dialog and choose immediate activation to confirm an upgrade.
+
 Bootstrap also reports `package_grant_restriction`. For `immediate_only`,
 the operator must explicitly choose immediate activation. Both choices are
 blocked for `provider_managed`, `preorder_pending` and `renewal_pending`.
