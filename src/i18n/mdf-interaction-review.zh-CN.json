@@ -1,6 +1,7 @@
 {
   "absent": "不出现",
   "actual": "实测",
+  "actualSubmission": "本轮实际作答",
   "all": "全部",
   "allCriteria": "全部判据",
   "annotated": "已标注",
@@ -35,6 +36,12 @@
   "coursePrompt": "课程提示词",
   "criteria": {
     "continuation_limit": "未达到自动续讲上限",
+    "dynamic.can_submit": "本轮答案可提交",
+    "dynamic.distinct_options": "选项文案和提交值非空且各自唯一",
+    "dynamic.new_key": "新题有独立的答案存储键",
+    "dynamic.option_count": "动态选项数量正确",
+    "dynamic.reload": "重载后控件与记忆保持不变",
+    "dynamic.saved": "重载后保留新答案和已有记忆",
     "memory": "学员记忆符合预期",
     "narrated_controls": "正文中的控件语法符合预期",
     "outcome": "步骤结果符合预期",
@@ -69,6 +76,7 @@
   "failures": "自动未通过",
   "fileInput": "选择标注 JSON 文件",
   "filter": "复核范围",
+  "generatedControl": "引擎标记为新生成的控件",
   "human": "人工判定",
   "import": "导入标注",
   "imported": "导入 {count} 条。其余报告 {unmatched} 条，冲突 {conflicts} 条保留本页记录。",
@@ -147,6 +155,7 @@
     "needs_review": "待人工确认",
     "recovered_pass": "恢复后通过"
   },
+  "storageKey": "实际存储键",
   "teachingPrompt": "授课提示词",
   "title": "交互测试复核",
   "toolArguments": "工具 {tool} 的参数",

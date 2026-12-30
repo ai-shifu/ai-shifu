@@ -1,14 +1,14 @@
 # Interaction evaluation coverage
 
-The bundled catalog has 33 cases, including 17 derived from distinct Langfuse
-sessions and 16 synthetic cases. The 13-case smoke suite covers choice, text,
+The bundled catalog has 39 cases, including 17 derived from distinct Langfuse
+sessions and 22 synthetic cases. The 13-case smoke suite covers choice, text,
 and combined submissions, including one-option navigation. The navigation
 fixtures check the authored option, require an explicit click, and verify that
 fixed choices preserve learner memory. Both observation paths accept any
 navigation question, including an empty title. They check the button's
 submitted value, the scenario-specific question after the click, and unchanged
 memory across the click. Preparation prose can omit a reminder to click.
-The full catalog includes 10 replay-only cases.
+The full catalog includes 29 live cases and 10 replay-only cases.
 
 ## Teaching paths
 
@@ -28,6 +28,35 @@ The full catalog includes 10 replay-only cases.
 | Receive a targeted hint, revise the answer, then complete the exercise | `lf-feedback-missing-branch` |
 | See evidence-based guidance with the original input hint, then submit a correction | `lf-feedback-checking-placeholder` |
 | Read one follow-up about a sales analysis task and answer it after reload | `synthetic-teleagent-feedback` |
+
+## Dynamic questions
+
+Run `--suite dynamic` to exercise all five answer control types. The first
+three lessons use natural language alone. The other three start with an
+authored control and ask the model to create a new question using the answer.
+
+| Case | Learner path |
+| --- | --- |
+| `dynamic-single` | Pick the second of four book club topics. |
+| `dynamic-multi` | Pick the first and third of four photography exercises. |
+| `dynamic-memory-text` | Answer a question about a project from prior memory. |
+| `dynamic-same-hint` | Answer two different questions that share an input hint. |
+| `dynamic-single-custom` | Choose a location and enter a custom subject for a drawing. |
+| `dynamic-multi-note` | Choose an event, select two tasks and add another in writing. |
+
+On the answer step, set `reload` to true and replace fixed `values` with a
+plan such as `"dynamic_answer": {"option_count": 4, "select": [0, 2]}`.
+Positions are zero-based. Use an empty selection and supply `text` for a
+written response. A text-only control has an option count of zero.
+The evaluator checks the pending control across reload, rejects missing or
+duplicate labels and values, and submits the rendered values at the selected
+positions. The feedback judge sees the selected labels and any free text.
+
+The new question must have its own storage key. Omit `memory` from the
+answer step's expectations because the key depends on the run. The evaluator checks the
+new answer and earlier memory again after saving and reloading the session.
+The report records `generated_control` for diagnosis. An omitted flag alone
+does not fail the interaction.
 
 ## Older lesson prompts
 

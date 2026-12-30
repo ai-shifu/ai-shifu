@@ -260,7 +260,12 @@ function showControl(control, position) {
   if (control.options.length) {
     box.append(table([text("optionLabel"), text("optionValue")], control.options));
   }
-  box.append(fields([[text("binding"), control.variable], [text("placeholder"), control.placeholder]]));
+  const info = [[text("binding"), control.variable], [text("placeholder"), control.placeholder]];
+  if (control.generated_control !== undefined) info.push([text("generatedControl"), control.generated_control]);
+  if (control.storage_key !== undefined && control.storage_key !== control.variable) {
+    info.push([text("storageKey"), control.storage_key]);
+  }
+  box.append(fields(info));
   box.append(details(text("rawControls"), [raw(control.controls)]));
   return box;
 }
@@ -290,6 +295,9 @@ function judgeEvidence(judgment, verdictKey) {
 function criterionEvidence(criterion, step, expected, offline) {
   const name = family(criterion);
   const reached = step.outcome !== undefined;
+  if (name.startsWith("dynamic.")) {
+    return step.dynamic_checks?.[name.slice("dynamic.".length)] ?? [];
+  }
   if (name.startsWith("question.")) {
     const attribute = name.slice("question.".length);
     const want = attribute === "asked_before" ? expected?.asked_before : expected?.question?.[attribute];
@@ -438,6 +446,17 @@ function modelPanel(group, run, authored) {
   }
   const expected = step.expected ?? (run.mode === "offline" ? authored?.replay_expected : null) ?? authored?.expected;
   if (step.outcome) {
+    if (step.submission) {
+      const { shown, values, text: input } = step.submission;
+      const answer = node("section");
+      answer.append(node("h3", text("actualSubmission")));
+      if (values.length) {
+        answer.append(table([text("optionLabel"), text("optionValue")],
+          values.map((value, index) => [shown[index], value])));
+      }
+      if (input != null) answer.append(fields([[text("inputText"), input]]));
+      box.append(answer);
+    }
     const prose = node("div", undefined, "prose");
     // The generator renders sanitized Markdown. Model HTML is represented as escaped text.
     if (step.prose.trim()) prose.innerHTML = step.rendered_prose;
