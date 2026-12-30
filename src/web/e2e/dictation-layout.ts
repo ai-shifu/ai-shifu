@@ -41,8 +41,8 @@ export async function checkDictationLayout<T extends Composer>(
   const { draft, mic, stop } = composer;
   const cancel = page.getByRole('button', { name: 'Cancel dictation' });
   const controls = cancel.locator('..');
-  const send = controls.getByRole('button', { name: 'Send', exact: true });
-  const edges = () => Promise.all([cancel.boundingBox(), send.boundingBox()]);
+  const edges = () =>
+    Promise.all([cancel.boundingBox(), controls.boundingBox()]);
   await expect(mic).toBeVisible();
   await mic.scrollIntoViewIfNeeded();
   await page.evaluate(() => document.fonts.ready);
@@ -100,7 +100,7 @@ export async function checkDictationLayout<T extends Composer>(
   await expect(stop).toBeEnabled();
   expect(await measure()).toEqual(line);
   expect(await edges()).toEqual(preparing);
-  await expect(controls.getByRole('button')).toHaveCount(3);
+  await expect(controls.getByRole('button')).toHaveCount(2);
   const left = (await cancel.boundingBox())!;
   const right = (await stop.boundingBox())!;
   const wave = (await controls.locator(':scope > svg').boundingBox())!;

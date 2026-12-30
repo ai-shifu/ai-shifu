@@ -6,7 +6,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 import type { DictationTarget } from '@/api/learning';
 import { DictateButton, DictationBar } from './DictationBar';
 import { useDictationEnabled } from './dictation-availability';
@@ -89,22 +89,10 @@ function AnswerControls({
     mode,
     target: { ...target, inputKind: 'interaction' },
     draftRevision,
-    onText: (draft, send) => {
-      // Commit the renderer's controlled value before its Send handler reads
-      // it. The original handler supplies choices, attachments and binding.
+    onText: draft => {
+      // Report an edit through the same native input event as typing.
       field.setRangeText(draft, 0, field.value.length, 'end');
-      flushSync(() =>
-        field.dispatchEvent(new Event('input', { bubbles: true })),
-      );
-      if (!send || field.value !== draft || !field.isConnected) return;
-      const submit =
-        group.querySelector<HTMLButtonElement>(
-          'textarea ~ button[data-size="icon-sm"]',
-        ) ??
-        group
-          .closest('.multi-select-input-row')
-          ?.querySelector<HTMLButtonElement>('.multi-select-confirm-button');
-      submit?.click();
+      field.dispatchEvent(new Event('input', { bubbles: true }));
     },
   });
   const active = dictation.phase !== 'idle';

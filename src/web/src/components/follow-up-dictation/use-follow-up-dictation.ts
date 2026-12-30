@@ -17,11 +17,10 @@ import { subscribeToTrackingIdentityReplacement } from '@/lib/tracking';
 import { useDictationRejectionHandler } from './dictation-availability';
 
 type Phase = 'idle' | 'starting' | 'recording' | 'transcribing';
-type Action = 'stop' | 'send';
 type Outcome = 'success' | 'failed' | 'cancelled';
 type Attempt = {
   cancel: () => void;
-  finish: (action: Action) => void;
+  finish: () => void;
 };
 
 const DICTATION_RATE_LIMITED = 4024;
@@ -56,7 +55,7 @@ export function useFollowUpDictation({
   target: DictationTarget;
   value?: string;
   draftRevision?: unknown;
-  onText: (text: string, send: boolean) => void;
+  onText: (text: string) => void;
 }) {
   const { t } = useTranslation();
   const onUnavailable = useDictationRejectionHandler();
@@ -150,7 +149,7 @@ export function useFollowUpDictation({
     let audio: LiveVoiceAskAudio | undefined;
     let stream: MediaStream | undefined;
     let timer: number | undefined;
-    let action: Action | 'none' = 'none';
+    let stopped = false;
     const parts: ArrayBuffer[] = [];
     let bytes = 0;
     let voiced = false;
@@ -169,7 +168,9 @@ export function useFollowUpDictation({
             : outcome
               ? 'learner_follow_up_dictation_result'
               : 'learner_follow_up_dictation_attempt',
-          outcome ? { mode, action, outcome } : { mode },
+          outcome
+            ? { mode, action: stopped ? 'stop' : 'none', outcome }
+            : { mode },
         )?.catch(() => {});
       } catch {}
     };
@@ -229,9 +230,9 @@ export function useFollowUpDictation({
       }
       return signal.aborted;
     };
-    const finish = async (intent: Action) => {
-      if (action !== 'none' || !audio || !stream || stale()) return;
-      action = intent;
+    const finish = async () => {
+      if (stopped || !audio || !stream || stale()) return;
+      stopped = true;
       setPhase('transcribing');
       try {
         await audio.finishCapture(signal);
@@ -254,7 +255,7 @@ export function useFollowUpDictation({
           to: prefix.length,
         };
         end('success');
-        deliver.current(draft, intent === 'send');
+        deliver.current(draft);
       } catch (error) {
         end('failed', error);
       }
@@ -272,7 +273,7 @@ export function useFollowUpDictation({
       if (rms > 0.003) voiced = true;
       levels.current.push(Math.min(1, Math.sqrt(rms * 6)));
       if (levels.current.length > 64) levels.current.shift();
-      if (bytes >= MAX_PCM_BYTES) void finish('stop');
+      if (bytes >= MAX_PCM_BYTES) void finish();
     };
     const abort = () => end('cancelled');
     const unsubscribeFromIdentity =
@@ -317,7 +318,7 @@ export function useFollowUpDictation({
         performance.now() + MAX_CAPTURE_SECONDS * 1000,
       );
       timer = window.setTimeout(
-        () => void finish('stop'),
+        () => void finish(),
         MAX_CAPTURE_SECONDS * 1000,
       );
       setPhase('recording');
@@ -332,6 +333,6 @@ export function useFollowUpDictation({
     levels,
     start,
     cancel,
-    finish: (intent: Action) => current.current?.finish(intent),
+    finish: () => current.current?.finish(),
   };
 }

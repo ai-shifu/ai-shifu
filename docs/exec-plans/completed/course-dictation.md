@@ -22,6 +22,8 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 
 - [x] 2026-12-22 11:09 UTC. Verified current publication and draft preview settings across resumed attempts, configuration errors and microphone recovery.
 
+- [x] 2026-12-30 07:11 UTC. Removed the recorder submission path. Verified that stopping only edits the draft and that ordinary submission still works.
+
 ## Surprises & Discoveries
 
 - The pinned LiteLLM public transcription entry point can generate duration usage
@@ -50,11 +52,19 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   mono PCM. Dictation drains its final partial frame, releases capture before
   upload and treats a stale transcript as a discarded draft edit.
 - MarkdownFlow has no action slot in its answer input. The answer control
-  mounts in the existing input group and invokes the renderer's own submit
-  handler. Listen binds the answer by the player's reported block because
+  mounts in the existing input group and dispatches an input event.
+  Listen binds the answer by the player's reported block because
   loading a marker sequence can reset the playback index.
 
 ## Decision Log
+
+- 2026-12-30 UTC. Limit dictation to inserting text at the current selection.
+  The existing composer owns submission, choices, attachments and question
+  targeting. The pinned answer renderer offers no custom action slot, so
+  its adapter adds a microphone beside the mounted textarea and reports an
+  input event. It never invokes a submit handler or activates a button.
+- Skip microphone access and readiness checks on history reads when the
+  deployment has no ready transcription catalog.
 
 - 2026-12-21 UTC. Snapshot the deployment catalog when model routes are
   registered. Share slot membership and fallback rules with text. Select
@@ -68,7 +78,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   explicitly afterward. See the operator setup guide for rollback.
 
 - 2026-12-22 UTC. Supersede the original recording controls in the spec.
-  Keep Cancel, the level meter, Stop and Send in one row. Keep the editor
+  Keep Cancel, the level meter, and Stop in one row. Keep the editor
   mounted throughout capture and transcription. Collapse only multiline
   text and let the original editor size the restored or updated draft.
   The recording bar has no separate disclosure row. The operator guide
@@ -92,12 +102,12 @@ provider dispatch. Disposable Redis races exercise the two allowances.
 Both shipped nginx configurations forward a maximum-length multipart
 recording, reject oversized bodies and clean up client uploads. No live
 transcription requests were made. Chromium exercised keyboard capture,
-selection insertion, attachment-safe Send, duplicate activation, silent
+selection insertion, attachment-safe editing, duplicate activation, silent
 recordings, cancellation during upload, course and lesson availability, localized
 permission denial and quota rejection. Jest exercised the elapsed recording
 and upload deadlines, stale lesson changes, Live ownership and analytics.
 Reading and listening browser tests verified answer dictation with follow-ups
-disabled, editable Stop, single Send with authored variable, choices and
+disabled, editable Stop, manual submission with authored variable, choices and
 attachments, cancellation, mode changes, localized denial, silence and Live
 microphone ownership.
 Republication tests cover both inputs, a change during an admitted call,
@@ -112,9 +122,9 @@ returns history with dictation unavailable and fails admission on one attempt.
 Both provider transports cancel a slow exchange at the shared deadline.
 Both nginx configurations leave no multipart temp files after accepted,
 oversize, invalid PCM, provider failure, timeout, and client disconnect
-paths. Stop and Send drain the last partial frame before upload.
+paths. Stop drains the last partial frame before upload.
 Identity replacement settles the dictation under its original analytics
-identity, and accepted dictated Send uses the existing button event.
+identity. Dictation alone produces no submission event.
 
 ## Context and Orientation
 

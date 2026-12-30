@@ -361,12 +361,12 @@ export default function AskBlock({
     [element_bid, setAskList],
   );
 
-  async function submitQuestion(draft: string) {
+  const handleSendCustomQuestion = useCallback(async () => {
     const submissionMethod = pendingSubmissionMethodRef.current;
     pendingSubmissionMethodRef.current = 'button';
     const question = isLive
-      ? draft.trim()
-      : composeLearnerImages(draft.trim(), attachedImages);
+      ? inputValue.trim()
+      : composeLearnerImages(inputValue.trim(), attachedImages);
     if (imagesUploading) return;
     if (askMode === 'disabled') return;
     if (isLive) {
@@ -649,9 +649,31 @@ export default function AskBlock({
     });
 
     sseRef.current = source;
-  }
-
-  const handleSendCustomQuestion = () => submitQuestion(inputValue);
+  }, [
+    askTargetKey,
+    shifu_bid,
+    outline_bid,
+    preview_mode,
+    creditInsufficientAudience,
+    element_bid,
+    inputValue,
+    dismissAskInputFocus,
+    showOutputInProgressToast,
+    finalizeStreamingMessage,
+    replaceStreamingAnswerMessage,
+    setAskList,
+    updateStreamingAnswerMessage,
+    t,
+    mobileStyle,
+    trackEvent,
+    askMode,
+    isLive,
+    liveVoice,
+    liveVoiceSurface,
+    attachedImages,
+    setAttachedImages,
+    imagesUploading,
+  ]);
   const editDraft = useCallback((value: string) => {
     pendingSubmissionMethodRef.current = 'button';
     draftEditRevision.current += 1;
@@ -1009,10 +1031,7 @@ export default function AskBlock({
     },
     value: inputValue,
     draftRevision: attachedImages,
-    onText: (draft, send) => {
-      editDraft(draft);
-      if (send) void submitQuestion(draft);
-    },
+    onText: editDraft,
   });
   const dictateButton = canDictate ? (
     <DictateButton

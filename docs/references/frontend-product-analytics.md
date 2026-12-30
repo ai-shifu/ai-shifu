@@ -122,10 +122,10 @@ The dashboard and operations question pages accept both `/asks` and
 path so historical reports continue across releases. No course identifier,
 filter, query or fragment enters that path. Aliases do not emit an extra event.
 
-From the dictation deployment onward, an accepted dictation Send contributes
-one `submission_method=button` event to the active Ask series. Stop only
-edits the draft and contributes no submission event. Reports comparing button
-use across the deployment include the new input path from that date onward.
+Dictation edits the draft. Only an explicit submission from the existing
+Ask composer contributes a submission event, using the original button or
+keyboard classification. The unreleased dictation prototype's send action
+has no production history to migrate.
 
 ## Event Names and Semantics
 
@@ -852,8 +852,7 @@ The producer omits the ticket, redirect URL, requester, account, scopes and gran
 ## Learner follow-up dictation
 
 Use weekly Umami counts of attempts and terminal results to see whether
-dictation returns usable text and whether learners prefer editing or sending
-it. Review the funnel separately for text and Live-enabled Ask composers.
+dictation returns usable text. Review the funnel separately for text and Live-enabled Ask composers.
 
 - Emit `learner_follow_up_dictation_attempt` once for an accepted microphone
   activation, before requesting browser permission. Eligible learners and
@@ -868,9 +867,9 @@ it. Review the funnel separately for text and Live-enabled Ask composers.
   `cancelled`. Learner replacement cancels the activation while the original
   tracking identity still owns its terminal event.
 - The complete attempt payload is `mode` with `text` or `live_voice`.
-  The result adds `action` with `stop`, `send` or `none`, and `outcome`
+  The result adds `action` with `stop` or `none`, and `outcome`
   with `success`, `failed` or `cancelled`. Automatic stop is `stop`.
-  Cancellation after Stop or Send retains that action. These fields are
+  Cancellation after Stop retains that action. These fields are
   low-cardinality enums. There are no identifiers, recordings, draft text,
   transcripts, errors or navigation data.
 - Use the shared tracker on the user action and terminal transition.
@@ -880,8 +879,7 @@ it. Review the funnel separately for text and Live-enabled Ask composers.
 ## Learner answer dictation
 
 Review weekly Umami counts by reading and listening mode to measure how often
-dictating an answer yields usable text and whether learners ask to edit or
-send it. Count eligible learners and guests on active editable lesson answers.
+dictating an answer yields usable text for editing. Count eligible learners and guests on active editable lesson answers.
 Exclude teacher previews, disabled or hidden inputs, print surfaces and voice
 chat. Follow-up permission has no bearing on eligibility.
 
@@ -896,9 +894,9 @@ chat. Follow-up permission has no bearing on eligibility.
   cancels the activation while the original tracking identity still owns
   its terminal event.
 - The attempt payload contains only `mode` with `read` or `listen`. Results
-  add `action` with `stop`, `send` or `none`, and `outcome` with `success`,
+  add `action` with `stop` or `none`, and `outcome` with `success`,
   `failed` or `cancelled`. Automatic stop is `stop`. Cancellation after Stop
-  or Send retains that action. The producer excludes all other fields.
+  retains that action. The producer excludes all other fields.
 - Use the shared tracker without waiting for delivery. A tracking failure
   leaves draft editing and submission available. The event names match the
   unreleased prototype and require no backfill or dual emission.

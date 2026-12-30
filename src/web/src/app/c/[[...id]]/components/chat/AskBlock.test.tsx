@@ -2680,7 +2680,7 @@ describe('AskBlock dictation', () => {
   });
 
   it.each(['text', 'live_voice'] as const)(
-    'uses ordinary button submission when Send accepts a %s dictation',
+    'keeps %s dictation editable until the learner sends the revised draft',
     async mode => {
       mockTranscribe.mockResolvedValue({ text: 'Dictated question' });
       const liveVoice = {
@@ -2691,11 +2691,26 @@ describe('AskBlock dictation', () => {
       render(show({ askMode: mode, liveVoice }));
       await startSpeech();
       await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: stopName })),
+      );
+      const draft = screen.getByRole('textbox');
+      expect(draft).toHaveValue('Dictated question');
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      expect(liveVoice.sendText).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalledWith(
+        'learner_follow_up_submit',
+        expect.anything(),
+      );
+      fireEvent.change(draft, { target: { value: 'Edited question' } });
+      await act(async () =>
         fireEvent.click(
-          screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
+          screen.getByRole('button', {
+            name: mode === 'text' ? 'send' : 'module.chat.liveVoiceSend',
+          }),
         ),
       );
       if (mode === 'text') {
+        expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
         expect(
           mockTrackEvent.mock.calls.filter(
             ([event]) => event === 'learner_follow_up_submit',
@@ -2713,7 +2728,7 @@ describe('AskBlock dictation', () => {
         expect(liveVoice.sendText).toHaveBeenCalledTimes(1);
         expect(liveVoice.sendText).toHaveBeenCalledWith(
           expect.objectContaining({ anchorElementBid: 'teaching' }),
-          'Dictated question',
+          'Edited question',
           'button',
         );
         expect(mockTrackEvent).not.toHaveBeenCalledWith(
@@ -2743,8 +2758,8 @@ describe('AskBlock dictation', () => {
     expect(cancel).toHaveFocus();
     expect(screen.queryByRole('button', { name: stopName })).toBeNull();
     expect(
-      screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
-    ).toBeDisabled();
+      screen.queryByRole('button', { name: 'module.chat.liveVoiceSend' }),
+    ).toBeNull();
     fireEvent.keyDown(cancel, { key: 'Escape' });
     await act(async () =>
       grant({
@@ -2812,15 +2827,13 @@ describe('AskBlock dictation', () => {
     render(show());
     await startSpeech();
     await act(async () =>
-      fireEvent.click(
-        screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
-      ),
+      fireEvent.click(screen.getByRole('button', { name: stopName })),
     );
     expect(events()).toEqual([
       ['learner_follow_up_dictation_attempt', { mode: 'text' }],
       [
         'learner_follow_up_dictation_result',
-        { mode: 'text', action: 'send', outcome: 'cancelled' },
+        { mode: 'text', action: 'stop', outcome: 'cancelled' },
       ],
     ]);
     expect(mockGetRunMessage).not.toHaveBeenCalled();
@@ -2872,9 +2885,7 @@ describe('AskBlock dictation', () => {
       });
       await startSpeech();
       await act(async () =>
-        fireEvent.click(
-          screen.getByRole('button', { name: 'module.chat.liveVoiceSend' }),
-        ),
+        fireEvent.click(screen.getByRole('button', { name: stopName })),
       );
       expect(mockTranscribe).toHaveBeenCalledTimes(1);
       if (change === 'lesson') {
@@ -2901,7 +2912,7 @@ describe('AskBlock dictation', () => {
       expect(events().slice(1)).toEqual([
         [
           'learner_follow_up_dictation_result',
-          { mode: 'text', action: 'send', outcome: 'cancelled' },
+          { mode: 'text', action: 'stop', outcome: 'cancelled' },
         ],
       ]);
     },

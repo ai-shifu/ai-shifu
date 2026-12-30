@@ -224,7 +224,7 @@ async function openAnswer(
     draft,
     mic: page.getByRole('button', { name: 'Dictate an answer', exact: true }),
     stop: page.getByRole('button', { name: 'Stop and edit' }),
-    send: page.getByRole('button', { name: 'Send', exact: true }).last(),
+    submit: page.getByRole('button', { name: 'Submit', exact: true }),
     capture: () => page.evaluate(() => Reflect.get(window, 'testSignals')),
   };
 }
@@ -332,10 +332,10 @@ const image = {
 };
 
 for (const mode of ['read', 'listen'] as const) {
-  test(`Send submits one bound ${mode} answer with its choice and attachment`, async ({
+  test(`The regular submit button sends one edited ${mode} answer with its choice and attachment`, async ({
     page,
   }) => {
-    const { draft, mic, stop, send, uploads, answers } = await openAnswer(
+    const { draft, mic, stop, submit, uploads, answers } = await openAnswer(
       page,
       mode,
       { content: mixedPrompt },
@@ -352,17 +352,24 @@ for (const mode of ['read', 'listen'] as const) {
     });
     await expect(stop).toBeEnabled();
     await page.waitForTimeout(500);
-    await send.evaluate((button: HTMLButtonElement) => {
+    await expect(
+      stop.locator('..').getByRole('button', { name: 'Send', exact: true }),
+    ).toHaveCount(0);
+    await stop.evaluate((button: HTMLButtonElement) => {
       button.click();
       button.click();
     });
+    await expect(draft).toHaveValue('My draft spoken words');
+    expect(answers).toEqual([]);
+    await draft.fill('My draft spoken words revised');
+    await submit.click();
     await expect
       .poll(() => answers)
       .toEqual([
         {
           fixture_answer: [
             'first',
-            'My draft spoken words\n\n![learner-image](/api/learn/images/fixture-image.png)',
+            'My draft spoken words revised\n\n![learner-image](/api/learn/images/fixture-image.png)',
           ],
         },
       ]);
@@ -392,11 +399,11 @@ function heldTranscript() {
   };
 }
 
-test('cancelling during transcription keeps the cursor and ignores a late Send', async ({
+test('cancelling during transcription keeps the cursor and ignores a late transcript', async ({
   page,
 }) => {
   const held = heldTranscript();
-  const { draft, mic, stop, send, uploads, answers } = await openAnswer(
+  const { draft, mic, stop, uploads, answers } = await openAnswer(
     page,
     'read',
     {
@@ -410,7 +417,7 @@ test('cancelling during transcription keeps the cursor and ignores a late Send',
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByRole('button', { name: 'Cancel dictation' }).press('Escape');
   await expect(mic).toBeFocused();
@@ -431,7 +438,7 @@ test('changing choices discards the pending edit and leaves the new option selec
   page,
 }) => {
   const held = heldTranscript();
-  const { draft, mic, stop, send, uploads, answers } = await openAnswer(
+  const { draft, mic, stop, uploads, answers } = await openAnswer(
     page,
     'read',
     {
@@ -443,7 +450,7 @@ test('changing choices discards the pending edit and leaves the new option selec
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByText('Second option', { exact: true }).click();
   await expect(mic).toBeVisible();
@@ -459,7 +466,7 @@ test('switching to Read replaces the input and discards a pending Listen result'
   page,
 }) => {
   const held = heldTranscript();
-  const { draft, mic, stop, send, uploads, answers } = await openAnswer(
+  const { draft, mic, stop, uploads, answers } = await openAnswer(
     page,
     'listen',
     {
@@ -469,7 +476,7 @@ test('switching to Read replaces the input and discards a pending Listen result'
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByRole('radio', { name: 'Read', exact: true }).click();
   await expect(page.locator('.listen-slide-root')).toHaveCount(0);
@@ -501,7 +508,7 @@ test('Listen keeps typing after localized permission denial', async ({
 test('an empty transcript restores the multiline answer and its attachment', async ({
   page,
 }) => {
-  const { draft, mic, stop, send, uploads, answers } = await openAnswer(
+  const { draft, mic, stop, uploads, answers } = await openAnswer(
     page,
     'read',
     {
@@ -526,7 +533,7 @@ test('an empty transcript restores the multiline answer and its attachment', asy
   expect(await group.boundingBox()).toEqual(oneLine);
   await expect(preview).toBeVisible();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect(mic).toBeVisible();
   await expect(draft).toHaveValue(original);
   await expect(preview).toBeVisible();
@@ -538,16 +545,21 @@ test('an empty transcript restores the multiline answer and its attachment', asy
   expect(answers).toEqual([]);
 });
 
-test('silent Send leaves the existing answer untouched', async ({ page }) => {
-  const { draft, mic, stop, send, uploads, answers, capture } =
-    await openAnswer(page, 'read', {
+test('silent recording leaves the existing answer untouched', async ({
+  page,
+}) => {
+  const { draft, mic, stop, uploads, answers, capture } = await openAnswer(
+    page,
+    'read',
+    {
       microphone: 'silence',
-    });
+    },
+  );
   await draft.fill('Keep my draft');
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect(mic).toBeVisible();
   await expect(draft).toHaveValue('Keep my draft');
   expect(uploads).toEqual([]);

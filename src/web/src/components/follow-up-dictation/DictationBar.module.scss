@@ -1,7 +1,6 @@
 .mic,
 .discard,
-.stop,
-.send {
+.stop {
   display: grid;
   place-items: center;
   flex: none;
@@ -110,15 +109,6 @@
 }
 
 .stop {
-  background-color: #f1f5f9;
-
-  &:hover {
-    background-color: #e2e8f0;
-  }
-}
-
-.send {
-  margin-inline-start: 3px;
   background-color: var(--primary);
   color: white;
 

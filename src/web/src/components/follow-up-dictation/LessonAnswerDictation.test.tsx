@@ -114,6 +114,7 @@ async function startSpeech() {
     fireEvent.click(mic);
     fireEvent.click(mic);
   });
+  expect(screen.queryByRole('button', { name: sendName })).toBeNull();
   const pcm = new Int16Array(16000).fill(1500).buffer;
   act(() => frame(pcm));
 }
@@ -189,7 +190,7 @@ it('tracks one failure when permission is denied and leaves the draft unchanged'
 });
 
 it.each([4025, 4026, 4024, 1000])(
-  'reports a single failed Send and only hides course dictation for configuration errors (%i)',
+  'reports a single failed transcription and only hides course dictation for configuration errors (%i)',
   async code => {
     const onUnavailable = jest.fn();
     jest
@@ -205,7 +206,7 @@ it.each([4025, 4026, 4024, 1000])(
     );
     await startSpeech();
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: sendName })),
+      fireEvent.click(screen.getByRole('button', { name: stopName })),
     );
     expect(onUnavailable).toHaveBeenCalledTimes(
       code === 4025 || code === 4026 ? 1 : 0,
@@ -216,25 +217,25 @@ it.each([4025, 4026, 4024, 1000])(
       ['learner_answer_dictation_attempt', { mode: 'read' }],
       [
         'learner_answer_dictation_result',
-        { mode: 'read', action: 'send', outcome: 'failed' },
+        { mode: 'read', action: 'stop', outcome: 'failed' },
       ],
     ]);
   },
 );
 
-it('tracks one cancellation when Send returns no speech', async () => {
+it('tracks one cancellation when Stop returns no speech', async () => {
   jest.mocked(transcribeFollowUp).mockResolvedValue({ text: '' });
   render(<EditableAnswer />);
   await startSpeech();
   await act(async () =>
-    fireEvent.click(screen.getByRole('button', { name: sendName })),
+    fireEvent.click(screen.getByRole('button', { name: stopName })),
   );
   expect(screen.getByRole('textbox')).toHaveValue('private draft');
   expect(mockTrackEvent.mock.calls).toEqual([
     ['learner_answer_dictation_attempt', { mode: 'read' }],
     [
       'learner_answer_dictation_result',
-      { mode: 'read', action: 'send', outcome: 'cancelled' },
+      { mode: 'read', action: 'stop', outcome: 'cancelled' },
     ],
   ]);
 });
@@ -253,7 +254,7 @@ it.each([
   { fieldKey: 'replacement' },
   { draftImages: ['/private-new-image.png'] },
 ])(
-  'discards a pending Send after replacement of the input or attachments',
+  'discards a pending transcript after replacement of the input or attachments',
   async props => {
     let signal: AbortSignal | undefined;
     let finish!: (result: { text: string }) => void;
@@ -268,7 +269,7 @@ it.each([
     const { rerender } = render(<EditableAnswer />);
     await startSpeech();
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: sendName })),
+      fireEvent.click(screen.getByRole('button', { name: stopName })),
     );
     expect(signal?.aborted).toBe(false);
     rerender(<EditableAnswer {...props} />);
@@ -279,7 +280,7 @@ it.each([
       ['learner_answer_dictation_attempt', { mode: 'read' }],
       [
         'learner_answer_dictation_result',
-        { mode: 'read', action: 'send', outcome: 'cancelled' },
+        { mode: 'read', action: 'stop', outcome: 'cancelled' },
       ],
     ]);
   },

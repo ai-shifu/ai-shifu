@@ -223,7 +223,7 @@ test('keyboard Stop inserts editable speech and preserves the selection', async 
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });
 
-test('Send submits combined text once after repeated activation', async ({
+test('Only the regular submit button sends the edited draft after repeated activation', async ({
   page,
 }) => {
   const { draft, mic, stop, send, uploads, questions, capture } =
@@ -244,15 +244,22 @@ test('Send submits combined text once after repeated activation', async ({
   });
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.evaluate((button: HTMLButtonElement) => {
+  await expect(
+    stop.locator('..').getByRole('button', { name: 'Send', exact: true }),
+  ).toHaveCount(0);
+  await stop.evaluate((button: HTMLButtonElement) => {
     button.click();
     button.click();
   });
+  await expect(draft).toHaveValue('My draft spoken words');
+  expect(questions).toEqual([]);
+  await draft.fill('My draft spoken words revised');
+  await send.click();
   await expect
     .poll(() => questions)
     .toEqual([
       [
-        'My draft spoken words\n\n![learner-image](/api/learn/images/fixture-image.png)',
+        'My draft spoken words revised\n\n![learner-image](/api/learn/images/fixture-image.png)',
       ],
     ]);
   expect(uploads).toHaveLength(1);
@@ -281,7 +288,7 @@ test('denied microphone permission keeps typing available', async ({
 test('quota rejection keeps the draft and sends no question', async ({
   page,
 }) => {
-  const { draft, mic, stop, send, uploads, questions } = await openAsk(page, {
+  const { draft, mic, stop, uploads, questions } = await openAsk(page, {
     transcribe: route =>
       route.fulfill({
         json: { code: 4024, message: 'SYNTHETIC_UNSAFE_DETAIL' },
@@ -300,7 +307,7 @@ test('quota rejection keeps the draft and sends no question', async ({
   await expect(stop).toBeEnabled();
   expect(await group.boundingBox()).toEqual(single);
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect(
     page.getByText(
       'The hourly dictation limit has been reached. Type instead or try again next hour.',
@@ -322,10 +329,10 @@ test('quota rejection keeps the draft and sends no question', async ({
   expect(questions).toEqual([]);
 });
 
-test('a publication disabling dictation during capture rejects Send and preserves typing', async ({
+test('a publication disabling dictation during capture rejects transcription and preserves typing', async ({
   page,
 }) => {
-  const { draft, mic, stop, send, uploads, questions, capture } = await openAsk(
+  const { draft, mic, stop, uploads, questions, capture } = await openAsk(
     page,
     {
       transcribe: route =>
@@ -341,7 +348,7 @@ test('a publication disabling dictation during capture rejects Send and preserve
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect(
     page.getByText(
       'Dictation has been disabled for this course. You can still type.',
@@ -364,7 +371,7 @@ test('a publication disabling dictation during capture rejects Send and preserve
   expect(questions).toEqual([]);
 });
 
-test('cancelling a pending Send discards the late transcript', async ({
+test('cancelling a pending transcription discards the late transcript', async ({
   page,
 }) => {
   let resolveUpload!: () => void;
@@ -372,7 +379,7 @@ test('cancelling a pending Send discards the late transcript', async ({
     resolveUpload = resolve;
   });
   let respond!: Promise<void>;
-  const { draft, mic, stop, send, uploads, questions } = await openAsk(page, {
+  const { draft, mic, stop, uploads, questions } = await openAsk(page, {
     transcribe: route => {
       respond = hold
         .then(() =>
@@ -386,7 +393,7 @@ test('cancelling a pending Send discards the late transcript', async ({
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByRole('button', { name: 'Cancel dictation' }).press('Escape');
   await expect(draft).toHaveValue('Preserve this');
@@ -398,7 +405,7 @@ test('cancelling a pending Send discards the late transcript', async ({
 });
 
 test('silence never uploads or sends a previous draft', async ({ page }) => {
-  const { draft, mic, stop, send, uploads, questions, capture } = await openAsk(
+  const { draft, mic, stop, uploads, questions, capture } = await openAsk(
     page,
     { microphone: 'silence' },
   );
@@ -406,7 +413,7 @@ test('silence never uploads or sends a previous draft', async ({ page }) => {
   await mic.click();
   await expect(stop).toBeEnabled();
   await page.waitForTimeout(500);
-  await send.click();
+  await stop.click();
   await expect(draft).toHaveValue('Preserve this');
   expect(uploads).toEqual([]);
   expect(questions).toEqual([]);

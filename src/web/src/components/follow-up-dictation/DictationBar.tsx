@@ -5,7 +5,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ArrowUp, Loader2, Mic, Square, X } from 'lucide-react';
+import { Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { useFollowUpDictation } from './use-follow-up-dictation';
 import styles from './DictationBar.module.scss';
@@ -209,7 +209,7 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
           type='button'
           className={styles.stop}
           aria-label={t('module.chat.dictationStop')}
-          onClick={() => finish('stop')}
+          onClick={finish}
         >
           <Square
             aria-hidden
@@ -218,18 +218,6 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
           />
         </button>
       )}
-      <button
-        type='button'
-        className={styles.send}
-        disabled={!recording}
-        aria-label={t('module.chat.liveVoiceSend')}
-        onClick={() => finish('send')}
-      >
-        <ArrowUp
-          size={18}
-          aria-hidden
-        />
-      </button>
     </span>
   );
 }
