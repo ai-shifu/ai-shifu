@@ -106,6 +106,15 @@ under "Out of scope" so it can be decided separately.
       gives 5902 passed, 24 skipped and the same 6 failures as `main`.
       Ruff check and format pass.
 - [x] 2026-12-30 11:35 CST: Batch 5: PR #3602 opened against `main`.
+- [x] 2026-12-30 14:49 CST: Batch 5: follow-up in PR #3602, tests only.
+      The Ping++ retirement guard lists `checkout_replacement.py` and
+      `order_sync.py`, which now hold the Ping++ branches that
+      `checkout.py` held. Every patch of a name that several of the new
+      modules bind goes through a helper in
+      `tests/service/billing/module_patches.py` that patches all of them,
+      and `test_module_patch_targets.py` (10 cases) fails when a helper's
+      module list goes stale. The six-directory run gives 5912 passed, 24
+      skipped and the same 6 failures; no production code changes.
 - [ ] 2026-12-30 11:35 CST: Batch 5: PR #3602 CI, review and merge pending.
 - [ ] 2026-12-29 12:29 CST: Batch 6: layering (writes to subscriptions from
       outside the billing module, the write in `read_models.py`,
@@ -271,6 +280,21 @@ under "Out of scope" so it can be decided separately.
   `queries.py` by their users, and
   `load_subscription_renewal_order_by_cycle` and
   `void_reserved_preorder_grant` had no user at all.
+- A green pull request did not mean the whole suite passes. The Ping++
+  retirement guard reads the source files as text and keeps a list of the
+  files allowed to mention Ping++, keyed by path. The split moved two
+  Ping++ branches out of `checkout.py`, so the guard fails on Linux. It
+  went unnoticed twice: on the Windows development machine the guard
+  fails on `main` as well, because it compares paths with backslashes,
+  and comparing the names of failing tests hid that it now failed for a
+  second reason; and the pull request run selects tests with testmon,
+  which follows executed code and does not see a test that only reads
+  files. The run on `main` after a merge selects nothing and would have
+  failed.
+- The tests outside the six directories had not been run for this batch.
+  Run on the branch and on `main`, both give 11150 passed, 96 skipped, 44
+  failed and 11 errors with the same names; none of the failing files
+  refers to a module of this batch.
 - `test_settle_usage_task_serializes_same_creator_concurrent_usage` in
   `test_billing_tasks.py` passes in the six-directory run and fails when
   the file runs alone, on `main` as well. It is not counted among the six
@@ -466,13 +490,26 @@ under "Out of scope" so it can be decided separately.
   lock, and separating the domestic flow from the global one is the
   merge of the two flows that this plan lists as out of scope.
 - 2026-12-30: Tests replace the payment provider through one helper,
-  `tests/service/billing/provider_patches.patch_order_payment_provider`,
+  `tests/service/billing/module_patches.patch_order_payment_provider`,
   which patches `get_payment_provider` in the four modules that read it.
   That keeps what each test said on `main`: every order flow gets this
   provider. Patching only the module a test reaches today would make the
-  test depend on the call path. Other patched names go to the module, or
-  modules, in which the test reads them, taken from per-test coverage of
-  `main`.
+  test depend on the call path.
+- 2026-12-30: The same rule now holds for every patched name, replacing
+  the first version of this batch, which sent the other names to the
+  module in which the test read them on `main`. That left 46 of 318
+  pairs of test and name narrower than on `main`: correct today, but a
+  call that later moves to a sibling module would run unpatched without
+  an error, and for the payment provider that means the real provider
+  factory. `sync_billing_order`, `now_utc`, `datetime` and
+  `persist_credit_wallet_snapshot` each get a helper that patches every
+  module of the group that binds the name. A module binds a name if it
+  has it as an attribute, so an import kept only for annotations does
+  not count. `test_module_patch_targets.py` derives that set from the
+  modules and compares it with each helper's list.
+- 2026-12-30: The Ping++ guard is not changed to compare POSIX paths on
+  Windows. That would have exposed the stale list, but it is a fix to
+  the guard on `main`, not part of the split.
 - 2026-12-30: The architecture boundary baseline is regenerated for
   batch 5. Three `checkout.py` entries leave and seven entries for the
   new files enter; the imported modules are the same three
@@ -484,11 +521,13 @@ under "Out of scope" so it can be decided separately.
   the five callbacks by imports changes a signature that
   `test_billing_cycle_transitions.py` pins, which is more than moving and
   renaming; it is left as a follow-up.
-- 2026-12-30: Batch 5 adds no test case. It moves and renames
-  definitions without changing a statement, and the syntax tree
+- 2026-12-30: Batch 5 adds no test of billing behavior. It moves and
+  renames definitions without changing a statement, and the syntax tree
   comparison below shows that for every definition; the existing tests
   already describe the behavior, once they patch the modules that now
-  read the patched names.
+  read the patched names. The 10 cases of
+  `test_module_patch_targets.py` test the patch helpers, not the
+  product.
 
 ## Outcomes & Retrospective
 
@@ -724,7 +763,8 @@ Batch 5, module split and aliases:
 5. Compare with `main` (see Validation).
 6. Rewrite the tests from the ledger and the baseline: imports and
    attribute access follow the new home of a name; a patch goes to every
-   new module in which that test read the name on `main`.
+   new module of the group that binds the name, through a helper in
+   `tests/service/billing/module_patches.py` when there is more than one.
 7. Run the tests with the same plugin and coverage and check that no
    test reads a patched name in a module where it is not patched.
 8. Regenerate the architecture boundary baseline and update the file
@@ -817,16 +857,33 @@ Batch 5:
   same. The 34 alias assignments are the only statements removed. Four
   deliberate changes (an import taken from another module, twice; a
   changed literal; an added definition) each made the comparison fail.
-- The six-directory run gives 5902 passed, 24 skipped and 6 failed, the
-  same counts and the same six failures as `main` at `ef73ddd74`.
+- The six-directory run gives 5912 passed, 24 skipped and 6 failed, the
+  same six failures as `main` at `ef73ddd74`, which gives 5902 passed; the 10
+  added cases are `test_module_patch_targets.py`. The failure output of
+  each of the six is the same as on `main` except the Ping++ guard,
+  which is checked separately below.
+- The rest of `tests` gives 11150 passed, 96 skipped, 44 failed and 11
+  errors on the branch and on `main`, with the same names.
+- With POSIX paths, as on Linux, the Ping++ guard finds no file outside
+  its list, and removing either new entry makes it report that file.
 - No test reads a patched name where it is not patched. On `main` 232
   tests patch a name on one of the four modules, 318 pairs of test and
   name. Run again with per-test coverage, those tests read a patched name
   in 294 pairs of name and module, and each of them is patched by that
   test in that module. In 53 pairs the test never reads the name it
   patches, as on `main`. Removing the patches of one name in one module
-  from the record, for three names in turn, made the check report 5, 14
-  and 27 unpatched reads.
+  from the record, for three names in turn, made the check report an
+  unpatched read each time.
+- No patch is narrower than on `main`: for each of the 318 pairs, the
+  test patches the name in every module of the group that binds it.
+  The first version of this batch left 46 of them narrower. Seven
+  deliberate changes to `module_patches.py` (a module dropped from each
+  of the five lists, a helper that patches another name, a helper that
+  patches only the first module) each fail `test_module_patch_targets.py`.
+- Every name imported from a billing module exists: 3483 names in
+  `flaskr`, `tests`, `scripts` and `migrations`, 132 of them imported
+  inside a function, where a wrong name fails only when the function
+  runs.
 - Each of the 75 billing modules imports in a fresh interpreter, except
   `auth_hooks`, which fails the same way on `main`.
 - `ruff check` and `ruff format --check` pass for `flaskr` and `tests`.
@@ -881,9 +938,9 @@ the previous state.
   without the leading underscore. `subscriptions._calculate_billing_cycle_end`
   is now `subscriptions.calculate_subscription_cycle_end`. Nothing
   outside the billing module imported `checkout`, `subscriptions`,
-  `provider_state` or `trials`. `tests/service/billing/provider_patches.py`
-  is new and is the one place that lists the modules reading
-  `get_payment_provider` for an order.
+  `provider_state` or `trials`. `tests/service/billing/module_patches.py`
+  is new and is the one place that lists, for each name tests patch, the
+  modules that bind it.
 - PR #3590 touches functions that batch 5 moved out of `checkout.py` and
   `subscriptions.py`; if it lands after batch 5 its changes to those
   functions have to be applied in the new modules.

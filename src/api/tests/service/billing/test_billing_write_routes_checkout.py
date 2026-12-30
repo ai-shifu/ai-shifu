@@ -44,7 +44,7 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     seed_active_stripe_provider_price_mappings,
     timedelta,
 )
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

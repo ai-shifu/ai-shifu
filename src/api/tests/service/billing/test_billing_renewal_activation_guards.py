@@ -28,6 +28,7 @@ from tests.service.billing.cycle_state_test_helpers import (
     create_cycle_state_renewal_order,
     create_cycle_state_renewal_product,
 )
+from tests.service.billing.module_patches import patch_subscription_clock
 
 
 def test_pingxx_renewal_activation_defers_before_cycle_start() -> None:
@@ -118,7 +119,7 @@ def test_subscription_renewal_activation_defers_future_boundary(
 ) -> None:
     current_at = datetime(2026, 4, 10, 0, 0, 0)
     effective_from = datetime(2026, 5, 1, 0, 0, 0)
-    monkeypatch.setattr(subscription_activation, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
     order = create_cycle_state_renewal_order(
         paid_at=current_at,
         payment_provider=payment_provider,
@@ -161,7 +162,7 @@ def test_subscription_renewal_activation_does_not_defer_when_guard_fails(
     effective_from: datetime,
 ) -> None:
     current_at = datetime(2026, 4, 10, 0, 0, 0)
-    monkeypatch.setattr(subscription_activation, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
     order = create_cycle_state_renewal_order(
         payment_provider="manual",
         metadata_json=metadata_json,
@@ -184,7 +185,7 @@ def test_force_activation_advances_future_deferred_renewal(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscription_activation, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
 
     with app.app_context():
         dao.db.create_all()
@@ -257,7 +258,7 @@ def test_pingxx_renewal_activation_applies_at_exact_cycle_start(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscription_activation, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
 
     with app.app_context():
         dao.db.create_all()
@@ -301,7 +302,7 @@ def test_force_activation_does_not_bypass_preorder_state_guard(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscription_activation, "now_utc", lambda: current_at)
+    patch_subscription_clock(monkeypatch, lambda: current_at)
 
     with app.app_context():
         dao.db.create_all()
@@ -367,7 +368,7 @@ def test_force_activation_is_idempotent_for_reserved_renewal_grant(
     current_cycle_start = datetime(2026, 4, 1, 0, 0, 0)
     current_cycle_end = datetime(2026, 5, 1, 0, 0, 0)
     next_cycle_end = datetime(2026, 6, 1, 0, 0, 0)
-    monkeypatch.setattr(subscription_activation, "now_utc", lambda: current_cycle_end)
+    patch_subscription_clock(monkeypatch, lambda: current_cycle_end)
 
     with app.app_context():
         dao.db.create_all()

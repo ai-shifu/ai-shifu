@@ -43,7 +43,7 @@ from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.bill_products import build_billing_product
 from tests.common.fixtures.model_factories import make_billing_order
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import patch_order_payment_provider
 from tests.service.billing.test_billing_tasks import (
     billing_task_integration_app as catalog_app,
 )

@@ -27,6 +27,12 @@ PINGXX_HISTORY_READERS = {
     "flaskr/service/order/admin_dtos.py": "operator Ping++ detail fields",
     "flaskr/service/billing/payment_policy.py": "Ping++ subscriptions renew natively",
     "flaskr/service/billing/checkout.py": "pending Ping++ billing orders expire",
+    "flaskr/service/billing/checkout_replacement.py": (
+        "an unpaid Ping++ attempt is closed locally before a new checkout"
+    ),
+    "flaskr/service/billing/order_sync.py": (
+        "a Ping++ order is left as stored; Ping++ is never called"
+    ),
     "flaskr/service/billing/queries.py": "operator filter by historical provider",
 }
 

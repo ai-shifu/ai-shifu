@@ -9,7 +9,7 @@ from flaskr.service.order.payment_providers import (
     get_payment_provider,
 )
 
-from tests.service.billing.provider_patches import ORDER_PAYMENT_PROVIDER_MODULES
+from tests.service.billing.module_patches import ORDER_PAYMENT_PROVIDER_MODULES
 
 
 def test_billing_modules_reuse_shared_payment_provider_adapter() -> None:

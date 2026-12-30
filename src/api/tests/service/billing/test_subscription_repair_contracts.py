@@ -38,6 +38,7 @@ from flaskr.service.billing.models import (
 from flaskr.service.common.models import AppError
 from flaskr.util.datetime import now_utc
 
+from tests.service.billing.module_patches import patch_wallet_snapshot_writer
 from tests.service.billing.test_checkout_state_transition_contracts import _seed
 
 if TYPE_CHECKING:
@@ -281,9 +282,7 @@ def test_campaign_bonus_snapshot_failure_rolls_back_base_grant_and_bonus_togethe
                 raise RuntimeError(message)
             return result
 
-        monkeypatch.setattr(
-            paid_order_grants, "persist_credit_wallet_snapshot", persist_then_fail
-        )
+        patch_wallet_snapshot_writer(monkeypatch, persist_then_fail)
         with pytest.raises(RuntimeError, match="bonus snapshot failed"):
             _grant(app, order)
         assert writes == ["snapshot", "snapshot"]

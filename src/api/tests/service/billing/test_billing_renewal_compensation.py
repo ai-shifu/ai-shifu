@@ -28,6 +28,7 @@ from flaskr.service.order.payment_providers.base import PaymentNotificationResul
 
 from tests.common.fixtures.bill_products import build_bill_products
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -72,10 +73,7 @@ def billing_renewal_compensation_env(
                 charge_id=None,
             )
 
-    monkeypatch.setattr(
-        "flaskr.service.billing.order_sync.get_payment_provider",
-        lambda _channel: FakeStripeProvider(),
-    )
+    patch_order_payment_provider(monkeypatch, lambda _channel: FakeStripeProvider())
 
     with app.app_context():
         dao.db.create_all()

@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
-from flaskr.service.billing import paid_order_grants, subscription_activation
 
 from tests.service.billing import (
     billing_write_routes_test_helpers as write_route_helpers,
@@ -48,7 +47,6 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     Decimal,
     StripeOrder,
     apply_billing_subscription_provider_update,
-    billing_subscriptions_module,
     calculate_self_managed_billing_cycle_end,
     dao,
     datetime,
@@ -59,7 +57,11 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     timedelta,
     to_utc_iso,
 )
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import (
+    patch_order_payment_provider,
+    patch_subscription_clock,
+    patch_subscription_datetime,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -1045,13 +1047,8 @@ class TestBillingWriteRoutesSubscriptionLifecycle:
                     return frozen_now.replace(tzinfo=tz)
                 return frozen_now
 
-        monkeypatch.setattr(billing_subscriptions_module, "datetime", FrozenDateTime)
-        for module in (paid_order_grants, subscription_activation):
-            monkeypatch.setattr(
-                module,
-                "now_utc",
-                lambda: datetime(2026, 4, 24, 10, 0, 0),
-            )
+        patch_subscription_datetime(monkeypatch, FrozenDateTime)
+        patch_subscription_clock(monkeypatch, lambda: datetime(2026, 4, 24, 10, 0, 0))
 
         with app.app_context():
             subscription = BillingSubscription(

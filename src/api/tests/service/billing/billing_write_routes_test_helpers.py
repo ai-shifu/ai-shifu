@@ -100,7 +100,7 @@ from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.bill_products import build_bill_products
 from tests.common.fixtures.model_factories import make_billing_order
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import patch_order_payment_provider
 from tests.service.billing.route_loader import (
     load_billing_routes_module,
     load_register_billing_routes,

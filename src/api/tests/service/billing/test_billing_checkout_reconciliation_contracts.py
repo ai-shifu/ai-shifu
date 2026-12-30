@@ -17,7 +17,10 @@ from flaskr.service.billing import (
 from flaskr.service.common.models import AppError
 
 from tests.common.fixtures.model_factories import make_billing_order
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import (
+    patch_order_payment_provider,
+    patch_order_sync,
+)
 
 
 @pytest.mark.parametrize(
@@ -168,7 +171,7 @@ def test_reference_reconciliation_finds_owned_order_and_passes_stripe_session_on
         )
         db.session.commit()
     sync = Mock(return_value=SimpleNamespace(status="paid"))
-    monkeypatch.setattr(order_sync, "sync_billing_order", sync)
+    patch_order_sync(monkeypatch, sync)
     result = order_sync.reconcile_billing_provider_reference(
         app,
         creator_bid=f" {creator_bid} ",
@@ -215,7 +218,7 @@ def test_reference_reconciliation_cannot_sync_unmatched_or_deleted_orders(
         )
         db.session.commit()
     sync = Mock()
-    monkeypatch.setattr(order_sync, "sync_billing_order", sync)
+    patch_order_sync(monkeypatch, sync)
     result = order_sync.reconcile_billing_provider_reference(
         app,
         creator_bid="unrelated-owner" if mismatch == "creator" else creator_bid,

@@ -63,7 +63,7 @@ from flaskr.service.order.payment_providers.base import PaymentNotificationResul
 from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.model_factories import make_billing_order
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

@@ -25,6 +25,7 @@ from flaskr.service.billing.models import (
 
 from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing.cycle_state_test_helpers import build_cycle_state_app
+from tests.service.billing.module_patches import patch_subscription_clock
 
 
 @pytest.mark.parametrize(
@@ -148,7 +149,7 @@ def test_repair_paid_reserved_grant_handles_cycle_window_boundaries(
     subscription_bid = "subscription-invalid-cycle-caller"
     order_bid = f"order-inv-cycle-{case_id}"
 
-    monkeypatch.setattr(paid_order_grants, "now_utc", lambda: repair_at)
+    patch_subscription_clock(monkeypatch, lambda: repair_at)
 
     with app.app_context():
         dao.db.create_all()

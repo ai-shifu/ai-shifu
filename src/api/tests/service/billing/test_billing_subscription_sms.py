@@ -57,6 +57,7 @@ from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.bill_products import build_bill_products
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -287,10 +288,7 @@ def test_sync_billing_order_enqueues_subscription_purchase_sms_once(
                 charge_id=None,
             )
 
-    monkeypatch.setattr(
-        "flaskr.service.billing.order_sync.get_payment_provider",
-        lambda _channel: FakeStripeProvider(),
-    )
+    patch_order_payment_provider(monkeypatch, lambda _channel: FakeStripeProvider())
     monkeypatch.setattr(
         "flaskr.service.billing.paid_side_effects._enqueue_subscription_purchase_sms",
         lambda _app, *, bill_order_bid: (
@@ -655,10 +653,7 @@ def test_sync_billing_order_enqueues_subscription_paid_feishu_once(
                 charge_id=None,
             )
 
-    monkeypatch.setattr(
-        "flaskr.service.billing.order_sync.get_payment_provider",
-        lambda _channel: FakeStripeProvider(),
-    )
+    patch_order_payment_provider(monkeypatch, lambda _channel: FakeStripeProvider())
 
     def enqueue_subscription_purchase_sms(
         app: object,
@@ -830,10 +825,7 @@ def test_sync_billing_topup_enqueues_billing_paid_feishu_once(
                 charge_id="trade-billing-topup-sync-feishu-1",
             )
 
-    monkeypatch.setattr(
-        "flaskr.service.billing.order_sync.get_payment_provider",
-        lambda _channel: FakeAlipayProvider(),
-    )
+    patch_order_payment_provider(monkeypatch, lambda _channel: FakeAlipayProvider())
     monkeypatch.setattr(
         "flaskr.service.billing.paid_side_effects._enqueue_billing_paid_feishu",
         lambda _app, *, bill_order_bid: (
@@ -917,10 +909,7 @@ def test_sync_native_order_syncs_manual_trial_subscription_provider(
                 charge_id="wx-trial-upgrade-sync-1",
             )
 
-    monkeypatch.setattr(
-        "flaskr.service.billing.order_sync.get_payment_provider",
-        lambda _channel: FakeWechatPayProvider(),
-    )
+    patch_order_payment_provider(monkeypatch, lambda _channel: FakeWechatPayProvider())
 
     with app.app_context():
         dao.db.session.add(
@@ -1050,10 +1039,7 @@ def test_sync_native_order_completes_only_on_the_payable_amount(
                 charge_id="native-transaction-1",
             )
 
-    monkeypatch.setattr(
-        "flaskr.service.billing.order_sync.get_payment_provider",
-        lambda _channel: FakeNativeProvider(),
-    )
+    patch_order_payment_provider(monkeypatch, lambda _channel: FakeNativeProvider())
 
     with app.app_context():
         dao.db.session.add(

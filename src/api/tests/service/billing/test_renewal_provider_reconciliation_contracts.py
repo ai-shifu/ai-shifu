@@ -33,7 +33,7 @@ from flaskr.service.order.payment_providers.base import PaymentNotificationResul
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.model_factories import make_billing_order
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import patch_order_payment_provider
 from tests.service.billing.renewal_execution_test_helpers import create_renewal_event
 from tests.service.billing.test_checkout_state_transition_contracts import _seed
 

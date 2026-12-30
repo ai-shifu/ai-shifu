@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from flaskr.service.billing import (
-    paid_order_grants,
     provider_checkout,
     subscription_activation,
 )
@@ -53,7 +52,10 @@ from tests.service.billing.billing_write_routes_test_helpers import (
     timedelta,
     to_utc_iso,
 )
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import (
+    patch_order_payment_provider,
+    patch_subscription_clock,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -650,8 +652,7 @@ class TestBillingWriteRoutesPreorder:
         current_period_end = datetime(2026, 7, 23, 15, 59, 59)
         next_period_end = datetime(2026, 8, 22, 15, 59, 59)
         replayed_at = datetime(2026, 7, 20, 0, 0, 0)
-        monkeypatch.setattr(paid_order_grants, "now_utc", lambda: replayed_at)
-        monkeypatch.setattr(subscription_activation, "now_utc", lambda: replayed_at)
+        patch_subscription_clock(monkeypatch, lambda: replayed_at)
 
         with app.app_context():
             wallet = CreditWallet(

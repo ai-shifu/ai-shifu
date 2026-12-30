@@ -25,6 +25,7 @@ from flaskr.service.billing.models import (
 from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_wallet_snapshot_writer
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -150,9 +151,7 @@ def test_wallet_write_failure_rolls_back_bonus_and_ledger_absorption(
         message = "wallet write failed"
         raise RuntimeError(message)
 
-    monkeypatch.setattr(
-        paid_order_grants, "persist_credit_wallet_snapshot", reject_wallet_write
-    )
+    patch_wallet_snapshot_writer(monkeypatch, reject_wallet_write)
     with app.app_context():
         order, wallet, bucket, entry = _seed_reserved_bonus()
         with pytest.raises(RuntimeError, match="wallet write failed"), unit_of_work():

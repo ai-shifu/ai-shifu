@@ -45,7 +45,10 @@ from flaskr.service.order.payment_providers.base import (
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.model_factories import make_billing_order
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import (
+    patch_order_payment_provider,
+    patch_subscription_clock,
+)
 from tests.service.billing.renewal_execution_test_helpers import (
     create_renewal_subscription,
 )
@@ -305,8 +308,7 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
         assert bucket.reserved_credits > 0
         assert bucket.available_credits == 0
         assert subscription.cancel_at_period_end == 1
-        monkeypatch.setattr(paid_order_grants, "now_utc", lambda: end_at)
-        monkeypatch.setattr(subscription_activation, "now_utc", lambda: end_at)
+        patch_subscription_clock(monkeypatch, lambda: end_at)
         with unit_of_work():
             assert subscription_activation.activate_subscription_for_paid_order(
                 billing_renewal_app, order

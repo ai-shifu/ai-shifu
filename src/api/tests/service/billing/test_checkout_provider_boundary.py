@@ -26,7 +26,7 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import BillingOrder, BillingProduct
 
 from tests.common.fixtures.model_factories import make_billing_order
-from tests.service.billing.provider_patches import patch_order_payment_provider
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 _CREATOR = "checkout-boundary-creator"
 
