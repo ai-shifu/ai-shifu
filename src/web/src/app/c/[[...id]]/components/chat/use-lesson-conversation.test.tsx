@@ -4175,6 +4175,86 @@ describe('useLessonConversation stream cleanup', () => {
     expect(result.current.reGenerateConfirm.open).toBe(false);
   });
 
+  it.each(['delayed', 'failed', 'navigated'])(
+    'waits for sibling history before accepting another answer (%s)',
+    async outcome => {
+      const [place, day, time] = siblingQuestions;
+      const edited = { ...place, user_input: 'Library' };
+      const history = createDeferred<{ elements: typeof siblingQuestions }>();
+      mockGetLessonStudyRecord
+        .mockResolvedValueOnce({
+          elements: [
+            { ...place, user_input: 'Park' },
+            { ...day, user_input: 'Monday' },
+            time,
+          ],
+        })
+        .mockReturnValueOnce(history.promise);
+      const params = buildBaseParams();
+      const { result, rerender } = renderHook(
+        ({ lessonId }) =>
+          useLessonConversation({ ...params, lessonId, outlineBid: lessonId }),
+        { wrapper, initialProps: { lessonId: params.lessonId } },
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const send = (key: string, inputText: string) =>
+        act(async () => {
+          result.current.onSend({ variableName: key, inputText }, key);
+        });
+      await send('place', edited.user_input);
+      let terminal: Promise<void> | void;
+      await act(async () => {
+        result.current.reGenerateConfirm.onConfirm();
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.ELEMENT,
+          content: { ...day, element_bid: 'reissued-day' },
+        });
+        terminal = activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: true,
+          content: '',
+        });
+      });
+      // The server is already idle, but the old Monday answer is still visible.
+      await send('time', 'Noon');
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      expect(result.current.isOutputInProgress).toBe(true);
+      expect(params.showOutputInProgressToast).toHaveBeenCalledTimes(1);
+      if (outcome === 'navigated') {
+        mockGetLessonStudyRecord.mockResolvedValueOnce({
+          elements: [{ ...day, user_input: 'Friday' }],
+        });
+        rerender({ lessonId: 'lesson-2' });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+      }
+      const saved = { elements: [edited, day, time] };
+      await act(async () => {
+        history.resolve(outcome === 'failed' ? { elements: [] } : saved);
+        await terminal;
+      });
+      expect(result.current.isOutputInProgress).toBe(false);
+      const dayAnswer = () =>
+        result.current.items.find(item => item.element_bid === 'day')
+          ?.user_input;
+      if (outcome === 'navigated') {
+        expect(dayAnswer()).toBe('Friday');
+        return;
+      }
+      if (outcome === 'failed') {
+        expect(result.current.hasRunFailed).toBe(true);
+        mockGetLessonStudyRecord.mockResolvedValueOnce(saved);
+      } else {
+        expect(dayAnswer()).toBe('');
+      }
+      await send('day', 'Monday');
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage.mock.calls.at(-1)?.[3]).toMatchObject({
+        answer_element_bid: 'day',
+        input: { day: ['Monday'] },
+      });
+    },
+  );
+
   it.each(['reissued', 'new', 'unavailable'])(
     'keeps sibling identities after a multi-question edit (%s)',
     async outcome => {

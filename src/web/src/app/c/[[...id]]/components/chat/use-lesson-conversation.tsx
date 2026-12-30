@@ -351,6 +351,12 @@ function useLessonConversation({
   const currentBlockIdRef = useRef<string | null>(null);
   const pendingInteractionAnchorBidRef = useRef('');
   const unconfirmedAnswersRef = useRef(new Map<string, string>());
+  const pendingSiblingEditRef = useRef<{
+    turnBid: string;
+    pendingControls: Set<string>;
+    runSerial: number;
+    loading: boolean;
+  } | null>(null);
   const runRef = useRef<
     | ((
         params: SSEParams,
@@ -949,6 +955,9 @@ function useLessonConversation({
       runSerial: number,
     ) => {
       const refreshSerial = refreshDataSerialRef.current;
+      const edit = { turnBid, pendingControls, runSerial, loading: true };
+      pendingSiblingEditRef.current = edit;
+      setIsOutputInProgress(true);
       const history = await getLessonStudyRecord({
         shifu_bid: shifuBid,
         outline_bid: outlineBid,
@@ -957,8 +966,9 @@ function useLessonConversation({
       if (
         sseRunSerialRef.current !== runSerial ||
         refreshDataSerialRef.current !== refreshSerial
-      )
-        return;
+      ) {
+        return false;
+      }
       const saved = new Map(
         (history?.elements ?? []).map(record => [
           resolveElementItemBid(record),
@@ -973,12 +983,14 @@ function useLessonConversation({
           item => isSibling(item) && !saved.has(item.element_bid),
         )
       ) {
+        edit.loading = false;
+        setIsOutputInProgress(false);
         setHasRunFailed(true);
         toast({
           title: t('module.chat.requestFailed'),
           variant: 'destructive',
         });
-        return;
+        return false;
       }
       setTrackedContentList(previous => {
         let next = previous.map(item => {
@@ -997,6 +1009,10 @@ function useLessonConversation({
         }
         return next;
       });
+      pendingSiblingEditRef.current = null;
+      setIsOutputInProgress(false);
+      setHasRunFailed(false);
+      return true;
     },
     [
       buildContentItem,
@@ -1023,6 +1039,7 @@ function useLessonConversation({
       }
       const runSerial = sseRunSerialRef.current + 1;
       sseRunSerialRef.current = runSerial;
+      pendingSiblingEditRef.current = null;
       const editedTurn =
         sseParams.reload_element_bid && sseParams.input
           ? resolveSiblingBlockBid(
@@ -1095,11 +1112,11 @@ function useLessonConversation({
 
       let source: ReturnType<typeof getRunMessage> | null = null;
 
-      const cleanupRunStreamState = () => {
+      const cleanupRunStreamState = (awaitingHistory = false) => {
         clearRunStreamTimeout();
         clearLoadingPlaceholder();
         isStreamingRef.current = false;
-        setIsOutputInProgress(false);
+        setIsOutputInProgress(awaitingHistory);
         sseRef.current = null;
         const completedElementBid = currentBlockIdRef.current || '';
         if (completedElementBid) {
@@ -1391,11 +1408,14 @@ function useLessonConversation({
                   );
                   setHasRunFailed(false);
                 }
-                cleanupRunStreamState();
+                const needsHistory = Boolean(
+                  editedTurn && pendingControls.size && !didStreamFail,
+                );
+                cleanupRunStreamState(needsHistory);
                 try {
                   source?.close?.();
                 } catch {}
-                if (editedTurn && pendingControls.size && !didStreamFail) {
+                if (editedTurn && needsHistory) {
                   await reconcileSiblingEdit(
                     editedTurn,
                     pendingControls,
@@ -1591,6 +1611,7 @@ function useLessonConversation({
       // lesson and content version.
       refreshDataSerialRef.current += 1;
       sseRunSerialRef.current += 1;
+      pendingSiblingEditRef.current = null;
       clearRunStreamTimeout();
       previewRewindResultRef.current?.('cancelled');
       const source = sseRef.current;
@@ -1742,6 +1763,10 @@ function useLessonConversation({
       refreshSerial === refreshDataSerialRef.current;
 
     unconfirmedAnswersRef.current.clear();
+    if (pendingSiblingEditRef.current) {
+      pendingSiblingEditRef.current = null;
+      setIsOutputInProgress(false);
+    }
     resetLessonRunContent(lessonRunContentCacheKey);
     setTrackedContentList(() => []);
     resetLessonFeedbackPopup();
@@ -2047,7 +2072,7 @@ function useLessonConversation({
         return true;
       }
 
-      if (runningRes?.is_running) {
+      if (runningRes?.is_running || pendingSiblingEditRef.current?.loading) {
         return true;
       }
 
@@ -2117,6 +2142,21 @@ function useLessonConversation({
     ) => {
       if (creditInsufficientAudience === null) {
         return;
+      }
+      // A finished SSE does not tell us which earlier answers were undone.
+      // Retry a failed history read before checking for a repeat or an edit.
+      const pendingEdit = pendingSiblingEditRef.current;
+      if (pendingEdit) {
+        if (pendingEdit.loading) {
+          showOutputInProgressToast();
+          return;
+        }
+        const synced = await reconcileSiblingEdit(
+          pendingEdit.turnBid,
+          pendingEdit.pendingControls,
+          pendingEdit.runSerial,
+        );
+        if (!synced) return;
       }
       const { variableName, buttonText, inputText } = content;
       const sourceBlockBid = resolveSourceGeneratedBlockBid(blockBid);
@@ -2359,6 +2399,7 @@ function useLessonConversation({
       onPayModalOpen,
       outlineBid,
       parseLessonFeedbackScore,
+      reconcileSiblingEdit,
       scrollToLesson,
       setTrackedContentList,
       shifuBid,
