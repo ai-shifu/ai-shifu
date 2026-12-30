@@ -85,6 +85,13 @@ approved effective time. Rerun the check and review any remaining exceptions.
 Do not copy a legacy price automatically. Different scenes can disagree.
 Repeat the check after scheduled changes because it evaluates current rates.
 
+In imported or manually maintained catalogs, reserve the request seed ID
+`credit-rate-tts-production-request-d` for the bootstrap row. A zero price
+on that wildcard always allows character pricing for new usage. Rewriting
+the same row in place cannot express a deliberate free request. Give an
+explicit free request its own rate ID and effective window. The operator
+screen only edits output character prices for speech.
+
 Upgrade all settlement workers before rolling out usage writers. Confirm
 that every worker understands the new pricing marker before any writer
 emits it. Keep legacy prices in place while old writers remain. On a fresh

@@ -609,6 +609,7 @@ v1 冻结 bucket 规则：
   - `7453=llm_output_tokens`
 - TTS 只启用一个主扣费 metric，依次匹配以下项目
   - 先尝试 `7454=tts_request_count`。新用量仅将初始化时预置的零价按次通配行作为兜底，有按字数费率时采用按字数费率。正常按次费率和明确配置的零价仍然优先。
+  - `TTS_REQUEST_SEED_BID` 是初始化占位行的保留标识。运营后台只允许编辑 TTS 输出字符费率，不能把这行改成免费按次费率。若导入价目表时复用该标识并将 `*/*` 按次价格写为零，系统无法区分操作意图，仍会优先采用可用的字符费率。需要明确免费按次时，使用独立的 `rate_bid` 和生效区间，保留旧区间。
   - 若该 provider/model 没有激活的 `tts_request_count` 费率，再回退到 `7455=tts_output_chars`
   - 若仍未命中，再回退到 `7456=tts_input_chars`
   - 单条 TTS usage 最终只允许落 1 个主 metric，避免按次和按字数重复计费
