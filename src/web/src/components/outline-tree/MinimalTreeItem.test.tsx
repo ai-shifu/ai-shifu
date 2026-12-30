@@ -15,7 +15,7 @@ jest.mock('@/api', () => ({
   __esModule: true,
   default: {
     getShifuDetail: jest.fn(),
-    getMdflow: jest.fn(),
+    getMdflowDraft: jest.fn(),
     saveMdflow: jest.fn(),
     getProfileItemDefinitions: jest.fn(),
     getProfileVariableUsage: jest.fn(),
@@ -46,16 +46,16 @@ it('retries a failed selected lesson without saving and stops retrying after rec
     (api.getProfileItemDefinitions as jest.Mock).mockResolvedValue([]);
     (api.getProfileVariableUsage as jest.Mock).mockResolvedValue({});
     let rejectInitial!: (error: Error) => void;
-    let resolveRetry!: (body: string) => void;
-    (api.getMdflow as jest.Mock)
+    let resolveRetry!: (draft: { content: string; revision: number }) => void;
+    (api.getMdflowDraft as jest.Mock)
       .mockReturnValueOnce(
-        new Promise<string>((_, reject) => {
+        new Promise<never>((_, reject) => {
           rejectInitial = reject;
         }),
       )
       .mockRejectedValueOnce(new Error('Retry failed'))
       .mockReturnValueOnce(
-        new Promise<string>(resolve => {
+        new Promise<{ content: string; revision: number }>(resolve => {
           resolveRetry = resolve;
         }),
       );
@@ -100,7 +100,7 @@ it('retries a failed selected lesson without saving and stops retrying after rec
     });
     const lessonRow = screen.getByText('Lesson');
     fireEvent.click(lessonRow);
-    expect(api.getMdflow).toHaveBeenCalledTimes(1);
+    expect(api.getMdflowDraft).toHaveBeenCalledTimes(1);
     await act(async () => {
       rejectInitial(new Error('Initial load failed'));
       await initialLoad;
@@ -117,21 +117,21 @@ it('retries a failed selected lesson without saving and stops retrying after rec
       fireEvent.click(lessonRow);
       fireEvent.click(lessonRow);
     });
-    expect(api.getMdflow).toHaveBeenCalledTimes(3);
-    expect(api.getMdflow).toHaveBeenLastCalledWith({
+    expect(api.getMdflowDraft).toHaveBeenCalledTimes(3);
+    expect(api.getMdflowDraft).toHaveBeenLastCalledWith({
       shifu_bid: 'course-1',
       outline_bid: 'lesson-1',
     });
     expect(mockTracking).toHaveBeenCalledTimes(1);
     await act(async () => {
-      resolveRetry('Recovered draft body');
+      resolveRetry({ content: 'Recovered draft body', revision: 1 });
     });
 
     expect(screen.getByRole('status')).toHaveTextContent(
       'Recovered draft body',
     );
     fireEvent.click(lessonRow);
-    expect(api.getMdflow).toHaveBeenCalledTimes(3);
+    expect(api.getMdflowDraft).toHaveBeenCalledTimes(3);
     expect(api.saveMdflow).not.toHaveBeenCalled();
     expect(mockTracking.mock.calls).toEqual([
       ['creator_lesson_load_retry_result', { outcome: 'not_applied' }],

@@ -13,6 +13,7 @@ import {
   SaveMdflowPayload,
   LessonCreationSettings,
   DraftMeta,
+  MdflowDraft,
   MdflowHistoryItem,
   MdflowHistoryListResult,
   MdflowHistoryVersionDetail,
@@ -742,7 +743,7 @@ export const ShifuProvider = ({
       }
       const initialContent = draft.content;
       const initialPersisted = draft.persisted;
-      const mdflow = await api.getMdflow({
+      const loaded: MdflowDraft = await api.getMdflowDraft({
         shifu_bid: shifuId,
         outline_bid: outlineId,
       });
@@ -757,9 +758,16 @@ export const ShifuProvider = ({
       ) {
         return false;
       }
-      const loadedContent: string = mdflow ?? '';
+      // A body without its revision could overwrite a newer save.
+      if (!Number.isInteger(loaded?.revision) || loaded.revision < 0) {
+        throw new Error('The lesson content arrived without a revision');
+      }
+      // A scheduled autosave belongs to the body this load replaces.
+      debouncedAutoSaveRef.current.cancel();
+      const loadedContent = loaded.content ?? '';
       draft.persisted = loadedContent;
       draft.content = loadedContent;
+      setBaseRevision(loaded.revision);
       setMdflow(loadedContent);
       setIsMdflowLoaded(true);
       await refreshProfileDefinitions(shifuId).catch(console.error);
@@ -912,9 +920,9 @@ export const ShifuProvider = ({
           if (result?.restored) {
             draft.persisted = undefined;
             setIsMdflowLoaded(false);
-          }
-          if (typeof result?.new_revision === 'number') {
-            setBaseRevision(result.new_revision);
+            if (typeof result.new_revision === 'number') {
+              setBaseRevision(result.new_revision);
+            }
           }
         }
         return result;
@@ -2467,7 +2475,6 @@ export const ShifuProvider = ({
       loadMdflowHistory,
       loadMdflowHistoryVersionDetail,
       restoreMdflowHistory,
-      setBaseRevision,
       setLatestDraftMeta,
       setDraftConflict,
       setAutosavePaused,

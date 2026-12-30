@@ -696,7 +696,6 @@ const ScriptEditor = ({
     actionsRef.current.setDraftConflict(false);
     actionsRef.current.setAutosavePaused(false);
     actionsRef.current.setLatestDraftMeta(null);
-    actionsRef.current.setBaseRevision(null);
     actionsRef.current.cancelAutoSaveBlocks();
     setIsDraftConflictDialogOpen(false);
   }, []);
@@ -790,16 +789,12 @@ const ScriptEditor = ({
             markDraftConflict(latestMeta ?? meta, mode);
             return;
           }
-          if (latestRevision != null) {
-            actionsRef.current.setBaseRevision(latestRevision);
-            if (latestMeta) {
-              actionsRef.current.setLatestDraftMeta(latestMeta);
-            }
+          if (latestRevision != null && latestMeta) {
+            actionsRef.current.setLatestDraftMeta(latestMeta);
           }
           return;
         }
         if (latestMeta && typeof latestMeta.revision === 'number') {
-          actionsRef.current.setBaseRevision(latestMeta.revision);
           actionsRef.current.setLatestDraftMeta(latestMeta);
         }
         actionsRef.current.setDraftConflict(false);
@@ -966,11 +961,7 @@ const ScriptEditor = ({
       return;
     }
     const baseRev = baseRevisionRef.current;
-    if (typeof baseRev !== 'number') {
-      actionsRef.current.setBaseRevision(meta.revision);
-      return;
-    }
-    if (meta.revision <= baseRev) {
+    if (typeof baseRev !== 'number' || meta.revision <= baseRev) {
       return;
     }
     const mode = resolveDraftConflictMode(meta);

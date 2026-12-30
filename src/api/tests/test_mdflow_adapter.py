@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from flaskr.dao import db
-from flaskr.service.common.models import AppError
+from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.shifu.models import DraftOutlineItem
 from flaskr.service.shifu.shifu_history_manager import (
     get_shifu_draft_meta,
@@ -13,6 +13,7 @@ from flaskr.service.shifu.shifu_history_manager import (
 from flaskr.service.shifu.shifu_mdflow_funcs import (
     cleanup_outline_history_versions,
     get_shifu_mdflow,
+    get_shifu_mdflow_draft,
     get_shifu_mdflow_history,
     get_shifu_mdflow_history_version_detail,
     parse_shifu_mdflow,
@@ -21,6 +22,7 @@ from flaskr.service.shifu.shifu_mdflow_funcs import (
 )
 from flaskr.service.user.models import UserInfo
 from flaskr.util.datetime import now_utc
+from sqlalchemy.orm import Query
 
 
 def test_parse_shifu_mdflow_returns_variables(app: object) -> None:
@@ -702,3 +704,67 @@ def test_restore_shifu_mdflow_history_deleted_outline_returns_deleted_flag(
     )
     assert result["lesson_deleted"] is True
     assert result["restored"] is False
+
+
+@pytest.mark.parametrize(
+    ("contents", "content_version"),
+    [(["Only"], 0), (["A", "B", "A"], 2), ([""], 0)],
+)
+def test_mdflow_draft_pairs_content_with_its_revision(
+    app: object, contents: list[str], content_version: int
+) -> None:
+    shifu_bid = f"shifu-mdflow-draft-{len(contents)}-{len(contents[0])}"
+    outline_bid = f"outline-mdflow-draft-{len(contents)}-{len(contents[0])}"
+    ids = [
+        _add_outline_version(app, shifu_bid, outline_bid, content, "user-draft", index)
+        for index, content in enumerate(contents)
+    ]
+
+    draft = get_shifu_mdflow_draft(app, shifu_bid, outline_bid)
+
+    assert draft == {"content": contents[-1], "revision": ids[content_version]}
+
+
+def test_mdflow_draft_revision_ignores_title_only_versions(app: object) -> None:
+    shifu_bid = "shifu-mdflow-draft-title"
+    outline_bid = "outline-mdflow-draft-title"
+    first = _add_outline_version(app, shifu_bid, outline_bid, "Body", "user-draft", 0)
+    _add_outline_version(
+        app, shifu_bid, outline_bid, "Body", "user-draft", 1, title="Renamed"
+    )
+
+    draft = get_shifu_mdflow_draft(app, shifu_bid, outline_bid)
+
+    assert draft == {"content": "Body", "revision": first}
+    assert get_shifu_draft_meta(app, shifu_bid, outline_bid)["revision"] == first
+
+
+def test_mdflow_draft_keeps_the_old_pair_when_a_save_lands_mid_read(
+    app: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shifu_bid = "shifu-mdflow-draft-race"
+    outline_bid = "outline-mdflow-draft-race"
+    first = _add_outline_version(app, shifu_bid, outline_bid, "Old", "user-draft", 0)
+    original = Query.first
+    saved = []
+
+    def save_after_first_body_read(query: Query) -> object:
+        row = original(query)
+        if isinstance(row, DraftOutlineItem) and not saved:
+            saved.append(row.id)
+            _add_outline_version(app, shifu_bid, outline_bid, "New", "user-other", 1)
+        return row
+
+    monkeypatch.setattr(Query, "first", save_after_first_body_read)
+
+    draft = get_shifu_mdflow_draft(app, shifu_bid, outline_bid)
+
+    assert saved
+    assert draft == {"content": "Old", "revision": first}
+
+
+def test_mdflow_draft_rejects_a_missing_lesson(app: object) -> None:
+    with pytest.raises(AppError) as error:
+        get_shifu_mdflow_draft(app, "shifu-mdflow-draft-none", "outline-none")
+
+    assert error.value.code == ERROR_CODE["server.shifu.outlineItemNotFound"]

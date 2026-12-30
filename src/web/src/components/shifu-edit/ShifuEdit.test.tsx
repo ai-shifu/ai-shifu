@@ -340,7 +340,6 @@ const baseActions = {
   setDraftConflict: jest.fn(),
   setAutosavePaused: jest.fn(),
   setLatestDraftMeta: jest.fn(),
-  setBaseRevision: jest.fn(),
   cancelAutoSaveBlocks: mockCancelAutoSaveBlocks,
   insertPlaceholderChapter: jest.fn(),
   addRootOutline: jest.fn(),
@@ -863,6 +862,9 @@ describe('ShifuEdit draft conflict checks', () => {
     jest.spyOn(api, 'getProfileVariableUsage').mockResolvedValue({});
     jest.spyOn(api, 'getMdflow').mockImplementation(async () => serverBody);
     jest
+      .spyOn(api, 'getMdflowDraft')
+      .mockImplementation(async () => ({ content: serverBody, revision }));
+    jest
       .spyOn(api, 'getShifuDraftMeta')
       .mockImplementation(async payload =>
         payload?.outline_bid && revision === 9
@@ -920,6 +922,191 @@ describe('ShifuEdit draft conflict checks', () => {
       data: subsequentEdit,
       base_revision: 9,
     });
+  });
+
+  const renderAgainstServer = async ({
+    holdLessonMeta = false,
+    colleagueSavesAfterRead = 0,
+  } = {}) => {
+    jest.useFakeTimers();
+    mockUseRealShifu = true;
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const server = { body: 'Body v8', revision: 8, author: 'user-1' };
+    const colleagueSaves = () =>
+      Object.assign(server, {
+        body: 'Colleague v9',
+        revision: 9,
+        author: 'other-user',
+      });
+    let reads = 0;
+    const read = () => {
+      const snapshot = { content: server.body, revision: server.revision };
+      if (++reads === colleagueSavesAfterRead) colleagueSaves();
+      return snapshot;
+    };
+    jest.spyOn(api, 'getModelList').mockResolvedValue([]);
+    jest
+      .spyOn(api, 'getShifuDetail')
+      .mockResolvedValue(mockShifuState.currentShifu);
+    jest.spyOn(api, 'getShifuOutlineTree').mockResolvedValue([
+      {
+        bid: 'chapter-1',
+        name: 'Chapter 1',
+        children: [{ bid: 'lesson-1', name: 'Lesson 1' }],
+      },
+    ]);
+    jest.spyOn(api, 'getProfileItemDefinitions').mockResolvedValue([]);
+    jest.spyOn(api, 'getProfileVariableUsage').mockResolvedValue({});
+    jest.spyOn(api, 'getMdflow').mockImplementation(async () => read().content);
+    jest.spyOn(api, 'getMdflowDraft').mockImplementation(async () => read());
+    jest.spyOn(api, 'getShifuDraftMeta').mockImplementation(async payload =>
+      payload?.outline_bid && holdLessonMeta
+        ? new Promise(() => undefined)
+        : {
+            revision: server.revision,
+            updated_user: { user_bid: server.author },
+          },
+    );
+    const save = jest
+      .spyOn(api, 'saveMdflow')
+      .mockImplementation(async payload => {
+        if (
+          payload.base_revision != null &&
+          server.revision > payload.base_revision &&
+          server.author !== 'user-1'
+        ) {
+          throw Object.assign(new Error('conflict'), { code: 4007 });
+        }
+        Object.assign(server, {
+          body: payload.data,
+          revision: server.revision + 1,
+          author: 'user-1',
+        });
+        return { new_revision: server.revision };
+      });
+    await act(async () => {
+      render(
+        <ShifuProvider>
+          <ScriptEditor id='shifu-1' />
+        </ShifuProvider>,
+      );
+    });
+    const editor = () =>
+      mockMarkdownFlowEditor.mock.lastCall?.[0] as {
+        content: string;
+        onChange: (value: string) => void;
+      };
+    const advance = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    const type = (value: string) => act(() => editor().onChange(value));
+    return { server, colleagueSaves, save, editor, advance, type };
+  };
+
+  test.each([
+    ['metadata has not arrived', { holdLessonMeta: true }],
+    ['metadata is newer than the body', { colleagueSavesAfterRead: 2 }],
+  ])(
+    'reports a conflict and keeps the edit when %s',
+    async (_label, options) => {
+      const harness = await renderAgainstServer(options);
+      if ('holdLessonMeta' in options) harness.colleagueSaves();
+      expect(harness.server.revision).toBe(9);
+
+      harness.type('My edit');
+      await harness.advance(3000);
+
+      expect(harness.save.mock.calls).toEqual([
+        [
+          {
+            shifu_bid: 'shifu-1',
+            outline_bid: 'lesson-1',
+            data: 'My edit',
+            base_revision: 8,
+          },
+        ],
+      ]);
+      expect(harness.server.body).toBe('Colleague v9');
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'module.shifu.draftRecovery.conflict',
+      );
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', {
+            name: 'module.shifu.draftRecovery.copy',
+          }),
+        );
+      });
+      expect(mockCopyText).toHaveBeenCalledWith('My edit');
+    },
+  );
+
+  test('reloads a newer draft with its revision when there are no local edits', async () => {
+    const harness = await renderAgainstServer();
+    harness.colleagueSaves();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(harness.editor().content).toBe('Colleague v9');
+
+    harness.type('Colleague v9 and mine');
+    await harness.advance(3000);
+    expect(harness.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ base_revision: 9 }),
+    );
+    expect(harness.server.body).toBe('Colleague v9 and mine');
+  });
+
+  test('drops the autosave of an undone edit when a newer draft replaces it', async () => {
+    const harness = await renderAgainstServer();
+    harness.type('Body v8 typo');
+    harness.type('Body v8');
+    harness.colleagueSaves();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(harness.editor().content).toBe('Colleague v9');
+    await harness.advance(3000);
+
+    expect(harness.save).not.toHaveBeenCalled();
+    expect(harness.server.body).toBe('Colleague v9');
+  });
+
+  test('keeps the displayed body revision when reloading a newer draft fails', async () => {
+    const harness = await renderAgainstServer();
+    harness.colleagueSaves();
+    const offline = new Error('offline');
+    jest.spyOn(api, 'getMdflow').mockRejectedValueOnce(offline);
+    jest.spyOn(api, 'getMdflowDraft').mockRejectedValueOnce(offline);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    harness.type('My edit');
+    await harness.advance(3000);
+
+    expect(harness.save).toHaveBeenCalledWith(
+      expect.objectContaining({ data: 'My edit', base_revision: 8 }),
+    );
+    expect(harness.server.body).toBe('Colleague v9');
+  });
+
+  test('opens the conflict dialog when the periodic check runs before autosave', async () => {
+    const harness = await renderAgainstServer();
+    harness.colleagueSaves();
+    harness.type('My edit');
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await harness.advance(3000);
+
+    expect(screen.getByTestId('draft-conflict-dialog')).toBeInTheDocument();
+    expect(harness.save).not.toHaveBeenCalled();
+    expect(harness.server.body).toBe('Colleague v9');
   });
 
   test('passes the collaborator credit audience for another owner course', () => {
@@ -1268,7 +1455,9 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(
       screen.queryByTestId('draft-conflict-dialog'),
     ).not.toBeInTheDocument();
-    expect(baseActions.setBaseRevision).toHaveBeenCalledWith(2);
+    expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ revision: 2 }),
+    );
     expect(baseActions.setAutosavePaused).toHaveBeenCalledWith(false);
   });
 
@@ -1290,7 +1479,9 @@ describe('ShifuEdit draft conflict checks', () => {
       });
       const { rerender } = render(<ScriptEditor id='shifu-1' />);
       await waitFor(() =>
-        expect(baseActions.setBaseRevision).toHaveBeenCalledWith(1),
+        expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+          expect.objectContaining({ revision: 1 }),
+        ),
       );
       rerender(<ScriptEditor id='shifu-1' />);
       expect(screen.getByTestId('lesson-history-link')).toHaveAttribute(
@@ -1309,7 +1500,9 @@ describe('ShifuEdit draft conflict checks', () => {
       rerender(<ScriptEditor id='shifu-1' />);
 
       expect(baseActions.loadMdflow).toHaveBeenCalledTimes(1);
-      expect(baseActions.setBaseRevision).toHaveBeenCalledWith(2);
+      expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+        expect.objectContaining({ revision: 2 }),
+      );
       expect(screen.getByTestId('lesson-history-link')).toHaveAttribute(
         'data-history-updated-at',
         '2026-11-03T02:00:00.000Z',
@@ -1328,7 +1521,9 @@ describe('ShifuEdit draft conflict checks', () => {
     baseActions.loadMdflow.mockResolvedValue(true);
     render(<ScriptEditor id='shifu-1' />);
     await waitFor(() =>
-      expect(baseActions.setBaseRevision).toHaveBeenCalledWith(1),
+      expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+        expect.objectContaining({ revision: 1 }),
+      ),
     );
 
     baseActions.loadMdflow.mockClear();
@@ -1349,7 +1544,9 @@ describe('ShifuEdit draft conflict checks', () => {
       baseActions.loadMdflow.mockResolvedValue(true);
       const { unmount } = render(<ScriptEditor id='shifu-1' />);
       await waitFor(() =>
-        expect(baseActions.setBaseRevision).toHaveBeenCalledWith(1),
+        expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+          expect.objectContaining({ revision: 1 }),
+        ),
       );
 
       let finishPending!: () => void;
@@ -1372,12 +1569,10 @@ describe('ShifuEdit draft conflict checks', () => {
       await act(async () => window.dispatchEvent(new Event('focus')));
       expect(baseActions.loadMdflow).toHaveBeenCalledTimes(1);
       unmount();
-      baseActions.setBaseRevision.mockClear();
       baseActions.setLatestDraftMeta.mockClear();
       baseActions.setAutosavePaused.mockClear();
       await act(async () => finishPending());
 
-      expect(baseActions.setBaseRevision).not.toHaveBeenCalled();
       expect(baseActions.setLatestDraftMeta).not.toHaveBeenCalled();
       expect(baseActions.setAutosavePaused).not.toHaveBeenCalled();
       expect(toast).not.toHaveBeenCalled();
@@ -1389,12 +1584,13 @@ describe('ShifuEdit draft conflict checks', () => {
     mockShifuState.baseRevision = 1;
     mockLoadDraftMeta.mockResolvedValue({ revision: 1, updated_user: null });
     baseActions.loadMdflow.mockResolvedValue(true);
-    baseActions.setBaseRevision.mockClear();
 
     render(<ScriptEditor id='shifu-1' />);
 
     await waitFor(() => {
-      expect(baseActions.setBaseRevision).toHaveBeenCalledWith(1);
+      expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+        expect.objectContaining({ revision: 1 }),
+      );
       expect(baseActions.loadMdflow).toHaveBeenCalledTimes(1);
     });
     await act(async () => {
@@ -1430,7 +1626,9 @@ describe('ShifuEdit draft conflict checks', () => {
     baseActions.loadMdflow.mockResolvedValue(true);
     render(<ScriptEditor id='shifu-1' />);
     await waitFor(() =>
-      expect(baseActions.setBaseRevision).toHaveBeenCalledWith(8),
+      expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+        expect.objectContaining({ revision: 8 }),
+      ),
     );
     baseActions.setDraftConflict.mockClear();
     mockCancelAutoSaveBlocks.mockClear();
@@ -1480,7 +1678,9 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(
       screen.queryByTestId('draft-conflict-dialog'),
     ).not.toBeInTheDocument();
-    expect(baseActions.setBaseRevision).toHaveBeenCalledWith(3);
+    expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ revision: 3 }),
+    );
   });
 
   test('does not open conflict dialog before base revision is initialized', async () => {
@@ -1508,7 +1708,9 @@ describe('ShifuEdit draft conflict checks', () => {
     expect(
       screen.queryByTestId('draft-conflict-dialog'),
     ).not.toBeInTheDocument();
-    expect(baseActions.setBaseRevision).toHaveBeenCalledWith(3);
+    expect(baseActions.setLatestDraftMeta).toHaveBeenCalledWith(
+      expect.objectContaining({ revision: 3 }),
+    );
   });
 
   test('keeps local editor typing from being echoed back as controlled content', async () => {
