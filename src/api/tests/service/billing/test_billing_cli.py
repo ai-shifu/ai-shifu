@@ -22,7 +22,9 @@ from flaskr.service.billing.consts import (
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
+    BILLING_METRIC_LLM_CACHE_TOKENS,
     BILLING_METRIC_LLM_INPUT_TOKENS,
+    BILLING_METRIC_LLM_OUTPUT_TOKENS,
     BILLING_METRIC_TTS_OUTPUT_CHARS,
     BILLING_METRIC_TTS_REQUEST_COUNT,
     BILLING_ORDER_STATUS_FAILED,
@@ -2094,11 +2096,88 @@ def test_billing_seed_bootstrap_data_cli_is_idempotent(
         assert Config.query.count() == len(BILL_SYS_CONFIG_SEEDS)
 
 
+@pytest.fixture
+def rate_coverage_app(
+    billing_cli_db_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> Flask:
+    # Isolate coverage checks from slots configured by the local environment.
+    monkeypatch.setattr("flaskr.api.llm.model_selection._slot_config", lambda _key: "")
+    return billing_cli_db_app
+
+
+@pytest.mark.parametrize(
+    ("preview_price", "configured", "shared_free", "reason"),
+    [
+        (1, False, False, "missing"),
+        (0, False, False, "missing"),
+        (0, False, True, None),
+        (None, True, False, "missing"),
+        (None, True, True, None),
+        (1, True, True, "zero"),
+    ],
+)
+def test_check_rate_coverage_checks_all_three_model_prices(
+    rate_coverage_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    preview_price: int | None,
+    configured: bool,
+    shared_free: bool,
+    reason: str | None,
+) -> None:
+    metrics = [
+        BILLING_METRIC_LLM_INPUT_TOKENS,
+        BILLING_METRIC_LLM_CACHE_TOKENS,
+        BILLING_METRIC_LLM_OUTPUT_TOKENS,
+    ]
+    model = "openai/audit"
+    install_llm_routes(monkeypatch, {model: ("openai", "audit")}, exclusive=True)
+    if configured:
+        monkeypatch.setattr(
+            "flaskr.api.llm.model_selection._slot_config",
+            lambda key: model if key == "LLM_MODEL_1_ID" else "",
+        )
+    with unit_of_work():
+        if preview_price is not None:
+            for metric in metrics:
+                dao.db.session.add(
+                    CreditUsageRate(
+                        rate_bid=f"preview-{metric}",
+                        usage_type=BILL_USAGE_TYPE_LLM,
+                        provider="openai",
+                        model=model,
+                        usage_scene=BILL_USAGE_SCENE_PREVIEW,
+                        billing_metric=metric,
+                        credits_per_unit=Decimal(preview_price),
+                        effective_from=now_utc() - timedelta(days=1),
+                    )
+                )
+        if shared_free:
+            dao.db.session.add_all(
+                CreditUsageRate(**asdict(seed)) for seed in CREDIT_USAGE_RATE_SEEDS
+            )
+
+    result = rate_coverage_app.test_cli_runner().invoke(
+        args=["console", "billing", "check-rate-coverage"]
+    )
+    assert result.exit_code == int(reason is not None), result.output
+    assert json.loads(result.output)["gaps"] == [
+        {
+            "usage_type": BILL_USAGE_TYPE_LLM,
+            "provider": "openai",
+            "model": model,
+            "billing_metric": metric,
+            "reason": reason,
+        }
+        for metric in metrics
+        if reason
+    ]
+
+
 @pytest.mark.parametrize("gap", ["missing", "zero", None])
 def test_check_rate_coverage_checks_effective_prices_without_writing(
-    billing_cli_db_app: Flask, gap: str | None
+    rate_coverage_app: Flask, gap: str | None
 ) -> None:
-    runner = billing_cli_db_app.test_cli_runner()
+    runner = rate_coverage_app.test_cli_runner()
     now = now_utc()
     llm = {
         "usage_scene": BILL_USAGE_SCENE_PREVIEW,
@@ -2188,7 +2267,7 @@ def test_check_rate_coverage_checks_effective_prices_without_writing(
     ],
 )
 def test_check_rate_coverage_checks_intersecting_wildcards(
-    billing_cli_db_app: Flask,
+    rate_coverage_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     usage_type: int,
     metric: int,
@@ -2228,7 +2307,7 @@ def test_check_rate_coverage_checks_intersecting_wildcards(
                 )
             )
 
-    result = billing_cli_db_app.test_cli_runner().invoke(
+    result = rate_coverage_app.test_cli_runner().invoke(
         args=["console", "billing", "check-rate-coverage"]
     )
     assert result.exit_code == 1, result.output
@@ -2248,7 +2327,7 @@ def test_check_rate_coverage_checks_intersecting_wildcards(
     [(False, False), (True, False), (False, True)],
 )
 def test_check_rate_coverage_quotes_the_configured_model_alias(
-    billing_cli_db_app: Flask,
+    rate_coverage_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     provider_default: bool,
     exact_alias: bool,
@@ -2283,6 +2362,12 @@ def test_check_rate_coverage_quotes_the_configured_model_alias(
         # The same alias can also appear via a wildcard intersection.
         prices.append((BILL_USAGE_SCENE_PROD, "dashscope", "*", 0))
     with unit_of_work():
+        for seed in CREDIT_USAGE_RATE_SEEDS:
+            if seed.billing_metric in (
+                BILLING_METRIC_LLM_CACHE_TOKENS,
+                BILLING_METRIC_LLM_OUTPUT_TOKENS,
+            ):
+                dao.db.session.add(CreditUsageRate(**asdict(seed)))
         for i, (scene, provider, model, price) in enumerate(prices):
             dao.db.session.add(
                 CreditUsageRate(
@@ -2297,7 +2382,7 @@ def test_check_rate_coverage_quotes_the_configured_model_alias(
                 )
             )
 
-    result = billing_cli_db_app.test_cli_runner().invoke(
+    result = rate_coverage_app.test_cli_runner().invoke(
         args=["console", "billing", "check-rate-coverage"]
     )
     assert result.exit_code == int(exact_alias), result.output
@@ -2311,7 +2396,7 @@ def test_check_rate_coverage_quotes_the_configured_model_alias(
 
 
 def test_check_rate_coverage_detects_free_request_masking_paid_characters(
-    billing_cli_db_app: Flask,
+    rate_coverage_app: Flask,
 ) -> None:
     speech = next(
         row
@@ -2338,7 +2423,7 @@ def test_check_rate_coverage_detects_free_request_masking_paid_characters(
                 ),
             ]
         )
-    runner = billing_cli_db_app.test_cli_runner()
+    runner = rate_coverage_app.test_cli_runner()
     args = ["console", "billing", "check-rate-coverage", "--at"]
     before = runner.invoke(args=[*args, "2026-04-30T23:59:59Z"])
     after = runner.invoke(args=[*args, "2026-05-01T00:00:00Z"])

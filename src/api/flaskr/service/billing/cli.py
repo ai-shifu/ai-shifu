@@ -395,7 +395,7 @@ def register_billing_commands(console: object) -> None:
     )
     @with_appcontext
     def check_rate_coverage_command(at: datetime | None) -> None:
-        """Report paid routes with missing or zero shared prices. Never writes rates."""
+        """Report missing shared rates and paid routes priced at zero. Read only."""
         from .rate_coverage import find_rate_gaps
 
         instant = at or now_utc()

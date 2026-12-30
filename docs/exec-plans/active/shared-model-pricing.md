@@ -64,16 +64,19 @@ configuration and read-only database access. Run
 `flask console billing check-rate-coverage --at 2026-05-01T00:00:00Z` with
 the desired UTC instant to check earlier or scheduled price windows.
 
-The command inventories positive price declarations from the whole table,
-including models hidden by the gateway. It probes the shared calculator
-without writing usage, rates or ledger entries. Exit code 1 lists missing
-or zero prices in the JSON `gaps` array. Check the reported provider, model
-and metric before release. A free request rate may mask a paid character
-rate. Confirm intentional free overrides and unused wildcard intersections.
+The command checks all active declarations, including free prices, and all
+three metrics for every configured LLM slot, even if the model has no rows.
+It probes the shared calculator without writing usage, rates or ledger entries.
+A missing price or a zero quote for a previously paid metric produces exit
+code 1 and a JSON `gaps` array. A declared free price counts for gateway
+eligibility. Check the reported provider, model and metric before release.
+A free request rate may mask a paid character rate. Confirm intentional free
+overrides and unused wildcard intersections.
 For a missing paid rate, obtain the approved production price and effective
 window and repeat the check. Never copy an arbitrary price from another row.
-Also compare the enabled route list against the approved catalog. Models
-with no positive declaration anywhere cannot be inferred by this check.
+Compare enabled routes against the approved catalog as well. Routes absent
+from both the active catalog and slot settings cannot be discovered. Verify
+intentional free prices against the approved list.
 
 ## Validation and Acceptance
 
