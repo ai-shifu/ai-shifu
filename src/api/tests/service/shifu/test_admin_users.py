@@ -3432,6 +3432,7 @@ def test_manual_plan_grant_repeat_reports_the_same_plan_and_order(
                 product_bid="bill-product-plan-monthly",
                 operator_user_bid="operator-1",
                 request_id="package-grant-repeat-request",
+                effective_mode="immediate",
             )
 
         first_result = grant()
