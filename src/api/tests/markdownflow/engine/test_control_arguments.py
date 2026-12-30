@@ -21,6 +21,7 @@ from markdownflow.engine import (
     ScriptBundle,
     Session,
 )
+from markdownflow.engine import engine as engine_module
 from markdownflow.engine.engine import Prompts
 from markdownflow.engine.interaction_markup import (
     InteractionMarkupFilter,
@@ -33,6 +34,7 @@ from markdownflow.engine.tools import (
     _script_questions,
     control_arguments,
     render_controls_as_arguments,
+    static_tool,
 )
 from markdownflow.syntax.parser.interaction import InteractionParser
 from pydantic_ai.messages import (
@@ -512,6 +514,34 @@ async def test_a_lesson_does_not_open_on_a_control_with_nothing_said() -> None:
     assert _said(events) == "Paper bends easily when flat.\n\nWhy?"
     assert len([e for e in events if isinstance(e, InteractionRequest)]) == 1
     assert session.pending[0].tool_call_id == "why-2"
+
+
+@pytest.mark.anyio
+async def test_a_host_that_allows_no_retries_still_shows_a_silent_opening_control(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_retries(function: object, **options: object) -> object:
+        return static_tool(function, **{**options, "max_retries": 0})
+
+    monkeypatch.setattr(engine_module, "static_tool", no_retries)
+
+    async def model(
+        _messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        yield {
+            0: DeltaToolCall(
+                name="interact", json_args=json.dumps(SPEC), tool_call_id="why-1"
+            )
+        }
+
+    engine = Engine(FunctionModel(stream_function=model))
+    session = await engine.new_session(
+        _parsed("Show the paper.\n?[{{Why?}} ...Explain]")
+    )
+    events = [e async for e in engine.run_turn(session)]
+    assert not any(isinstance(e, ErrorEvent) for e in events)
+    assert len([e for e in events if isinstance(e, InteractionRequest)]) == 1
+    assert session.pending[0].tool_call_id == "why-1"
 
 
 def test_an_unbound_choice_only_dismisses_its_own_printed_tag() -> None:

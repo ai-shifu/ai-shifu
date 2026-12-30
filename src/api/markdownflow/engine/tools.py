@@ -1879,7 +1879,7 @@ async def interact(
     # A streamed answer can run out of feedback repairs before the tool
     # exhausts its own retries, including after an earlier unrelated repair.
     last_attempt = (
-        0 < ctx.max_retries <= ctx.retry or ctx.deps.feedback_repairs_remaining == 0
+        ctx.retry >= ctx.max_retries or ctx.deps.feedback_repairs_remaining == 0
     )
     can_retry_silent_control = (
         not legacy_call
