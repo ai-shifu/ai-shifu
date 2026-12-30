@@ -287,6 +287,21 @@ def _settle(app: Flask, order: BillingOrder) -> None:
         assert not grant_paid_order_credits(app, order)
 
 
+def test_explicit_immediate_month_replaces_year_but_preserves_unused_credits(
+    billing_renewal_app: Flask,
+) -> None:
+    app = billing_renewal_app
+    previous = _grant(app, "year", YEAR)
+    balance = CreditWallet.query.one().available_credits
+    month = _grant(app, "shorter", MONTH, immediate=True)
+    assert month.effective_mode == "immediate"
+    assert month.subscription_bid == previous.subscription_bid
+    assert month.current_period_start_at <= now_utc() < month.current_period_end_at
+    assert month.current_period_end_at < previous.current_period_end_at
+    assert BillingSubscription.query.one().product_bid == MONTH
+    assert CreditWallet.query.one().available_credits == balance + 5
+
+
 @pytest.mark.parametrize("provider", ["alipay", "wechatpay"])
 def test_canceling_a_plan_prevents_scheduling_until_resumed(
     billing_renewal_app: Flask, notifications: Mock, provider: str

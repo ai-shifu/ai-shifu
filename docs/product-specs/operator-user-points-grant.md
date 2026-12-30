@@ -27,9 +27,11 @@ of the balance and of any manual credit expiry. With no active subscription
 there is no choice and the plan starts immediately. Otherwise default to
 `after_current` and allow an explicit `immediate` override. Show the timing
 again at confirmation. A deferred grant starts at the next available
-boundary. Credits are issued at activation. Immediate activation replaces
-the active period and carries available plan credits into the new period.
-Keep independently granted credits on their own dates.
+boundary. Credits are issued at activation. An explicit immediate grant can
+replace the same plan or switch to a higher or lower tier. The dialog warns
+that unused days are lost. For example, switching from a yearly plan to a
+monthly plan starts the month now. Available plan credits carry over.
+Independently granted credits keep their own dates.
 
 ### Package timing analytics
 
