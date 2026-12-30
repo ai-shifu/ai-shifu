@@ -14,8 +14,11 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    event,
 )
 from sqlalchemy.dialects.mysql import BIGINT
+
+from .consts import BILL_USAGE_SCENE_PROD, USAGE_RATE_SCENE_KEY
 
 
 class BillUsageRecord(db.Model):
@@ -271,3 +274,11 @@ class BillUsageRecord(db.Model):
         onupdate=now_utc,
         comment="Last update timestamp",
     )
+
+
+@event.listens_for(BillUsageRecord, "before_insert")
+def _set_usage_rate_scene(
+    _mapper: object, _connection: object, record: BillUsageRecord
+) -> None:
+    """Stamp all new ORM rows, leaving unmarked history intact on load and update."""
+    record.extra = {**(record.extra or {}), USAGE_RATE_SCENE_KEY: BILL_USAGE_SCENE_PROD}

@@ -25,7 +25,6 @@ from .consts import (
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
-    USAGE_RATE_SCENE_KEY,
     normalize_usage_scene,
 )
 from .models import BillUsageRecord
@@ -54,15 +53,12 @@ class UsageContext:
 def _normalize_usage_extra(
     context: UsageContext,
     extra: dict[str, object] | None = None,
-) -> dict[str, object]:
+) -> dict[str, object] | None:
     payload = dict(extra or {})
-    # Only the recorder selects the catalog. Unmarked historical rows retain
-    # their original pricing for delayed settlement and daily rebuilds.
-    payload[USAGE_RATE_SCENE_KEY] = BILL_USAGE_SCENE_PROD
     learning_mode = str(context.learning_mode or "").strip().lower()
     if learning_mode in {"read", "listen", "classroom"}:
         payload.setdefault("learning_mode", learning_mode)
-    return payload
+    return payload or None
 
 
 def _resolve_billable(app: Flask, *, context: UsageContext, usage_scene: int) -> int:

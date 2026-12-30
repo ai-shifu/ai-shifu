@@ -226,6 +226,18 @@ def _create_usage(
     )
 
 
+def _insert_legacy_usage(usage: BillUsageRecord) -> BillUsageRecord:
+    """Reproduce an old writer without running the current ORM insert hook."""
+    table = BillUsageRecord.__table__
+    values = {
+        column.name: getattr(usage, column.name)
+        for column in table.columns
+        if getattr(usage, column.name) is not None
+    }
+    dao.db.session.execute(table.insert(), values)
+    return BillUsageRecord.query.filter_by(usage_bid=usage.usage_bid).one()
+
+
 def test_settle_preview_usage_charges_course_owner_not_preview_operator(
     billing_settlement_app: Flask,
 ) -> None:
@@ -264,7 +276,7 @@ def test_settle_preview_usage_charges_course_owner_not_preview_operator(
                     rate_bid="rate-preview-owner-settlement",
                     usage_type=BILL_USAGE_TYPE_LLM,
                     billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    usage_scene=BILL_USAGE_SCENE_PREVIEW,
+                    usage_scene=BILL_USAGE_SCENE_PROD,
                     credits_per_unit="1.0000000000",
                 ),
                 _create_usage(
@@ -1002,18 +1014,20 @@ def test_historical_usage_keeps_scene_specific_rate_and_metadata(
                     usage_scene=0,
                     credits_per_unit="4.0000000000",
                 ),
-                _create_usage(
-                    usage_bid=usage_bid,
-                    usage_type=BILL_USAGE_TYPE_LLM,
-                    provider="openai",
-                    model="gpt-scene-test",
-                    input_value=1000,
-                    input_cache=0,
-                    output=0,
-                    total=1000,
-                    usage_scene=usage_scene,
-                ),
             ]
+        )
+        _insert_legacy_usage(
+            _create_usage(
+                usage_bid=usage_bid,
+                usage_type=BILL_USAGE_TYPE_LLM,
+                provider="openai",
+                model="gpt-scene-test",
+                input_value=1000,
+                input_cache=0,
+                output=0,
+                total=1000,
+                usage_scene=usage_scene,
+            )
         )
         dao.db.session.commit()
 
@@ -1200,7 +1214,7 @@ def test_only_new_usage_treats_the_zero_tts_seed_as_a_placeholder(
             total=1000,
         )
         if historical:
-            dao.db.session.add(usage)
+            usage = _insert_legacy_usage(usage)
         dao.db.session.flush()
         (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
         assert charge.billing_metric == expected
@@ -1229,18 +1243,16 @@ def test_default_tts_price_does_not_reprice_a_missing_historical_rate(
 
         # An unmarked persisted row predates the shared catalog. A newly
         # configured production price must not create a historical charge.
-        dao.db.session.add_all(
-            [
-                usage,
-                _create_rate(
-                    rate_bid="prod-voice",
-                    usage_type=BILL_USAGE_TYPE_TTS,
-                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
-                    credits_per_unit="1",
-                    provider="voice",
-                    model="speech",
-                ),
-            ]
+        usage = _insert_legacy_usage(usage)
+        dao.db.session.add(
+            _create_rate(
+                rate_bid="prod-voice",
+                usage_type=BILL_USAGE_TYPE_TTS,
+                billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
+                credits_per_unit="1",
+                provider="voice",
+                model="speech",
+            )
         )
         dao.db.session.flush()
         assert build_usage_metric_charges(usage, settlement_at=usage.created_at) == []

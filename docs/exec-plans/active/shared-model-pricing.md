@@ -12,7 +12,8 @@ LLM and TTS usage. Keep eligibility, the payer and the reported scene intact.
 - [x] 2026-12-30 13:08 CST: Verify shared pricing, exemptions and historical replay.
 - [x] 2026-12-30 13:21 CST: Reproduce the zero request placeholder masking TTS character rates and cover it with regression tests.
 - [x] 2026-12-30 13:33 CST: Check mixed-version settlement and document worker-first rollout.
-- [ ] 2026-12-30 13:33 CST: Verify production settlement after the application release.
+- [x] 2026-12-30 14:02 CST: Verify the price source on new ORM inserts and preserve unmarked historical rows on update.
+- [ ] 2026-12-30 14:02 CST: Verify production settlement after the application release.
 
 ## Surprises & Discoveries
 
@@ -39,7 +40,9 @@ breakdown with the production price active when the record was created.
 
 ## Context and Orientation
 
-The metering recorder persists usage. Billing settlement and daily rebuilds
+Both runtime writers use the metering recorder. The ORM stamps the price
+source on insert only. Direct SQL and bulk inserts bypass this hook. Keep
+runtime writes on the recorder. Billing settlement and daily rebuilds
 share `billing/charges.py`. Operator configuration already versions production
 rates. See [the pricing contract](../../design-docs/billing-subscription-design.md#37-credit_usage_rates).
 
@@ -64,7 +67,9 @@ amounts, and non-billable records still skip settlement.
 
 Upgrade all settlement workers before rolling out usage writers. Confirm
 that every worker understands the new pricing marker before any writer
-emits it. Even with identical catalogs, an old worker can select the zero
+emits it. Keep legacy prices in place while old writers remain. On a fresh
+installation with production-only seeds start only updated writers.
+Even with identical catalogs, an old worker can select the zero
 TTS request seed over a positive character price and finalize a zero debit.
 
 When aligning prices ahead of release, use effective-dated rows. Compare
