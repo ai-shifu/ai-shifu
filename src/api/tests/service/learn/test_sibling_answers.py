@@ -569,3 +569,32 @@ def test_legacy_target_cannot_answer_a_restarted_lesson_with_reused_tool_ids(
             "question-1"
         ]
     )
+
+
+@pytest.mark.usefixtures("runtime_dependencies")
+@pytest.mark.parametrize("prompts", [("First?", "Second?"), ("Same?", "Same?")])
+def test_editing_a_legacy_answer_keeps_one_control_per_pending_question(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+    prompts: tuple[str, str],
+) -> None:
+    course = _questions(app, monkeypatch, prompts)
+    monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
+    learner = _Classroom(app, course, course.user_bid)
+    learner.run()
+    first, second = learner.answers()
+    _remove_opening_ids(app, course)
+
+    learner.run("B", answer_element_bid=second)
+    assert learner.answers() == {first: None, second: "B"}
+    learner.run("Revised B", reload_element_bid=second)
+    controls = learner.controls()
+    assert [item["element_bid"] for item in controls] == [first, second]
+    assert [item["payload"]["interaction_question"] for item in controls] == list(
+        prompts
+    )
+    assert learner.answers() == {first: None, second: "Revised B"}
+
+    learner.run("A", answer_element_bid=first)
+    assert learner.answers() == {first: "A", second: "Revised B"}
