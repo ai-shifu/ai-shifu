@@ -4181,6 +4181,76 @@ describe('useLessonConversation stream cleanup', () => {
     ).toEqual(['day', 'place']);
   });
 
+  it('releases a stalled status check without sending the old answer or cancelling the retry', async () => {
+    mockGetLessonStudyRecord.mockResolvedValueOnce({
+      elements: siblingQuestions,
+    });
+    const stalled = createDeferred<{ is_running: boolean }>();
+    const retry = createDeferred<{ is_running: boolean }>();
+    mockCheckIsRunning
+      .mockReturnValueOnce(stalled.promise)
+      .mockReturnValueOnce(retry.promise);
+    const params = buildBaseParams();
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = (key: string) => {
+      result.current.onSend({ variableName: key, inputText: key }, key);
+    };
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        send('day');
+        jest.advanceTimersByTime(15000);
+      });
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      await act(async () => send('place'));
+      expect(mockCheckIsRunning).toHaveBeenCalledTimes(2);
+      expect(mockCheckIsRunning.mock.calls[0][2].aborted).toBe(true);
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'module.chat.requestFailed' }),
+      );
+      await act(async () => stalled.resolve({ is_running: false }));
+      await act(async () => send('day'));
+      expect(mockCheckIsRunning).toHaveBeenCalledTimes(2);
+      expect(mockGetRunMessage).not.toHaveBeenCalled();
+      await act(async () => retry.resolve({ is_running: false }));
+      expect(mockGetRunMessage).toHaveBeenCalledTimes(1);
+      expect(mockGetRunMessage.mock.calls[0][3].answer_element_bid).toBe(
+        'place',
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('cancels the pending sibling check when leaving the lesson', async () => {
+    mockGetLessonStudyRecord.mockResolvedValueOnce({
+      elements: siblingQuestions,
+    });
+    const stalled = createDeferred<{ is_running: boolean }>();
+    mockCheckIsRunning.mockReturnValueOnce(stalled.promise);
+    const params = buildBaseParams();
+    const { result, unmount } = renderHook(
+      () => useLessonConversation(params),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      result.current.onSend(
+        { variableName: 'day', inputText: 'Monday' },
+        'day',
+      );
+    });
+    unmount();
+    await act(async () => stalled.resolve({ is_running: false }));
+    expect(mockCheckIsRunning.mock.calls[0][2]?.aborted).toBe(true);
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(params.showOutputInProgressToast).not.toHaveBeenCalled();
+  });
+
   describe('interrupted first sibling answer', () => {
     const savedDay = JSON.stringify({
       inputText: 'Monday',

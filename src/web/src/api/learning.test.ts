@@ -4,6 +4,7 @@ import {
   setPendingRequestLanguage,
 } from '@/lib/request-language';
 import {
+  checkIsRunning,
   getLessonStudyRecord,
   getRunMessage,
   streamGeneratedBlockAudio,
@@ -57,6 +58,18 @@ jest.mock('@/store/use-user-store', () => ({
     })),
   },
 }));
+
+it('forwards cancellation for the run status without changing ordinary reads', async () => {
+  const { signal } = new AbortController();
+  const url = '/api/learn/shifu/course-1/run/lesson-1';
+  await checkIsRunning('course-1', 'lesson-1', signal);
+  expect(request.get).toHaveBeenLastCalledWith(url, {
+    signal,
+    skipErrorToast: true,
+  });
+  await checkIsRunning('course-1', 'lesson-1');
+  expect(request.get).toHaveBeenLastCalledWith(url);
+});
 
 it('forwards a cancellable history read through the shared request client', async () => {
   const { signal } = new AbortController();

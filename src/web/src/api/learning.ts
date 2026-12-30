@@ -411,9 +411,12 @@ export const getLessonStudyRecord = async ({
 export const checkIsRunning = async (
   shifu_bid: string,
   outline_bid: string,
+  signal?: AbortSignal,
 ): Promise<RunningResult> => {
   const url = `/api/learn/shifu/${shifu_bid}/run/${outline_bid}`;
-  return request.get(url);
+  return signal
+    ? request.get(url, { signal, skipErrorToast: true })
+    : request.get(url);
 };
 
 export const submitLessonFeedback = async (

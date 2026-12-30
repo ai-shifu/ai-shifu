@@ -25,7 +25,6 @@ import { useUserStore } from '@/store';
 import { useShallow } from 'zustand/react/shallow';
 import {
   StudyRecordItem,
-  type GetLessonStudyRecordParams,
   type LessonStudyRecords,
   AudioCompleteData,
   AudioSegmentData,
@@ -128,31 +127,25 @@ import type {
 
 const LESSON_FEEDBACK_DISMISS_CACHE_LIMIT = 200;
 const RUN_STREAM_IDLE_TIMEOUT_MS = 15000;
-const SIBLING_HISTORY_TIMEOUT_MS = 15000;
+const SIBLING_READ_TIMEOUT_MS = 15000;
 const MOBILE_RUN_STREAM_IDLE_TIMEOUT_MS = 60000;
 const TTS_BACKFILL_IDLE_TIMEOUT_MS = 120000;
 const STREAM_TIMEOUT_ITEM_BID_PREFIX = 'stream-timeout-error';
 export { ChatContentItemType };
 export type { ChatContentItem };
 
-const readSiblingHistory = async (
-  params: GetLessonStudyRecordParams,
+const readSiblingData = async <T,>(
   controller: AbortController,
+  read: (signal: AbortSignal) => Promise<T>,
 ) => {
   const { signal } = controller;
   // Bound setup as well as fetch, even when the transport ignores cancellation.
-  const timeout = setTimeout(
-    () => controller.abort(),
-    SIBLING_HISTORY_TIMEOUT_MS,
-  );
+  const timeout = setTimeout(() => controller.abort(), SIBLING_READ_TIMEOUT_MS);
   const cancelled = new Promise<null>(resolve => {
     signal.onabort = () => resolve(null);
   });
   try {
-    return await Promise.race([
-      getLessonStudyRecord({ ...params, signal }),
-      cancelled,
-    ]);
+    return await Promise.race([read(signal), cancelled]);
   } catch {
     return null;
   } finally {
@@ -311,7 +304,7 @@ function useLessonConversation({
     })),
   );
   const isStreamingRef = useRef(false);
-  const checkingSiblingRef = useRef<number | null>(null);
+  const checkingSiblingRef = useRef<AbortController | null>(null);
   const [isOutputInProgress, setIsOutputInProgress] = useState(false);
   const [hasRunFailed, setHasRunFailed] = useState(false);
   const {
@@ -1112,13 +1105,13 @@ function useLessonConversation({
       for (let attempt = 0; attempt < 2; attempt++) {
         const controller = new AbortController();
         pendingSiblingSyncRef.current = { ...sync, controller };
-        history = await readSiblingHistory(
-          {
+        history = await readSiblingData(controller, signal =>
+          getLessonStudyRecord({
             shifu_bid: shifuBid,
             outline_bid: outlineBid,
             preview_mode: effectivePreviewMode,
-          },
-          controller,
+            signal,
+          }),
         );
         if (
           sseRunSerialRef.current !== runSerial ||
@@ -1830,6 +1823,8 @@ function useLessonConversation({
       // A late history response must not start teaching after leaving this
       // lesson and content version.
       refreshDataSerialRef.current += 1;
+      checkingSiblingRef.current?.abort();
+      checkingSiblingRef.current = null;
       sseRunSerialRef.current += 1;
       pendingSiblingSyncRef.current?.controller?.abort();
       pendingSiblingSyncRef.current = null;
@@ -1881,6 +1876,8 @@ function useLessonConversation({
       return false;
     }
     const refreshSerial = ++refreshDataSerialRef.current;
+    checkingSiblingRef.current?.abort();
+    checkingSiblingRef.current = null;
     const isCurrentRefresh = () =>
       refreshSerial === refreshDataSerialRef.current;
 
@@ -2167,36 +2164,32 @@ function useLessonConversation({
    * If the frontend still thinks a run is streaming but the backend no longer
    * reports an active run, clear the stale local guard so retry / resend can proceed.
    */
-  const hasActiveRunInProgress = useCallback(
-    async (options?: { swallowRequestError?: boolean }) => {
+  const checkRunStatus = useCallback(
+    async (
+      controller?: AbortController,
+    ): Promise<'idle' | 'busy' | 'failed'> => {
       const serial = sseRunSerialRef.current;
       const refresh = refreshDataSerialRef.current;
-      const runningRes = await checkIsRunning(shifuBid, outlineBid).catch(
-        error => {
-          if (options?.swallowRequestError) {
-            return undefined;
-          }
-          throw error;
-        },
-      );
+      const runningRes = controller
+        ? await readSiblingData(controller, signal =>
+            checkIsRunning(shifuBid, outlineBid, signal),
+          )
+        : await checkIsRunning(shifuBid, outlineBid).catch(() => undefined);
 
       if (
-        runningRes === undefined ||
         serial !== sseRunSerialRef.current ||
-        refresh !== refreshDataSerialRef.current
+        refresh !== refreshDataSerialRef.current ||
+        runningRes?.is_running ||
+        pendingSiblingSyncRef.current?.controller
       ) {
-        return true;
+        return 'busy';
       }
-
-      if (runningRes?.is_running || pendingSiblingSyncRef.current?.controller) {
-        return true;
-      }
-
+      if (!runningRes) return controller ? 'failed' : 'busy';
       if (isStreamingRef.current) {
         stopActiveRunStream();
       }
 
-      return false;
+      return 'idle';
     },
     [outlineBid, shifuBid, stopActiveRunStream],
   );
@@ -2206,7 +2199,7 @@ function useLessonConversation({
    */
   const onRefresh = useCallback(
     async (elementBid: string) => {
-      if (await hasActiveRunInProgress({ swallowRequestError: true })) {
+      if ((await checkRunStatus()) !== 'idle') {
         showOutputInProgressToast();
         return;
       }
@@ -2239,7 +2232,7 @@ function useLessonConversation({
       });
     },
     [
-      hasActiveRunInProgress,
+      checkRunStatus,
       isTypeFinishedRef,
       resolveSourceGeneratedBlockBid,
       setTrackedContentList,
@@ -2445,20 +2438,31 @@ function useLessonConversation({
       // before its run flag is visible. Never stop that local sibling stream.
       const refresh = refreshDataSerialRef.current;
       if (
-        checkingSiblingRef.current === refresh ||
+        checkingSiblingRef.current ||
         (isSiblingAnswer && isStreamingRef.current)
       ) {
         showOutputInProgressToast();
         return;
       }
       if (!isReGenerate) {
-        if (isSiblingAnswer) checkingSiblingRef.current = refresh;
-        const busy = await hasActiveRunInProgress({
-          swallowRequestError: true,
-        });
+        const controller = isSiblingAnswer ? new AbortController() : undefined;
+        if (controller) checkingSiblingRef.current = controller;
+        let status;
+        try {
+          status = await checkRunStatus(controller);
+        } finally {
+          if (checkingSiblingRef.current === controller)
+            checkingSiblingRef.current = null;
+        }
         if (refresh !== refreshDataSerialRef.current) return;
-        if (isSiblingAnswer) checkingSiblingRef.current = null;
-        if (busy) {
+        if (status === 'failed') {
+          toast({
+            title: t('module.chat.requestFailed'),
+            variant: 'destructive',
+          });
+          return;
+        }
+        if (status === 'busy') {
           showOutputInProgressToast();
           return;
         }
@@ -2538,7 +2542,7 @@ function useLessonConversation({
       getLessonFeedbackDefaults,
       getNextLessonId,
       isTypeFinishedRef,
-      hasActiveRunInProgress,
+      checkRunStatus,
       isListenMode,
       lessonId,
       lessonFeedbackPopupState.elementBid,
