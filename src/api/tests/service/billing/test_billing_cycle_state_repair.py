@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 from flaskr import dao
-from flaskr.service.billing import subscriptions as subscriptions_mod
+from flaskr.service.billing import paid_order_grants
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
@@ -25,6 +25,7 @@ from flaskr.service.billing.models import (
 
 from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing.cycle_state_test_helpers import build_cycle_state_app
+from tests.service.billing.module_patches import patch_subscription_clock
 
 
 @pytest.mark.parametrize(
@@ -148,7 +149,7 @@ def test_repair_paid_reserved_grant_handles_cycle_window_boundaries(
     subscription_bid = "subscription-invalid-cycle-caller"
     order_bid = f"order-inv-cycle-{case_id}"
 
-    monkeypatch.setattr(subscriptions_mod, "now_utc", lambda: repair_at)
+    patch_subscription_clock(monkeypatch, lambda: repair_at)
 
     with app.app_context():
         dao.db.create_all()
@@ -211,7 +212,7 @@ def test_repair_paid_reserved_grant_handles_cycle_window_boundaries(
         dao.db.session.add_all([subscription, order, bucket, ledger])
         dao.db.session.commit()
 
-        changed = subscriptions_mod._repair_existing_paid_order_grant_bucket(
+        changed = paid_order_grants._repair_existing_paid_order_grant_bucket(
             app,
             order=order,
             grant_entry=ledger,

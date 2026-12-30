@@ -802,8 +802,20 @@ v1 的改造要求：
   - `serializers.py`
   - `read_models.py`
   - `checkout.py`
+  - `checkout_pricing.py`
+  - `checkout_replacement.py`
+  - `provider_checkout.py`
+  - `provider_snapshots.py`
+  - `order_expiry.py`
+  - `order_sync.py`
+  - `refunds.py`
   - `subscriptions.py`
+  - `subscription_activation.py`
+  - `paid_order_grants.py`
+  - `credit_grant_windows.py`
+  - `subscription_repairs.py`
   - `provider_state.py`
+  - `provider_event_lookups.py`
   - `webhooks.py`
   - `trials.py`
   - `settlement.py`
@@ -834,8 +846,8 @@ v1 的改造要求：
 - 当前实现中，`bill_daily_usage_metrics`、`bill_daily_ledger_summary` 已由 `src/api/flaskr/service/billing/models.py` 和 `src/api/migrations/versions/b114d7f5e2c1_add_billing_core_phase.py` 落地；其中 usage / ledger 两条日报表都已由 `src/api/flaskr/service/billing/daily_aggregates.py` 和 `src/api/flaskr/service/billing/tasks.py` 补齐 `stat_date + creator_bid` 维度的重算任务，增量窗口按 `day_start -> min(now, day_end)` 回填，`finalize=true` 时会重算整天窗口；`billing.finalize_daily_ledger_summary` 已通过 Celery beat 默认每天 01:30 finalize 前一自然日 ledger summary；同时 `rebuild_daily_aggregates` 已支持按 `creator_bid + date window` 全量重算 usage / ledger 报表，若再传 `shifu_bid`，则只重算 usage 报表并跳过 ledger summary，因为 `bill_daily_ledger_summary` 本身不含 `shifu_bid` 维度
 - 当前实现中，`src/api/flaskr/service/billing/renewal.py` 已落地 renewal executor：`bill_renewal_events` 通过 `pending/failed -> processing` compare-and-set 抢占；未来排期会释放回 `pending`；`cancel_effective`、`downgrade_effective`、`expire` 会直接推进 `bill_subscriptions` 并把事件标记为 `succeeded`
 - 当前实现中，`renewal/retry/reconcile` 已复用同一条 renewal order 补偿链路：`subscription_renewal` 订单会写入 `bill_orders.metadata.provider_reference_type=subscription` 与 `renewal_cycle_*` 周期快照，`POST /billing/orders/{bill_order_bid}/sync`、`billing.retry_failed_renewal` 和 Stripe `customer.subscription.updated` webhook 都会围绕这笔 renewal order 做 paid/failed 状态推进与幂等 grant
-- 当前实现中，billing checkout / webhook / sync 编排已分别落在 `src/api/flaskr/service/billing/checkout.py`、`src/api/flaskr/service/billing/webhooks.py`、`src/api/flaskr/service/billing/provider_state.py`，并且只通过 shared `src/api/flaskr/service/order/payment_providers/` adapter 暴露的接口访问 Stripe / Pingxx；`src/api/flaskr/service/billing/funcs.py` 仅保留兼容导出层
-- 当前实现中，subscription lifecycle 已由 `src/api/flaskr/service/billing/subscriptions.py` 维护：`subscription_start/subscription_upgrade/subscription_renewal` 的 paid apply 会推进 `bill_subscriptions` 周期字段，并同步维护 `bill_renewal_events`
+- 当前实现中，billing checkout / webhook / sync / refund 编排已分别落在 `src/api/flaskr/service/billing/checkout.py`（下单与续付，配合 `checkout_pricing.py`、`checkout_replacement.py`、`provider_checkout.py`）、`src/api/flaskr/service/billing/webhooks.py`、`src/api/flaskr/service/billing/order_sync.py`、`src/api/flaskr/service/billing/refunds.py`、`src/api/flaskr/service/billing/provider_state.py`，并且只通过 shared `src/api/flaskr/service/order/payment_providers/` adapter 暴露的接口访问 Stripe / Pingxx；`src/api/flaskr/service/billing/funcs.py` 仅保留兼容导出层
+- 当前实现中，subscription lifecycle 已由 `src/api/flaskr/service/billing/subscriptions.py` 维护（取消、恢复、续费订单与 `bill_renewal_events`）：`subscription_start/subscription_upgrade/subscription_renewal` 的 paid apply 由 `src/api/flaskr/service/billing/subscription_activation.py` 推进 `bill_subscriptions` 周期字段，积分发放在 `src/api/flaskr/service/billing/paid_order_grants.py`
 - 当前实现中，`bill_usage -> credit_ledger_entries` 的多维度结算 helper 已由 `src/api/flaskr/service/billing/settlement.py` 落地；`billing.settle_usage` task entrypoint 已由 `src/api/flaskr/service/billing/tasks.py` 提供，`record_llm_usage` / `record_tts_usage` 会在 billable 的 root usage 落库后投递该异步入口，Celery app factory、worker/beat 基础设施和 creator 维度串行化仍留在后续任务
 - 当前实现中，`credit_wallet_buckets` 已承担 source bucket snapshot：paid grant 会按 order type 创建 `subscription` / `topup` bucket，wallet 总余额与冻结余额会从 bucket 表重算，consume 结算会把扣空 bucket 推进到 `exhausted`
 - 当前实现中，topup bucket / ledger 仍可能携带 subscription-window 字段；这些字段只能视为可消费资格窗口，不表示积分包所有权过期。产品规则是积分包积分不过期，订阅失效时只是冻结/不可消耗，恢复有效套餐后解冻/恢复可消耗；bucket expiration 不会把 topup bucket 迁移为 ownership expired，续订或恢复套餐会把 topup 可消费窗口重新对齐到当前套餐周期

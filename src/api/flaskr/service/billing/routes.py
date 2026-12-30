@@ -43,7 +43,6 @@ from flaskr.service.billing.checkout import (
     create_billing_order_checkout,
     create_billing_subscription_checkout,
     create_billing_topup_checkout,
-    sync_billing_order,
 )
 from flaskr.service.billing.customization import (
     build_admin_creator_customization_draft,
@@ -63,6 +62,7 @@ from flaskr.service.billing.entitlements import (
     grant_creator_manual_entitlement,
     serialize_creator_entitlements,
 )
+from flaskr.service.billing.order_sync import sync_billing_order
 from flaskr.service.billing.provider_catalog_admin import (
     build_admin_provider_catalog_inbox_page,
 )

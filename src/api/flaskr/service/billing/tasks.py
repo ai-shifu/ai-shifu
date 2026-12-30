@@ -12,11 +12,6 @@ from flaskr.service.config import get_config
 from flaskr.util.datetime import now_utc
 from sqlalchemy import and_, or_
 
-from .checkout import (
-    ProviderReferenceReconcileResult,
-    reconcile_billing_provider_reference,
-    sync_billing_order,
-)
 from .consts import (
     BILL_CONFIG_KEY_RENEWAL_TASK_CONFIG,
     BILLING_ORDER_STATUS_PENDING,
@@ -58,6 +53,11 @@ from .notifications import (
 )
 from .notifications import (
     deliver_subscription_purchase_sms as _deliver_subscription_purchase_sms,
+)
+from .order_sync import (
+    ProviderReferenceReconcileResult,
+    reconcile_billing_provider_reference,
+    sync_billing_order,
 )
 from .primitives import coerce_bool as _coerce_bool
 from .primitives import coerce_datetime as _coerce_datetime

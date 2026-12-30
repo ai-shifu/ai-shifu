@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.billing import subscriptions
+from flaskr.service.billing import paid_order_grants
 from flaskr.service.billing.consts import (
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
     CREDIT_BUCKET_STATUS_ACTIVE,
@@ -25,6 +25,7 @@ from flaskr.service.billing.models import (
 from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_wallet_snapshot_writer
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -89,7 +90,7 @@ def test_absorption_releases_at_most_reserved_balance_and_is_idempotent(
         )
         with unit_of_work():
             assert (
-                subscriptions._void_reserved_campaign_bonus_grant_for_order(
+                paid_order_grants._void_reserved_campaign_bonus_grant_for_order(
                     app, order, absorbed_by_bill_order_bid="upgrade-test"
                 )
                 is True
@@ -108,7 +109,7 @@ def test_absorption_releases_at_most_reserved_balance_and_is_idempotent(
         first_version = wallet.version
         with unit_of_work():
             assert (
-                subscriptions._void_reserved_campaign_bonus_grant_for_order(
+                paid_order_grants._void_reserved_campaign_bonus_grant_for_order(
                     app, order, absorbed_by_bill_order_bid="upgrade-test"
                 )
                 is False
@@ -133,7 +134,7 @@ def test_incomplete_bonus_evidence_does_not_mutate_wallet(
         db.session.commit()
         with unit_of_work():
             assert (
-                subscriptions._void_reserved_campaign_bonus_grant_for_order(
+                paid_order_grants._void_reserved_campaign_bonus_grant_for_order(
                     app, order, absorbed_by_bill_order_bid="upgrade-test"
                 )
                 is False
@@ -150,13 +151,11 @@ def test_wallet_write_failure_rolls_back_bonus_and_ledger_absorption(
         message = "wallet write failed"
         raise RuntimeError(message)
 
-    monkeypatch.setattr(
-        subscriptions, "persist_credit_wallet_snapshot", reject_wallet_write
-    )
+    patch_wallet_snapshot_writer(monkeypatch, reject_wallet_write)
     with app.app_context():
         order, wallet, bucket, entry = _seed_reserved_bonus()
         with pytest.raises(RuntimeError, match="wallet write failed"), unit_of_work():
-            subscriptions._void_reserved_campaign_bonus_grant_for_order(
+            paid_order_grants._void_reserved_campaign_bonus_grant_for_order(
                 app, order, absorbed_by_bill_order_bid="upgrade-test"
             )
         db.session.expire_all()

@@ -27,7 +27,8 @@ in this document. This design extends the existing billing model documented in
 
 The repository implements local next-cycle preorders and paid preorder
 absorption on immediate upgrade. See `billing/checkout.py`, `preorders.py`,
-`subscriptions.py`, and `renewal.py` under the backend billing service.
+`subscription_activation.py`, `paid_order_grants.py`, and `renewal.py` under
+the backend billing service.
 The sections below describe the original design. The implementation decisions
 at the end record where the current behavior is more specific.
 
@@ -358,7 +359,7 @@ the same preorder more than once.
 Current code already has helpers close to this model:
 
 - immediate paid orders activate subscriptions in
-  `src/api/flaskr/service/billing/subscriptions.py`
+  `src/api/flaskr/service/billing/subscription_activation.py`
 - renewal reservation and release are represented with `reserved_credits`
 - old-cycle subscription credits can be expired during transition
 

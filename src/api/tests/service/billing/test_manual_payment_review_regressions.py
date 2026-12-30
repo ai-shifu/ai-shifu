@@ -10,7 +10,15 @@ from unittest.mock import Mock
 import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.billing import checkout, provider_state, subscriptions
+from flaskr.service.billing import (
+    checkout,
+    checkout_replacement,
+    order_sync,
+    paid_order_grants,
+    provider_state,
+    subscription_activation,
+    subscriptions,
+)
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_FAILED,
@@ -38,6 +46,7 @@ from flaskr.util.datetime import now_utc, to_utc_iso
 from sqlalchemy import update
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_order_payment_provider
 from tests.service.billing.renewal_execution_test_helpers import (
     create_renewal_subscription,
 )
@@ -63,8 +72,8 @@ def test_historical_provider_names_create_usable_renewals(
         assert subscription.billing_provider == provider
         creator_bid = subscription.creator_bid
         bill_order_bid = order.bill_order_bid
-    monkeypatch.setattr(checkout, "_credit_ledger_lock", lambda *_: nullcontext())
-    result = checkout.sync_billing_order(
+    monkeypatch.setattr(order_sync, "_credit_ledger_lock", lambda *_: nullcontext())
+    result = order_sync.sync_billing_order(
         billing_renewal_app, creator_bid, bill_order_bid, {}
     )
     assert result.status == "pending"
@@ -172,10 +181,12 @@ def test_closure_retry_stops_when_same_order_reappears(
         "_resolve_billing_payment_channel",
         lambda *_args, **_kwargs: ("alipay", "alipay_qr"),
     )
-    prepare = Mock(side_effect=checkout._ManualPaymentNeedsClosureError("old-order"))
+    prepare = Mock(
+        side_effect=checkout_replacement.ManualPaymentNeedsClosureError("old-order")
+    )
     close = Mock()
     monkeypatch.setattr(checkout, "_prepare_subscription_checkout", prepare)
-    monkeypatch.setattr(checkout, "_close_manual_payment_before_replacement", close)
+    monkeypatch.setattr(checkout, "close_manual_payment_before_replacement", close)
     with pytest.raises(AppError):
         checkout.create_billing_subscription_checkout(
             billing_renewal_app, "owner", {"product_bid": "bill-product-plan-monthly"}
@@ -224,7 +235,7 @@ def test_replacement_handles_non_object_historical_metadata(
                 order.status = BILLING_ORDER_STATUS_CANCELED
                 db.session.add(order)
 
-        monkeypatch.setattr(checkout, "_close_manual_payment_before_replacement", close)
+        monkeypatch.setattr(checkout, "close_manual_payment_before_replacement", close)
         prepared = checkout._prepare_existing_billing_order_checkout(
             billing_renewal_app,
             creator_bid="owner",
@@ -291,8 +302,8 @@ def test_saved_native_credential_is_reconciled_before_reuse(
             }
         },
     )
-    monkeypatch.setattr(checkout, "get_payment_provider", lambda _: fake)
-    monkeypatch.setattr(checkout, "_credit_ledger_lock", lambda *_: nullcontext())
+    patch_order_payment_provider(monkeypatch, lambda _: fake)
+    monkeypatch.setattr(order_sync, "_credit_ledger_lock", lambda *_: nullcontext())
     monkeypatch.setattr(
         checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
     )
@@ -356,8 +367,8 @@ def test_closed_timed_out_trade_can_be_replaced_without_closing_again(
     fake.create_payment.return_value = PaymentCreationResult(
         provider_reference="new-attempt", raw_response={}, extra={}
     )
-    monkeypatch.setattr(checkout, "get_payment_provider", lambda _: fake)
-    monkeypatch.setattr(checkout, "_credit_ledger_lock", lambda *_: nullcontext())
+    patch_order_payment_provider(monkeypatch, lambda _: fake)
+    monkeypatch.setattr(order_sync, "_credit_ledger_lock", lambda *_: nullcontext())
     monkeypatch.setattr(
         checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
     )
@@ -411,7 +422,7 @@ def test_old_manual_payment_cannot_replace_a_later_cycle(
         old.paid_at = now_utc() - timedelta(days=2)
         old.paid_amount = old.payable_amount
         db.session.flush()
-        assert subscriptions.grant_paid_order_credits(billing_renewal_app, old)
+        assert paid_order_grants.grant_paid_order_credits(billing_renewal_app, old)
         assert (
             subscription.metadata_json["active_cycle_order_bid"] == old.bill_order_bid
         )
@@ -433,12 +444,14 @@ def test_old_manual_payment_cannot_replace_a_later_cycle(
             )
             db.session.add(later)
             db.session.flush()
-            assert subscriptions.grant_paid_order_credits(billing_renewal_app, later)
+            assert paid_order_grants.grant_paid_order_credits(
+                billing_renewal_app, later
+            )
             assert "active_cycle_order_bid" not in subscription.metadata_json
         elif advance in {"provider_update", "same_cycle_provider_update"}:
             if advance == "same_cycle_provider_update":
                 next_start = subscription.current_period_start_at
-            provider_state._apply_billing_subscription_provider_update(
+            provider_state.apply_billing_subscription_provider_update(
                 billing_renewal_app,
                 subscription,
                 provider="stripe",
@@ -455,7 +468,7 @@ def test_old_manual_payment_cannot_replace_a_later_cycle(
             assert subscription.current_period_end_at == next_end
             assert "active_cycle_order_bid" not in subscription.metadata_json
         elif advance in {"checkout_success", "same_cycle_checkout_success"}:
-            provider_state._apply_subscription_checkout_success(
+            provider_state.apply_subscription_checkout_success(
                 billing_renewal_app,
                 subscription,
                 provider="stripe",
@@ -484,10 +497,10 @@ def test_old_manual_payment_cannot_replace_a_later_cycle(
             for bucket in CreditWalletBucket.query.order_by(CreditWalletBucket.id).all()
         ]
         ledger_count = CreditLedgerEntry.query.count()
-        assert not subscriptions._activate_subscription_for_paid_order(
+        assert not subscription_activation.activate_subscription_for_paid_order(
             billing_renewal_app, old
         )
-        assert not subscriptions.grant_paid_order_credits(billing_renewal_app, old)
+        assert not paid_order_grants.grant_paid_order_credits(billing_renewal_app, old)
         assert old.status == BILLING_ORDER_STATUS_PAID
         assert (
             old.metadata_json["settlement_review_reason"]
@@ -535,7 +548,7 @@ def test_same_boundary_manual_orders_keep_the_newer_paid_cycle(
             "applied_cycle_end_at": to_utc_iso(boundary + timedelta(days=30)),
         }
         db.session.flush()
-        assert subscriptions.grant_paid_order_credits(billing_renewal_app, old)
+        assert paid_order_grants.grant_paid_order_credits(billing_renewal_app, old)
         newer = make_billing_order(
             bill_order_bid="newer-order",
             creator_bid=old.creator_bid,
@@ -558,8 +571,10 @@ def test_same_boundary_manual_orders_keep_the_newer_paid_cycle(
         db.session.add(newer)
         db.session.flush()
         # Same-boundary protection must still accept a legitimate newer payment.
-        assert not subscriptions._is_stale_manual_cycle(newer, subscription, boundary)
-        assert subscriptions.grant_paid_order_credits(billing_renewal_app, newer)
+        assert not subscription_activation.is_stale_manual_cycle(
+            newer, subscription, boundary
+        )
+        assert paid_order_grants.grant_paid_order_credits(billing_renewal_app, newer)
         assert subscription.product_bid == newer.product_bid
         assert subscription.billing_provider == new_provider
         assert subscription.current_period_start_at == boundary
@@ -575,10 +590,10 @@ def test_same_boundary_manual_orders_keep_the_newer_paid_cycle(
             for b in CreditWalletBucket.query.order_by(CreditWalletBucket.id).all()
         ]
         ledger_count = CreditLedgerEntry.query.count()
-        assert not subscriptions._activate_subscription_for_paid_order(
+        assert not subscription_activation.activate_subscription_for_paid_order(
             billing_renewal_app, old
         )
-        assert not subscriptions.grant_paid_order_credits(billing_renewal_app, old)
+        assert not paid_order_grants.grant_paid_order_credits(billing_renewal_app, old)
         assert snapshot == (
             subscription.product_bid,
             subscription.billing_provider,
@@ -659,7 +674,9 @@ def test_paid_upgrade_reloads_state_before_spending_preorder_offset(
                 .execution_options(synchronize_session=False)
             )
             reason = "preorder_offset_no_longer_available"
-        assert not subscriptions.grant_paid_order_credits(billing_renewal_app, upgrade)
+        assert not paid_order_grants.grant_paid_order_credits(
+            billing_renewal_app, upgrade
+        )
         assert upgrade.status == BILLING_ORDER_STATUS_PAID
         assert upgrade.metadata_json["settlement_review_reason"] == reason
         assert subscription.billing_provider == "pingxx"

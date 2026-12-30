@@ -175,7 +175,7 @@ def _failing_lifecycle_sync(
             raise RuntimeError(message)
 
     monkeypatch.setattr(
-        billing_renewal, "_sync_subscription_lifecycle_events", fake_sync
+        billing_renewal, "sync_subscription_lifecycle_events", fake_sync
     )
 
 
@@ -387,7 +387,7 @@ def test_expire_notification_fires_after_commit_and_drops_on_rollback(
     )
     monkeypatch.setattr(
         billing_renewal,
-        "_activate_subscription_for_paid_order",
+        "activate_subscription_for_paid_order",
         lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr(

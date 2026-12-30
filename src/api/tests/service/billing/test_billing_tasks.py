@@ -63,6 +63,7 @@ from flaskr.service.order.payment_providers.base import PaymentNotificationResul
 from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.module_patches import patch_order_payment_provider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -969,7 +970,7 @@ def test_expire_pending_orders_task_includes_legacy_orders_without_expires_at(
 def test_sync_legacy_pingxx_order_without_reference_does_not_raise(
     billing_task_integration_app: Flask,
 ) -> None:
-    from flaskr.service.billing.checkout import _sync_legacy_pingxx_order
+    from flaskr.service.billing.order_sync import _sync_legacy_pingxx_order
 
     with billing_task_integration_app.app_context():
         order = make_billing_order(
@@ -994,7 +995,7 @@ def test_sync_legacy_pingxx_order_without_reference_does_not_raise(
 def test_sync_billing_order_expires_reference_less_pingxx_order(
     billing_task_integration_app: Flask,
 ) -> None:
-    from flaskr.service.billing.checkout import sync_billing_order
+    from flaskr.service.billing.order_sync import sync_billing_order
 
     now = datetime(2026, 6, 9, 12, 0, 0)
     with billing_task_integration_app.app_context():
@@ -1038,8 +1039,7 @@ def test_sync_billing_order_expires_legacy_stripe_session_without_metadata(
     billing_task_integration_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flaskr.service.billing import checkout as checkout_mod
-    from flaskr.service.billing.checkout import sync_billing_order
+    from flaskr.service.billing.order_sync import sync_billing_order
 
     order_bid = "bill-order-legacy-stripe-expired"
     session_id = "cs_legacy-stripe-expired"
@@ -1080,9 +1080,8 @@ def test_sync_billing_order_expires_legacy_stripe_session_without_metadata(
                 },
             )
 
-    monkeypatch.setattr(
-        checkout_mod,
-        "get_payment_provider",
+    patch_order_payment_provider(
+        monkeypatch,
         lambda provider_name: (
             _StripeProvider()
             if provider_name == "stripe"
@@ -1139,7 +1138,7 @@ def test_legacy_stripe_timeout_compatibility_remains_fail_closed(
     expected_session_id: str,
     session: dict[str, object],
 ) -> None:
-    from flaskr.service.billing.checkout import _validate_stripe_checkout_evidence
+    from flaskr.service.billing.order_sync import _validate_stripe_checkout_evidence
     from flaskr.service.common.models import AppError
 
     order = make_billing_order(
@@ -1172,7 +1171,7 @@ def test_legacy_stripe_timeout_rejects_partial_foreign_metadata(
     metadata_key: str,
     foreign_value: str,
 ) -> None:
-    from flaskr.service.billing.checkout import _validate_stripe_checkout_evidence
+    from flaskr.service.billing.order_sync import _validate_stripe_checkout_evidence
     from flaskr.service.common.models import AppError
 
     session: dict[str, object] = {
@@ -1205,7 +1204,7 @@ def test_sync_billing_order_runs_under_per_creator_credit_ledger_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flaskr.service.billing import checkout as checkout_mod
-    from flaskr.service.billing.checkout import sync_billing_order
+    from flaskr.service.billing.order_sync import sync_billing_order
 
     events: list[tuple[str, str]] = []
 

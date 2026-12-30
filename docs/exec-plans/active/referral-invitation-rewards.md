@@ -64,7 +64,7 @@
 
 - `src/api/flaskr/route/user.py`：SMS 登录 payload 和 post-auth context。
 - `src/api/flaskr/service/user/post_auth.py`：post-auth extension contract。
-- `src/api/flaskr/service/billing/subscriptions.py`：paid order activation 和 `grant_paid_order_credits`。
+- `src/api/flaskr/service/billing/subscription_activation.py`：paid order activation；`src/api/flaskr/service/billing/paid_order_grants.py`：`grant_paid_order_credits`。
 - `src/api/flaskr/service/billing/manual_plan_grants.py`：手动 paid-order 编排模式。
 - `src/api/flaskr/common/public_urls.py`：公开 origin URL 构造。
 - `src/api/flaskr/service/shifu/admin_operations/route.py`：运营 route namespace 模式。

@@ -1271,13 +1271,12 @@ def repair_renewal_state_drift(
         manual_review_creator_bids: list[str] = []
         candidate_orders_by_creator: dict[str, list[BillingOrder]] = {}
 
+        # Local import avoids a circular dependency with paid_order_grants.py.
+        from .paid_order_grants import grant_paid_order_credits
         from .reserved_renewal_activation import (
             IncompleteReservedGrantActivationError,
             validate_reserved_renewal_cycle_activation,
         )
-
-        # Local import avoids a circular dependency with subscriptions.py.
-        from .subscriptions import grant_paid_order_credits
 
         for target_creator_bid in creator_bids:
             candidate_order_bids = sorted(
@@ -1541,7 +1540,7 @@ def grant_refund_return_credits(
         )
         resolved_effective_to = None
         if bucket_category == CREDIT_BUCKET_CATEGORY_TOPUP:
-            from .subscriptions import load_effective_topup_subscription
+            from .credit_grant_windows import load_effective_topup_subscription
 
             subscription = load_effective_topup_subscription(
                 normalized_creator_bid,

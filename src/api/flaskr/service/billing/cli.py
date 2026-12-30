@@ -29,7 +29,6 @@ from flaskr.service.user.repository import (
 from flaskr.util.datetime import now_utc
 from flaskr.util.uuid import generate_id
 
-from .checkout import reconcile_billing_provider_reference
 from .consts import (
     ALLOCATION_INTERVAL_MANUAL,
     ALLOCATION_INTERVAL_ONE_TIME,
@@ -105,6 +104,8 @@ from .notifications import (
     requeue_subscription_purchase_sms,
     stage_subscription_purchase_sms_for_paid_order,
 )
+from .order_sync import reconcile_billing_provider_reference
+from .paid_order_grants import grant_paid_order_credits
 from .payment_policy import (
     ALIPAY_PROVIDER,
     MANUAL_PROVIDER,
@@ -129,12 +130,11 @@ from .queries import (
 )
 from .renewal import retry_billing_renewal_event, run_billing_renewal_event
 from .settlement import backfill_bill_usage_settlement
-from .subscriptions import (
-    grant_paid_order_credits,
-    is_self_managed_billing_provider,
+from .subscription_repairs import (
     repair_subscription_cycle_mismatches,
     repair_topup_grant_expiries,
 )
+from .subscriptions import is_self_managed_billing_provider
 from .trials import backfill_missing_creator_trial_credits
 from .wallets import (
     rebuild_credit_wallet_snapshots,

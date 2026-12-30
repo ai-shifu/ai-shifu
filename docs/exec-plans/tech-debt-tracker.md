@@ -97,7 +97,8 @@ provider attempts within an existing business order and does not close this work
   the policy is approved. Existing partial timeout/reuse tests do not prove this
   full matrix; keep unmet cases here or transfer them to a dedicated active plan.
 
-Source owners are `src/api/flaskr/service/billing/checkout.py` and `consts.py`.
+Source owners are `src/api/flaskr/service/billing/checkout.py`,
+`order_expiry.py` and `consts.py`.
 Existing checks are `test_billing_write_routes_subscription_lifecycle.py` and
 `test_checkout_provider_boundary.py` under `src/api/tests/service/billing/`.
 

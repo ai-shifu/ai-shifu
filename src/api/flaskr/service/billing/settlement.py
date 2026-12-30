@@ -33,6 +33,7 @@ from .consts import (
     CREDIT_SOURCE_TYPE_LABELS,
     CREDIT_SOURCE_TYPE_USAGE,
 )
+from .credit_grant_windows import load_effective_topup_subscription
 from .models import CreditLedgerEntry, CreditWalletBucket
 from .ownership import resolve_usage_creator_bid
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
@@ -40,7 +41,6 @@ from .primitives import decimal_to_number as _decimal_to_number
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
 from .queries import load_credit_wallet
-from .subscriptions import load_effective_topup_subscription
 from .wallets import (
     persist_credit_wallet_snapshot,
     refresh_credit_wallet_snapshot,
