@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import datetime
 
 import pytest
@@ -127,7 +128,7 @@ def test_credit_usage_rate_seeds_cover_only_the_shared_catalog() -> None:
     assert len(CREDIT_USAGE_RATE_SEEDS) == 4
     assert {row["provider"] for row in CREDIT_USAGE_RATE_SEEDS} == {"*"}
     assert {row["model"] for row in CREDIT_USAGE_RATE_SEEDS} == {"*"}
-    assert {row["usage_scene"] for row in CREDIT_USAGE_RATE_SEEDS} == {1203}
+    assert all("usage_scene" not in asdict(row) for row in CREDIT_USAGE_RATE_SEEDS)
     assert {row["billing_metric"] for row in CREDIT_USAGE_RATE_SEEDS} == {
         BILLING_METRIC_LLM_INPUT_TOKENS,
         BILLING_METRIC_LLM_CACHE_TOKENS,
@@ -551,15 +552,22 @@ def test_self_managed_day_end_reads_a_time_without_offset_as_shanghai_time() -> 
     ) == datetime(2026, 4, 16, 15, 59, 59)
 
 
-def test_credit_usage_rate_model_registers_unique_constraints() -> None:
-    unique_constraint_names = {
-        constraint.name
-        for constraint in CreditUsageRate.__table__.constraints
-        if getattr(constraint, "name", None)
+def test_credit_usage_rate_model_registers_shared_lookup_keys() -> None:
+    table = CreditUsageRate.__table__
+    unique_constraints = {
+        constraint.name: tuple(column.name for column in constraint.columns)
+        for constraint in table.constraints
+        if constraint.name
     }
+    indexes = {
+        index.name: tuple(column.name for column in index.columns)
+        for index in table.indexes
+    }
+    lookup = ("usage_type", "provider", "model", "billing_metric", "effective_from")
 
-    assert "uq_credit_usage_rates_rate_bid" in unique_constraint_names
-    assert "uq_credit_usage_rates_lookup" in unique_constraint_names
+    assert unique_constraints["uq_credit_usage_rates_rate_bid"] == ("rate_bid",)
+    assert unique_constraints["uq_credit_usage_rates_lookup"] == lookup
+    assert indexes["ix_credit_usage_rates_lookup"] == lookup
 
 
 def test_billing_sys_config_seeds_cover_required_bootstrap_keys() -> None:

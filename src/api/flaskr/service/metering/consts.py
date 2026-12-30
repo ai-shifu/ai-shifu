@@ -12,9 +12,6 @@ BILL_USAGE_SCENE_DEBUG = 1201
 BILL_USAGE_SCENE_PREVIEW = 1202
 BILL_USAGE_SCENE_PROD = 1203
 
-# Persist the price source independently of the reported scene.
-USAGE_RATE_SCENE_KEY = "rate_scene"
-
 BILL_USAGE_TYPE_DICT = {
     _("server.metering.usageTypeLlm"): BILL_USAGE_TYPE_LLM,
     _("server.metering.usageTypeTts"): BILL_USAGE_TYPE_TTS,

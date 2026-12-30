@@ -7,10 +7,8 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING
 
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
-    USAGE_RATE_SCENE_KEY,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc
@@ -187,10 +185,9 @@ class UsageEntryMetadata:
 
 
 def has_complete_llm_rates(model: str) -> bool:
-    """Check gateway model eligibility using the existing production rate rules."""
+    """Check gateway model eligibility using the shared rates."""
     usage = BillUsageRecord(
         usage_type=BILL_USAGE_TYPE_LLM,
-        usage_scene=BILL_USAGE_SCENE_PROD,
         provider="",
         model=model,
         input=2,
@@ -209,107 +206,74 @@ def has_complete_llm_rates(model: str) -> bool:
     }.issubset(metrics)
 
 
+def usage_metric_amounts(usage: BillUsageRecord) -> dict[int, int]:
+    """Return the raw units independently of the price or settlement date."""
+    if int(usage.usage_type or 0) == BILL_USAGE_TYPE_LLM:
+        cached = int(usage.input_cache or 0)
+        return {
+            BILLING_METRIC_LLM_INPUT_TOKENS: max(int(usage.input or 0) - cached, 0),
+            BILLING_METRIC_LLM_CACHE_TOKENS: cached,
+            BILLING_METRIC_LLM_OUTPUT_TOKENS: int(usage.output or 0),
+        }
+    if int(usage.usage_type or 0) == BILL_USAGE_TYPE_TTS:
+        return {
+            BILLING_METRIC_TTS_REQUEST_COUNT: 1,
+            BILLING_METRIC_TTS_OUTPUT_CHARS: int(usage.output or 0),
+            BILLING_METRIC_TTS_INPUT_CHARS: int(usage.input or 0),
+        }
+    return {}
+
+
 def build_usage_metric_charges(
     usage: BillUsageRecord,
     *,
     settlement_at: datetime,
 ) -> list[UsageMetricCharge]:
-    """Build usage metric charges."""
-    usage_type = int(usage.usage_type or 0)
-    if usage_type == BILL_USAGE_TYPE_LLM:
-        uncached_input = max(
-            int(usage.input or 0) - int(usage.input_cache or 0),
-            0,
-        )
-        return [
-            charge
-            for charge in (
-                build_metric_charge(
-                    usage,
-                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    raw_amount=uncached_input,
-                    settlement_at=settlement_at,
-                ),
-                build_metric_charge(
-                    usage,
-                    billing_metric=BILLING_METRIC_LLM_CACHE_TOKENS,
-                    raw_amount=int(usage.input_cache or 0),
-                    settlement_at=settlement_at,
-                ),
-                build_metric_charge(
-                    usage,
-                    billing_metric=BILLING_METRIC_LLM_OUTPUT_TOKENS,
-                    raw_amount=int(usage.output or 0),
-                    settlement_at=settlement_at,
-                ),
-            )
-            if charge is not None
-        ]
-
-    if usage_type == BILL_USAGE_TYPE_TTS:
-        charges: list[UsageMetricCharge] = []
-        placeholder = None
-        for billing_metric, raw_amount in (
-            (BILLING_METRIC_TTS_REQUEST_COUNT, 1),
-            (BILLING_METRIC_TTS_OUTPUT_CHARS, int(usage.output or 0)),
-            (BILLING_METRIC_TTS_INPUT_CHARS, int(usage.input or 0)),
-        ):
-            if (
-                billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
-                and _uses_shared_rates(usage)
-            ):
-                rate = load_usage_rate(
-                    usage=usage,
-                    billing_metric=billing_metric,
-                    settlement_at=settlement_at,
-                )
-                if rate is None:
-                    continue
-                request = _charge_for_rate(rate, billing_metric, raw_amount)
-                if (
-                    rate.rate_bid == TTS_REQUEST_SEED_BID
-                    and rate.provider == rate.model == "*"
-                    and request.credits_per_unit == _ZERO
-                ):
-                    placeholder = request
-                    continue
-                return [request]
-
-            # Historical usage follows the original metric selection, including
-            # its first-match rule. The common builder skips empty amounts.
+    """Price recorded usage and estimates against the same effective windows."""
+    amounts = usage_metric_amounts(usage)
+    if int(usage.usage_type or 0) == BILL_USAGE_TYPE_LLM:
+        charges = []
+        for metric, amount in amounts.items():
             charge = build_metric_charge(
                 usage,
-                billing_metric=billing_metric,
-                raw_amount=raw_amount,
+                billing_metric=metric,
+                raw_amount=amount,
                 settlement_at=settlement_at,
             )
-            if charge is None:
-                continue
-            charges.append(charge)
-            if to_decimal(charge.consumed_credits) > _ZERO:
-                break
-        if not charges and placeholder is not None:
-            return [placeholder]
-        return charges[:1]
+            if charge is not None:
+                charges.append(charge)
+        return charges
+
+    if int(usage.usage_type or 0) == BILL_USAGE_TYPE_TTS:
+        request = None
+        rate = load_usage_rate(
+            usage=usage,
+            billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
+            settlement_at=settlement_at,
+        )
+        if rate is not None:
+            request = _charge_for_rate(rate, BILLING_METRIC_TTS_REQUEST_COUNT, 1)
+            # Only the zero bootstrap wildcard defers to character pricing.
+            # An explicit free request still takes precedence.
+            if not (
+                rate.rate_bid == TTS_REQUEST_SEED_BID
+                and rate.provider == rate.model == "*"
+                and request.credits_per_unit == _ZERO
+            ):
+                return [request]
+
+        for metric in (BILLING_METRIC_TTS_OUTPUT_CHARS, BILLING_METRIC_TTS_INPUT_CHARS):
+            charge = build_metric_charge(
+                usage,
+                billing_metric=metric,
+                raw_amount=amounts[metric],
+                settlement_at=settlement_at,
+            )
+            if charge is not None:
+                return [charge]
+        return [request] if request is not None else []
 
     return []
-
-
-def _uses_shared_rates(usage: BillUsageRecord) -> bool:
-    """Quotes and newly recorded usage use the shared catalog."""
-    if usage.id is None:
-        return True
-    extra = usage.extra
-    return (
-        isinstance(extra, dict)
-        and extra.get(USAGE_RATE_SCENE_KEY) == BILL_USAGE_SCENE_PROD
-    )
-
-
-def _rate_scene(usage: BillUsageRecord) -> int:
-    if _uses_shared_rates(usage):
-        return BILL_USAGE_SCENE_PROD
-    return int(usage.usage_scene or 0)
 
 
 def _load_usage_rate_cached(
@@ -317,7 +281,7 @@ def _load_usage_rate_cached(
     usage: BillUsageRecord,
     billing_metric: int,
     settlement_at: datetime,
-    rate_cache: dict[tuple[int, str, str, int, int, datetime], CreditUsageRate | None]
+    rate_cache: dict[tuple[int, str, str, int, datetime], CreditUsageRate | None]
     | None = None,
 ) -> CreditUsageRate | None:
     if rate_cache is None:
@@ -330,7 +294,6 @@ def _load_usage_rate_cached(
         int(usage.usage_type or 0),
         str(usage.provider or "").strip(),
         str(usage.model or "").strip(),
-        _rate_scene(usage),
         int(billing_metric),
         settlement_at,
     )
@@ -349,7 +312,7 @@ def build_metric_charge(
     billing_metric: int,
     raw_amount: int,
     settlement_at: datetime,
-    rate_cache: dict[tuple[int, str, str, int, int, datetime], CreditUsageRate | None]
+    rate_cache: dict[tuple[int, str, str, int, datetime], CreditUsageRate | None]
     | None = None,
 ) -> UsageMetricCharge | None:
     """Build metric charge."""
@@ -431,14 +394,12 @@ def load_usage_rate(
             {provider, fallback_provider}, model_candidates
         )
         model_candidates.extend(legacy_models)
-    usage_scene = _rate_scene(usage)
     rows = (
         CreditUsageRate.query.filter(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
         )
         .filter(CreditUsageRate.usage_type == int(usage.usage_type or 0))
-        .filter(CreditUsageRate.usage_scene == usage_scene)
         .filter(CreditUsageRate.billing_metric == billing_metric)
         .order_by(CreditUsageRate.effective_from.desc(), CreditUsageRate.id.desc())
         .all()
@@ -496,10 +457,9 @@ def resolve_credit_multiplier_label(
     usage_type: int,
     provider: str,
     model: str,
-    usage_scene: int = BILL_USAGE_SCENE_PROD,
     settlement_at: datetime | None = None,
     billing_metrics: tuple[int, ...] | None = None,
-    rate_cache: dict[tuple[int, str, str, int, int, datetime], CreditUsageRate | None]
+    rate_cache: dict[tuple[int, str, str, int, datetime], CreditUsageRate | None]
     | None = None,
 ) -> str | None:
     """Resolve credit multiplier label."""
@@ -512,13 +472,11 @@ def resolve_credit_multiplier_label(
         usage_type=int(usage_type),
         provider=str(provider or "").strip(),
         model=str(model or "").strip(),
-        usage_scene=int(usage_scene or BILL_USAGE_SCENE_PROD),
     )
     baseline_usage = BillUsageRecord(
         usage_type=int(usage_type),
         provider="",
         model="",
-        usage_scene=int(usage_scene or BILL_USAGE_SCENE_PROD),
     )
     ratios: list[Decimal] = []
 

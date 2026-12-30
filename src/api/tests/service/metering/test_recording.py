@@ -42,67 +42,6 @@ def metering_app() -> Iterator[Flask]:
         dao.db.drop_all()
 
 
-@pytest.mark.parametrize("usage_type", [BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS])
-def test_orm_insert_owns_price_source_without_rewriting_existing_usage(
-    metering_app: Flask, usage_type: int
-) -> None:
-    supplied = {"usage_source": "test", "rate_scene": BILL_USAGE_SCENE_DEBUG}
-    with metering_app.app_context():
-        record = BillUsageRecord(
-            usage_bid="new-debug",
-            usage_type=usage_type,
-            usage_scene=BILL_USAGE_SCENE_DEBUG,
-            billable=0,
-            extra=supplied,
-        )
-        dao.db.session.add(record)
-        dao.db.session.flush()
-        dao.db.session.expire_all()
-        assert record.extra == {
-            "usage_source": "test",
-            "rate_scene": BILL_USAGE_SCENE_PROD,
-        }
-        assert supplied["rate_scene"] == BILL_USAGE_SCENE_DEBUG
-        assert (record.usage_scene, record.billable) == (BILL_USAGE_SCENE_DEBUG, 0)
-
-        # Load a pre-rollout row and update its metadata without repricing it.
-        dao.db.session.execute(
-            BillUsageRecord.__table__.insert(),
-            {
-                "usage_bid": "old-debug",
-                "usage_type": usage_type,
-                "usage_scene": BILL_USAGE_SCENE_DEBUG,
-            },
-        )
-        legacy = BillUsageRecord.query.filter_by(usage_bid="old-debug").one()
-        legacy.extra = {"usage_source": "legacy"}
-        dao.db.session.flush()
-        dao.db.session.expire_all()
-        assert legacy.extra == {"usage_source": "legacy"}
-
-
-@pytest.mark.parametrize("value", ["{}", ["example"], 0, False, []])
-def test_orm_insert_preserves_non_object_metadata(
-    metering_app: Flask, value: object
-) -> None:
-    with metering_app.app_context():
-        record = BillUsageRecord(
-            usage_bid="non-object",
-            usage_type=BILL_USAGE_TYPE_LLM,
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
-            extra=value,
-        )
-        dao.db.session.add(record)
-        dao.db.session.flush()
-        dao.db.session.expire_all()
-
-        assert record.extra == {
-            "raw_extra": value,
-            "rate_scene": BILL_USAGE_SCENE_PROD,
-        }
-        assert record.usage_scene == BILL_USAGE_SCENE_PREVIEW
-
-
 def test_record_llm_usage_persists(metering_app: object) -> None:
     with metering_app.app_context():
         context = UsageContext(
@@ -159,7 +98,6 @@ def test_record_llm_usage_attaches_learning_mode_metadata(
     assert record.extra == {
         "usage_source": "lesson",
         "learning_mode": "classroom",
-        "rate_scene": BILL_USAGE_SCENE_PROD,
     }
 
 
@@ -241,6 +179,7 @@ def test_record_tts_usage_preview_defaults_to_billable_on(metering_app: object) 
         assert parent_record is not None
         assert parent_record.usage_type == BILL_USAGE_TYPE_TTS
         assert parent_record.billable == 1
+        assert parent_record.extra is None
         assert parent_record.record_level == 0
         assert parent_record.segment_count == 1
 

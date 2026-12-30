@@ -43,7 +43,6 @@ def _credit_rate(
     credits_per_unit: str,
     unit_size: int = 1,
     usage_type: int = BILL_USAGE_TYPE_LLM,
-    usage_scene: int = BILL_USAGE_SCENE_PROD,
     provider: str = "qwen",
     effective_from: datetime = datetime(2026, 1, 1, 0, 0, 0),
     effective_to: datetime | None = None,
@@ -55,7 +54,6 @@ def _credit_rate(
         usage_type=usage_type,
         provider=provider,
         model=model,
-        usage_scene=usage_scene,
         billing_metric=metric,
         unit_size=unit_size,
         credits_per_unit=Decimal(credits_per_unit),
@@ -184,6 +182,8 @@ def test_update_llm_rate_uses_rate_model_and_keeps_metric_ratios(
         ).all()
 
         assert result["rate_model"] == "deepseek-v4-flash"
+        for response in (result, row):
+            assert {"usage_scene", "usage_scene_code"}.isdisjoint(response)
         assert result["multiplier"] == 4
         assert row["multiplier"] == 4
         assert active_rows[BILLING_METRIC_LLM_INPUT_TOKENS].credits_per_unit == Decimal(
@@ -262,14 +262,12 @@ def test_operator_rate_change_prices_all_scenes_at_the_usage_time(
     with app.app_context(), unit_of_work(discard=True):
         db.session.add_all(
             _credit_rate(
-                rate_bid=f"shared-{scene}-{metric}",
+                rate_bid=f"shared-{metric}",
                 provider="dashscope",
                 model=model,
-                usage_scene=scene,
                 metric=metric,
-                credits_per_unit=price if scene == BILL_USAGE_SCENE_PROD else "99",
+                credits_per_unit=price,
             )
-            for scene in scenes
             for metric, price in prices.items()
         )
         db.session.flush()
@@ -875,6 +873,7 @@ def test_create_only_llm_uses_raw_rate_model_without_superseding_alias(
         db.session.refresh(alias_rate)
 
         assert result["rate_model"] == "new-model"
+        assert {"usage_scene", "usage_scene_code"}.isdisjoint(result)
         assert set(created) == {
             BILLING_METRIC_LLM_INPUT_TOKENS,
             BILLING_METRIC_LLM_CACHE_TOKENS,
@@ -1046,6 +1045,7 @@ def test_create_only_tts_allows_empty_default_model(
 
         row = CreditUsageRate.query.one()
         assert result["rate_model"] == ""
+        assert {"usage_scene", "usage_scene_code"}.isdisjoint(result)
         assert row.provider == "custom-tts"
         assert row.model == ""
         assert row.billing_metric == BILLING_METRIC_TTS_OUTPUT_CHARS

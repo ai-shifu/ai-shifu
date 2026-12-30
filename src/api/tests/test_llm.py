@@ -138,7 +138,6 @@ from flaskr.service.billing.models import CreditUsageRate
 from flaskr.service.common import credit_rate_references
 from flaskr.service.common.models import AppError
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
@@ -228,7 +227,6 @@ def _create_credit_rate(
     model: str,
     credits_per_unit: str,
     billing_metric: int = BILLING_METRIC_LLM_OUTPUT_TOKENS,
-    usage_scene: int = BILL_USAGE_SCENE_PROD,
     unit_size: int = 1,
     effective_from: datetime = datetime(2026, 1, 1, 0, 0, 0),
 ) -> CreditUsageRate:
@@ -237,7 +235,6 @@ def _create_credit_rate(
         usage_type=BILL_USAGE_TYPE_LLM,
         provider=provider,
         model=model,
-        usage_scene=usage_scene,
         billing_metric=billing_metric,
         unit_size=unit_size,
         credits_per_unit=Decimal(credits_per_unit),
@@ -323,20 +320,6 @@ def test_get_current_models_adds_output_token_credit_multiplier(
                     model="ark/doubao-seed-2-0-lite-260428",
                     credits_per_unit="8",
                     billing_metric=BILLING_METRIC_LLM_CACHE_TOKENS,
-                ),
-                _create_credit_rate(
-                    rate_bid="doubao-debug-ignored",
-                    provider="volcengine",
-                    model="ark/doubao-seed-2-0-lite-260428",
-                    credits_per_unit="7",
-                    usage_scene=BILL_USAGE_SCENE_DEBUG,
-                ),
-                _create_credit_rate(
-                    rate_bid="doubao-preview-ignored",
-                    provider="volcengine",
-                    model="ark/doubao-seed-2-0-lite-260428",
-                    credits_per_unit="6",
-                    usage_scene=BILL_USAGE_SCENE_PREVIEW,
                 ),
                 _create_credit_rate(
                     rate_bid="doubao-output",

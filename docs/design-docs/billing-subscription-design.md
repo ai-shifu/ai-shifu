@@ -559,7 +559,7 @@ v1 冻结 bucket 规则：
 
 ### 3.7 `credit_usage_rates`
 
-角色：费率真相源；不是账本；不是报表表。
+模型计价和估价使用这张费率表。已扣积分以账本记录为准。
 
 | 字段名 | SQL/ORM 类型 | 约束/默认值/索引 | 状态/类型说明 | DB Comment(English) | 说明(中文) |
 | --- | --- | --- | --- | --- | --- |
@@ -567,7 +567,6 @@ v1 冻结 bucket 规则：
 | `usage_type` | `SmallInteger` | `not null, index=True` | `1101=LLM; 1102=TTS` | `Usage type code` | usage 类型 |
 | `provider` | `String(32)` | `not null, default="", index=True` | provider 名称，可允许 `*` 作为 wildcard | `Provider name` | provider |
 | `model` | `String(100)` | `not null, default="", index=True` | model 名称，可允许 `*` 作为 wildcard | `Provider model` | 模型名 |
-| `usage_scene` | `SmallInteger` | `not null, index=True` | `1201=debug; 1202=preview; 1203=production` | `Usage scene code` | 场景编码 |
 | `billing_metric` | `SmallInteger` | `not null, index=True` | `7451=llm_input_tokens; 7452=llm_cache_tokens; 7453=llm_output_tokens; 7454=tts_request_count; 7455=tts_output_chars; 7456=tts_input_chars` | `Billing metric code` | 计费 metric |
 | `unit_size` | `Integer` | `not null, default=1` | 计费单位分母，如 `1000 tokens` | `Billing unit size` | 费率分母 |
 | `credits_per_unit` | `Numeric(20,10)` | `not null, default=0` | 每个计费单位对应积分 | `Credits per unit` | 单位积分消耗 |
@@ -580,8 +579,8 @@ v1 冻结 bucket 规则：
 
 - 主键：`id`
 - 唯一索引：`rate_bid`
-- 唯一约束：`usage_type + provider + model + usage_scene + billing_metric + effective_from`
-- 关键索引：`usage_type + provider + model + usage_scene + billing_metric + effective_from`
+- 唯一约束：`usage_type + provider + model + billing_metric + effective_from`
+- 关键索引：`usage_type + provider + model + billing_metric + effective_from`
 
 与其他表关系：
 
@@ -590,31 +589,25 @@ v1 冻结 bucket 规则：
 
 本表职责与边界：
 
-- 同一个 provider/model 只维护一套 `production(1203)` 费率。LLM 需要配置 `7451/7452/7453` 三条 metric。
-- TTS 默认只启用一种主 metric：`7454` 或 `7455`
-- 如果找不到精确 model，可按 `model="*"` 或 `provider="*"` fallback
-- 当前 bootstrap seed 使用 `provider="*"`、`model="*"` 的 wildcard 费率，并先以 `0.0000000000` 占位；待费率规则冻结后替换为正式值
-
-计价场景与使用场景
-
-- 新的 LLM 和 TTS 用量按产生时间查找当时生效的 PROD 费率。运营后台只维护 PROD，新增、编辑和停用对所有场景的后续用量同时生效。估价也使用这套费率。
-- `bill_usage.usage_scene`、账本元数据和日报保留实际场景。准入、付款主体、`billable`、状态和分段规则保持不变，免计费用量继续免扣。
-- 用量记录通过 ORM 新增时统一写入 `extra.rate_scene=1203`，调用方不能指定价目。读取或更新旧记录不会补写标记，延迟结算和重建日报仍按原场景、原发生时间匹配。保留历史费率和账单。
-- 未命中 PROD 专属费率时，仅在 PROD 价目内按原有规则回退。
-- 旧站升级前，用待发布版本执行 `flask console billing audit-shared-rates`。该命令只读，逐项核查当前有效的 DEBUG 和 PREVIEW 正价费率。若对应的 PROD 价格缺失或为零，命令以状态码 1 退出，列出场景、供应商、模型、计费指标和原因。核对有意设置的免费项，按确认的正式价格补齐缺项后复查。
+- 同一供应商、模型、用量类型和计费项共用一套按时间生效的费率。运营后台只维护这套价格。费率接口不再返回 `usage_scene` 和 `usage_scene_code`。
+- 新增用量、延迟结算和历史重算均按 `bill_usage.created_at` 选择有效费率。生效区间包含起点，不包含终点，未设置终点的费率持续生效。估价使用估价时刻。
+- `bill_usage.usage_scene`、账本元数据和日报保留实际使用场景。计费资格、付款主体、`billable`、状态和分段规则保持不变。
+- 已有扣款以原流水为准，重复结算不会再扣款。重建用量日报时，已结算的用量保留原计费项、数量和实际扣款，待结算用量按发生时的费率确定计费项，实际扣款暂记为零。
+- 升级前暂停旧版接口和结算进程，备份费率表。迁移 `66158b2ed659` 仅保留原 PROD（1203）的全部费率版本，删除其他场景的费率及场景列。历史区间缺少精确价格时按当时的统一通配费率匹配。新旧程序不能共用迁移后的表。
+- 降级只恢复旧表结构并将保留的费率标为 PROD。如需恢复原场景价格，须从备份恢复。迁移不操作用量、钱包或账本。
 
 - LLM 分三项计价
   - `7451=llm_input_tokens`
   - `7452=llm_cache_tokens`
   - `7453=llm_output_tokens`
 - TTS 只启用一个主扣费 metric，依次匹配以下项目
-  - 先尝试 `7454=tts_request_count`。新用量仅将初始化时预置的零价按次通配行作为兜底，有按字数费率时采用按字数费率。正常按次费率和明确配置的零价仍然优先。
+  - 先尝试 `7454=tts_request_count`。仅将初始化时预置的零价按次通配行作为兜底，有按字数费率时采用按字数费率。正常按次费率和明确配置的零价仍然优先。
   - `TTS_REQUEST_SEED_BID` 是初始化占位行的保留标识。运营后台只允许编辑 TTS 输出字符费率，不能把这行改成免费按次费率。若导入价目表时复用该标识并将 `*/*` 按次价格写为零，系统无法区分操作意图，仍会优先采用可用的字符费率。需要明确免费按次时，使用独立的 `rate_bid` 和生效区间，保留旧区间。
   - 若该 provider/model 没有激活的 `tts_request_count` 费率，再回退到 `7455=tts_output_chars`
   - 若仍未命中，再回退到 `7456=tts_input_chars`
   - 单条 TTS usage 最终只允许落 1 个主 metric，避免按次和按字数重复计费
 - provider/model 的费率匹配优先级固定为：`provider=exact + model=exact` > `provider=exact + model=*` > `provider=* + model=exact` > `provider=* + model=*`
-- 新库仅为 PROD 预置三条 LLM 通配费率和一条 TTS 按次通配费率，沿用原 PROD 费率 ID。
+- 新库预置三条 LLM 通配费率和一条 TTS 按次通配费率，沿用原 PROD 费率 ID。
 
 ### 3.8 `bill_renewal_events`
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 from flask import Flask
 from flaskr import dao
+from flaskr.dao.uow import unit_of_work
 from flaskr.service.billing.charges import (
     build_usage_metric_charges,
     resolve_credit_multiplier_label,
@@ -28,6 +29,7 @@ from flaskr.service.billing.consts import (
     CREDIT_BUCKET_CATEGORY_TOPUP,
     CREDIT_BUCKET_STATUS_ACTIVE,
     CREDIT_BUCKET_STATUS_EXHAUSTED,
+    CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
     CREDIT_ROUNDING_MODE_CEIL,
     CREDIT_SOURCE_TYPE_MANUAL,
     CREDIT_SOURCE_TYPE_USAGE,
@@ -159,7 +161,6 @@ def _create_rate(
     credits_per_unit: str,
     provider: str = "*",
     model: str = "*",
-    usage_scene: int = BILL_USAGE_SCENE_PROD,
     unit_size: int = 1000,
 ) -> CreditUsageRate:
     return CreditUsageRate(
@@ -167,7 +168,6 @@ def _create_rate(
         usage_type=usage_type,
         provider=provider,
         model=model,
-        usage_scene=usage_scene,
         billing_metric=billing_metric,
         unit_size=unit_size,
         credits_per_unit=Decimal(credits_per_unit),
@@ -229,18 +229,6 @@ def _create_usage(
     )
 
 
-def _insert_legacy_usage(usage: BillUsageRecord) -> BillUsageRecord:
-    """Reproduce an old writer without running the current ORM insert hook."""
-    table = BillUsageRecord.__table__
-    values = {
-        column.name: getattr(usage, column.name)
-        for column in table.columns
-        if getattr(usage, column.name) is not None
-    }
-    dao.db.session.execute(table.insert(), values)
-    return BillUsageRecord.query.filter_by(usage_bid=usage.usage_bid).one()
-
-
 def test_settle_preview_usage_charges_course_owner_not_preview_operator(
     billing_settlement_app: Flask,
 ) -> None:
@@ -279,7 +267,6 @@ def test_settle_preview_usage_charges_course_owner_not_preview_operator(
                     rate_bid="rate-preview-owner-settlement",
                     usage_type=BILL_USAGE_TYPE_LLM,
                     billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    usage_scene=BILL_USAGE_SCENE_PROD,
                     credits_per_unit="1.0000000000",
                 ),
                 _create_usage(
@@ -954,110 +941,82 @@ def test_settle_usage_matches_renamed_provider_rate_through_model_route(
 
 
 @pytest.mark.parametrize(
-    ("usage_scene", "expected_credits", "usage_bid"),
-    [
-        (BILL_USAGE_SCENE_PROD, Decimal("1.0000000000"), "usage-scene-prod"),
-        (BILL_USAGE_SCENE_PREVIEW, Decimal("2.0000000000"), "usage-scene-preview"),
-        (BILL_USAGE_SCENE_DEBUG, Decimal("3.0000000000"), "usage-scene-debug"),
-        (0, Decimal("4.0000000000"), "usage-scene-legacy-zero"),
-    ],
+    "scene",
+    [BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD, 0],
 )
-def test_historical_usage_keeps_scene_specific_rate_and_metadata(
-    billing_settlement_app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    usage_scene: int,
-    expected_credits: Decimal,
-    usage_bid: str,
+def test_delayed_settlement_uses_the_rate_at_usage_time_in_every_scene(
+    billing_settlement_app: Flask, scene: int
 ) -> None:
-    monkeypatch.setattr(
-        "flaskr.service.billing.settlement.resolve_usage_creator_bid",
-        lambda _app, _usage: "creator-scene-settlement",
-    )
-
     with billing_settlement_app.app_context():
-        wallet = _create_wallet("creator-scene-settlement", "10.0000000000")
-        dao.db.session.add(wallet)
-        dao.db.session.add(
-            _create_bucket(
-                creator_bid="creator-scene-settlement",
-                wallet_bid=wallet.wallet_bid,
-                bucket_bid=f"bucket-scene-{usage_scene}",
-                category=CREDIT_BUCKET_CATEGORY_FREE,
-                priority=10,
-                available_credits="10.0000000000",
+        wallet = _create_wallet("owner", "10")
+        previous = _create_rate(
+            rate_bid="previous",
+            usage_type=BILL_USAGE_TYPE_LLM,
+            billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+            credits_per_unit="1",
+        )
+        current = _create_rate(
+            rate_bid="current",
+            usage_type=BILL_USAGE_TYPE_LLM,
+            billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+            credits_per_unit="2",
+        )
+        previous.effective_to = current.effective_from = datetime(2026, 4, 8, 12)
+        with unit_of_work():
+            dao.db.session.add_all(
+                [
+                    DraftShifu(shifu_bid="shifu-1", created_user_bid="owner"),
+                    wallet,
+                    _create_bucket(
+                        creator_bid="owner",
+                        wallet_bid=wallet.wallet_bid,
+                        bucket_bid="bucket-scene",
+                        category=CREDIT_BUCKET_CATEGORY_FREE,
+                        priority=10,
+                        available_credits="10",
+                    ),
+                    previous,
+                    current,
+                ]
             )
-        )
-        dao.db.session.add_all(
-            [
-                _create_rate(
-                    rate_bid="rate-scene-prod",
+            for bid, when in (
+                ("before", datetime(2026, 4, 8, 11, 59, 59)),
+                ("at-change", datetime(2026, 4, 8, 12)),
+            ):
+                usage = _create_usage(
+                    usage_bid=bid,
                     usage_type=BILL_USAGE_TYPE_LLM,
-                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    usage_scene=BILL_USAGE_SCENE_PROD,
-                    credits_per_unit="1.0000000000",
-                ),
-                _create_rate(
-                    rate_bid="rate-scene-preview",
-                    usage_type=BILL_USAGE_TYPE_LLM,
-                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    usage_scene=BILL_USAGE_SCENE_PREVIEW,
-                    credits_per_unit="2.0000000000",
-                ),
-                _create_rate(
-                    rate_bid="rate-scene-debug",
-                    usage_type=BILL_USAGE_TYPE_LLM,
-                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    usage_scene=BILL_USAGE_SCENE_DEBUG,
-                    credits_per_unit="3.0000000000",
-                ),
-                _create_rate(
-                    rate_bid="rate-scene-legacy-zero",
-                    usage_type=BILL_USAGE_TYPE_LLM,
-                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    usage_scene=0,
-                    credits_per_unit="4.0000000000",
-                ),
-            ]
-        )
-        _insert_legacy_usage(
-            _create_usage(
-                usage_bid=usage_bid,
-                usage_type=BILL_USAGE_TYPE_LLM,
-                provider="openai",
-                model="gpt-scene-test",
-                input_value=1000,
-                input_cache=0,
-                output=0,
-                total=1000,
-                usage_scene=usage_scene,
+                    provider="openai",
+                    model="gpt-scene-test",
+                    input_value=1000,
+                    input_cache=0,
+                    output=0,
+                    total=1000,
+                    usage_scene=scene,
+                )
+                usage.created_at = when
+                usage.extra = None
+                dao.db.session.add(usage)
+
+        for bid, expected in (("before", 1), ("at-change", 2)):
+            result = settle_bill_usage(billing_settlement_app, usage_bid=bid)
+            assert result["status"] == "settled"
+            assert result["consumed_credits"] == expected
+            entry = CreditLedgerEntry.query.filter_by(source_bid=bid).one()
+            assert entry.amount == -expected
+            assert entry.metadata_json["usage_scene"] == scene
+            assert entry.metadata_json["metric_breakdown"][0]["billing_metric"] == (
+                "llm_input_tokens"
             )
-        )
-        dao.db.session.commit()
-
-        payload = settle_bill_usage(billing_settlement_app, usage_bid=usage_bid)
-
-        wallet = CreditWallet.query.filter_by(
-            creator_bid="creator-scene-settlement"
-        ).one()
-        entry = CreditLedgerEntry.query.filter_by(source_bid=usage_bid).one()
-
-        assert payload["status"] == "settled"
-        assert payload["entry_count"] == 1
-        assert payload["consumed_credits"] == int(expected_credits)
-        assert entry.amount == -expected_credits
-        assert entry.balance_after == Decimal("10.0000000000") - expected_credits
-        assert entry.metadata_json["usage_scene"] == usage_scene
-        assert entry.metadata_json["metric_breakdown"][0]["billing_metric"] == (
-            "llm_input_tokens"
-        )
-        assert wallet.available_credits == Decimal("10.0000000000") - expected_credits
+            assert BillUsageRecord.query.filter_by(usage_bid=bid).one().extra is None
+        assert wallet.available_credits == 7
 
 
 @pytest.mark.parametrize(
     "scene", [BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD]
 )
 @pytest.mark.parametrize("billable", [0, 1])
-def test_new_usage_shares_production_rates_without_changing_eligibility(
+def test_new_usage_shares_rates_without_changing_eligibility(
     billing_settlement_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     scene: int,
@@ -1102,21 +1061,6 @@ def test_new_usage_shares_production_rates_without_changing_eligibility(
                     provider="voice",
                     model="speech",
                 ),
-                _create_rate(
-                    rate_bid="stale-preview",
-                    usage_type=BILL_USAGE_TYPE_LLM,
-                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    credits_per_unit="3",
-                    usage_scene=BILL_USAGE_SCENE_PREVIEW,
-                ),
-                _create_rate(
-                    rate_bid="stale-debug",
-                    usage_type=BILL_USAGE_TYPE_TTS,
-                    billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
-                    credits_per_unit="4",
-                    unit_size=1,
-                    usage_scene=BILL_USAGE_SCENE_DEBUG,
-                ),
             ]
         )
         dao.db.session.commit()
@@ -1132,7 +1076,6 @@ def test_new_usage_shares_production_rates_without_changing_eligibility(
             input=1000,
             output=0,
             total=1000,
-            extra={"rate_scene": BILL_USAGE_SCENE_PREVIEW},
         )
         tts_bid = record_tts_usage(
             app,
@@ -1173,20 +1116,19 @@ def _tts_request_seed() -> CreditUsageRate:
 
 
 @pytest.mark.parametrize(
-    ("request_price", "custom", "historical", "expected"),
+    ("request_price", "custom", "expected_metric", "expected_credits"),
     [
-        ("0", False, False, BILLING_METRIC_TTS_OUTPUT_CHARS),
-        ("1", False, False, BILLING_METRIC_TTS_REQUEST_COUNT),
-        ("0", True, False, BILLING_METRIC_TTS_REQUEST_COUNT),
-        ("0", False, True, BILLING_METRIC_TTS_REQUEST_COUNT),
+        ("0", False, BILLING_METRIC_TTS_OUTPUT_CHARS, 2),
+        ("1", False, BILLING_METRIC_TTS_REQUEST_COUNT, 1),
+        ("0", True, BILLING_METRIC_TTS_REQUEST_COUNT, 0),
     ],
 )
-def test_only_new_usage_treats_the_zero_tts_seed_as_a_placeholder(
+def test_only_the_initial_zero_tts_request_rate_defers_to_character_prices(
     billing_settlement_app: Flask,
     request_price: str,
     custom: bool,
-    historical: bool,
-    expected: int,
+    expected_metric: int,
+    expected_credits: int,
 ) -> None:
     with billing_settlement_app.app_context():
         request = _tts_request_seed()
@@ -1200,7 +1142,7 @@ def test_only_new_usage_treats_the_zero_tts_seed_as_a_placeholder(
                     rate_bid="voice-characters",
                     usage_type=BILL_USAGE_TYPE_TTS,
                     billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
-                    credits_per_unit="1",
+                    credits_per_unit="2",
                     provider="voice",
                     model="speech",
                 ),
@@ -1215,12 +1157,15 @@ def test_only_new_usage_treats_the_zero_tts_seed_as_a_placeholder(
             input_cache=0,
             output=1000,
             total=1000,
+            usage_scene=BILL_USAGE_SCENE_PREVIEW,
         )
-        if historical:
-            usage = _insert_legacy_usage(usage)
+        (quote,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
+        dao.db.session.add(usage)
         dao.db.session.flush()
         (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
-        assert charge.billing_metric == expected
+        assert charge == quote
+        assert charge.billing_metric == expected_metric
+        assert charge.consumed_credits == expected_credits
 
 
 def test_historical_tts_distinguishes_free_requests_from_zero_characters(
@@ -1249,7 +1194,7 @@ def test_historical_tts_distinguishes_free_requests_from_zero_characters(
             ]
         )
         for model, chars in (("free", 1000), ("characters", 0)):
-            _insert_legacy_usage(
+            dao.db.session.add(
                 _create_usage(
                     usage_bid=model,
                     usage_type=BILL_USAGE_TYPE_TTS,
@@ -1263,7 +1208,7 @@ def test_historical_tts_distinguishes_free_requests_from_zero_characters(
             )
         dao.db.session.commit()
 
-        # The legacy loop returned charges[:1] even if a later metric cost more.
+        # An explicit free request still takes priority over a paid character rate.
         free = settle_bill_usage(billing_settlement_app, usage_bid="free")
         empty = settle_bill_usage(billing_settlement_app, usage_bid="characters")
         assert free["status"] == "settled"
@@ -1300,30 +1245,36 @@ def test_historical_tts_skips_zero_output_before_charging_input(
                     credits_per_unit="1",
                 )
             )
-        usage = _insert_legacy_usage(
-            _create_usage(
-                usage_bid="input-only",
-                usage_type=BILL_USAGE_TYPE_TTS,
-                provider="voice",
-                model="speech",
-                input_value=1000,
-                input_cache=0,
-                output=0,
-                total=1000,
-            )
+        usage = _create_usage(
+            usage_bid="input-only",
+            usage_type=BILL_USAGE_TYPE_TTS,
+            provider="voice",
+            model="speech",
+            input_value=1000,
+            input_cache=0,
+            output=0,
+            total=1000,
         )
+        dao.db.session.add(usage)
+        dao.db.session.flush()
         (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
         assert charge.billing_metric == BILLING_METRIC_TTS_INPUT_CHARS
         assert charge.consumed_credits == 1
 
 
-def test_default_tts_price_does_not_reprice_a_missing_historical_rate(
+def test_tts_uses_the_free_seed_until_the_character_price_takes_effect(
     billing_settlement_app: Flask,
 ) -> None:
     with billing_settlement_app.app_context():
-        dao.db.session.add(_tts_request_seed())
+        rate = _create_rate(
+            rate_bid="voice-characters",
+            usage_type=BILL_USAGE_TYPE_TTS,
+            billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
+            credits_per_unit="2",
+        )
+        rate.effective_from = datetime(2026, 4, 8, 12, 0, 1)
         usage = _create_usage(
-            usage_bid="legacy-unpriced-voice",
+            usage_bid="before-voice-price",
             usage_type=BILL_USAGE_TYPE_TTS,
             provider="voice",
             model="speech",
@@ -1333,26 +1284,105 @@ def test_default_tts_price_does_not_reprice_a_missing_historical_rate(
             total=100,
             usage_scene=BILL_USAGE_SCENE_DEBUG,
         )
-        # A new quote can use the placeholder when no character rate exists.
-        (quote,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
-        assert quote.billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
-        assert quote.consumed_credits == 0
-
-        # An unmarked persisted row predates the shared catalog. A newly
-        # configured production price must not create a historical charge.
-        usage = _insert_legacy_usage(usage)
-        dao.db.session.add(
-            _create_rate(
-                rate_bid="prod-voice",
-                usage_type=BILL_USAGE_TYPE_TTS,
-                billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
-                credits_per_unit="1",
-                provider="voice",
-                model="speech",
-            )
-        )
+        dao.db.session.add_all([_tts_request_seed(), rate, usage])
         dao.db.session.flush()
-        assert build_usage_metric_charges(usage, settlement_at=usage.created_at) == []
+        (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
+        assert charge.billing_metric == BILLING_METRIC_TTS_REQUEST_COUNT
+        assert charge.consumed_credits == 0
+
+
+def test_rebuild_keeps_settled_tts_requests_and_prices_pending_usage_by_character(
+    billing_settlement_app: Flask,
+) -> None:
+    app = billing_settlement_app
+    scene = BILL_USAGE_SCENE_DEBUG
+    with app.app_context():
+        wallet = _create_wallet("owner", "7")
+        with unit_of_work():
+            dao.db.session.add_all(
+                [
+                    DraftShifu(shifu_bid="shifu-1", created_user_bid="owner"),
+                    wallet,
+                    _create_bucket(
+                        creator_bid="owner",
+                        wallet_bid=wallet.wallet_bid,
+                        bucket_bid="voice-bucket",
+                        category=CREDIT_BUCKET_CATEGORY_FREE,
+                        priority=10,
+                        available_credits="7",
+                    ),
+                    _tts_request_seed(),
+                    _create_rate(
+                        rate_bid="voice-characters",
+                        usage_type=BILL_USAGE_TYPE_TTS,
+                        billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
+                        credits_per_unit="2",
+                    ),
+                ]
+            )
+            for bid, chars in (("paid", 1500), ("pending", 500)):
+                dao.db.session.add(
+                    _create_usage(
+                        usage_bid=bid,
+                        usage_type=BILL_USAGE_TYPE_TTS,
+                        provider="voice",
+                        model="speech",
+                        input_value=chars,
+                        input_cache=0,
+                        output=chars,
+                        total=chars,
+                        usage_scene=scene,
+                    )
+                )
+            # The retired request price is no longer in the catalog.
+            dao.db.session.add(
+                CreditLedgerEntry(
+                    ledger_bid="paid-request",
+                    creator_bid="owner",
+                    wallet_bid=wallet.wallet_bid,
+                    entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+                    source_type=CREDIT_SOURCE_TYPE_USAGE,
+                    source_bid="paid",
+                    idempotency_key="usage:paid:consume",
+                    amount=Decimal(-3),
+                    balance_after=Decimal(7),
+                    # A delayed debit still belongs to the original usage day.
+                    created_at=datetime(2026, 4, 9, 0, 30),
+                    metadata_json={
+                        "usage_scene": scene,
+                        "metric_breakdown": [
+                            {
+                                "billing_metric": "tts_request_count",
+                                "billing_metric_code": BILLING_METRIC_TTS_REQUEST_COUNT,
+                                "raw_amount": 1,
+                                "consumed_credits": 3,
+                            }
+                        ],
+                    },
+                )
+            )
+
+        aggregate_daily_usage_metrics(app, stat_date="2026-04-08", finalize=True)
+        assert {
+            (row.usage_scene, row.billing_metric): (
+                row.raw_amount,
+                row.consumed_credits,
+            )
+            for row in BillingDailyUsageMetric.query.all()
+        } == {
+            (scene, BILLING_METRIC_TTS_REQUEST_COUNT): (1, 3),
+            (scene, BILLING_METRIC_TTS_OUTPUT_CHARS): (500, 0),
+        }
+
+        replay = replay_bill_usage_settlement(
+            app, creator_bid="owner", usage_bid="paid"
+        )
+        assert replay["status"] == "already_settled"
+        assert CreditLedgerEntry.query.one().amount == -3
+        pending = settle_bill_usage(app, usage_bid="pending")
+        assert pending["status"] == "settled"
+        assert pending["consumed_credits"] == 2
+        assert wallet.available_credits == 5
 
 
 def test_settle_usage_rebuilds_wallet_snapshot_from_bucket_balances(
@@ -2197,24 +2227,6 @@ def test_settle_usage_prefers_the_renamed_provider_rate(
     assert payload["consumed_credits"] == expected_credits
 
 
-def _load_rate_rename_migration() -> object:
-    import importlib.util
-    from pathlib import Path
-
-    path = (
-        Path(__file__).resolve().parents[3]
-        / "migrations"
-        / "versions"
-        / "a3c5e7f9b1d2_copy_llm_rates_to_litellm_names.py"
-    )
-    spec = importlib.util.spec_from_file_location("rate_rename_migration", path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.mark.parametrize(
     ("rate_model", "usage_provider", "usage_model"),
     [
@@ -2226,20 +2238,16 @@ def _load_rate_rename_migration() -> object:
         ("qwen/deepseek-v4-flash", "qwen", "qwen/deepseek-v4-flash"),
     ],
 )
-# The release and the migration roll out in either order (CN rolls the image
-# first; sim shares CN's database), so the rate must match both before and
-# after the copy.
-@pytest.mark.parametrize("run_migration", [True, False])
+@pytest.mark.parametrize("has_renamed_copy", [True, False])
 def test_migrated_legacy_rate_settles_usage_under_either_model_id(
     billing_settlement_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     rate_model: str,
     usage_provider: str,
     usage_model: str,
-    run_migration: bool,
+    has_renamed_copy: bool,
 ) -> None:
     """A ``qwen`` rate keeps charging before and after migration."""
-    migration = _load_rate_rename_migration()
     monkeypatch.setattr(
         "flaskr.service.billing.settlement.resolve_usage_creator_bid",
         lambda _app, _usage: "creator-migrated",
@@ -2306,22 +2314,20 @@ def test_migrated_legacy_rate_settles_usage_under_either_model_id(
                 ),
             ]
         )
+        if has_renamed_copy:
+            # The migration runs on the older rate schema. Its dedicated
+            # migration test checks the copy itself.
+            dao.db.session.add(
+                _create_rate(
+                    rate_bid="rate-migrated-copy",
+                    usage_type=BILL_USAGE_TYPE_LLM,
+                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+                    credits_per_unit="2.0000000000",
+                    provider="dashscope",
+                    model=rate_model.replace("qwen/", "dashscope/", 1),
+                )
+            )
         dao.db.session.commit()
-
-        if run_migration:
-            monkeypatch.setattr(migration.op, "get_bind", dao.db.session.connection)
-            migration.upgrade()
-            dao.db.session.commit()
-            copied = CreditUsageRate.query.filter(
-                CreditUsageRate.rate_bid.like(migration.COPY_RATE_BID_PREFIX + "%"),
-                CreditUsageRate.provider == "dashscope",
-            ).one()
-            assert not copied.model.startswith("qwen/")
-            # The earlier row stays for processes on the previous release.
-            legacy = CreditUsageRate.query.filter_by(
-                rate_bid="rate-migrated-legacy"
-            ).one()
-            assert legacy.provider == "qwen"
 
         payload = settle_bill_usage(billing_settlement_app, usage_bid=usage_bid)
 

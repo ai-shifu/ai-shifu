@@ -29,11 +29,7 @@ from flaskr.service.common.credit_rate_references import (
 )
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.config.funcs import get_config
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PROD,
-    BILL_USAGE_TYPE_LLM,
-    BILL_USAGE_TYPE_TTS,
-)
+from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS
 from flaskr.util import generate_id
 from flaskr.util.datetime import now_utc, to_utc_iso
 
@@ -55,7 +51,6 @@ _USAGE_TYPE_LABELS = {
     BILL_USAGE_TYPE_TTS: "tts",
 }
 _USAGE_TYPE_CODES = {value: key for key, value in _USAGE_TYPE_LABELS.items()}
-_SCENE_LABELS = {BILL_USAGE_SCENE_PROD: "production"}
 _METRIC_CODES = {value: key for key, value in BILLING_METRIC_LABELS.items()}
 _LLM_MISSING_RATE_FALLBACK_RATIOS = {
     BILLING_METRIC_LLM_INPUT_TOKENS: Decimal("0.25"),
@@ -265,7 +260,6 @@ def _rate_for_identity(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
             CreditUsageRate.usage_type == usage_type,
-            CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
             CreditUsageRate.billing_metric == billing_metric,
         )
         .order_by(CreditUsageRate.effective_from.desc(), CreditUsageRate.id.desc())
@@ -304,7 +298,6 @@ def _load_active_rate_index() -> _ActiveRateIndex:
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
             CreditUsageRate.usage_type.in_(tuple(_RATE_METRICS)),
-            CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
             CreditUsageRate.billing_metric.in_(billing_metrics),
             CreditUsageRate.effective_from <= effective_at,
         )
@@ -375,8 +368,6 @@ def _serialize_rate_row(
         "model": model,
         "rate_model": resolved_rate_model,
         "display_name": display_name or model or provider or "*",
-        "usage_scene": _SCENE_LABELS[BILL_USAGE_SCENE_PROD],
-        "usage_scene_code": BILL_USAGE_SCENE_PROD,
         "billing_metric": BILLING_METRIC_LABELS.get(
             billing_metric, str(billing_metric)
         ),
@@ -710,7 +701,6 @@ def update_operator_rate_config(
                     CreditUsageRate.usage_type == usage_type,
                     CreditUsageRate.provider == provider,
                     CreditUsageRate.model == model,
-                    CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
                     CreditUsageRate.billing_metric.in_(metrics_to_update),
                     CreditUsageRate.effective_from <= now,
                 )
@@ -755,7 +745,6 @@ def update_operator_rate_config(
                     CreditUsageRate.usage_type == usage_type,
                     CreditUsageRate.provider == provider,
                     CreditUsageRate.model.in_(models_to_supersede),
-                    CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
                     CreditUsageRate.billing_metric.in_(metrics_to_update),
                     CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
                 )
@@ -810,7 +799,6 @@ def update_operator_rate_config(
                 CreditUsageRate.usage_type == usage_type,
                 CreditUsageRate.provider == provider,
                 CreditUsageRate.model == model,
-                CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
                 CreditUsageRate.billing_metric == metric,
                 CreditUsageRate.effective_from == now,
             ).first()
@@ -827,7 +815,6 @@ def update_operator_rate_config(
                     usage_type=usage_type,
                     provider=provider,
                     model=model,
-                    usage_scene=BILL_USAGE_SCENE_PROD,
                     billing_metric=metric,
                     unit_size=next_unit_size,
                     credits_per_unit=next_credits_per_unit,

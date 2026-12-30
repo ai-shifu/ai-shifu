@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -15,7 +15,7 @@ from flaskr.util.datetime import now_utc, parse_naive_utc
 from flaskr.util.uuid import generate_id
 from sqlalchemy import select
 
-from .charges import build_usage_metric_charges
+from .charges import build_usage_metric_charges, usage_metric_amounts
 from .consts import CREDIT_LEDGER_ENTRY_TYPE_CONSUME, CREDIT_SOURCE_TYPE_USAGE
 from .models import (
     BillingDailyLedgerSummary,
@@ -157,7 +157,7 @@ def aggregate_daily_usage_metrics(
             .yield_per(1000)
         )
 
-        consumed_credit_map = _load_usage_consumed_credit_map(
+        settled_metrics = _load_settled_usage_metrics(
             window_started_at=window_started_at,
             window_ended_at=window_ended_at,
             creator_bid=normalized_creator_bid,
@@ -190,18 +190,23 @@ def aggregate_daily_usage_metrics(
             ):
                 continue
 
-            settlement_at = usage.created_at or window_started_at
-            metric_charges = build_usage_metric_charges(
-                usage,
-                settlement_at=settlement_at,
-            )
-            if not metric_charges:
+            # Repricing must not move a posted debit to a different metric.
+            # For example, a request may have settled before the rate became
+            # character-based. Pending usage still uses the price at creation.
+            metrics = settled_metrics.get(str(usage.usage_bid or "").strip())
+            if not metrics:
+                metrics = {
+                    charge.billing_metric: _DailyMetric(raw_amount=charge.raw_amount)
+                    for charge in build_usage_metric_charges(
+                        usage, settlement_at=usage.created_at or window_started_at
+                    )
+                }
+            if not metrics:
                 skipped_usage_count += 1
                 continue
 
             usage_count += 1
-            for charge in metric_charges:
-                metric_code = int(charge.billing_metric)
+            for metric_code, metric in metrics.items():
                 aggregate_key = (
                     resolved_creator_bid,
                     str(usage.shifu_bid or "").strip(),
@@ -226,12 +231,12 @@ def aggregate_daily_usage_metrics(
                         "consumed_credits": _ZERO,
                     },
                 )
-                row_payload["raw_amount"] += int(charge.raw_amount)
+                raw_amount = metric.raw_amount
+                if raw_amount is None:
+                    raw_amount = usage_metric_amounts(usage).get(metric_code, 0)
+                row_payload["raw_amount"] += raw_amount
                 row_payload["record_count"] += 1
-                row_payload["consumed_credits"] += consumed_credit_map.get(
-                    (str(usage.usage_bid or "").strip(), metric_code),
-                    _ZERO,
-                )
+                row_payload["consumed_credits"] += metric.consumed_credits
                 metric_count += 1
 
         scope_query = BillingDailyUsageMetric.query.filter(
@@ -534,25 +539,37 @@ def detect_daily_aggregate_rebuild_range(
     )
 
 
-def _load_usage_consumed_credit_map(
+@dataclass(slots=True)
+class _DailyMetric:
+    raw_amount: int | None = None
+    consumed_credits: Decimal = _ZERO
+
+
+def _load_settled_usage_metrics(
     *,
     window_started_at: datetime,
     window_ended_at: datetime,
     creator_bid: str = "",
-) -> dict[tuple[str, int], Decimal]:
+) -> dict[str, dict[int, _DailyMetric]]:
+    # A debit may post after midnight. Attribute it to the usage day here;
+    # the separate ledger summary still reports the posting day.
+    usage_bids = select(BillUsageRecord.usage_bid).where(
+        BillUsageRecord.created_at >= window_started_at,
+        BillUsageRecord.created_at < window_ended_at,
+        BillUsageRecord.deleted == 0,
+    )
     query = CreditLedgerEntry.query.filter(
         CreditLedgerEntry.deleted == 0,
         CreditLedgerEntry.entry_type == CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
         CreditLedgerEntry.source_type == CREDIT_SOURCE_TYPE_USAGE,
-        CreditLedgerEntry.created_at >= window_started_at,
-        CreditLedgerEntry.created_at < window_ended_at,
+        CreditLedgerEntry.source_bid.in_(usage_bids),
     )
     normalized_creator_bid = str(creator_bid or "").strip()
     if normalized_creator_bid:
         query = query.filter(CreditLedgerEntry.creator_bid == normalized_creator_bid)
     rows = query.order_by(CreditLedgerEntry.id.asc()).yield_per(1000)
 
-    consumed_map: defaultdict[tuple[str, int], Decimal] = defaultdict(lambda: _ZERO)
+    metrics: dict[str, dict[int, _DailyMetric]] = {}
     for row in rows:
         usage_bid = str(row.source_bid or "").strip()
         if not usage_bid:
@@ -561,6 +578,8 @@ def _load_usage_consumed_credit_map(
         if not metric_breakdown:
             continue
         for item in metric_breakdown:
+            if not isinstance(item, dict):
+                continue
             try:
                 metric_code = int(item.get("billing_metric_code") or 0)
             except (TypeError, ValueError):
@@ -572,8 +591,15 @@ def _load_usage_consumed_credit_map(
                 consumed_value = _quantize_decimal(-_to_decimal(row.amount))
             else:
                 consumed_value = _quantize_decimal(consumed_credits)
-            consumed_map[(usage_bid, metric_code)] += consumed_value
-    return dict(consumed_map)
+            metric = metrics.setdefault(usage_bid, {}).setdefault(
+                metric_code, _DailyMetric()
+            )
+            metric.consumed_credits += consumed_value
+            # A usage split across buckets counts its units only once.
+            if metric.raw_amount is None and item.get("raw_amount") is not None:
+                with suppress(TypeError, ValueError):
+                    metric.raw_amount = int(item["raw_amount"])
+    return metrics
 
 
 def _resolve_usage_creator_bid_cached(

@@ -29,7 +29,6 @@ from flaskr.service.learn.ask.providers import AskProviderError
 from flaskr.service.metering import record_llm_usage
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
 )
 from flaskr.service.metering.models import BillUsageRecord
@@ -571,7 +570,6 @@ def test_ask_preview_route_bills_course_owner(
                 usage_type=BILL_USAGE_TYPE_LLM,
                 provider="openai",
                 model=user_bid,
-                usage_scene=BILL_USAGE_SCENE_PROD,
                 billing_metric=BILLING_METRIC_LLM_OUTPUT_TOKENS,
                 unit_size=1,
                 credits_per_unit=Decimal(1),

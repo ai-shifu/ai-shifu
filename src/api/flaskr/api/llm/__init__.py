@@ -2014,7 +2014,6 @@ def _load_llm_output_rate_rows(app: Flask) -> list[CreditUsageRate]:
                 CreditUsageRate.deleted == 0,
                 CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
                 CreditUsageRate.usage_type == BILL_USAGE_TYPE_LLM,
-                CreditUsageRate.usage_scene == BILL_USAGE_SCENE_PROD,
                 CreditUsageRate.billing_metric == BILLING_METRIC_LLM_OUTPUT_TOKENS,
             )
             .order_by(CreditUsageRate.effective_from.desc(), CreditUsageRate.id.desc())

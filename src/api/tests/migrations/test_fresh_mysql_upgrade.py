@@ -44,6 +44,68 @@ def test_alembic_migrations_have_single_head() -> None:
     assert len(heads) == 1
 
 
+def test_mysql_shared_rates_preflight_and_retry() -> None:
+    """Validate the source before deleting rows and resume after committed DDL."""
+    from flaskr.service.billing.models import CreditUsageRate
+
+    base_uri = _get_base_mysql_uri()
+    scripts = ScriptDirectory(str(API_ROOT / "migrations"))
+    migration = scripts.get_revision("66158b2ed659").module
+    temp_uri, database_name = _create_temp_database(base_uri)
+    engine = create_engine(temp_uri)
+    try:
+        with (
+            engine.begin() as conn,
+            Operations.context(MigrationContext.configure(conn)),
+        ):
+            rates = CreditUsageRate.__table__
+            rates.create(conn)
+            conn.execute(
+                rates.insert(),
+                [
+                    {
+                        "rate_bid": bid,
+                        "usage_type": 1101,
+                        "billing_metric": 7451,
+                        "effective_from": f"{year}-01-01",
+                        "credits_per_unit": cost,
+                    }
+                    for bid, year, cost in (("prod", 2025, 2), ("preview", 2026, 9))
+                ],
+            )
+            migration.downgrade()
+            migration.downgrade()
+            conn.exec_driver_sql(
+                "UPDATE credit_usage_rates SET usage_scene = 1202, "
+                "effective_from = '2025-01-01' WHERE rate_bid = 'preview'"
+            )
+            conn.exec_driver_sql(
+                "ALTER TABLE credit_usage_rates RENAME INDEX "
+                "ix_credit_usage_rates_lookup TO unexpected_index"
+            )
+            with pytest.raises(RuntimeError, match="ix_credit_usage_rates_lookup"):
+                migration.upgrade()
+            assert set(conn.execute(select(rates.c.rate_bid)).scalars()) == {
+                "prod",
+                "preview",
+            }
+            conn.exec_driver_sql(
+                "ALTER TABLE credit_usage_rates RENAME INDEX "
+                "unexpected_index TO ix_credit_usage_rates_lookup"
+            )
+            migration.upgrade()
+            migration.upgrade()
+            assert conn.execute(
+                select(rates.c.rate_bid, rates.c.credits_per_unit)
+            ).all() == [("prod", 2)]
+            assert "usage_scene" not in {
+                column["name"] for column in inspect(conn).get_columns(rates.name)
+            }
+    finally:
+        engine.dispose()
+        _drop_temp_database(base_uri, database_name)
+
+
 def test_mysql_creator_indexes_recover_after_partial_ddl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

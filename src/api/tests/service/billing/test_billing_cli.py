@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -11,7 +10,6 @@ from typing import TYPE_CHECKING
 import pytest
 from flask import Flask
 from flaskr import dao
-from flaskr.dao.uow import unit_of_work
 from flaskr.service.billing import cli as billing_cli_module
 from flaskr.service.billing import notifications as billing_notifications
 from flaskr.service.billing.cli import register_billing_commands
@@ -20,11 +18,6 @@ from flaskr.service.billing.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
-    BILL_USAGE_TYPE_LLM,
-    BILL_USAGE_TYPE_TTS,
-    BILLING_METRIC_LLM_INPUT_TOKENS,
-    BILLING_METRIC_TTS_OUTPUT_CHARS,
-    BILLING_METRIC_TTS_REQUEST_COUNT,
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
@@ -65,7 +58,6 @@ from flaskr.service.user.repository import (
 from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.bill_products import build_bill_products
-from tests.common.fixtures.llm_routes import install_llm_routes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -2055,267 +2047,6 @@ def test_billing_seed_bootstrap_data_cli_is_idempotent(
     with billing_cli_db_app.app_context():
         assert CreditUsageRate.query.count() == len(CREDIT_USAGE_RATE_SEEDS)
         assert Config.query.count() == len(BILL_SYS_CONFIG_SEEDS)
-
-
-@pytest.mark.parametrize("gap", ["missing", "zero", None])
-def test_audit_shared_rates_checks_effective_prices_without_writing(
-    billing_cli_db_app: Flask, gap: str | None
-) -> None:
-    runner = billing_cli_db_app.test_cli_runner()
-    now = now_utc()
-    llm = {
-        "usage_scene": BILL_USAGE_SCENE_PREVIEW,
-        "usage_type": BILL_USAGE_TYPE_LLM,
-        "provider": "openai",
-        "model": "gpt-audit",
-        "billing_metric": BILLING_METRIC_LLM_INPUT_TOKENS,
-    }
-    tts = {
-        "usage_scene": BILL_USAGE_SCENE_DEBUG,
-        "usage_type": BILL_USAGE_TYPE_TTS,
-        "provider": "voice",
-        "model": "speech",
-        "billing_metric": BILLING_METRIC_TTS_REQUEST_COUNT,
-    }
-    with unit_of_work():
-        for key in (llm, tts):
-            dao.db.session.add(
-                CreditUsageRate(
-                    **key,
-                    rate_bid=f"old-{key['model']}",
-                    credits_per_unit=Decimal(1),
-                    effective_from=now - timedelta(days=1),
-                )
-            )
-        dao.db.session.add(
-            CreditUsageRate(
-                **{**llm, "model": "expired"},
-                rate_bid="expired",
-                credits_per_unit=Decimal(1),
-                effective_from=now - timedelta(days=2),
-                effective_to=now - timedelta(days=1),
-            )
-        )
-        if gap != "missing":
-            for seed in CREDIT_USAGE_RATE_SEEDS:
-                rate = CreditUsageRate(**asdict(seed))
-                if gap is None and seed.billing_metric == llm["billing_metric"]:
-                    # A positive wildcard price can round to zero for one probe.
-                    rate.credits_per_unit = Decimal("0.0000000001")
-                dao.db.session.add(rate)
-        if gap is None:
-            dao.db.session.add(
-                CreditUsageRate(
-                    rate_bid="prod-voice-chars",
-                    usage_type=BILL_USAGE_TYPE_TTS,
-                    usage_scene=BILL_USAGE_SCENE_PROD,
-                    provider=tts["provider"],
-                    model=tts["model"],
-                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
-                    credits_per_unit=Decimal("0.1"),
-                    effective_from=now - timedelta(hours=1),
-                )
-            )
-
-    def snapshot() -> list[object]:
-        return (
-            dao.db.session.query(CreditUsageRate.__table__)
-            .order_by(CreditUsageRate.id)
-            .all()
-        )
-
-    before = snapshot()
-    result = runner.invoke(args=["console", "billing", "audit-shared-rates"])
-    assert result.exit_code == int(gap is not None), result.output
-    gaps = json.loads(result.output)["gaps"]
-    expected = [{**key, "reason": gap} for key in (llm, tts)] if gap else []
-    assert sorted(gaps, key=lambda item: item["usage_type"]) == expected
-    assert snapshot() == before
-
-
-def test_audit_shared_rates_checks_routed_models_and_wildcard_overrides(
-    billing_cli_db_app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    install_llm_routes(
-        monkeypatch,
-        {
-            "shared": ("direct", "shared"),
-            "hosted/shared": ("hosted", "shared"),
-            "direct/shared": ("direct", "shared"),
-            "alias": ("direct", "alias"),
-            "direct/alias": ("direct", "alias"),
-            "hosted/alias": ("hosted", "alias"),
-        },
-        exclusive=True,
-    )
-    monkeypatch.setattr(
-        "flaskr.api.llm.model_selection._slot_config",
-        lambda key: "hosted/alias" if key == "LLM_MODEL_1_ID" else "",
-    )
-    debug, preview, prod = (
-        BILL_USAGE_SCENE_DEBUG,
-        BILL_USAGE_SCENE_PREVIEW,
-        BILL_USAGE_SCENE_PROD,
-    )
-    with unit_of_work():
-        for i, (scene, provider, model, price) in enumerate(
-            [
-                # The bare model name routes to a different provider.
-                (debug, "hosted", "shared", 2),
-                (prod, "direct", "shared", 1),
-                # The direct default hides a free wildcard for the configured route.
-                (preview, "*", "alias", 1),
-                (prod, "*", "alias", 0),
-                (prod, "direct", "*", 1),
-                # A free exception can replace a positive provider default.
-                (preview, "voice", "*", 2),
-                (prod, "voice", "*", 1),
-                (prod, "voice", "special", 0),
-                (preview, "voice", "free", 0),
-                (prod, "voice", "free", 0),
-            ]
-        ):
-            voice = provider == "voice"
-            dao.db.session.add(
-                CreditUsageRate(
-                    rate_bid=f"price-{i}",
-                    provider=provider,
-                    model=model,
-                    usage_scene=scene,
-                    usage_type=BILL_USAGE_TYPE_TTS if voice else BILL_USAGE_TYPE_LLM,
-                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS
-                    if voice
-                    else BILLING_METRIC_LLM_INPUT_TOKENS,
-                    credits_per_unit=Decimal(price),
-                    effective_from=now_utc() - timedelta(hours=1),
-                )
-            )
-
-    result = billing_cli_db_app.test_cli_runner().invoke(
-        args=["console", "billing", "audit-shared-rates"]
-    )
-    assert result.exit_code == 1, result.output
-    assert {
-        (g["provider"], g["model"], g["reason"])
-        for g in json.loads(result.output)["gaps"]
-    } == {
-        ("hosted", "shared", "missing"),
-        ("hosted", "alias", "zero"),
-        ("voice", "special", "zero"),
-    }
-
-
-@pytest.mark.parametrize(
-    ("usage_type", "metric"),
-    [
-        (BILL_USAGE_TYPE_TTS, BILLING_METRIC_TTS_OUTPUT_CHARS),
-        (BILL_USAGE_TYPE_LLM, BILLING_METRIC_LLM_INPUT_TOKENS),
-    ],
-)
-def test_audit_shared_rates_checks_intersecting_wildcards(
-    billing_cli_db_app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    usage_type: int,
-    metric: int,
-) -> None:
-    if usage_type == BILL_USAGE_TYPE_LLM:
-        install_llm_routes(
-            monkeypatch,
-            {
-                "special": ("direct", "special"),
-                "voice/special": ("voice", "special"),
-                "covered/special": ("covered", "special"),
-            },
-            exclusive=True,
-        )
-    preview, prod = BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD
-    with unit_of_work():
-        for i, (scene, provider, model, price) in enumerate(
-            [
-                (preview, "*", "special", 1),
-                (prod, "*", "special", 1),
-                (prod, "voice", "*", 0),
-                # A more specific positive rate still wins at this intersection.
-                (prod, "covered", "*", 0),
-                (prod, "covered", "special", 1),
-            ]
-        ):
-            dao.db.session.add(
-                CreditUsageRate(
-                    rate_bid=f"price-{i}",
-                    usage_type=usage_type,
-                    billing_metric=metric,
-                    provider=provider,
-                    model=model,
-                    usage_scene=scene,
-                    credits_per_unit=Decimal(price),
-                    effective_from=now_utc() - timedelta(hours=1),
-                )
-            )
-
-    result = billing_cli_db_app.test_cli_runner().invoke(
-        args=["console", "billing", "audit-shared-rates"]
-    )
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.output)["gaps"] == [
-        {
-            "usage_scene": preview,
-            "usage_type": usage_type,
-            "provider": "voice",
-            "model": "special",
-            "billing_metric": metric,
-            "reason": "zero",
-        }
-    ]
-
-
-@pytest.mark.parametrize("provider_default", [False, True])
-def test_audit_shared_rates_quotes_the_configured_model_alias(
-    billing_cli_db_app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    provider_default: bool,
-) -> None:
-    install_llm_routes(
-        monkeypatch,
-        {
-            "qwen/qwen-max": ("dashscope", "qwen-max"),
-            "dashscope/qwen-max": ("dashscope", "qwen-max"),
-            "dashscope/qwen/qwen-max": ("dashscope", "qwen/qwen-max"),
-        },
-        exclusive=True,
-    )
-    monkeypatch.setattr(
-        "flaskr.api.llm.model_selection._slot_config",
-        lambda key: "qwen/qwen-max" if key == "LLM_MODEL_1_ID" else "",
-    )
-    prices = [
-        (BILL_USAGE_SCENE_PREVIEW, "*", "qwen/qwen-max", 1),
-        (BILL_USAGE_SCENE_PROD, "*", "qwen/qwen-max", 0),
-        (BILL_USAGE_SCENE_PROD, "dashscope", "qwen-max", 1),
-    ]
-    if provider_default:
-        # The same alias can also appear via a wildcard intersection.
-        prices.append((BILL_USAGE_SCENE_PROD, "dashscope", "*", 0))
-    with unit_of_work():
-        for i, (scene, provider, model, price) in enumerate(prices):
-            dao.db.session.add(
-                CreditUsageRate(
-                    rate_bid=f"price-{i}",
-                    usage_type=BILL_USAGE_TYPE_LLM,
-                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
-                    provider=provider,
-                    model=model,
-                    usage_scene=scene,
-                    credits_per_unit=Decimal(price),
-                    effective_from=now_utc() - timedelta(hours=1),
-                )
-            )
-
-    result = billing_cli_db_app.test_cli_runner().invoke(
-        args=["console", "billing", "audit-shared-rates"]
-    )
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["gaps"] == []
 
 
 def test_billing_seed_sample_exception_orders_cli_is_idempotent(

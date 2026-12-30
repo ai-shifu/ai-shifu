@@ -298,7 +298,6 @@ def _add_rate() -> None:
             usage_type=BILL_USAGE_TYPE_LLM,
             provider="openai",
             model="gpt-4o-mini",
-            usage_scene=BILL_USAGE_SCENE_PROD,
             billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
             unit_size=100,
             credits_per_unit=Decimal("1.0000000000"),

@@ -2013,7 +2013,6 @@ class CreditUsageRate(BillingTableMixin, db.Model):
             "usage_type",
             "provider",
             "model",
-            "usage_scene",
             "billing_metric",
             "effective_from",
             name="uq_credit_usage_rates_lookup",
@@ -2023,7 +2022,6 @@ class CreditUsageRate(BillingTableMixin, db.Model):
             "usage_type",
             "provider",
             "model",
-            "usage_scene",
             "billing_metric",
             "effective_from",
         ),
@@ -2056,11 +2054,6 @@ class CreditUsageRate(BillingTableMixin, db.Model):
         nullable=False,
         default="",
         comment="Provider model",
-    )
-    usage_scene = Column(
-        SmallInteger,
-        nullable=False,
-        comment="Usage scene code",
     )
     billing_metric = Column(
         SmallInteger,

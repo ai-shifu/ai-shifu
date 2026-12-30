@@ -2,109 +2,95 @@
 
 ## Purpose / Big Picture
 
-Use one operator-managed production price for each model across all new
-LLM and TTS usage. Keep eligibility, the payer and the reported scene intact.
+Use one effective-dated rate catalog for estimates, new usage and historical
+recalculation. Preserve the payer, exemptions and usage scene for every record.
 
 ## Progress
 
-- [x] 2026-12-30 13:01 CST: Trace rate selection, recording and operator updates.
-- [x] 2026-12-30 13:06 CST: Check live rate parity using both API deployments and the settlement worker.
-- [x] 2026-12-30 13:08 CST: Verify shared pricing, exemptions and historical replay.
-- [x] 2026-12-30 13:21 CST: Reproduce the zero request placeholder masking TTS character rates and cover it with regression tests.
-- [x] 2026-12-30 13:33 CST: Check mixed-version settlement and document worker-first rollout.
-- [x] 2026-12-30 14:02 CST: Verify the price source on new ORM inserts and preserve unmarked historical rows on update.
-- [x] 2026-12-30 14:04 CST: Check production coverage before rollout with a read-only billing command.
-- [ ] 2026-12-30 14:04 CST: Verify production settlement after the application release.
+- [x] 2026-12-30 13:06 CST: Check live rate parity for both API deployments and the settlement worker.
+- [x] 2026-12-30 16:43 CST: Review the rate schema, usage writers, operator contract and settlement paths.
+- [x] 2026-12-30 16:47 CST: Remove scene selection, metadata stamping and the transition audit. Preserve posted metrics in daily reports.
+- [x] 2026-12-30 16:50 CST: Verify schema upgrade, downgrade and re-upgrade on a local copy of the active rates.
+- [ ] 2026-12-30 16:50 CST: Coordinate the schema cutover and verify actual debits after release.
 
 ## Surprises & Discoveries
 
-Operators already edit only production rows. A separate preview or debug
-wildcard can mask an exact production rate. A TTS request rate can also mask
-a per-character price.
+The same provider, model, metric and start time can appear in all three
+catalogs. Narrowing the unique key before removing those duplicates fails.
+A speech request settled per request can be priced per character in the
+shared catalog. Reconstructing the original ledger metric from a new
+quote can hide a posted debit.
 
 ## Decision Log
 
-Record the production rate source on all new usage in existing
-server-owned metadata. An unmarked historical record retains its own rate
-source. This avoids a global cutover date across independent installations.
-Estimates use the shared catalog. Keep all effective windows and scene labels.
-Only the zero-priced bootstrap request wildcard defers to character rates
-for new usage. Keep explicit free prices and historical metric selection.
+Use the production versions for all time windows, including closed ones.
+The usage scene remains available for eligibility, attribution and reporting.
+Historical recalculation uses the usage timestamp. Ledger entries remain
+authoritative for actual debits. No bulk replay runs during migration.
 
 ## Outcomes & Retrospective
 
-The API and worker checks matched for each tested LLM and voice across all
-three scenes. Tests reproduced stale prices and missing charges on the old
-lookup. Operator changes now pass the effective-time and eligibility checks.
-After release, check a fresh non-production record and compare its ledger
-breakdown with the production price active when the record was created.
+The isolated MySQL rehearsal retained all 166 production rows from a
+498-row active catalog. All 15 retained columns matched before and after
+the round trip. Separate tests cover expired rates, equal start times,
+missing production prices and the exact change boundary.
 
 ## Context and Orientation
 
-Both runtime writers use the metering recorder. The ORM stamps the price
-source on insert only. Direct SQL and bulk inserts bypass this hook. Keep
-runtime writes on the recorder. Billing settlement and daily rebuilds
-share `billing/charges.py`. Operator configuration already versions production
-rates. See [the pricing contract](../../design-docs/billing-subscription-design.md#37-credit_usage_rates).
+See [the pricing contract](../../design-docs/billing-subscription-design.md#37-credit_usage_rates).
+The billing models and operator configuration share the versioned key.
+Settlement and daily reporting use the same charge calculator for pending
+usage. Seed identifiers remain stable. The initial zero request wildcard
+allows a configured speech character rate to apply. Give an intentionally
+free request its own ID and effective window.
 
 ## Plan of Work
 
-Test conflicting legacy rates, operator changes and exemption boundaries.
-Update recording, lookup, bootstrap and operator guidance together.
+Update the catalog schema, estimates, operator API and Web types together.
+Verify that old usage without metadata and new usage select the same price
+at the same instant. Keep billing eligibility and recorded scenes intact.
 
 ## Concrete Steps
 
-Run `python -m pytest tests/service/billing tests/service/metering
-tests/service/shifu/test_admin_config_rates.py tests/service/shifu/test_ask_preview_route.py -q`
-from `src/api`. Run repository checks from the root.
+Run `python -m pytest tests/migrations/test_shared_credit_rate_migration.py
+tests/service/billing tests/service/metering tests/service/shifu/test_admin_config_rates.py
+tests/service/shifu/test_ask_preview_route.py -q` from `src/api`. Run the
+full API suite, the MySQL migration smoke tests and the Web rate tests.
 
 ## Validation and Acceptance
 
-Compare identical LLM inputs and TTS output across all three scenes. Confirm
-operator changes only affect subsequent usage, old records retain historical
-amounts, and non-billable records still skip settlement.
+Verify identical billable LLM and speech inputs across the three scenes
+and compare amounts immediately before and at a price change. Check that
+nonbillable usage remains exempt. Rebuild a day containing a debit posted
+after midnight and confirm the actual amount and original metric survive.
+Replaying an already settled usage must not debit the wallet again.
 
 ## Idempotence and Recovery
 
-Before upgrading an existing installation, run
-`flask console billing audit-shared-rates` from the candidate release against
-the target catalog. This read-only command checks active positive debug and
-preview rates at one UTC instant. It uses the same production quotes as
-settlement, including wildcards, aliases and the selected speech metric.
-It checks where provider and model wildcards overlap. For example, a zero
-price for `voice/*` can override a paid `*/special` rate for `voice/special`
-even when the catalog has no explicit entry for that pair. Verify that each
-flagged route is enabled before making any price changes. Run with the target
-site's model settings so the audit checks rates such as `*/special` for each
-configured provider of the same model.
+This release requires a coordinated cutover. Old processes query a column
+that the migration removes. New processes reading the old table could select
+an unintended price. Do not mix versions against the same database.
 
-Exit 1 lists each price that would be missing or zero. Reconcile these
-entries before rollout. Confirm intentional free pricing with the operator,
-and configure any missing paid prices in the production catalog with the
-approved effective time. Rerun the check and review any remaining exceptions.
-Do not copy a legacy price automatically. Different scenes can disagree.
-Repeat the check after scheduled changes because it evaluates current rates.
+1. Confirm the production price windows for all enabled routes. Prices
+   present only in other scenes will be discarded. Stop API, worker and
+   scheduled jobs that access the catalog. Drain in-flight work.
+2. Back up `credit_usage_rates` and verify the backup before upgrading.
+   MySQL can commit row deletion before starting DDL. Run `flask db upgrade`
+   once with the candidate image. Do not rerun bootstrap on an existing site.
+3. Compare all retained rows with the production subset of the backup.
+   Check the lookup and unique keys and the Alembic revision before starting
+   any services. If DDL failed, keep processes stopped and inspect the table.
+   The revision checks both MySQL keys and tolerates an already applied ALTER.
+4. Start the matching API and workers together. Verify historical quotes,
+   new debits and a nonbillable example. Reopen traffic after verification.
 
-In imported or manually maintained catalogs, reserve the request seed ID
-`credit-rate-tts-production-request-d` for the bootstrap row. A zero price
-on that wildcard always allows character pricing for new usage. Rewriting
-the same row in place cannot express a deliberate free request. Give an
-explicit free request its own rate ID and effective window. The operator
-screen only edits output character prices for speech.
-
-Upgrade all settlement workers before rolling out usage writers. Confirm
-that every worker understands the new pricing marker before any writer
-emits it. Keep legacy prices in place while old writers remain. On a fresh
-installation with production-only seeds start only updated writers.
-Even with identical catalogs, an old worker can select the zero
-TTS request seed over a positive character price and finalize a zero debit.
-
-When aligning prices ahead of release, use effective-dated rows. Compare
-all active keys including wildcards and preserve historical windows.
-Never rerun bootstrap to synchronize live rates. Roll back writers first
-and keep compatible readers for already recorded usage.
+To roll back, stop the services again. Downgrade revision `66158b2ed659`
+and restore the non-production rates from the backup before restarting
+older code. Preserve any subsequent operator edits. Downgrade alone restores
+the old column and keys with production values for the retained rows.
 
 ## Interfaces and Dependencies
 
-No schema, operator API, credit ledger or queue changes. Existing deployments
-can inspect the active windows in `credit_usage_rates` before deployment.
+The rate API drops both scene fields. Usage, ledger and reporting interfaces
+still identify the actual scene. Fresh installations run migrations and seed
+four shared default rates. No schema change applies to usage or wallets.

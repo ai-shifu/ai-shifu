@@ -14,8 +14,6 @@ export type RateRow = {
   model: string;
   rate_model?: string;
   display_name: string;
-  usage_scene: string;
-  usage_scene_code: number;
   billing_metric: string;
   billing_metric_code: number;
   unit_size: number;

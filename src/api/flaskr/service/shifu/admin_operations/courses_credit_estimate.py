@@ -22,11 +22,7 @@ from flaskr.service.billing.consts import (
     BILLING_METRIC_TTS_OUTPUT_CHARS,
     BILLING_METRIC_TTS_REQUEST_COUNT,
 )
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PROD,
-    BILL_USAGE_TYPE_LLM,
-    BILL_USAGE_TYPE_TTS,
-)
+from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_dtos_courses import (
     AdminOperationEstimatedCreditAssumptionsDTO,
@@ -247,7 +243,6 @@ def _estimate_metric_credits_optional(
         usage_type=usage_type,
         provider=provider,
         model=model,
-        usage_scene=BILL_USAGE_SCENE_PROD,
     )
     charge = build_metric_charge(
         usage,
