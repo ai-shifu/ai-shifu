@@ -678,6 +678,21 @@ class PendingAnswer:
                 raise RewindUnavailableError
 
 
+def _legacy_following_blocks(block: LearnGeneratedBlock) -> list[LearnGeneratedBlock]:
+    """Skip only empty turns whose producer can no longer save an answer."""
+    following = _turn_blocks_from(block, include_it=False)
+    if not any(not (item.block_content_conf or "").strip() for item in following):
+        return following
+    abandoned = set(
+        abandoned_turn_block_bids(
+            user_bid=block.user_bid,
+            outline_bid=block.outline_item_bid,
+            progress_record_bid=block.progress_record_bid,
+        )
+    )
+    return [item for item in following if item.generated_block_bid not in abandoned]
+
+
 def _legacy_question_ids(
     block: LearnGeneratedBlock, controls: dict[str, LearnGeneratedElement]
 ) -> list[str]:
@@ -694,7 +709,7 @@ def _legacy_question_ids(
 
     # The first answer's checkpoint holds the complete original queue. Until
     # then only the current session can supply it, never a later partial queue.
-    following = _turn_blocks_from(block, include_it=False)
+    following = _legacy_following_blocks(block)
     if following:
         record = read_turn_record(following[0])
         pending = record["checkpoint"].get("pending") if record else None

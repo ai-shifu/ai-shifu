@@ -9,8 +9,10 @@ from uuid import uuid4
 import pytest
 from flaskr.api import langfuse_markdownflow
 from flaskr.api.langfuse import MockClient
+from flaskr.common.cache_provider import InMemoryCacheProvider
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.learn.agent import lesson_entry
+from flaskr.service.learn.agent import lesson_entry, turn_liveness
+from flaskr.service.learn.agent.lesson_record import stage_turn_block
 from flaskr.service.learn.agent.models import LearnAgentSession
 from flaskr.service.learn.agent.session_store import load_agent_session
 from flaskr.service.learn.host import run as host_run
@@ -417,6 +419,19 @@ def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
     assert learner.answers() == {first: "A", second: "B"}
 
 
+def _remove_opening_ids(app: Flask, course: SimpleNamespace) -> str:
+    with app.app_context(), unit_of_work():
+        block = LearnGeneratedBlock.query.filter_by(
+            user_bid=course.user_bid, status=1, deleted=0
+        ).one()
+        document = json.loads(block.block_content_conf)
+        record = document["agent_turn"]
+        del record["checkpoint"]["session_id"]
+        del record["question_ids"], record["answered_question_id"]
+        block.block_content_conf = json.dumps(document)
+        return block.progress_record_bid
+
+
 @pytest.mark.usefixtures("runtime_dependencies")
 @pytest.mark.parametrize("order", [(0, 1), (1, 0)])
 def test_pre_identity_controls_are_recovered_from_the_deferred_queue(
@@ -430,15 +445,7 @@ def test_pre_identity_controls_are_recovered_from_the_deferred_queue(
     learner = _Classroom(app, course, course.user_bid)
     learner.run()
     ids = list(learner.answers())
-    with app.app_context(), unit_of_work():
-        block = LearnGeneratedBlock.query.filter_by(
-            user_bid=course.user_bid, status=1, deleted=0
-        ).one()
-        document = json.loads(block.block_content_conf)
-        record = document["agent_turn"]
-        del record["checkpoint"]["session_id"]
-        del record["question_ids"], record["answered_question_id"]
-        block.block_content_conf = json.dumps(document)
+    _remove_opening_ids(app, course)
     expected = dict.fromkeys(ids)
     for i in order:
         expected[ids[i]] = f"Answer {i}"
@@ -467,3 +474,42 @@ def test_answer_edit_keeps_original_position_when_an_earlier_control_is_inactive
     with app.app_context(), unit_of_work():
         LearnGeneratedElement.query.filter_by(element_bid=first).update({"status": 1})
     assert learner.answers() == {first: "A", second: "Edited"}
+
+
+@pytest.mark.usefixtures("runtime_dependencies")
+def test_legacy_answer_retry_waits_for_the_empty_turn_to_be_abandoned(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, mock_redis_client: object
+) -> None:
+    course = _questions(app, monkeypatch, ("First?", "Second?"))
+    monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
+    monkeypatch.setattr(turn_liveness, "redis_cache", InMemoryCacheProvider())
+    learner = _Classroom(app, course, course.user_bid)
+    learner.run()
+    first, second = learner.answers()
+    progress = _remove_opening_ids(app, course)
+    interrupted = uuid4().hex
+    with app.app_context(), unit_of_work():
+        stage_turn_block(
+            user_bid=course.user_bid,
+            shifu_bid=course.course_bid,
+            outline_bid=course.outline_bid,
+            progress_record_bid=progress,
+            generated_block_bid=interrupted,
+            position=0,
+        )
+    # A young unmarked block or an explicitly live one may still be filled in.
+    assert learner.run("Too early", answer_element_bid=second)[0]["type"] == "error"
+    with turn_liveness.hold_turn_liveness(app, interrupted):
+        assert (
+            learner.run("Still live", answer_element_bid=second)[0]["type"] == "error"
+        )
+    assert learner.answers() == {first: None, second: None}
+    learner.run("Retry", answer_element_bid=second)
+    assert learner.answers() == {first: None, second: "Retry"}
+    with app.app_context():
+        assert (
+            LearnGeneratedBlock.query.filter_by(generated_block_bid=interrupted)
+            .one()
+            .status
+            == 0
+        )
