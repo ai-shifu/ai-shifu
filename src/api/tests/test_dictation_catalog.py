@@ -39,6 +39,31 @@ def test_catalog_requires_explicit_enrollment_and_a_usable_default(
     assert "secret-key" not in caplog.text
 
 
+@pytest.mark.parametrize(
+    "identifier", ["openai", "openai/", "dashscope", "dashscope/ "]
+)
+def test_empty_model_name_cannot_enable_dictation(identifier: str) -> None:
+    settings = {
+        "DICTATION_ENABLED": True,
+        "OPENAI_API_KEY": "key",
+        "DASHSCOPE_API_KEY": "key",
+        "DASHSCOPE_WORKSPACE_ID": "test",
+    }
+    invalid_default = start_app(**settings, DICTATION_MODEL_1_ID=identifier)
+    assert not get_dictation_catalog(invalid_default).ready
+
+    app = start_app(
+        **settings,
+        DICTATION_MODEL_1_ID="openai/default",
+        DICTATION_MODEL_2_ID=identifier,
+    )
+    catalog = get_dictation_catalog(app)
+    assert catalog.ready
+    assert [option["available"] for option in catalog.options()] == [True, False]
+    assert catalog.resolve("2").model is None
+    assert not catalog.resolve("2").fallback
+
+
 def test_catalog_keeps_course_slots_stable_across_restarts() -> None:
     config = {
         "DICTATION_ENABLED": True,

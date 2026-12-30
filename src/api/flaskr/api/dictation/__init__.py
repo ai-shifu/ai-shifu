@@ -119,7 +119,8 @@ def register_dictation_catalog(app: Flask) -> None:
         provider, _, model = slot["model"].partition("/")
         adapter = _ADAPTERS.get(provider) if enabled else None
         if (
-            not model.isprintable()
+            not model
+            or not model.isprintable()
             or any(character.isspace() for character in model)
             or adapter is None
         ):
