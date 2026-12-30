@@ -42,7 +42,7 @@ const next = {
 async function openLesson(
   page: Page,
   streamQuestions: boolean,
-  interrupt?: 'before-save' | 'after-save' | 'after-final',
+  interrupt?: 'before-save' | 'after-save' | 'after-final' | 'mid-text',
 ) {
   await page.addInitScript(() => {
     localStorage.setItem('preferred_language', 'en-US');
@@ -131,13 +131,21 @@ async function openLesson(
       );
       if (index >= 0) {
         const interruption = interrupt;
-        if (interruption !== 'after-final') interrupt = undefined;
+        if (interruption !== 'after-final' && interruption !== 'mid-text')
+          interrupt = undefined;
         if (interruption === 'before-save') return route.abort('failed');
         const inputText = body.input[questions[index].key]?.[0];
         answers.set(
           body.answer_element_bid,
           JSON.stringify({ inputText, selectedValues: [], buttonText: '' }),
         );
+        if (interruption === 'mid-text' && answers.size === questions.length) {
+          const content = { ...next, is_final: false, content: 'Your meeting' };
+          return route.fulfill({
+            contentType: 'text/event-stream',
+            body: `data: ${JSON.stringify({ type: 'element', content })}\n\n`,
+          });
+        }
         if (
           interruption === 'after-save' ||
           (interruption === 'after-final' && answers.size === questions.length)
@@ -226,18 +234,20 @@ for (const interruption of ['before-save', 'after-save'] as const) {
   });
 }
 
-test('restores a saved next turn after losing the final response', async ({
-  page,
-}) => {
-  const requests = await openLesson(page, false, 'after-final');
-  const { send } = await fillDrafts(page);
-  for (const index of [0, 1, 2]) {
-    await expect.poll(() => requests.length).toBe(index);
-    await send(index);
-  }
-  await expect(page.getByText(next.content)).toBeVisible();
-  expect(requests).toHaveLength(2);
-});
+for (const interruption of ['after-final', 'mid-text'] as const) {
+  test(`restores the complete saved next turn (${interruption})`, async ({
+    page,
+  }) => {
+    const requests = await openLesson(page, false, interruption);
+    const { send } = await fillDrafts(page);
+    for (const index of [0, 1, 2]) {
+      await expect.poll(() => requests.length).toBe(index);
+      await send(index);
+    }
+    await expect(page.getByText(next.content)).toBeVisible();
+    expect(requests).toHaveLength(2);
+  });
+}
 
 test('keeps the first answer in flight and lets the learner retry a sibling draft', async ({
   page,

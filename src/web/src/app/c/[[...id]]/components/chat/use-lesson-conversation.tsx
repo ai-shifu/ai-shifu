@@ -1167,9 +1167,32 @@ function useLessonConversation({
             : { ...item, user_input };
         });
         if (lastSibling >= 0) {
-          const visible = new Set(next.map(item => item.element_bid));
+          const visible = new Map(
+            next.map((item, index) => [item.element_bid, index]),
+          );
           for (const item of snapshot.slice(lastSibling + 1)) {
-            if (!visible.has(item.element_bid)) next.push(item);
+            const index = visible.get(item.element_bid);
+            if (index === undefined) {
+              next.push(item);
+              continue;
+            }
+            // A dropped stream may have rendered just the prefix under the
+            // final ID. Keep live audio and never reset an input or helper.
+            const current = next[index];
+            const record = saved.get(item.element_bid);
+            if (
+              record &&
+              current.type === ChatContentItemType.CONTENT &&
+              item.type === ChatContentItemType.CONTENT &&
+              item.content &&
+              !current.content?.startsWith(item.content)
+            ) {
+              next[index] = buildContentItem(record, {
+                previousItem: current,
+                isHistory: true,
+                shouldUseTypewriter: false,
+              });
+            }
           }
         }
         return next;
@@ -1181,6 +1204,7 @@ function useLessonConversation({
     },
     [
       applyHistoryProgress,
+      buildContentItem,
       effectivePreviewMode,
       mapRecordsToContent,
       outlineBid,

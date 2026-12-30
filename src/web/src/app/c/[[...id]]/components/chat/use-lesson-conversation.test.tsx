@@ -4328,9 +4328,13 @@ describe('useLessonConversation stream cleanup', () => {
     );
   });
 
-  it.each([false, true])(
-    'recovers the next turn lost with the final acknowledgement (edit=%s)',
-    async editing => {
+  it.each([
+    { editing: false, prefix: '' },
+    { editing: true, prefix: '' },
+    { editing: false, prefix: 'Next les' },
+  ])(
+    'recovers the next turn after a disconnect (edit=$editing, prefix=$prefix)',
+    async ({ editing, prefix }) => {
       const group = siblingQuestions.map(item => ({
         ...item,
         user_input: item.element_bid === 'time' && !editing ? '' : 'old',
@@ -4351,12 +4355,24 @@ describe('useLessonConversation stream cleanup', () => {
         await act(async () => result.current.reGenerateConfirm.onConfirm());
 
       const intro = {
-        element_type: 'content',
+        element_type: 'text',
         block_type: 'content',
         generated_block_bid: 'next-turn',
         element_bid: 'intro',
         content: 'Next lesson question',
+        is_final: true,
       };
+      const feedback = () =>
+        result.current.items.filter(item => item.element_bid === 'intro');
+      if (prefix) {
+        await act(async () => {
+          await activeRun?.onMessage({
+            type: SSE_OUTPUT_TYPE.ELEMENT,
+            content: { ...intro, content: prefix, is_final: false },
+          });
+        });
+        expect(feedback()).toMatchObject([{ content: prefix }]);
+      }
       const next = {
         ...group[0],
         generated_block_bid: 'next-turn',
@@ -4389,6 +4405,9 @@ describe('useLessonConversation stream cleanup', () => {
           )
           .map(item => item.element_bid),
       ).toEqual(['place', 'day', 'time', 'intro', 'next']);
+      expect(feedback()).toMatchObject([
+        { content: intro.content, is_final: true },
+      ]);
       expect(params.lessonUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ id: params.outlineBid, status: 'completed' }),
         { refreshMissingLesson: true },
