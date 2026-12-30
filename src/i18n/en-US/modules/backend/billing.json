@@ -21,7 +21,7 @@
     "manualCreditGrantFailed": "Failed to grant credits. Please try again later.",
     "manualPlanGrantBusy": "The package grant request is still being processed. Please try again later.",
     "manualPlanGrantFailed": "Failed to grant the package. Check the package configuration and try again.",
-    "manualPlanGrantRenewalConflict": "Starting now would disrupt a scheduled renewal or reward. Choose After expiry.",
+    "manualPlanGrantRenewalConflict": "This grant would interfere with a pending renewal or reward. Check the user’s renewal orders and reserved credits first.",
     "manualPlanGrantTimingChanged": "The user’s plan dates have changed. Reopen the grant dialog to confirm the start time.",
     "notificationPolicySaveFailed": "Failed to save the credit notification policy. Please try again later.",
     "rateConfigAlreadyExists": "A rate already exists for this provider and model. Edit the existing rate instead.",

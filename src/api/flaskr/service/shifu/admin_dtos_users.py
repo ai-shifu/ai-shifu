@@ -407,7 +407,10 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         description="End of the active period, or null when a grant takes effect immediately",
     )
     package_grant_restriction: (
-        Literal["provider_managed", "preorder_pending", "immediate_only"] | None
+        Literal[
+            "provider_managed", "preorder_pending", "renewal_pending", "immediate_only"
+        ]
+        | None
     ) = Field(
         default=None,
         description="Account-level restriction on the available grant options",

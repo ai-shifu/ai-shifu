@@ -479,6 +479,68 @@ def test_operator_cannot_replace_a_users_pending_or_paid_preorder(
     assert CreditWallet.query.one().reserved_credits == 5
 
 
+def _pay_regular_renewal(
+    app: Flask, sub: BillingSubscription, provider: str
+) -> BillingOrder:
+    start = sub.current_period_end_at
+    with unit_of_work():
+        order = make_billing_order(
+            bill_order_bid="regular-renewal",
+            creator_bid=sub.creator_bid,
+            subscription_bid=sub.subscription_bid,
+            product_bid=sub.product_bid,
+            order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+            payment_provider=provider,
+            channel="wx_pub_qr" if provider == "wechatpay" else "alipay_qr",
+            payable_amount=9900,
+            paid_amount=9900,
+            status=BILLING_ORDER_STATUS_PAID,
+            paid_at=now_utc(),
+            metadata_json={
+                "checkout_type": "subscription_renewal",
+                "renewal_cycle_start_at": to_utc_iso(start),
+                "renewal_cycle_end_at": to_utc_iso(start + timedelta(days=30)),
+            },
+        )
+        db.session.add(order)
+        db.session.flush()
+        assert grant_paid_order_credits(app, order)
+    return order
+
+
+@pytest.mark.parametrize("provider", ["alipay", "wechatpay"])
+def test_paid_renewal_keeps_its_plan_and_period(
+    billing_write_client: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+) -> None:
+    app = billing_write_client["app"]
+    sub = _paid_plan(app, product="bill-product-plan-monthly-pro")
+    boundary = sub.current_period_end_at
+    paid = _pay_regular_renewal(app, sub, provider)
+    assert CreditWallet.query.one().reserved_credits == 100
+    with pytest.raises(AppError) as exc:
+        _grant(app, "free-basic")
+    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantRenewalConflict"]
+    assert not BillingSubscription.query.one().next_product_bid
+    assert BillingOrder.query.count() == 2
+    assert CreditWallet.query.one().reserved_credits == 100
+
+    _set_worker_time(monkeypatch, boundary)
+    activated = renewal.run_billing_renewal_event(app, renewal_event_bid=_event_bid())
+    assert activated.bill_order_bid == paid.bill_order_bid
+    assert (
+        BillingSubscription.query.one().product_bid == "bill-product-plan-monthly-pro"
+    )
+    assert CreditWallet.query.one().available_credits == 100
+    assert CreditWallet.query.one().reserved_credits == 0
+    monkeypatch.setattr(checkout, "now_utc", lambda: boundary)
+    monkeypatch.setattr(manual_plan_grants, "now_utc", lambda: boundary)
+    assert _grant(app, "free-basic").current_period_start_at == boundary + timedelta(
+        days=30
+    )
+
+
 @pytest.mark.parametrize("operator", [False, True], ids=["customer", "operator"])
 def test_a_referral_reservation_is_not_a_preorder(
     billing_write_client: dict[str, object],

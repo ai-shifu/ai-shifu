@@ -328,6 +328,7 @@ export type AdminOperationUserGrantBootstrapResponse = {
   package_grant_restriction?:
     | 'immediate_only'
     | 'preorder_pending'
+    | 'renewal_pending'
     | 'provider_managed'
     | null;
   current_subscription_product_display_name_i18n_key: string;

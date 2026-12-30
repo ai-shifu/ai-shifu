@@ -665,6 +665,7 @@ describe('UserCreditGrantDialog', () => {
       'server.billing.adminPlanGrantProviderManagedConflict',
     ],
     ['preorder_pending', 'server.billing.subscriptionPreorderAlreadyExists'],
+    ['renewal_pending', 'server.billing.manualPlanGrantRenewalConflict'],
   ])(
     'prevents both timing choices for %s subscriptions',
     async (restriction, message) => {

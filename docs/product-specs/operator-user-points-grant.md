@@ -117,7 +117,7 @@ resolved mode and the order's `current_period_start_at` and
 
 Bootstrap also reports `package_grant_restriction`. For `immediate_only`,
 the operator must explicitly choose immediate activation. Both choices are
-blocked for `provider_managed` and `preorder_pending`. The active period end
+blocked for `provider_managed`, `preorder_pending` and `renewal_pending`. The active period end
 remains visible to the client in all three cases. A blocked choice makes no
 request and produces no grant result event. Checkout validates the selected
 target and rechecks the account on submission.
@@ -140,8 +140,9 @@ before submitting a fresh request.
   checkout code. Trial plans, platform-issued subscriptions and subscriptions
   managed by Stripe cannot receive a free preorder. A rejected preorder never
   switches the user immediately.
-- Resolve pending cancellations and outstanding payments first. Referral
-  credits follow the normal preorder rules. Immediate activation cannot
+- Resolve pending cancellations and outstanding payments first. An already
+  paid renewal keeps its purchased period. Wait for it to activate before
+  making a free preorder. Referral credits follow the normal preorder rules. Immediate activation cannot
   move the boundary of a reserved renewal or reward, replace an outstanding
   preorder, or override a Stripe-managed plan.
 - A successful preorder is a zero-amount paid renewal order with provider

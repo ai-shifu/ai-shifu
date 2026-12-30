@@ -554,11 +554,17 @@ export default function UserCreditGrantDialog({
   );
   const restriction = bootstrapPayload?.package_grant_restriction;
   const blockedReasonKey =
-    restriction === 'provider_managed'
-      ? 'server.billing.adminPlanGrantProviderManagedConflict'
-      : restriction === 'preorder_pending'
-        ? 'server.billing.subscriptionPreorderAlreadyExists'
-        : '';
+    restriction && restriction !== 'immediate_only'
+      ? (
+          {
+            provider_managed:
+              'server.billing.adminPlanGrantProviderManagedConflict',
+            preorder_pending:
+              'server.billing.subscriptionPreorderAlreadyExists',
+            renewal_pending: 'server.billing.manualPlanGrantRenewalConflict',
+          } as const
+        )[restriction]
+      : null;
   // An older server can ignore an unrecognized timing choice and apply it now.
   const timingUnavailable = Boolean(
     staleTimingMessage ||

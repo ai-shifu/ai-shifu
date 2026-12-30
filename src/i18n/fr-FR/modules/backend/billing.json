@@ -21,7 +21,7 @@
     "manualCreditGrantFailed": "Échec de l’attribution des crédits. Veuillez réessayer plus tard.",
     "manualPlanGrantBusy": "La demande d’attribution du forfait est en cours de traitement. Veuillez réessayer plus tard.",
     "manualPlanGrantFailed": "Échec de l’attribution du forfait. Vérifiez la configuration du forfait, puis réessayez.",
-    "manualPlanGrantRenewalConflict": "Une activation immédiate perturberait un renouvellement ou une récompense déjà prévus. Choisissez « À l’échéance ».",
+    "manualPlanGrantRenewalConflict": "Cette attribution affecterait un renouvellement ou une récompense en attente. Vérifiez d’abord les commandes de renouvellement et les crédits réservés de l’utilisateur.",
     "manualPlanGrantTimingChanged": "Les dates du forfait ont changé. Rouvrez la fenêtre d’attribution pour confirmer la date de début.",
     "notificationPolicySaveFailed": "Échec de l’enregistrement de la règle de notification des crédits. Veuillez réessayer plus tard.",
     "rateConfigAlreadyExists": "Un tarif existe déjà pour ce fournisseur et ce modèle. Modifiez plutôt le tarif existant.",

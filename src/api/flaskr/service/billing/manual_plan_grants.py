@@ -62,6 +62,7 @@ from .queries import (
     extract_resolved_order_cycle_start_at,
     load_plan_product_by_bid,
 )
+from .renewal import load_primary_paid_renewal_order_for_cycle
 from .subscriptions import is_self_managed_billing_provider
 from .wallets import load_primary_credit_bucket_by_category
 
@@ -244,7 +245,8 @@ def load_manual_plan_grant_options(
     subscription: BillingSubscription | None,
 ) -> tuple[
     BillingProduct | None,
-    Literal["provider_managed", "preorder_pending", "immediate_only"] | None,
+    Literal["provider_managed", "preorder_pending", "renewal_pending", "immediate_only"]
+    | None,
 ]:
     """Return the current product and account restrictions shared by preview and submit."""
     if subscription is None:
@@ -254,6 +256,14 @@ def load_manual_plan_grant_options(
         return product, "provider_managed"
     if subscription.next_product_bid:
         return product, "preorder_pending"
+    # A regular paid renewal owns the next period even without next_product_bid.
+    # A zero-value referral reservation can coexist with a preorder.
+    renewal = load_primary_paid_renewal_order_for_cycle(
+        subscription_bid=subscription.subscription_bid,
+        boundary_at=subscription.current_period_end_at,
+    )
+    if renewal is not None and (renewal.paid_amount or renewal.payable_amount):
+        return product, "renewal_pending"
     if (
         subscription.cancel_at_period_end
         or subscription.status != BILLING_SUBSCRIPTION_STATUS_ACTIVE
@@ -352,6 +362,8 @@ def grant_manual_plan_to_user(
                     raise_error("server.billing.adminPlanGrantProviderManagedConflict")
                 if restriction == "preorder_pending":
                     raise_error("server.billing.subscriptionPreorderAlreadyExists")
+                if restriction == "renewal_pending":
+                    raise_error("server.billing.manualPlanGrantRenewalConflict")
                 _check_plan_payments(normalized_user_bid, granted_at)
 
                 subscription_metadata = {
