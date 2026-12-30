@@ -29,6 +29,7 @@ from .checkout import (
 from .consts import (
     BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
     BILLING_METADATA_CHECKOUT_TYPE_KEY,
+    BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
@@ -47,14 +48,22 @@ from .cycles import (
 from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import BillingOrder, BillingProduct, BillingSubscription
 from .order_expiry import SUBSCRIPTION_CHECKOUT_ORDER_TYPES, is_billing_order_expired
-from .paid_order_grants import grant_paid_order_credits
+from .paid_order_grants import (
+    grant_paid_order_credits,
+    void_reserved_subscription_grant_for_order,
+)
 from .payment_policy import (
     MANUAL_PROVIDER,
     NATIVE_PAYMENT_PROVIDERS,
     STRIPE_PROVIDER,
     is_manual_payment_provider,
 )
-from .preorders import is_preorder_order
+from .preorders import (
+    PREORDER_STATE_VOIDED_ADMIN_ONLY,
+    clear_subscription_preorder_metadata,
+    is_preorder_order,
+    load_active_preorder_order,
+)
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import quantize_credit_amount
 from .queries import (
@@ -239,6 +248,45 @@ def _grant_result(
         or _NOTIFICATION_STATUS_TEMPLATE_PENDING,
         reused_existing_request=reused,
     )
+
+
+def void_manual_plan_preorders(
+    app: Flask, *, creator_bid: str, cancellation_bid: str
+) -> None:
+    """Void operator gifts only when account cancellation is finalized."""
+    subscriptions = (
+        BillingSubscription.query.filter(
+            BillingSubscription.creator_bid == creator_bid,
+            BillingSubscription.deleted == 0,
+            BillingSubscription.next_product_bid != "",
+        )
+        .populate_existing()
+        .with_for_update()
+    )
+    for subscription in subscriptions:
+        order = load_active_preorder_order(subscription.subscription_bid)
+        if (
+            order is None
+            or order.creator_bid != creator_bid
+            or order.payment_provider != MANUAL_PROVIDER
+            or order.paid_amount
+            or order.payable_amount
+            or not (order.metadata_json or {}).get("admin_manual_plan_grant")
+        ):
+            continue
+        if not void_reserved_subscription_grant_for_order(
+            app, order, cancellation_bid=cancellation_bid
+        ):
+            raise_error("server.billing.manualPlanGrantRenewalConflict")
+        order.status = BILLING_ORDER_STATUS_CANCELED
+        order.metadata_json = {
+            **order.metadata_json,
+            "preorder_state": PREORDER_STATE_VOIDED_ADMIN_ONLY,
+            "cancellation_bid": cancellation_bid,
+        }
+        clear_subscription_preorder_metadata(subscription)
+        subscription.next_product_bid = ""
+        subscription.updated_at = order.updated_at = now_utc()
 
 
 def _has_reserved_plan_credits(creator_bid: str) -> bool:

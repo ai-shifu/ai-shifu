@@ -46,6 +46,7 @@ from flaskr.service.billing.manual_credit_grants import grant_manual_credits_to_
 from flaskr.service.billing.manual_plan_grants import (
     grant_manual_plan_to_user,
     load_manual_plan_grant_options,
+    void_manual_plan_preorders,
 )
 from flaskr.service.billing.operation_credits import (
     OperationCreditCaptureResult,
@@ -201,4 +202,5 @@ __all__ = [
     "sync_credit_notification_template",
     "to_decimal",
     "update_credit_notification_email_template_status",
+    "void_manual_plan_preorders",
 ]

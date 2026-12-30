@@ -48,7 +48,7 @@
       "creditsHint": "Bei der Kontoschließung wird das Credit-Guthaben auf null gesetzt und nicht erstattet.",
       "creditsLabel": "Credit-Guthaben",
       "paidPackages": "Bezahlte Tarife:",
-      "preorders": "Bezahlte, noch nicht aktive Vorausbestellungen:",
+      "preorders": "Ausstehende Tarife:",
       "subscriptions": "Abonnements mit automatischer Verlängerung:"
     },
     "title": "Konto schließen",

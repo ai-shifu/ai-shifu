@@ -159,6 +159,12 @@ before submitting a fresh request.
   and grants must wait for activation. Use the normal renewal retry process
   for failed events. No new event type, job or schema migration is needed.
 
+The account cancellation preview lists pending plans. Only amounts actually
+paid trigger a refund warning. Stopping renewals alone preserves the order.
+Completing account cancellation voids a pending operator preorder, removes
+its reserved credits and clears the next plan. Paid orders remain available
+for manual refund review.
+
 ## Credit Accounting and Display
 
 Ordinary grants create a credit bucket and corresponding ledger entry under

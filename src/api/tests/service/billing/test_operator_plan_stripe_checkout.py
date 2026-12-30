@@ -15,6 +15,7 @@ from flaskr.service.billing import (
     renewal,
 )
 from flaskr.service.billing.consts import (
+    BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
@@ -22,7 +23,9 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+    BILLING_SUBSCRIPTION_STATUS_CANCELED,
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
 )
 from flaskr.service.billing.models import (
@@ -33,11 +36,20 @@ from flaskr.service.billing.models import (
     CreditWallet,
 )
 from flaskr.service.billing.paid_order_grants import grant_paid_order_credits
+from flaskr.service.billing.preorders import is_active_preorder_order
 from flaskr.service.billing.referral_plan_rewards import (
     ReferralPlanRewardRequest,
     grant_referral_plan_reward,
 )
+from flaskr.service.billing.reserved_renewal_activation import (
+    load_grant_ledger_entry_for_order,
+)
 from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.user.account_cancellation import (
+    cancel_account_subscription_renewals,
+    cancel_user_account,
+    get_account_cancellation_preview,
+)
 from flaskr.service.user.models import UserInfo
 from flaskr.util.datetime import now_utc, to_utc_iso
 
@@ -477,6 +489,71 @@ def test_operator_cannot_replace_a_users_pending_or_paid_preorder(
         )
     assert BillingOrder.query.count() == 2
     assert CreditWallet.query.one().reserved_credits == 5
+
+
+@pytest.mark.parametrize("free", [True, False], ids=["operator", "paid"])
+def test_account_cancellation_voids_only_the_free_preorder(
+    billing_write_client: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    free: bool,
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    boundary = _paid_plan(
+        app, product="bill-product-plan-monthly-pro"
+    ).current_period_end_at
+    if free:
+        order_bid = _grant(app, "next-month").bill_order_bid
+    else:
+        order_bid = _preorder(client)["data"]["bill_order_bid"]
+        sync = client.post(f"/api/billing/orders/{order_bid}/sync").get_json(force=True)
+        assert sync["data"]["status"] == "paid"
+
+    user = {"user_bid": "creator-1", "operator_user_bid": "operator"}
+    cancel_account_subscription_renewals(app, **user)
+    preview = get_account_cancellation_preview(app, **user)
+    assert preview["can_cancel"]
+    assert preview["paid_preorder_count"] == (0 if free else 1)
+    assert CreditWallet.query.one().reserved_credits == 5
+    assert (
+        BillingSubscription.query.one().next_product_bid == "bill-product-plan-monthly"
+    )
+
+    result = cancel_user_account(
+        app,
+        **user,
+        cancellation_bid="close-account",
+        idempotency_key="close-account",
+        preview_version=preview["preview_version"],
+        reason="Requested by account owner",
+    )
+    assert result["status"] == "completed"
+    order = BillingOrder.query.filter_by(bill_order_bid=order_bid).one()
+    subscription = BillingSubscription.query.one()
+    if free:
+        assert CreditWallet.query.one().reserved_credits == 0
+        assert not subscription.next_product_bid
+        assert not subscription.metadata_json.get("preorder_order_bid")
+        assert order.status == BILLING_ORDER_STATUS_CANCELED
+        assert not is_active_preorder_order(order)
+        credit = load_grant_ledger_entry_for_order(order)
+        assert credit.metadata_json["absorbed_by_cancellation_bid"] == "close-account"
+    else:
+        assert order.status == BILLING_ORDER_STATUS_PAID
+        assert is_active_preorder_order(order)
+    assert preview["preorder_packages"][0]["product_bid"] == "bill-product-plan-monthly"
+
+    event = BillingRenewalEvent.query.filter_by(
+        event_type=BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE
+    ).one()
+    _set_worker_time(monkeypatch, boundary)
+    renewal.run_billing_renewal_event(app, renewal_event_bid=event.renewal_event_bid)
+    assert (
+        BillingSubscription.query.one().status == BILLING_SUBSCRIPTION_STATUS_CANCELED
+    )
+    assert CreditWallet.query.one().available_credits == 0
+    if free:
+        assert CreditWallet.query.one().reserved_credits == 0
+        billing_write_client["notifications"].assert_not_called()
 
 
 def _pay_regular_renewal(

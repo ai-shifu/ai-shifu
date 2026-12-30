@@ -48,7 +48,7 @@
       "creditsHint": "The credit balance will be cleared without a refund.",
       "creditsLabel": "Credit balance",
       "paidPackages": "Paid plan:",
-      "preorders": "Pending prepaid plan:",
+      "preorders": "Pending plans:",
       "subscriptions": "Auto-renewing subscription:"
     },
     "title": "Cancel account",

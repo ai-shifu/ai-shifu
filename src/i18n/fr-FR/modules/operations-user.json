@@ -48,7 +48,7 @@
       "creditsHint": "Le solde sera supprimé sans remboursement.",
       "creditsLabel": "Solde de crédits",
       "paidPackages": "Forfait payant :",
-      "preorders": "Forfait prépayé en attente :",
+      "preorders": "Forfaits en attente d’activation :",
       "subscriptions": "Abonnement renouvelé automatiquement :"
     },
     "title": "Résilier le compte",

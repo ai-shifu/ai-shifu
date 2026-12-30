@@ -14,6 +14,9 @@ eligibility, compatibility and analytics.
   unreserved, so the ordinary expiry event could not activate them.
 - [x] 2026-12-30 12:58 UTC. Reused checkout validation and renewal events.
   Verified immediate activation, delayed activation, retries and expiry.
+- [x] 2026-12-30 13:54 UTC. Verified paid renewal protection and older
+  admin requests. Confirmed account closure removes the gift reservation
+  and keeps paid preorders available for refund review.
 
 ## Surprises & Discoveries
 

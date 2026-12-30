@@ -18,6 +18,7 @@ from flaskr.service.billing.api import (
     persist_credit_wallet_snapshot,
     refresh_credit_wallet_snapshot,
     sync_credit_bucket_status,
+    void_manual_plan_preorders,
 )
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_INIT,
@@ -146,18 +147,19 @@ def _build_cancellation_state(user: UserInfo, operator_user_bid: str) -> dict[st
 
     active_subscriptions = load_renewing_subscriptions(user_bid)
     renewal_count = len(active_subscriptions)
-    paid_preorders = [
+    active_preorders = [
         order
         for order in BillingOrder.query.filter(
             BillingOrder.creator_bid == user_bid,
             BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
             BillingOrder.status == BILLING_ORDER_STATUS_PAID,
-            BillingOrder.paid_amount > 0,
             BillingOrder.deleted == 0,
         ).all()
         if is_active_preorder_order(order)
     ]
-    paid_preorder_count = len(paid_preorders)
+    paid_preorder_count = sum(
+        (order.paid_amount or 0) > 0 for order in active_preorders
+    )
     paid_subscription_bids = {
         str(order.subscription_bid or "").strip()
         for order in BillingOrder.query.filter(
@@ -178,7 +180,7 @@ def _build_cancellation_state(user: UserInfo, operator_user_bid: str) -> dict[st
     }
     product_bids = {
         str(row.product_bid or "").strip()
-        for row in [*active_subscriptions, *paid_preorders]
+        for row in [*active_subscriptions, *active_preorders]
         if str(row.product_bid or "").strip()
     }
     products = {
@@ -220,7 +222,7 @@ def _build_cancellation_state(user: UserInfo, operator_user_bid: str) -> dict[st
         ]
     )
     preorder_packages = unique_product_payloads(
-        [order.product_bid for order in paid_preorders]
+        [order.product_bid for order in active_preorders]
     )
     renewing_packages = unique_product_payloads(
         [
@@ -287,6 +289,7 @@ def _build_cancellation_state(user: UserInfo, operator_user_bid: str) -> dict[st
         "draft_only_bids": sorted(draft_only_bids),
         "published_bids": sorted(published_bids),
         "renewal_count": renewal_count,
+        "preorder_bids": sorted(order.bill_order_bid for order in active_preorders),
         "paid_preorder_count": paid_preorder_count,
         "unsettled_order_count": unsettled_order_count,
         "available_credits": str(available_credits),
@@ -588,6 +591,11 @@ def cancel_user_account(
                 synchronize_session=False,
             )
 
+            void_manual_plan_preorders(
+                app,
+                creator_bid=normalized_user_bid,
+                cancellation_bid=normalized_cancellation_bid,
+            )
             wallet = CreditWallet.query.filter(
                 CreditWallet.creator_bid == normalized_user_bid,
                 CreditWallet.deleted == 0,
