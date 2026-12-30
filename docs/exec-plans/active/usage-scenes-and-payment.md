@@ -11,6 +11,7 @@ preserve admission, the payer, exemptions and debits.
 - [x] 2026-12-30 12:04 UTC: Separated seven reporting codes from the price catalog and account binding.
 - [x] 2026-12-30 12:13 UTC: Verified current and historical reports, gateway charges and localized controls.
 - [x] 2026-12-30 12:13 UTC: Made standalone payment decisions explicit and checked the legacy decoder.
+- [x] 2026-12-30 12:28 UTC: Verified date-scoped details, refund context, the full teacher breakdown and operator filter adoption.
 
 ## Surprises & Discoveries
 
@@ -38,6 +39,12 @@ lint. The Web type check reports four navigation test errors reproduced on
 the unmodified base in NavHeader.test.tsx. The backend suite passed with
 125 skips. The standalone payer regression tests first reproduced ambiguous
 metadata, then passed with explicit payment decisions.
+
+Review identified mismatched detail dates, missing refund context and a
+partial breakdown of the full amount spent. Focused regressions now cover
+those cases. Teacher reports keep the learning share relative to the full
+total and show each populated scene separately. Filter tests verify the
+applied pair and failure isolation on both operator screens.
 
 ## Context and Orientation
 
@@ -77,3 +84,36 @@ Keep the same numeric storage and wire field names. Read old debug, learning
 and production strings as aliases. Billing eligibility and the price catalog
 take no reporting scene as input. All changes are local to the API, Web
 client and shared translations.
+
+### Operator credit usage filters
+
+Follow the [frontend analytics policy](../../references/frontend-product-analytics.md).
+Which combinations do operators actually apply, and which filters should
+remain prominent in the two reports? For each UTC week and surface, divide
+the number of accepted applications of a given scene and mode by the number
+of all accepted applications on that surface. Count actions, including
+intentional reapplications after a change or reset. This measures selection
+share, independent of whether the subsequent query succeeds.
+
+- Emit `operator_credit_usage_filter_applied` for authorized operators
+  viewing course credit usage or the user's consumption ledger. Exclude
+  guests and all learner, preview-player and teacher-only screens. An
+  operator filtering for the preview scene is included.
+- On the course report a scene choice applies immediately with the committed
+  mode. The course mode and user consumption filters apply on search.
+  Compare the pair with the current applied state in the mounted report.
+  Skip unchanged pairs, all/all, reset, drafts, date or text edits alone,
+  initial loads, paging, rerenders and retries.
+- Use the shared tracking path. Ignore synchronous failures and rejected
+  deliveries. No joins or identifiers are needed. Exclude amounts, text,
+  contacts, dates and course, user or usage IDs.
+- The reporting team can group this additive event in Umami. There is no
+  backfill, event rename or change to existing consumers. Verify applied
+  transitions, exclusions, allowed payloads and failures in the course
+  and user report tests.
+
+| Field | Type | Allowed values | Cardinality | Privacy class | Purpose |
+| --- | --- | --- | --- | --- | --- |
+| `surface` | string | `course`, `user` | 2 | non-personal | Report denominator |
+| `usage_scene` | string | `all`, `learn`, `preview`, `tryout`, `publish`, `profile`, `gateway`, `system` | 8 | non-personal | Selected scene |
+| `usage_mode` | string | `all`, `learn`, `listen`, `ask`, `audition`, `test_ask`, `other` | 7 | non-personal | Selected mode |

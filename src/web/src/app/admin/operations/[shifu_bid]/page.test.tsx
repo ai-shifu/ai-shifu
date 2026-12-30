@@ -10,6 +10,7 @@ import {
 import AdminOperationCourseDetailPage from './page';
 
 const mockReplace = jest.fn();
+const mockTrackEvent = jest.fn();
 const mockPush = jest.fn();
 const mockGetAdminOperationCourseDetail = jest.fn();
 const mockGetAdminOperationCourseUsers = jest.fn();
@@ -107,6 +108,10 @@ jest.mock('@/app/admin/components/AdminDateRangeFilter', () => ({
       {placeholder}
     </button>
   ),
+}));
+
+jest.mock('@/hooks/use-tracking', () => ({
+  useTracking: () => ({ trackEvent: mockTrackEvent }),
 }));
 
 jest.mock('@/store', () => ({
@@ -398,6 +403,7 @@ describe('AdminOperationCourseDetailPage', () => {
 
   beforeEach(() => {
     mockReplace.mockReset();
+    mockTrackEvent.mockReset();
     mockPush.mockReset();
     mockBrowserTimeZone.mockReset();
     mockBrowserTimeZone.mockReturnValue('UTC');
@@ -1329,6 +1335,7 @@ describe('AdminOperationCourseDetailPage', () => {
     await waitFor(() => {
       expect(mockReplace).toHaveBeenCalledWith('/admin');
     });
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   test('surfaces unknown chapter type values instead of mislabeling them', async () => {
@@ -1606,7 +1613,15 @@ describe('AdminOperationCourseDetailPage', () => {
         },
       },
     );
-
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsCourse.detail.creditUsage.modes.audition',
+      }),
+    );
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    mockTrackEvent.mockImplementationOnce(() => {
+      throw new Error('tracking unavailable');
+    });
     fireEvent.click(
       screen.getByRole('button', {
         name: 'module.operationsCourse.detail.creditUsage.scenes.preview',
@@ -1626,6 +1641,62 @@ describe('AdminOperationCourseDetailPage', () => {
         end_time: '',
       });
     });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_credit_usage_filter_applied',
+        { surface: 'course', usage_scene: 'preview', usage_mode: 'all' },
+      ],
+    ]);
+    const search = screen.getByRole('button', {
+      name: 'module.order.filters.search',
+    });
+    await waitFor(() => expect(search).toBeEnabled());
+    fireEvent.click(search);
+    await waitFor(() => {
+      expect(mockGetAdminOperationCourseCreditUsages).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          keyword: 'draft keyword',
+          usage_scene: 'preview',
+          mode: 'audition',
+        }),
+      );
+      expect(search).toBeEnabled();
+    });
+    expect(mockTrackEvent).toHaveBeenLastCalledWith(
+      'operator_credit_usage_filter_applied',
+      { surface: 'course', usage_scene: 'preview', usage_mode: 'audition' },
+    );
+    fireEvent.click(search);
+    await waitFor(() => expect(search).toBeEnabled());
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+  });
+
+  test('counts a new filter application after clearing or resetting, without counting the clear', async () => {
+    render(<AdminOperationCourseDetailPage />);
+    await openCreditUsageTab();
+    const gateway = screen.getByRole('button', {
+      name: 'module.operationsCourse.detail.creditUsage.scenes.gateway',
+    });
+    fireEvent.click(gateway);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsCourse.detail.creditUsage.filters.sceneAll',
+      }),
+    );
+    fireEvent.click(gateway);
+    const reset = screen.getByRole('button', {
+      name: 'module.order.filters.reset',
+    });
+    await waitFor(() => expect(reset).toBeEnabled());
+    fireEvent.click(reset);
+    fireEvent.click(gateway);
+    await waitFor(() => expect(reset).toBeEnabled());
+    expect(mockTrackEvent.mock.calls).toEqual(
+      Array(3).fill([
+        'operator_credit_usage_filter_applied',
+        { surface: 'course', usage_scene: 'gateway', usage_mode: 'all' },
+      ]),
+    );
   });
 
   test('requests the selected page when course user pagination changes', async () => {

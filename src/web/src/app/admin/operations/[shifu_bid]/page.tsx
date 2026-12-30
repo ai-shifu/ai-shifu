@@ -57,6 +57,7 @@ import {
   USER_COLUMN_WIDTH_STORAGE_KEY,
   type UserColumnKey,
 } from './course-users-tab-config';
+import useCreditUsageFilterTracking from '../use-credit-usage-filter-tracking';
 import useOperatorGuard from '../use-operator-guard';
 
 type ErrorState = { message: string; code?: number };
@@ -380,6 +381,11 @@ export default function AdminOperationCourseDetailPage() {
     useState<AdminOperationCourseCreditUsageFilters>(
       createCourseCreditUsageFilters,
     );
+  const trackAppliedFilters = useCreditUsageFilterTracking(
+    'course',
+    courseCreditUsageFilters.usageScene,
+    courseCreditUsageFilters.mode,
+  );
   const [courseCreditUsages, setCourseCreditUsages] =
     useState<AdminOperationCourseCreditUsageListResponse>(
       EMPTY_COURSE_CREDIT_USAGE_RESPONSE,
@@ -1000,8 +1006,13 @@ export default function AdminOperationCourseDetailPage() {
         keyword: prevFilters.keyword.trim(),
       }));
       setCourseCreditUsagePage(1);
+      trackAppliedFilters(value, courseCreditUsageFilters.mode);
     },
-    [courseCreditUsageFiltersDraft],
+    [
+      courseCreditUsageFilters.mode,
+      courseCreditUsageFiltersDraft,
+      trackAppliedFilters,
+    ],
   );
 
   const handleCourseCreditUsageSearch = useCallback(() => {
@@ -1011,7 +1022,8 @@ export default function AdminOperationCourseDetailPage() {
     };
     setCourseCreditUsageFilters(nextFilters);
     setCourseCreditUsagePage(1);
-  }, [courseCreditUsageFiltersDraft]);
+    trackAppliedFilters(nextFilters.usageScene, nextFilters.mode);
+  }, [courseCreditUsageFiltersDraft, trackAppliedFilters]);
 
   const handleCourseCreditUsageReset = useCallback(() => {
     const nextFilters = createCourseCreditUsageFilters();
