@@ -61,7 +61,7 @@ from .session import (
     SQLiteSessionStore,
 )
 
-__version__ = "3.1.8"
+__version__ = "3.2.0"
 
 __all__ = [
     "ContentDelta",
