@@ -13,6 +13,7 @@ from flaskr.dao.uow import unit_of_work
 from flaskr.service.learn.agent import lesson_entry
 from flaskr.service.learn.agent.session_store import load_agent_session
 from flaskr.service.learn.host import run as host_run
+from flaskr.service.learn.models import LearnGeneratedBlock
 from flaskr.service.user.repository import create_user_entity
 from flaskr.service.user.utils import generate_token
 from pydantic_ai.messages import ToolCallPart
@@ -302,3 +303,46 @@ def test_retry_last_sibling_only_before_feedback_is_delivered(
         for e in retried
     )
     assert learner.answers() == {first: "A", second: "Revised B"}
+
+
+@pytest.mark.usefixtures("runtime_dependencies")
+@pytest.mark.parametrize(
+    "evidence", ["legacy", "bad_queue", "bad_boundary", "mismatched_id", "null_id"]
+)
+def test_legacy_turn_requires_the_original_deferred_calls_without_a_session_id(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_redis_client: object,
+    evidence: str,
+) -> None:
+    course = _questions(app, monkeypatch, ("First?", "Second?"))
+    monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
+    learner = _Classroom(app, course, course.user_bid)
+    learner.run()
+    first, second = learner.answers()
+    with app.app_context(), unit_of_work():
+        block = LearnGeneratedBlock.query.filter_by(
+            user_bid=course.user_bid, status=1, deleted=0
+        ).one()
+        document = json.loads(block.block_content_conf)
+        record = document["agent_turn"]
+        checkpoint = record["checkpoint"]
+        del checkpoint["session_id"]
+        if evidence == "bad_queue":
+            record["question_ids"][0] = "unrelated"
+        elif evidence == "bad_boundary":
+            checkpoint["messages"] = 999
+        elif evidence == "mismatched_id":
+            checkpoint["session_id"] = "other-session"
+        elif evidence == "null_id":
+            checkpoint["session_id"] = None
+        block.block_content_conf = json.dumps(document)
+
+    events = learner.run("B", answer_element_bid=second)
+    if evidence != "legacy":
+        assert events[0]["type"] == "error"
+        assert learner.answers() == {first: None, second: None}
+        return
+    assert learner.answers() == {first: None, second: "B"}
+    learner.run("A", answer_element_bid=first)
+    assert learner.answers() == {first: "A", second: "B"}

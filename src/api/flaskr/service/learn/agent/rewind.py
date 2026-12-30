@@ -615,21 +615,36 @@ def _question_for_control(
 class PendingAnswer:
     """A visible question belongs to one model turn, even if later turns reuse a tool ID."""
 
-    session_id: str
+    session_id: str | None
     turn: int
     question_id: str
+    legacy_message_start: int = 0
+    legacy_question_ids: tuple[str, ...] = ()
 
     def validate(self, session: Session | None) -> None:
         """Reject stale or ambiguous targets before opening a block."""
         if (
             session is None
             or not session.started
-            or session.id != self.session_id
+            or (self.session_id is not None and session.id != self.session_id)
             or session.turn != self.turn
             or session.finished
             or [q.tool_call_id for q in session.pending].count(self.question_id) != 1
         ):
             raise RewindUnavailableError
+        if self.session_id is None:
+            # Older checkpoints predate the native session ID. Prove the full
+            # queue came from this turn in the currently stored conversation.
+            calls = tuple(
+                part.tool_call_id
+                for message in session.messages[self.legacy_message_start :]
+                for part in message.parts
+                if isinstance(part, ToolCallPart) and part.tool_name == "interact"
+            )
+            if calls != self.legacy_question_ids or set(calls) != (
+                {q.tool_call_id for q in session.pending} | session.answers.keys()
+            ):
+                raise RewindUnavailableError
 
 
 def pending_answer(
@@ -659,11 +674,21 @@ def pending_answer(
         raise RewindUnavailableError
     question_id, _ = _question_for_control(block, element_bid, [{"record": record}])
     checkpoint = record["checkpoint"]
-    session_id, turn = checkpoint.get("session_id"), checkpoint.get("turn")
-    if not question_id or not session_id or not isinstance(turn, int):
+    turn = checkpoint.get("turn")
+    if not question_id or not isinstance(turn, int):
         raise RewindUnavailableError
     # Checkpoints precede the model turn. Answering only part of its deferred
     # queue does not advance the model, so the original elements stay valid.
+    if "session_id" not in checkpoint:
+        start = checkpoint.get("messages")
+        if not isinstance(start, int) or start < 0:
+            raise RewindUnavailableError
+        return PendingAnswer(
+            None, turn + 1, question_id, start, tuple(record["question_ids"])
+        )
+    session_id = checkpoint["session_id"]
+    if not isinstance(session_id, str) or not session_id:
+        raise RewindUnavailableError
     return PendingAnswer(session_id, turn + 1, question_id)
 
 
