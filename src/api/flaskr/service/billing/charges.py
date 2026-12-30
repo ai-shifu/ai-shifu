@@ -395,7 +395,8 @@ def load_usage_rate(
         )
         model_candidates.extend(legacy_models)
     rows = (
-        CreditUsageRate.query.filter(
+        CreditUsageRate.shared_query()
+        .filter(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
         )

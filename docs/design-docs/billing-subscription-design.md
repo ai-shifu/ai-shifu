@@ -567,6 +567,7 @@ v1 冻结 bucket 规则：
 | `usage_type` | `SmallInteger` | `not null, index=True` | `1101=LLM; 1102=TTS` | `Usage type code` | usage 类型 |
 | `provider` | `String(32)` | `not null, default="", index=True` | provider 名称，可允许 `*` 作为 wildcard | `Provider name` | provider |
 | `model` | `String(100)` | `not null, default="", index=True` | model 名称，可允许 `*` 作为 wildcard | `Provider model` | 模型名 |
+| `usage_scene` | `SmallInteger` | `not null`，参与原有联合索引 | `1201=debug`、`1202=preview`、`1203=production` | `Usage scene code` | 保留原字段，统一价目表使用 1203 的记录 |
 | `billing_metric` | `SmallInteger` | `not null, index=True` | `7451=llm_input_tokens; 7452=llm_cache_tokens; 7453=llm_output_tokens; 7454=tts_request_count; 7455=tts_output_chars; 7456=tts_input_chars` | `Billing metric code` | 计费 metric |
 | `unit_size` | `Integer` | `not null, default=1` | 计费单位分母，如 `1000 tokens` | `Billing unit size` | 费率分母 |
 | `credits_per_unit` | `Numeric(20,10)` | `not null, default=0` | 每个计费单位对应积分 | `Credits per unit` | 单位积分消耗 |
@@ -579,8 +580,8 @@ v1 冻结 bucket 规则：
 
 - 主键：`id`
 - 唯一索引：`rate_bid`
-- 唯一约束：`usage_type + provider + model + billing_metric + effective_from`
-- 关键索引：`usage_type + provider + model + billing_metric + effective_from`
+- 唯一约束：`usage_type + provider + model + usage_scene + billing_metric + effective_from`
+- 关键索引：`usage_type + provider + model + usage_scene + billing_metric + effective_from`
 
 与其他表关系：
 
@@ -593,8 +594,8 @@ v1 冻结 bucket 规则：
 - 新增用量、延迟结算和历史重算均按 `bill_usage.created_at` 选择有效费率。生效区间包含起点，不包含终点，未设置终点的费率持续生效。估价使用估价时刻。
 - `bill_usage.usage_scene`、账本元数据和日报保留实际使用场景。计费资格、付款主体、`billable`、状态和分段规则保持不变。
 - 已有扣款以原流水为准，重复结算不会再扣款。重建用量日报时，已结算的用量保留原计费项、数量和实际扣款，待结算用量按发生时的费率确定计费项，实际扣款暂记为零。
-- 升级前暂停旧版接口和结算进程，备份费率表。迁移 `66158b2ed659` 仅保留原 PROD（1203）的全部费率版本，删除其他场景的费率及场景列。历史区间缺少精确价格时按当时的统一通配费率匹配。新旧程序不能共用迁移后的表。
-- 降级只恢复旧表结构并将保留的费率标为 PROD。如需恢复原场景价格，须从备份恢复。迁移不操作用量、钱包或账本。
+- 保留费率表的原结构、索引和已有数据。读写统一费率时固定使用原 PROD（1203）记录，不按请求的场景选价。DEBUG 和 PREVIEW 的旧价格保留在原表中，后台改价不会修改它们。缺少精确价格时仅匹配同一时段的 PROD 通配价格。
+- 本次发布无需数据库迁移，也无需在已有站点重新初始化费率。
 
 - LLM 分三项计价
   - `7451=llm_input_tokens`

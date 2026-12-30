@@ -29,7 +29,11 @@ from flaskr.service.common.credit_rate_references import (
 )
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.config.funcs import get_config
-from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_TYPE_LLM,
+    BILL_USAGE_TYPE_TTS,
+)
 from flaskr.util import generate_id
 from flaskr.util.datetime import now_utc, to_utc_iso
 
@@ -256,7 +260,8 @@ def _rate_for_identity(
     }
     settlement_at = now_utc()
     rows = (
-        CreditUsageRate.query.filter(
+        CreditUsageRate.shared_query()
+        .filter(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
             CreditUsageRate.usage_type == usage_type,
@@ -294,7 +299,8 @@ def _load_active_rate_index() -> _ActiveRateIndex:
         {metric for metrics in _RATE_METRICS.values() for metric in metrics}
     )
     rows = (
-        CreditUsageRate.query.filter(
+        CreditUsageRate.shared_query()
+        .filter(
             CreditUsageRate.deleted == 0,
             CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
             CreditUsageRate.usage_type.in_(tuple(_RATE_METRICS)),
@@ -695,7 +701,8 @@ def update_operator_rate_config(
         )
         if create_only:
             existing_exact_rate = (
-                CreditUsageRate.query.filter(
+                CreditUsageRate.shared_query()
+                .filter(
                     CreditUsageRate.deleted == 0,
                     CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
                     CreditUsageRate.usage_type == usage_type,
@@ -740,7 +747,8 @@ def update_operator_rate_config(
                 else model_candidates
             )
             existing_rows = (
-                CreditUsageRate.query.filter(
+                CreditUsageRate.shared_query()
+                .filter(
                     CreditUsageRate.deleted == 0,
                     CreditUsageRate.usage_type == usage_type,
                     CreditUsageRate.provider == provider,
@@ -794,14 +802,18 @@ def update_operator_rate_config(
                         next_credits_per_unit
                     )
                 _validate_create_only_credits_per_unit(next_credits_per_unit)
-            same_second_row = CreditUsageRate.query.filter(
-                CreditUsageRate.deleted == 0,
-                CreditUsageRate.usage_type == usage_type,
-                CreditUsageRate.provider == provider,
-                CreditUsageRate.model == model,
-                CreditUsageRate.billing_metric == metric,
-                CreditUsageRate.effective_from == now,
-            ).first()
+            same_second_row = (
+                CreditUsageRate.shared_query()
+                .filter(
+                    CreditUsageRate.deleted == 0,
+                    CreditUsageRate.usage_type == usage_type,
+                    CreditUsageRate.provider == provider,
+                    CreditUsageRate.model == model,
+                    CreditUsageRate.billing_metric == metric,
+                    CreditUsageRate.effective_from == now,
+                )
+                .first()
+            )
             if same_second_row is not None:
                 same_second_row.unit_size = next_unit_size
                 same_second_row.credits_per_unit = next_credits_per_unit
@@ -815,6 +827,7 @@ def update_operator_rate_config(
                     usage_type=usage_type,
                     provider=provider,
                     model=model,
+                    usage_scene=BILL_USAGE_SCENE_PROD,
                     billing_metric=metric,
                     unit_size=next_unit_size,
                     credits_per_unit=next_credits_per_unit,

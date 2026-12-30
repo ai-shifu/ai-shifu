@@ -30,7 +30,7 @@ from flaskr.service.billing.models import (
     CreditWalletBucket,
 )
 from flaskr.service.common.models import AppError
-from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM
 from flaskr.service.metering.models import BillUsageRecord
 
 
@@ -104,6 +104,7 @@ def gateway_billing_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
                     usage_type=BILL_USAGE_TYPE_LLM,
                     provider="*",
                     model="rated-model",
+                    usage_scene=BILL_USAGE_SCENE_PROD,
                     billing_metric=metric,
                     unit_size=1,
                     credits_per_unit=Decimal(price),

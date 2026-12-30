@@ -10,7 +10,7 @@ from decimal import Decimal
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,  # noqa: F401 - public billing scene code
     BILL_USAGE_SCENE_PREVIEW,  # noqa: F401 - public billing scene code
-    BILL_USAGE_SCENE_PROD,  # noqa: F401 - public billing scene code
+    BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
@@ -520,6 +520,7 @@ class CreditUsageRateSeed:
     usage_type: int
     provider: str
     model: str
+    usage_scene: int
     billing_metric: int
     unit_size: int
     credits_per_unit: Decimal
@@ -565,6 +566,7 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
                 usage_type=BILL_USAGE_TYPE_LLM,
                 provider="*",
                 model="*",
+                usage_scene=BILL_USAGE_SCENE_PROD,
                 billing_metric=billing_metric,
                 unit_size=1000,
                 credits_per_unit=Decimal("0.0000000000"),
@@ -580,6 +582,7 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
             usage_type=BILL_USAGE_TYPE_TTS,
             provider="*",
             model="*",
+            usage_scene=BILL_USAGE_SCENE_PROD,
             billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
             unit_size=1,
             credits_per_unit=Decimal("0.0000000000"),

@@ -13,7 +13,7 @@ from flaskr.service.billing.consts import (
 )
 from flaskr.service.billing.models import CreditUsageRate
 from flaskr.service.common import credit_rate_references
-from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM
 
 
 def _rate(
@@ -24,6 +24,7 @@ def _rate(
         usage_type=BILL_USAGE_TYPE_LLM,
         provider="qwen",
         model="deepseek-v4-flash",
+        usage_scene=BILL_USAGE_SCENE_PROD,
         billing_metric=BILLING_METRIC_LLM_OUTPUT_TOKENS,
         unit_size=1,
         credits_per_unit=Decimal(credits_per_unit),

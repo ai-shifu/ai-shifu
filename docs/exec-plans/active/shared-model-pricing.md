@@ -2,95 +2,83 @@
 
 ## Purpose / Big Picture
 
-Use one effective-dated rate catalog for estimates, new usage and historical
-recalculation. Preserve the payer, exemptions and usage scene for every record.
+Use one effective-dated model price across usage scenes. Preserve all columns,
+indexes and historical rows. Keep the eligibility rules, payer and actual
+usage scene for each request.
 
 ## Progress
 
-- [x] 2026-12-30 13:06 CST: Check live rate parity for both API deployments and the settlement worker.
-- [x] 2026-12-30 16:43 CST: Review the rate schema, usage writers, operator contract and settlement paths.
-- [x] 2026-12-30 16:47 CST: Remove scene selection, metadata stamping and the transition audit. Preserve posted metrics in daily reports.
-- [x] 2026-12-30 16:50 CST: Verify schema upgrade, downgrade and re-upgrade on a local copy of the active rates.
-- [ ] 2026-12-30 16:50 CST: Coordinate the schema cutover and verify actual debits after release.
+- [x] 2026-12-30 13:06 CST — Check production price coverage for both API deployments and the settlement worker.
+- [x] 2026-12-30 16:47 CST — Remove pricing metadata and the transition audit. Preserve posted metrics in daily reports.
+- [x] 2026-12-30 17:37 CST — Keep the schema unchanged and verify conflicting prices against the shared query.
+- [ ] 2026-12-30 17:37 CST — Verify the deployed application and worker versions and check actual debits after release.
 
 ## Surprises & Discoveries
 
-The same provider, model, metric and start time can appear in all three
-catalogs. Narrowing the unique key before removing those duplicates fails.
-A speech request settled per request can be priced per character in the
-shared catalog. Reconstructing the original ledger metric from a new
-quote can hide a posted debit.
+A later preview or debug price can win a lookup that ignores the stored
+scene column entirely. The same problem can cause a same-second operator
+save to overwrite a price outside the shared catalog. Speech billed per
+request in the past may now have a per-character price. Reconstructing the
+original ledger metric from a fresh quote can hide a posted debit.
 
 ## Decision Log
 
-Use the production versions for all time windows, including closed ones.
-The usage scene remains available for eligibility, attribution and reporting.
-Historical recalculation uses the usage timestamp. Ledger entries remain
-authoritative for actual debits. No bulk replay runs during migration.
+Use the existing production rows as the shared catalog. Keep the database
+schema, the other rows and their identifiers intact. Requests never supply
+a scene for pricing. Historical calculations use the time of use. Existing
+debits remain authoritative. There is no new migration or backfill.
 
 ## Outcomes & Retrospective
 
-The isolated MySQL rehearsal retained all 166 production rows from a
-498-row active catalog. All 15 retained columns matched before and after
-the round trip. Separate tests cover expired rates, equal start times,
-missing production prices and the exact change boundary.
+Nine conflict cases failed against an unrestricted query and passed with
+the shared catalog. Tests compare all columns of the six existing debug
+and preview rates across an operator edit. A model with only a preview price
+cannot supply a billable price or a display multiplier.
 
 ## Context and Orientation
 
 See [the pricing contract](../../design-docs/billing-subscription-design.md#37-credit_usage_rates).
-The billing models and operator configuration share the versioned key.
-Settlement and daily reporting use the same charge calculator for pending
-usage. Seed identifiers remain stable. The initial zero request wildcard
-allows a configured speech character rate to apply. Give an intentionally
-free request its own ID and effective window.
+`CreditUsageRate.shared_query()` scopes pricing, model lists and operator
+edits to production rows. New rates and the four bootstrap defaults use the
+same stored value. The raw model remains available for other uses.
 
 ## Plan of Work
 
-Update the catalog schema, estimates, operator API and Web types together.
-Verify that old usage without metadata and new usage select the same price
-at the same instant. Keep billing eligibility and recorded scenes intact.
+Keep estimates, delayed settlement, historical recalculation and the
+operator API on the same price catalog. Preserve posted quantities and
+debits in daily reports, including settlements after midnight.
 
 ## Concrete Steps
 
-Run `python -m pytest tests/migrations/test_shared_credit_rate_migration.py
-tests/service/billing tests/service/metering tests/service/shifu/test_admin_config_rates.py
-tests/service/shifu/test_ask_preview_route.py -q` from `src/api`. Run the
-full API suite, the MySQL migration smoke tests and the Web rate tests.
+From `src/api`, run `python -m pytest tests/service/billing tests/service/metering
+tests/service/shifu/test_admin_config_rates.py tests/service/shifu/test_ask_preview_route.py
+tests/test_llm.py tests/migrations/test_billing_migration_schema.py -q`.
+Run the full API suite and the Web rate configuration tests.
 
 ## Validation and Acceptance
 
-Verify identical billable LLM and speech inputs across the three scenes
-and compare amounts immediately before and at a price change. Check that
-nonbillable usage remains exempt. Rebuild a day containing a debit posted
-after midnight and confirm the actual amount and original metric survive.
-Replaying an already settled usage must not debit the wallet again.
+Verify matching input, cache, output and speech prices across all scenes
+before and at a price change. Verify that nonbillable usage remains exempt
+and previously settled usage cannot debit twice. Confirm that a paid legacy
+price cannot replace a missing or free shared price. Only the zero bootstrap
+speech request wildcard defers to character prices. An explicitly free
+request keeps priority. Use a distinct rate ID for intentional free requests.
 
 ## Idempotence and Recovery
 
-This release requires a coordinated cutover. Old processes query a column
-that the migration removes. New processes reading the old table could select
-an unintended price. Do not mix versions against the same database.
+Check production prices and effective windows for enabled models before
+release. Keep the existing database as is. Do not rerun bootstrap on an
+existing catalog. Upgrade processes that settle usage together and verify
+their versions before relying on shared prices. Older workers still consult
+the individual scene rows. New sites start with the updated application and
+workers and seed just the four shared defaults.
 
-1. Confirm the production price windows for all enabled routes. Prices
-   present only in other scenes will be discarded. Stop API, worker and
-   scheduled jobs that access the catalog. Drain in-flight work.
-2. Back up `credit_usage_rates` and verify the backup before upgrading.
-   MySQL can commit row deletion before starting DDL. Run `flask db upgrade`
-   once with the candidate image. Do not rerun bootstrap on an existing site.
-3. Compare all retained rows with the production subset of the backup.
-   Check the lookup and unique keys and the Alembic revision before starting
-   any services. If DDL failed, keep processes stopped and inspect the table.
-   The revision checks both MySQL keys and tolerates an already applied ALTER.
-4. Start the matching API and workers together. Verify historical quotes,
-   new debits and a nonbillable example. Reopen traffic after verification.
-
-To roll back, stop the services again. Downgrade revision `66158b2ed659`
-and restore the non-production rates from the backup before restarting
-older code. Preserve any subsequent operator edits. Downgrade alone restores
-the old column and keys with production values for the retained rows.
+To roll back, restore the previous application versions. Older workers resume
+scene-based price selection, so verify each scene's coverage before allowing
+them to settle usage. No schema downgrade or wallet replay is required.
 
 ## Interfaces and Dependencies
 
-The rate API drops both scene fields. Usage, ledger and reporting interfaces
-still identify the actual scene. Fresh installations run migrations and seed
-four shared default rates. No schema change applies to usage or wallets.
+The rate API omits both scene fields. Usage records, ledger metadata and
+reports keep the actual usage scene. Rebuilding a day preserves existing
+ledger entries and prices pending usage at its original timestamp.

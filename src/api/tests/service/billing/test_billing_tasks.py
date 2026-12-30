@@ -598,6 +598,7 @@ def test_settle_usage_task_serializes_same_creator_concurrent_usage(
                 usage_type=BILL_USAGE_TYPE_LLM,
                 provider="openai",
                 model="gpt-concurrent",
+                usage_scene=BILL_USAGE_SCENE_PROD,
                 billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
                 unit_size=1000,
                 credits_per_unit=Decimal("1.0000000000"),

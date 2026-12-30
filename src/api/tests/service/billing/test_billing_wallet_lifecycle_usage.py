@@ -131,6 +131,7 @@ def test_usage_split_and_bucket_expiry_keep_wallet_bucket_and_ledger_consistent(
                     usage_type=BILL_USAGE_TYPE_LLM,
                     provider="openai",
                     model="gpt-consistency",
+                    usage_scene=BILL_USAGE_SCENE_PROD,
                     billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
                     unit_size=1000,
                     credits_per_unit=Decimal("0.5000000000"),

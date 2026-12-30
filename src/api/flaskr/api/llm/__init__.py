@@ -2010,7 +2010,8 @@ def _select_credit_usage_rate(
 def _load_llm_output_rate_rows(app: Flask) -> list[CreditUsageRate]:
     with app.app_context():
         return (
-            CreditUsageRate.query.filter(
+            CreditUsageRate.shared_query()
+            .filter(
                 CreditUsageRate.deleted == 0,
                 CreditUsageRate.status == CREDIT_USAGE_RATE_STATUS_ACTIVE,
                 CreditUsageRate.usage_type == BILL_USAGE_TYPE_LLM,

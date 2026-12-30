@@ -32,7 +32,6 @@ def test_credit_schema_models_define_wallet_ledger_rate_and_renewal_tables() -> 
     assert "idempotency_key" in ledger_table.c
 
     assert CreditUsageRate.__tablename__ == "credit_usage_rates"
-    assert "usage_scene" not in rate_table.c
     assert "billing_metric" in rate_table.c
     assert "credits_per_unit" in rate_table.c
     assert isinstance(rate_table.c["credits_per_unit"].type, Numeric)

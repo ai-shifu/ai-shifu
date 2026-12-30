@@ -692,6 +692,7 @@ def _seed_credit_usage_rate(
             usage_type=usage_type,
             provider=provider,
             model=model,
+            usage_scene=BILL_USAGE_SCENE_PROD,
             billing_metric=billing_metric,
             unit_size=unit_size,
             credits_per_unit=Decimal(credits_per_unit),
