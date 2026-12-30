@@ -134,23 +134,19 @@ def test_cn_demo_teaches_how_to_use_answers_in_plain_language() -> None:
     demo_path = Path(__file__).parents[3] / "demo_shifus" / "cn_demo.json"
     source = demo_path.read_text(encoding="utf-8")
     assert "sys_user_style" not in source
+    assert "变量" not in source
+    assert "UNKNOWN" not in source
     demo = json.loads(source)
     lessons = {item["title"]: item["content"] for item in demo["outline_items"]}
-    for title in ("掌握 MarkdownFlow", "怎么加强课程的个性化"):
-        lesson = lessons[title]
-        assert "变量" not in lesson
-        assert "UNKNOWN" not in lesson
-        assert "引用" not in lesson
-        examples = lesson.split("```")[1::2]
-        assert any(
-            "?[{{ 你想学习什么？ }}" in example and "学员想学的主题" in example
-            for example in examples
-        )
+    lesson = lessons["选学｜哪些情况下需要编写 MarkdownFlow？"]
+    assert "引用" not in lesson
+    examples = lesson.split("```")[1::2]
+    assert any("?[{{接下来想怎么学？}}" in example for example in examples)
 
 
 @pytest.mark.parametrize(
     ("filename", "expected_count", "ending"),
-    [("cn_demo.json", 24, "？"), ("en_demo.json", 5, "?")],
+    [("cn_demo.json", 0, "？"), ("en_demo.json", 5, "?")],
 )
 def test_demo_braces_only_introduce_learner_questions(
     filename: str, expected_count: int, ending: str
