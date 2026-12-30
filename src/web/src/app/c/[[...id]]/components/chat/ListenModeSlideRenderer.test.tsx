@@ -1619,6 +1619,50 @@ describe('ListenModeSlideRenderer', () => {
     expect(getMockSlideBuiltInActionClick()).not.toHaveBeenCalled();
   });
 
+  it.each(['listen', 'classroom'] as const)(
+    'allows remaining questions in the current %s turn after the last one is answered',
+    variant => {
+      const items: ChatContentItem[] = ['old', 'first', 'last'].map(id => ({
+        type: 'interaction',
+        content: '?[A | B]',
+        element_bid: id,
+        generated_block_bid: id === 'old' ? 'earlier' : 'current',
+        user_input: id === 'last' ? 'A' : '',
+      }));
+      const { rerender } = render(
+        <ListenModeSlideRenderer
+          items={items}
+          mobileStyle
+          chatRef={createChatRef()}
+          variant={variant}
+        />,
+      );
+      const { elementList, onSend } = getMockSlide().mock.calls.at(-1)?.[0];
+      expect(elementList).toMatchObject([
+        { blockBid: 'old', readonly: true },
+        { blockBid: 'first', readonly: false },
+        { blockBid: 'last', readonly: false, user_input: 'A' },
+      ]);
+      act(() => onSend({ selectedValues: ['B'] }, elementList[1]));
+      // Editing the answer submitted first can invalidate a later submission.
+      rerender(
+        <ListenModeSlideRenderer
+          items={[items[0], items[1], { ...items[2], user_input: 'B' }]}
+          mobileStyle
+          chatRef={createChatRef()}
+          variant={variant}
+        />,
+      );
+      expect(
+        getMockSlide().mock.calls.at(-1)?.[0].elementList[1],
+      ).toMatchObject({
+        blockBid: 'first',
+        readonly: false,
+        user_input: '',
+      });
+    },
+  );
+
   it('passes selected interaction user input to the slide during playback', () => {
     render(
       <ListenModeSlideRenderer

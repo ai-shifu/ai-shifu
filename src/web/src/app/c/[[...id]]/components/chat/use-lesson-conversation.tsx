@@ -25,6 +25,7 @@ import { useUserStore } from '@/store';
 import { useShallow } from 'zustand/react/shallow';
 import {
   StudyRecordItem,
+  type LessonStudyRecords,
   AudioCompleteData,
   AudioSegmentData,
   type LessonAskMode,
@@ -64,8 +65,10 @@ import {
 } from '@/lib/interaction-user-input';
 import {
   classifyLearnerInteraction,
+  resolveSiblingBlockBid,
   updateInteractionItems,
 } from '@/lib/chat-interaction-rewind';
+import { isSystemInteractionContent } from '@/lib/system-interaction';
 import { OnSendContentParams } from 'markdown-flow-ui/renderer';
 import {
   finalizeLikeStatusByParent,
@@ -111,6 +114,7 @@ import {
   normalizeCanonicalChatContentList,
   normalizeOptionalNumber,
   resolveRecordElementType,
+  resolveRecordUserInput,
 } from './use-lesson-conversation.helpers';
 import type {
   LessonFeedbackPopupState,
@@ -123,11 +127,32 @@ import type {
 
 const LESSON_FEEDBACK_DISMISS_CACHE_LIMIT = 200;
 const RUN_STREAM_IDLE_TIMEOUT_MS = 15000;
+const SIBLING_READ_TIMEOUT_MS = 15000;
 const MOBILE_RUN_STREAM_IDLE_TIMEOUT_MS = 60000;
 const TTS_BACKFILL_IDLE_TIMEOUT_MS = 120000;
 const STREAM_TIMEOUT_ITEM_BID_PREFIX = 'stream-timeout-error';
 export { ChatContentItemType };
 export type { ChatContentItem };
+
+const readSiblingData = async <T,>(
+  controller: AbortController,
+  read: (signal: AbortSignal) => Promise<T>,
+) => {
+  const { signal } = controller;
+  // Bound setup as well as fetch, even when the transport ignores cancellation.
+  const timeout = setTimeout(() => controller.abort(), SIBLING_READ_TIMEOUT_MS);
+  const cancelled = new Promise<null>(resolve => {
+    signal.onabort = () => resolve(null);
+  });
+  try {
+    return await Promise.race([read(signal), cancelled]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    signal.onabort = null;
+  }
+};
 
 const findAudioTargetItem = (items: ChatContentItem[], bid: string) => {
   if (!bid) {
@@ -279,6 +304,7 @@ function useLessonConversation({
     })),
   );
   const isStreamingRef = useRef(false);
+  const checkingSiblingRef = useRef<AbortController | null>(null);
   const [isOutputInProgress, setIsOutputInProgress] = useState(false);
   const [hasRunFailed, setHasRunFailed] = useState(false);
   const {
@@ -347,14 +373,17 @@ function useLessonConversation({
   const currentContentRef = useRef<string>('');
   const currentBlockIdRef = useRef<string | null>(null);
   const pendingInteractionAnchorBidRef = useRef('');
-  const unconfirmedAnswerRef = useRef<{
-    elementBid: string;
-    previousAnswer: string;
+  const unconfirmedAnswersRef = useRef(new Map<string, string>());
+  const pendingSiblingSyncRef = useRef<{
+    turnBid: string;
+    runSerial: number;
+    controller?: AbortController;
   } | null>(null);
   const runRef = useRef<
     | ((
         params: SSEParams,
         continuingRewind?: ReturnType<typeof startPreviewRewindTracking>,
+        confirmSiblingAnswer?: () => void,
       ) => void)
     | null
   >(null);
@@ -941,18 +970,272 @@ function useLessonConversation({
   ]);
 
   /**
+   * Transforms persisted study records into chat-friendly content items.
+   */
+  const mapRecordsToContent = useCallback(
+    (records: StudyRecordItem[]) => {
+      const result: ChatContentItem[] = [];
+
+      // Index every element bid present in this snapshot so we can detect
+      // orphan questions whose anchor element is no longer surfaced
+      // (reset, deactivated, or living in a different progress record).
+      const presentElementBids = new Set<string>();
+      for (const record of records) {
+        const bid = resolveElementItemBid(record);
+        if (bid) {
+          presentElementBids.add(bid);
+        }
+      }
+
+      records.forEach((item: StudyRecordItem) => {
+        const itemBid = resolveElementItemBid(item);
+        const elementType = resolveRecordElementType(item);
+
+        if (!itemBid) {
+          return;
+        }
+
+        if (isAskOrAnswerElementType(elementType)) {
+          const parentElementBid = resolveAskRecordParentBid(
+            item,
+            result,
+            pendingInteractionAnchorBidRef.current,
+          );
+          if (!parentElementBid) {
+            return;
+          }
+          // Without a host element record, upsertAskMessageByParent falls
+          // through to `parentContentIndex < 0` and pushes the ask to the
+          // top of the chat list. Skip the orphan instead.
+          if (!presentElementBids.has(parentElementBid)) {
+            return;
+          }
+          const nextResult = upsertAskMessageByParent(result, {
+            autoExpandAskBlock: !mobileStyle,
+            parentElementBid,
+            messageType: elementType as
+              | typeof BLOCK_TYPE.ASK
+              | typeof BLOCK_TYPE.ANSWER,
+            messageElementBid: itemBid,
+            messageGeneratedBlockBid: item.generated_block_bid || itemBid,
+            messageContent: item.content || '',
+            messagePayload: item.payload,
+            isHistory: true,
+            insertionMode: 'anchor',
+          });
+          result.splice(0, result.length, ...nextResult);
+          return;
+        }
+
+        const nextItem = buildContentItem(item, {
+          isHistory: true,
+          shouldUseTypewriter: false,
+        });
+        const hitIndex = result.findIndex(
+          contentItem => contentItem.element_bid === itemBid,
+        );
+
+        if (hitIndex < 0) {
+          result.push(nextItem);
+        } else {
+          result[hitIndex] = {
+            ...result[hitIndex],
+            ...nextItem,
+          };
+        }
+
+        const shouldAttachLikeStatus = shouldAttachLikeStatusByElement({
+          elementBid: itemBid,
+          elementType: item.element_type,
+          content: nextItem.content,
+        });
+
+        if (shouldAttachLikeStatus) {
+          const nextResult = upsertLikeStatusByParent(result, {
+            parentElementBid: itemBid,
+            likeStatus: item.like_status,
+            insertAfterElementBid: itemBid,
+          });
+          result.splice(0, result.length, ...nextResult);
+        } else {
+          const nextResult = removeLikeStatusByParent(result, itemBid);
+          result.splice(0, result.length, ...nextResult);
+        }
+      });
+
+      return result;
+    },
+    [mobileStyle, buildContentItem, resolveElementItemBid],
+  );
+
+  const applyHistoryProgress = useCallback(
+    (recordResp: LessonStudyRecords) => {
+      for (const {
+        outline_bid,
+        status,
+        has_children,
+      } of recordResp?.outline_progress_updates ?? []) {
+        if (!outline_bid) continue;
+        const patch = { id: outline_bid, status, status_value: status };
+        if (has_children) {
+          chapterUpdate?.(patch);
+        } else {
+          lessonUpdate?.(patch, { refreshMissingLesson: true });
+        }
+      }
+    },
+    [chapterUpdate, lessonUpdate],
+  );
+
+  // Only the saved group identifies accepted and undone answers. Keep
+  // unrelated drafts mounted while reconciling this group and new controls.
+  const reconcileSiblingAnswers = useCallback(
+    async (turnBid: string, runSerial: number) => {
+      const refreshSerial = refreshDataSerialRef.current;
+      const sync = { turnBid, runSerial };
+      setIsOutputInProgress(true);
+      const isSibling = (item: ChatContentItem) =>
+        item.generated_block_bid === turnBid &&
+        item.type === ChatContentItemType.INTERACTION;
+      const siblings = contentListRef.current.filter(isSibling);
+      const saved = new Map<string, StudyRecordItem>();
+      let history: LessonStudyRecords | null = null;
+      // A failed records request can look like empty history. Retry only the
+      // read, never the learner's answer or the model turn.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        pendingSiblingSyncRef.current = { ...sync, controller };
+        history = await readSiblingData(controller, signal =>
+          getLessonStudyRecord({
+            shifu_bid: shifuBid,
+            outline_bid: outlineBid,
+            preview_mode: effectivePreviewMode,
+            signal,
+          }),
+        );
+        if (
+          sseRunSerialRef.current !== runSerial ||
+          refreshDataSerialRef.current !== refreshSerial
+        ) {
+          return false;
+        }
+        for (const record of history?.elements ?? []) {
+          saved.set(resolveElementItemBid(record), record);
+        }
+        if (
+          siblings.length &&
+          siblings.every(item => saved.has(item.element_bid))
+        ) {
+          break;
+        }
+        saved.clear();
+      }
+      if (!history || !saved.size) {
+        pendingSiblingSyncRef.current = sync;
+        setIsOutputInProgress(false);
+        setHasRunFailed(true);
+        toast({
+          title: t('module.chat.requestFailed'),
+          variant: 'destructive',
+        });
+        return false;
+      }
+      // The next turn may already be saved even if its first event never
+      // arrived. Use the same projection and progress as a lesson reload.
+      applyHistoryProgress(history);
+      const snapshot = mapRecordsToContent(history.elements);
+      const siblingIds = new Set(siblings.map(item => item.element_bid));
+      let lastSibling = -1;
+      snapshot.forEach((item, index) => {
+        if (siblingIds.has(item.element_bid)) lastSibling = index;
+      });
+      setTrackedContentList(previous => {
+        const next = previous.map(item => {
+          if (!isSibling(item)) return item;
+          unconfirmedAnswersRef.current.delete(item.element_bid);
+          const user_input =
+            resolveRecordUserInput(saved.get(item.element_bid)) ?? '';
+          return item.user_input === user_input
+            ? item
+            : { ...item, user_input };
+        });
+        if (lastSibling >= 0) {
+          const visible = new Map(
+            next.map((item, index) => [item.element_bid, index]),
+          );
+          for (const item of snapshot.slice(lastSibling + 1)) {
+            const index = visible.get(item.element_bid);
+            if (index === undefined) {
+              next.push(item);
+              continue;
+            }
+            // A dropped stream may have rendered just the prefix under the
+            // final ID. Keep live audio and never reset an input or helper.
+            const current = next[index];
+            const record = saved.get(item.element_bid);
+            if (
+              record &&
+              current.type === ChatContentItemType.CONTENT &&
+              item.type === ChatContentItemType.CONTENT &&
+              item.content &&
+              !current.content?.startsWith(item.content)
+            ) {
+              next[index] = buildContentItem(record, {
+                previousItem: current,
+                isHistory: true,
+                shouldUseTypewriter: false,
+              });
+            }
+          }
+        }
+        return next;
+      });
+      pendingSiblingSyncRef.current = null;
+      setIsOutputInProgress(false);
+      setHasRunFailed(false);
+      return true;
+    },
+    [
+      applyHistoryProgress,
+      buildContentItem,
+      effectivePreviewMode,
+      mapRecordsToContent,
+      outlineBid,
+      resolveElementItemBid,
+      setTrackedContentList,
+      shifuBid,
+      t,
+    ],
+  );
+
+  /**
    * Starts the SSE request and streams content into the chat list.
    */
   const run = useCallback(
     (
       sseParams: SSEParams,
       continuingRewind?: ReturnType<typeof startPreviewRewindTracking>,
+      confirmSiblingAnswer?: () => void,
     ) => {
       if (creditInsufficientAudience === null) {
         return;
       }
       const runSerial = sseRunSerialRef.current + 1;
       sseRunSerialRef.current = runSerial;
+      pendingSiblingSyncRef.current?.controller?.abort();
+      pendingSiblingSyncRef.current = null;
+      const editedTurn =
+        sseParams.reload_element_bid && sseParams.input
+          ? resolveSiblingBlockBid(
+              contentListRef.current,
+              sseParams.reload_element_bid,
+            )
+          : undefined;
+      const answerBid = sseParams.answer_element_bid;
+      const siblingTurn = answerBid
+        ? resolveSiblingBlockBid(contentListRef.current, answerBid)
+        : editedTurn;
+      let hasDeferredControl = false;
       clearRunStreamTimeout();
       // Internal continuation retains the original attempt; a user replacement cancels it.
       if (!continuingRewind) previewRewindResultRef.current?.('cancelled');
@@ -1017,11 +1300,15 @@ function useLessonConversation({
 
       let source: ReturnType<typeof getRunMessage> | null = null;
 
-      const cleanupRunStreamState = () => {
+      const cleanupRunStreamState = async (silentClose = false) => {
+        // Both initial answers and edits can be saved before the connection
+        // drops. Only a clean terminal event confirms the submitted answer.
+        const interrupted = !didReachTerminal || didStreamFail;
+        const needsHistory = siblingTurn && (interrupted || hasDeferredControl);
         clearRunStreamTimeout();
         clearLoadingPlaceholder();
         isStreamingRef.current = false;
-        setIsOutputInProgress(false);
+        setIsOutputInProgress(Boolean(needsHistory));
         sseRef.current = null;
         const completedElementBid = currentBlockIdRef.current || '';
         if (completedElementBid) {
@@ -1033,6 +1320,28 @@ function useLessonConversation({
         currentContentRef.current = '';
         setCurrentStreamingElementBid('');
         setCurrentTypewriterElementBid('');
+        if (!siblingTurn || !needsHistory) return;
+        const submittedBid = answerBid || sseParams.reload_element_bid;
+        const before =
+          submittedBid && unconfirmedAnswersRef.current.get(submittedBid);
+        const synced = await reconcileSiblingAnswers(siblingTurn, runSerial);
+        if (!synced || runSerial !== sseRunSerialRef.current) return;
+        // The JSON business-error handler can run after CLOSED. Its specific
+        // message takes precedence over the generic disconnect notification.
+        if (didStreamFail) {
+          setHasRunFailed(true);
+        } else if (silentClose && submittedBid) {
+          const saved = contentListRef.current.find(
+            item => item.element_bid === submittedBid,
+          );
+          if ((saved?.user_input ?? '') === (before ?? '')) {
+            setHasRunFailed(true);
+            toast({
+              title: t('module.chat.requestFailed'),
+              variant: 'destructive',
+            });
+          }
+        }
       };
 
       const handleRunStreamTimeout = () => {
@@ -1148,6 +1457,12 @@ function useLessonConversation({
                   businessCode,
                 );
               }
+              if (siblingTurn) {
+                cleanupRunStreamState();
+                try {
+                  source?.close?.();
+                } catch {}
+              }
               return;
             }
 
@@ -1181,6 +1496,18 @@ function useLessonConversation({
               }
 
               if (!itemBid) {
+                return;
+              }
+
+              // A rewind can reissue a sibling with a temporary element ID.
+              // Only the committed history distinguishes it from a new question.
+              if (
+                editedTurn &&
+                elementType === ELEMENT_TYPE.INTERACTION &&
+                !isLessonFeedbackContent(elementRecord.content) &&
+                !isSystemInteractionContent(elementRecord.content)
+              ) {
+                hasDeferredControl = true;
                 return;
               }
 
@@ -1296,13 +1623,17 @@ function useLessonConversation({
                 didReachTerminal = true;
                 if (!didStreamFail) {
                   finishPreviewRewind?.('success');
-                  unconfirmedAnswerRef.current = null;
+                  confirmSiblingAnswer?.();
+                  unconfirmedAnswersRef.current.delete(
+                    pendingInteractionAnchorBidRef.current,
+                  );
                   setHasRunFailed(false);
                 }
-                cleanupRunStreamState();
+                const sync = cleanupRunStreamState();
                 try {
                   source?.close?.();
                 } catch {}
+                await sync;
                 return;
               }
 
@@ -1324,6 +1655,7 @@ function useLessonConversation({
                 if (
                   !isEnd &&
                   !didStreamFail &&
+                  !hasDeferredControl &&
                   lastRenderableItem &&
                   lastRenderableItem.type === ChatContentItemType.CONTENT
                 ) {
@@ -1394,25 +1726,26 @@ function useLessonConversation({
           }
         },
         error => {
-          if (didReachTerminal) {
-            return;
-          }
+          if (didReachTerminal) return;
           const isLatestRun = runSerial === sseRunSerialRef.current;
           const isCurrentSource =
             sseRef.current === source || sseRef.current === null;
           if (!isLatestRun || !isCurrentSource) {
             return;
           }
-          finishPreviewRewind?.('failed');
           const businessError = (
             error as { detail?: { code?: number; message?: string } }
           )?.detail;
+          const alreadyClosed = siblingTurn && sseRef.current !== source;
+          if (alreadyClosed && !businessError) return;
+          if (businessError) didStreamFail = true;
+          finishPreviewRewind?.('failed');
           if (
             effectivePreviewMode &&
             isCreditInsufficientBusinessCode(businessError?.code) &&
             businessError?.message?.trim()
           ) {
-            cleanupRunStreamState();
+            if (!alreadyClosed) void cleanupRunStreamState();
             setHasRunFailed(true);
             appendRunBusinessError(
               getCreditInsufficientMessage(
@@ -1424,7 +1757,7 @@ function useLessonConversation({
             return;
           }
           setHasRunFailed(true);
-          cleanupRunStreamState();
+          if (!alreadyClosed) void cleanupRunStreamState(!businessError);
         },
       );
       sseRef.current = source;
@@ -1445,7 +1778,7 @@ function useLessonConversation({
             // Always clear the loading placeholder when the active stream closes.
             // Some interaction flows may only emit control events before closing,
             // which still leaves the placeholder visible without this cleanup.
-            cleanupRunStreamState();
+            void cleanupRunStreamState(true);
           }
         }
       });
@@ -1475,6 +1808,7 @@ function useLessonConversation({
       lessonRunContentCacheKey,
       markLessonRunAudioBackfillReady,
       openLessonFeedbackPopup,
+      reconcileSiblingAnswers,
       resolveElementItemBid,
       updateUserInfo,
     ],
@@ -1489,7 +1823,11 @@ function useLessonConversation({
       // A late history response must not start teaching after leaving this
       // lesson and content version.
       refreshDataSerialRef.current += 1;
+      checkingSiblingRef.current?.abort();
+      checkingSiblingRef.current = null;
       sseRunSerialRef.current += 1;
+      pendingSiblingSyncRef.current?.controller?.abort();
+      pendingSiblingSyncRef.current = null;
       clearRunStreamTimeout();
       previewRewindResultRef.current?.('cancelled');
       const source = sseRef.current;
@@ -1530,105 +1868,6 @@ function useLessonConversation({
   }, [run]);
 
   /**
-   * Transforms persisted study records into chat-friendly content items.
-   */
-  const mapRecordsToContent = useCallback(
-    (records: StudyRecordItem[]) => {
-      const result: ChatContentItem[] = [];
-
-      // Index every element bid present in this snapshot so we can detect
-      // orphan questions whose anchor element is no longer surfaced
-      // (reset, deactivated, or living in a different progress record).
-      const presentElementBids = new Set<string>();
-      for (const record of records) {
-        const bid = resolveElementItemBid(record);
-        if (bid) {
-          presentElementBids.add(bid);
-        }
-      }
-
-      records.forEach((item: StudyRecordItem) => {
-        const itemBid = resolveElementItemBid(item);
-        const elementType = resolveRecordElementType(item);
-
-        if (!itemBid) {
-          return;
-        }
-
-        if (isAskOrAnswerElementType(elementType)) {
-          const parentElementBid = resolveAskRecordParentBid(
-            item,
-            result,
-            pendingInteractionAnchorBidRef.current,
-          );
-          if (!parentElementBid) {
-            return;
-          }
-          // Without a host element record, upsertAskMessageByParent falls
-          // through to `parentContentIndex < 0` and pushes the ask to the
-          // top of the chat list. Skip the orphan instead.
-          if (!presentElementBids.has(parentElementBid)) {
-            return;
-          }
-          const nextResult = upsertAskMessageByParent(result, {
-            autoExpandAskBlock: !mobileStyle,
-            parentElementBid,
-            messageType: elementType as
-              | typeof BLOCK_TYPE.ASK
-              | typeof BLOCK_TYPE.ANSWER,
-            messageElementBid: itemBid,
-            messageGeneratedBlockBid: item.generated_block_bid || itemBid,
-            messageContent: item.content || '',
-            messagePayload: item.payload,
-            isHistory: true,
-            insertionMode: 'anchor',
-          });
-          result.splice(0, result.length, ...nextResult);
-          return;
-        }
-
-        const nextItem = buildContentItem(item, {
-          isHistory: true,
-          shouldUseTypewriter: false,
-        });
-        const hitIndex = result.findIndex(
-          contentItem => contentItem.element_bid === itemBid,
-        );
-
-        if (hitIndex < 0) {
-          result.push(nextItem);
-        } else {
-          result[hitIndex] = {
-            ...result[hitIndex],
-            ...nextItem,
-          };
-        }
-
-        const shouldAttachLikeStatus = shouldAttachLikeStatusByElement({
-          elementBid: itemBid,
-          elementType: item.element_type,
-          content: nextItem.content,
-        });
-
-        if (shouldAttachLikeStatus) {
-          const nextResult = upsertLikeStatusByParent(result, {
-            parentElementBid: itemBid,
-            likeStatus: item.like_status,
-            insertAfterElementBid: itemBid,
-          });
-          result.splice(0, result.length, ...nextResult);
-        } else {
-          const nextResult = removeLikeStatusByParent(result, itemBid);
-          result.splice(0, result.length, ...nextResult);
-        }
-      });
-
-      return result;
-    },
-    [mobileStyle, buildContentItem, resolveElementItemBid],
-  );
-
-  /**
    * Loads the persisted lesson records and primes the chat stream.
    */
   // Resolves true when the lesson's history was loaded and applied by this call.
@@ -1637,10 +1876,17 @@ function useLessonConversation({
       return false;
     }
     const refreshSerial = ++refreshDataSerialRef.current;
+    checkingSiblingRef.current?.abort();
+    checkingSiblingRef.current = null;
     const isCurrentRefresh = () =>
       refreshSerial === refreshDataSerialRef.current;
 
-    unconfirmedAnswerRef.current = null;
+    unconfirmedAnswersRef.current.clear();
+    if (pendingSiblingSyncRef.current) {
+      pendingSiblingSyncRef.current.controller?.abort();
+      pendingSiblingSyncRef.current = null;
+      setIsOutputInProgress(false);
+    }
     resetLessonRunContent(lessonRunContentCacheKey);
     setTrackedContentList(() => []);
     resetLessonFeedbackPopup();
@@ -1665,19 +1911,7 @@ function useLessonConversation({
       setShowLessonUpdateNotice(
         recordResp?.has_content_update_for_current_user === true,
       );
-      for (const {
-        outline_bid,
-        status,
-        has_children,
-      } of recordResp?.outline_progress_updates ?? []) {
-        if (!outline_bid) continue;
-        const patch = { id: outline_bid, status, status_value: status };
-        if (has_children) {
-          chapterUpdate?.(patch);
-        } else {
-          lessonUpdate?.(patch, { refreshMissingLesson: true });
-        }
-      }
+      applyHistoryProgress(recordResp);
       const mode = recordResp?.follow_up_mode;
       if (mode === 'text' || mode === 'live_voice' || mode === 'disabled') {
         setAttemptAsk({ scope: lessonRunContentCacheKey, mode });
@@ -1760,10 +1994,9 @@ function useLessonConversation({
     }
   }, [
     chapterId,
-    chapterUpdate,
+    applyHistoryProgress,
     creditInsufficientAudience,
     getLessonFeedbackDefaults,
-    lessonUpdate,
     mapRecordsToContent,
     openLessonFeedbackPopup,
     outlineBid,
@@ -1928,54 +2161,35 @@ function useLessonConversation({
   }, [loadedChapterId, scrollToLesson, updateSelectedLesson]);
 
   /**
-   * updateContentListWithUserOperate rewinds the list to the chosen interaction point.
-   */
-  const updateContentListWithUserOperate = useCallback(
-    (
-      params: OnSendContentParams,
-      blockBid: string,
-      options?: { truncateFollowingItems?: boolean },
-    ): { newList: ChatContentItem[]; needChangeItemIndex: number } => {
-      const { items: newList, index: needChangeItemIndex } =
-        updateInteractionItems(contentListRef.current, params, blockBid, {
-          truncateFollowingItems:
-            Boolean(options?.truncateFollowingItems) || !isListenMode,
-          preserveHelpers: !options?.truncateFollowingItems && !isListenMode,
-        });
-      if (needChangeItemIndex !== -1) setTrackedContentList(newList);
-      return { newList, needChangeItemIndex };
-    },
-    [isListenMode, setTrackedContentList],
-  );
-
-  /**
    * If the frontend still thinks a run is streaming but the backend no longer
    * reports an active run, clear the stale local guard so retry / resend can proceed.
    */
-  const hasActiveRunInProgress = useCallback(
-    async (options?: { swallowRequestError?: boolean }) => {
-      const runningRes = await checkIsRunning(shifuBid, outlineBid).catch(
-        error => {
-          if (options?.swallowRequestError) {
-            return undefined;
-          }
-          throw error;
-        },
-      );
+  const checkRunStatus = useCallback(
+    async (
+      controller?: AbortController,
+    ): Promise<'idle' | 'busy' | 'failed'> => {
+      const serial = sseRunSerialRef.current;
+      const refresh = refreshDataSerialRef.current;
+      const runningRes = controller
+        ? await readSiblingData(controller, signal =>
+            checkIsRunning(shifuBid, outlineBid, signal),
+          )
+        : await checkIsRunning(shifuBid, outlineBid).catch(() => undefined);
 
-      if (runningRes === undefined) {
-        return true;
+      if (
+        serial !== sseRunSerialRef.current ||
+        refresh !== refreshDataSerialRef.current ||
+        runningRes?.is_running ||
+        pendingSiblingSyncRef.current?.controller
+      ) {
+        return 'busy';
       }
-
-      if (runningRes?.is_running) {
-        return true;
-      }
-
+      if (!runningRes) return controller ? 'failed' : 'busy';
       if (isStreamingRef.current) {
         stopActiveRunStream();
       }
 
-      return false;
+      return 'idle';
     },
     [outlineBid, shifuBid, stopActiveRunStream],
   );
@@ -1985,7 +2199,7 @@ function useLessonConversation({
    */
   const onRefresh = useCallback(
     async (elementBid: string) => {
-      if (await hasActiveRunInProgress({ swallowRequestError: true })) {
+      if ((await checkRunStatus()) !== 'idle') {
         showOutputInProgressToast();
         return;
       }
@@ -2018,7 +2232,7 @@ function useLessonConversation({
       });
     },
     [
-      hasActiveRunInProgress,
+      checkRunStatus,
       isTypeFinishedRef,
       resolveSourceGeneratedBlockBid,
       setTrackedContentList,
@@ -2037,6 +2251,20 @@ function useLessonConversation({
     ) => {
       if (creditInsufficientAudience === null) {
         return;
+      }
+      // A finished SSE does not tell us which earlier answers were undone.
+      // Retry a failed history read before checking for a repeat or an edit.
+      const pendingSync = pendingSiblingSyncRef.current;
+      if (pendingSync) {
+        if (pendingSync.controller) {
+          showOutputInProgressToast();
+          return;
+        }
+        const synced = await reconcileSiblingAnswers(
+          pendingSync.turnBid,
+          pendingSync.runSerial,
+        );
+        if (!synced) return;
       }
       const { variableName, buttonText, inputText } = content;
       const sourceBlockBid = resolveSourceGeneratedBlockBid(blockBid);
@@ -2184,11 +2412,7 @@ function useLessonConversation({
 
       // Keep the active-run guard for the current question before first output;
       // its accepting checkpoint may not be durable yet.
-      const pendingAnswer = unconfirmedAnswerRef.current;
-      const beforeSubmission =
-        pendingAnswer?.elementBid === blockBid
-          ? pendingAnswer.previousAnswer
-          : undefined;
+      const beforeSubmission = unconfirmedAnswersRef.current.get(blockBid);
       const submission = classifyLearnerInteraction(
         contentListRef.current,
         blockBid,
@@ -2209,12 +2433,39 @@ function useLessonConversation({
         return;
       }
 
+      const isSiblingAnswer = submission === 'answer-sibling';
+      // A second answer can race the first status check or reach the server
+      // before its run flag is visible. Never stop that local sibling stream.
+      const refresh = refreshDataSerialRef.current;
       if (
-        !isReGenerate &&
-        (await hasActiveRunInProgress({ swallowRequestError: true }))
+        checkingSiblingRef.current ||
+        (isSiblingAnswer && isStreamingRef.current)
       ) {
         showOutputInProgressToast();
         return;
+      }
+      if (!isReGenerate) {
+        const controller = isSiblingAnswer ? new AbortController() : undefined;
+        if (controller) checkingSiblingRef.current = controller;
+        let status;
+        try {
+          status = await checkRunStatus(controller);
+        } finally {
+          if (checkingSiblingRef.current === controller)
+            checkingSiblingRef.current = null;
+        }
+        if (refresh !== refreshDataSerialRef.current) return;
+        if (status === 'failed') {
+          toast({
+            title: t('module.chat.requestFailed'),
+            variant: 'destructive',
+          });
+          return;
+        }
+        if (status === 'busy') {
+          showOutputInProgressToast();
+          return;
+        }
       }
 
       // Confirmed regenerate while a stream is still flowing: close the
@@ -2224,22 +2475,38 @@ function useLessonConversation({
         stopActiveRunStream();
       }
 
-      if (currentInteractionItem?.type === ChatContentItemType.INTERACTION) {
-        // The optimistic answer is not evidence of acceptance if the stream fails.
-        unconfirmedAnswerRef.current = {
-          elementBid: blockBid,
-          previousAnswer:
+      // Keep the renderer's draft until the server acknowledges the answer.
+      // An edit still removes the old suffix immediately, but changing the
+      // input and rolling it back on failure would erase the learner's text.
+      const isSiblingEdit =
+        isReGenerate &&
+        Boolean(resolveSiblingBlockBid(contentListRef.current, blockBid));
+      const applyAnswer = (confirmed: boolean) => {
+        setTrackedContentList(previous => {
+          const { items, index } = updateInteractionItems(
+            previous,
+            content,
+            blockBid,
+            {
+              truncateFollowingItems:
+                !confirmed && (isReGenerate || !isListenMode),
+              preserveHelpers: !isReGenerate && !isListenMode,
+              preserveSiblingQuestions: isReGenerate,
+            },
+          );
+          if (isSiblingEdit && !confirmed && index >= 0)
+            items[index] = previous[index];
+          return items;
+        });
+      };
+      if (!isSiblingAnswer) {
+        if (currentInteractionItem?.type === ChatContentItemType.INTERACTION) {
+          unconfirmedAnswersRef.current.set(
+            blockBid,
             beforeSubmission ?? currentInteractionItem.user_input ?? '',
-        };
-      }
-      const { newList, needChangeItemIndex } = updateContentListWithUserOperate(
-        content,
-        blockBid,
-        { truncateFollowingItems: isReGenerate },
-      );
-
-      if (needChangeItemIndex === -1) {
-        setTrackedContentList(newList);
+          );
+        }
+        applyAnswer(false);
       }
 
       pendingInteractionAnchorBidRef.current =
@@ -2252,17 +2519,22 @@ function useLessonConversation({
       const reload_generated_block_bid = isReGenerate
         ? sourceBlockBid
         : undefined;
-      runRef.current?.({
-        input: {
-          // No-variable interactions have an empty variableName; submit
-          // under the canonical "input" key (markdown-flow contract),
-          // matching the editor Debug flow in debug-request-params.ts.
-          [variableName || 'input']: values,
+      runRef.current?.(
+        {
+          input: {
+            // No-variable interactions have an empty variableName; submit
+            // under the canonical "input" key (markdown-flow contract),
+            // matching the editor Debug flow in debug-request-params.ts.
+            [variableName || 'input']: values,
+          },
+          input_type: SSE_INPUT_TYPE.NORMAL,
+          answer_element_bid: isSiblingAnswer ? blockBid : undefined,
+          reload_element_bid: isReGenerate ? blockBid : undefined,
+          reload_generated_block_bid,
         },
-        input_type: SSE_INPUT_TYPE.NORMAL,
-        reload_element_bid: isReGenerate ? blockBid : undefined,
-        reload_generated_block_bid,
-      });
+        undefined,
+        isSiblingAnswer || isSiblingEdit ? () => applyAnswer(true) : undefined,
+      );
     },
     [
       creditInsufficientAudience,
@@ -2270,7 +2542,7 @@ function useLessonConversation({
       getLessonFeedbackDefaults,
       getNextLessonId,
       isTypeFinishedRef,
-      hasActiveRunInProgress,
+      checkRunStatus,
       isListenMode,
       lessonId,
       lessonFeedbackPopupState.elementBid,
@@ -2279,6 +2551,7 @@ function useLessonConversation({
       onPayModalOpen,
       outlineBid,
       parseLessonFeedbackScore,
+      reconcileSiblingAnswers,
       scrollToLesson,
       setTrackedContentList,
       shifuBid,
@@ -2286,7 +2559,6 @@ function useLessonConversation({
       trackEvent,
       resolveSourceGeneratedBlockBid,
       stopActiveRunStream,
-      updateContentListWithUserOperate,
       updateSelectedLesson,
       t,
     ],

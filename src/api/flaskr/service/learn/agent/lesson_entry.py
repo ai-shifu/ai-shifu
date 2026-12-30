@@ -30,7 +30,11 @@ from flaskr.service.learn.agent.lesson_source import (
     resolve_requested_lesson_source,
 )
 from flaskr.service.learn.agent.memory_admission import make_request_check
-from flaskr.service.learn.agent.rewind import RewindUnavailableError, plan_rewind
+from flaskr.service.learn.agent.rewind import (
+    RewindUnavailableError,
+    pending_answer,
+    plan_rewind,
+)
 from flaskr.service.learn.agent.run_agent import learner_values, run_agent_lesson
 from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
 from flaskr.service.learn.exceptions import PaidError
@@ -326,6 +330,7 @@ def agent_lesson_events(
     heartbeat_interval: float = 0.5,
     reload_generated_block_bid: str | None = None,
     reload_element_bid: str | None = None,
+    answer_element_bid: str | None = None,
     script_override: str | None = None,
     debug_store: DebugSessionStore | None = None,
     preview_variables: dict[str, object] | None = None,
@@ -356,11 +361,26 @@ def agent_lesson_events(
         else None
     )
     rewind = None
+    target = None
     anchor = reload_element_bid or reload_generated_block_bid
-    if anchor:
+    if anchor or answer_element_bid:
         try:
             with app_context_scope(app):
-                if debug_store is not None:
+                if answer_element_bid:
+                    if (
+                        anchor
+                        or lesson_version is None
+                        or not learner_values(user_input)
+                    ):
+                        raise_error("server.learn.invalidAction")
+                    target = pending_answer(
+                        user_bid=user_bid,
+                        shifu_bid=shifu_bid,
+                        outline_bid=outline_bid,
+                        progress_record_bid=lesson_version.progress_record_bid,
+                        element_bid=answer_element_bid,
+                    )
+                elif debug_store is not None:
                     if script_override is None:
                         raise_error("server.learn.agentRewindUnavailable")
                     rewind = debug_store.plan_rewind(
@@ -385,6 +405,8 @@ def agent_lesson_events(
                         ),
                     )
         except RewindUnavailableError:
+            if answer_element_bid:
+                raise_error("server.learn.invalidAction")
             raise_error("server.learn.agentRewindUnavailable")
     tracing = CourseTrace(
         user_bid=user_bid,
@@ -536,6 +558,7 @@ def agent_lesson_events(
                         ),
                         heartbeat_interval=heartbeat_interval,
                         rewind=rewind,
+                        answer_target=target,
                         on_turn_opened=bind_turn_usage,
                         tracing=tracing,
                         **debug_options,
@@ -586,7 +609,9 @@ def agent_lesson_events(
                     # The request seed predates the writes this turn just saved.
                     # Automatic continuation should resume from the saved memory.
                     preview_variables = None
-                user_input, rewind = None, None
+                user_input, rewind, target = None, None, None
         except RewindUnavailableError:
             # The session the rows point back into is gone (unreadable, or never stored).
+            if target is not None:
+                raise_error("server.learn.invalidAction")
             raise_error("server.learn.agentRewindUnavailable")

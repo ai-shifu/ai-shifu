@@ -3,8 +3,13 @@ import {
   clearPendingRequestLanguage,
   setPendingRequestLanguage,
 } from '@/lib/request-language';
-import { getRunMessage, streamGeneratedBlockAudio } from './learning';
-import { attachSseBusinessResponseFallback } from '@/lib/request';
+import {
+  checkIsRunning,
+  getLessonStudyRecord,
+  getRunMessage,
+  streamGeneratedBlockAudio,
+} from './learning';
+import request, { attachSseBusinessResponseFallback } from '@/lib/request';
 
 jest.mock('sse.js', () => ({
   SSE: jest.fn().mockImplementation(() => ({
@@ -53,6 +58,33 @@ jest.mock('@/store/use-user-store', () => ({
     })),
   },
 }));
+
+it('forwards cancellation for the run status without changing ordinary reads', async () => {
+  const { signal } = new AbortController();
+  const url = '/api/learn/shifu/course-1/run/lesson-1';
+  await checkIsRunning('course-1', 'lesson-1', signal);
+  expect(request.get).toHaveBeenLastCalledWith(url, {
+    signal,
+    skipErrorToast: true,
+  });
+  await checkIsRunning('course-1', 'lesson-1');
+  expect(request.get).toHaveBeenLastCalledWith(url);
+});
+
+it('forwards a cancellable history read through the shared request client', async () => {
+  const { signal } = new AbortController();
+  jest.mocked(request.get).mockResolvedValueOnce({ elements: [] });
+  await getLessonStudyRecord({
+    shifu_bid: 'course-1',
+    outline_bid: 'lesson-1',
+    preview_mode: true,
+    signal,
+  });
+  expect(request.get).toHaveBeenCalledWith(
+    '/api/learn/shifu/course-1/records/lesson-1?preview_mode=true',
+    { signal, skipErrorToast: true },
+  );
+});
 
 describe('getRunMessage language snapshot', () => {
   beforeEach(() => {

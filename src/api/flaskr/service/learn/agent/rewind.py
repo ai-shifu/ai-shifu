@@ -44,7 +44,14 @@ from flaskr.service.shifu.consts import (
 )
 from flaskr.util.datetime import now_utc
 from markdownflow import InteractionParser
-from pydantic_ai.messages import ModelRequest, TextPart, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    RetryPromptPart,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
 
 if TYPE_CHECKING:
     from flaskr.api.markdownflow import Session
@@ -130,6 +137,7 @@ class RewindPlan:
     source_block_bids: list[str] = field(default_factory=list)
     progress_record_bid: str | None = None
     narrated: NarratedAnswer | None = None
+    question_id: str | None = None
 
 
 def plan_turn_rewind(
@@ -204,6 +212,7 @@ def plan_turn_rewind(
         raise RewindUnavailableError
     checkpoint = record.get("checkpoint")
     values = record.get("values")
+    selected = question_id or record.get("answered_question_id")
     if (
         not isinstance(checkpoint, dict)
         or not {"messages", "memory", "pending", "answers", "turn", "finished"}
@@ -216,9 +225,9 @@ def plan_turn_rewind(
         or any(not isinstance(value, str) for value in values)
         or (answering and narrated is None and not checkpoint["pending"])
         or (
-            answering
-            and question_id is not None
-            and checkpoint["pending"][0].get("tool_call_id") != question_id
+            selected is not None
+            and [q.get("tool_call_id") for q in checkpoint["pending"]].count(selected)
+            != 1
         )
     ):
         raise RewindUnavailableError
@@ -227,6 +236,7 @@ def plan_turn_rewind(
         replay_values=None if answering else list(values),
         retired_block_bids=[turn["block_bid"] for turn in turns[target:]],
         narrated=narrated,
+        question_id=selected,
     )
 
 
@@ -354,12 +364,14 @@ def restore(session: Session, checkpoint: dict[str, Any]) -> None:
     session.interrupted = restored.interrupted
 
 
-def turn_record(checkpoint: dict[str, Any], values: list[str]) -> str:
+def turn_record(
+    checkpoint: dict[str, Any], values: list[str], *, question_id: str | None = None
+) -> str:
     """Return what a turn block keeps so the turn can be taken back to later."""
-    return json.dumps(
-        {_KEY: {"version": _VERSION, "checkpoint": checkpoint, "values": values}},
-        ensure_ascii=False,
-    )
+    record = {"version": _VERSION, "checkpoint": checkpoint, "values": values}
+    if question_id is not None:
+        record["target_question_id"] = question_id
+    return json.dumps({_KEY: record}, ensure_ascii=False)
 
 
 def with_turn_interactions(
@@ -373,11 +385,18 @@ def with_turn_interactions(
     pending = record["checkpoint"].get("pending", [])
     accepted_id = None
     if pending and isinstance(pending[0], dict) and record["values"]:
-        first = pending[0].get("tool_call_id")
-        if isinstance(first, str) and first:
+        selected = record.pop("target_question_id", pending[0].get("tool_call_id"))
+        if isinstance(selected, str) and selected:
             remaining = {item.tool_call_id for item in session.pending}
-            if first not in remaining or first in session.answers:
-                accepted_id = first
+            # A new model turn only starts once every deferred question has
+            # an answer. Its tool calls may reuse an ID from the old queue.
+            prior_turn = record["checkpoint"].get("turn")
+            if (
+                selected not in remaining
+                or selected in session.answers
+                or (isinstance(prior_turn, int) and session.turn > prior_turn)
+            ):
+                accepted_id = selected
     record["question_ids"] = question_ids
     record["answered_question_id"] = accepted_id
     return json.dumps(document, ensure_ascii=False)
@@ -493,17 +512,9 @@ def _turn_blocks_from(
     )
 
 
-def _question_for_control(
-    block: LearnGeneratedBlock, element_bid: str, turns: list[dict[str, Any]]
-) -> tuple[str | None, str | None]:
-    """Identify the selected native question or the sole narrated control.
-
-    A turn may ask several questions at once. Its controls, in emission order, match the
-    pending queue of the turn that followed it (as `interaction_history` reads answers).
-    Without that question an answer edit would restore the first question's turn and the
-    new value would answer the first question instead of the one the learner changed.
-    """
-    rows = (
+def _control_rows(block: LearnGeneratedBlock) -> list[LearnGeneratedElement]:
+    """Keep the original emission order, including superseded controls for edits."""
+    return (
         LearnGeneratedElement.query.filter(
             LearnGeneratedElement.generated_block_bid == block.generated_block_bid,
             LearnGeneratedElement.user_bid == block.user_bid,
@@ -518,14 +529,31 @@ def _question_for_control(
         )
         .all()
     )
+
+
+def _control_identity(row: LearnGeneratedElement) -> str:
+    return (
+        row.target_element_bid
+        if not row.is_new and row.target_element_bid
+        else row.element_bid
+    )
+
+
+def _question_for_control(
+    block: LearnGeneratedBlock, element_bid: str, turns: list[dict[str, Any]]
+) -> tuple[str | None, str | None]:
+    """Identify the selected native question or the sole narrated control.
+
+    A turn may ask several questions at once. Its controls, in emission order, match the
+    pending queue of the turn that followed it (as `interaction_history` reads answers).
+    Without that question an answer edit would restore the first question's turn and the
+    new value would answer the first question instead of the one the learner changed.
+    """
+    rows = _control_rows(block)
     identities: list[str] = []
     selected = None
     for row in rows:
-        identity = (
-            row.target_element_bid
-            if not row.is_new and row.target_element_bid
-            else row.element_bid
-        )
+        identity = _control_identity(row)
         if not identity:
             continue
         if identity not in identities:
@@ -544,13 +572,7 @@ def _question_for_control(
             row
             for row in rows
             if selected is None
-            or element_bid
-            in (
-                row.element_bid,
-                row.target_element_bid
-                if not row.is_new and row.target_element_bid
-                else row.element_bid,
-            )
+            or element_bid in (row.element_bid, _control_identity(row))
         ),
         None,
     )
@@ -593,6 +615,209 @@ def _question_for_control(
     except (ValidationError, ValueError):
         return None, None
     return tool_call_id, None
+
+
+def _deferred_call_ids(session: Session, start: int) -> tuple[str, ...]:
+    """Exclude only explicitly rejected calls from this turn's ordered evidence."""
+    calls: list[str] = []
+    for index in range(start, len(session.messages)):
+        message = session.messages[index]
+        if not isinstance(message, ModelResponse):
+            continue
+        ids = [
+            part.tool_call_id
+            for part in message.parts
+            if isinstance(part, ToolCallPart) and part.tool_name == "interact"
+        ]
+        if len(set(ids)) != len(ids):
+            raise RewindUnavailableError
+        # Retry evidence belongs to the immediately preceding response. A
+        # corrected call in a later response may reuse the rejected ID.
+        rejected = set()
+        if index + 1 < len(session.messages):
+            following = session.messages[index + 1]
+            if isinstance(following, ModelRequest):
+                rejected = {
+                    part.tool_call_id
+                    for part in following.parts
+                    if isinstance(part, RetryPromptPart)
+                    and part.tool_name == "interact"
+                }
+        calls.extend(call_id for call_id in ids if call_id not in rejected)
+    return tuple(calls)
+
+
+@dataclass(frozen=True)
+class PendingAnswer:
+    """A visible question belongs to one model turn, even if later turns reuse a tool ID."""
+
+    session_id: str | None
+    turn: int
+    question_id: str
+    legacy_message_start: int = 0
+    legacy_question_ids: tuple[str, ...] = ()
+
+    def validate(self, session: Session | None) -> None:
+        """Reject stale or ambiguous targets before opening a block."""
+        if (
+            session is None
+            or not session.started
+            or (self.session_id is not None and session.id != self.session_id)
+            or session.turn != self.turn
+            or session.finished
+            or [q.tool_call_id for q in session.pending].count(self.question_id) != 1
+        ):
+            raise RewindUnavailableError
+        if self.session_id is None or self.legacy_question_ids:
+            # Older checkpoints predate question or session IDs. Prove the full
+            # queue came from this turn in the currently stored conversation.
+            calls = _deferred_call_ids(session, self.legacy_message_start)
+            if calls != self.legacy_question_ids or set(calls) != (
+                {q.tool_call_id for q in session.pending} | session.answers.keys()
+            ):
+                raise RewindUnavailableError
+
+
+def _legacy_answer_checkpoint(
+    block: LearnGeneratedBlock, expected_turn: int
+) -> dict[str, Any] | None:
+    """Return the first answer checkpoint only if the whole queue is still current."""
+    following = _turn_blocks_from(block, include_it=False)
+    abandoned = set()
+    if any(not (item.block_content_conf or "").strip() for item in following):
+        abandoned.update(
+            abandoned_turn_block_bids(
+                user_bid=block.user_bid,
+                outline_bid=block.outline_item_bid,
+                progress_record_bid=block.progress_record_bid,
+            )
+        )
+    first = None
+    for item in following:
+        if item.generated_block_bid in abandoned:
+            continue
+        # Partial answers never advance the model. A later turn or a restart
+        # invalidates the original controls even if tool IDs are reused.
+        record = read_turn_record(item)
+        if record is None or record["checkpoint"].get("turn") != expected_turn:
+            raise RewindUnavailableError
+        if first is None:
+            first = record["checkpoint"]
+    return first
+
+
+def _legacy_question_ids(
+    block: LearnGeneratedBlock,
+    controls: dict[str, LearnGeneratedElement],
+    first_answer: dict[str, Any] | None,
+) -> list[str]:
+    """Recover a pre-ID queue only when every rendered control still matches."""
+    from flaskr.api.markdownflow import InteractionSpec
+    from flaskr.service.learn.agent.session_store import (
+        StoredSessionUnusable,
+        load_agent_session,
+    )
+    from pydantic import ValidationError
+
+    from .interaction_history import _matches_control
+    from .legacy_protocol import UnrepresentableInteractionError
+
+    # The first answer's checkpoint holds the complete original queue. Until
+    # then only the current session can supply it, never a later partial queue.
+    if first_answer is not None:
+        pending = first_answer.get("pending")
+    else:
+        try:
+            session = load_agent_session(
+                current_app, block.user_bid, block.outline_item_bid
+            )
+        except StoredSessionUnusable:
+            raise RewindUnavailableError from None
+        if session is None:
+            raise RewindUnavailableError
+        pending = [
+            {"tool_call_id": question.tool_call_id, "spec": question.spec}
+            for question in session.pending
+        ]
+    if not isinstance(pending, list) or len(pending) != len(controls):
+        raise RewindUnavailableError
+    ids = []
+    for question, row in zip(pending, controls.values(), strict=True):
+        if not isinstance(question, dict):
+            raise RewindUnavailableError
+        try:
+            spec = InteractionSpec.model_validate(question.get("spec"))
+            matches = _matches_control(spec, row.content_text or "")
+        except (ValueError, ValidationError, UnrepresentableInteractionError):
+            raise RewindUnavailableError from None
+        if not matches:
+            raise RewindUnavailableError
+        ids.append(question.get("tool_call_id"))
+    return ids
+
+
+def pending_answer(
+    *,
+    user_bid: str,
+    shifu_bid: str,
+    outline_bid: str,
+    progress_record_bid: str | None,
+    element_bid: str,
+) -> PendingAnswer:
+    """Resolve an original interaction using its persisted order, never its label."""
+    block = _anchor_block(
+        user_bid=user_bid,
+        shifu_bid=shifu_bid,
+        outline_bid=outline_bid,
+        anchor=element_bid,
+    )
+    if (
+        block is None
+        or block.type != BLOCK_TYPE_MDCONTENT_VALUE
+        or not progress_record_bid
+        or block.progress_record_bid != progress_record_bid
+    ):
+        raise RewindUnavailableError
+    record = read_turn_record(block)
+    if not record:
+        raise RewindUnavailableError
+    controls = {
+        _control_identity(row): row
+        for row in _control_rows(block)
+        if row.status == 1
+        and row.shifu_bid == shifu_bid
+        and row.outline_item_bid == outline_bid
+        and row.progress_record_bid == progress_record_bid
+    }
+    if element_bid not in controls:
+        raise RewindUnavailableError
+    checkpoint = record["checkpoint"]
+    turn = checkpoint.get("turn")
+    session_id = checkpoint.get("session_id")
+    if not isinstance(turn, int) or (
+        "session_id" in checkpoint
+        and (not isinstance(session_id, str) or not session_id)
+    ):
+        raise RewindUnavailableError
+    missing_ids = "question_ids" not in record
+    if missing_ids or session_id is None:
+        first_answer = _legacy_answer_checkpoint(block, turn + 1)
+        if missing_ids:
+            record = {
+                "question_ids": _legacy_question_ids(block, controls, first_answer)
+            }
+    ids = recorded_question_ids(record, len(controls))
+    if ids is None:
+        raise RewindUnavailableError
+    question_id = ids[list(controls).index(element_bid)]
+    # Checkpoints precede the model turn. Answering only part of its deferred
+    # queue does not advance the model, so the original elements stay valid.
+    if missing_ids or session_id is None:
+        start = checkpoint.get("messages")
+        if not isinstance(start, int) or start < 0:
+            raise RewindUnavailableError
+        return PendingAnswer(session_id, turn + 1, question_id, start, tuple(ids))
+    return PendingAnswer(session_id, turn + 1, question_id)
 
 
 def plan_rewind(

@@ -165,6 +165,7 @@ export interface GetLessonStudyRecordParams {
   outline_bid: string;
   // Optional preview mode flag
   preview_mode?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface ApiResponse<T> {
@@ -391,10 +392,13 @@ export const getLessonStudyRecord = async ({
   shifu_bid,
   outline_bid,
   preview_mode = false,
+  signal,
 }: GetLessonStudyRecordParams): Promise<LessonStudyRecords> => {
   return request
     .get(
       `/api/learn/shifu/${shifu_bid}/records/${outline_bid}?preview_mode=${preview_mode}`,
+      // The caller of a cancellable read owns its retry and error feedback.
+      signal ? { signal, skipErrorToast: true } : undefined,
     )
     .catch(() => {
       // when error, return empty records, go run api
@@ -407,9 +411,12 @@ export const getLessonStudyRecord = async ({
 export const checkIsRunning = async (
   shifu_bid: string,
   outline_bid: string,
+  signal?: AbortSignal,
 ): Promise<RunningResult> => {
   const url = `/api/learn/shifu/${shifu_bid}/run/${outline_bid}`;
-  return request.get(url);
+  return signal
+    ? request.get(url, { signal, skipErrorToast: true })
+    : request.get(url);
 };
 
 export const submitLessonFeedback = async (
