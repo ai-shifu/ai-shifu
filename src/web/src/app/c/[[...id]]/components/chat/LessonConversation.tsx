@@ -139,6 +139,7 @@ interface LessonConversationProps {
   titleLanguage?: string;
   contentLanguage?: string;
   lessonStatus?: string;
+  liveProvider?: 'openai' | 'google';
   askMode?: 'text' | 'live_voice' | 'disabled';
   onPurchased: () => void;
   chapterUpdate: ChapterUpdateHandler;
@@ -167,6 +168,7 @@ export const LessonConversation = ({
   titleLanguage,
   contentLanguage,
   lessonStatus = '',
+  liveProvider,
   askMode: catalogAskMode = 'text',
   onPurchased,
   chapterUpdate,
@@ -372,23 +374,6 @@ export const LessonConversation = ({
     },
     [setAskList],
   );
-  const liveVoiceAsk = useLiveVoiceAsk({
-    shifuBid,
-    outlineBid: resolvedLessonId,
-    previewMode,
-    learningMode: isListenModeActive ? 'listen' : 'read',
-    sessionScope: isClassroomMode
-      ? 'classroom'
-      : isListenModeActive
-        ? 'listen'
-        : 'read',
-    onTurnCommitted: handleLiveTurnCommitted,
-    onTurnFinalized: handleLiveTurnCommitted,
-    onTranscript: handleLiveTranscript,
-    onSessionFinished: handleLiveSessionFinished,
-  });
-  const closeLiveVoiceAsk = liveVoiceAsk.close;
-  const liveVoiceAnchor = liveVoiceAsk.anchorElementBid;
   const promptContextKey = `${resolvedLessonId}:${
     isClassroomMode ? 'classroom' : isListenModeActive ? 'listen' : 'read'
   }`;
@@ -478,6 +463,7 @@ export const LessonConversation = ({
   const {
     items,
     attemptAskMode,
+    attemptLiveProvider,
     isLoading,
     isOutputInProgress,
     hasRunFailed,
@@ -516,6 +502,24 @@ export const LessonConversation = ({
     showOutputInProgressToast,
     onPayModalOpen,
   });
+  const liveVoiceAsk = useLiveVoiceAsk({
+    liveProvider: attemptLiveProvider ?? liveProvider,
+    shifuBid,
+    outlineBid: resolvedLessonId,
+    previewMode,
+    learningMode: isListenModeActive ? 'listen' : 'read',
+    sessionScope: isClassroomMode
+      ? 'classroom'
+      : isListenModeActive
+        ? 'listen'
+        : 'read',
+    onTurnCommitted: handleLiveTurnCommitted,
+    onTurnFinalized: handleLiveTurnCommitted,
+    onTranscript: handleLiveTranscript,
+    onSessionFinished: handleLiveSessionFinished,
+  });
+  const closeLiveVoiceAsk = liveVoiceAsk.close;
+  const liveVoiceAnchor = liveVoiceAsk.anchorElementBid;
   const askMode = isLoading ? 'disabled' : (attemptAskMode ?? catalogAskMode);
   const {
     configured: isLiveVoiceAskConfigured,
@@ -1340,18 +1344,10 @@ export const LessonConversation = ({
     (blockBid: string) => {
       if (isLiveVoiceAskConfigured) {
         if (!isLiveVoiceAskSupported) return;
-        if (liveVoiceAnchor && liveVoiceAnchor !== blockBid)
-          closeLiveVoiceAsk();
       }
       toggleAskExpanded(blockBid);
     },
-    [
-      isLiveVoiceAskConfigured,
-      isLiveVoiceAskSupported,
-      liveVoiceAnchor,
-      closeLiveVoiceAsk,
-      toggleAskExpanded,
-    ],
+    [isLiveVoiceAskConfigured, isLiveVoiceAskSupported, toggleAskExpanded],
   );
 
   useEffect(() => {
@@ -1646,11 +1642,11 @@ export const LessonConversation = ({
                     const shouldAutoPlayElement =
                       !isPreparingLessonPdf &&
                       autoPlayTargetBlockBid === parentElementBid;
-                    const isInteractionAsk =
+                    const isInteractionFollowUp =
                       parentContentItem?.type ===
                       ChatContentItemType.INTERACTION;
                     const shouldRenderMobileAskAction =
-                      mobileStyle && isInteractionAsk;
+                      mobileStyle && isInteractionFollowUp;
 
                     if (mobileStyle && !shouldRenderMobileAskAction) {
                       return null;
@@ -1671,13 +1667,13 @@ export const LessonConversation = ({
                           shifu_bid={shifuBid}
                           element_bid={parentElementBid}
                           className={
-                            isInteractionAsk
+                            isInteractionFollowUp
                               ? 'interaction-block--no-padding-top'
                               : undefined
                           }
                           readonly={item.readonly}
                           disableAskButton={
-                            isInteractionAsk || isAskUnavailable
+                            isInteractionFollowUp || isAskUnavailable
                           }
                           onRefresh={onRefresh}
                           onToggleAskExpanded={handleClickAskButton}

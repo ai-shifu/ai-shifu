@@ -1,29 +1,35 @@
-"""Verify Gemini Live transcript persistence and shared Ask context."""
+"""Verify Live transcript persistence and shared follow-up context."""
 
 from __future__ import annotations
 
 import json
 import types
 import uuid
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
 from flask import Flask
 from flaskr.dao import db
-from flaskr.service.learn.ask import context as ask_context_module
+from flaskr.dao.uow import unit_of_work
+from flaskr.service.learn.ask import context as follow_up_context_module
 from flaskr.service.learn.ask.context import (
     build_ask_conversation_context,
     build_ask_element_history,
+    load_ask_history,
 )
+from flaskr.service.learn.elements.history import get_listen_element_record
+from flaskr.service.learn.elements.legacy_record_builder import LegacyLearnRecord
 from flaskr.service.learn.elements.payloads import (
     _deserialize_payload,
     _serialize_payload,
 )
-from flaskr.service.learn.learn_dtos import ElementPayloadDTO
+from flaskr.service.learn.learn_dtos import ElementPayloadDTO, ElementType
 from flaskr.service.learn.live_ask_persistence import (
     LiveAskPersistenceError,
     LiveTurnPersistenceContext,
     LiveTurnPersistenceInput,
+    LiveTurnReply,
     deterministic_live_turn_bid,
     load_persisted_live_ask_turn,
     persist_live_ask_turn,
@@ -39,6 +45,7 @@ from flaskr.service.shifu.consts import (
 )
 
 from tests.common.fixtures.model_factories import (
+    make_generated_block,
     make_generated_element,
     make_progress_record,
 )
@@ -182,6 +189,7 @@ def test_live_turn_persists_interrupted_empty_answer_idempotently(app: Flask) ->
         expected_payload = {
             "anchor_element_bid": context.anchor_element_bid,
             "interaction_mode": "live_voice",
+            "live_provider": "google",
             "interrupted": True,
             "live_session_bid": session_bid,
             "live_turn_index": 3,
@@ -210,6 +218,272 @@ def test_live_turn_persists_interrupted_empty_answer_idempotently(app: Flask) ->
         assert "user_transcript" not in usage_row.extra
         assert "played_answer_transcript" not in usage_row.extra
         enqueue_settlement.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("exchanges", "visible_dialogue"),
+    [
+        (
+            (("s1", "Question", (("t1", " Agreed. "), ("t2", " Agreed. "))),),
+            [("s1", "Question"), ("t1", " Agreed. "), ("t2", " Agreed. ")],
+        ),
+        (
+            (("s1", "First", ()), ("s2", "Second", (("t1", "Second reply"),))),
+            [("s1", "First"), ("s2", "Second"), ("t1", "Second reply")],
+        ),
+        (
+            (("s1", "First", (("t1", "First reply"),)), ("s2", "Second", ())),
+            [("s1", "First"), ("t1", "First reply"), ("s2", "Second")],
+        ),
+    ],
+)
+def test_gpt_dialogue_reopens_as_displayed(
+    app: Flask,
+    exchanges: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...],
+    visible_dialogue: list[tuple[str, str]],
+) -> None:
+    context = replace(
+        _persistence_context(session_bid=str(uuid.uuid4())),
+        model="gpt-live-1.1",
+        user_bid=uuid.uuid4().hex,
+    )
+
+    with app.app_context():
+        _insert_anchor(context)
+        with unit_of_work():
+            db.session.add(
+                make_generated_block(
+                    generated_block_bid="anchor-block",
+                    user_bid=context.user_bid,
+                    progress_record_bid=context.progress_record_bid,
+                    shifu_bid=context.shifu_bid,
+                    outline_item_bid=context.outline_item_bid,
+                    status=1,
+                )
+            )
+        for index, (message_id, question, replies) in enumerate(exchanges, 1):
+            turn = LiveTurnPersistenceInput(
+                turn_index=index,
+                user_transcript=question,
+                played_answer_transcript="",
+                interrupted=False,
+                message_id=message_id,
+                replies=tuple(LiveTurnReply(*reply) for reply in replies),
+            )
+            first = persist_live_ask_turn(app, context, turn)
+            second = persist_live_ask_turn(
+                app, context, replace(turn, user_transcript="Retry", replies=())
+            )
+            assert (
+                first
+                == second
+                == load_persisted_live_ask_turn(context.session_bid, index)
+            )
+            assert first.message_id == message_id
+            assert [reply.message_id for reply in first.replies] == [
+                identifier for identifier, _ in replies
+            ]
+            assert bool(first.answer_element_bid) is bool(replies)
+        db.session.remove()
+
+        record = get_listen_element_record(
+            app=app,
+            shifu_bid=context.shifu_bid,
+            outline_bid=context.outline_item_bid,
+            user_bid=context.user_bid,
+            include_non_navigable=True,
+            build_record_from_legacy=lambda _record: pytest.fail(
+                "Expected saved elements"
+            ),
+            load_fallback_record=lambda *_args, **_kwargs: LegacyLearnRecord(
+                records=[]
+            ),
+            build_legacy_record_for_progress_fn=lambda *_args, **_kwargs: (
+                LegacyLearnRecord(records=[])
+            ),
+        )
+        dialogue = [
+            element
+            for element in record.elements
+            if element.payload and element.payload.interaction_mode == "live_voice"
+        ]
+        assert [
+            (element.payload.live_message_id, element.content_text)
+            for element in dialogue
+        ] == visible_dialogue
+        current_ask = None
+        for element in dialogue:
+            if element.element_type is ElementType.ASK:
+                current_ask = element.element_bid
+            else:
+                assert element.payload.ask_element_bid == current_ask
+
+        openai_messages = load_ask_history(
+            progress_record_bid=context.progress_record_bid,
+            anchor_element_bid=context.anchor_element_bid,
+            max_history_messages=20,
+            live_provider="openai",
+        )
+        assert openai_messages[1:] == [
+            {
+                "role": "user" if identifier.startswith("s") else "assistant",
+                "content": message,
+            }
+            for identifier, message in visible_dialogue
+        ]
+        google_messages = load_ask_history(
+            progress_record_bid=context.progress_record_bid,
+            anchor_element_bid=context.anchor_element_bid,
+            max_history_messages=20,
+            live_provider="google",
+        )
+        assert google_messages == [
+            {"role": "assistant", "content": "Anchor lesson text"}
+        ]
+
+        pending = tuple(
+            {"role": "user", "content": f"Recent question {index}"}
+            for index in range(19)
+        )
+        replacement_messages = load_ask_history(
+            progress_record_bid=context.progress_record_bid,
+            anchor_element_bid=context.anchor_element_bid,
+            max_history_messages=20,
+            live_provider="openai",
+            live_recent_messages=pending,
+        )
+        assert replacement_messages == [
+            openai_messages[0],
+            openai_messages[-1],
+            *pending,
+        ]
+
+
+def test_live_transcripts_replay_together_but_context_stays_with_provider(
+    app: Flask,
+) -> None:
+    """An older untagged session belongs to Gemini even after switching the course."""
+    context = replace(
+        _persistence_context(session_bid=str(uuid.uuid4())), user_bid=uuid.uuid4().hex
+    )
+    gpt = replace(context, session_bid=str(uuid.uuid4()), model="gpt-live-1.1")
+    gemini = replace(context, session_bid=str(uuid.uuid4()), model="gemini-3.8-live")
+
+    def save(
+        session: LiveTurnPersistenceContext, index: int, question: str, answer: str
+    ) -> None:
+        result = persist_live_ask_turn(
+            app,
+            session,
+            LiveTurnPersistenceInput(
+                turn_index=index,
+                user_transcript=question,
+                played_answer_transcript=answer,
+                interrupted=False,
+            ),
+        )
+        assert result.history_saved
+
+    with app.app_context():
+        _insert_anchor(context)
+        with unit_of_work():
+            db.session.add(
+                make_generated_block(
+                    generated_block_bid="anchor-block",
+                    user_bid=context.user_bid,
+                    progress_record_bid=context.progress_record_bid,
+                    shifu_bid=context.shifu_bid,
+                    outline_item_bid=context.outline_item_bid,
+                    status=1,
+                )
+            )
+        save(context, 1, "Older question", "Older answer")
+        with unit_of_work():
+            # Emulate persisted rows written before provider identity existed.
+            for row in LearnGeneratedElement.query.filter_by(
+                run_session_bid=context.session_bid
+            ).all():
+                payload = json.loads(row.payload)
+                payload.pop("live_provider", None)
+                row.payload = json.dumps(payload)
+
+        save(gpt, 1, "What happens if…", "Mm-hmm.")
+        save(gpt, 2, "…the list is empty?", "The loop never runs.")
+        save(gemini, 1, "New Gemini question", "New Gemini answer")
+        db.session.remove()
+
+        def no_legacy_record(*_args: object, **_kwargs: object) -> LegacyLearnRecord:
+            return LegacyLearnRecord(records=[])
+
+        record = get_listen_element_record(
+            app=app,
+            shifu_bid=context.shifu_bid,
+            outline_bid=context.outline_item_bid,
+            user_bid=context.user_bid,
+            include_non_navigable=True,
+            build_record_from_legacy=lambda _record: pytest.fail(
+                "Expected saved elements"
+            ),
+            load_fallback_record=no_legacy_record,
+            build_legacy_record_for_progress_fn=no_legacy_record,
+        )
+        anchor = next(
+            element
+            for element in record.elements
+            if element.element_bid == context.anchor_element_bid
+        )
+        older = ["Older question", "Older answer"]
+        spoken = [
+            "What happens if…",
+            "Mm-hmm.",
+            "…the list is empty?",
+            "The loop never runs.",
+        ]
+        newer = ["New Gemini question", "New Gemini answer"]
+        assert [
+            item["content"] for item in anchor.payload.asks
+        ] == older + spoken + newer
+        assert [
+            element.payload.live_provider
+            for element in record.elements
+            if element.payload and element.payload.interaction_mode == "live_voice"
+        ] == ["google"] * 2 + ["openai"] * 4 + ["google"] * 2
+
+        for provider, expected in (("google", older + newer), ("openai", spoken)):
+            messages = load_ask_history(
+                progress_record_bid=context.progress_record_bid,
+                anchor_element_bid=context.anchor_element_bid,
+                max_history_messages=4,
+                live_provider=provider,
+            )
+            assert [item["content"] for item in messages] == [
+                "Anchor lesson text",
+                *expected,
+            ]
+
+        for sidecar in LearnGeneratedElement.query.filter_by(
+            run_session_bid=context.session_bid
+        ).all():
+            assert (
+                load_ask_history(
+                    progress_record_bid=context.progress_record_bid,
+                    anchor_element_bid=sidecar.element_bid,
+                    max_history_messages=20,
+                    live_provider="openai",
+                )
+                == []
+            )
+
+        # Falling back to all blocks for a missing passage would bypass isolation.
+        assert (
+            load_ask_history(
+                progress_record_bid=context.progress_record_bid,
+                anchor_element_bid="missing",
+                max_history_messages=20,
+                live_provider="openai",
+            )
+            == []
+        )
 
 
 def test_live_turn_saves_the_played_answer_transcript(app: Flask) -> None:
@@ -461,7 +735,7 @@ def test_shared_element_history_prefers_sidecars_and_bounds_zero() -> None:
 
 @pytest.mark.parametrize(
     ("ask_prompt", "expected_prefix"),
-    [("ASK\n{shifu_system_message}", "ASK\n"), ("", ""), (" \n ", "")],
+    [("FOLLOW-UP\n{shifu_system_message}", "FOLLOW-UP\n"), ("", ""), (" \n ", "")],
 )
 @pytest.mark.parametrize("fallback_system_prompt", [None, "UNUSED FALLBACK"])
 def test_shared_context_composes_profiles_language_prompt_and_history(
@@ -471,7 +745,7 @@ def test_shared_context_composes_profiles_language_prompt_and_history(
     fallback_system_prompt: str | None,
 ) -> None:
     """Text retains course instructions even when an optional fallback is supplied."""
-    app = Flask("shared-live-ask-context")
+    app = Flask("shared-live-follow-up-context")
     user_info = types.SimpleNamespace(
         user_id="user-id",
         user_bid="user-bid",
@@ -490,7 +764,7 @@ def test_shared_context_composes_profiles_language_prompt_and_history(
         )
 
     monkeypatch.setattr(
-        ask_context_module,
+        follow_up_context_module,
         "load_memory",
         fake_load_memory,
     )
@@ -507,17 +781,22 @@ def test_shared_context_composes_profiles_language_prompt_and_history(
         return "BUILT COURSE"
 
     monkeypatch.setattr(
-        ask_context_module,
+        follow_up_context_module,
         "build_course_prompt",
         fake_build_course_prompt,
     )
     monkeypatch.setattr(
-        ask_context_module,
+        follow_up_context_module,
         "render_course_prompt_identity_variables",
         lambda prompt, _variables: f"{prompt} RENDERED",
     )
     monkeypatch.setattr(
-        ask_context_module,
+        follow_up_context_module,
+        "replace_variables_in_text",
+        lambda prompt, _variables: f"{prompt} REPLACED",
+    )
+    monkeypatch.setattr(
+        follow_up_context_module,
         "get_fmt_prompt",
         lambda *_args, **_kwargs: "FORMATTED COURSE",
     )
@@ -527,7 +806,7 @@ def test_shared_context_composes_profiles_language_prompt_and_history(
         {"role": "assistant", "content": "Earlier answer"},
     ]
     monkeypatch.setattr(
-        ask_context_module,
+        follow_up_context_module,
         "load_ask_history",
         lambda **_kwargs: list(history),
     )
@@ -600,6 +879,7 @@ def test_live_payload_round_trip_rejects_invalid_metadata_types() -> None:
     )
     restored = _deserialize_payload(_serialize_payload(payload))
     assert restored.interaction_mode == "live_voice"
+    assert restored.live_provider is None
     assert restored.live_session_bid == "session"
     assert restored.live_turn_index == 0
     assert restored.interrupted is False
@@ -613,6 +893,9 @@ def test_live_payload_round_trip_rejects_invalid_metadata_types() -> None:
             }
         )
     )
+    legacy = _deserialize_payload('{"interaction_mode":"live_voice"}')
+    assert legacy.live_provider == "google"
+    assert _deserialize_payload("{}").live_provider is None
     assert invalid.interaction_mode is None
     assert invalid.live_turn_index is None
     assert invalid.interrupted is None

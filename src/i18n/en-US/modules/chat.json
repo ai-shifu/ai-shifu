@@ -48,6 +48,7 @@
   "listenPlaybackSpeedLabel": "Playback speed",
   "listenPlaybackSpeedValue": "{speed}x",
   "liveVoiceActive": "Voice chat is active.",
+  "liveVoiceBusy": "Live is already active elsewhere.",
   "liveVoiceCapacityScopes": {
     "active_sessions": "The site-wide limit for active voice sessions has been reached.",
     "global_credentials": "The site-wide limit for unexpired voice credentials has been reached.",
@@ -79,11 +80,14 @@
     "origin_rejected": "This page origin is not allowed by the voice service.",
     "ownership_conflict": "Voice session ownership conflicted. Please reconnect.",
     "pending": "The voice session request is still being processed. Please try again later.",
+    "replyTimeout": "The teacher hasn’t started answering. You can ask another question.",
     "response_lost": "No voice operation result was received. Success is uncertain. Please try again later.",
+    "restartLimit": "You’ve reached the limit for long follow-ups. You can shorten your question or keep speaking.",
     "server_error": "The voice service is unavailable. The specific cause is unknown. Please try again later.",
     "session_create_failed": "The voice session could not be created. The specific cause is unknown. Please retry.",
     "session_expired": "The voice session has expired. Please reconnect.",
     "stale_request": "The voice request is stale. Please reconnect.",
+    "textFailed": "Your question couldn’t be delivered.",
     "unknown": "A voice session error occurred. The specific cause is unknown. Please retry.",
     "websocket_failed": "The voice connection could not be established. The browser provided no specific cause. Check your network and retry."
   },

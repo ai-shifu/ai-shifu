@@ -13,6 +13,10 @@ export const LIVE_VOICE_ASK_SESSION_END_EVENT =
   'learner_voice_follow_up_session_end' as const;
 export const LIVE_VOICE_ASK_TEXT_SUBMIT_EVENT =
   'learner_voice_follow_up_text_submit' as const;
+export const LIVE_TEXT_REPLY = 'learner_voice_follow_up_text_reply';
+export const LIVE_TEXT_DELIVERY = 'learner_voice_follow_up_text_delivery';
+export const LIVE_RESTART_ATTEMPT = 'learner_voice_follow_up_restart_attempt';
+export const LIVE_RESTART_RESULT = 'learner_voice_follow_up_restart_result';
 export const LIVE_VOICE_ASK_MICROPHONE_RESULT_EVENT =
   'learner_voice_follow_up_microphone_result' as const;
 export const LIVE_VOICE_ASK_MUTE_CHANGE_EVENT =
@@ -98,6 +102,9 @@ export const LIVE_VOICE_ASK_ERROR_CODES = [
   'network_error',
   'websocket_failed',
   'server_error',
+  'reply_timeout',
+  'restart_limit',
+  'text_failed',
   'unknown',
 ] as const;
 

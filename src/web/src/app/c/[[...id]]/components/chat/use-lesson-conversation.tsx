@@ -335,9 +335,10 @@ function useLessonConversation({
   const [isLoading, setIsLoading] = useState(true);
   const isInitHistoryRef = useRef(true);
   const [showLessonUpdateNotice, setShowLessonUpdateNotice] = useState(false);
-  const [attemptAsk, setAttemptAsk] = useState<{
+  const [attemptFollowUp, setAttemptFollowUp] = useState<{
     scope: string;
     mode: LessonAskMode;
+    provider?: 'openai' | 'google';
   } | null>(null);
   // const [lastInteractionBlock, setLastInteractionBlock] =
   //   useState<ChatContentItem | null>(null);
@@ -1537,7 +1538,7 @@ function useLessonConversation({
       const result: ChatContentItem[] = [];
 
       // Index every element bid present in this snapshot so we can detect
-      // orphan questions whose anchor element is no longer surfaced
+      // orphan follow-ups whose anchor element is no longer surfaced
       // (reset, deactivated, or living in a different progress record).
       const presentElementBids = new Set<string>();
       for (const record of records) {
@@ -1651,7 +1652,7 @@ function useLessonConversation({
     hasScrolledToBottomRef.current = false;
     isInitHistoryRef.current = true;
     setShowLessonUpdateNotice(false);
-    setAttemptAsk(null);
+    setAttemptFollowUp(null);
 
     try {
       const recordResp = await getLessonStudyRecord({
@@ -1680,7 +1681,11 @@ function useLessonConversation({
       }
       const mode = recordResp?.follow_up_mode;
       if (mode === 'text' || mode === 'live_voice' || mode === 'disabled') {
-        setAttemptAsk({ scope: lessonRunContentCacheKey, mode });
+        setAttemptFollowUp({
+          scope: lessonRunContentCacheKey,
+          mode,
+          provider: recordResp.live_provider,
+        });
       }
 
       if (recordResp?.elements?.length > 0) {
@@ -1710,7 +1715,7 @@ function useLessonConversation({
         if (chapterId) {
           setLoadedChapterId(chapterId);
         }
-        // Questions can appear after a pending interaction in history.
+        // Follow-ups can appear after a pending interaction in history.
         const lastTeachingElement = recordResp.elements
           .filter(
             record =>
@@ -2876,9 +2881,13 @@ function useLessonConversation({
 
   return {
     items,
+    attemptLiveProvider:
+      attemptFollowUp?.scope === lessonRunContentCacheKey
+        ? attemptFollowUp.provider
+        : undefined,
     attemptAskMode:
-      attemptAsk?.scope === lessonRunContentCacheKey
-        ? attemptAsk.mode
+      attemptFollowUp?.scope === lessonRunContentCacheKey
+        ? attemptFollowUp.mode
         : undefined,
     isLoading,
     isOutputInProgress,

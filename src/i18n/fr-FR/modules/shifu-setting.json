@@ -128,7 +128,8 @@
   "imageFormatHint": "Utilisé sur la carte du cours et la page apprenant. JPG ou PNG{hasLimit, select, true {, jusqu’à {maxSize}} other {}}, ratio 1:1 recommandé",
   "inputKeywords": "Saisir un mot-clé et appuyer sur Entrée",
   "keywords": "Mots-clés du cours",
-  "liveVoiceDescription": "Choisissez une voix Gemini prédéfinie pour les questions vocales en direct.",
+  "liveModelLabel": "Modèle de conversation en direct",
+  "liveVoiceDescription": "Choisissez une voix pour le modèle sélectionné.",
   "liveVoiceLabel": "Voix de conversation en direct",
   "liveVoicePreviewHint": "Enregistrez d’abord ces paramètres, puis cliquez sur « Demander » dans l’aperçu du cours pour essayer la conversation vocale complète.",
   "liveVoiceStyles": {

@@ -117,3 +117,102 @@ it('preserves saved identity on history hydration and rejects late writes into a
   store.setAskList(scope.anchorElementBid, list, scope.outlineBid);
   expect(useAskStateStore.getState().askListByAnchorElementBid).toEqual({});
 });
+
+it('keeps independent reply identities through late updates and repeated acknowledgements', () => {
+  const firstReply = {
+    ...scope,
+    messageId: 't1',
+    role: 'assistant' as const,
+    text: 'Yes.',
+    final: true,
+  };
+  let messages = upsertLiveAskTranscript([], firstReply);
+  messages = upsertLiveAskTranscript(messages, {
+    ...scope,
+    messageId: 's1',
+    role: 'user',
+    text: 'What if',
+    final: false,
+  });
+  messages = upsertLiveAskTranscript(messages, {
+    ...scope,
+    messageId: 's1',
+    role: 'user',
+    text: 'What if it is empty?',
+    final: true,
+  });
+  messages = upsertLiveAskTranscript(messages, {
+    ...scope,
+    messageId: 't2',
+    role: 'assistant',
+    text: 'Yes.',
+    final: true,
+  });
+  const turn = {
+    ...scope,
+    messageId: 's1',
+    userTranscript: 'What if it is empty?',
+    assistantTranscript: 'Yes. Yes.',
+    interrupted: false,
+    askElementBid: 'saved-s1',
+    replies: [
+      { messageId: 't1', text: 'Yes.', elementBid: 'saved-t1' },
+      { messageId: 't2', text: 'Yes.', elementBid: 'saved-t2' },
+    ],
+  };
+  const final = finalizeLiveAskTurn(messages, turn);
+  expect(finalizeLiveAskTurn(final, turn)).toEqual(final);
+  expect(
+    final.map(message => [message.live_message_id, message.content]),
+  ).toEqual([
+    ['s1', 'What if it is empty?'],
+    ['t1', 'Yes.'],
+    ['t2', 'Yes.'],
+  ]);
+  expect(final.map(message => message.element_bid)).toEqual([
+    'saved-s1',
+    'saved-t1',
+    'saved-t2',
+  ]);
+  const reloaded = normalizeAskMessageList(
+    final.map(({ live_message_id, ...message }) => ({
+      ...message,
+      payload: {
+        interaction_mode: 'live_voice',
+        live_session_bid: scope.sessionBid,
+        live_turn_index: scope.turnIndex,
+        live_message_id,
+      },
+    })),
+  );
+  expect(finalizeLiveAskTurn(reloaded, turn)).toEqual(reloaded);
+  expect(
+    upsertLiveAskTranscript(reloaded, {
+      ...firstReply,
+      final: false,
+      text: 'Old',
+    }),
+  ).toBe(reloaded);
+  const unanswered = finalizeLiveAskTurn(final, {
+    ...scope,
+    turnIndex: 2,
+    messageId: 's2',
+    userTranscript: 'Another question?',
+    assistantTranscript: '',
+    interrupted: false,
+    replies: [],
+  });
+  expect(
+    unanswered.map(({ type, content, live_message_id, element_bid }) => [
+      type,
+      content,
+      live_message_id,
+      element_bid,
+    ]),
+  ).toEqual([
+    ['ask', 'What if it is empty?', 's1', 'saved-s1'],
+    ['answer', 'Yes.', 't1', 'saved-t1'],
+    ['answer', 'Yes.', 't2', 'saved-t2'],
+    ['ask', 'Another question?', 's2', 's2'],
+  ]);
+});

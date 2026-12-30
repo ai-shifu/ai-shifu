@@ -79,6 +79,7 @@ export interface UseChatSessionParams {
 
 export interface UseChatSessionResult {
   items: ChatContentItem[];
+  attemptLiveProvider?: 'openai' | 'google';
   attemptAskMode?: LessonAskMode;
   isLoading: boolean;
   isOutputInProgress: boolean;
