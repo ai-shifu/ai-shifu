@@ -1039,7 +1039,7 @@ async def test_an_option_handed_over_parsed_is_not_read_as_notation_again() -> N
 
 
 def test_a_host_that_builds_prompts_by_position_keeps_its_fields() -> None:
-    prompts = Prompts("base", "listen", "syntax", "sandbox", "generic", "review")
+    prompts = Prompts("base", "syntax", "sandbox", "generic", "review")
     assert (prompts.html_display, prompts.html_display_generic) == (
         "sandbox",
         "generic",
