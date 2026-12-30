@@ -4143,6 +4143,44 @@ describe('useLessonConversation stream cleanup', () => {
     user_input: '',
   }));
 
+  it('protects the first sibling through its status check and first event', async () => {
+    mockGetLessonStudyRecord.mockResolvedValueOnce({
+      elements: siblingQuestions,
+    });
+    const status = createDeferred<{ is_running: boolean }>();
+    mockCheckIsRunning.mockReturnValueOnce(status.promise);
+    const params = buildBaseParams();
+    const { result } = renderHook(() => useLessonConversation(params), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const send = (key: string) =>
+      result.current.onSend({ variableName: key, inputText: key }, key);
+
+    await act(async () => {
+      send('day');
+      send('place');
+    });
+    expect(mockGetRunMessage).not.toHaveBeenCalled();
+    await act(async () => status.resolve({ is_running: false }));
+    const first = activeRun;
+    expect(first).toBeDefined();
+    await act(async () => send('place'));
+    expect(mockCheckIsRunning).toHaveBeenCalledTimes(1);
+    expect(first?.source.close).not.toHaveBeenCalled();
+    expect(params.showOutputInProgressToast).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await first?.onMessage({
+        type: SSE_OUTPUT_TYPE.TEXT_END,
+        is_terminal: true,
+      });
+      send('place');
+    });
+    expect(
+      mockGetRunMessage.mock.calls.map(call => call[3].answer_element_bid),
+    ).toEqual(['day', 'place']);
+  });
+
   it('can retry a failed sibling after another answer succeeds', async () => {
     mockGetLessonStudyRecord.mockResolvedValueOnce({
       elements: siblingQuestions,

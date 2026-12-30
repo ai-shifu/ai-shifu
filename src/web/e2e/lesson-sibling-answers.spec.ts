@@ -1,4 +1,10 @@
-import { devices, expect, test, type Page } from '@playwright/test';
+import {
+  devices,
+  expect,
+  test,
+  type Page,
+  type Request,
+} from '@playwright/test';
 
 const course = 'sibling-course';
 const lesson = 'sibling-lesson';
@@ -154,6 +160,60 @@ async function openLesson(page: Page, streamQuestions: boolean) {
   await page.goto(`/c/${course}?lessonid=${lesson}&mode=read`);
   return requests;
 }
+
+test('keeps the first answer in flight and lets the learner retry a sibling draft', async ({
+  page,
+}) => {
+  const requests = await openLesson(page, false);
+  const fields = questions.map(q => page.getByPlaceholder(q.hint));
+  const send = (index: number) =>
+    page
+      .getByRole('group')
+      .filter({ has: fields[index] })
+      .getByRole('button', { name: 'Send', exact: true })
+      .click();
+  for (const [i, field] of fields.entries()) {
+    await field.fill(questions[i].value);
+  }
+
+  // Delay the first SSE event while the run status still reports idle.
+  const first = Promise.withResolvers<void>();
+  const attempts: Request[] = [];
+  await page.route(
+    url => url.pathname === run,
+    async route => {
+      if (route.request().method() === 'PUT') {
+        attempts.push(route.request());
+        if (attempts.length === 1) await first.promise;
+      }
+      await route.fallback();
+    },
+  );
+  try {
+    await send(0);
+    await expect.poll(() => attempts.length).toBe(1);
+    await send(1);
+    const notice = page.getByRole('region').getByRole('status');
+    await expect
+      .poll(async () => attempts.length > 1 || (await notice.isVisible()))
+      .toBe(true);
+    expect(attempts).toHaveLength(1);
+    await expect(fields[1]).toHaveValue(questions[1].value);
+  } finally {
+    first.resolve();
+  }
+
+  expect(await (await attempts[0].response())?.finished()).toBeNull();
+  for (const i of [1, 2]) {
+    await expect.poll(() => requests.length).toBe(i);
+    await expect(fields[i]).toHaveValue(questions[i].value);
+    await send(i);
+  }
+  await expect(page.getByText(next.content)).toBeVisible();
+  expect(requests.map(body => body.answer_element_bid)).toEqual(
+    elements.map(element => element.element_bid),
+  );
+});
 
 for (const { name, device, order } of [
   { name: 'desktop', device: devices['Desktop Chrome'], order: [1, 2, 0] },

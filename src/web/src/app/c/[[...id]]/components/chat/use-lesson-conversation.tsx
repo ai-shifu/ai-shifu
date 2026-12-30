@@ -283,6 +283,7 @@ function useLessonConversation({
     })),
   );
   const isStreamingRef = useRef(false);
+  const checkingSiblingRef = useRef<number | null>(null);
   const [isOutputInProgress, setIsOutputInProgress] = useState(false);
   const [hasRunFailed, setHasRunFailed] = useState(false);
   const {
@@ -2104,6 +2105,8 @@ function useLessonConversation({
    */
   const hasActiveRunInProgress = useCallback(
     async (options?: { swallowRequestError?: boolean }) => {
+      const serial = sseRunSerialRef.current;
+      const refresh = refreshDataSerialRef.current;
       const runningRes = await checkIsRunning(shifuBid, outlineBid).catch(
         error => {
           if (options?.swallowRequestError) {
@@ -2113,7 +2116,11 @@ function useLessonConversation({
         },
       );
 
-      if (runningRes === undefined) {
+      if (
+        runningRes === undefined ||
+        serial !== sseRunSerialRef.current ||
+        refresh !== refreshDataSerialRef.current
+      ) {
         return true;
       }
 
@@ -2370,12 +2377,28 @@ function useLessonConversation({
         return;
       }
 
+      const isSiblingAnswer = submission === 'answer-sibling';
+      // A second answer can race the first status check or reach the server
+      // before its run flag is visible. Never stop that local sibling stream.
+      const refresh = refreshDataSerialRef.current;
       if (
-        !isReGenerate &&
-        (await hasActiveRunInProgress({ swallowRequestError: true }))
+        checkingSiblingRef.current === refresh ||
+        (isSiblingAnswer && isStreamingRef.current)
       ) {
         showOutputInProgressToast();
         return;
+      }
+      if (!isReGenerate) {
+        if (isSiblingAnswer) checkingSiblingRef.current = refresh;
+        const busy = await hasActiveRunInProgress({
+          swallowRequestError: true,
+        });
+        if (refresh !== refreshDataSerialRef.current) return;
+        if (isSiblingAnswer) checkingSiblingRef.current = null;
+        if (busy) {
+          showOutputInProgressToast();
+          return;
+        }
       }
 
       // Confirmed regenerate while a stream is still flowing: close the
@@ -2392,7 +2415,6 @@ function useLessonConversation({
           beforeSubmission ?? currentInteractionItem.user_input ?? '',
         );
       }
-      const isSiblingAnswer = submission === 'answer-sibling';
       const { items: nextItems } = updateInteractionItems(
         contentListRef.current,
         content,
