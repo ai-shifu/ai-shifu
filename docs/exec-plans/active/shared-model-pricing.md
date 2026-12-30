@@ -11,6 +11,7 @@ usage scene for each request.
 - [x] 2026-12-30 13:06 CST — Check production price coverage for both API deployments and the settlement worker.
 - [x] 2026-12-30 16:47 CST — Remove pricing metadata and the transition audit. Preserve posted metrics in daily reports.
 - [x] 2026-12-30 17:37 CST — Keep the schema unchanged and verify conflicting prices against the shared query.
+- [x] 2026-12-30 18:38 CST — Match course quotes to settlement, respect active speech prices and add a read-only coverage check.
 - [ ] 2026-12-30 17:37 CST — Verify the deployed application and worker versions and check actual debits after release.
 
 ## Surprises & Discoveries
@@ -54,6 +55,25 @@ From `src/api`, run `python -m pytest tests/service/billing tests/service/meteri
 tests/service/shifu/test_admin_config_rates.py tests/service/shifu/test_ask_preview_route.py
 tests/test_llm.py tests/migrations/test_billing_migration_schema.py -q`.
 Run the full API suite and the Web rate configuration tests.
+
+### Pre-release price check
+
+From `src/api`, use the candidate build with the site's model routing
+configuration and read-only database access. Run
+`flask console billing check-rate-coverage` at release. Use
+`flask console billing check-rate-coverage --at 2026-05-01T00:00:00Z` with
+the desired UTC instant to check earlier or scheduled price windows.
+
+The command inventories positive price declarations from the whole table,
+including models hidden by the gateway. It probes the shared calculator
+without writing usage, rates or ledger entries. Exit code 1 lists missing
+or zero prices in the JSON `gaps` array. Check the reported provider, model
+and metric before release. A free request rate may mask a paid character
+rate. Confirm intentional free overrides and unused wildcard intersections.
+For a missing paid rate, obtain the approved production price and effective
+window and repeat the check. Never copy an arbitrary price from another row.
+Also compare the enabled route list against the approved catalog. Models
+with no positive declaration anywhere cannot be inferred by this check.
 
 ## Validation and Acceptance
 

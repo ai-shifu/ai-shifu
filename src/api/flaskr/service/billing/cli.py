@@ -26,7 +26,7 @@ from flaskr.service.user.repository import (
     update_user_entity_fields,
     upsert_credential,
 )
-from flaskr.util.datetime import now_utc
+from flaskr.util.datetime import now_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 
 from .checkout import reconcile_billing_provider_reference
@@ -386,6 +386,23 @@ def register_billing_commands(console: object) -> None:
     def seed_bootstrap_data_command() -> None:
         """Add missing billing defaults and upsert config rows."""
         _echo_payload(seed_billing_bootstrap_data())
+
+    @billing_group.command(name="check-rate-coverage")
+    @click.option(
+        "--at",
+        type=click.DateTime(formats=["%Y-%m-%dT%H:%M:%SZ"]),
+        help="UTC instant, e.g. 2026-01-01T00:00:00Z. Defaults to now.",
+    )
+    @with_appcontext
+    def check_rate_coverage_command(at: datetime | None) -> None:
+        """Report paid routes with missing or zero shared prices. Never writes rates."""
+        from .rate_coverage import find_rate_gaps
+
+        instant = at or now_utc()
+        gaps = find_rate_gaps(at=instant)
+        _echo_payload({"as_of": to_utc_iso(instant), "gaps": gaps})
+        if gaps:
+            raise click.exceptions.Exit(1)
 
     @billing_group.command(name="seed-sample-exception-orders")
     @with_appcontext
