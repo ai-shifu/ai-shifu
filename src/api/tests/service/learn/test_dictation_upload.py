@@ -358,7 +358,9 @@ def test_dictation_does_not_admit_or_charge_course_credits(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = lesson.app
-    monkeypatch.setenv("BILL_ENABLED", "true")
+    # A previous lesson run may have cached the deployment default.
+    # Setting the app value also invalidates that cache for this test.
+    monkeypatch.setitem(app.config, "BILL_ENABLED", "true")
     with app.app_context(), pytest.raises(AppError) as rejected:
         admit_creator_usage(app, creator_bid=lesson.owner, shifu_bid=lesson.course)
     assert rejected.value.code == ERROR_CODE["server.billing.creditInsufficient"]
