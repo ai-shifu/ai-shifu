@@ -876,6 +876,27 @@ describe('UserCreditGrantDialog', () => {
     );
   });
 
+  test('omits an unavailable scheduled period when replaying a gift', async () => {
+    mockGrantAdminOperationUserPackage.mockResolvedValueOnce({
+      effective_mode: 'after_current',
+      current_period_start_at: null,
+      current_period_end_at: null,
+    });
+    const { onGranted } = await openPackage();
+    confirmGrant();
+    submitGrant();
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.operationsUser.grantDialog.packageFields.scheduledTitle',
+    });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'after_current', has_active_plan: true, result: 'success' },
+      ],
+    ]);
+  });
+
   test('does not carry immediate replacement to a different account or track abandoned selections', async () => {
     const { rerender } = await openPackage();
     fireEvent.click(screen.getByRole('button', { name: immediate }));

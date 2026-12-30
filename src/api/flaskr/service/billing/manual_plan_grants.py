@@ -37,6 +37,7 @@ from .models import BillingOrder, BillingProduct
 from .paid_order_grants import grant_paid_order_credits
 from .payment_policy import MANUAL_PROVIDER
 from .plan_grant_schedule import (
+    eligible_plan_grant_end,
     has_overdue_plan_grant,
     has_unsettled_plan_payment,
     lock_plan_grant_account,
@@ -178,16 +179,12 @@ def _existing_grant_result(order: BillingOrder) -> ManualPlanGrantResult:
         current = _load_primary_active_subscription(
             order.creator_bid, as_of=now_utc(), for_update=True
         )
-        start = next_plan_grant_start(current, before_order=order)
-        if start is not None and product is not None:
-            end = _resolve_manual_plan_cycle_end(
-                product=product, start_at=start, deferred=True
-            )
-        else:
-            start = extract_order_metadata_datetime(
-                metadata, "scheduled_cycle_start_at"
-            )
-            end = extract_order_metadata_datetime(metadata, "scheduled_cycle_end_at")
+        start = next_plan_grant_start(
+            current, before_order=order
+        ) or extract_order_metadata_datetime(metadata, "scheduled_cycle_start_at")
+        end = eligible_plan_grant_end(product, start) if start else None
+        if end is None:
+            start = None
     extensions = metadata.get("notification_extensions") or {}
     extension = extensions.get(_NOTIFICATION_EXTENSION_KEY) or {}
     return ManualPlanGrantResult(

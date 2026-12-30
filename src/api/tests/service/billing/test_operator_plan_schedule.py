@@ -17,6 +17,7 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_PRODUCT_STATUS_INACTIVE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
@@ -234,6 +235,64 @@ def test_schedule_does_not_pay_or_credit_until_each_boundary(
     assert CreditWallet.query.one().lifetime_granted_credits == 110
     assert BillingSubscription.query.one().product_bid == MONTH
     notifications.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("status", BILLING_PRODUCT_STATUS_INACTIVE),
+        ("deleted", 1),
+        ("credit_amount", 0),
+        ("billing_interval_count", 0),
+    ],
+)
+def test_unavailable_gift_waits_without_blocking_the_next_plan(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    notifications: Mock,
+    field: str,
+    value: int,
+) -> None:
+    app = billing_renewal_app
+    _settle(app, _pending_order(BILLING_ORDER_TYPE_SUBSCRIPTION_START))
+    first = _grant(app, "first", PRO)
+    second = _grant(app, "second")
+    start = first.current_period_start_at
+    with unit_of_work():
+        product = BillingProduct.query.filter_by(product_bid=PRO).one()
+        original = getattr(product, field)
+        setattr(product, field, value)
+
+    assert next_plan_grant_start(BillingSubscription.query.one()) == start + CYCLE
+    waiting = _grant(app, "first", PRO)
+    assert waiting.bill_order_bid == first.bill_order_bid
+    assert waiting.current_period_start_at is waiting.current_period_end_at is None
+    assert _grant(app, "second").current_period_start_at == start
+    _issue(app, monkeypatch, second, start)
+    notifications.assert_called_once()
+    assert notifications.call_args.kwargs["bill_order_bid"] == second.bill_order_bid
+
+    # The remaining gift retains its original order for review and recovery.
+    boundary = start + CYCLE
+    event = _event(boundary, BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT)
+    _at_boundary(monkeypatch, boundary)
+    result = renewal.run_billing_renewal_event(app, renewal_event_bid=event)
+    assert result.status == "failed"
+    assert not CreditLedgerEntry.query.filter_by(
+        source_bid=first.bill_order_bid
+    ).count()
+    notifications.assert_called_once()
+    with unit_of_work():
+        setattr(product, field, original)
+    notifications.reset_mock()
+    assert (
+        renewal.run_billing_renewal_event(app, renewal_event_bid=event).status
+        == "applied"
+    )
+    _assert_month(first.bill_order_bid, PRO, boundary)
+    notifications.assert_called_once()
+    assert notifications.call_args.kwargs["bill_order_bid"] == first.bill_order_bid
+    assert BillingOrder.query.count() == 3
 
 
 def _pending_order(

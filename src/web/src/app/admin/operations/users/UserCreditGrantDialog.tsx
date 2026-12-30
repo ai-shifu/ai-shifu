@@ -835,7 +835,10 @@ export default function UserCreditGrantDialog({
                 },
               ),
             }
-          : grantMode === 'package' && 'current_period_start_at' in result
+          : grantMode === 'package' &&
+              'current_period_start_at' in result &&
+              result.current_period_start_at &&
+              result.current_period_end_at
             ? {
                 description: tOperationsUsers(
                   scheduled

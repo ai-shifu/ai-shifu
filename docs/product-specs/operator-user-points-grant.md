@@ -141,9 +141,16 @@ reserved credit, lifetime credit or notification is created at scheduling.
 The existing renewal dispatcher handles one `operator_plan_grant` event
 (type `7507`) at the current boundary. The worker rechecks the account,
 subscription and payments under lock. When the period is free it marks the
-oldest waiting gift paid, sets the actual renewal window, and runs the same
+oldest eligible gift paid, sets the actual renewal window, and runs the same
 credit grant and notification path as immediate issuance. Further gifts
 wait for the next boundary.
+
+An inactive or deleted plan, a plan with no credits, or an invalid cycle
+does not delay later gifts. The order stays unissued. Estimates skip it
+and a replay returns its original order ID with null dates. The dialog
+omits the date range. Each boundary rechecks availability. If no gift can
+be issued, the event fails for review. Restore the product configuration
+and retry the original event as described below.
 
 A renewal reminder can still open a checkout during its payment window.
 After expiry, an order with no payment attempt no longer blocks a grant.

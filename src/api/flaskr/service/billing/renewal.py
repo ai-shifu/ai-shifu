@@ -57,6 +57,7 @@ from .models import BillingOrder, BillingRenewalEvent, BillingSubscription
 from .order_sync import sync_billing_order
 from .payment_policy import is_manual_payment_provider
 from .plan_grant_schedule import (
+    eligible_plan_grant_end,
     has_unsettled_plan_payment,
     lock_plan_grant_account,
     pending_plan_grants,
@@ -561,14 +562,16 @@ def _execute_operator_plan_grant(
             _release_renewal_event(event, now=now)
             return _result_from_event("pending_payment", event)
 
-        order = gifts[0]
-        product = load_plan_product_by_bid(order.product_bid, active_only=True)
-        if product is None or (product.credit_amount or 0) <= 0:
+        # Keep unavailable orders for recovery without delaying other gifts.
+        for order in gifts:
+            end = eligible_plan_grant_end(
+                load_plan_product_by_bid(order.product_bid), start
+            )
+            if end is not None:
+                break
+        else:
             return review("operator_grant_product_unavailable")
-        end = _calculate_self_managed_billing_cycle_end_after_boundary(
-            product, cycle_boundary_at=start
-        )
-        if end is None or end <= now:
+        if end <= now:
             return review("operator_grant_invalid_period")
         order.subscription_bid = subscription.subscription_bid
         order.status = BILLING_ORDER_STATUS_PAID

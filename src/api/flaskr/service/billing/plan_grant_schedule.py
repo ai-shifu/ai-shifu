@@ -18,6 +18,7 @@ from .consts import (
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_PRODUCT_STATUS_ACTIVE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
     BILLING_RENEWAL_EVENT_TYPE_OPERATOR_PLAN_GRANT,
@@ -29,6 +30,7 @@ from .models import BillingOrder, BillingRenewalEvent
 from .order_expiry import SUBSCRIPTION_CHECKOUT_ORDER_TYPES, is_billing_order_expired
 from .payment_policy import MANUAL_PROVIDER, NATIVE_PAYMENT_PROVIDERS, STRIPE_PROVIDER
 from .preorders import is_active_preorder_order, is_preorder_order
+from .primitives import quantize_credit_amount
 from .queries import (
     extract_resolved_order_cycle_end_at,
     extract_resolved_order_cycle_start_at,
@@ -43,7 +45,7 @@ if TYPE_CHECKING:
 
     from flask import Flask
 
-    from .models import BillingSubscription
+    from .models import BillingProduct, BillingSubscription
 
 
 def lock_plan_grant_account(creator_bid: str) -> bool:
@@ -170,7 +172,22 @@ def has_unsettled_plan_payment(
     )
 
 
-def _project_cycle_end(order: BillingOrder, start: datetime) -> datetime:
+def eligible_plan_grant_end(
+    product: BillingProduct | None, start: datetime
+) -> datetime | None:
+    """Use the same catalog rules for gift previews and issuance."""
+    if (
+        product is None
+        or product.status != BILLING_PRODUCT_STATUS_ACTIVE
+        or quantize_credit_amount(product.credit_amount) <= 0
+    ):
+        return None
+    return calculate_self_managed_billing_cycle_end_after_boundary(
+        product, cycle_boundary_at=start
+    )
+
+
+def _preorder_cycle_end(order: BillingOrder, start: datetime) -> datetime:
     product = load_plan_product_by_bid(order.product_bid)
     if product is None:
         raise_error("server.billing.manualPlanGrantFailed")
@@ -219,7 +236,7 @@ def _paid_plan_end(
         # The existing worker realigns paid preorders to a replacement
         # period. Regular renewals and rewards have a fixed start instead.
         if preorder:
-            end = _project_cycle_end(order, subscription.current_period_end_at)
+            end = _preorder_cycle_end(order, subscription.current_period_end_at)
         else:
             fixed_renewal = True
         boundary = max(boundary, end)
@@ -239,7 +256,8 @@ def project_plan_grant(
     for order in pending_plan_grants(subscription.creator_bid, for_update=for_update):
         if before_order is not None and order.id >= before_order.id:
             break
-        boundary = _project_cycle_end(order, boundary)
+        product = load_plan_product_by_bid(order.product_bid)
+        boundary = eligible_plan_grant_end(product, boundary) or boundary
     return boundary, fixed_renewal
 
 
