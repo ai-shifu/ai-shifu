@@ -123,15 +123,11 @@ def test_billing_trial_constants_remain_stable() -> None:
     assert BILLING_LEGACY_NEW_CREATOR_TRIAL_PROGRAM_CODE == "new_creator_v1"
 
 
-def test_credit_usage_rate_seeds_cover_all_scenes_with_bootstrap_defaults() -> None:
-    assert len(CREDIT_USAGE_RATE_SEEDS) == 12
+def test_credit_usage_rate_seeds_cover_only_the_shared_catalog() -> None:
+    assert len(CREDIT_USAGE_RATE_SEEDS) == 4
     assert {row["provider"] for row in CREDIT_USAGE_RATE_SEEDS} == {"*"}
     assert {row["model"] for row in CREDIT_USAGE_RATE_SEEDS} == {"*"}
-    assert {row["usage_scene"] for row in CREDIT_USAGE_RATE_SEEDS} == {
-        1201,
-        1202,
-        1203,
-    }
+    assert {row["usage_scene"] for row in CREDIT_USAGE_RATE_SEEDS} == {1203}
     assert {row["billing_metric"] for row in CREDIT_USAGE_RATE_SEEDS} == {
         BILLING_METRIC_LLM_INPUT_TOKENS,
         BILLING_METRIC_LLM_CACHE_TOKENS,

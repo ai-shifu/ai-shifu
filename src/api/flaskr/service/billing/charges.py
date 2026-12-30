@@ -10,6 +10,7 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
+    USAGE_RATE_SCENE_KEY,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc
@@ -267,6 +268,20 @@ def build_usage_metric_charges(
     return []
 
 
+def _rate_scene(usage: BillUsageRecord) -> int:
+    """Quote new usage at production rates and replay legacy rows as recorded."""
+    scene = int(usage.usage_scene or 0)
+    if usage.id is None or scene == BILL_USAGE_SCENE_PROD:
+        return BILL_USAGE_SCENE_PROD
+    extra = usage.extra
+    if (
+        isinstance(extra, dict)
+        and extra.get(USAGE_RATE_SCENE_KEY) == BILL_USAGE_SCENE_PROD
+    ):
+        return BILL_USAGE_SCENE_PROD
+    return scene
+
+
 def _load_usage_rate_cached(
     *,
     usage: BillUsageRecord,
@@ -285,7 +300,7 @@ def _load_usage_rate_cached(
         int(usage.usage_type or 0),
         str(usage.provider or "").strip(),
         str(usage.model or "").strip(),
-        int(usage.usage_scene or 0),
+        _rate_scene(usage),
         int(billing_metric),
         settlement_at,
     )
@@ -380,7 +395,7 @@ def load_usage_rate(
             {provider, fallback_provider}, model_candidates
         )
         model_candidates.extend(legacy_models)
-    usage_scene = int(usage.usage_scene or 0)
+    usage_scene = _rate_scene(usage)
     rows = (
         CreditUsageRate.query.filter(
             CreditUsageRate.deleted == 0,

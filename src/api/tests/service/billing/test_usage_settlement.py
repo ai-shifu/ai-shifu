@@ -44,6 +44,7 @@ from flaskr.service.billing.settlement import (
     settle_bill_usage,
 )
 from flaskr.service.billing.wallets import persist_credit_wallet_snapshot
+from flaskr.service.metering import UsageContext, record_llm_usage, record_tts_usage
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
@@ -941,9 +942,10 @@ def test_settle_usage_matches_renamed_provider_rate_through_model_route(
         (BILL_USAGE_SCENE_PROD, Decimal("1.0000000000"), "usage-scene-prod"),
         (BILL_USAGE_SCENE_PREVIEW, Decimal("2.0000000000"), "usage-scene-preview"),
         (BILL_USAGE_SCENE_DEBUG, Decimal("3.0000000000"), "usage-scene-debug"),
+        (0, Decimal("4.0000000000"), "usage-scene-legacy-zero"),
     ],
 )
-def test_settle_usage_applies_scene_specific_rate_and_records_scene_metadata(
+def test_historical_usage_keeps_scene_specific_rate_and_metadata(
     billing_settlement_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     usage_scene: int,
@@ -991,6 +993,13 @@ def test_settle_usage_applies_scene_specific_rate_and_records_scene_metadata(
                     usage_scene=BILL_USAGE_SCENE_DEBUG,
                     credits_per_unit="3.0000000000",
                 ),
+                _create_rate(
+                    rate_bid="rate-scene-legacy-zero",
+                    usage_type=BILL_USAGE_TYPE_LLM,
+                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+                    usage_scene=0,
+                    credits_per_unit="4.0000000000",
+                ),
                 _create_usage(
                     usage_bid=usage_bid,
                     usage_type=BILL_USAGE_TYPE_LLM,
@@ -1023,6 +1032,115 @@ def test_settle_usage_applies_scene_specific_rate_and_records_scene_metadata(
             "llm_input_tokens"
         )
         assert wallet.available_credits == Decimal("10.0000000000") - expected_credits
+
+
+@pytest.mark.parametrize(
+    "scene", [BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_PROD]
+)
+@pytest.mark.parametrize("billable", [0, 1])
+def test_new_usage_shares_production_rates_without_changing_eligibility(
+    billing_settlement_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    scene: int,
+    billable: int,
+) -> None:
+    app = billing_settlement_app
+    monkeypatch.setattr(
+        "flaskr.service.metering.recorder._enqueue_usage_settlement",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "flaskr.service.billing.settlement.resolve_usage_creator_bid",
+        lambda _app, _usage: "shared-rate-owner",
+    )
+    with app.app_context():
+        wallet = _create_wallet("shared-rate-owner", "10")
+        dao.db.session.add_all(
+            [
+                wallet,
+                _create_bucket(
+                    creator_bid=wallet.creator_bid,
+                    wallet_bid=wallet.wallet_bid,
+                    bucket_bid="shared-rate-bucket",
+                    category=CREDIT_BUCKET_CATEGORY_FREE,
+                    priority=10,
+                    available_credits="10",
+                ),
+                _create_rate(
+                    rate_bid="prod-input",
+                    usage_type=BILL_USAGE_TYPE_LLM,
+                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+                    credits_per_unit="1",
+                    provider="openai",
+                    model="gpt-test",
+                ),
+                _create_rate(
+                    rate_bid="prod-chars",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
+                    credits_per_unit="2",
+                    provider="voice",
+                    model="speech",
+                ),
+                _create_rate(
+                    rate_bid="stale-preview",
+                    usage_type=BILL_USAGE_TYPE_LLM,
+                    billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+                    credits_per_unit="3",
+                    usage_scene=BILL_USAGE_SCENE_PREVIEW,
+                ),
+                _create_rate(
+                    rate_bid="stale-debug",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
+                    credits_per_unit="4",
+                    unit_size=1,
+                    usage_scene=BILL_USAGE_SCENE_DEBUG,
+                ),
+            ]
+        )
+        dao.db.session.commit()
+
+        context = UsageContext(usage_scene=scene, billable=billable)
+        llm_bid = record_llm_usage(
+            app,
+            context,
+            usage_bid="shared-input",
+            provider="openai",
+            model="gpt-test",
+            is_stream=False,
+            input=1000,
+            output=0,
+            total=1000,
+            extra={"rate_scene": BILL_USAGE_SCENE_PREVIEW},
+        )
+        tts_bid = record_tts_usage(
+            app,
+            context,
+            usage_bid="shared-speech",
+            provider="voice",
+            model="speech",
+            is_stream=False,
+            input=1000,
+            output=1000,
+            total=1000,
+            word_count=1000,
+            duration_ms=1000,
+        )
+
+        for bid, expected in [(llm_bid, 1), (tts_bid, 2)]:
+            usage = BillUsageRecord.query.filter_by(usage_bid=bid).one()
+            assert (usage.usage_scene, usage.billable) == (scene, billable)
+            result = settle_bill_usage(app, usage_bid=bid)
+            entries = CreditLedgerEntry.query.filter_by(source_bid=bid).all()
+            if billable:
+                assert result["status"] == "settled"
+                assert result["consumed_credits"] == expected
+                assert len(entries) == 1
+                assert entries[0].metadata_json["usage_scene"] == scene
+            else:
+                assert result["reason"] == "non_billable"
+                assert not entries
 
 
 def test_settle_usage_rebuilds_wallet_snapshot_from_bucket_balances(

@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
+    BILL_USAGE_SCENE_DEBUG,  # noqa: F401 - public billing scene code
+    BILL_USAGE_SCENE_PREVIEW,  # noqa: F401 - public billing scene code
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
@@ -549,47 +549,23 @@ def _seed_rate_bid(name: str) -> str:
 def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
     seeds: list[CreditUsageRateSeed] = []
     effective_from = datetime(2026, 1, 1, 0, 0, 0)
-    scene_specs = (
-        ("debug", BILL_USAGE_SCENE_DEBUG),
-        ("preview", BILL_USAGE_SCENE_PREVIEW),
-        ("production", BILL_USAGE_SCENE_PROD),
-    )
     llm_metrics = (
         ("input", BILLING_METRIC_LLM_INPUT_TOKENS),
         ("cache", BILLING_METRIC_LLM_CACHE_TOKENS),
         ("output", BILLING_METRIC_LLM_OUTPUT_TOKENS),
     )
-    for scene_name, usage_scene in scene_specs:
-        for metric_name, billing_metric in llm_metrics:
-            seeds.append(
-                CreditUsageRateSeed(
-                    rate_bid=_seed_rate_bid(
-                        f"credit-rate-llm-{scene_name}-{metric_name}-default"
-                    ),
-                    usage_type=BILL_USAGE_TYPE_LLM,
-                    provider="*",
-                    model="*",
-                    usage_scene=usage_scene,
-                    billing_metric=billing_metric,
-                    unit_size=1000,
-                    credits_per_unit=Decimal("0.0000000000"),
-                    rounding_mode=CREDIT_ROUNDING_MODE_CEIL,
-                    effective_from=effective_from,
-                    effective_to=None,
-                    status=CREDIT_USAGE_RATE_STATUS_ACTIVE,
-                )
-            )
+    for metric_name, billing_metric in llm_metrics:
         seeds.append(
             CreditUsageRateSeed(
                 rate_bid=_seed_rate_bid(
-                    f"credit-rate-tts-{scene_name}-request-default"
+                    f"credit-rate-llm-production-{metric_name}-default"
                 ),
-                usage_type=BILL_USAGE_TYPE_TTS,
+                usage_type=BILL_USAGE_TYPE_LLM,
                 provider="*",
                 model="*",
-                usage_scene=usage_scene,
-                billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
-                unit_size=1,
+                usage_scene=BILL_USAGE_SCENE_PROD,
+                billing_metric=billing_metric,
+                unit_size=1000,
                 credits_per_unit=Decimal("0.0000000000"),
                 rounding_mode=CREDIT_ROUNDING_MODE_CEIL,
                 effective_from=effective_from,
@@ -597,6 +573,22 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
                 status=CREDIT_USAGE_RATE_STATUS_ACTIVE,
             )
         )
+    seeds.append(
+        CreditUsageRateSeed(
+            rate_bid=_seed_rate_bid("credit-rate-tts-production-request-default"),
+            usage_type=BILL_USAGE_TYPE_TTS,
+            provider="*",
+            model="*",
+            usage_scene=BILL_USAGE_SCENE_PROD,
+            billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
+            unit_size=1,
+            credits_per_unit=Decimal("0.0000000000"),
+            rounding_mode=CREDIT_ROUNDING_MODE_CEIL,
+            effective_from=effective_from,
+            effective_to=None,
+            status=CREDIT_USAGE_RATE_STATUS_ACTIVE,
+        )
+    )
     return tuple(seeds)
 
 

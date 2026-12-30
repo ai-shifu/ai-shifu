@@ -68,7 +68,7 @@
     "baselineUnitCost": "Per-token baseline",
     "effectScope": "Effective Scope",
     "fixedBaseline": "This is a fixed global baseline and does not change with the default model or model multiplier updates.",
-    "futureOnly": "Only future usage is affected. Historical bills are not recalculated.",
+    "futureOnly": "A model’s new rate applies to future billable usage across all scenarios. Past bills are not recalculated.",
     "intro": "Fixed reference values used to calculate credit consumption multipliers, for operations review only.",
     "tooltipAriaLabel": "View rate reference",
     "ttsFactor": "TTS character conversion factor"

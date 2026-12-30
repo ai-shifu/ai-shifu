@@ -8,7 +8,9 @@ from decimal import Decimal
 import pytest
 from flaskr.api.llm import model_selection
 from flaskr.dao import db
+from flaskr.dao.uow import unit_of_work
 from flaskr.service.billing import rate_references
+from flaskr.service.billing.charges import build_usage_metric_charges
 from flaskr.service.billing.consts import (
     BILLING_METRIC_LLM_CACHE_TOKENS,
     BILLING_METRIC_LLM_INPUT_TOKENS,
@@ -22,10 +24,13 @@ from flaskr.service.billing.models import CreditUsageRate
 from flaskr.service.common import credit_rate_references
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
+from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_operations import config_rates
 from sqlalchemy import event
 
@@ -38,6 +43,7 @@ def _credit_rate(
     credits_per_unit: str,
     unit_size: int = 1,
     usage_type: int = BILL_USAGE_TYPE_LLM,
+    usage_scene: int = BILL_USAGE_SCENE_PROD,
     provider: str = "qwen",
     effective_from: datetime = datetime(2026, 1, 1, 0, 0, 0),
     effective_to: datetime | None = None,
@@ -49,7 +55,7 @@ def _credit_rate(
         usage_type=usage_type,
         provider=provider,
         model=model,
-        usage_scene=BILL_USAGE_SCENE_PROD,
+        usage_scene=usage_scene,
         billing_metric=metric,
         unit_size=unit_size,
         credits_per_unit=Decimal(credits_per_unit),
@@ -238,6 +244,67 @@ def test_update_llm_rate_uses_rate_model_and_keeps_metric_ratios(
 
         db.session.query(CreditUsageRate).delete()
         db.session.commit()
+
+
+def test_operator_rate_change_prices_all_scenes_at_the_usage_time(
+    monkeypatch: pytest.MonkeyPatch, app: object
+) -> None:
+    change_at = datetime(2026, 7, 20, 13, 30, 43)
+    monkeypatch.setattr(config_rates, "now_utc", lambda: change_at)
+    monkeypatch.setattr(credit_rate_references, "get_config", lambda *_: "3000")
+    model = "shared-rate-test"
+    scenes = (BILL_USAGE_SCENE_PROD, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_DEBUG)
+    prices = {
+        BILLING_METRIC_LLM_INPUT_TOKENS: "2",
+        BILLING_METRIC_LLM_CACHE_TOKENS: "1",
+        BILLING_METRIC_LLM_OUTPUT_TOKENS: "6",
+    }
+    with app.app_context(), unit_of_work(discard=True):
+        db.session.add_all(
+            _credit_rate(
+                rate_bid=f"shared-{scene}-{metric}",
+                provider="dashscope",
+                model=model,
+                usage_scene=scene,
+                metric=metric,
+                credits_per_unit=price if scene == BILL_USAGE_SCENE_PROD else "99",
+            )
+            for scene in scenes
+            for metric, price in prices.items()
+        )
+        db.session.flush()
+        config_rates.update_operator_rate_config(
+            app,
+            payload={
+                "usage_type": "llm",
+                "provider": "dashscope",
+                "model": model,
+                "billing_metric": "llm_output_tokens",
+                "credits_per_unit": 12,
+            },
+            operator_user_bid="operator-test",
+        )
+        db.session.flush()
+
+        # Three uncached inputs, two cached inputs and two output tokens.
+        for scene in scenes:
+            usage = BillUsageRecord(
+                usage_type=BILL_USAGE_TYPE_LLM,
+                provider="dashscope",
+                model=model,
+                usage_scene=scene,
+                input=5,
+                input_cache=2,
+                output=2,
+            )
+            for at, expected in (
+                (change_at - timedelta(seconds=1), (6, 2, 12)),
+                (change_at, (12, 4, 24)),
+            ):
+                charges = build_usage_metric_charges(usage, settlement_at=at)
+                actual = {c.billing_metric: c.consumed_credits for c in charges}
+                assert actual == dict(zip(prices, expected, strict=True))
+                assert usage.usage_scene == scene
 
 
 def test_update_db_only_llm_alias_only_supersedes_explicit_alias(
@@ -982,6 +1049,22 @@ def test_create_only_tts_allows_empty_default_model(
         assert row.provider == "custom-tts"
         assert row.model == ""
         assert row.billing_metric == BILLING_METRIC_TTS_OUTPUT_CHARS
+
+        for scene in (
+            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_PREVIEW,
+            BILL_USAGE_SCENE_PROD,
+        ):
+            usage = BillUsageRecord(
+                usage_type=BILL_USAGE_TYPE_TTS,
+                provider="custom-tts",
+                model="",
+                usage_scene=scene,
+                output=1,
+            )
+            (charge,) = build_usage_metric_charges(usage, settlement_at=fixed_now)
+            assert charge.billing_metric == BILLING_METRIC_TTS_OUTPUT_CHARS
+            assert charge.credits_per_unit == row.credits_per_unit
 
         db.session.query(CreditUsageRate).delete()
         db.session.commit()

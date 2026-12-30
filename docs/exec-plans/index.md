@@ -56,6 +56,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [老带新邀请奖励实施计划](./active/referral-invitation-rewards.md)
 - [Remove Ping++](./active/remove-pingxx.md)
 - [Ruff rule minimization](./active/ruff-rule-minimization.md)
+- [Shared model pricing](./active/shared-model-pricing.md)
 - [Skill Channel Analytics Through Umami](./active/skill-platform-attribution.md)
 - [Account-linked Skill request pageviews](./active/skill-request-analytics.md)
 - [Tab hint completion in MarkdownFlow interactions](./active/tab-placeholder-completion.md)

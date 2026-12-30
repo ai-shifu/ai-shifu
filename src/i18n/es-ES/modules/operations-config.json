@@ -68,7 +68,7 @@
     "baselineUnitCost": "Referencia por token",
     "effectScope": "Ámbito de aplicación",
     "fixedBaseline": "Esta referencia es fija y global; no cambia al actualizar el modelo predeterminado ni los multiplicadores de modelos.",
-    "futureOnly": "Solo afecta al uso futuro. Las facturas anteriores no se recalculan.",
+    "futureOnly": "La nueva tarifa del modelo se aplica al uso facturable futuro en todos los escenarios. Las facturas anteriores no se recalculan.",
     "intro": "Valores de referencia fijos para calcular los multiplicadores de consumo de créditos. Úsalos para revisar la configuración operativa.",
     "tooltipAriaLabel": "Ver referencia de tarifas",
     "ttsFactor": "Factor de conversión de caracteres de TTS"

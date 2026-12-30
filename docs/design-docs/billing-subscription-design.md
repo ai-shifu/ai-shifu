@@ -590,28 +590,29 @@ v1 冻结 bucket 规则：
 
 本表职责与边界：
 
-- LLM 默认要求同一 provider/model/scene 至少配置三条 metric：`7451/7452/7453`
+- 同一个 provider/model 只维护一套 `production(1203)` 费率。LLM 需要配置 `7451/7452/7453` 三条 metric。
 - TTS 默认只启用一种主 metric：`7454` 或 `7455`
 - 如果找不到精确 model，可按 `model="*"` 或 `provider="*"` fallback
 - 当前 bootstrap seed 使用 `provider="*"`、`model="*"` 的 wildcard 费率，并先以 `0.0000000000` 占位；待费率规则冻结后替换为正式值
 
-v1 冻结 scene/provider/model/metric 矩阵：
+计价场景与使用场景
 
-- 三个计费 scene 固定全部进入 creator billing：`production(1203)`、`preview(1202)`、`debug(1201)` 都允许 admission 和 settlement，不再存在“debug 固定免计费”的常量例外
-- LLM 费率矩阵固定为每个 scene 都需要 3 个独立 metric：
+- 新的 LLM 和 TTS 用量按产生时间查找当时生效的 PROD 费率。运营后台只维护 PROD，新增、编辑和停用对所有场景的后续用量同时生效。估价也使用这套费率。
+- `bill_usage.usage_scene`、账本元数据和日报保留实际场景。准入、付款主体、`billable`、状态和分段规则保持不变，免计费用量继续免扣。
+- 记录器为新的非正式场景用量写入 `extra.rate_scene=1203`，调用方不能指定价目。旧记录没有该标记，延迟结算和重建日报仍按原场景、原发生时间匹配。保留历史费率和账单。
+- 未命中 PROD 专属费率时，仅在 PROD 价目内按原有规则回退。
+
+- LLM 分三项计价
   - `7451=llm_input_tokens`
   - `7452=llm_cache_tokens`
   - `7453=llm_output_tokens`
-- TTS 费率矩阵固定为每个 scene 只启用 1 个主扣费 metric，结算优先级固定为：
+- TTS 只启用一个主扣费 metric，依次匹配以下项目
   - 先尝试 `7454=tts_request_count`
-  - 若当前 scene/provider/model 没有激活的 `tts_request_count` 费率，再回退到 `7455=tts_output_chars`
+  - 若该 provider/model 没有激活的 `tts_request_count` 费率，再回退到 `7455=tts_output_chars`
   - 若仍未命中，再回退到 `7456=tts_input_chars`
   - 单条 TTS usage 最终只允许落 1 个主 metric，避免按次和按字数重复计费
 - provider/model 的费率匹配优先级固定为：`provider=exact + model=exact` > `provider=exact + model=*` > `provider=* + model=exact` > `provider=* + model=*`
-- 当前批次的 bootstrap seed 继续为每个 scene 预置 wildcard 默认行：
-  - LLM：每个 scene 3 条 `*/*` 默认 rate
-  - TTS：每个 scene 1 条 `tts_request_count` 的 `*/*` 默认 rate
-- v1 允许按 provider/model 增加精确覆盖费率，但不新增 scene 级特殊结算逻辑；`production`、`preview`、`debug` 仅通过 `credit_usage_rates` 配置差异体现成本差异
+- 新库仅为 PROD 预置三条 LLM 通配费率和一条 TTS 按次通配费率，沿用原 PROD 费率 ID。
 
 ### 3.8 `bill_renewal_events`
 
