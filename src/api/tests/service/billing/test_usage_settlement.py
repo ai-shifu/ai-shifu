@@ -1295,8 +1295,20 @@ def test_historical_tts_distinguishes_free_requests_from_zero_characters(
         assert row.consumed_credits == 0
 
 
-def test_historical_tts_skips_zero_output_before_charging_input(
+@pytest.mark.parametrize(
+    ("output", "output_price", "expected_metric", "expected_credits"),
+    [
+        (0, "1", BILLING_METRIC_TTS_INPUT_CHARS, 1),
+        (1000, "0", BILLING_METRIC_TTS_OUTPUT_CHARS, 0),
+        (1000, "0.0000000001", BILLING_METRIC_TTS_OUTPUT_CHARS, 0),
+    ],
+)
+def test_tts_skips_empty_output_but_respects_free_output(
     billing_settlement_app: Flask,
+    output: int,
+    output_price: str,
+    expected_metric: int,
+    expected_credits: int,
 ) -> None:
     with billing_settlement_app.app_context():
         for metric in (BILLING_METRIC_TTS_OUTPUT_CHARS, BILLING_METRIC_TTS_INPUT_CHARS):
@@ -1305,24 +1317,26 @@ def test_historical_tts_skips_zero_output_before_charging_input(
                     rate_bid=f"voice-{metric}",
                     usage_type=BILL_USAGE_TYPE_TTS,
                     billing_metric=metric,
-                    credits_per_unit="1",
+                    credits_per_unit=output_price
+                    if metric == BILLING_METRIC_TTS_OUTPUT_CHARS
+                    else "1",
                 )
             )
         usage = _create_usage(
-            usage_bid="input-only",
+            usage_bid="speech-output",
             usage_type=BILL_USAGE_TYPE_TTS,
             provider="voice",
             model="speech",
             input_value=1000,
             input_cache=0,
-            output=0,
+            output=output,
             total=1000,
         )
         dao.db.session.add(usage)
         dao.db.session.flush()
         (charge,) = build_usage_metric_charges(usage, settlement_at=usage.created_at)
-        assert charge.billing_metric == BILLING_METRIC_TTS_INPUT_CHARS
-        assert charge.consumed_credits == 1
+        assert charge.billing_metric == expected_metric
+        assert charge.consumed_credits == expected_credits
 
 
 def test_tts_uses_the_free_seed_until_the_character_price_takes_effect(

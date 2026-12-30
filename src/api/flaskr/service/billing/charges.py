@@ -40,6 +40,8 @@ from .rate_references import legacy_llm_rate_aliases, resolve_llm_rate_identity
 if TYPE_CHECKING:
     from datetime import datetime
 
+    _RateCache = dict[tuple[int, str, str, int, datetime], CreditUsageRate | None]
+
 _ZERO = Decimal(0)
 
 
@@ -228,6 +230,7 @@ def build_usage_metric_charges(
     usage: BillUsageRecord,
     *,
     settlement_at: datetime,
+    rate_cache: _RateCache | None = None,
 ) -> list[UsageMetricCharge]:
     """Price recorded usage and estimates against the same effective windows."""
     amounts = usage_metric_amounts(usage)
@@ -239,6 +242,7 @@ def build_usage_metric_charges(
                 billing_metric=metric,
                 raw_amount=amount,
                 settlement_at=settlement_at,
+                rate_cache=rate_cache,
             )
             if charge is not None:
                 charges.append(charge)
@@ -246,10 +250,11 @@ def build_usage_metric_charges(
 
     if int(usage.usage_type or 0) == BILL_USAGE_TYPE_TTS:
         request = None
-        rate = load_usage_rate(
+        rate = _load_usage_rate_cached(
             usage=usage,
             billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
             settlement_at=settlement_at,
+            rate_cache=rate_cache,
         )
         if rate is not None:
             request = _charge_for_rate(rate, BILLING_METRIC_TTS_REQUEST_COUNT, 1)
@@ -268,6 +273,7 @@ def build_usage_metric_charges(
                 billing_metric=metric,
                 raw_amount=amounts[metric],
                 settlement_at=settlement_at,
+                rate_cache=rate_cache,
             )
             if charge is not None:
                 return [charge]
@@ -281,8 +287,7 @@ def _load_usage_rate_cached(
     usage: BillUsageRecord,
     billing_metric: int,
     settlement_at: datetime,
-    rate_cache: dict[tuple[int, str, str, int, datetime], CreditUsageRate | None]
-    | None = None,
+    rate_cache: _RateCache | None = None,
 ) -> CreditUsageRate | None:
     if rate_cache is None:
         return load_usage_rate(
@@ -312,8 +317,7 @@ def build_metric_charge(
     billing_metric: int,
     raw_amount: int,
     settlement_at: datetime,
-    rate_cache: dict[tuple[int, str, str, int, datetime], CreditUsageRate | None]
-    | None = None,
+    rate_cache: _RateCache | None = None,
 ) -> UsageMetricCharge | None:
     """Build metric charge."""
     if raw_amount <= 0:
@@ -460,8 +464,7 @@ def resolve_credit_multiplier_label(
     model: str,
     settlement_at: datetime | None = None,
     billing_metrics: tuple[int, ...] | None = None,
-    rate_cache: dict[tuple[int, str, str, int, datetime], CreditUsageRate | None]
-    | None = None,
+    rate_cache: _RateCache | None = None,
 ) -> str | None:
     """Resolve credit multiplier label."""
     metrics = billing_metrics or _USAGE_TYPE_RATE_METRICS.get(int(usage_type or 0), ())

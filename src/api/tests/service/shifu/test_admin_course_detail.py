@@ -11,12 +11,14 @@ from flaskr.dao import db
 from flaskr.service.billing.consts import (
     BILLING_METRIC_LLM_INPUT_TOKENS,
     BILLING_METRIC_LLM_OUTPUT_TOKENS,
+    BILLING_METRIC_TTS_INPUT_CHARS,
     BILLING_METRIC_TTS_OUTPUT_CHARS,
     BILLING_METRIC_TTS_REQUEST_COUNT,
     CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
     CREDIT_ROUNDING_MODE_CEIL,
     CREDIT_SOURCE_TYPE_USAGE,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
+    TTS_REQUEST_SEED_BID,
 )
 from flaskr.service.billing.models import CreditLedgerEntry, CreditUsageRate
 from flaskr.service.common.models import ERROR_CODE, AppError
@@ -1090,8 +1092,23 @@ def test_admin_operation_course_detail_route_returns_latest_detail(
     ]
 
 
+@pytest.mark.parametrize(
+    ("request_price", "output_price", "tts_range", "listen_range"),
+    [
+        pytest.param(None, "1", (27, 33), (74, 118), id="seed-defers-to-output"),
+        pytest.param("0", "1", (0, 0), (47, 85), id="free-request"),
+        pytest.param(None, "0", (0, 0), (47, 85), id="free-output-before-paid-input"),
+        pytest.param("2", "1", (4, 4), (51, 89), id="one-request-per-lesson"),
+    ],
+)
 def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
-    app: object, test_client: object, monkeypatch: object
+    app: object,
+    test_client: object,
+    monkeypatch: pytest.MonkeyPatch,
+    request_price: str | None,
+    output_price: str,
+    tts_range: tuple[int, int],
+    listen_range: tuple[int, int],
 ) -> None:
     monkeypatch.setattr(
         "flaskr.service.shifu.admin_operations.courses_credit_estimate.get_current_models",
@@ -1223,23 +1240,29 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
             effective_from=datetime(2026, 1, 1, 0, 0, 0),
         )
         _seed_credit_usage_rate(
-            rate_bid="rate-tts-minimax-request",
+            rate_bid=TTS_REQUEST_SEED_BID,
             usage_type=BILL_USAGE_TYPE_TTS,
-            provider="minimax",
-            model="speech-test",
+            provider="*",
+            model="*",
             billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
             credits_per_unit="0",
             effective_from=datetime(2026, 1, 1, 0, 0, 0),
         )
-        _seed_credit_usage_rate(
-            rate_bid="rate-tts-minimax-output",
-            usage_type=BILL_USAGE_TYPE_TTS,
-            provider="minimax",
-            model="speech-test",
-            billing_metric=BILLING_METRIC_TTS_OUTPUT_CHARS,
-            credits_per_unit="1",
-            effective_from=datetime(2026, 1, 1, 0, 0, 0),
-        )
+        for metric, price in (
+            (BILLING_METRIC_TTS_REQUEST_COUNT, request_price),
+            (BILLING_METRIC_TTS_OUTPUT_CHARS, output_price),
+            (BILLING_METRIC_TTS_INPUT_CHARS, "1"),
+        ):
+            if price is not None:
+                _seed_credit_usage_rate(
+                    rate_bid=f"rate-tts-minimax-{metric}",
+                    usage_type=BILL_USAGE_TYPE_TTS,
+                    provider="minimax",
+                    model="speech-test",
+                    billing_metric=metric,
+                    credits_per_unit=price,
+                    effective_from=datetime(2026, 1, 1, 0, 0, 0),
+                )
         db.session.commit()
 
     payload = get_ok(test_client, f"{COURSE_URL}/detail")
@@ -1251,8 +1274,7 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
     assert estimate["classroom"]["min"] == 47
     assert estimate["classroom"]["max"] == 85
     assert estimate["listen"]["enabled"] is False
-    assert estimate["listen"]["min"] == 74
-    assert estimate["listen"]["max"] == 118
+    assert (estimate["listen"]["min"], estimate["listen"]["max"]) == listen_range
     assert estimate["listen"]["llm"] == {
         "min": 47,
         "max": 85,
@@ -1261,8 +1283,8 @@ def test_admin_operation_course_detail_estimates_credit_cost_by_learning_mode(
         "multiplier": "3x",
     }
     assert estimate["listen"]["tts"] == {
-        "min": 27,
-        "max": 33,
+        "min": tts_range[0],
+        "max": tts_range[1],
         "model": "speech-test",
         "model_label": "MiniMax Speech Test",
         "multiplier": "3x",
