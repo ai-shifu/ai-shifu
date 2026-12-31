@@ -739,7 +739,8 @@
       "checkoutLoading": "Die Kasse öffnen...",
       "choosePlan": "Plan auswählen",
       "cycleSwitchDisabled": "Rechnungszyklusänderung nicht verfügbar",
-      "viewMonthly": "Monatsplan anzeigen"
+      "viewMonthly": "Monatsplan anzeigen",
+      "waitingPlanUpgradeDisabled": "Upgrade nicht möglich, solange ein Tarif wartet"
     },
     "annualSavings": "Sparen Sie {amount} pro Jahr im Vergleich zur monatlichen Abrechnung",
     "monthlyOnly": "Nur monatlich",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "Downgrade vorbestellen",
       "preorderProviderUnsupportedTooltip": "Paketvorbestellung ist nur für den aktuellen selbst verwalteten Zahlungskanal verfügbar.",
       "preorderRenewal": "Verlängerung im Voraus bezahlen",
+      "preorderUnavailableTooltip": "Ein Tarif kann nicht vorbestellt werden, solange dieses Abo zum Periodenende ausläuft oder nicht aktiv ist.",
       "preorderUpgrade": "Upgrade vorbestellen",
       "subscribeNow": "Jetzt abonnieren",
       "upgradeNow": "Jetzt upgraden"

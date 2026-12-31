@@ -157,6 +157,8 @@ jest.mock('react-i18next', () => ({
         'module.billing.package.actions.monthlySwitchDisabled':
           'Monthly billing unavailable',
         'module.billing.package.actions.upgradeNow': 'Upgrade now',
+        'module.billing.globalPricing.actions.waitingPlanUpgradeDisabled':
+          'Upgrade unavailable while a plan is waiting',
         'module.billing.package.campaign.discountBadge': 'Discounted price',
         'module.billing.package.campaign.paymentOnly':
           'The offer applies only to this payment.',
@@ -972,6 +974,45 @@ describe('GlobalBillingPricing', () => {
     expect(mockOpenBillingCheckoutUrl).toHaveBeenCalledWith(
       'https://checkout.stripe.test/upgrade',
     );
+  });
+
+  test('offers no Stripe upgrade over a plan that waits on a platform-managed subscription', async () => {
+    const user = userEvent.setup();
+    mockBillingSubscription = {
+      subscription_bid: 'sub-growth-monthly',
+      product_bid: `bid-${GLOBAL_BILLING_PRODUCT_CODES.growthMonthly}`,
+      product_code: GLOBAL_BILLING_PRODUCT_CODES.growthMonthly,
+      status: 'active',
+      billing_provider: 'manual',
+      current_period_start_at: null,
+      current_period_end_at: null,
+      grace_period_end_at: null,
+      cancel_at_period_end: false,
+      next_product_bid: `bid-${GLOBAL_BILLING_PRODUCT_CODES.growthMonthly}`,
+      last_renewed_at: null,
+      last_failed_at: null,
+    };
+    mockBillingOverview = {
+      subscription: mockBillingSubscription,
+    };
+    renderPricing();
+
+    await screen.findByTestId('global-plan-growth');
+    await act(async () => {
+      await user.click(screen.getByRole('tab', { name: 'Monthly Plans' }));
+    });
+
+    const business = within(
+      screen.getByTestId('global-plan-business'),
+    ).getByRole('button', {
+      name: 'Upgrade unavailable while a plan is waiting',
+    });
+    expect(business).toBeDisabled();
+    await act(async () => {
+      await user.click(business);
+    });
+    expect(mockCheckoutSubscription).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   test('keeps the existing missing-redirect handling for an immediate paid response', async () => {

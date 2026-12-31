@@ -46,6 +46,7 @@ from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing.renewal_execution_test_helpers import (
     create_credit_bucket,
     create_credit_wallet,
+    create_renewal_event,
     self_managed_cycle_end,
     self_managed_cycle_end_after_boundary,
 )
@@ -165,10 +166,15 @@ def _stack_plan(
     origin: dict[str, object],
     *,
     paid_minutes_ago: int,
+    quoted_window: tuple[datetime, datetime] | None = None,
 ) -> None:
-    """Pay a plan order placed behind everything the creator already holds."""
+    """Pay a plan order placed behind everything the creator already holds.
+
+    ``quoted_window`` is the cycle a checkout stored when it was opened, for
+    an order that is paid after the queue has grown.
+    """
     product = BillingProduct.query.filter_by(product_bid=product_bid).one()
-    window = resolve_stacked_plan_window(_subscription(), product)
+    window = quoted_window or resolve_stacked_plan_window(_subscription(), product)
     assert window is not None
     paid_at = now_utc() - timedelta(minutes=paid_minutes_ago)
     order = make_billing_order(
@@ -508,6 +514,123 @@ def test_queued_plans_start_one_after_the_other(
     assert "preorder_order_bid" not in subscription.metadata_json
     assert load_queued_plan_orders(subscription) == []
     assert resolve_plan_queue_tail(subscription) == second_end
+
+
+def test_a_plan_paid_after_its_quote_joins_behind_the_plans_already_waiting(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
+    monthly = BillingProduct.query.filter_by(product_bid=MONTHLY).one()
+    # The checkout is opened while nothing waits, so it is quoted the first
+    # place in the queue.
+    quote = resolve_stacked_plan_window(_subscription(), monthly)
+    assert quote is not None
+    assert quote[0] == period_end
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-reward-1",
+        MONTHLY_PRO,
+        REFERRAL_REWARD,
+        paid_minutes_ago=30,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-reward-2",
+        MONTHLY_PRO,
+        REFERRAL_REWARD,
+        paid_minutes_ago=20,
+    )
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+    third_end = self_managed_cycle_end_after_boundary(second_end)
+    assert _window("bill-queue-reward-2") == (first_end, second_end)
+
+    # Two rewards joined before the checkout is paid.
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-late",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=10,
+        quoted_window=quote,
+    )
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    assert [row.bill_order_bid for row in load_queued_plan_orders(subscription)] == [
+        "bill-queue-reward-1",
+        "bill-queue-reward-2",
+        "bill-queue-late",
+    ]
+    # The plans that were waiting keep their cycles; the late one is last.
+    assert _window("bill-queue-reward-1") == (period_end, first_end)
+    assert _window("bill-queue-reward-2") == (first_end, second_end)
+    assert _window("bill-queue-late") == (second_end, third_end)
+    assert _grant("bill-queue-late").consumable_from == second_end
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-reward-1"
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [BILLING_RENEWAL_EVENT_TYPE_EXPIRE, BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE],
+    ids=["expire-event", "downgrade-event"],
+)
+def test_an_event_of_a_period_end_that_has_moved_starts_and_expires_nothing(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    event_type: int,
+) -> None:
+    old_period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=old_period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-waiting",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=20,
+    )
+    # A plan that starts now extends the period past its old end.
+    paid_at = _start_plan_now(billing_renewal_app, "bill-queue-upgrade", MONTHLY_PRO)
+    new_period_end = self_managed_cycle_end(paid_at)
+    assert new_period_end > old_period_end
+    waiting_window = _window("bill-queue-waiting")
+    assert waiting_window[0] == new_period_end
+    # A worker had claimed the event of the old end before the period moved,
+    # so rescheduling could not cancel it.
+    dao.db.session.add(
+        create_renewal_event(
+            "renewal-plan-queue-stale",
+            SUBSCRIPTION,
+            CREATOR,
+            event_type=event_type,
+            scheduled_at=old_period_end,
+        )
+    )
+    dao.db.session.commit()
+    monkeypatch.setattr(
+        billing_renewal, "now_utc", lambda: old_period_end + timedelta(seconds=2)
+    )
+
+    payload = run_billing_renewal_event(
+        billing_renewal_app, renewal_event_bid="renewal-plan-queue-stale"
+    )
+
+    assert payload.status == "already_applied"
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    # The plan that started now still runs, and the waiting plan still waits.
+    assert subscription.status == BILLING_SUBSCRIPTION_STATUS_ACTIVE
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.current_period_end_at == new_period_end
+    assert _window("bill-queue-waiting") == waiting_window
+    assert _grant("bill-queue-waiting").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+    assert wallet.available_credits == RUNNING_CREDITS + MONTHLY_PRO_CREDITS
+    assert subscription.next_product_bid == MONTHLY
 
 
 @pytest.mark.parametrize(

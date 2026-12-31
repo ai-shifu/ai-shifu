@@ -434,7 +434,7 @@
       "deferredHint": "Offrez gratuitement une période. Elle commence après les forfaits que l’utilisateur détient déjà, et ses crédits sont versés à son activation.",
       "immediate": "Immédiatement",
       "immediateHint": "Le nouveau forfait prend effet maintenant. Les crédits restants restent valables jusqu’à la fin du nouveau forfait. La période se termine à la plus tardive des deux échéances, et les forfaits déjà en attente commencent ensuite.",
-      "immediateOnly": "Cet abonnement prend fin avec la période en cours : aucun forfait ne peut être placé à sa suite. Pour en attribuer un, choisissez l’activation immédiate.",
+      "immediateOnly": "Aucun forfait ne peut être placé à la suite de cet abonnement. Pour en attribuer un, choisissez l’activation immédiate.",
       "packageName": "Nom du forfait",
       "preorderTitle": "Précommande gratuite du forfait confirmée",
       "product": "Forfait",

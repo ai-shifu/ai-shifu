@@ -58,6 +58,8 @@ export type BillingQrCheckoutState = {
 type UseBillingCheckoutOptions = {
   // Reloads what a finished payment changes: overview, catalog and wallet.
   refreshBillingData: () => Promise<void>;
+  // A plan already waits behind the running one.
+  hasWaitingPlan?: boolean;
 };
 
 // The domestic checkout from a chosen product to a settled order: the
@@ -65,6 +67,7 @@ type UseBillingCheckoutOptions = {
 // polling, and the analytics of each step.
 export function useBillingCheckout({
   refreshBillingData,
+  hasWaitingPlan = false,
 }: UseBillingCheckoutOptions) {
   const { t } = useTranslation();
   const { trackEvent } = useTracking();
@@ -335,7 +338,9 @@ export function useBillingCheckout({
             resolveBillingProductPayableAmount(checkoutTarget.product),
           billingOrderBid: result.bill_order_bid,
           currency: result.currency || checkoutTarget.product.currency,
-          description: t(resolveCheckoutDescriptionKey(checkoutTarget, false)),
+          description: t(
+            resolveCheckoutDescriptionKey(checkoutTarget, hasWaitingPlan),
+          ),
           expiresInSeconds: result.expires_in_seconds,
           productName: resolveBillingProductTitle(t, checkoutTarget.product),
           provider: resolvedProvider,

@@ -434,7 +434,7 @@
       "deferredHint": "Concede gratis un período. Empieza después de los planes que el usuario ya tiene, y sus créditos se añadirán al activarse.",
       "immediate": "De inmediato",
       "immediateHint": "El nuevo plan comienza ahora. Los créditos restantes siguen siendo válidos hasta que termine el nuevo plan. El periodo termina en la más tardía de las dos fechas, y los planes en espera empiezan después.",
-      "immediateOnly": "Esta suscripción termina con el periodo actual, por lo que no se puede poner un plan a continuación. Para conceder uno, elige la activación inmediata.",
+      "immediateOnly": "No se puede poner un plan a continuación de esta suscripción. Para conceder uno, elige la activación inmediata.",
       "packageName": "Nombre del plan",
       "preorderTitle": "Reserva gratuita del plan confirmada",
       "product": "Plan",

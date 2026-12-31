@@ -739,7 +739,8 @@
       "checkoutLoading": "Abriendo la página de pago...",
       "choosePlan": "Elegir el plan",
       "cycleSwitchDisabled": "Cambio de ciclo de facturación no disponible",
-      "viewMonthly": "Ver plan mensual"
+      "viewMonthly": "Ver plan mensual",
+      "waitingPlanUpgradeDisabled": "Mejora no disponible mientras haya un plan en espera"
     },
     "annualSavings": "Ahorra {amount} al año frente al pago mensual",
     "monthlyOnly": "Solo pago mensual",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "Programar cambio a un plan inferior",
       "preorderProviderUnsupportedTooltip": "La compra anticipada de planes solo está disponible con el canal de pago autogestionado actual.",
       "preorderRenewal": "Pagar la renovación por adelantado",
+      "preorderUnavailableTooltip": "No se puede reservar un plan mientras esta suscripción esté programada para terminar o no esté activa.",
       "preorderUpgrade": "Reservar mejora",
       "subscribeNow": "Suscribirse ahora",
       "upgradeNow": "Cambiar a un plan superior"

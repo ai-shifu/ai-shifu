@@ -54,6 +54,7 @@ from .preorders import (
 )
 from .preorders import preorder_state as _preorder_state
 from .primitives import normalize_bid as _normalize_bid
+from .primitives import normalize_mysql_datetime as _normalize_mysql_datetime
 from .queries import (
     extract_resolved_order_cycle_start_at as _extract_resolved_order_cycle_start_at,
 )
@@ -487,6 +488,27 @@ def _execute_cancel_effective(
         return _result_from_event("applied", event, subscription_status="canceled")
 
 
+def _boundary_has_moved(
+    subscription: BillingSubscription,
+    boundary_at: datetime | None,
+) -> bool:
+    """Tell whether the running period now ends after the boundary of an event.
+
+    A plan that starts now can extend the period after the event of the old
+    period end was claimed. That event is stale: the period it was to end is
+    still running, and the plans behind it wait for the new end.
+    """
+    period_end_at = subscription.current_period_end_at
+    return (
+        boundary_at is not None
+        and period_end_at is not None
+        # Event times are stored to the second, so both sides are compared
+        # at that precision.
+        and _normalize_mysql_datetime(period_end_at)
+        > _normalize_mysql_datetime(boundary_at)
+    )
+
+
 def _start_next_paid_plan(
     app: Flask,
     event: BillingRenewalEvent,
@@ -584,6 +606,17 @@ def _execute_expire_subscription(
                 ),
             )
 
+        if _boundary_has_moved(subscription, boundary_at):
+            _complete_renewal_event(event, now=now)
+            return _result_from_event(
+                "already_applied",
+                event,
+                subscription_status=BILLING_SUBSCRIPTION_STATUS_LABELS.get(
+                    int(subscription.status or 0),
+                    "active",
+                ),
+            )
+
         started = _start_next_paid_plan(
             app,
             event,
@@ -628,13 +661,20 @@ def _execute_downgrade_effective(
             rechain_queued_plan_orders(app, subscription)
         next_product_bid = _normalize_bid(subscription.next_product_bid)
         if not next_product_bid or (
-            # The expire event of the same boundary already moved the
-            # subscription to its next plan; what is named now waits for the
-            # following boundary.
             queue_owns_next_plan
-            and boundary_at is not None
-            and subscription.current_period_start_at is not None
-            and subscription.current_period_start_at >= boundary_at
+            and (
+                # The expire event of the same boundary already moved the
+                # subscription to its next plan; what is named now waits for
+                # the following boundary.
+                (
+                    boundary_at is not None
+                    and subscription.current_period_start_at is not None
+                    and subscription.current_period_start_at >= boundary_at
+                )
+                # Or the period was extended, and the next plan waits for
+                # its new end.
+                or _boundary_has_moved(subscription, boundary_at)
+            )
         ):
             _complete_renewal_event(event, now=now)
             return _result_from_event(

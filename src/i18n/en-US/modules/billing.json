@@ -739,7 +739,8 @@
       "checkoutLoading": "Opening checkout...",
       "choosePlan": "Choose plan",
       "cycleSwitchDisabled": "Billing cycle change unavailable",
-      "viewMonthly": "View monthly plan"
+      "viewMonthly": "View monthly plan",
+      "waitingPlanUpgradeDisabled": "Upgrade unavailable while a plan is waiting"
     },
     "annualSavings": "Save {amount} per year compared with monthly billing",
     "monthlyOnly": "Monthly only",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "Preorder downgrade",
       "preorderProviderUnsupportedTooltip": "Package preorder is available only for the current self-managed payment channel.",
       "preorderRenewal": "Prepay renewal",
+      "preorderUnavailableTooltip": "A plan cannot be preordered while this subscription is set to end or is not active.",
       "preorderUpgrade": "Preorder upgrade",
       "subscribeNow": "Subscribe now",
       "upgradeNow": "Upgrade now"

@@ -739,7 +739,8 @@
       "checkoutLoading": "正在打开支付...",
       "choosePlan": "选择套餐",
       "cycleSwitchDisabled": "暂不支持切换周期",
-      "viewMonthly": "查看月付套餐"
+      "viewMonthly": "查看月付套餐",
+      "waitingPlanUpgradeDisabled": "有套餐待生效，暂不支持升级"
     },
     "annualSavings": "较月付每年节省 {amount}",
     "monthlyOnly": "仅支持月付",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "预购降级",
       "preorderProviderUnsupportedTooltip": "套餐预购仅支持当前自管理支付通道。",
       "preorderRenewal": "预付续费",
+      "preorderUnavailableTooltip": "当前订阅已安排到期结束或未处于生效状态，暂不支持预购套餐。",
       "preorderUpgrade": "预购升级",
       "subscribeNow": "立即订阅",
       "upgradeNow": "立即升级"

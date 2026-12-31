@@ -434,7 +434,7 @@
       "deferredHint": "Grant one period for free. It starts after the plans the user already holds, and its credits arrive when it starts.",
       "immediate": "Immediately",
       "immediateHint": "The new plan starts now. Remaining plan credits stay valid until the new plan ends. The period ends on the later of the two end dates, and plans already waiting start after it.",
-      "immediateOnly": "This subscription ends with its current period, so a plan cannot wait behind it. To grant one, select “Immediately”.",
+      "immediateOnly": "A plan cannot wait behind this subscription. To grant one, select “Immediately”.",
       "packageName": "Package Name",
       "preorderTitle": "Free plan preorder confirmed",
       "product": "Package",

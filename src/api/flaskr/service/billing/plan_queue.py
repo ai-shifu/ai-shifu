@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from flaskr.dao import db
-from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_utc_iso
+from flaskr.util.datetime import now_utc, to_utc_iso
 
 from .consts import (
     BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
@@ -137,6 +137,7 @@ def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOr
 
     grant_keys = [f"grant:{row.bill_order_bid}" for row in candidates]
     grant_state_by_key: dict[str, str] = {}
+    grant_id_by_key: dict[str, int] = {}
     for entry in (
         CreditLedgerEntry.query.filter(
             CreditLedgerEntry.deleted == 0,
@@ -147,6 +148,7 @@ def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOr
         .all()
     ):
         grant_state_by_key[entry.idempotency_key] = reserved_grant_state(entry)
+        grant_id_by_key[entry.idempotency_key] = int(entry.id or 0)
 
     queued = [
         row
@@ -158,11 +160,14 @@ def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOr
             and _normalize_bid(row.bill_order_bid) == named_order_bid
         )
     ]
+    # A plan joins the queue when its credits are reserved, and plans keep
+    # the order they joined in. The cycle start stored on an order is not
+    # used: a checkout stores the tail it was quoted, and plans that joined
+    # before it was paid must not be pushed back. The named order without a
+    # credit entry was the next plan before the queue existed and goes first.
     queued.sort(
         key=lambda row: (
-            _stored_cycle_window(row)[0] or NAIVE_DATETIME_MIN,
-            row.paid_at or row.created_at or NAIVE_DATETIME_MIN,
-            row.created_at or NAIVE_DATETIME_MIN,
+            grant_id_by_key.get(f"grant:{row.bill_order_bid}", 0),
             row.id or 0,
         )
     )

@@ -50,6 +50,12 @@ its origin:
 - [x] 2026-12-31 CST: Review follow-up. The order a subscription names as
   its next plan waits in the queue even without a credit entry, and placing
   the queue no longer clears a next plan that names no order.
+- [x] 2026-12-31 CST: Second review follow-up. A period-end event whose
+  period has moved does nothing; the queue keeps the order in which plans
+  joined; the CLI grant takes the checkout lock and runs the operator
+  dialog's checks; the plan buttons, the global price list and the operator
+  dialog no longer offer what the server refuses; the payment screen keeps
+  the note about a waiting plan.
 - [ ] Delete the legacy absorb path once no pre-change upgrade order with a
       preorder offset can still settle (see Plan of Work).
 
@@ -153,6 +159,23 @@ its origin:
   names an order that no longer waits. A next plan named without an order is
   a plan change scheduled under older rules, and the downgrade event still
   applies it.
+- 2026-12-31: the queue is ordered by the grant ledger entry, not by the
+  cycle an order stores. A checkout stores the queue tail it was quoted, and
+  plans that joined before it was paid would otherwise be pushed behind it
+  and lose the dates their owners were shown. The entry is written inside
+  the subscription lock when the plan joins, so its id is the join order.
+- 2026-12-31: a period-end event compares its scheduled time with the
+  current period end, both rounded to the second as the database stores
+  them. A later period end means a plan that started now moved it, and the
+  event completes without acting. Rescheduling cannot cancel an event a
+  worker has already claimed, so the check lives in the event itself.
+- 2026-12-31: the CLI grant shares the per-creator checkout lock, the
+  locked subscription read and the open-checkout check with the operator
+  dialog. It refuses, without writing, while a checkout can still settle or
+  a paid plan is due to start.
+- 2026-12-31: the global price list refuses an upgrade on a subscription the
+  platform manages while a plan waits behind it. It sells through Stripe
+  only, and the checkout API refuses that upgrade, so the button says so.
 - 2026-12-30: no new analytics event. The plan buttons and the operator dialog
   keep their actions and outcomes; only eligibility and copy changed, and the
   existing checkout and `operator_package_grant_result` events still describe
@@ -258,8 +281,19 @@ Rechaining is a pure function of the running period end and the waiting
 orders, and writes only what moved, so it is safe to repeat and a retried
 grant or boundary event converges to the same windows. Data written under the
 older rules needs no migration: the first rechain of a subscription lays its
-waiting orders end to end. Reverting the code leaves orders with valid cycle
-windows that the older boundary logic can still activate one at a time.
+waiting orders end to end.
+
+Reverting the code is not covered for a subscription that holds more than one
+waiting plan. The older code never produced such a queue and does not keep it
+in order: it does not rechain after an immediate plan, it clears
+`next_product_bid` once the first plan starts, and its boundary selector
+prefers the named preorder over a reward written for the same boundary and
+moves it there. Each order still carries a valid cycle window, but the older
+rules are not verified to start the later ones on time. Before a revert,
+list the self-managed subscriptions with more than one paid
+`subscription_renewal` order whose grant entry is `reserved`, and either wait
+until those queues have drained or keep `plan_queue.py` and the boundary code
+of this change in place. There is no automated drain step.
 
 ## Interfaces and Dependencies
 
@@ -272,6 +306,9 @@ windows that the older boundary logic can still activate one at a time.
 - Operator grant bootstrap: `package_grant_restriction` is now only
   `provider_managed`, `immediate_only` or `null`;
   `package_deferred_start_at` is the queue tail.
+  `package_running_period_end_at` is the end of the running period, so the
+  dialog previews an immediate grant as ending on the later of that date and
+  the plan's own end.
 - Removed error codes: `server.billing.subscriptionPreorderAlreadyExists`,
   `subscriptionPreorderTargetInvalid`, `subscriptionUpgradeAmountInvalid`.
 - `subscription.next_product_bid` names the head of the plan queue on a

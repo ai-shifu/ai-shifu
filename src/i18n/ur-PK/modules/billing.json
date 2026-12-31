@@ -739,7 +739,8 @@
       "checkoutLoading": "ادائیگی شروع ہو رہی ہے...",
       "choosePlan": "کریڈٹ پلان منتخب کریں",
       "cycleSwitchDisabled": "سوئچنگ سائیکل ابھی تک تعاون یافتہ نہیں ہے۔",
-      "viewMonthly": "ماہانہ ادائیگی کے منصوبے دیکھیں"
+      "viewMonthly": "ماہانہ ادائیگی کے منصوبے دیکھیں",
+      "waitingPlanUpgradeDisabled": "جب تک کوئی پلان انتظار میں ہے، اپ گریڈ دستیاب نہیں"
     },
     "annualSavings": "ماہانہ ادائیگی کے مقابلے میں ہر سال {amount} کی بچت کریں۔",
     "monthlyOnly": "صرف ماہانہ ادائیگی کی حمایت کرتا ہے۔",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "پیشگی آرڈر ڈاؤن گریڈ",
       "preorderProviderUnsupportedTooltip": "پلان پری پرچیز صرف موجودہ خود نظم شدہ ادائیگی کے چینلز کو سپورٹ کرتا ہے۔",
       "preorderRenewal": "پری پیڈ تجدید",
+      "preorderUnavailableTooltip": "جب تک یہ سبسکرپشن ختم ہونے کے لیے مقرر ہے یا فعال نہیں ہے، پلان پہلے سے نہیں خریدا جا سکتا۔",
       "preorderUpgrade": "اپ گریڈ پری آرڈر",
       "subscribeNow": "ابھی سبسکرائب کریں۔",
       "upgradeNow": "ابھی اپ گریڈ کریں۔"

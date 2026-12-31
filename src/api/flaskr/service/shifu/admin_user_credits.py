@@ -115,7 +115,7 @@ def _load_active_package_grant_context(
     creator_bid: str,
     *,
     as_of: datetime,
-) -> tuple[str, datetime | None, str | None]:
+) -> tuple[str, datetime | None, str | None, datetime | None]:
     subscription = load_primary_active_subscription(creator_bid, as_of=as_of)
     product, restriction = load_manual_plan_grant_options(subscription)
     return (
@@ -124,6 +124,8 @@ def _load_active_package_grant_context(
         # user already holds has ended, not just the running one.
         load_manual_plan_grant_deferred_start(subscription),
         restriction,
+        # A plan granted "immediately" never ends before the running period.
+        subscription.current_period_end_at if subscription is not None else None,
     )
 
 

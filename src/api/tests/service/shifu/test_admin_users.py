@@ -3362,6 +3362,7 @@ def test_get_operator_user_grant_bootstrap_returns_active_plans(app: object) -> 
     assert len(result.plans) == 1
     assert result.plans[0].product_bid == "bill-product-plan-monthly"
     assert result.package_deferred_start_at == datetime(2099, 5, 20, 23, 59, 59)
+    assert result.package_running_period_end_at == datetime(2099, 5, 20, 23, 59, 59)
     assert (
         result.current_subscription_product_display_name_i18n_key
         == "module.billing.catalog.plans.creatorMonthly.title"
@@ -4502,6 +4503,7 @@ def test_admin_operation_user_grant_bootstrap_route_returns_active_plans(
     )
     assert payload["data"]["notification_status"] == "template_pending"
     assert payload["data"]["package_deferred_start_at"] == "2099-05-20T23:59:59Z"
+    assert payload["data"]["package_running_period_end_at"] == "2099-05-20T23:59:59Z"
     assert (
         payload["data"]["current_subscription_product_display_name_i18n_key"]
         == "module.billing.catalog.plans.creatorMonthly.title"
@@ -4542,6 +4544,7 @@ def test_admin_operation_user_package_grant_route_returns_payload(
         f"{_USERS_URL}/user-package-grant-route/credit-grant/bootstrap",
     )
     assert bootstrap["data"]["package_deferred_start_at"] is None
+    assert bootstrap["data"]["package_running_period_end_at"] is None
     assert bootstrap["data"]["package_grant_restriction"] is None
     before_grant = now_utc().replace(microsecond=0)
     payload = post_ok(
@@ -4745,6 +4748,8 @@ def test_package_grant_bootstrap_previews_the_end_of_the_last_waiting_plan(
     ]
     assert preview["package_grant_restriction"] is None
     assert preview["package_deferred_start_at"] == to_utc_iso(preorder_end)
+    # The running period still ends at its own boundary, before the queue.
+    assert preview["package_running_period_end_at"] == to_utc_iso(boundary)
 
     stacked = post_ok(
         test_client,

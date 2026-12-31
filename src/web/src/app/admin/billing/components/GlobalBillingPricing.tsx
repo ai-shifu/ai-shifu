@@ -551,6 +551,8 @@ function PlanColumn({
       ? {
           tierRank: resolvePlanTierRank(activeSubscription.product_code),
           billingInterval: activeSubscriptionProduct?.billing_interval,
+          billingProvider: activeSubscription.billing_provider,
+          hasWaitingPlan: Boolean(activeSubscription.next_product_bid),
         }
       : null,
   });

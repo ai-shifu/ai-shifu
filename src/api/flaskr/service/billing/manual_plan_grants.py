@@ -191,7 +191,8 @@ def _checkout_can_settle(order: BillingOrder, now: datetime) -> bool:
     )
 
 
-def _check_plan_payments(creator_bid: str, now: datetime) -> None:
+def check_plan_payments(creator_bid: str, now: datetime) -> None:
+    """Refuse a platform grant while a customer checkout can still settle."""
     query = BillingOrder.query.filter(
         BillingOrder.creator_bid == creator_bid,
         BillingOrder.deleted == 0,
@@ -391,7 +392,7 @@ def grant_manual_plan_to_user(
                 )
                 if restriction == "provider_managed":
                     raise_error("server.billing.adminPlanGrantProviderManagedConflict")
-                _check_plan_payments(normalized_user_bid, granted_at)
+                check_plan_payments(normalized_user_bid, granted_at)
 
                 subscription_metadata = {
                     "admin_manual_plan_grant": True,

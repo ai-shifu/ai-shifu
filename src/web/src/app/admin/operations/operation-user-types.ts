@@ -323,6 +323,8 @@ export type AdminOperationUserReferralRewardSummary = {
 export type AdminOperationUserGrantBootstrapResponse = {
   plans: BillingPlan[];
   package_deferred_start_at: string | null;
+  // Absent from an older server.
+  package_running_period_end_at?: string | null;
   package_grant_restriction?: 'immediate_only' | 'provider_managed' | null;
   current_subscription_product_display_name_i18n_key: string;
   notification_status: string;

@@ -225,6 +225,7 @@ const resolveEstimatedPlanExpiry = (
   product: BillingPlan | null,
   startsAt: Date | null,
   timing: PackageGrantTiming,
+  runningPeriodEndAt: Date | null,
 ): string => {
   if (!product || !startsAt) {
     return '';
@@ -243,6 +244,15 @@ const resolveEstimatedPlanExpiry = (
     end.setUTCDate(end.getUTCDate() + days - (timing === 'immediate' ? 1 : 0));
   }
   end.setUTCHours(23 - offsetHours, 59, 59, 0);
+  // A plan that starts now never shortens the running period: it ends on
+  // the later of the two dates.
+  if (
+    timing === 'immediate' &&
+    runningPeriodEndAt &&
+    runningPeriodEndAt.getTime() > end.getTime()
+  ) {
+    return runningPeriodEndAt.toISOString();
+  }
   return end.toISOString();
 };
 
@@ -576,6 +586,7 @@ export default function UserCreditGrantDialog({
       selectedPlan,
       packageTiming === 'after_current' ? deferredStart : grantedAt,
       packageTiming,
+      parseOperatorUtcDateTime(bootstrapPayload?.package_running_period_end_at),
     ),
   );
   const packageName = selectedPlan

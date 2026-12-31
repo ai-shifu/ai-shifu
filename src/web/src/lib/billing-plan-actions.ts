@@ -253,18 +253,32 @@ export function resolveBillingPlanAction(
     currentProvider,
     context,
   );
-  if (isProviderAvailable(stackedPlanProvider, context)) {
-    return checkoutPlanAction(
-      plan,
+  if (!isProviderAvailable(stackedPlanProvider, context)) {
+    return closedPlanAction(
       preorderLabelKey,
-      stackedPlanProvider,
-      'preorder',
+      'muted',
+      'module.billing.package.actions.preorderProviderUnsupportedTooltip',
     );
   }
-  return closedPlanAction(
+  // A subscription that ends with its period, or is not active, takes no
+  // plan behind it: that plan would never start. The checkout API refuses
+  // it, so the button is closed here.
+  if (
+    currentSubscription &&
+    (currentSubscription.cancel_at_period_end ||
+      currentSubscription.status !== 'active')
+  ) {
+    return closedPlanAction(
+      preorderLabelKey,
+      'muted',
+      'module.billing.package.actions.preorderUnavailableTooltip',
+    );
+  }
+  return checkoutPlanAction(
+    plan,
     preorderLabelKey,
-    'muted',
-    'module.billing.package.actions.preorderProviderUnsupportedTooltip',
+    stackedPlanProvider,
+    'preorder',
   );
 }
 
@@ -280,6 +294,9 @@ export type GlobalBillingPlanActionInput = {
     // Negative for a subscription that is not on the global price list.
     tierRank: number;
     billingInterval?: BillingPlanInterval;
+    billingProvider?: BillingProvider | null;
+    // A plan waits behind the running one.
+    hasWaitingPlan?: boolean;
   } | null;
 };
 
@@ -350,6 +367,20 @@ export function resolveGlobalBillingPlanAction({
     return {
       kind: 'view_monthly',
       labelKey: 'module.billing.globalPricing.actions.viewMonthly',
+    };
+  }
+
+  // The global price list sells through Stripe, which would take over the
+  // cycle of a subscription the platform manages and strand the plans that
+  // wait behind it. The checkout API refuses that upgrade.
+  if (
+    activeSubscription?.hasWaitingPlan &&
+    activeSubscription.billingProvider !== 'stripe'
+  ) {
+    return {
+      kind: 'unavailable',
+      labelKey:
+        'module.billing.globalPricing.actions.waitingPlanUpgradeDisabled',
     };
   }
 

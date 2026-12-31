@@ -406,6 +406,10 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         default=None,
         description="When the last plan the user already holds ends, or null when a grant takes effect immediately",
     )
+    package_running_period_end_at: datetime | None = Field(
+        default=None,
+        description="When the running period ends, or null without a subscription. A plan granted immediately ends no earlier than this.",
+    )
     package_grant_restriction: Literal["provider_managed", "immediate_only"] | None = (
         Field(
             default=None,
@@ -434,6 +438,7 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         return {
             "plans": [item.__json__() for item in self.plans],
             "package_deferred_start_at": self.package_deferred_start_at,
+            "package_running_period_end_at": self.package_running_period_end_at,
             "package_grant_restriction": self.package_grant_restriction,
             "current_subscription_product_display_name_i18n_key": (
                 self.current_subscription_product_display_name_i18n_key

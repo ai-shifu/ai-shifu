@@ -739,7 +739,8 @@
       "checkoutLoading": "กำลังเปิดการชำระเงิน...",
       "choosePlan": "เลือกแพ็กเกจ",
       "cycleSwitchDisabled": "ยังไม่รองรับการเปลี่ยนรอบ",
-      "viewMonthly": "ดูแพ็กเกจรายเดือน"
+      "viewMonthly": "ดูแพ็กเกจรายเดือน",
+      "waitingPlanUpgradeDisabled": "ยังอัปเกรดไม่ได้ขณะมีแพ็กเกจรอเริ่มใช้งาน"
     },
     "annualSavings": "ประหยัดต่อปี {amount} เมื่อเทียบกับการชำระรายเดือน",
     "monthlyOnly": "รองรับเฉพาะรายเดือน",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "ซื้อลดแพ็กเกจล่วงหน้า",
       "preorderProviderUnsupportedTooltip": "การซื้อแพ็กเกจล่วงหน้ารองรับเฉพาะช่องทางชำระเงินที่ระบบจัดการอยู่ในขณะนี้",
       "preorderRenewal": "ต่ออายุแบบชำระล่วงหน้า",
+      "preorderUnavailableTooltip": "ไม่สามารถซื้อแพ็กเกจล่วงหน้าได้ ขณะที่การสมัครสมาชิกนี้ถูกตั้งให้สิ้นสุดหรือยังไม่อยู่ในสถานะใช้งาน",
       "preorderUpgrade": "สั่งอัปเกรดล่วงหน้า",
       "subscribeNow": "สมัครสมาชิกทันที",
       "upgradeNow": "อัปเกรดทันที"

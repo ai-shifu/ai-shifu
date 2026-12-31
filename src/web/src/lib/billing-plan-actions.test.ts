@@ -124,6 +124,64 @@ describe('resolveBillingPlanAction', () => {
     });
   });
 
+  test.each<[string, Partial<BillingSubscription>]>([
+    ['is set to end with its period', { cancel_at_period_end: true }],
+    ['is past due', { status: 'past_due' }],
+    ['is paused', { status: 'paused' }],
+  ])(
+    'no plan can be stacked behind a subscription that %s',
+    (_name, subscriptionOverrides) => {
+      const lite = plan('lite', { plan_tier: 10 });
+      const standard = plan('standard', { plan_tier: 20 });
+      const pro = plan('pro', { plan_tier: 30 });
+      const context = {
+        ...renewalContext(
+          standard,
+          new Date(2026, 5, 20),
+          subscriptionOverrides,
+        ),
+        orderedPlans: [lite, standard, pro],
+      };
+      const closed = (labelKey: string) => ({
+        labelKey,
+        tone: 'muted',
+        tooltipKey: `${ACTIONS}.preorderUnavailableTooltip`,
+        checkout: null,
+      });
+
+      expect(resolveBillingPlanAction(lite, context)).toEqual(
+        closed(`${ACTIONS}.preorderDowngrade`),
+      );
+      expect(resolveBillingPlanAction(standard, context)).toEqual(
+        closed(`${ACTIONS}.preorderRenewal`),
+      );
+      // A higher tier starts now and is not held behind the running plan.
+      expect(resolveBillingPlanAction(pro, context).checkout).toEqual({
+        provider: 'alipay',
+        action: 'upgrade_immediate',
+        key: 'plan:alipay:pro:upgrade_immediate',
+      });
+    },
+  );
+
+  test('a provider-managed subscription set to end names its provider as the reason', () => {
+    const current = plan('current');
+    const context = {
+      ...renewalContext(current, new Date(2026, 5, 20), {
+        billing_provider: 'stripe',
+        cancel_at_period_end: true,
+      }),
+      stripeAvailable: true,
+    };
+
+    expect(resolveBillingPlanAction(current, context)).toEqual({
+      labelKey: `${ACTIONS}.preorderRenewal`,
+      tone: 'muted',
+      tooltipKey: `${ACTIONS}.preorderProviderUnsupportedTooltip`,
+      checkout: null,
+    });
+  });
+
   test('a plan the platform granted is stacked and overlapped through a native provider', () => {
     const lite = plan('lite', { plan_tier: 10 });
     const standard = plan('standard', { plan_tier: 20 });
@@ -445,6 +503,47 @@ describe('resolveGlobalBillingPlanAction', () => {
     expect(column('annual', GROWTH, { tierRank: GROWTH })).toEqual(
       NO_DOWNGRADE,
     );
+  });
+
+  test('a subscription the platform manages cannot upgrade over a waiting plan', () => {
+    const NO_UPGRADE_OVER_WAITING_PLAN = {
+      kind: 'unavailable',
+      labelKey:
+        'module.billing.globalPricing.actions.waitingPlanUpgradeDisabled',
+    };
+    const growthMonthly = {
+      tierRank: GROWTH,
+      billingInterval: 'month',
+    } as const;
+
+    for (const billingProvider of ['alipay', 'wechatpay', 'manual'] as const) {
+      const waiting = {
+        ...growthMonthly,
+        billingProvider,
+        hasWaitingPlan: true,
+      };
+      expect(column('monthly', BUSINESS, waiting)).toEqual(
+        NO_UPGRADE_OVER_WAITING_PLAN,
+      );
+      expect(column('annual', SCALE, waiting)).toEqual(
+        NO_UPGRADE_OVER_WAITING_PLAN,
+      );
+      // The other rules keep their own wording.
+      expect(column('monthly', STUDIO, waiting)).toEqual(NO_DOWNGRADE);
+      expect(column('annual', STUDIO, waiting)).toEqual(VIEW_MONTHLY);
+      // Nothing waits: the upgrade is offered.
+      expect(
+        column('monthly', BUSINESS, { ...waiting, hasWaitingPlan: false }),
+      ).toEqual(UPGRADE);
+    }
+    // Stripe keeps its own scheduled change and still upgrades.
+    expect(
+      column('monthly', BUSINESS, {
+        ...growthMonthly,
+        billingProvider: 'stripe',
+        hasWaitingPlan: true,
+      }),
+    ).toEqual(UPGRADE);
   });
 
   test('a subscription from outside the price list may move to any plan', () => {

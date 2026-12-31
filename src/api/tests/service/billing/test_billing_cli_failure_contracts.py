@@ -11,6 +11,7 @@ import pytest
 from flaskr.dao import db
 from flaskr.service.billing import cli
 from flaskr.service.billing.consts import (
+    BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
 )
@@ -26,6 +27,7 @@ from flaskr.service.user.repository import load_user_aggregate
 from flaskr.util.datetime import now_utc
 
 from tests.common.fixtures.bill_products import build_bill_products
+from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing import test_billing_cli as cli_fixtures
 from tests.service.billing.test_billing_cli import (
     _seed_billing_cli_course_auth,
@@ -550,6 +552,66 @@ def test_grant_plan_after_current_waits_behind_the_running_plan(
     ).one()
     assert grant.metadata_json["bucket_credit_state"] == "reserved"
     assert grant.consumable_from == period_end
+
+
+@pytest.mark.parametrize("extra", [(), ("--after-current",)], ids=["now", "stacked"])
+def test_grant_plan_is_refused_while_a_customer_checkout_can_settle(
+    billing_cli_db_app: Flask, extra: tuple[str, ...]
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    opened_at = now_utc()
+    db.session.add(
+        make_billing_order(
+            bill_order_bid="bill-open-checkout",
+            creator_bid="teacher-test",
+            order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+            product_bid=products[1].product_bid,
+            subscription_bid=subscription.subscription_bid,
+            payment_provider="stripe",
+            channel="checkout_session",
+            provider_reference_id="cs_open_checkout",
+            status=BILLING_ORDER_STATUS_PENDING,
+            metadata_json={"checkout_type": "subscription"},
+            created_at=opened_at,
+            updated_at=opened_at,
+        )
+    )
+    db.session.commit()
+
+    result = _grant_plan(billing_cli_db_app, products[0].product_code, *extra)
+
+    # Settling that checkout would hand the cycle to the provider and strand
+    # a plan granted in the meantime.
+    assert result.exit_code == 1
+    db.session.expire_all()
+    assert subscription.product_bid == products[1].product_bid
+    assert (
+        BillingOrder.query.filter(
+            BillingOrder.bill_order_bid != "bill-open-checkout"
+        ).count()
+        == 0
+    )
+    assert CreditLedgerEntry.query.count() == 0
+
+
+@pytest.mark.parametrize("extra", [(), ("--after-current",)], ids=["now", "stacked"])
+def test_grant_plan_is_refused_while_a_paid_plan_is_due_to_start(
+    billing_cli_db_app: Flask, extra: tuple[str, ...]
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    # The period has ended and the renewal worker has not started the plan
+    # that waits behind it yet.
+    subscription.current_period_end_at = now_utc() - timedelta(minutes=1)
+    subscription.next_product_bid = products[0].product_bid
+    db.session.commit()
+
+    result = _grant_plan(billing_cli_db_app, products[0].product_code, *extra)
+
+    # A grant now would start a second subscription beside the due plan.
+    assert result.exit_code == 1
+    db.session.expire_all()
+    assert BillingSubscription.query.count() == 1
+    assert BillingOrder.query.count() == 0
 
 
 @pytest.mark.parametrize(

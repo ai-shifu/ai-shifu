@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import ExitStack, suppress
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -12,6 +13,7 @@ from typing import Any
 import click
 from flask import current_app
 from flask.cli import with_appcontext
+from flaskr.common import cache_provider
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import AppError
@@ -35,6 +37,7 @@ from flaskr.service.user.repository import (
 from flaskr.util.datetime import now_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 
+from .checkout import load_subscription_for_checkout, subscription_checkout_lock_key
 from .consts import (
     ALLOCATION_INTERVAL_MANUAL,
     ALLOCATION_INTERVAL_ONE_TIME,
@@ -89,6 +92,7 @@ from .manual_credit_grants import (
     MANUAL_CREDIT_GRANT_SOURCES,
     grant_manual_credits_to_user,
 )
+from .manual_plan_grants import check_plan_payments
 from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import (
     BillingDailyUsageMetric,
@@ -132,7 +136,6 @@ from .provider_price_mappings import (
 )
 from .queries import (
     load_plan_product_by_bid,
-    load_primary_active_subscription,
 )
 from .renewal import retry_billing_renewal_event, run_billing_renewal_event
 from .settlement import backfill_bill_usage_settlement
@@ -2177,6 +2180,11 @@ def _format_provider_price_mapping_error(exc: ProviderPriceMappingError) -> str:
     )
 
 
+def _release_quietly(lock: object) -> None:
+    with suppress(Exception):
+        lock.release()
+
+
 def grant_billing_plan_by_identify(
     *,
     identify: str,
@@ -2208,7 +2216,8 @@ def grant_billing_plan_by_identify(
         error_message = "--effective-to cannot be combined with --after-current."
         raise click.ClickException(error_message)
 
-    with unit_of_work():
+    # The lock is released after the unit of work has committed.
+    with ExitStack() as held, unit_of_work():
         aggregate = load_user_aggregate_by_identifier(normalized_identify)
         if aggregate is None:
             message = f"No user found for identify: {normalized_identify}"
@@ -2222,16 +2231,36 @@ def grant_billing_plan_by_identify(
             error_message = "Active billing plan not found."
             raise click.ClickException(error_message)
 
+        # A grant and a customer checkout of one creator never run together.
+        grant_lock = cache_provider.cache.lock(
+            subscription_checkout_lock_key(current_app, aggregate.user_bid),
+            timeout=30,
+            blocking_timeout=5,
+        )
+        if not grant_lock.acquire(blocking=True):
+            error_message = (
+                "A checkout or another grant is running for this user. Try again."
+            )
+            raise click.ClickException(error_message)
+        held.callback(_release_quietly, grant_lock)
+
         creator_role_granted = False
         if not bool(getattr(aggregate, "is_creator", False)):
             mark_user_roles(aggregate.user_bid, is_creator=True)
             creator_role_granted = True
             aggregate = load_user_aggregate(aggregate.user_bid) or aggregate
 
-        existing_subscription = load_primary_active_subscription(
-            aggregate.user_bid,
-            as_of=now_utc(),
-        )
+        try:
+            # Refused while a paid plan is due but not started yet, and while
+            # a customer checkout can still settle: the grant would otherwise
+            # start beside that plan or be stranded behind that checkout.
+            existing_subscription = load_subscription_for_checkout(
+                aggregate.user_bid,
+                due_preorder_error="server.billing.manualPlanGrantRenewalConflict",
+            )
+            check_plan_payments(aggregate.user_bid, now_utc())
+        except AppError as exc:
+            raise click.ClickException(str(exc.message)) from exc
         current_product = None
         if existing_subscription is not None:
             if (

@@ -659,6 +659,51 @@ describe('UserCreditGrantDialog', () => {
     ]);
   });
 
+  test.each([
+    // One month from the grant ends on 2026-02-08, before the running period.
+    ['keeps', '2027-02-01T15:59:59Z', '2027-02-01T15:59:59Z'],
+    // The running period ends first, so the new plan sets the end.
+    ['outlasts', '2026-01-20T15:59:59Z', '2026-02-08T15:59:59Z'],
+    // An older server sends no running period: the plan's own end is shown.
+    ['has no', undefined, '2026-02-08T15:59:59Z'],
+  ])(
+    'a plan granted immediately %s the running period end in its expiry preview',
+    async (_name, runningPeriodEnd, expectedExpiry) => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-10T12:00:00Z'));
+      try {
+        mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+          ...packageBootstrap,
+          package_running_period_end_at: runningPeriodEnd,
+        });
+        render(
+          <UserCreditGrantDialog
+            open
+            user={baseUser}
+            onOpenChange={jest.fn()}
+            onGranted={jest.fn()}
+          />,
+        );
+        await act(async () => {});
+        await selectPackage();
+        fireEvent.click(screen.getByRole('button', { name: immediate }));
+        confirmGrant();
+
+        expect(
+          screen.getAllByText(formatOperatorUtcDateTime(expectedExpiry)).length,
+        ).toBeGreaterThan(0);
+        for (const other of ['2027-02-01T15:59:59Z', '2026-02-08T15:59:59Z']) {
+          if (other !== expectedExpiry) {
+            expect(
+              screen.queryByText(formatOperatorUtcDateTime(other)),
+            ).not.toBeInTheDocument();
+          }
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   test('prevents both timing choices for a provider-managed subscription', async () => {
     mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
       ...packageBootstrap,

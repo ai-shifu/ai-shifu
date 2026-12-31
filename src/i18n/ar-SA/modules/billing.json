@@ -739,7 +739,8 @@
       "checkoutLoading": "جارٍ فتح الدفع...",
       "choosePlan": "اختيار الباقة",
       "cycleSwitchDisabled": "لا يدعم تبديل الدورة حاليًا",
-      "viewMonthly": "عرض الباقات الشهرية"
+      "viewMonthly": "عرض الباقات الشهرية",
+      "waitingPlanUpgradeDisabled": "الترقية غير متاحة ما دامت هناك باقة في الانتظار"
     },
     "annualSavings": "وفّر {amount} سنويًا مقارنة بالدفع الشهري",
     "monthlyOnly": "الدفع الشهري فقط",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "شراء تخفيض مسبقًا",
       "preorderProviderUnsupportedTooltip": "لا يدعم الشراء المسبق للباقة إلا قناة الدفع التي يديرها النظام حاليًا.",
       "preorderRenewal": "تجديد مسبق الدفع",
+      "preorderUnavailableTooltip": "لا يمكن شراء باقة مسبقًا ما دام هذا الاشتراك مجدولًا للانتهاء أو غير نشط.",
       "preorderUpgrade": "طلب مسبق للترقية",
       "subscribeNow": "الاشتراك الآن",
       "upgradeNow": "الترقية الآن"

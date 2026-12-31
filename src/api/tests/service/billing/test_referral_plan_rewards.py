@@ -890,11 +890,14 @@ def test_referral_plan_reward_boundary_releases_one_queued_plan_at_a_time(
                 primary_order,
                 reward_order,
                 bucket,
-                primary_ledger,
-                reward_ledger,
                 event,
             ]
         )
+        # Credits are reserved when an order is paid, so the reward's entry
+        # is the older one. The queue keeps that order.
+        dao.db.session.add(reward_ledger)
+        dao.db.session.flush()
+        dao.db.session.add(primary_ledger)
         dao.db.session.commit()
 
     payload = run_billing_renewal_event(
@@ -925,7 +928,8 @@ def test_referral_plan_reward_boundary_releases_one_queued_plan_at_a_time(
         ]
 
         # Both orders were written for the same boundary. They are one queue:
-        # the reward was paid first and starts now, the other plan follows it.
+        # the reward reserved its credits first and starts now, the other
+        # plan follows it.
         assert subscription.current_period_start_at == boundary_at
         assert subscription.current_period_end_at == next_cycle_end
         assert wallet.available_credits == Decimal("1000.0000000000")

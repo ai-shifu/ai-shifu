@@ -434,7 +434,7 @@
       "deferredHint": "Gewähren Sie kostenlos eine Periode. Sie beginnt nach den Tarifen, die der Nutzer bereits hat. Die Credits werden bei Tarifbeginn gutgeschrieben.",
       "immediate": "Sofort",
       "immediateHint": "Der neue Tarif beginnt sofort. Übrige Credits bleiben bis zum Ende des neuen Tarifs gültig. Die Periode endet zum späteren der beiden Enddaten, bereits wartende Tarife beginnen danach.",
-      "immediateOnly": "Dieses Abo endet mit der laufenden Periode, daher kann kein Tarif danach eingereiht werden. Wählen Sie den sofortigen Beginn, um einen Tarif zu gewähren.",
+      "immediateOnly": "Hinter diesem Abo kann kein Tarif eingereiht werden. Wählen Sie den sofortigen Beginn, um einen Tarif zu gewähren.",
       "packageName": "Paketname",
       "preorderTitle": "Kostenlose Tarifvorbestellung bestätigt",
       "product": "Tarif",

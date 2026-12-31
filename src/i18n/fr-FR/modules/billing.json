@@ -739,7 +739,8 @@
       "checkoutLoading": "Ouverture du paiement...",
       "choosePlan": "Choisir ce forfait",
       "cycleSwitchDisabled": "Changement de période indisponible",
-      "viewMonthly": "Voir le forfait mensuel"
+      "viewMonthly": "Voir le forfait mensuel",
+      "waitingPlanUpgradeDisabled": "Mise à niveau indisponible tant qu’un forfait est en attente"
     },
     "annualSavings": "Économisez {amount} par an par rapport à la facturation mensuelle",
     "monthlyOnly": "Mensuel uniquement",
@@ -863,6 +864,7 @@
       "preorderDowngrade": "Précommander une rétrogradation",
       "preorderProviderUnsupportedTooltip": "La précommande de forfait est disponible uniquement via le canal de paiement autogéré actuel.",
       "preorderRenewal": "Prépayer le renouvellement",
+      "preorderUnavailableTooltip": "Un forfait ne peut pas être précommandé tant que cet abonnement doit prendre fin ou n’est pas actif.",
       "preorderUpgrade": "Précommander la mise à niveau",
       "subscribeNow": "S’abonner maintenant",
       "upgradeNow": "Mettre à niveau"

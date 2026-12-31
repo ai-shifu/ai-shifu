@@ -50,7 +50,10 @@ The plan starts when everything the creator already holds has ended.
 - A waiting plan is a paid `subscription_renewal` order whose grant ledger
   entry is still `reserved`. The waiting plans of one subscription form one
   queue, laid end to end from `current_period_end_at`
-  (`billing/plan_queue.py`).
+  (`billing/plan_queue.py`). They keep the order in which their credits were
+  reserved, which is the order they were paid or granted in. A checkout that
+  is paid after other plans joined therefore lands behind them, whatever
+  cycle it was quoted when it was opened.
 - A new stacked plan takes the cycle that starts at the queue tail. Any number
   of plans may wait, and a higher, equal or lower tier may be stacked.
 - Each stacked plan keeps its own credit validity. At a period end exactly one
@@ -58,10 +61,21 @@ The plan starts when everything the creator already holds has ended.
   expire and the credits of the new plan become available.
 - `bill_subscriptions.next_product_bid` and the `preorder_order_bid` metadata
   name the head of the queue, whichever entry point placed it.
-- Refused: a provider-managed (Stripe) subscription, a subscription that is
-  scheduled to cancel or is not active, and a trial product as the target. A
+- A purchase and a platform grant (operator dialog or CLI) are refused on a
+  provider-managed (Stripe) subscription, on a subscription that is scheduled
+  to cancel or is not active, and for a trial product as the target. A
   purchased stacked plan must be paid with a native provider in the currency
-  of the running plan.
+  of the running plan. The plan buttons and the operator dialog close the
+  stacked choice in the same cases.
+- A referral reward is never refused. It waits behind everything the creator
+  holds whatever state the subscription is in. On a provider-managed
+  subscription it waits behind the period end and the earlier rewards only.
+- A purchase and a platform grant wait for a checkout that can still settle
+  and for a paid plan that is due to start; the CLI grant takes the same
+  per-creator lock and runs the same checks as the operator dialog.
+- A period-end event acts only on the period it was scheduled for. When a
+  plan that started now has moved the period end, a late event of the old end
+  completes without starting or expiring anything.
 
 ### Where The Rules Live
 

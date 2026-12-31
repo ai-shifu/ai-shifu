@@ -110,7 +110,11 @@ export function BillingOverviewTab({
   }
 
   const [showcaseTab, setShowcaseTab] = useState<ShowcaseTab>('plans');
-  const checkout = useBillingCheckout({ refreshBillingData });
+  const checkout = useBillingCheckout({
+    refreshBillingData,
+    // The payment screen keeps the explanation the confirmation gave.
+    hasWaitingPlan: Boolean(overview?.subscription?.next_product_bid),
+  });
   const { checkoutTarget, checkoutLoadingKey, qrCheckout, stripeRedirect } =
     checkout;
   const [subscriptionActionLoading, setSubscriptionActionLoading] = useState<
