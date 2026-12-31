@@ -132,11 +132,15 @@ def waits_behind_another_plan(
     subscription: BillingSubscription,
     order: BillingOrder,
 ) -> bool:
-    """Tell whether the order waits in the queue behind a plan that starts first."""
+    """Tell whether the order waits in the queue behind a plan that starts first.
+
+    The queue is read as the period-end event reads it, so the head here is
+    the plan that event starts.
+    """
     order_bid = _normalize_bid(order.bill_order_bid)
     queued_bids = [
-        _normalize_bid(row.bill_order_bid)
-        for row in load_queued_plan_orders(subscription)
+        _normalize_bid(window.order.bill_order_bid)
+        for window in resolve_queued_plan_windows(subscription)
     ]
     return order_bid in queued_bids and queued_bids[0] != order_bid
 
@@ -253,15 +257,29 @@ def resolve_queued_plan_windows(
     subscription: BillingSubscription | None,
 ) -> list[QueuedPlanWindow]:
     """Lay the queued plan orders end to end behind the running period."""
+    return _lay_out_queue(subscription)[0]
+
+
+def _lay_out_queue(
+    subscription: BillingSubscription | None,
+) -> tuple[list[QueuedPlanWindow], list[BillingOrder]]:
+    """Return the queue and the waiting orders that cannot be given a cycle.
+
+    An order has no cycle when its plan left the catalog and the cycle it
+    stores has no usable end. It cannot start either, so it holds no place:
+    the plans behind it close up, and every reader of the queue sees the same
+    head.
+    """
     if subscription is None or not is_self_managed_billing_provider(
         subscription.billing_provider
     ):
-        return []
+        return [], []
     start_at = subscription.current_period_end_at
     if start_at is None:
-        return []
+        return [], []
 
     windows: list[QueuedPlanWindow] = []
+    unplaced: list[BillingOrder] = []
     for order in load_queued_plan_orders(subscription):
         end_at = _cycle_end_after(
             order,
@@ -269,10 +287,11 @@ def resolve_queued_plan_windows(
             start_at,
         )
         if end_at is None:
+            unplaced.append(order)
             continue
         windows.append(QueuedPlanWindow(order=order, start_at=start_at, end_at=end_at))
         start_at = end_at
-    return windows
+    return windows, unplaced
 
 
 def resolve_plan_queue_tail(
@@ -456,7 +475,16 @@ def rechain_queued_plan_orders(
     if not is_self_managed_billing_provider(subscription.billing_provider):
         return []
 
-    windows = resolve_queued_plan_windows(subscription)
+    windows, unplaced = _lay_out_queue(subscription)
+    for order in unplaced:
+        # Its reserved credits stay as they are until someone repairs it.
+        app.logger.warning(
+            "Plan order %s of subscription %s waits but has no cycle to be "
+            "placed in: its plan left the catalog and its stored cycle has "
+            "no usable end.",
+            order.bill_order_bid,
+            subscription.subscription_bid,
+        )
     for window in windows:
         _move_queued_plan_order(window)
     pointer_changed = _point_subscription_at_queue_head(

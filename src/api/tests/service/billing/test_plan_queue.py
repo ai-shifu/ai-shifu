@@ -42,6 +42,7 @@ from flaskr.service.billing.plan_queue import (
     rechain_queued_plan_orders,
     resolve_plan_queue_tail,
     resolve_stacked_plan_window,
+    waits_behind_another_plan,
 )
 from flaskr.service.billing.preorders import mark_subscription_preorder_pending
 from flaskr.service.billing.queries import extract_order_metadata_datetime
@@ -1094,6 +1095,90 @@ def test_a_paid_preorder_without_reserved_credits_still_starts_at_its_boundary(
     assert subscription.next_product_bid == ""
     assert _order("bill-queue-legacy").metadata_json["preorder_state"] == (
         "effective_applied"
+    )
+
+
+def test_a_waiting_order_without_a_cycle_holds_no_place_in_the_queue(
+    billing_renewal_app: Flask, caplog: pytest.LogCaptureFixture
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-broken",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=5,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-sound",
+        MONTHLY_PRO,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=3,
+    )
+    # The plan of the first order left the catalog and the order lost the
+    # end of the cycle it stored, so nothing can say how long it runs.
+    broken = _order("bill-queue-broken")
+    broken.product_bid = "bill-product-gone"
+    broken.metadata_json = {
+        key: value
+        for key, value in broken.metadata_json.items()
+        if key != "renewal_cycle_end_at"
+    }
+    dao.db.session.add(broken)
+    dao.db.session.commit()
+
+    subscription = _subscription()
+    with caplog.at_level("WARNING"):
+        queue = rechain_queued_plan_orders(billing_renewal_app, subscription)
+    dao.db.session.commit()
+
+    # Every reader of the queue sees the same head: the order that can start.
+    assert [row.bill_order_bid for row in queue] == ["bill-queue-sound"]
+    assert not waits_behind_another_plan(subscription, _order("bill-queue-sound"))
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-sound"
+    assert _window("bill-queue-sound") == (
+        period_end,
+        self_managed_cycle_end_after_boundary(period_end),
+    )
+    assert resolve_plan_queue_tail(subscription) == (
+        self_managed_cycle_end_after_boundary(period_end)
+    )
+    # The order that cannot be placed is reported, and keeps its credits.
+    assert "bill-queue-broken" in caplog.text
+    assert _grant("bill-queue-broken").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+
+
+def test_resolving_the_expiry_of_a_plan_again_after_a_later_plan_started_does_not_extend_it(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_running_plan(
+        product_bid=MONTHLY_PRO, period_end=now_utc() + timedelta(days=10)
+    )
+    monthly = BillingProduct.query.filter_by(product_bid=MONTHLY).one()
+    earlier_start = _start_plan_now(billing_renewal_app, "bill-queue-earlier", MONTHLY)
+    dao.db.session.expire_all()
+    earlier_end = _subscription().current_period_end_at
+    assert earlier_end == _grant("bill-queue-earlier").expires_at
+
+    # Five days on, another plan starts now and moves the period end out.
+    _move_clock(monkeypatch, earlier_start + timedelta(days=5))
+    _start_plan_now(billing_renewal_app, "bill-queue-later", MONTHLY)
+    dao.db.session.expire_all()
+    assert _subscription().current_period_end_at > earlier_end
+
+    # A repair that resolves the earlier plan's credit window again reads the
+    # subscription as it is now, and still returns the end the plan was given.
+    assert (
+        resolve_credit_bucket_effective_to(
+            order=_order("bill-queue-earlier"),
+            product=monthly,
+            effective_from=earlier_start,
+        )
+        == earlier_end
     )
 
 

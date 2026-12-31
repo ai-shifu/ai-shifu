@@ -270,6 +270,18 @@ its origin:
   only a subscription whose period has not ended, so the queue tail is in
   the future; a creator whose subscription ended is handled as having none
   and the reward starts when it is earned.
+- 2026-12-31: a waiting order whose plan left the catalog and whose stored
+  cycle has no usable end holds no place in the queue. It cannot be placed
+  or started, so the plans behind it close up, every reader of the queue
+  (placing, the period-end event, the check that keeps a later plan from
+  starting early) sees the same head, and placing the queue logs a warning
+  that names the order. Its reserved credits stay until it is repaired.
+- 2026-12-31: at a period end the event starts the head of the queue and
+  does not look for a paid renewal outside the queue. A paid renewal joins
+  the queue when its credits are reserved, or starts when it is paid if
+  nothing it could wait behind is left. An order without a credit entry
+  waits only when the subscription names it; issuing a missing grant is
+  the payment sync's work and puts the order at the tail.
 
 ## Outcomes & Retrospective
 
