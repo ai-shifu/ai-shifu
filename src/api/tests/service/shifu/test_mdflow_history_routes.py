@@ -217,3 +217,42 @@ def test_restore_mdflow_history_route_returns_deleted_flag(
     assert payload["code"] == 0
     assert payload["data"]["lesson_deleted"] is True
     assert payload["data"]["restored"] is False
+
+
+def test_mdflow_draft_route_revision_detects_another_users_save(
+    monkeypatch: object, test_client: object, app: object
+) -> None:
+    shifu_bid = "test-route-mdflow-draft"
+    outline_bid = "test-route-mdflow-draft-outline"
+    owner_bid = "test-route-mdflow-draft-owner"
+    version_id = _seed_shifu_with_outline(
+        app, shifu_bid, outline_bid, owner_bid, "Loaded"
+    )
+    _mock_user(monkeypatch, owner_bid)
+    url = f"/api/shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow"
+    headers = {"Token": "test-token"}
+
+    loaded = test_client.get(f"{url}/draft", headers=headers).get_json(force=True)
+    assert loaded["code"] == 0
+    assert loaded["data"] == {"content": "Loaded", "revision": version_id}
+    plain = test_client.get(url, headers=headers).get_json(force=True)
+    assert plain["data"] == "Loaded"
+
+    with app.app_context():
+        _, draft_outline_model = _get_models()
+        latest = dao.db.session.get(draft_outline_model, version_id).clone()
+        latest.content = "Colleague"
+        latest.updated_user_bid = "test-route-mdflow-draft-colleague"
+        dao.db.session.add(latest)
+        dao.db.session.commit()
+
+    rejected = test_client.post(
+        url,
+        headers=headers,
+        json={"data": "Mine", "base_revision": loaded["data"]["revision"]},
+    ).get_json(force=True)
+
+    assert rejected["code"] == ERROR_CODE["server.shifu.draftConflict"]
+    assert test_client.get(url, headers=headers).get_json(force=True)["data"] == (
+        "Colleague"
+    )

@@ -41,7 +41,7 @@ jest.mock('@/api', () => ({
   default: {
     previewShifu: jest.fn(),
     getShifuDetail: jest.fn(),
-    getMdflow: jest.fn(),
+    getMdflowDraft: jest.fn(),
     saveMdflow: jest.fn(),
     getProfileItemDefinitions: jest.fn(),
     getProfileVariableUsage: jest.fn(),
@@ -123,9 +123,9 @@ describe('PreviewSettingsModal', () => {
     (api.getProfileItemDefinitions as jest.Mock).mockResolvedValue([]);
     (api.getProfileVariableUsage as jest.Mock).mockResolvedValue({});
     (api.saveMdflow as jest.Mock).mockClear();
-    let resolveContent!: (content: string) => void;
-    (api.getMdflow as jest.Mock).mockReturnValue(
-      new Promise<string>(resolve => {
+    let resolveContent!: (draft: { content: string; revision: number }) => void;
+    (api.getMdflowDraft as jest.Mock).mockReturnValue(
+      new Promise<{ content: string; revision: number }>(resolve => {
         resolveContent = resolve;
       }),
     );
@@ -154,7 +154,7 @@ describe('PreviewSettingsModal', () => {
       });
       loading = actions.loadMdflow('lesson-1', mockCurrentShifu.bid);
     });
-    expect(api.getMdflow).toHaveBeenCalledWith({
+    expect(api.getMdflowDraft).toHaveBeenCalledWith({
       shifu_bid: mockCurrentShifu.bid,
       outline_bid: 'lesson-1',
     });
@@ -166,7 +166,7 @@ describe('PreviewSettingsModal', () => {
     expect(api.saveMdflow).not.toHaveBeenCalled();
 
     await act(async () => {
-      resolveContent('Existing lesson content');
+      resolveContent({ content: 'Existing lesson content', revision: 1 });
       expect(await loading).toBe(true);
     });
     expect(api.saveMdflow).not.toHaveBeenCalled();

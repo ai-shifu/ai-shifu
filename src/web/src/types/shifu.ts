@@ -111,6 +111,11 @@ export interface DraftMeta {
   } | null;
 }
 
+export interface MdflowDraft {
+  content: string;
+  revision: number;
+}
+
 export interface MdflowHistoryItem {
   version_id: number;
   updated_at?: string | null;
@@ -281,7 +286,6 @@ export interface ShifuActions {
     versionId: number,
     baseRevision?: number | null,
   ) => Promise<MdflowHistoryRestoreResult | null>;
-  setBaseRevision: (revision: number | null) => void;
   setLatestDraftMeta: (meta: DraftMeta | null) => void;
   setDraftConflict: (value: boolean) => void;
   setAutosavePaused: (value: boolean) => void;

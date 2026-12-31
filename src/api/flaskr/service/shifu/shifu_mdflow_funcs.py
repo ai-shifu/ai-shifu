@@ -20,6 +20,7 @@ from flaskr.service.shifu.question_validation import (
     assert_no_new_system_declarations,
 )
 from flaskr.service.shifu.shifu_history_manager import (
+    get_outline_content_with_revision,
     get_shifu_draft_meta,
     get_shifu_draft_revision,
     get_shifu_history,
@@ -48,6 +49,22 @@ def get_shifu_mdflow(app: Flask, shifu_bid: str, outline_bid: str) -> str:
         if not outline_item:
             raise_error("server.shifu.outlineItemNotFound")
         return outline_item.content
+
+
+class MdflowDraft(TypedDict):
+    """Pair a lesson draft body with its revision."""
+
+    content: str
+    revision: int
+
+
+def get_shifu_mdflow_draft(app: Flask, shifu_bid: str, outline_bid: str) -> MdflowDraft:
+    """Get shifu mdflow together with the revision to save it against."""
+    draft = get_outline_content_with_revision(app, shifu_bid, outline_bid)
+    if draft is None:
+        raise_error("server.shifu.outlineItemNotFound")
+    content, revision = draft
+    return {"content": content, "revision": revision}
 
 
 class DraftConflictResult(TypedDict):

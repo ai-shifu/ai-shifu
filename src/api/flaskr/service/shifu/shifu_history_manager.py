@@ -165,6 +165,14 @@ def iter_outline_item_versions_desc(
 def _get_latest_outline_content_log(
     shifu_bid: str, outline_bid: str, *, for_update: bool = False
 ) -> DraftOutlineItem | None:
+    rows = _get_latest_outline_rows(shifu_bid, outline_bid, for_update=for_update)
+    return rows[1] if rows else None
+
+
+def _get_latest_outline_rows(
+    shifu_bid: str, outline_bid: str, *, for_update: bool = False
+) -> tuple[DraftOutlineItem, DraftOutlineItem] | None:
+    """Return the newest outline row and the row that holds its content revision."""
     query = DraftOutlineItem.query.filter(
         DraftOutlineItem.shifu_bid == shifu_bid,
         DraftOutlineItem.outline_item_bid == outline_bid,
@@ -178,7 +186,7 @@ def _get_latest_outline_content_log(
     # If the latest revision marks this outline as deleted, treat it as a
     # revision change so clients can notify editors currently on this lesson.
     if latest_version.deleted == 1:
-        return latest_version
+        return latest_version, latest_version
 
     latest_log = _get_latest_draft_log(shifu_bid, for_update=for_update)
     if latest_log is not None:
@@ -201,8 +209,10 @@ def _get_latest_outline_content_log(
                 anchors = anchors.with_for_update().populate_existing()
             anchor = anchors.first()
             if anchor is not None:
-                return anchor
-    return _outline_content_anchor(latest_version, for_update=for_update)
+                return latest_version, anchor
+    return latest_version, _outline_content_anchor(
+        latest_version, for_update=for_update
+    )
 
 
 def _outline_content_anchor(
@@ -422,6 +432,18 @@ def get_shifu_draft_revision(
         else:
             latest = _get_latest_draft_log(shifu_bid)
         return int(latest.id) if latest else 0
+
+
+def get_outline_content_with_revision(
+    app: Flask, shifu_bid: str, outline_bid: str
+) -> tuple[str, int] | None:
+    """Return the newest outline content with the revision of exactly that content."""
+    with app_context_scope(app):
+        rows = _get_latest_outline_rows(shifu_bid, outline_bid)
+        if not rows:
+            return None
+        latest, revision_row = rows
+        return latest.content, int(revision_row.id)
 
 
 def mask_contact_identifier(identifier: str | None) -> str:

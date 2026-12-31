@@ -68,6 +68,8 @@ const api = {
   reorderOutlineTree: 'PATCH /shifu/shifus/{shifu_bid}/outlines/reorder',
 
   getMdflow: 'GET /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow',
+  getMdflowDraft:
+    'GET /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow/draft',
   saveMdflow: 'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow',
   recoverMdflow:
     'POST /shifu/shifus/{shifu_bid}/outlines/{outline_bid}/mdflow/recover',

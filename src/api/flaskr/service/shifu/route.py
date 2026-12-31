@@ -117,6 +117,7 @@ from flaskr.service.shifu.shifu_history_manager import get_shifu_draft_meta
 from flaskr.service.shifu.shifu_import_export_funcs import export_shifu
 from flaskr.service.shifu.shifu_mdflow_funcs import (
     get_shifu_mdflow,
+    get_shifu_mdflow_draft,
     get_shifu_mdflow_history,
     get_shifu_mdflow_history_version_detail,
     parse_shifu_mdflow,
@@ -1433,6 +1434,50 @@ def register_shifu_routes(app: Flask, path_prefix: str = "/api/shifu") -> Flask:
                                     description: mdflow
         """
         return make_common_response(get_shifu_mdflow(app, shifu_bid, outline_bid))
+
+    @app.route(
+        path_prefix + "/shifus/<shifu_bid>/outlines/<outline_bid>/mdflow/draft",
+        methods=["GET"],
+    )
+    @ShifuTokenValidation(ShifuPermission.VIEW)
+    @with_shifu_context()
+    def get_mdflow_draft_api(shifu_bid: str, outline_bid: str) -> Response:
+        """Get mdflow together with its draft revision.
+
+        ---
+        tags:
+            - shifu
+        parameters:
+            - name: outline_bid
+              type: string
+              required: true
+            - name: shifu_bid
+              type: string
+              required: true
+        responses:
+            200:
+                description: get mdflow draft success
+                content:
+                    application/json:
+                        schema:
+                            properties:
+                                code:
+                                    type: integer
+                                    description: code
+                                message:
+                                    type: string
+                                    description: message
+                                data:
+                                    type: object
+                                    properties:
+                                        content:
+                                            type: string
+                                            description: mdflow
+                                        revision:
+                                            type: integer
+                                            description: draft revision of exactly this content
+        """
+        return make_common_response(get_shifu_mdflow_draft(app, shifu_bid, outline_bid))
 
     @app.route(
         path_prefix + "/shifus/<shifu_bid>/draft-meta",

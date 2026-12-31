@@ -126,6 +126,13 @@ def preview_model(monkeypatch: pytest.MonkeyPatch) -> Mock:
         ),
         ("GET", f"{OUTLINE}/mdflow", "get_shifu_mdflow", None, ("course", "outline")),
         (
+            "GET",
+            f"{OUTLINE}/mdflow/draft",
+            "get_shifu_mdflow_draft",
+            None,
+            ("course", "outline"),
+        ),
+        (
             "POST",
             f"{OUTLINE}/mdflow/parse",
             "parse_shifu_mdflow",

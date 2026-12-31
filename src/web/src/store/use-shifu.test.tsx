@@ -7,6 +7,11 @@ const mockRecoverMdflow = jest.fn((...args: unknown[]) =>
   mockSaveMdflow(...args),
 );
 const mockGetMdflow = jest.fn();
+const mockGetMdflowDraft = jest.fn();
+const loadedDraft = (content = 'Saved lesson content', revision = 8) => ({
+  content,
+  revision,
+});
 const mockRestoreMdflowHistory = jest.fn();
 const mockGetShifuDraftMeta = jest.fn();
 const mockGetShifuDetail = jest.fn();
@@ -21,6 +26,7 @@ jest.mock('@/api', () => ({
   __esModule: true,
   default: {
     getMdflow: (...args: unknown[]) => mockGetMdflow(...args),
+    getMdflowDraft: (...args: unknown[]) => mockGetMdflowDraft(...args),
     restoreMdflowHistory: (...args: unknown[]) =>
       mockRestoreMdflowHistory(...args),
     saveMdflow: (...args: unknown[]) => mockSaveMdflow(...args),
@@ -91,6 +97,7 @@ const lesson = (bid: string) => ({
 describe('useShifu lesson drafts', () => {
   beforeEach(() => {
     mockGetMdflow.mockReset().mockResolvedValue('Saved lesson content');
+    mockGetMdflowDraft.mockReset().mockResolvedValue(loadedDraft());
     mockRestoreMdflowHistory.mockReset();
     mockSaveMdflow.mockReset().mockResolvedValue({ new_revision: 9 });
     mockRecoverMdflow.mockClear();
@@ -124,7 +131,6 @@ describe('useShifu lesson drafts', () => {
     expect(mockTrackEvent).not.toHaveBeenCalled();
 
     await act(async () => {
-      result.current.actions.setBaseRevision(8);
       result.current.actions.setCurrentMdflow('Updated lesson');
       await result.current.actions.saveMdflow();
       result.current.actions.setCurrentMdflow('');
@@ -154,11 +160,11 @@ describe('useShifu lesson drafts', () => {
   });
 
   it('ignores an earlier load even after switching away and back to the same lesson', async () => {
-    const earlier = createDeferred<string>();
-    const latest = createDeferred<string>();
-    mockGetMdflow
+    const earlier = createDeferred<ReturnType<typeof loadedDraft>>();
+    const latest = createDeferred<ReturnType<typeof loadedDraft>>();
+    mockGetMdflowDraft
       .mockReturnValueOnce(earlier.promise)
-      .mockResolvedValueOnce('Another lesson')
+      .mockResolvedValueOnce(loadedDraft('Another lesson', 4))
       .mockReturnValueOnce(latest.promise);
 
     const result = await renderCourse();
@@ -176,21 +182,24 @@ describe('useShifu lesson drafts', () => {
       ).toBeUndefined();
     });
     await act(async () => {
-      earlier.resolve('Stale body');
+      earlier.resolve(loadedDraft('Stale body', 3));
       expect(await earlierLoad).toBe(false);
       await result.current.actions.saveMdflow();
     });
+    expect(result.current.mdflow).toBe('');
+    expect(result.current.baseRevision).toBeNull();
     expect(result.current.isMdflowLoaded).toBe(false);
     expect(mockSaveMdflow).not.toHaveBeenCalled();
 
     await act(async () => {
-      latest.resolve('Latest body');
+      latest.resolve(loadedDraft('Latest body', 12));
       expect(await latestLoad).toBe(true);
       expect(
         result.current.actions.retryMdflow('lesson-1', 'shifu-1'),
       ).toBeUndefined();
     });
     expect(result.current.mdflow).toBe('Latest body');
+    expect(result.current.baseRevision).toBe(12);
   });
 
   it('uses the outgoing lesson revision for a flushed save and leaves the next lesson revision alone', async () => {
@@ -203,7 +212,6 @@ describe('useShifu lesson drafts', () => {
     });
 
     await act(async () => {
-      result.current.actions.setBaseRevision(8);
       result.current.actions.setCurrentMdflow('');
       const snapshot = {
         shifu_bid: 'shifu-1',
@@ -213,8 +221,10 @@ describe('useShifu lesson drafts', () => {
       void result.current.actions.autoSaveBlocks(snapshot);
       result.current.actions.flushAutoSaveBlocks(snapshot);
       result.current.actions.setCurrentNode(lesson('lesson-2'));
+      mockGetMdflowDraft.mockResolvedValueOnce(
+        loadedDraft('Saved lesson content', 3),
+      );
       await result.current.actions.loadMdflow('lesson-2', 'shifu-1');
-      result.current.actions.setBaseRevision(3);
     });
     expect(mockSaveMdflow).toHaveBeenCalledWith({
       shifu_bid: 'shifu-1',
@@ -1132,7 +1142,6 @@ describe('useShifu lesson drafts', () => {
     });
     let save: Promise<void>;
     await act(async () => {
-      result.current.actions.setBaseRevision(8);
       result.current.actions.setCurrentMdflow('Autosaved edit');
       result.current.actions.flushAutoSaveBlocks({
         shifu_bid: 'shifu-1',
@@ -1207,11 +1216,126 @@ describe('useShifu lesson drafts', () => {
     expect(mockSaveMdflow).toHaveBeenCalledTimes(2);
     expect(result.current.isMdflowLoaded).toBe(false);
 
-    mockGetMdflow.mockResolvedValueOnce('Restored content');
+    mockGetMdflowDraft.mockResolvedValueOnce(
+      loadedDraft('Restored content', 12),
+    );
     await act(async () => {
       await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
     });
     expect(result.current.mdflow).toBe('Restored content');
+    expect(result.current.baseRevision).toBe(12);
+  });
+
+  const loadLesson = async () => {
+    const result = await renderCourse();
+    await act(async () => {
+      result.current.actions.setCurrentNode(lesson('lesson-1'));
+      await result.current.actions.loadMdflow('lesson-1', 'shifu-1');
+    });
+    return result;
+  };
+
+  it('saves a cleared lesson against the loaded revision before a course action', async () => {
+    const result = await loadLesson();
+    await act(async () => {
+      result.current.actions.setCurrentMdflow('');
+    });
+    await act(async () => {
+      await result.current.actions.saveMdflow();
+    });
+    expect(mockSaveMdflow).toHaveBeenCalledWith({
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+      data: '',
+      base_revision: 8,
+    });
+  });
+
+  it('keeps the loaded revision when later metadata reports a newer one', async () => {
+    const result = await loadLesson();
+    await act(async () => {
+      await result.current.actions.loadDraftMeta('shifu-1', 'lesson-1');
+    });
+    expect(result.current.latestDraftMeta?.revision).toBe(9);
+    await act(async () => {
+      result.current.actions.setCurrentMdflow('My edit');
+    });
+    await act(async () => {
+      await result.current.actions.saveMdflow();
+    });
+    expect(mockSaveMdflow).toHaveBeenCalledWith(
+      expect.objectContaining({ base_revision: 8 }),
+    );
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['a string', '8'],
+    ['fractional', 8.5],
+    ['negative', -1],
+  ])(
+    'blocks saves and history restores when the draft revision is %s',
+    async (_label, revision) => {
+      mockGetMdflowDraft.mockResolvedValue({ content: 'Body', revision });
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      try {
+        const result = await loadLesson();
+        await act(async () => {
+          result.current.actions.setCurrentMdflow('My edit');
+          await result.current.actions.saveMdflow();
+          await result.current.actions.restoreMdflowHistory(
+            'shifu-1',
+            'lesson-1',
+            4,
+          );
+        });
+        expect(result.current.isMdflowLoaded).toBe(false);
+        expect(result.current.mdflow).not.toBe('Body');
+        expect(result.current.baseRevision).toBeNull();
+        expect(result.current.error).toBe('Failed to load lesson content');
+        expect(mockSaveMdflow).not.toHaveBeenCalled();
+        expect(mockRestoreMdflowHistory).not.toHaveBeenCalled();
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
+
+  it('only restores the loaded lesson and accepts revision zero', async () => {
+    mockGetMdflowDraft.mockResolvedValue(loadedDraft('First draft', 0));
+    const result = await loadLesson();
+    await act(async () => {
+      const { restoreMdflowHistory } = result.current.actions;
+      await restoreMdflowHistory('shifu-1', 'lesson-2', 4);
+      await restoreMdflowHistory('shifu-2', 'lesson-1', 4);
+      await restoreMdflowHistory('shifu-1', 'lesson-1', 4);
+    });
+    expect(mockRestoreMdflowHistory).toHaveBeenCalledTimes(1);
+    expect(mockRestoreMdflowHistory).toHaveBeenCalledWith({
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+      version_id: 4,
+      base_revision: 0,
+    });
+  });
+
+  it('keeps the loaded revision when a restore changes nothing', async () => {
+    mockRestoreMdflowHistory.mockResolvedValue({
+      restored: false,
+      new_revision: 12,
+    });
+    const result = await loadLesson();
+    await act(async () => {
+      await result.current.actions.restoreMdflowHistory(
+        'shifu-1',
+        'lesson-1',
+        4,
+      );
+    });
+    expect(result.current.baseRevision).toBe(8);
   });
 });
 
@@ -1683,7 +1807,7 @@ describe('useShifu remote course sync', () => {
   beforeEach(() => {
     revision = 21;
     mockTrackEvent.mockReset();
-    mockGetMdflow.mockReset().mockResolvedValue('Saved lesson content');
+    mockGetMdflowDraft.mockReset().mockResolvedValue(loadedDraft());
     mockGetShifuDraftMeta
       .mockReset()
       .mockImplementation(async () => ({ revision }));
@@ -1737,7 +1861,7 @@ describe('useShifu remote course sync', () => {
   it('applies remote course settings and outline changes while keeping the lesson draft', async () => {
     const result = await renderSyncedCourse();
     expect(result.current.currentNode?.bid).toBe('lesson-1');
-    const loadsBefore = mockGetMdflow.mock.calls.length;
+    const loadsBefore = mockGetMdflowDraft.mock.calls.length;
     mockGetShifuDetail.mockResolvedValue({
       bid: 'shifu-1',
       name: 'Renamed course',
@@ -1762,7 +1886,7 @@ describe('useShifu remote course sync', () => {
     expect(result.current.cataData['lesson-2']?.name).toBe('lesson-2');
     expect(result.current.currentNode?.name).toBe('Intro renamed');
     expect(result.current.mdflow).toBe('Saved lesson content');
-    expect(mockGetMdflow.mock.calls.length).toBe(loadsBefore);
+    expect(mockGetMdflowDraft.mock.calls.length).toBe(loadsBefore);
   });
 
   it('keeps folded chapters folded when the tree is replaced', async () => {

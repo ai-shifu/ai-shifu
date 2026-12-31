@@ -24,7 +24,7 @@ jest.mock('@/api', () => ({
   __esModule: true,
   default: {
     getShifuDetail: jest.fn(),
-    getMdflow: jest.fn(),
+    getMdflowDraft: jest.fn(),
     saveMdflow: jest.fn(),
     getProfileItemDefinitions: jest.fn(),
     getProfileVariableUsage: jest.fn(),
@@ -76,9 +76,12 @@ it('loads the focused catalog lesson when Enter or Space is pressed', async () =
   (api.getShifuDetail as jest.Mock).mockResolvedValue({ bid: 'course-1' });
   (api.getProfileItemDefinitions as jest.Mock).mockResolvedValue([]);
   (api.getProfileVariableUsage as jest.Mock).mockResolvedValue({});
-  (api.getMdflow as jest.Mock).mockImplementation(
-    async ({ outline_bid }: { outline_bid: string }) =>
-      outline_bid === 'lesson-2' ? 'Second lesson body' : 'First lesson body',
+  (api.getMdflowDraft as jest.Mock).mockImplementation(
+    async ({ outline_bid }: { outline_bid: string }) => ({
+      content:
+        outline_bid === 'lesson-2' ? 'Second lesson body' : 'First lesson body',
+      revision: 1,
+    }),
   );
 
   let actions!: ReturnType<typeof useShifu>['actions'];
@@ -129,9 +132,12 @@ it('records keyboard selection of another catalog lesson and still opens it when
   (api.getShifuDetail as jest.Mock).mockResolvedValue({ bid: 'course-1' });
   (api.getProfileItemDefinitions as jest.Mock).mockResolvedValue([]);
   (api.getProfileVariableUsage as jest.Mock).mockResolvedValue({});
-  (api.getMdflow as jest.Mock).mockImplementation(
-    async ({ outline_bid }: { outline_bid: string }) =>
-      outline_bid === 'lesson-2' ? 'Second lesson body' : 'First lesson body',
+  (api.getMdflowDraft as jest.Mock).mockImplementation(
+    async ({ outline_bid }: { outline_bid: string }) => ({
+      content:
+        outline_bid === 'lesson-2' ? 'Second lesson body' : 'First lesson body',
+      revision: 1,
+    }),
   );
   mockTrackEvent.mockReset();
   mockTrackEvent.mockImplementation(() => undefined);

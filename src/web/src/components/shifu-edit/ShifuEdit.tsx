@@ -205,8 +205,9 @@ const ScriptEditor = ({
   const [selectedHistoryVersionId, setSelectedHistoryVersionId] = useState<
     number | null
   >(null);
-  const [isHistoryRestoreDialogOpen, setIsHistoryRestoreDialogOpen] =
-    useState(false);
+  const [historyRestoreRevision, setHistoryRestoreRevision] = useState<
+    number | null
+  >(null);
   const [isHistoryVersionDetailLoading, setIsHistoryVersionDetailLoading] =
     useState(false);
   const [historyVersionDetail, setHistoryVersionDetail] =
@@ -696,7 +697,6 @@ const ScriptEditor = ({
     actionsRef.current.setDraftConflict(false);
     actionsRef.current.setAutosavePaused(false);
     actionsRef.current.setLatestDraftMeta(null);
-    actionsRef.current.setBaseRevision(null);
     actionsRef.current.cancelAutoSaveBlocks();
     setIsDraftConflictDialogOpen(false);
   }, []);
@@ -790,16 +790,12 @@ const ScriptEditor = ({
             markDraftConflict(latestMeta ?? meta, mode);
             return;
           }
-          if (latestRevision != null) {
-            actionsRef.current.setBaseRevision(latestRevision);
-            if (latestMeta) {
-              actionsRef.current.setLatestDraftMeta(latestMeta);
-            }
+          if (latestRevision != null && latestMeta) {
+            actionsRef.current.setLatestDraftMeta(latestMeta);
           }
           return;
         }
         if (latestMeta && typeof latestMeta.revision === 'number') {
-          actionsRef.current.setBaseRevision(latestMeta.revision);
           actionsRef.current.setLatestDraftMeta(latestMeta);
         }
         actionsRef.current.setDraftConflict(false);
@@ -954,6 +950,10 @@ const ScriptEditor = ({
     ) {
       return;
     }
+    if (isHistoryPage && baseRevisionRef.current == null) {
+      await actionsRef.current.retryMdflow(outlineBid, shifuId);
+      return;
+    }
     const meta = await actionsRef.current.loadDraftMeta(shifuId, outlineBid);
     if (
       currentShifuBidRef.current !== shifuId ||
@@ -966,11 +966,7 @@ const ScriptEditor = ({
       return;
     }
     const baseRev = baseRevisionRef.current;
-    if (typeof baseRev !== 'number') {
-      actionsRef.current.setBaseRevision(meta.revision);
-      return;
-    }
-    if (meta.revision <= baseRev) {
+    if (typeof baseRev !== 'number' || meta.revision <= baseRev) {
       return;
     }
     const mode = resolveDraftConflictMode(meta);
@@ -984,6 +980,7 @@ const ScriptEditor = ({
     markDraftConflict(meta, mode);
   }, [
     activeSaveFailure,
+    isHistoryPage,
     markDraftConflict,
     resolveDraftConflictMode,
     shouldSkipConflictCheck,
@@ -1235,6 +1232,7 @@ const ScriptEditor = ({
   };
 
   const loadCurrentMdflowHistory = useCallback(async () => {
+    setHistoryRestoreRevision(null);
     if (!currentShifu?.bid || !currentNode?.bid) {
       historyRequestIdRef.current += 1;
       historyDetailRequestIdRef.current += 1;
@@ -1244,7 +1242,6 @@ const ScriptEditor = ({
       setHistoryVersionDetail(null);
       setHistoryVersionLoadError(null);
       setIsHistoryVersionDetailLoading(false);
-      setIsHistoryRestoreDialogOpen(false);
       return;
     }
     const targetShifuBid = currentShifu.bid;
@@ -1274,7 +1271,7 @@ const ScriptEditor = ({
   }, [currentNode?.bid, currentShifu?.bid]);
 
   const resetHistoryRestoreDialog = useCallback(() => {
-    setIsHistoryRestoreDialogOpen(false);
+    setHistoryRestoreRevision(null);
   }, []);
 
   const loadSelectedHistoryVersionDetail = useCallback(async () => {
@@ -1329,35 +1326,24 @@ const ScriptEditor = ({
     t,
   ]);
 
-  const handleOpenHistoryRestoreDialog = useCallback(() => {
-    if (
-      !currentShifu?.bid ||
-      !currentNode?.bid ||
-      selectedHistoryVersionId == null ||
-      isHistoryRestoring ||
-      currentShifu?.readonly ||
-      !historyVersionDetail ||
-      !!historyVersionLoadError
-    ) {
-      return;
-    }
-    setIsHistoryRestoreDialogOpen(true);
-  }, [
-    currentNode?.bid,
-    currentShifu?.bid,
-    currentShifu?.readonly,
-    historyVersionDetail,
-    historyVersionLoadError,
-    isHistoryRestoring,
-    selectedHistoryVersionId,
-  ]);
+  const canRestoreHistory =
+    !!currentShifu?.bid &&
+    !!currentNode?.bid &&
+    !currentShifu.readonly &&
+    isMdflowLoaded &&
+    baseRevision != null &&
+    !isHistoryLoading &&
+    !isHistoryRestoring &&
+    !isHistoryVersionDetailLoading &&
+    !historyVersionLoadError &&
+    selectedHistoryVersionId != null &&
+    historyVersionDetail?.version_id === selectedHistoryVersionId;
 
   const handleConfirmRestoreMdflowHistory = useCallback(async () => {
     if (
-      !currentShifu?.bid ||
-      !currentNode?.bid ||
-      isHistoryRestoring ||
-      !historyVersionDetail?.version_id
+      !canRestoreHistory ||
+      historyRestoreRevision == null ||
+      historyRestoreRevision !== baseRevision
     ) {
       return;
     }
@@ -1367,7 +1353,7 @@ const ScriptEditor = ({
         currentShifu.bid,
         currentNode.bid,
         historyVersionDetail.version_id,
-        baseRevisionRef.current,
+        historyRestoreRevision,
       );
       resetHistoryRestoreDialog();
       if (!result) {
@@ -1399,12 +1385,14 @@ const ScriptEditor = ({
     }
   }, [
     actions,
-    currentNode?.bid,
-    currentShifu?.bid,
+    baseRevision,
+    canRestoreHistory,
+    currentNode,
+    currentShifu,
+    historyRestoreRevision,
     id,
-    historyVersionDetail?.version_id,
+    historyVersionDetail,
     isHistoryPage,
-    isHistoryRestoring,
     resetHistoryRestoreDialog,
     t,
   ]);
@@ -1638,16 +1626,8 @@ const ScriptEditor = ({
                   <Button
                     type='button'
                     className='h-9 px-4 text-sm font-semibold'
-                    disabled={
-                      currentShifu?.readonly ||
-                      isHistoryLoading ||
-                      isHistoryRestoring ||
-                      isHistoryVersionDetailLoading ||
-                      selectedHistoryVersionId == null ||
-                      !historyVersionDetail ||
-                      !!historyVersionLoadError
-                    }
-                    onClick={handleOpenHistoryRestoreDialog}
+                    disabled={!canRestoreHistory}
+                    onClick={() => setHistoryRestoreRevision(baseRevision)}
                   >
                     {isHistoryRestoring
                       ? t('module.shifu.history.restoring')
@@ -1740,7 +1720,10 @@ const ScriptEditor = ({
           </div>
         </div>
         <Dialog
-          open={isHistoryRestoreDialogOpen}
+          open={
+            historyRestoreRevision != null &&
+            historyRestoreRevision === baseRevision
+          }
           onOpenChange={nextOpen => {
             if (!nextOpen) {
               resetHistoryRestoreDialog();
@@ -1768,13 +1751,7 @@ const ScriptEditor = ({
               <Button
                 type='button'
                 onClick={handleConfirmRestoreMdflowHistory}
-                disabled={
-                  currentShifu?.readonly ||
-                  isHistoryRestoring ||
-                  isHistoryVersionDetailLoading ||
-                  !historyVersionDetail ||
-                  !!historyVersionLoadError
-                }
+                disabled={!canRestoreHistory}
               >
                 {isHistoryRestoring
                   ? t('module.shifu.history.restoring')
