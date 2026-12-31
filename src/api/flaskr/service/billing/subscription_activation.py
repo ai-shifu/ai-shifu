@@ -35,7 +35,7 @@ from .models import (
     CreditWalletBucket,
 )
 from .payment_policy import STRIPE_PROVIDER, is_manual_payment_provider
-from .plan_queue import rechain_queued_plan_orders
+from .plan_queue import names_another_waiting_plan, rechain_queued_plan_orders
 from .preorders import PREORDER_STATE_PENDING_EFFECTIVE
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
@@ -301,7 +301,11 @@ def activate_subscription_for_paid_order(
             effective_from=effective_from,
         )
     ):
-        if _is_preorder_order(order):
+        # The plan that already waits stays the next one; placing the queue
+        # names its head once this order has joined it.
+        if _is_preorder_order(order) and not names_another_waiting_plan(
+            subscription, order
+        ):
             _mark_subscription_preorder_pending(subscription, order)
         sync_subscription_lifecycle_events(app, subscription)
         db.session.add(subscription)

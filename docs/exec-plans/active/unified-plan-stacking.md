@@ -182,6 +182,10 @@ its origin:
   for the same boundary must not take the pointer from it: the order would
   then leave the queue without ever starting. Issuing the credits such an
   order never reserved is unchanged and stays outside this plan.
+- 2026-12-31: a newly paid preorder names itself as the next plan only when
+  the subscription names no other order that still waits. Placing the queue
+  names its head afterwards. Taking the pointer first would drop a named
+  order without a credit entry from the queue.
 - 2026-12-31: the global price list refuses an upgrade on a subscription the
   platform manages while a plan waits behind it. It sells through Stripe
   only, and the checkout API refuses that upgrade, so the button says so.

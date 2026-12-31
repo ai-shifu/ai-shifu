@@ -751,6 +751,68 @@ def test_a_paid_preorder_without_reserved_credits_still_starts_at_its_boundary(
     )
 
 
+def _seed_named_preorder_without_credits(
+    cycle_start: datetime, cycle_end: datetime
+) -> None:
+    """Seed a preorder paid under older rules: named as next, without credits."""
+    paid_at = now_utc() - timedelta(minutes=10)
+    order = make_billing_order(
+        bill_order_bid="bill-queue-legacy",
+        creator_bid=CREATOR,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        product_bid=MONTHLY,
+        subscription_bid=SUBSCRIPTION,
+        payment_provider="alipay",
+        channel="alipay_qr",
+        provider_reference_id="ref-bill-queue-legacy",
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=paid_at,
+        metadata_json={
+            **CUSTOMER_PREORDER["metadata"],
+            "renewal_cycle_start_at": to_utc_iso(cycle_start),
+            "renewal_cycle_end_at": to_utc_iso(cycle_end),
+        },
+        created_at=paid_at,
+        updated_at=paid_at,
+    )
+    subscription = _subscription()
+    mark_subscription_preorder_pending(subscription, order)
+    dao.db.session.add_all([order, subscription])
+    dao.db.session.commit()
+
+
+def test_a_plan_paid_later_does_not_take_the_place_of_a_named_preorder_without_credits(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+    _seed_named_preorder_without_credits(period_end, first_end)
+
+    # Another preorder is paid while the older one still waits.
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-new",
+        MONTHLY_PRO,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=1,
+    )
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    # The paid plan that waited first is still first, and still named.
+    assert [row.bill_order_bid for row in load_queued_plan_orders(subscription)] == [
+        "bill-queue-legacy",
+        "bill-queue-new",
+    ]
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-legacy"
+    assert subscription.next_product_bid == MONTHLY
+    assert _window("bill-queue-legacy") == (period_end, first_end)
+    assert _window("bill-queue-new") == (first_end, second_end)
+    assert _grant("bill-queue-new").consumable_from == first_end
+
+
 def test_a_named_preorder_without_credits_keeps_its_place_beside_a_reward(
     billing_renewal_app: Flask,
 ) -> None:
@@ -767,30 +829,7 @@ def test_a_named_preorder_without_credits_keeps_its_place_beside_a_reward(
         REFERRAL_REWARD,
         paid_minutes_ago=60,
     )
-    paid_at = now_utc() - timedelta(minutes=10)
-    order = make_billing_order(
-        bill_order_bid="bill-queue-legacy",
-        creator_bid=CREATOR,
-        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-        product_bid=MONTHLY,
-        subscription_bid=SUBSCRIPTION,
-        payment_provider="alipay",
-        channel="alipay_qr",
-        provider_reference_id="ref-bill-queue-legacy",
-        status=BILLING_ORDER_STATUS_PAID,
-        paid_at=paid_at,
-        metadata_json={
-            **CUSTOMER_PREORDER["metadata"],
-            "renewal_cycle_start_at": to_utc_iso(period_end),
-            "renewal_cycle_end_at": to_utc_iso(first_end),
-        },
-        created_at=paid_at,
-        updated_at=paid_at,
-    )
-    subscription = _subscription()
-    mark_subscription_preorder_pending(subscription, order)
-    dao.db.session.add_all([order, subscription])
-    dao.db.session.commit()
+    _seed_named_preorder_without_credits(period_end, first_end)
 
     # Placing the queue twice must not drop the order without credits: it
     # stays the named next plan, so it stays in the queue.

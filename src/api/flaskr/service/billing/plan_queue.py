@@ -104,6 +104,30 @@ def _may_wait_in_queue(order: BillingOrder) -> bool:
     )
 
 
+def names_another_waiting_plan(
+    subscription: BillingSubscription,
+    order: BillingOrder,
+) -> bool:
+    """Tell whether the subscription names a different order that still waits.
+
+    A newly paid plan must not take the next-plan pointer from such an order:
+    an order without a credit entry waits only because it is named, and would
+    leave the queue without ever starting.
+    """
+    named_order_bid = _named_next_order_bid(subscription)
+    if not named_order_bid or named_order_bid == _normalize_bid(order.bill_order_bid):
+        return False
+    named_order = BillingOrder.query.filter(
+        BillingOrder.deleted == 0,
+        BillingOrder.creator_bid == subscription.creator_bid,
+        BillingOrder.subscription_bid == _normalize_bid(subscription.subscription_bid),
+        BillingOrder.bill_order_bid == named_order_bid,
+        BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        BillingOrder.status == BILLING_ORDER_STATUS_PAID,
+    ).first()
+    return named_order is not None and _may_wait_in_queue(named_order)
+
+
 def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOrder]:
     """Load the paid plan orders that wait behind the running period, in order.
 
