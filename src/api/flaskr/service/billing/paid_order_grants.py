@@ -48,7 +48,10 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
-from .plan_queue import rechain_queued_plan_orders
+from .plan_queue import (
+    place_newly_paid_plan_at_queue_tail,
+    rechain_queued_plan_orders,
+)
 from .preorders import (
     PREORDER_STATE_ABSORBED_BY_UPGRADE,
     PREORDER_STATE_PENDING_EFFECTIVE,
@@ -651,6 +654,10 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
             .with_for_update()
             .first()
         )
+    if subscription is not None:
+        # A payment can arrive after the cycle it was quoted has gone to
+        # another plan. It then waits behind what the creator holds now.
+        place_newly_paid_plan_at_queue_tail(subscription, order, product)
     if subscription is not None and subscription.current_period_start_at is not None:
         effective_from = resolve_credit_bucket_effective_from(
             order=order,

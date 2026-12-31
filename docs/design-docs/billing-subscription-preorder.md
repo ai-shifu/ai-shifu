@@ -53,7 +53,10 @@ The plan starts when everything the creator already holds has ended.
   (`billing/plan_queue.py`). They keep the order in which their credits were
   reserved, which is the order they were paid or granted in. A checkout that
   is paid after other plans joined therefore lands behind them, whatever
-  cycle it was quoted when it was opened.
+  cycle it was quoted when it was opened. When the payment arrives after the
+  quoted cycle has gone to another plan, the order takes the cycle at the
+  queue tail before its credits are reserved, so it never replaces the plan
+  that is running.
 - A new stacked plan takes the cycle that starts at the queue tail. Any number
   of plans may wait, and a higher, equal or lower tier may be stacked.
 - Each stacked plan keeps its own credit validity. At a period end exactly one

@@ -575,6 +575,65 @@ def test_a_plan_paid_after_its_quote_joins_behind_the_plans_already_waiting(
     assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-reward-1"
 
 
+def test_a_plan_paid_after_its_quoted_cycle_went_to_another_plan_waits_behind_it(
+    billing_renewal_app: Flask,
+) -> None:
+    # The running period has just ended and its event has not run yet.
+    period_end = now_utc() - timedelta(hours=1)
+    _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
+    monthly = BillingProduct.query.filter_by(product_bid=MONTHLY).one()
+    # The checkout was opened while nothing waited: it was quoted the cycle
+    # that starts at the period end.
+    quote = resolve_stacked_plan_window(_subscription(), monthly)
+    assert quote is not None
+    assert quote[0] == period_end
+    # A reward joined before the payment arrived, and took that cycle.
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-reward",
+        MONTHLY_PRO,
+        REFERRAL_REWARD,
+        paid_minutes_ago=90,
+    )
+    reward_end = self_managed_cycle_end_after_boundary(period_end)
+    assert _subscription().product_bid == MONTHLY_PRO
+    assert _subscription().current_period_end_at == reward_end
+
+    # The payment of the checkout is processed only now.
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-late",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=70,
+        quoted_window=quote,
+    )
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    # The reward keeps running with its credits. The paid plan waits for the
+    # cycle after it, with its credits reserved.
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.current_period_start_at == period_end
+    assert subscription.current_period_end_at == reward_end
+    assert wallet.available_credits == MONTHLY_PRO_CREDITS
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+    assert [row.bill_order_bid for row in load_queued_plan_orders(subscription)] == [
+        "bill-queue-late"
+    ]
+    assert _window("bill-queue-late") == (
+        reward_end,
+        self_managed_cycle_end_after_boundary(reward_end),
+    )
+    assert _grant("bill-queue-late").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+    assert _grant("bill-queue-late").consumable_from == reward_end
+    assert subscription.next_product_bid == MONTHLY
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-late"
+
+
 @pytest.mark.parametrize(
     "event_type",
     [BILLING_RENEWAL_EVENT_TYPE_EXPIRE, BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE],

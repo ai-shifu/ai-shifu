@@ -282,6 +282,45 @@ def resolve_stacked_plan_window(
     return start_at, end_at
 
 
+def place_newly_paid_plan_at_queue_tail(
+    subscription: BillingSubscription,
+    order: BillingOrder,
+    product: BillingProduct,
+) -> bool:
+    """Give a plan order settled for the first time the cycle at the queue tail.
+
+    A checkout stores the cycle it was quoted. By the time it is paid the
+    period may have ended and another plan may have started, or more plans may
+    wait. The order then takes its place behind everything held now, before
+    its credits are reserved or released. Returns whether the cycle changed.
+    """
+    if (
+        not is_self_managed_billing_provider(subscription.billing_provider)
+        or order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
+        or not _may_wait_in_queue(order)
+        # The named next plan and an order with a credit entry have joined
+        # the queue already; placing the queue moves them.
+        or _named_next_order_bid(subscription) == _normalize_bid(order.bill_order_bid)
+        or load_grant_ledger_entry_for_order(order) is not None
+    ):
+        return False
+    window = resolve_stacked_plan_window(subscription, product)
+    # An order that still starts at the tail keeps the cycle it was sold.
+    if window is None or window[0] == _stored_cycle_window(order)[0]:
+        return False
+    metadata = (
+        dict(order.metadata_json) if isinstance(order.metadata_json, dict) else {}
+    )
+    metadata[BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY] = to_utc_iso(window[0])
+    metadata[BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY] = to_utc_iso(window[1])
+    if is_preorder_order(order):
+        metadata["preorder_effective_at"] = to_utc_iso(window[0])
+    order.metadata_json = metadata
+    order.updated_at = now_utc()
+    db.session.add(order)
+    return True
+
+
 def _move_reserved_grant_window(
     entry: CreditLedgerEntry | None,
     window: QueuedPlanWindow,

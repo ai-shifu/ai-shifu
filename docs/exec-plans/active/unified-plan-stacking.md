@@ -186,6 +186,18 @@ its origin:
   the subscription names no other order that still waits. Placing the queue
   names its head afterwards. Taking the pointer first would drop a named
   order without a credit entry from the queue.
+- 2026-12-31: a plan order settled for the first time takes the cycle at
+  the queue tail when it no longer starts there. A payment callback can
+  arrive after the period end, when a plan that joined in between is already
+  running; with the quoted cycle the order would start at once and replace
+  it. An order that still starts at the tail keeps the cycle it was sold.
+- 2026-12-31: a waiting plan that moves gets one catalog cycle from its new
+  start, not its old length in days. Every entry point places a waiting plan
+  with exactly one catalog cycle, and a yearly plan must stay a calendar
+  year wherever it lands.
+- 2026-12-31: the CLI grant resolves the user, takes the checkout lock and
+  only then opens the transaction that places the plan, so its reads include
+  what a checkout committed before releasing the lock.
 - 2026-12-31: the global price list refuses an upgrade on a subscription the
   platform manages while a plan waits behind it. It sells through Stripe
   only, and the checkout API refuses that upgrade, so the button says so.
