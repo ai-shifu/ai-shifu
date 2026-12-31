@@ -56,8 +56,9 @@ its origin:
   dialog's checks; the plan buttons, the global price list and the operator
   dialog no longer offer what the server refuses; the payment screen keeps
   the note about a waiting plan.
-- [ ] Delete the legacy absorb path once no pre-change upgrade order with a
-      preorder offset can still settle (see Plan of Work).
+- [ ] 2026-12-30 CST (recorded): Delete the legacy absorb path once no
+  pre-change upgrade order with a preorder offset can still settle (see Plan
+  of Work).
 
 ## Surprises & Discoveries
 

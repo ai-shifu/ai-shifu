@@ -169,8 +169,9 @@ before submitting a fresh request.
 
 The account cancellation preview lists pending plans. Only amounts actually
 paid trigger a refund warning. Stopping renewals alone preserves the order.
-Completing account cancellation voids a pending operator preorder, removes
-its reserved credits and clears the next plan. Paid orders remain available
+Completing account cancellation voids the free plans that wait, whether an
+operator or the CLI granted them, removes their reserved credits and names
+the next plan that stays, if any. Paid orders remain available
 for manual refund review.
 
 ## Credit Accounting and Display

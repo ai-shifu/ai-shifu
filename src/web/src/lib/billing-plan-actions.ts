@@ -253,7 +253,11 @@ export function resolveBillingPlanAction(
     currentProvider,
     context,
   );
-  if (!isProviderAvailable(stackedPlanProvider, context)) {
+  // A waiting plan is paid in the currency of the running plan. The checkout
+  // API refuses another currency with the same message as another provider.
+  const isOtherCurrency =
+    currentPlan !== null && currentPlan.currency !== plan.currency;
+  if (!isProviderAvailable(stackedPlanProvider, context) || isOtherCurrency) {
     return closedPlanAction(
       preorderLabelKey,
       'muted',

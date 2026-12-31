@@ -164,6 +164,30 @@ describe('resolveBillingPlanAction', () => {
     },
   );
 
+  test('a plan in another currency cannot be stacked behind the running one', () => {
+    const current = plan('current', { currency: 'USD' });
+    const sameCurrency = plan('lite-usd', { plan_tier: 10, currency: 'USD' });
+    const otherCurrency = plan('lite-cny', { plan_tier: 10, currency: 'CNY' });
+    const context = {
+      ...renewalContext(current, new Date(2026, 5, 20), {
+        billing_provider: 'manual',
+      }),
+      orderedPlans: [sameCurrency, otherCurrency, current],
+    };
+
+    expect(resolveBillingPlanAction(otherCurrency, context)).toEqual({
+      labelKey: `${ACTIONS}.preorderDowngrade`,
+      tone: 'muted',
+      tooltipKey: `${ACTIONS}.preorderProviderUnsupportedTooltip`,
+      checkout: null,
+    });
+    expect(resolveBillingPlanAction(sameCurrency, context)).toEqual({
+      labelKey: `${ACTIONS}.preorderDowngrade`,
+      tone: 'primary',
+      checkout: stackedCheckout('lite-usd'),
+    });
+  });
+
   test('a provider-managed subscription set to end names its provider as the reason', () => {
     const current = plan('current');
     const context = {

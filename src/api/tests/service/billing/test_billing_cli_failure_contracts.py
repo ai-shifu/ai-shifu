@@ -11,15 +11,18 @@ import pytest
 from flaskr.dao import db
 from flaskr.service.billing import cli
 from flaskr.service.billing.consts import (
+    BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
 )
+from flaskr.service.billing.manual_plan_grants import void_manual_plan_preorders
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
     BillingSubscription,
     CreditLedgerEntry,
+    CreditWallet,
     CreditWalletBucket,
 )
 from flaskr.service.billing.queries import extract_order_metadata_datetime
@@ -552,6 +555,33 @@ def test_grant_plan_after_current_waits_behind_the_running_plan(
     ).one()
     assert grant.metadata_json["bucket_credit_state"] == "reserved"
     assert grant.consumable_from == period_end
+
+
+def test_a_waiting_plan_granted_from_the_command_line_is_voided_at_cancellation(
+    billing_cli_db_app: Flask,
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    result = _grant_plan(
+        billing_cli_db_app, products[0].product_code, "--after-current"
+    )
+    assert result.exit_code == 0, result.output
+    db.session.expire_all()
+    order = BillingOrder.query.one()
+    wallet = CreditWallet.query.filter_by(creator_bid="teacher-test").one()
+    assert wallet.reserved_credits > 0
+
+    void_manual_plan_preorders(
+        billing_cli_db_app, creator_bid="teacher-test", cancellation_bid="cancel-1"
+    )
+    db.session.commit()
+
+    # A free plan from the platform does not outlive the account, whichever
+    # tool handed it out: no order waits and no credits stay reserved.
+    db.session.expire_all()
+    assert order.status == BILLING_ORDER_STATUS_CANCELED
+    assert order.metadata_json["cancellation_bid"] == "cancel-1"
+    assert wallet.reserved_credits == 0
+    assert subscription.next_product_bid == ""
 
 
 def test_grant_plan_refuses_an_explicit_end_before_the_running_period_ends(

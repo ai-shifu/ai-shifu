@@ -233,10 +233,22 @@ def _grant_result(
     )
 
 
+def _is_platform_gift(order: BillingOrder) -> bool:
+    """Tell whether the platform handed this plan out: an operator or the CLI."""
+    metadata = order.metadata_json or {}
+    return bool(
+        metadata.get("admin_manual_plan_grant")
+        or (
+            metadata.get("manual_grant")
+            and metadata.get("manual_grant_source") == "cli"
+        )
+    )
+
+
 def void_manual_plan_preorders(
     app: Flask, *, creator_bid: str, cancellation_bid: str
 ) -> None:
-    """Void operator gifts only when account cancellation is finalized."""
+    """Void operator and CLI gifts only when account cancellation is finalized."""
     subscriptions = (
         BillingSubscription.query.filter(
             BillingSubscription.creator_bid == creator_bid,
@@ -255,7 +267,7 @@ def void_manual_plan_preorders(
                 or order.payment_provider != MANUAL_PROVIDER
                 or order.paid_amount
                 or order.payable_amount
-                or not (order.metadata_json or {}).get("admin_manual_plan_grant")
+                or not _is_platform_gift(order)
             ):
                 continue
             if not void_reserved_subscription_grant_for_order(
