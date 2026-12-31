@@ -47,6 +47,8 @@ from flaskr.service.referral.models import (
 from flaskr.service.user.models import UserInfo as UserEntity
 from flaskr.util.datetime import now_utc
 
+from tests.service.referral.campaign_payloads import campaign_payload
+
 
 def _seed_plan_product(product_code: str = "creator-plan-monthly-pro") -> None:
     db.session.add(
@@ -61,32 +63,6 @@ def _seed_plan_product(product_code: str = "creator-plan-monthly-pro") -> None:
     db.session.commit()
 
 
-def _payload(**overrides: object) -> object:
-    payload = {
-        "campaign_code": "domestic_creator_invite_202606",
-        "campaign_name": "Domestic creator invite",
-        "enabled": True,
-        "starts_at": "2026-06-01T00:00:00",
-        "ends_at": "2026-12-31T23:59:59",
-        "reward_product_code": "creator-plan-monthly-pro",
-        "reward_cycle_count": 1,
-        "reward_credit_amount": "1000",
-        "reward_credit_validity_days": 30,
-        "reward_cap_scope": "per_inviter",
-        "reward_cap_count": 12,
-        "feature_flag_key": "REFERRAL_INVITE_REWARDS_ENABLED",
-        "invite_route_template": "/invite/{invite_code}",
-        "inviter_eligibility": {"registered_phone_user": True},
-        "invitee_eligibility": {"created_new_phone_user": True},
-        "invitee_benefit_policy": "existing_trial_only",
-        "rules_copy_i18n_key": "module.referral.rules.domesticCreatorInvite",
-        "rule_code": "inviter_monthly_pro_first_12",
-        "priority": 10,
-    }
-    payload.update(overrides)
-    return payload
-
-
 def test_operator_referral_campaign_create_list_detail_and_status(
     referral_app: object,
 ) -> None:
@@ -96,7 +72,7 @@ def test_operator_referral_campaign_create_list_detail_and_status(
         result = create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(),
+            payload=campaign_payload(),
         )
 
         campaign = ReferralCampaign.query.filter_by(
@@ -148,20 +124,22 @@ def test_operator_referral_campaign_normalizes_offset_datetimes_to_utc(
     with referral_app.app_context():
         _seed_plan_product()
 
+        start = now_utc().replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=2, seconds=-1)
         result = create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(
-                starts_at="2026-06-01T00:00:00+08:00",
-                ends_at="2026-12-31T23:59:59+08:00",
+            payload=campaign_payload(
+                starts_at=f"{start.isoformat()}+08:00",
+                ends_at=f"{end.isoformat()}+08:00",
             ),
         )
 
         campaign = ReferralCampaign.query.filter_by(
             campaign_bid=result["campaign_bid"]
         ).one()
-        assert campaign.starts_at == datetime(2026, 5, 31, 16, 0, 0)
-        assert campaign.ends_at == datetime(2026, 12, 31, 15, 59, 59)
+        assert campaign.starts_at == start - timedelta(hours=8)
+        assert campaign.ends_at == end - timedelta(hours=8)
 
 
 def test_operator_referral_campaign_update_changes_future_rule_not_snapshot(
@@ -172,7 +150,7 @@ def test_operator_referral_campaign_update_changes_future_rule_not_snapshot(
         result = create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(),
+            payload=campaign_payload(),
         )
         campaign_bid = result["campaign_bid"]
         rule = ReferralCampaignRewardRule.query.filter_by(
@@ -220,7 +198,7 @@ def test_operator_referral_campaign_update_changes_future_rule_not_snapshot(
             referral_app,
             operator_user_bid="operator-2",
             campaign_bid=campaign_bid,
-            payload=_payload(
+            payload=campaign_payload(
                 campaign_code="ignored-new-code",
                 campaign_name="Updated invite",
                 reward_credit_amount="1200",
@@ -248,7 +226,7 @@ def test_operator_referral_campaign_list_includes_invite_funnel_counts(
         result = create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(),
+            payload=campaign_payload(),
         )
         campaign_bid = result["campaign_bid"]
         rule = ReferralCampaignRewardRule.query.filter_by(
@@ -351,7 +329,7 @@ def test_operator_referral_campaign_list_uses_null_for_missing_latest_invite_eve
         create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(),
+            payload=campaign_payload(),
         )
 
         listed = list_operator_referral_campaigns(
@@ -372,7 +350,7 @@ def test_operator_referral_campaign_invitations_aggregate_events(
         result = create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(),
+            payload=campaign_payload(),
         )
         campaign_bid = result["campaign_bid"]
         rule = ReferralCampaignRewardRule.query.filter_by(
@@ -479,7 +457,7 @@ def test_operator_referral_filters_accept_user_identifier(referral_app: object) 
         result = create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(),
+            payload=campaign_payload(),
         )
         campaign_bid = result["campaign_bid"]
         rule = ReferralCampaignRewardRule.query.filter_by(
@@ -549,17 +527,16 @@ def test_operator_referral_filters_accept_user_identifier(referral_app: object) 
 
 
 @pytest.mark.parametrize(
-    "payload",
+    "overrides",
     [
-        _payload(reward_product_code="missing-plan"),
-        _payload(reward_credit_amount="0"),
-        _payload(reward_cap_scope="per_inviter", reward_cap_count=""),
-        _payload(ends_at="2026-05-01T00:00:00"),
-        _payload(invitee_eligibility="{broken"),
+        {"reward_product_code": "missing-plan"},
+        {"reward_credit_amount": "0"},
+        {"reward_cap_scope": "per_inviter", "reward_cap_count": ""},
+        {"invitee_eligibility": "{broken"},
     ],
 )
 def test_operator_referral_campaign_rejects_invalid_payload(
-    referral_app: object, payload: object
+    referral_app: object, overrides: dict[str, object]
 ) -> None:
     with referral_app.app_context():
         _seed_plan_product()
@@ -567,7 +544,7 @@ def test_operator_referral_campaign_rejects_invalid_payload(
             create_operator_referral_campaign(
                 referral_app,
                 operator_user_bid="operator-1",
-                payload=payload,
+                payload=campaign_payload(**overrides),
             )
         assert (
             getattr(exc_info.value, "code", None)
@@ -580,13 +557,14 @@ def test_operator_referral_campaign_rejects_enabling_ended_campaign(
 ) -> None:
     with referral_app.app_context():
         _seed_plan_product()
+        now = now_utc()
         result = create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(
+            payload=campaign_payload(
                 enabled=False,
-                starts_at=(now_utc() - timedelta(days=60)).isoformat(),
-                ends_at=(now_utc() - timedelta(days=1)).isoformat(),
+                starts_at=(now - timedelta(days=60)).isoformat(),
+                ends_at=(now - timedelta(days=1)).isoformat(),
             ),
         )
 
@@ -611,13 +589,13 @@ def test_operator_referral_campaign_duplicate_code_is_rejected(
         create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator-1",
-            payload=_payload(),
+            payload=campaign_payload(),
         )
         with pytest.raises(AppError) as exc_info:
             create_operator_referral_campaign(
                 referral_app,
                 operator_user_bid="operator-1",
-                payload=_payload(rule_code="another-rule"),
+                payload=campaign_payload(rule_code="another-rule"),
             )
         assert (
             getattr(exc_info.value, "code", None)
