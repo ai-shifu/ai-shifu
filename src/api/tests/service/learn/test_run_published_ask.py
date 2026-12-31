@@ -12,6 +12,7 @@ from flaskr.api.llm import markdownflow_model, model_selection
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.learn import routes
 from flaskr.service.learn.ask import ask_run
 from flaskr.service.learn.ask import handler as handle_input_ask
 from flaskr.service.learn.ask.providers import (
@@ -22,7 +23,12 @@ from flaskr.service.learn.ask.providers import (
 from flaskr.service.learn.utils_v2 import get_ask_info_v2
 from flaskr.service.shifu import shifu_publish_funcs
 from flaskr.service.shifu.consts import ASK_MODE_ENABLE
-from flaskr.service.shifu.models import DraftOutlineItem, DraftShifu, PublishedShifu
+from flaskr.service.shifu.models import (
+    DraftOutlineItem,
+    DraftShifu,
+    PublishedOutlineItem,
+    PublishedShifu,
+)
 from flaskr.service.shifu.shifu_struct_manager import get_shifu_struct
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Query
@@ -135,13 +141,9 @@ def _bound(app: object, course: SimpleNamespace, *, preview: bool = False) -> ob
     )
 
 
-def _ask(
-    app: object,
-    monkeypatch: pytest.MonkeyPatch,
-    course: SimpleNamespace,
-    *,
-    preview: bool,
-) -> list:
+def _mock_ask_services(
+    monkeypatch: pytest.MonkeyPatch, course: SimpleNamespace
+) -> None:
     monkeypatch.setattr(
         ask_run,
         "create_trace_with_root_span",
@@ -161,6 +163,16 @@ def _ask(
             user_id=course.user_bid, mobile="", email="learner@example.com"
         ),
     )
+
+
+def _ask(
+    app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    course: SimpleNamespace,
+    *,
+    preview: bool,
+) -> list:
+    _mock_ask_services(monkeypatch, course)
     return list(
         ask_run.ask_events(
             app,
@@ -329,3 +341,124 @@ def test_ask_configuration_database_error_propagates(
                 app, course.course_bid, course.outline_bid, "", struct=context._struct
             )
         assert error.value is failure
+
+
+@pytest.mark.parametrize(
+    ("publication", "locale", "language", "question"),
+    [
+        ("existing", "zh-CN", "简体中文", "在哪里输入我学习 AI 的诉求"),
+        ("republished", "zh-CN", "简体中文", "在哪里输入我学习 AI 的诉求"),
+        ("new", "en-US", "English", "Where can I share my learning preferences?"),
+        (
+            "new",
+            "fr-FR",
+            "Français",
+            "Où puis-je préciser mes objectifs d’apprentissage ?",
+        ),
+    ],
+)
+def test_learning_requests_reach_published_ask(
+    app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    ask_dependencies: SimpleNamespace,
+    test_client: object,
+    publication: str,
+    locale: str,
+    language: str,
+    question: str,
+) -> None:
+    """Check the actual model input for existing and newly published lessons."""
+    course = revision._seed_course(app, publish=False)
+    _configure_ask(app, course, label="Old", model="1", temperature="0")
+    teacher = "Teacher original: preserve this text verbatim."
+    old_prompt = (
+        "**你的任务变更为只回答用户的问题**\n# 回答规则\n"
+        "- 如果用户的提问与教学平台有关，请耐心地告知用户在微信搜索并关注「AI师傅」服务号，联系人工客服处理。\n"
+        "- 如果用户要修改昵称、风格、背景等个性化信息，请在页面的个人中心手动设置。\n"
+        "# 课程内容\n" + teacher
+    )
+    with app.app_context(), unit_of_work():
+        draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
+        draft.use_learner_language = 1
+        lesson = DraftOutlineItem.query.filter_by(
+            outline_item_bid=course.outline_bid
+        ).one()
+        lesson.ask_llm_system_prompt = old_prompt
+
+    def publish() -> None:
+        shifu_publish_funcs.publish_shifu_draft(
+            app, course.user_bid, course.course_bid, "", sync_summary=True
+        )
+
+    # The shared fixture disables summary generation for existing publications.
+    if publication != "new":
+        publish()
+    if publication != "existing":
+        # Supply the chapter around the fixture's single lesson. Run the real
+        # post-commit summary pipeline with a deterministic model response.
+        section = SimpleNamespace(bid=course.outline_bid, title="Lesson", children=[])
+        chapter = SimpleNamespace(bid="chapter", title="Chapter", children=[section])
+        monkeypatch.setattr(
+            shifu_publish_funcs,
+            "get_shifu_outline_tree",
+            lambda *_a, **_kw: SimpleNamespace(outline_items=[chapter]),
+        )
+        monkeypatch.setattr(
+            shifu_publish_funcs, "_get_summary", lambda *_a, **_kw: teacher
+        )
+        monkeypatch.setattr(
+            shifu_publish_funcs,
+            "_run_summary_with_error_handling",
+            lambda app, bid, _snapshot: shifu_publish_funcs.get_shifu_summary(app, bid),
+        )
+        publish()
+    with app.app_context():
+        stored = (
+            PublishedOutlineItem.query.filter_by(
+                outline_item_bid=course.outline_bid, deleted=0
+            )
+            .one()
+            .ask_llm_system_prompt
+        )
+    _mock_ask_services(monkeypatch, course)
+    user = SimpleNamespace(
+        user_id=course.user_bid, is_creator=True, is_operator=False, language=locale
+    )
+    monkeypatch.setattr("flaskr.route.user.validate_user", lambda *_: user)
+    monkeypatch.setattr(routes, "is_builtin_demo_shifu", lambda *_: True)
+    response = test_client.put(
+        f"/api/learn/shifu/{course.course_bid}/run/{course.outline_bid}",
+        headers={"Token": "test-token", "Accept-Language": locale},
+        json={
+            "input_type": "ask",
+            "input": {"input": [question]},
+            "language": locale,
+            "listen": False,
+        },
+    )
+    assert "Answer" in response.get_data(as_text=True)
+    messages = ask_dependencies.llm[0]["messages"]
+    assert question in messages[-1]["content"]
+    prompt = messages[0]["content"]
+    assert f"IMPORTANT: You MUST respond in {language}." in prompt
+    assert ask_dependencies.guardrails[0].ask_prompt == stored
+    assert teacher in prompt
+    assert "right here in a follow-up question" not in prompt
+    if publication == "existing":
+        assert stored == old_prompt
+        assert old_prompt in prompt
+        assert "可以在追问里提出" not in prompt
+        return
+    for text in (stored, prompt):
+        assert "服务号" not in text
+        assert "微信" not in text
+        assert "可以在追问里提出学习目标、偏好和要求" in text
+        assert "仅询问入口时，不要调用 remember" in text
+        assert "仅当本次可用 remember 工具时" in text
+        assert "成功保存后，会在本课程中被记住" in text
+        assert "后续学习时会尽可能遵循" in text
+        assert "不要声称已经保存成功" in text
+        assert "没有记忆工具时，不承诺保存" in text
+        assert "若用户明确要求记住，请直说这次未保存" in text
+        assert "若平台提供“联系我们”入口" in text
+        assert "向课程负责人询问联系方式" in text
