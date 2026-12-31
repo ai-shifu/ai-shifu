@@ -25,7 +25,8 @@ Reward      Always.                           Never.
 ==========  ================================  ===============================
 
 Nothing is stacked on a subscription that its provider manages, that is
-scheduled to cancel or that is not active, and a trial is never stacked. A
+scheduled to cancel or that is not active, and the trial product is never the
+plan that waits. A running trial takes a waiting plan like any other plan. A
 reward is the exception: it is never refused, and on a provider-managed
 subscription it waits behind the earlier rewards.
 

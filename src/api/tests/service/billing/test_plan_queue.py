@@ -97,6 +97,12 @@ REFERRAL_REWARD = {
         "referral_invitation_reward": True,
     },
 }
+# A renewal order that carries no preorder record.
+PLAIN_RENEWAL = {
+    "payment_provider": "alipay",
+    "channel": "alipay_qr",
+    "metadata": {"checkout_type": "subscription"},
+}
 
 
 def _seed_running_plan(
@@ -522,8 +528,12 @@ def test_queued_plans_start_one_after_the_other(
     assert resolve_plan_queue_tail(subscription) == second_end
 
 
+@pytest.mark.parametrize(
+    "origin", [CUSTOMER_PREORDER, PLAIN_RENEWAL], ids=["preorder", "plain-renewal"]
+)
 def test_a_plan_paid_after_its_quote_joins_behind_the_plans_already_waiting(
     billing_renewal_app: Flask,
+    origin: dict[str, object],
 ) -> None:
     period_end = now_utc() + timedelta(days=10)
     _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
@@ -557,7 +567,7 @@ def test_a_plan_paid_after_its_quote_joins_behind_the_plans_already_waiting(
         billing_renewal_app,
         "bill-queue-late",
         MONTHLY,
-        CUSTOMER_PREORDER,
+        origin,
         paid_minutes_ago=10,
         quoted_window=quote,
     )
@@ -634,6 +644,81 @@ def test_a_plan_paid_after_its_quoted_cycle_went_to_another_plan_waits_behind_it
     assert _grant("bill-queue-late").consumable_from == reward_end
     assert subscription.next_product_bid == MONTHLY
     assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-late"
+
+
+def test_a_plan_paid_after_its_whole_quoted_cycle_waits_behind_the_running_plan(
+    billing_renewal_app: Flask,
+) -> None:
+    # The creator holds a plan that still runs for a long time.
+    period_end = now_utc() + timedelta(days=200)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    # A checkout quoted long ago is settled only now, after the whole cycle
+    # it was quoted has passed.
+    quoted_start = now_utc() - timedelta(days=40)
+    quote = (quoted_start, quoted_start + timedelta(days=30))
+
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-very-late",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=5,
+        quoted_window=quote,
+    )
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    # The running plan keeps its period and its credits; the paid plan waits
+    # behind it instead of starting at the time of payment.
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.current_period_end_at == period_end
+    assert wallet.available_credits == RUNNING_CREDITS
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+    assert _window("bill-queue-very-late") == (
+        period_end,
+        self_managed_cycle_end_after_boundary(period_end),
+    )
+    assert "applied_cycle_start_at" not in _order("bill-queue-very-late").metadata_json
+    assert _grant("bill-queue-very-late").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+    assert subscription.next_product_bid == MONTHLY
+
+
+def test_a_plan_paid_after_its_whole_quoted_cycle_starts_at_payment_when_nothing_runs(
+    billing_renewal_app: Flask,
+) -> None:
+    # The last period ended days ago and nothing waits behind it.
+    period_end = now_utc() - timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    quoted_start = now_utc() - timedelta(days=50)
+    quote = (quoted_start, quoted_start + timedelta(days=30))
+
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-very-late",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=5,
+        quoted_window=quote,
+    )
+
+    dao.db.session.expire_all()
+    order = _order("bill-queue-very-late")
+    subscription = _subscription()
+    # There is no plan to wait behind, so the creator gets a whole cycle from
+    # the payment and not the rest of one that began at the old period end.
+    assert (
+        extract_order_metadata_datetime(order.metadata_json, "applied_cycle_start_at")
+        == order.paid_at
+    )
+    assert subscription.product_bid == MONTHLY
+    assert subscription.current_period_start_at == order.paid_at
+    assert subscription.current_period_end_at == self_managed_cycle_end(order.paid_at)
+    assert _grant("bill-queue-very-late").metadata_json["bucket_credit_state"] != (
+        "reserved"
+    )
 
 
 def test_a_cancellation_of_a_period_end_that_has_moved_waits_for_the_new_end(

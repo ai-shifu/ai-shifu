@@ -153,7 +153,9 @@ before submitting a fresh request.
 - The server places the plan through the shared placement rules
   (`billing/plan_placement.py`). A trial product cannot be granted, and a
   subscription managed by Stripe cannot receive a granted plan. A subscription that is scheduled
-  to cancel or is not active takes no waiting plan. A rejected waiting plan
+  to cancel or is not active takes no waiting plan. A running trial does: a
+  plan granted to wait starts when the trial ends, and the operator chooses
+  the immediate grant to replace the trial at once. A rejected waiting plan
   never switches the user immediately.
 - Resolve a checkout that can still settle first. An already paid plan keeps
   its place in the queue; when it is due to start, wait for it to activate

@@ -636,11 +636,6 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
     product = _load_billing_product_by_bid(order.product_bid)
     if product is None:
         return False
-    ensure_manual_renewal_applied_cycle(order, product)
-
-    amount = _quantize_credit_amount(product.credit_amount)
-    if amount <= 0:
-        return False
 
     # Serialize activation against upgrades and cycle-boundary workers.
     subscription = None
@@ -658,6 +653,14 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
         # A payment can arrive after the cycle it was quoted has gone to
         # another plan. It then waits behind what the creator holds now.
         place_newly_paid_plan_at_queue_tail(subscription, order, product)
+    # Only an order that found nothing to wait behind starts when it is paid,
+    # so a quoted cycle that is over is settled after the placement above.
+    ensure_manual_renewal_applied_cycle(order, product)
+
+    amount = _quantize_credit_amount(product.credit_amount)
+    if amount <= 0:
+        return False
+
     if subscription is not None and subscription.current_period_start_at is not None:
         effective_from = resolve_credit_bucket_effective_from(
             order=order,

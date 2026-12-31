@@ -210,6 +210,15 @@ its origin:
   downgrade events. A cancellation claimed for a period end that a plan
   started now has since moved completes without cancelling; the one
   scheduled for the new end applies.
+- 2026-12-31: a payment that arrives after its whole quoted cycle is placed
+  before that cycle is settled, so it waits behind a plan that still runs
+  instead of starting at the time of payment. A plan waits only behind
+  something that has not ended: with nothing left running the order still
+  starts when it is paid, as before.
+- 2026-12-31: stacking behind a running trial is kept, as decided on
+  2026-12-30 for trial accounts, and is now stated in the design doc. Review
+  asked whether it was an oversight because `main` refused it. The trial
+  product as the plan that waits is still refused.
 
 ## Outcomes & Retrospective
 

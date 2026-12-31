@@ -32,8 +32,9 @@ the backend billing service.
 
 The sections after "Current Rules" describe the original design and are kept
 as history. Where they disagree with "Current Rules", that section wins: the
-one-preorder limit, the tier restrictions on each action, and the absorption
-of a paid preorder as an upgrade offset no longer apply.
+one-preorder limit, the tier restrictions on each action, the refusal to
+preorder behind a running trial, and the absorption of a paid preorder as an
+upgrade offset no longer apply.
 
 ## Current Rules
 
@@ -56,7 +57,13 @@ The plan starts when everything the creator already holds has ended.
   cycle it was quoted when it was opened. When the payment arrives after the
   quoted cycle has gone to another plan, the order takes the cycle at the
   queue tail before its credits are reserved, so it never replaces the plan
-  that is running.
+  that is running. This holds however late the payment is, including after
+  the whole quoted cycle. Only when nothing runs any more does such an order
+  start at the time it is paid.
+- A running trial takes a waiting plan like any other plan: a purchase, an
+  operator grant and a CLI grant may all be stacked behind it. Before
+  2026-12-30 a plan could not be preordered behind a trial. The trial product
+  itself is still never the plan that waits.
 - A new stacked plan takes the cycle that starts at the queue tail. Any number
   of plans may wait, and a higher, equal or lower tier may be stacked.
 - Each stacked plan keeps its own credit validity. At a period end exactly one

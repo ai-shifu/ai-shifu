@@ -308,6 +308,10 @@ def place_newly_paid_plan_at_queue_tail(
     # An order that still starts at the tail keeps the cycle it was sold.
     if window is None or window[0] == _stored_cycle_window(order)[0]:
         return False
+    # A plan waits only behind something that has not ended. With nothing
+    # left running the order keeps its cycle, or starts when it is paid.
+    if window[0] <= now_utc():
+        return False
     metadata = (
         dict(order.metadata_json) if isinstance(order.metadata_json, dict) else {}
     )
