@@ -2333,6 +2333,18 @@ def grant_billing_plan_by_identify(
             # The placement rules refused the plan; say why in their words.
             raise click.ClickException(str(exc.message)) from exc
         cycle_end_at = placement.cycle_end_at
+        if (
+            requested_cycle_end_at is not None
+            and cycle_end_at != requested_cycle_end_at
+        ):
+            # A plan that starts now never shortens the running period, so
+            # an earlier end cannot be honoured. Say so instead of granting
+            # a different period than the one asked for.
+            error_message = (
+                "--effective-to cannot be earlier than the end of the running "
+                f"period ({to_utc_iso(cycle_end_at)})."
+            )
+            raise click.ClickException(error_message)
 
         subscription_metadata = {
             "manual_grant": True,

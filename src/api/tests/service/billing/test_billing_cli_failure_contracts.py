@@ -554,6 +554,58 @@ def test_grant_plan_after_current_waits_behind_the_running_plan(
     assert grant.consumable_from == period_end
 
 
+def test_grant_plan_refuses_an_explicit_end_before_the_running_period_ends(
+    billing_cli_db_app: Flask,
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    period_end = subscription.current_period_end_at
+    # The running period has about 265 days left.
+    requested_end = (now_utc() + timedelta(days=30)).replace(microsecond=0)
+
+    result = _grant_plan(
+        billing_cli_db_app,
+        products[0].product_code,
+        "--effective-to",
+        requested_end.isoformat(),
+    )
+
+    # The period is never cut short, and the command does not grant another
+    # period than the one it was asked for.
+    assert result.exit_code == 1
+    assert "--effective-to cannot be earlier than the end of the running" in (
+        result.output
+    )
+    db.session.expire_all()
+    assert subscription.product_bid == products[1].product_bid
+    assert subscription.current_period_end_at == period_end
+    assert BillingOrder.query.count() == 0
+    assert CreditLedgerEntry.query.count() == 0
+
+
+def test_grant_plan_honours_an_explicit_end_after_the_running_period(
+    billing_cli_db_app: Flask,
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    requested_end = (now_utc() + timedelta(days=400)).replace(microsecond=0)
+
+    result = _grant_plan(
+        billing_cli_db_app,
+        products[0].product_code,
+        "--effective-to",
+        requested_end.isoformat(),
+    )
+
+    assert result.exit_code == 0, result.output
+    db.session.expire_all()
+    order = BillingOrder.query.one()
+    # The order and the subscription record the same end.
+    assert subscription.current_period_end_at == requested_end
+    assert order.metadata_json["effective_to"] == requested_end.isoformat()
+    assert subscription.metadata_json["manual_grant_effective_to"] == (
+        requested_end.isoformat()
+    )
+
+
 @pytest.mark.parametrize("extra", [(), ("--after-current",)], ids=["now", "stacked"])
 def test_grant_plan_is_refused_while_a_customer_checkout_can_settle(
     billing_cli_db_app: Flask, extra: tuple[str, ...]

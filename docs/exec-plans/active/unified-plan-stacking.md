@@ -173,6 +173,15 @@ its origin:
   locked subscription read and the open-checkout check with the operator
   dialog. It refuses, without writing, while a checkout can still settle or
   a paid plan is due to start.
+- 2026-12-31: `grant-plan --effective-to` is refused when it is earlier than
+  the end of the running period. The extend-only rule would otherwise grant a
+  longer period than the operator asked for and leave two different end dates
+  in the order and the subscription records.
+- 2026-12-31: the named order without a credit entry sorts first in the
+  queue. It was the next plan before the queue existed, and a reward written
+  for the same boundary must not take the pointer from it: the order would
+  then leave the queue without ever starting. Issuing the credits such an
+  order never reserved is unchanged and stays outside this plan.
 - 2026-12-31: the global price list refuses an upgrade on a subscription the
   platform manages while a plan waits behind it. It sells through Stripe
   only, and the checkout API refuses that upgrade, so the button says so.

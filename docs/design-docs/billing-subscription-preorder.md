@@ -115,7 +115,9 @@ The plan starts now, on top of the running plan.
   ends, and buckets are consumed in the existing order (priority, then the
   earliest expiry).
 - The period never gets shorter: the new period and the credit validity end at
-  the later of the new plan's own end and the running period's end.
+  the later of the new plan's own end and the running period's end. The CLI
+  grant refuses an explicit `--effective-to` that is earlier than the running
+  period's end, so the end it records is always the end it was asked for.
 - The waiting plans are kept and move behind the new period end.
 - Stripe may not start a plan on a self-managed subscription while a plan
   waits, because the provider would take over the cycle. A Stripe-managed

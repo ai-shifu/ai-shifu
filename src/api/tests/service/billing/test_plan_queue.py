@@ -697,7 +697,12 @@ def test_a_paid_preorder_without_reserved_credits_still_starts_at_its_boundary(
     monkeypatch: pytest.MonkeyPatch,
     only: int,
 ) -> None:
-    """A preorder paid under older rules may hold no reserved credit entry."""
+    """A preorder paid under older rules may hold no reserved credit entry.
+
+    Only the start of the plan is checked. An order without a credit entry
+    releases no credits at its boundary, before this change and after it;
+    issuing a missing grant is not part of the queue.
+    """
     period_end = now_utc() + timedelta(days=10)
     _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
     next_end = self_managed_cycle_end_after_boundary(period_end)
@@ -744,6 +749,64 @@ def test_a_paid_preorder_without_reserved_credits_still_starts_at_its_boundary(
     assert _order("bill-queue-legacy").metadata_json["preorder_state"] == (
         "effective_applied"
     )
+
+
+def test_a_named_preorder_without_credits_keeps_its_place_beside_a_reward(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+    # A reward was reserved first; both orders were written for the same
+    # boundary under older rules.
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-reward",
+        MONTHLY_PRO,
+        REFERRAL_REWARD,
+        paid_minutes_ago=60,
+    )
+    paid_at = now_utc() - timedelta(minutes=10)
+    order = make_billing_order(
+        bill_order_bid="bill-queue-legacy",
+        creator_bid=CREATOR,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        product_bid=MONTHLY,
+        subscription_bid=SUBSCRIPTION,
+        payment_provider="alipay",
+        channel="alipay_qr",
+        provider_reference_id="ref-bill-queue-legacy",
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=paid_at,
+        metadata_json={
+            **CUSTOMER_PREORDER["metadata"],
+            "renewal_cycle_start_at": to_utc_iso(period_end),
+            "renewal_cycle_end_at": to_utc_iso(first_end),
+        },
+        created_at=paid_at,
+        updated_at=paid_at,
+    )
+    subscription = _subscription()
+    mark_subscription_preorder_pending(subscription, order)
+    dao.db.session.add_all([order, subscription])
+    dao.db.session.commit()
+
+    # Placing the queue twice must not drop the order without credits: it
+    # stays the named next plan, so it stays in the queue.
+    for _ in range(2):
+        rechain_queued_plan_orders(billing_renewal_app, _subscription())
+        dao.db.session.commit()
+        dao.db.session.expire_all()
+        subscription = _subscription()
+        assert [
+            row.bill_order_bid for row in load_queued_plan_orders(subscription)
+        ] == ["bill-queue-legacy", "bill-queue-reward"]
+        assert subscription.metadata_json["preorder_order_bid"] == ("bill-queue-legacy")
+        assert _window("bill-queue-legacy") == (period_end, first_end)
+        assert _window("bill-queue-reward") == (first_end, second_end)
+        # A plan stacked next cannot take the cycle of either order.
+        assert resolve_plan_queue_tail(subscription) == second_end
 
 
 def test_an_old_paid_order_without_credits_waits_only_when_it_is_named(
