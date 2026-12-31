@@ -165,7 +165,8 @@ before submitting a fresh request.
 - When no subscription runs but the user still holds reserved plan credits,
   a plan is stuck on a subscription that ended. The grant is refused with
   the pending renewal or reward message until that plan is resolved, because
-  a new subscription beside it would strand those credits.
+  a new subscription beside it would strand those credits. The `grant-plan`
+  command refuses the same state.
 - A successful preorder is a zero-amount paid renewal order with provider
   `manual` and checkout type `subscription_preorder`. No payment request is sent.
   The normal renewal worker makes the reserved credits available and stages

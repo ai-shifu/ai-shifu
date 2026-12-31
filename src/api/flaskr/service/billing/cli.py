@@ -16,7 +16,7 @@ from flask.cli import with_appcontext
 from flaskr.common import cache_provider
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.common.models import AppError
+from flaskr.service.common.models import AppError, raise_error
 from flaskr.service.config.models import Config
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_LEARN,
@@ -92,7 +92,7 @@ from .manual_credit_grants import (
     MANUAL_CREDIT_GRANT_SOURCES,
     grant_manual_credits_to_user,
 )
-from .manual_plan_grants import check_plan_payments
+from .manual_plan_grants import check_plan_payments, has_reserved_plan_credits
 from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import (
     BillingDailyUsageMetric,
@@ -2275,6 +2275,13 @@ def grant_billing_plan_by_identify(
                 due_preorder_error="server.billing.manualPlanGrantRenewalConflict",
             )
             check_plan_payments(aggregate.user_bid, now_utc())
+            if existing_subscription is None and has_reserved_plan_credits(
+                aggregate.user_bid
+            ):
+                # No subscription runs, yet a plan still holds reserved
+                # credits on one that ended. A new subscription beside it
+                # would leave that plan stranded for good.
+                raise_error("server.billing.manualPlanGrantRenewalConflict")
         except AppError as exc:
             raise click.ClickException(str(exc.message)) from exc
         current_product = None

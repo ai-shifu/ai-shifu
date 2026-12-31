@@ -290,7 +290,8 @@ def void_manual_plan_preorders(
             rechain_queued_plan_orders(app, subscription)
 
 
-def _has_reserved_plan_credits(creator_bid: str) -> bool:
+def has_reserved_plan_credits(creator_bid: str) -> bool:
+    """Tell whether a plan of the creator still holds reserved credits."""
     bucket = load_primary_credit_bucket_by_category(
         creator_bid, bucket_category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION
     )
@@ -414,7 +415,7 @@ def grant_manual_plan_to_user(
                 if restriction == "provider_managed":
                     raise_error("server.billing.adminPlanGrantProviderManagedConflict")
                 check_plan_payments(normalized_user_bid, granted_at)
-                if subscription is None and _has_reserved_plan_credits(
+                if subscription is None and has_reserved_plan_credits(
                     normalized_user_bid
                 ):
                     # No subscription runs, yet a plan still holds reserved

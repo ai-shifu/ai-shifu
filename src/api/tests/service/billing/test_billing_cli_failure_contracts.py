@@ -15,6 +15,7 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_SUBSCRIPTION_STATUS_CANCELED,
 )
 from flaskr.service.billing.manual_plan_grants import void_manual_plan_preorders
 from flaskr.service.billing.models import (
@@ -26,6 +27,7 @@ from flaskr.service.billing.models import (
     CreditWalletBucket,
 )
 from flaskr.service.billing.queries import extract_order_metadata_datetime
+from flaskr.service.common.models import AppError, raise_error
 from flaskr.service.user.repository import load_user_aggregate
 from flaskr.util.datetime import now_utc
 
@@ -582,6 +584,42 @@ def test_a_waiting_plan_granted_from_the_command_line_is_voided_at_cancellation(
     assert order.metadata_json["cancellation_bid"] == "cancel-1"
     assert wallet.reserved_credits == 0
     assert subscription.next_product_bid == ""
+
+
+@pytest.mark.parametrize("extra", [(), ("--after-current",)])
+def test_grant_plan_is_refused_while_a_plan_waits_on_a_subscription_that_ended(
+    billing_cli_db_app: Flask, extra: tuple[str, ...]
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    waiting = _grant_plan(
+        billing_cli_db_app, products[0].product_code, "--after-current"
+    )
+    assert waiting.exit_code == 0, waiting.output
+    # The subscription ended while the plan still waited behind it.
+    subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCELED
+    db.session.add(subscription)
+    db.session.commit()
+    reserved = CreditWallet.query.filter_by(creator_bid="teacher-test").one()
+    assert reserved.reserved_credits > 0
+    reserved_credits = reserved.reserved_credits
+
+    result = _grant_plan(billing_cli_db_app, products[0].product_code, *extra)
+
+    # A second subscription would strand the plan that waits, so the operator
+    # is sent to look at it first, as in the operator dialog.
+    assert result.exit_code == 1
+    # The message is the translated text once another test has loaded the
+    # translations, and the bare key before that.
+    with pytest.raises(AppError) as refusal:
+        raise_error("server.billing.manualPlanGrantRenewalConflict")
+    assert str(refusal.value.message) in result.output
+    db.session.expire_all()
+    assert BillingSubscription.query.count() == 1
+    assert BillingOrder.query.count() == 1
+    assert (
+        CreditWallet.query.filter_by(creator_bid="teacher-test").one().reserved_credits
+        == reserved_credits
+    )
 
 
 def test_grant_plan_refuses_an_explicit_end_before_the_running_period_ends(
