@@ -105,7 +105,7 @@
     "eslint-config-prettier": "^10.1.8",
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "postcss": "^8.5.27",
     "prettier": "3.7.4",
     "sass": "^1.89.2",
@@ -125,7 +125,7 @@
     "@tootallnate/once": "2.0.1",
     "mdast-util-to-hast": "13.2.1",
     "@istanbuljs/load-nyc-config": {
-      "js-yaml": "3.15.2"
+      "js-yaml": "3.15.3"
     },
     "jest-environment-jsdom": {
       "jsdom": "20.0.3"
