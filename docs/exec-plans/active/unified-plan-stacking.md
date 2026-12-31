@@ -258,6 +258,18 @@ its origin:
   activation no longer defers it; it would then start before the head and
   reverse the order the plans were bought in. The period-end event still
   starts the head, and the next event the plan behind it.
+- 2026-12-31: a plan that is first paid after the cycle of every waiting
+  plan is over still starts on the cycle it was quoted, ahead of those
+  plans. This needs a period-end worker more than a cycle late and a
+  checkout opened before the period end. Queueing the payment behind plans
+  whose cycles are over would leave a creator who just paid without service
+  until the worker returns; starting it moves the waiting plans behind the
+  new period with a whole cycle and their reserved credits, so nothing is
+  lost and only the order changes. Settling a payment again stays a no-op.
+- 2026-12-31: a reward does not clamp its start to now. Its caller passes
+  only a subscription whose period has not ended, so the queue tail is in
+  the future; a creator whose subscription ended is handled as having none
+  and the reward starts when it is earned.
 
 ## Outcomes & Retrospective
 

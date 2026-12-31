@@ -521,6 +521,49 @@ def test_referral_plan_reward_extends_same_manual_plan_subscription(
         )
 
 
+def test_referral_plan_reward_starts_now_when_the_subscription_ended_long_ago(
+    referral_billing_app: Flask,
+) -> None:
+    first = grant_referral_plan_reward(
+        referral_billing_app,
+        request=_request("ref-reward-billing-ended-1"),
+    )
+    with referral_billing_app.app_context():
+        # The plan ran out more than a year ago and nothing renewed it.
+        ended = BillingSubscription.query.filter_by(
+            subscription_bid=first.subscription_bid
+        ).one()
+        ended.current_period_start_at = now_utc() - timedelta(days=450)
+        ended.current_period_end_at = now_utc() - timedelta(days=420)
+        dao.db.session.commit()
+
+    granted_from = now_utc() - timedelta(seconds=1)
+    second = grant_referral_plan_reward(
+        referral_billing_app,
+        request=_request("ref-reward-billing-ended-2"),
+    )
+    granted_until = now_utc() + timedelta(seconds=1)
+
+    with referral_billing_app.app_context():
+        order = BillingOrder.query.filter_by(bill_order_bid=second.bill_order_bid).one()
+        subscription = BillingSubscription.query.filter_by(
+            subscription_bid=second.subscription_bid
+        ).one()
+        grant = CreditLedgerEntry.query.filter_by(
+            source_bid=order.bill_order_bid,
+            entry_type=CREDIT_LEDGER_ENTRY_TYPE_GRANT,
+        ).one()
+        # The reward does not wait behind a period that is over: it starts
+        # when it is earned, and its credits can be used for a whole cycle.
+        assert order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_START
+        assert second.subscription_bid != first.subscription_bid
+        assert granted_from <= subscription.current_period_start_at <= granted_until
+        assert subscription.current_period_end_at > now_utc() + timedelta(days=27)
+        assert grant.amount == Decimal("1000.0000000000")
+        assert (grant.metadata_json or {}).get("bucket_credit_state") != "reserved"
+        assert grant.expires_at == subscription.current_period_end_at
+
+
 def test_referral_plan_reward_reserves_future_manual_renewal_credits(
     referral_billing_app: Flask,
 ) -> None:

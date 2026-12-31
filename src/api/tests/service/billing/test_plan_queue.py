@@ -529,6 +529,69 @@ def test_queued_plans_start_one_after_the_other(
     assert resolve_plan_queue_tail(subscription) == second_end
 
 
+def _move_clock(monkeypatch: pytest.MonkeyPatch, at: datetime) -> None:
+    """Make the billing code and these helpers read ``at`` as the present."""
+    modules = [
+        module
+        for name, module in list(sys.modules.items())
+        if name.startswith("flaskr.service.billing") or name == __name__
+    ]
+    for module in modules:
+        if hasattr(module, "now_utc"):
+            monkeypatch.setattr(module, "now_utc", lambda: at)
+
+
+def test_a_plan_first_paid_after_every_waiting_cycle_is_over_starts_on_its_own_cycle(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+    third_end = self_managed_cycle_end_after_boundary(second_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-waiting",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=5,
+    )
+
+    # The period-end worker is so late that the whole cycle of the waiting
+    # plan has passed. A checkout quoted before that is paid only now.
+    _move_clock(monkeypatch, first_end + timedelta(days=2))
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-paid-now",
+        MONTHLY_PRO,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=1,
+        quoted_window=(first_end, second_end),
+    )
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    # A plan waits only behind something that has not ended, so the payment
+    # gives service at once, on the cycle it was quoted.
+    assert subscription.current_period_start_at == first_end
+    assert subscription.current_period_end_at == second_end
+    assert _grant("bill-queue-paid-now").metadata_json.get("bucket_credit_state") != (
+        "reserved"
+    )
+    # The plan that waited loses nothing: it moves behind the new period and
+    # keeps a whole cycle and its reserved credits.
+    assert [row.bill_order_bid for row in load_queued_plan_orders(subscription)] == [
+        "bill-queue-waiting"
+    ]
+    assert _window("bill-queue-waiting") == (second_end, third_end)
+    assert _grant("bill-queue-waiting").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+    assert subscription.next_product_bid == MONTHLY
+
+
 def test_settling_a_later_plan_again_does_not_start_it_before_the_queue_head(
     billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -553,10 +616,7 @@ def test_settling_a_later_plan_again_does_not_start_it_before_the_queue_head(
 
     # The period-end worker is far behind: even the second plan's cycle has
     # begun, and no boundary event has run yet.
-    late = first_end + timedelta(days=2)
-    for name, module in list(sys.modules.items()):
-        if name.startswith("flaskr.service.billing") and hasattr(module, "now_utc"):
-            monkeypatch.setattr(module, "now_utc", lambda: late)
+    _move_clock(monkeypatch, first_end + timedelta(days=2))
     # A payment sync settles the second plan again.
     assert not grant_paid_order_credits(
         billing_renewal_app, _order("bill-queue-second")
