@@ -51,6 +51,7 @@ from tests.service.billing.module_patches import (
 )
 from tests.service.billing.renewal_execution_test_helpers import (
     create_renewal_subscription,
+    self_managed_cycle_end_after_boundary,
 )
 
 if TYPE_CHECKING:
@@ -243,6 +244,30 @@ def test_checkout_reuse_requires_same_payment_and_offset_snapshot(changed: str) 
     assert not checkout._is_same_subscription_checkout_target(order, **expected)
 
 
+def _use_native_checkout(
+    monkeypatch: pytest.MonkeyPatch, provider: str, reference: str
+) -> Mock:
+    monkeypatch.setattr(
+        checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
+    )
+    monkeypatch.setattr(
+        checkout,
+        "_resolve_billing_payment_channel",
+        lambda *_args, **_kwargs: (
+            provider,
+            "alipay_qr" if provider == "alipay" else "wx_pub_qr",
+        ),
+    )
+    fake = Mock()
+    fake.create_payment.return_value = PaymentCreationResult(
+        provider_reference=reference,
+        raw_response={},
+        extra={"credential": {}},
+    )
+    patch_order_payment_provider(monkeypatch, lambda _: fake)
+    return fake
+
+
 @pytest.mark.parametrize("provider", ["alipay", "wechatpay"])
 @pytest.mark.parametrize(
     "current_product_bid",
@@ -258,29 +283,10 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
         subscription = create_renewal_subscription(
             "preorder", billing_provider="pingxx", product_bid=current_product_bid
         )
-        subscription.cancel_at_period_end = 1
-        subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED
         with unit_of_work():
             db.session.add(subscription)
         end_at = subscription.current_period_end_at
-        monkeypatch.setattr(
-            checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
-        )
-        monkeypatch.setattr(
-            checkout,
-            "_resolve_billing_payment_channel",
-            lambda *_args, **_kwargs: (
-                provider,
-                "alipay_qr" if provider == "alipay" else "wx_pub_qr",
-            ),
-        )
-        fake = Mock()
-        fake.create_payment.return_value = PaymentCreationResult(
-            provider_reference="native-attempt",
-            raw_response={},
-            extra={"credential": {}},
-        )
-        patch_order_payment_provider(monkeypatch, lambda _: fake)
+        _use_native_checkout(monkeypatch, provider, "native-attempt")
         result = checkout.create_billing_subscription_checkout(
             billing_renewal_app,
             subscription.creator_bid,
@@ -292,6 +298,12 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
         )
         order = BillingOrder.query.filter_by(bill_order_bid=result.bill_order_bid).one()
         assert order.payment_provider == provider
+        assert order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
+        # The stacked plan starts where the running period ends.
+        assert order.metadata_json["renewal_cycle_start_at"] == to_utc_iso(end_at)
+        assert order.metadata_json["renewal_cycle_end_at"] == to_utc_iso(
+            self_managed_cycle_end_after_boundary(end_at)
+        )
         assert subscription.billing_provider == "pingxx"
         assert subscription.current_period_end_at == end_at
         with unit_of_work():
@@ -300,14 +312,17 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
             order.paid_amount = order.payable_amount
             paid_order_grants.grant_paid_order_credits(billing_renewal_app, order)
         assert subscription.billing_provider == "pingxx"
+        assert subscription.product_bid == current_product_bid
         assert subscription.current_period_end_at == end_at
         assert order.metadata_json["preorder_state"] == "pending_effective"
+        # The subscription names the head of its plan queue.
+        assert subscription.next_product_bid == "bill-product-plan-monthly"
+        assert subscription.metadata_json["preorder_order_bid"] == order.bill_order_bid
         bucket = CreditWalletBucket.query.filter_by(
             source_bid=order.bill_order_bid
         ).one()
         assert bucket.reserved_credits > 0
         assert bucket.available_credits == 0
-        assert subscription.cancel_at_period_end == 1
         patch_subscription_clock(monkeypatch, lambda: end_at)
         with unit_of_work():
             assert subscription_activation.activate_subscription_for_paid_order(
@@ -324,8 +339,11 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
             == order.metadata_json["renewal_cycle_end_at"]
         )
         assert bucket.effective_to == subscription.current_period_end_at
-        assert subscription.cancel_at_period_end == 1
+        assert subscription.cancel_at_period_end == 0
         assert order.metadata_json["preorder_state"] == "effective_applied"
+        # Nothing else waits, so no next plan is named any more.
+        assert not subscription.next_product_bid
+        assert "preorder_order_bid" not in subscription.metadata_json
         assert bucket.reserved_credits == 0
         assert bucket.available_credits > 0
         assert (
@@ -334,11 +352,49 @@ def test_old_pingxx_subscription_can_preorder_using_native_provider(
         )
 
 
+@pytest.mark.parametrize("provider", ["alipay", "wechatpay"])
+def test_cancel_scheduled_subscription_refuses_a_native_preorder(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """A plan stacked behind a subscription that ends would never start."""
+    from flaskr.service.common.models import ERROR_CODE, AppError
+
+    with billing_renewal_app.app_context():
+        subscription = create_renewal_subscription(
+            "canceling", billing_provider="pingxx"
+        )
+        subscription.cancel_at_period_end = 1
+        subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED
+        with unit_of_work():
+            db.session.add(subscription)
+        end_at = subscription.current_period_end_at
+        fake = _use_native_checkout(monkeypatch, provider, "native-attempt")
+        with pytest.raises(AppError) as error:
+            checkout.create_billing_subscription_checkout(
+                billing_renewal_app,
+                subscription.creator_bid,
+                {
+                    "product_bid": "bill-product-plan-monthly",
+                    "payment_provider": provider,
+                    "action": "preorder",
+                },
+            )
+        assert (
+            error.value.code
+            == ERROR_CODE["server.billing.subscriptionPreorderUnavailable"]
+        )
+        fake.create_payment.assert_not_called()
+        assert BillingOrder.query.count() == 0
+        assert subscription.cancel_at_period_end == 1
+        assert subscription.current_period_end_at == end_at
+        assert not subscription.next_product_bid
+
+
 @pytest.mark.parametrize(
     ("preorder_provider", "payment_provider"),
     list(product(("pingxx", "alipay", "wechatpay"), ("alipay", "wechatpay"))),
 )
-def test_paid_preorder_can_fund_native_upgrade_once(
+def test_native_upgrade_pays_full_price_and_keeps_paid_preorder_queued(
     billing_renewal_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     preorder_provider: str,
@@ -351,11 +407,12 @@ def test_paid_preorder_can_fund_native_upgrade_once(
             billing_provider="pingxx",
             product_bid="bill-product-plan-monthly-pro",
         )
+        old_end_at = subscription.current_period_end_at
         with unit_of_work():
             db.session.add(subscription)
             db.session.flush()
             preorder = make_billing_order(
-                bill_order_bid="offset",
+                bill_order_bid="queued",
                 creator_bid=subscription.creator_bid,
                 subscription_bid=subscription.subscription_bid,
                 product_bid="bill-product-plan-monthly",
@@ -368,35 +425,22 @@ def test_paid_preorder_can_fund_native_upgrade_once(
                 metadata_json={
                     "checkout_type": "subscription_preorder",
                     "preorder_state": "pending_effective",
-                    "renewal_cycle_start_at": to_utc_iso(
-                        subscription.current_period_end_at
-                    ),
-                    "renewal_cycle_end_at": to_utc_iso(
-                        subscription.current_period_end_at + timedelta(days=30)
-                    ),
+                    "renewal_cycle_start_at": to_utc_iso(old_end_at),
+                    "renewal_cycle_end_at": to_utc_iso(old_end_at + timedelta(days=30)),
                 },
             )
             db.session.add(preorder)
             db.session.flush()
             paid_order_grants.grant_paid_order_credits(billing_renewal_app, preorder)
-        monkeypatch.setattr(
-            checkout, "_subscription_checkout_lock", lambda *_: nullcontext()
-        )
-        monkeypatch.setattr(
-            checkout,
-            "_resolve_billing_payment_channel",
-            lambda *_args, **_kwargs: (
-                payment_provider,
-                "alipay_qr" if payment_provider == "alipay" else "wx_pub_qr",
-            ),
-        )
-        fake = Mock()
-        fake.create_payment.return_value = PaymentCreationResult(
-            provider_reference="upgrade-attempt",
-            raw_response={},
-            extra={"credential": {}},
-        )
-        patch_order_payment_provider(monkeypatch, lambda _: fake)
+        preorder_grant = CreditLedgerEntry.query.filter_by(
+            idempotency_key=f"grant:{preorder.bill_order_bid}"
+        ).one()
+        reserved_bucket = CreditWalletBucket.query.filter_by(
+            wallet_bucket_bid=preorder_grant.wallet_bucket_bid
+        ).one()
+        reserved_credits = reserved_bucket.reserved_credits
+        assert reserved_credits == 5
+        _use_native_checkout(monkeypatch, payment_provider, "upgrade-attempt")
         result = checkout.create_billing_subscription_checkout(
             billing_renewal_app,
             subscription.creator_bid,
@@ -406,7 +450,13 @@ def test_paid_preorder_can_fund_native_upgrade_once(
             },
         )
         order = BillingOrder.query.filter_by(bill_order_bid=result.bill_order_bid).one()
-        assert order.payable_amount == 800000 - 990
+        # The waiting plan is not a price offset: the full price is charged.
+        assert order.payable_amount == 800000
+        assert result.payable_amount == 800000
+        assert result.prepaid_offset_amount == 0
+        assert result.preorder_order_bid is None
+        assert order.metadata_json["prepaid_offset_amount"] == 0
+        assert order.metadata_json["preorder_order_bid"] is None
         assert preorder.metadata_json["preorder_state"] == "pending_effective"
         assert subscription.product_bid == "bill-product-plan-monthly-pro"
         with unit_of_work():
@@ -419,21 +469,32 @@ def test_paid_preorder_can_fund_native_upgrade_once(
             assert not paid_order_grants.grant_paid_order_credits(
                 billing_renewal_app, order
             )
-        assert preorder.payment_provider == preorder_provider
-        assert preorder.metadata_json["preorder_state"] == "absorbed_by_upgrade"
         assert subscription.product_bid == "bill-product-plan-yearly-lite"
         assert subscription.billing_provider == payment_provider
-        preorder_grant = CreditLedgerEntry.query.filter_by(
-            source_bid=preorder.bill_order_bid
-        ).one()
-        assert (
-            CreditWalletBucket.query.filter_by(
-                wallet_bucket_bid=preorder_grant.wallet_bucket_bid
-            )
-            .one()
-            .reserved_credits
-            == 0
+        new_end_at = subscription.current_period_end_at
+        assert new_end_at > old_end_at
+
+        # The paid preorder still waits, now behind the new period.
+        queued_end_at = self_managed_cycle_end_after_boundary(new_end_at)
+        assert preorder.status == BILLING_ORDER_STATUS_PAID
+        assert preorder.payment_provider == preorder_provider
+        assert preorder.paid_amount == 990
+        assert preorder.metadata_json["preorder_state"] == "pending_effective"
+        assert not preorder.metadata_json.get("absorbed_by_bill_order_bid")
+        assert preorder.metadata_json["renewal_cycle_start_at"] == to_utc_iso(
+            new_end_at
         )
+        assert preorder.metadata_json["renewal_cycle_end_at"] == to_utc_iso(
+            queued_end_at
+        )
+        assert subscription.next_product_bid == "bill-product-plan-monthly"
+        assert (
+            subscription.metadata_json["preorder_order_bid"] == preorder.bill_order_bid
+        )
+        assert preorder_grant.metadata_json["bucket_credit_state"] == "reserved"
+        assert preorder_grant.consumable_from == new_end_at
+        assert preorder_grant.expires_at == queued_end_at
+        assert reserved_bucket.reserved_credits == reserved_credits
         assert (
             CreditLedgerEntry.query.filter_by(source_bid=order.bill_order_bid).count()
             == 1

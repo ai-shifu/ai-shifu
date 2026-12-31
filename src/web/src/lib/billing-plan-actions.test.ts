@@ -8,7 +8,8 @@ import {
 
 // The domestic rules are pinned through the comparison table in
 // components/billing/BillingPlanComparisonTable.test.tsx. This file covers
-// what a rendered table cannot state exactly: the clock and the checkout key.
+// what a rendered table cannot state exactly: the checkout key, and that a
+// plan already waiting never closes a button.
 
 function plan(bid: string, overrides: Partial<BillingPlan> = {}): BillingPlan {
   return {
@@ -31,6 +32,7 @@ function plan(bid: string, overrides: Partial<BillingPlan> = {}): BillingPlan {
 function renewalContext(
   current: BillingPlan,
   periodEnd: Date,
+  subscriptionOverrides: Partial<BillingSubscription> = {},
 ): BillingPlanActionContext {
   const subscription: BillingSubscription = {
     subscription_bid: 'sub-1',
@@ -45,6 +47,7 @@ function renewalContext(
     next_product_bid: null,
     last_renewed_at: null,
     last_failed_at: null,
+    ...subscriptionOverrides,
   };
   return {
     orderedPlans: [current],
@@ -58,68 +61,209 @@ function renewalContext(
   };
 }
 
-const RENEWAL_OPEN = 'module.billing.package.actions.preorderRenewal';
-const RENEWAL_CLOSED = 'module.billing.package.actions.preorderScheduled';
+const ACTIONS = 'module.billing.package.actions';
+
+function stackedCheckout(productBid: string, provider = 'alipay') {
+  return {
+    provider,
+    action: 'preorder',
+    key: `plan:${provider}:${productBid}:preorder`,
+  };
+}
 
 describe('resolveBillingPlanAction', () => {
-  // Local noon on 15 June 2026: no daylight-saving change is near the dates
-  // below in any time zone.
-  const now = new Date(2026, 5, 15, 12, 0, 0);
-
-  test.each<[string, Partial<BillingPlan>, Date]>([
-    // A month is 30 days counted to the end of the last local day (14 July),
-    // and the paid period may reach one more day.
-    ['a monthly plan', {}, new Date(2026, 6, 15, 23, 59, 59)],
-    [
-      'a two-month plan',
-      { billing_interval_count: 2 },
-      new Date(2026, 7, 14, 23, 59, 59),
-    ],
-    [
-      'a 7-day plan',
-      { billing_interval: 'day', billing_interval_count: 7 },
-      new Date(2026, 5, 22, 23, 59, 59),
-    ],
-    // A year ends on the same calendar day of the next year.
-    [
-      'a yearly plan',
-      { billing_interval: 'year' },
-      new Date(2027, 5, 16, 23, 59, 59),
-    ],
+  test.each<[string, Date]>([
+    ['ends soon', new Date(2026, 5, 20, 23, 59, 59)],
+    // Far beyond one cycle bought today: several periods are already paid.
+    ['reaches a year ahead', new Date(2027, 5, 20, 23, 59, 59)],
   ])(
-    'the renewal of %s closes right after the last second it may reach',
-    (_name, overrides, lastOpenPeriodEnd) => {
-      const current = plan('current', overrides);
+    'the current plan can be stacked again when the paid period %s',
+    (_name, periodEnd) => {
+      const current = plan('current');
 
       expect(
-        resolveBillingPlanAction(
-          current,
-          renewalContext(current, lastOpenPeriodEnd),
-          now,
-        ),
+        resolveBillingPlanAction(current, renewalContext(current, periodEnd)),
       ).toEqual({
-        labelKey: RENEWAL_OPEN,
+        labelKey: `${ACTIONS}.preorderRenewal`,
         tone: 'primary',
-        checkout: {
-          provider: 'alipay',
-          action: 'preorder',
-          key: 'plan:alipay:current:preorder',
-        },
-      });
-      expect(
-        resolveBillingPlanAction(
-          current,
-          renewalContext(current, new Date(lastOpenPeriodEnd.getTime() + 1000)),
-          now,
-        ),
-      ).toEqual({
-        labelKey: RENEWAL_CLOSED,
-        tone: 'muted',
-        tooltipKey: 'module.billing.package.actions.preorderLockedTooltip',
-        checkout: null,
+        checkout: stackedCheckout('current'),
       });
     },
   );
+
+  test('a plan that already waits closes no button', () => {
+    const lite = plan('lite', { plan_tier: 10 });
+    const standard = plan('standard', { plan_tier: 20 });
+    const pro = plan('pro', { plan_tier: 30 });
+    const context = {
+      ...renewalContext(standard, new Date(2026, 5, 20), {
+        next_product_bid: 'lite',
+      }),
+      orderedPlans: [lite, standard, pro],
+    };
+
+    // The waiting plan itself can be stacked once more.
+    expect(resolveBillingPlanAction(lite, context)).toEqual({
+      labelKey: `${ACTIONS}.preorderDowngrade`,
+      tone: 'primary',
+      checkout: stackedCheckout('lite'),
+    });
+    expect(resolveBillingPlanAction(standard, context)).toEqual({
+      labelKey: `${ACTIONS}.preorderRenewal`,
+      tone: 'primary',
+      checkout: stackedCheckout('standard'),
+    });
+    expect(resolveBillingPlanAction(pro, context)).toEqual({
+      labelKey: `${ACTIONS}.upgradeNow`,
+      tone: 'primary',
+      checkout: {
+        provider: 'alipay',
+        action: 'upgrade_immediate',
+        key: 'plan:alipay:pro:upgrade_immediate',
+      },
+    });
+  });
+
+  test('a plan the platform granted is stacked and overlapped through a native provider', () => {
+    const lite = plan('lite', { plan_tier: 10 });
+    const standard = plan('standard', { plan_tier: 20 });
+    const pro = plan('pro', { plan_tier: 30 });
+    const granted = {
+      ...renewalContext(standard, new Date(2026, 5, 20), {
+        billing_provider: 'manual',
+        // An operator stacked a plan behind the granted one.
+        next_product_bid: 'standard',
+      }),
+      orderedPlans: [lite, standard, pro],
+      alipayAvailable: false,
+      wechatpayAvailable: true,
+    };
+
+    expect(resolveBillingPlanAction(lite, granted).checkout).toEqual(
+      stackedCheckout('lite', 'wechatpay'),
+    );
+    expect(resolveBillingPlanAction(pro, granted).checkout).toEqual({
+      provider: 'wechatpay',
+      action: 'upgrade_immediate',
+      key: 'plan:wechatpay:pro:upgrade_immediate',
+    });
+
+    // Stripe cannot take a plan that waits behind a self-managed one, and it
+    // may not take the cycle over while a plan waits.
+    const stripeOnly = {
+      ...granted,
+      stripeAvailable: true,
+      wechatpayAvailable: false,
+    };
+    expect(resolveBillingPlanAction(lite, stripeOnly)).toEqual({
+      labelKey: `${ACTIONS}.preorderDowngrade`,
+      tone: 'muted',
+      tooltipKey: `${ACTIONS}.preorderProviderUnsupportedTooltip`,
+      checkout: null,
+    });
+    expect(resolveBillingPlanAction(pro, stripeOnly).checkout).toBeNull();
+    expect(
+      resolveBillingPlanAction(pro, {
+        ...stripeOnly,
+        currentSubscription: {
+          ...stripeOnly.currentSubscription!,
+          next_product_bid: null,
+        },
+      }).checkout,
+    ).toEqual({
+      provider: 'stripe',
+      action: 'upgrade_immediate',
+      key: 'plan:stripe:pro:upgrade_immediate',
+    });
+  });
+
+  describe('a higher tier measured against the running period', () => {
+    const monthly = plan('monthly', { plan_tier: 10 });
+    const monthlyPro = plan('monthly-pro', { plan_tier: 30 });
+    const yearly = plan('yearly', {
+      plan_tier: 20,
+      billing_interval: 'year',
+    });
+    const yearlyPro = plan('yearly-pro', {
+      plan_tier: 40,
+      billing_interval: 'year',
+    });
+    // 12:00 on March 10 in UTC+8. A month counted from it ends with April 9.
+    const now = Date.UTC(2026, 2, 10, 4, 0, 0);
+    const monthFromNow = new Date(Date.UTC(2026, 3, 9, 15, 59, 59));
+    const upgradeNow = (productBid: string, provider = 'alipay') => ({
+      labelKey: `${ACTIONS}.upgradeNow`,
+      tone: 'primary',
+      checkout: {
+        provider,
+        action: 'upgrade_immediate',
+        key: `plan:${provider}:${productBid}:upgrade_immediate`,
+      },
+    });
+    const onYearly = (overrides: Partial<BillingPlanActionContext> = {}) => ({
+      ...renewalContext(yearly, new Date(Date.UTC(2026, 8, 30, 15, 59, 59))),
+      orderedPlans: [monthly, yearly, monthlyPro, yearlyPro],
+      now,
+      ...overrides,
+    });
+
+    test('a month on most of a year is stacked, a year starts now', () => {
+      expect(resolveBillingPlanAction(monthlyPro, onYearly())).toEqual({
+        labelKey: `${ACTIONS}.preorderUpgrade`,
+        tone: 'primary',
+        checkout: stackedCheckout('monthly-pro'),
+      });
+      expect(resolveBillingPlanAction(yearlyPro, onYearly())).toEqual(
+        upgradeNow('yearly-pro'),
+      );
+    });
+
+    test('a plan as long as the running one starts now, to the day', () => {
+      const onMonthly = (periodEnd: Date) => ({
+        ...renewalContext(monthly, periodEnd),
+        orderedPlans: [monthly, monthlyPro],
+        now,
+      });
+
+      expect(
+        resolveBillingPlanAction(monthlyPro, onMonthly(monthFromNow)),
+      ).toEqual(upgradeNow('monthly-pro'));
+      expect(
+        resolveBillingPlanAction(
+          monthlyPro,
+          onMonthly(new Date(monthFromNow.getTime() + 24 * 60 * 60 * 1000)),
+        ).labelKey,
+      ).toBe(`${ACTIONS}.preorderUpgrade`);
+    });
+
+    test('a trial and a Stripe checkout are not held to the period', () => {
+      expect(
+        resolveBillingPlanAction(
+          monthlyPro,
+          onYearly({ isTrialCurrentPlan: true }),
+        ),
+      ).toEqual(upgradeNow('monthly-pro'));
+
+      const granted = onYearly({ stripeAvailable: true });
+      granted.currentSubscription!.billing_provider = 'manual';
+      expect(resolveBillingPlanAction(monthlyPro, granted)).toEqual(
+        upgradeNow('monthly-pro', 'stripe'),
+      );
+    });
+
+    test('a stacked upgrade needs a provider that can stack', () => {
+      const granted = onYearly({ alipayAvailable: false });
+      granted.currentSubscription!.billing_provider = 'manual';
+      granted.currentSubscription!.next_product_bid = 'yearly';
+
+      expect(resolveBillingPlanAction(monthlyPro, granted)).toEqual({
+        labelKey: `${ACTIONS}.preorderUpgrade`,
+        tone: 'muted',
+        tooltipKey: `${ACTIONS}.preorderProviderUnsupportedTooltip`,
+        checkout: null,
+      });
+    });
+  });
 
   test('the checkout key names the provider, the plan and the action', () => {
     const lite = plan('lite', { plan_tier: 10 });

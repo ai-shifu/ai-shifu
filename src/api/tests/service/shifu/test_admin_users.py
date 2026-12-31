@@ -16,11 +16,17 @@ from flaskr.service.billing import (
 from flaskr.service.billing.api import grant_manual_plan_to_user
 from flaskr.service.billing.bucket_categories import resolve_credit_bucket_priority
 from flaskr.service.billing.consts import (
+    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_PREORDER,
+    BILLING_METADATA_CHECKOUT_TYPE_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_PAID,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_PRODUCT_STATUS_INACTIVE,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
+    BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
     CREDIT_BUCKET_CATEGORY_TOPUP,
     CREDIT_BUCKET_STATUS_ACTIVE,
@@ -465,6 +471,7 @@ def _seed_credit_ledger_entry(
     expires_at: datetime | None = None,
     consumable_from: datetime | None = None,
     metadata_json: dict | None = None,
+    idempotency_key: str = "",
 ) -> object:
     wallet_bid = wallet_bid or f"wallet-{creator_bid}"
     entry = CreditLedgerEntry(
@@ -475,7 +482,7 @@ def _seed_credit_ledger_entry(
         entry_type=entry_type,
         source_type=source_type,
         source_bid=source_bid,
-        idempotency_key=f"idempotency-{ledger_bid}",
+        idempotency_key=idempotency_key or f"idempotency-{ledger_bid}",
         amount=Decimal(amount),
         balance_after=Decimal(balance_after),
         expires_at=expires_at,
@@ -4586,18 +4593,115 @@ def test_package_grant_route_immediate_same_plan_adds_credits_now(
     assert result["summary"]["available_credits"] == "10"
 
 
+def _plan_day_end(days_ahead: int) -> datetime:
+    """Return a self-managed period end: 23:59:59 in Asia/Shanghai, as naive UTC."""
+    return (now_utc() + timedelta(days=days_ahead)).replace(
+        hour=15, minute=59, second=59, microsecond=0
+    )
+
+
+def _seed_running_plan(
+    creator_bid: str,
+    *,
+    period_end_at: datetime,
+    provider: str = "alipay",
+    product_bid: str = "bill-product-plan-monthly",
+    state: str = "active",
+    period_days: int = 30,
+) -> None:
+    """Seed the plan a creator is on, as active, trial, canceling or past_due."""
+    _seed_billing_subscription(
+        creator_bid=creator_bid,
+        subscription_bid="running-plan",
+        product_bid=product_bid,
+        billing_provider=provider,
+        current_period_start_at=period_end_at - timedelta(days=period_days),
+        current_period_end_at=period_end_at,
+    )
+    running = BillingSubscription.query.filter_by(subscription_bid="running-plan").one()
+    if state == "canceling":
+        running.cancel_at_period_end = 1
+    elif state == "past_due":
+        running.status = BILLING_SUBSCRIPTION_STATUS_PAST_DUE
+    elif state == "trial":
+        product = BillingProduct.query.filter_by(product_bid=product_bid).one()
+        product.metadata_json = {"public_trial_offer": True}
+    db.session.commit()
+
+
+def _seed_customer_preorder(
+    *,
+    creator_bid: str,
+    bill_order_bid: str,
+    product_bid: str,
+    cycle_start_at: datetime,
+    cycle_end_at: datetime,
+) -> None:
+    """Seed a plan the customer paid for that waits behind the running one.
+
+    A plan waits while it is a paid renewal order of the subscription whose
+    grant ledger entry is still reserved.
+    """
+    db.session.add(
+        make_billing_order(
+            bill_order_bid=bill_order_bid,
+            creator_bid=creator_bid,
+            order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+            product_bid=product_bid,
+            subscription_bid="running-plan",
+            payment_provider="alipay",
+            channel="alipay_qr",
+            status=BILLING_ORDER_STATUS_PAID,
+            paid_at=now_utc(),
+            metadata_json={
+                BILLING_METADATA_CHECKOUT_TYPE_KEY: (
+                    BILLING_CHECKOUT_TYPE_SUBSCRIPTION_PREORDER
+                ),
+                "preorder_state": "pending_effective",
+                BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: to_utc_iso(cycle_start_at),
+                BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: to_utc_iso(cycle_end_at),
+            },
+        )
+    )
+    _seed_credit_ledger_entry(
+        creator_bid=creator_bid,
+        wallet_bucket_bid=f"bucket-{bill_order_bid}",
+        ledger_bid=f"ledger-{bill_order_bid}",
+        idempotency_key=f"grant:{bill_order_bid}",
+        entry_type=CREDIT_LEDGER_ENTRY_TYPE_GRANT,
+        source_type=CREDIT_SOURCE_TYPE_SUBSCRIPTION,
+        source_bid=bill_order_bid,
+        amount="5",
+        balance_after="0",
+        created_at=now_utc(),
+        consumable_from=cycle_start_at,
+        expires_at=cycle_end_at,
+        metadata_json={"bucket_credit_state": "reserved"},
+    )
+
+
+def _plan_credit_state(bill_order_bid: str) -> str:
+    """Return the state of an order's plan credits; ``reserved`` while it waits."""
+    entry = CreditLedgerEntry.query.filter_by(
+        idempotency_key=f"grant:{bill_order_bid}"
+    ).one()
+    return str((entry.metadata_json or {}).get("bucket_credit_state") or "")
+
+
 @pytest.mark.parametrize(
     ("provider", "state", "restriction"),
     [
-        ("alipay", "active", None),
-        ("manual", "active", "immediate_only"),
-        ("wechatpay", "trial", "immediate_only"),
-        ("alipay", "canceling", "immediate_only"),
-        ("alipay", "preordered", "preorder_pending"),
-        ("stripe", "active", "provider_managed"),
+        pytest.param("alipay", "active", None, id="paid-plan-unrestricted"),
+        pytest.param("manual", "active", None, id="platform-granted-plan-unrestricted"),
+        pytest.param("wechatpay", "trial", None, id="trial-plan-unrestricted"),
+        pytest.param(
+            "alipay", "canceling", "immediate_only", id="cancel-scheduled-plan"
+        ),
+        pytest.param("alipay", "past_due", "immediate_only", id="not-active-plan"),
+        pytest.param("stripe", "active", "provider_managed", id="stripe-managed-plan"),
     ],
 )
-def test_package_grant_bootstrap_preserves_the_period_and_reports_restrictions(
+def test_package_grant_bootstrap_reports_the_period_end_and_account_restriction(
     app: object,
     test_client: object,
     package_grant_user: str,
@@ -4605,136 +4709,315 @@ def test_package_grant_bootstrap_preserves_the_period_and_reports_restrictions(
     state: str,
     restriction: str | None,
 ) -> None:
-    boundary = (now_utc() + timedelta(days=9)).replace(microsecond=0)
+    boundary = _plan_day_end(9)
     with app.app_context():
-        _seed_billing_subscription(
-            creator_bid=package_grant_user,
-            subscription_bid="current",
-            product_bid="bill-product-plan-monthly",
-            billing_provider=provider,
-            current_period_start_at=boundary - timedelta(days=30),
-            current_period_end_at=boundary,
+        _seed_running_plan(
+            package_grant_user, period_end_at=boundary, provider=provider, state=state
         )
-        sub = BillingSubscription.query.filter_by(subscription_bid="current").one()
-        if state == "canceling":
-            sub.cancel_at_period_end = 1
-        elif state == "preordered":
-            sub.next_product_bid = sub.product_bid
-        elif state == "trial":
-            product = BillingProduct.query.filter_by(product_bid=sub.product_bid).one()
-            product.metadata_json = {"public_trial_offer": True}
-        db.session.commit()
 
     preview = get_ok(
         test_client, f"{_USERS_URL}/{package_grant_user}/credit-grant/bootstrap"
     )["data"]
+    # Nothing waits, so a stacked plan would start when the running one ends.
     assert preview["package_deferred_start_at"] == to_utc_iso(boundary)
     assert preview["package_grant_restriction"] == restriction
 
 
+def test_package_grant_bootstrap_previews_the_end_of_the_last_waiting_plan(
+    app: object, test_client: object, package_grant_user: str
+) -> None:
+    user_bid = package_grant_user
+    boundary = _plan_day_end(9)
+    preorder_end = boundary + timedelta(days=30)
+    with app.app_context():
+        _seed_running_plan(user_bid, period_end_at=boundary)
+        _seed_customer_preorder(
+            creator_bid=user_bid,
+            bill_order_bid="customer-preorder",
+            product_bid="bill-product-plan-monthly",
+            cycle_start_at=boundary,
+            cycle_end_at=preorder_end,
+        )
+
+    # A waiting plan no longer restricts the grant: the next one goes behind it.
+    preview = get_ok(test_client, f"{_USERS_URL}/{user_bid}/credit-grant/bootstrap")[
+        "data"
+    ]
+    assert preview["package_grant_restriction"] is None
+    assert preview["package_deferred_start_at"] == to_utc_iso(preorder_end)
+
+    stacked = post_ok(
+        test_client,
+        f"{_USERS_URL}/{user_bid}/packages/grant",
+        json={
+            "request_id": "behind-customer-preorder",
+            "product_bid": "bill-product-plan-monthly-pro",
+            "expected_deferred_start_at": preview["package_deferred_start_at"],
+        },
+    )["data"]
+    assert stacked["effective_mode"] == "after_current"
+    assert stacked["current_period_start_at"] == to_utc_iso(preorder_end)
+    assert stacked["current_period_end_at"] == to_utc_iso(
+        preorder_end + timedelta(days=30)
+    )
+    with app.app_context():
+        # The customer's own plan keeps its place and its credits.
+        preorder = BillingOrder.query.filter_by(
+            bill_order_bid="customer-preorder"
+        ).one()
+        assert preorder.status == BILLING_ORDER_STATUS_PAID
+        assert preorder.metadata_json[
+            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
+        ] == to_utc_iso(boundary)
+        assert preorder.metadata_json[
+            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY
+        ] == to_utc_iso(preorder_end)
+        assert _plan_credit_state("customer-preorder") == "reserved"
+        assert _plan_credit_state(stacked["bill_order_bid"]) == "reserved"
+        current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
+        assert current.current_period_end_at == boundary
+        assert current.next_product_bid == "bill-product-plan-monthly"
+
+
 @pytest.mark.parametrize(
-    ("provider", "error"),
+    ("provider", "state"),
     [
-        ("wechatpay", "subscriptionPreorderTargetInvalid"),
-        ("manual", "subscriptionPreorderProviderUnsupported"),
+        pytest.param("wechatpay", "active", id="paid-plan"),
+        pytest.param("manual", "active", id="platform-granted-plan"),
+        pytest.param("wechatpay", "trial", id="trial-plan"),
     ],
 )
-def test_legacy_package_upgrade_requires_an_explicit_immediate_choice(
+def test_default_package_grant_stacks_a_higher_tier_after_the_current_plan(
     app: object,
     test_client: object,
     package_grant_user: str,
     provider: str,
-    error: str,
+    state: str,
 ) -> None:
     user_bid = package_grant_user
-    boundary = now_utc().replace(microsecond=0) + timedelta(days=7)
+    boundary = _plan_day_end(7)
     with app.app_context():
-        _seed_billing_subscription(
-            creator_bid=user_bid,
-            subscription_bid="legacy-upgrade",
-            product_bid="bill-product-plan-monthly",
-            billing_provider=provider,
-            current_period_start_at=boundary - timedelta(days=30),
-            current_period_end_at=boundary,
+        _seed_running_plan(
+            user_bid, period_end_at=boundary, provider=provider, state=state
         )
+
+    stacked = post_ok(
+        test_client,
+        f"{_USERS_URL}/{user_bid}/packages/grant",
+        json={
+            "request_id": "higher-tier-next",
+            "product_bid": "bill-product-plan-monthly-pro",
+            "note": "Higher tier next",
+        },
+    )["data"]
+    # A request that names no timing waits: it never starts the plan early.
+    assert stacked["effective_mode"] == "after_current"
+    assert stacked["current_period_start_at"] == to_utc_iso(boundary)
+    assert stacked["current_period_end_at"] == to_utc_iso(boundary + timedelta(days=30))
+    assert stacked["summary"]["available_credits"] == "0"
+    with app.app_context():
+        order = BillingOrder.query.filter_by(creator_bid=user_bid).one()
+        assert order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
+        assert _plan_credit_state(order.bill_order_bid) == "reserved"
+        current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
+        assert current.product_bid == "bill-product-plan-monthly"
+        assert current.current_period_end_at == boundary
+        assert current.next_product_bid == "bill-product-plan-monthly-pro"
+
+
+@pytest.mark.parametrize("state", ["canceling", "past_due"])
+def test_deferred_package_grant_is_refused_when_the_plan_ends_with_its_period(
+    app: object, test_client: object, package_grant_user: str, state: str
+) -> None:
+    user_bid = package_grant_user
+    boundary = _plan_day_end(7)
+    with app.app_context():
+        _seed_running_plan(user_bid, period_end_at=boundary, state=state)
 
     url = f"{_USERS_URL}/{user_bid}/packages/grant"
     payload = {
-        "request_id": "upgrade",
-        "product_bid": "bill-product-plan-monthly-pro",
-        "note": "Upgrade",
+        "request_id": "would-never-start",
+        "product_bid": "bill-product-plan-monthly",
     }
+    # A plan behind this subscription would never start, and the request is
+    # not turned into an immediate grant behind the operator's back.
+    refused = post_json(test_client, url, json=payload)
     assert (
-        post_json(test_client, url, json=payload)["code"]
-        == ERROR_CODE[f"server.billing.{error}"]
+        refused["code"] == ERROR_CODE["server.billing.subscriptionPreorderUnavailable"]
     )
     with app.app_context():
         assert not BillingOrder.query.filter_by(creator_bid=user_bid).count()
         current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
-        assert current.product_bid == "bill-product-plan-monthly"
         assert current.current_period_end_at == boundary
         assert not current.next_product_bid
 
-    result = post_ok(test_client, url, json={**payload, "effective_mode": "immediate"})
-    assert result["data"]["effective_mode"] == "immediate"
+    started = post_ok(test_client, url, json={**payload, "effective_mode": "immediate"})
+    assert started["data"]["effective_mode"] == "immediate"
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-@pytest.mark.parametrize("active_plan", ["monthly", "monthly-pro"])
-def test_operator_package_grant_preorders_once_and_replays_original_period(
+@pytest.mark.parametrize(
+    "with_preview", [True, False], ids=["previewed-start", "no-preview"]
+)
+@pytest.mark.parametrize(
+    "running_plan", ["monthly", "monthly-pro"], ids=["on-monthly", "on-monthly-pro"]
+)
+def test_operator_package_grants_stack_end_to_end_and_replay_their_original_period(
     app: object,
     test_client: object,
     package_grant_user: str,
-    active_plan: str,
-    legacy: bool,
+    running_plan: str,
+    with_preview: bool,
 ) -> None:
     user_bid = package_grant_user
     url = f"{_USERS_URL}/{user_bid}"
-    boundary = (now_utc() + timedelta(days=7)).replace(
-        hour=15, minute=59, second=59, microsecond=0
-    )
+    grant_url = f"{url}/packages/grant"
+    boundary = _plan_day_end(7)
     with app.app_context():
-        _seed_billing_subscription(
-            creator_bid=user_bid,
-            subscription_bid="existing-paid",
-            product_bid=f"bill-product-plan-{active_plan}",
-            billing_provider="alipay",
-            current_period_start_at=boundary - timedelta(days=30),
-            current_period_end_at=boundary,
+        _seed_running_plan(
+            user_bid,
+            period_end_at=boundary,
+            product_bid=f"bill-product-plan-{running_plan}",
         )
 
-    preview = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"]
-    assert preview["package_deferred_start_at"] == to_utc_iso(boundary)
-    grant_url = f"{url}/packages/grant"
-    first_request = {
-        "request_id": "free-preorder",
-        "product_bid": "bill-product-plan-monthly",
-        "note": "Next period",
-    }
-    if not legacy:
-        first_request["expected_deferred_start_at"] = preview[
-            "package_deferred_start_at"
-        ]
-    first = post_ok(test_client, grant_url, json=first_request)["data"]
-    assert first["current_period_start_at"] == to_utc_iso(boundary)
-    assert first["current_period_end_at"] == to_utc_iso(boundary + timedelta(days=30))
-    assert first["effective_mode"] == "after_current"
-    second = post_json(
-        test_client, grant_url, json={**first_request, "request_id": "second"}
-    )
-    assert (
-        second["code"] == ERROR_CODE["server.billing.subscriptionPreorderAlreadyExists"]
-    )
+    # Lower, equal and higher tiers all wait in one queue, with no limit.
+    requests = []
+    results = []
+    expected_start = boundary
+    for request_id, plan in (
+        ("first", "monthly"),
+        ("second", "monthly-pro"),
+        ("third", "monthly"),
+    ):
+        preview = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"]
+        assert preview["package_grant_restriction"] is None
+        assert preview["package_deferred_start_at"] == to_utc_iso(expected_start)
+        request = {
+            "request_id": request_id,
+            "product_bid": f"bill-product-plan-{plan}",
+            "note": "Next in line",
+        }
+        if with_preview:
+            request["expected_deferred_start_at"] = preview["package_deferred_start_at"]
+        result = post_ok(test_client, grant_url, json=request)["data"]
+        assert result["effective_mode"] == "after_current"
+        assert result["current_period_start_at"] == to_utc_iso(expected_start)
+        expected_start += timedelta(days=30)
+        assert result["current_period_end_at"] == to_utc_iso(expected_start)
+        # Waiting credits are not spendable yet.
+        assert result["summary"]["available_credits"] == "0"
+        requests.append(request)
+        results.append(result)
 
-    replay = post_ok(
-        test_client, grant_url, json={**first_request, "effective_mode": "immediate"}
-    )["data"]
-    assert replay == first
+    assert len({result["bill_order_bid"] for result in results}) == 3
+    # A replay answers with the order and period it was given, even when it
+    # now asks for another timing, and it grants nothing twice.
+    for request, result in zip(requests, results, strict=True):
+        replay = post_ok(
+            test_client, grant_url, json={**request, "effective_mode": "immediate"}
+        )["data"]
+        assert replay == result
     with app.app_context():
-        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 1
+        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 3
+        for result in results:
+            assert _plan_credit_state(result["bill_order_bid"]) == "reserved"
         current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
         assert current.current_period_end_at == boundary
-        assert current.product_bid == f"bill-product-plan-{active_plan}"
+        assert current.product_bid == f"bill-product-plan-{running_plan}"
+        assert current.next_product_bid == "bill-product-plan-monthly"
+
+
+def test_immediate_package_grant_keeps_waiting_plans_behind_the_new_period(
+    app: object, test_client: object, package_grant_user: str
+) -> None:
+    user_bid = package_grant_user
+    url = f"{_USERS_URL}/{user_bid}"
+    grant_url = f"{url}/packages/grant"
+    boundary = _plan_day_end(7)
+    with app.app_context():
+        _seed_running_plan(user_bid, period_end_at=boundary)
+    waiting_request = {
+        "request_id": "waiting",
+        "product_bid": "bill-product-plan-monthly",
+    }
+    waiting = post_ok(test_client, grant_url, json=waiting_request)["data"]
+    assert waiting["current_period_start_at"] == to_utc_iso(boundary)
+
+    before_grant = now_utc().replace(microsecond=0)
+    started = post_ok(
+        test_client,
+        grant_url,
+        json={
+            "request_id": "start-now",
+            "product_bid": "bill-product-plan-monthly-pro",
+            "effective_mode": "immediate",
+        },
+    )["data"]
+    assert started["effective_mode"] == "immediate"
+    start = to_naive_utc(datetime.fromisoformat(started["current_period_start_at"]))
+    assert before_grant <= start <= now_utc()
+    # A month from now outlasts the week that was left of the running plan.
+    new_end = to_naive_utc(datetime.fromisoformat(started["current_period_end_at"]))
+    assert timedelta(days=28) < new_end - start <= timedelta(days=30)
+    # Only the plan that started is spendable; the waiting one stays reserved.
+    assert started["summary"]["available_credits"] == "100"
+
+    preview = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"]
+    assert preview["package_grant_restriction"] is None
+    assert preview["package_deferred_start_at"] == to_utc_iso(
+        new_end + timedelta(days=30)
+    )
+    with app.app_context():
+        current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
+        assert current.product_bid == "bill-product-plan-monthly-pro"
+        assert current.current_period_end_at == new_end
+        assert current.next_product_bid == "bill-product-plan-monthly"
+        moved = BillingOrder.query.filter_by(
+            bill_order_bid=waiting["bill_order_bid"]
+        ).one()
+        assert moved.status == BILLING_ORDER_STATUS_PAID
+        assert moved.metadata_json[
+            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
+        ] == to_utc_iso(new_end)
+        assert _plan_credit_state(moved.bill_order_bid) == "reserved"
+
+    # Replaying the request of the plan that moved grants nothing new.
+    replay = post_ok(test_client, grant_url, json=waiting_request)["data"]
+    assert replay["bill_order_bid"] == waiting["bill_order_bid"]
+    assert replay["effective_mode"] == "after_current"
+    assert replay["summary"]["available_credits"] == "100"
+    with app.app_context():
+        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 2
+
+
+def test_immediate_package_grant_never_shortens_the_running_period(
+    app: object, test_client: object, package_grant_user: str
+) -> None:
+    user_bid = package_grant_user
+    # The running plan outlasts the month a newly started plan would bring.
+    boundary = _plan_day_end(60)
+    with app.app_context():
+        _seed_running_plan(user_bid, period_end_at=boundary, period_days=90)
+
+    before_grant = now_utc().replace(microsecond=0)
+    started = post_ok(
+        test_client,
+        f"{_USERS_URL}/{user_bid}/packages/grant",
+        json={
+            "request_id": "start-now",
+            "product_bid": "bill-product-plan-monthly-pro",
+            "effective_mode": "immediate",
+        },
+    )["data"]
+    assert started["effective_mode"] == "immediate"
+    start = to_naive_utc(datetime.fromisoformat(started["current_period_start_at"]))
+    assert before_grant <= start <= now_utc()
+    assert started["current_period_end_at"] == to_utc_iso(boundary)
+    assert started["summary"]["available_credits"] == "100"
+    assert started["summary"]["credits_expire_at"] == to_utc_iso(boundary)
+    with app.app_context():
+        current = BillingSubscription.query.filter_by(creator_bid=user_bid).one()
+        assert current.product_bid == "bill-product-plan-monthly-pro"
+        assert current.current_period_end_at == boundary
 
 
 def test_grant_rejects_a_zero_credit_plan_before_settlement(

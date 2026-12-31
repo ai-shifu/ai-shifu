@@ -17,7 +17,7 @@ Implementation and architecture decisions that shape repository behavior live he
 - [Billing 设计文档](../design-docs/billing-subscription-design.md)
   - Status: `needs-review` | Owner: `backend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Billing Subscription Preorder](../design-docs/billing-subscription-preorder.md)
-  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-11-09` | Canonical: `true`
+  - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-12-30` | Canonical: `true`
 - [Billing Subscription Purchase SMS Design](../design-docs/billing-subscription-purchase-sms.md)
   - Status: `implemented` | Owner: `backend` | Last reviewed: `2026-11-09` | Canonical: `true`
 - [Creator Brand Domain And Payments](../design-docs/creator-brand-domain-payments.md)

@@ -732,7 +732,7 @@ def test_referral_plan_reward_releases_reserved_manual_renewal_at_boundary(
         assert ledger.metadata_json["bucket_credit_state"] == "available"
 
 
-def test_referral_plan_reward_boundary_releases_all_due_reserved_cycle_grants(
+def test_referral_plan_reward_boundary_releases_one_queued_plan_at_a_time(
     referral_billing_app: Flask,
 ) -> None:
     boundary_at = now_utc() - timedelta(minutes=1)
@@ -924,28 +924,18 @@ def test_referral_plan_reward_boundary_releases_all_due_reserved_cycle_grants(
             if ledger.entry_type == CREDIT_LEDGER_ENTRY_TYPE_EXPIRE
         ]
 
+        # Both orders were written for the same boundary. They are one queue:
+        # the reward was paid first and starts now, the other plan follows it.
         assert subscription.current_period_start_at == boundary_at
         assert subscription.current_period_end_at == next_cycle_end
-        assert wallet.available_credits == Decimal("1050.0000000000")
-        assert wallet.reserved_credits == Decimal("0E-10")
-        assert bucket.available_credits == Decimal("1050.0000000000")
-        assert bucket.reserved_credits == Decimal("0E-10")
+        assert wallet.available_credits == Decimal("1000.0000000000")
+        assert wallet.reserved_credits == Decimal("50.0000000000")
+        assert bucket.available_credits == Decimal("1000.0000000000")
+        assert bucket.reserved_credits == Decimal("50.0000000000")
         assert bucket.expired_credits == Decimal("200.0000000000")
         assert bucket.effective_from == boundary_at
         assert bucket.effective_to == next_cycle_end
-        assert bucket.source_bid == "bill-referral-boundary-primary"
-        assert (
-            bucket.metadata_json["bill_order_bid"] == "bill-referral-boundary-primary"
-        )
-        assert (
-            ledgers["ledger-referral-boundary-primary"].metadata_json[
-                "bucket_credit_state"
-            ]
-            == "available"
-        )
-        assert ledgers["ledger-referral-boundary-primary"].balance_after == Decimal(
-            "50.0000000000"
-        )
+        assert bucket.source_bid == "bill-referral-boundary-reward"
         assert (
             ledgers["ledger-referral-boundary-reward"].metadata_json[
                 "bucket_credit_state"
@@ -953,7 +943,16 @@ def test_referral_plan_reward_boundary_releases_all_due_reserved_cycle_grants(
             == "available"
         )
         assert ledgers["ledger-referral-boundary-reward"].balance_after == Decimal(
-            "1050.0000000000"
+            "1000.0000000000"
+        )
+        waiting = ledgers["ledger-referral-boundary-primary"]
+        assert waiting.metadata_json["bucket_credit_state"] == "reserved"
+        assert waiting.consumable_from == next_cycle_end
+        assert waiting.expires_at > next_cycle_end
+        assert subscription.next_product_bid == "bill-product-plan-monthly-pro"
+        assert (
+            subscription.metadata_json["preorder_order_bid"]
+            == "bill-referral-boundary-primary"
         )
         assert len(expire_entries) == 1
         assert expire_entries[0].amount == Decimal("-200.0000000000")

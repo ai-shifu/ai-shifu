@@ -404,16 +404,13 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
     )
     package_deferred_start_at: datetime | None = Field(
         default=None,
-        description="End of the active period, or null when a grant takes effect immediately",
+        description="When the last plan the user already holds ends, or null when a grant takes effect immediately",
     )
-    package_grant_restriction: (
-        Literal[
-            "provider_managed", "preorder_pending", "renewal_pending", "immediate_only"
-        ]
-        | None
-    ) = Field(
-        default=None,
-        description="Account-level restriction on the available grant options",
+    package_grant_restriction: Literal["provider_managed", "immediate_only"] | None = (
+        Field(
+            default=None,
+            description="Account-level restriction on the available grant options",
+        )
     )
     current_subscription_product_display_name_i18n_key: str = Field(
         default="",
@@ -461,11 +458,11 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
     )
     effective_mode: Literal["after_current", "immediate"] = Field(
         default="after_current",
-        description="Preorder the next period or activate now",
+        description="Stack behind the plans already held, or overlap the running plan now",
     )
     expected_deferred_start_at: datetime | None = Field(
         default=None,
-        description="Previewed current period end, or explicit null if there was no active plan",
+        description="Previewed start of a stacked plan, or explicit null if there was no active plan",
     )
     note: str = Field(default="", description="Optional operator note")
 

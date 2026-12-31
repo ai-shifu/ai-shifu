@@ -14,6 +14,7 @@ from flask import current_app
 from flask.cli import with_appcontext
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
+from flaskr.service.common.models import AppError
 from flaskr.service.config.models import Config
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_LEARN,
@@ -56,7 +57,6 @@ from .consts import (
     BILLING_ORDER_STATUS_TIMEOUT,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_ORDER_TYPE_TOPUP,
     BILLING_PRODUCT_STATUS_ACTIVE,
     BILLING_PRODUCT_STATUS_INACTIVE,
@@ -81,9 +81,6 @@ from .consts import (
     CREDIT_USAGE_RATE_SEEDS,
 )
 from .credit_audit import audit_credit_state
-from .cycles import (
-    calculate_self_managed_billing_cycle_end,
-)
 from .daily_aggregates import (
     detect_daily_aggregate_rebuild_range,
     rebuild_daily_aggregates,
@@ -114,6 +111,13 @@ from .payment_policy import (
     STRIPE_PROVIDER,
     WECHATPAY_PROVIDER,
 )
+from .plan_placement import (
+    PLAN_PLACEMENT_STACK,
+    PLAN_PLACEMENT_START_NOW,
+    PlanCycleUnavailableError,
+    place_granted_plan,
+    resolve_plan_stack_restriction,
+)
 from .primitives import coerce_datetime
 from .provider_price_mappings import (
     ProviderPriceMappingError,
@@ -136,7 +140,6 @@ from .subscription_repairs import (
     repair_subscription_cycle_mismatches,
     repair_topup_grant_expiries,
 )
-from .subscriptions import is_self_managed_billing_provider
 from .trials import backfill_missing_creator_trial_credits
 from .wallets import (
     rebuild_credit_wallet_snapshots,
@@ -711,6 +714,15 @@ def register_billing_commands(console: object) -> None:
         help="Optional end datetime (ISO-8601 or YYYY-MM-DD).",
     )
     @click.option("--note", default="", help="Optional audit note.")
+    @click.option(
+        "--after-current",
+        is_flag=True,
+        default=False,
+        help=(
+            "Start the plan when everything the user already holds has ended, "
+            "instead of now."
+        ),
+    )
     @with_appcontext
     def grant_plan_command(
         identify: str,
@@ -718,6 +730,7 @@ def register_billing_commands(console: object) -> None:
         product_code: str,
         effective_to: str,
         note: str,
+        after_current: bool,
     ) -> None:
         """Grant one billing plan to a user resolved by phone or email."""
         payload = grant_billing_plan_by_identify(
@@ -726,6 +739,7 @@ def register_billing_commands(console: object) -> None:
             product_code=product_code,
             effective_to=effective_to,
             note=note,
+            after_current=after_current,
         )
         _echo_payload(payload)
 
@@ -2170,8 +2184,9 @@ def grant_billing_plan_by_identify(
     product_code: str = "",
     effective_to: str = "",
     note: str = "",
+    after_current: bool = False,
 ) -> dict[str, object]:
-    """Grant billing plan by identify."""
+    """Grant a plan to a user: on top of the running plan, or behind what they hold."""
     normalized_identify = str(identify or "").strip()
     if not normalized_identify:
         error_message = "--identify is required."
@@ -2188,6 +2203,10 @@ def grant_billing_plan_by_identify(
         error_message = "Pass exactly one of --product-bid or --product-code."
         raise click.ClickException(error_message)
     normalized_effective_to = str(effective_to or "").strip()
+    if after_current and normalized_effective_to:
+        # A plan that waits always gets one cycle of its own.
+        error_message = "--effective-to cannot be combined with --after-current."
+        raise click.ClickException(error_message)
 
     with unit_of_work():
         aggregate = load_user_aggregate_by_identifier(normalized_identify)
@@ -2213,12 +2232,14 @@ def grant_billing_plan_by_identify(
             aggregate.user_bid,
             as_of=now_utc(),
         )
-        order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
+        current_product = None
         if existing_subscription is not None:
             if (
-                str(existing_subscription.product_bid or "").strip()
+                not after_current
+                and str(existing_subscription.product_bid or "").strip()
                 == product.product_bid
             ):
+                # Running the command again must not hand the plan out twice.
                 return {
                     "status": "noop_active",
                     "identify": normalized_identify,
@@ -2239,8 +2260,9 @@ def grant_billing_plan_by_identify(
             current_product = load_plan_product_by_bid(
                 existing_subscription.product_bid
             )
-            if not is_self_managed_billing_provider(
-                existing_subscription.billing_provider
+            if (
+                resolve_plan_stack_restriction(existing_subscription, current_product)
+                == "provider_managed"
             ):
                 error_message = (
                     "User already has an active provider-managed subscription. "
@@ -2252,39 +2274,44 @@ def grant_billing_plan_by_identify(
                     "Active billing plan not found for the current subscription."
                 )
                 raise click.ClickException(error_message)
-            if int(product.sort_order or 0) <= int(current_product.sort_order or 0):
-                error_message = (
-                    "The current subscription is still active. "
-                    "Operator grant only supports upgrades to a higher-tier plan."
-                )
-                raise click.ClickException(error_message)
-            order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
 
         granted_at = now_utc()
-        cycle_end_at = (
+        requested_cycle_end_at = (
             _parse_effective_to_option(normalized_effective_to)
             if normalized_effective_to
-            else calculate_self_managed_billing_cycle_end(
-                product,
-                cycle_start_at=granted_at,
-            )
+            else None
         )
-        if cycle_end_at is None:
+        if requested_cycle_end_at is not None and requested_cycle_end_at <= granted_at:
+            error_message = "--effective-to must be later than now."
+            raise click.ClickException(error_message)
+        try:
+            placement = place_granted_plan(
+                existing_subscription,
+                current_product,
+                product,
+                kind=(
+                    PLAN_PLACEMENT_STACK if after_current else PLAN_PLACEMENT_START_NOW
+                ),
+                now=granted_at,
+                cycle_end_at=requested_cycle_end_at,
+            )
+        except PlanCycleUnavailableError as exc:
             error_message = (
                 "Target product does not support one-cycle manual activation."
             )
-            raise click.ClickException(error_message)
-        if cycle_end_at <= granted_at:
-            error_message = "--effective-to must be later than now."
-            raise click.ClickException(error_message)
+            raise click.ClickException(error_message) from exc
+        except AppError as exc:
+            # The placement rules refused the plan; say why in their words.
+            raise click.ClickException(str(exc.message)) from exc
+        cycle_end_at = placement.cycle_end_at
 
         subscription_metadata = {
             "manual_grant": True,
             "manual_grant_source": "cli",
         }
-        if normalized_effective_to:
+        if requested_cycle_end_at is not None:
             subscription_metadata["manual_grant_effective_to"] = (
-                cycle_end_at.isoformat()
+                requested_cycle_end_at.isoformat()
             )
         if normalized_note:
             subscription_metadata["manual_grant_note"] = normalized_note
@@ -2294,11 +2321,17 @@ def grant_billing_plan_by_identify(
             "manual_grant": True,
             "manual_grant_source": "cli",
         }
-        if normalized_effective_to:
+        if requested_cycle_end_at is not None:
             order_metadata["effective_to"] = cycle_end_at.isoformat()
             order_metadata["applied_cycle_end_at"] = cycle_end_at.isoformat()
         if normalized_note:
             order_metadata["note"] = normalized_note
+        if placement.is_stacked:
+            order_metadata.update(
+                placement.preorder_metadata(
+                    existing_subscription, checkout_started=False
+                )
+            )
 
         if existing_subscription is None:
             subscription = build_manual_subscription(
@@ -2311,22 +2344,23 @@ def grant_billing_plan_by_identify(
             )
         else:
             subscription = existing_subscription
-            subscription.metadata_json = {
-                **(
-                    subscription.metadata_json
-                    if isinstance(subscription.metadata_json, dict)
-                    else {}
-                ),
-                **subscription_metadata,
-            }
-            subscription.updated_at = granted_at
+            if not placement.is_stacked:
+                subscription.metadata_json = {
+                    **(
+                        subscription.metadata_json
+                        if isinstance(subscription.metadata_json, dict)
+                        else {}
+                    ),
+                    **subscription_metadata,
+                }
+                subscription.updated_at = granted_at
         db.session.add(subscription)
         db.session.flush()
 
         order = build_manual_paid_order(
             bill_order_bid=generate_id(current_app),
             creator_bid=aggregate.user_bid,
-            order_type=order_type,
+            order_type=placement.order_type,
             product_bid=product.product_bid,
             subscription_bid=subscription.subscription_bid,
             currency=product.currency,
@@ -2361,6 +2395,9 @@ def grant_billing_plan_by_identify(
         "billing_provider": subscription.billing_provider,
         "current_period_start_at": subscription.current_period_start_at,
         "current_period_end_at": subscription.current_period_end_at,
+        "effective_mode": "after_current" if placement.is_stacked else "immediate",
+        "plan_cycle_start_at": placement.cycle_start_at,
+        "plan_cycle_end_at": placement.cycle_end_at,
         "email": aggregate.email,
         "mobile": aggregate.mobile,
     }

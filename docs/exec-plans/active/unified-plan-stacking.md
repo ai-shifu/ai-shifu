@@ -1,0 +1,264 @@
+# Unified Plan Stacking And Overlap
+
+## Purpose / Big Picture
+
+A creator can receive a plan in many ways: buying it, an operator grant, a
+referral reward, a trial, a CLI repair. Each way had grown its own rules for
+what happens when the creator already holds a plan: purchases could only move
+up immediately or prepay one same-or-lower plan, operator grants refused
+accounts with a pending preorder or renewal, referral rewards chained only
+behind other rewards, and an immediate upgrade swallowed a paid preorder as a
+price offset.
+
+After this change every self-managed plan follows two placements, whatever
+its origin:
+
+- **Stack**: the plan starts when everything the creator already holds has
+  ended. Each stacked plan keeps its own credit validity, so credits are
+  consumed plan by plan in validity order.
+- **Overlap**: the plan starts now, on top of the running plan. The running
+  plan's credits stay valid until the new period ends and are consumed by the
+  existing bucket priority order. Plans that were waiting stay and move
+  behind the new period end. A purchase may overlap only as an upgrade: a
+  higher tier whose own cycle reaches the end of the running period.
+
+## Progress
+
+- [x] 2026-12-30 CST: Mapped every plan entry point and its restrictions,
+      confirmed the credit engine already has exactly two behaviors (grant
+      now, or reserve until a cycle starts), and agreed the three product
+      decisions in the Decision Log with the owner.
+- [x] 2026-12-30 CST: Added `plan_queue.py` and wired it into paid-order
+      grants, subscription activation and the boundary executors.
+- [x] 2026-12-30 CST: Removed the per-entry restrictions from checkout,
+      operator grants and referral rewards; aligned the operator dialog, the
+      plan buttons and the shared translations.
+- [x] 2026-12-30 CST: Updated and extended the backend and web tests, added
+  `test_plan_queue.py`, and ran the billing, referral, admin-user, user and
+  order suites plus the repository checks.
+- [x] 2026-12-30 CST: Narrowed the immediate purchase to an upgrade (higher
+  tier, cycle reaching the running period end) and made the plan button
+  stack an upgrade that would end too early.
+- [x] 2026-12-30 CST: Fixed reserved grant entries of waiting plans being
+  given the running period end as their expiry when an immediate plan kept
+  that end; the queue now places the entries again on every rechain.
+- [x] 2026-12-30 CST: Reviewed every plan entry point as one design and
+  moved the placement decision into `plan_placement.py`. Checkout, the
+  operator grant, the CLI grant and the referral reward ask it; the extend-only
+  rule has one definition; both boundary events start the next plan through
+  one helper.
+- [ ] Delete the legacy absorb path once no pre-change upgrade order with a
+      preorder offset can still settle (see Plan of Work).
+
+## Surprises & Discoveries
+
+- The wallet already implemented both placements. A `START`/`UPGRADE` order
+  merges credits into the pooled subscription bucket and realigns validity;
+  a `RENEWAL` order whose cycle starts later reserves its credits until a
+  boundary event activates it. The confusion lived in the entry rules, not in
+  the ledger.
+- `subscription.next_product_bid` was only ever written by the preorder flow,
+  so it could name one waiting plan. Boundary selection preferred "the newest
+  active preorder" over the order whose cycle starts at the boundary, which
+  cannot support more than one waiting plan.
+- An immediate upgrade left a waiting referral reward at its old cycle start.
+  Nothing activated it when the replaced period ended at another time.
+- Under the extend-only rule an overlap often keeps the old period end. A
+  preorder absorbed by a pre-change upgrade has that same instant as its
+  cycle start, so cycle lookups now skip absorbed preorders.
+- A queued order that already sits at the right start keeps the cycle end it
+  was sold with. Recomputing it from the catalog moved orders whose stored
+  window was written by another rule (a provider renewal, a fixture).
+- A platform-granted or trial subscriber was sent to Stripe for an immediate
+  upgrade. With waiting plans now possible on those subscriptions, that path
+  would have stranded them; see the Decision Log.
+
+## Decision Log
+
+- 2026-12-30, owner: an overlap keeps the plans that are waiting and moves
+  them behind the new period end. An immediate purchase pays the full price;
+  no waiting plan is absorbed or offset any more.
+- 2026-12-30, owner: the plan page keeps its defaults (a higher tier starts
+  now, the same or a lower tier is stacked), but the backend accepts either
+  placement for any tier, any number of waiting plans, and trial accounts.
+  Superseded the same day for the immediate placement; see the next entry.
+- 2026-12-30, owner: an immediate purchase is an upgrade only. Letting any
+  tier start now, together with the extend-only rule, had three holes: a
+  monthly higher tier bought on a yearly plan ran at that tier until the
+  yearly end, a lower tier downgraded the rest of a paid period, and the
+  cheapest plan could keep extending old credits. Checkout therefore
+  requires a higher tier (`subscriptionUpgradeOnly`) and, on a self-managed
+  subscription paid natively, a cycle that reaches the end of the running
+  period (`subscriptionUpgradePeriodTooShort`, 7131). The cycle is measured
+  as one full cycle from today, so a plan as long as the running one always
+  qualifies. A running trial and a Stripe checkout are not held to the
+  period. Stacking stays open to every tier, and the plan button offers
+  "preorder upgrade" where the immediate one would be refused. Operator
+  grants keep the immediate placement for any tier, as before this plan.
+- 2026-12-30, owner: an overlap never shortens. The new period and the credit
+  validity end at the later of the two end dates; the current plan shown is
+  the new one.
+- 2026-12-30: every waiting plan is one queue entry. Plans that older rules
+  let start at the same boundary (a preorder plus a referral reward) are laid
+  end to end by the first rechain. This is the uniform reading of "stack" and
+  only ever gives a creator more time.
+- 2026-12-30: Stripe-managed subscriptions keep their rules. The provider
+  owns the cycle, so they still only upgrade immediately, operators still
+  cannot grant on them, and referral rewards keep chaining behind rewards.
+- 2026-12-30: a subscription that is cancel-scheduled or not active refuses a
+  stacked plan for every entry point. It ends with its running period, and a
+  plan behind it would never start. Operator grants already had this rule;
+  checkout now shares it.
+- 2026-12-30: operator grants still refuse while a customer checkout can
+  settle (`_check_plan_payments`). That guard prevents two writers racing on
+  one subscription; it is not a placement rule.
+- 2026-12-30: a trial product is still not stackable. The rule is about the
+  product, not about who hands it out.
+- 2026-12-30: Stripe may not start a plan on a self-managed subscription while
+  a plan waits (`subscriptionPreorderProviderUnsupported`). Stripe would take
+  over the cycle and the waiting plans could never start. The older code had
+  the same guard for a paid preorder; it now covers every waiting plan. The
+  plan button sends such an overlap to a native provider, or closes.
+- 2026-12-30: the checkout confirmation for an immediate plan no longer
+  promises an offset. With a plan waiting it says the waiting plans start
+  after the new plan ends (`upgradeWithPreorderDescription`, copy only).
+- 2026-12-30, owner: consolidate the structure first and keep the rules. One
+  module answers "may this plan stack or start now, in which cycle, as which
+  order type" for a purchase, a grant and a reward. Entry points keep only
+  what is theirs: payment, idempotency and audit, the reward record.
+- 2026-12-30: a CLI grant is a platform grant and follows the operator rule.
+  It may start any tier now (it used to refuse a tier that was not higher,
+  compared by `sort_order` instead of the plan tier) and gained
+  `--after-current` to stack. Repeating an immediate grant of the running
+  plan stays a no-op: the command has no request id, and that guard is its
+  only protection against handing a plan out twice.
+- 2026-12-30: a reward stays the documented exception. It is never refused,
+  also on a subscription that is scheduled to cancel, and on a
+  provider-managed subscription it waits behind earlier rewards. Changing
+  that is a product decision, not part of the consolidation.
+- 2026-12-30: the trial is not routed through the placement module. It is
+  handed out once, only to a creator who holds no plan, so it has no
+  placement to decide.
+- 2026-12-30: no new analytics event. The plan buttons and the operator dialog
+  keep their actions and outcomes; only eligibility and copy changed, and the
+  existing checkout and `operator_package_grant_result` events still describe
+  them.
+
+## Outcomes & Retrospective
+
+The queue and both placements are in place and verified on Windows:
+5666 backend tests pass across `tests/service/billing`, `referral`, `shifu`,
+`user` and `order`. The 6 failures are Windows-only and predate this work
+(temporary-file cleanup in `test_authoring_route_boundaries.py`, a SQLite
+unique-constraint case in `test_renewal_uow_failure_paths.py`, and path
+separators in `test_pingxx_retirement_guard.py`). The affected web suites,
+type-check, ESLint, Ruff and the architecture, unit-of-work, UTC and
+translation-usage checks pass.
+
+The review of every entry point together found the placement decision in
+five places, the end of an immediate period computed three ways, the
+extend-only rule written twice and the head of the queue started by two
+boundary handlers. The consolidation that followed left one rule table in
+`plan_placement.py`, pinned by `test_plan_placement.py` (104 cases, each of
+six deliberate rule breaks fails a case). After it 5735 backend tests pass
+with the same 6 Windows-only failures.
+
+Still open, tracked in the tech debt tracker:
+
+- What an order is has four overlapping encodings: `order_type`, the
+  `checkout_type` metadata, the preorder metadata and the ledger
+  `bucket_credit_state`. A referral reward that waits carries no preorder
+  metadata, an operator or CLI grant that waits does.
+- Each platform entry point still builds its own subscription and order rows
+  around the shared placement.
+- One period boundary still schedules both an expire and a downgrade event.
+- The legacy absorb path remains for upgrade orders opened before this plan.
+
+## Context and Orientation
+
+- Billing rules: `src/api/flaskr/service/billing/AGENTS.md`.
+- Product contract: `docs/design-docs/billing-subscription-preorder.md` and
+  the stacking section of `docs/design-docs/billing-subscription-design.md`.
+- The queue: `src/api/flaskr/service/billing/plan_queue.py`.
+- Entry points: `checkout.py` (purchase), `manual_plan_grants.py` (operator),
+  `referral_plan_rewards.py` (reward), `trials.py` and `cli.py` (start only).
+- Boundary execution: `renewal.py`, `subscription_activation.py`,
+  `reserved_renewal_activation.py`.
+- Web: `src/web/src/lib/billing-plan-actions.ts` and
+  `src/web/src/app/admin/operations/users/UserCreditGrantDialog.tsx`.
+
+No schema changes. A waiting plan is a paid `RENEWAL` order whose grant
+ledger entry (`grant:{bill_order_bid}`) is still `reserved`.
+
+## Plan of Work
+
+1. `plan_queue.py` loads the waiting orders of a self-managed subscription,
+   lays them end to end behind `current_period_end_at`, rewrites the cycle
+   window on each order and its reserved ledger entries when it moved, and
+   points `next_product_bid` plus the preorder pointer metadata at the head.
+2. `grant_paid_order_credits` rechains after a grant, so a newly reserved
+   plan takes its place. `activate_subscription_for_paid_order` rechains
+   after it changes the running period, so an overlap pushes the queue back
+   and a boundary activation names the next plan.
+3. `resolve_credit_bucket_effective_to` keeps the running period end when a
+   self-managed `START`/`UPGRADE` order would end earlier.
+4. The boundary executors take the head of the queue. The downgrade event
+   stands down when the expire event of the same boundary already ran.
+5. Checkout, operator grants and referral rewards all compute a stacked
+   window from the queue tail and share one eligibility helper.
+6. Follow-up, separate change: remove `_absorb_preorder_replaced_by_paid_upgrade`
+   and the `prepaid_offset_amount` response fields. New orders always carry a
+   zero offset; the code only serves upgrade orders opened before this change.
+
+## Concrete Steps
+
+- `cd src/api && pytest tests/service/billing tests/service/referral
+  tests/service/shifu tests/service/user -q`
+- `cd src/web && npx jest --testMatch "**/*.{test,spec}.{js,jsx,ts,tsx}"
+  src/lib/billing-plan-actions.test.ts src/components/billing
+  src/app/admin/operations/users`
+- `python scripts/check_architecture_boundaries.py`,
+  `python scripts/check_uow_commit_sites.py`,
+  `python scripts/check_translation_usage.py --fail-on-unused`,
+  `python scripts/check_repo_harness.py`.
+
+## Validation and Acceptance
+
+- A creator with a running plan can buy, be granted or be rewarded several
+  plans "after the current one"; each starts when the previous one ends and
+  releases its credits then.
+- An immediate plan on top of a running one ends at the later end date, keeps
+  the remaining credits usable until then, and every waiting plan starts
+  after it with its reserved credits intact.
+- An immediate purchase is refused for the same or a lower tier on every
+  provider, and for a higher tier whose cycle ends before the running period
+  of a self-managed subscription. Both can still be bought stacked.
+- The operator dialog offers both placements unless the cycle is
+  provider-managed, and previews the queue tail as the stacked start.
+- When a period ends, the head of the queue activates even when it was moved
+  after it was paid.
+
+## Idempotence and Recovery
+
+Rechaining is a pure function of the running period end and the waiting
+orders, and writes only what moved, so it is safe to repeat and a retried
+grant or boundary event converges to the same windows. Data written under the
+older rules needs no migration: the first rechain of a subscription lays its
+waiting orders end to end. Reverting the code leaves orders with valid cycle
+windows that the older boundary logic can still activate one at a time.
+
+## Interfaces and Dependencies
+
+- `POST /api/billing/subscriptions/checkout`: `action=preorder` and
+  `action=upgrade_immediate` accept any number of waiting plans.
+  `preorder` takes any tier; `upgrade_immediate` takes a higher tier only and
+  may answer `subscriptionUpgradePeriodTooShort` (7131).
+  `prepaid_offset_amount` is always `0` and `preorder_order_bid` always
+  `null` for new orders.
+- Operator grant bootstrap: `package_grant_restriction` is now only
+  `provider_managed`, `immediate_only` or `null`;
+  `package_deferred_start_at` is the queue tail.
+- Removed error codes: `server.billing.subscriptionPreorderAlreadyExists`,
+  `subscriptionPreorderTargetInvalid`, `subscriptionUpgradeAmountInvalid`.
+- `subscription.next_product_bid` names the head of the plan queue on a
+  self-managed subscription.

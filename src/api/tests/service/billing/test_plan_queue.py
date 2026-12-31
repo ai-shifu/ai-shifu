@@ -1,0 +1,517 @@
+"""Verify that plans stack and overlap by one rule, whatever handed them out."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from flaskr import dao
+from flaskr.service.billing import renewal as billing_renewal
+from flaskr.service.billing.consts import (
+    BILLING_ORDER_STATUS_PAID,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
+    CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
+    CREDIT_SOURCE_TYPE_SUBSCRIPTION,
+)
+from flaskr.service.billing.models import (
+    BillingOrder,
+    BillingProduct,
+    BillingRenewalEvent,
+    BillingSubscription,
+    CreditLedgerEntry,
+    CreditWallet,
+    CreditWalletBucket,
+)
+from flaskr.service.billing.paid_order_grants import grant_paid_order_credits
+from flaskr.service.billing.plan_queue import (
+    load_queued_plan_orders,
+    rechain_queued_plan_orders,
+    resolve_plan_queue_tail,
+    resolve_stacked_plan_window,
+)
+from flaskr.service.billing.queries import extract_order_metadata_datetime
+from flaskr.service.billing.renewal import run_billing_renewal_event
+from flaskr.util.datetime import now_utc, to_utc_iso
+
+from tests.common.fixtures.model_factories import make_billing_order
+from tests.service.billing.renewal_execution_test_helpers import (
+    create_credit_bucket,
+    create_credit_wallet,
+    self_managed_cycle_end,
+    self_managed_cycle_end_after_boundary,
+)
+
+if TYPE_CHECKING:
+    import pytest
+    from flask import Flask
+
+pytest_plugins = ["tests.service.billing.renewal_execution_app_fixture"]
+
+CREATOR = "creator-plan-queue"
+SUBSCRIPTION = "sub-plan-queue"
+BUCKET = "bucket-plan-queue"
+MONTHLY = "bill-product-plan-monthly"
+MONTHLY_PRO = "bill-product-plan-monthly-pro"
+YEARLY = "bill-product-plan-yearly"
+MONTHLY_CREDITS = Decimal("5.0000000000")
+MONTHLY_PRO_CREDITS = Decimal("100.0000000000")
+RUNNING_CREDITS = Decimal("3.0000000000")
+
+# How each entry point marks the plan order it stacks.
+CUSTOMER_PREORDER = {
+    "payment_provider": "alipay",
+    "channel": "alipay_qr",
+    "metadata": {
+        "checkout_type": "subscription_preorder",
+        "preorder_state": "pending_effective",
+    },
+}
+OPERATOR_GRANT = {
+    "payment_provider": "manual",
+    "channel": "manual",
+    "metadata": {
+        "checkout_type": "subscription_preorder",
+        "preorder_state": "pending_effective",
+    },
+}
+REFERRAL_REWARD = {
+    "payment_provider": "manual",
+    "channel": "referral_invitation_reward",
+    "metadata": {
+        "checkout_type": "referral_invitation_reward",
+        "referral_invitation_reward": True,
+    },
+}
+
+
+def _seed_running_plan(
+    *,
+    product_bid: str,
+    period_end: datetime,
+    billing_provider: str = "alipay",
+) -> None:
+    period_start = now_utc() - timedelta(days=5)
+    wallet = create_credit_wallet(CREATOR, available_credits=str(RUNNING_CREDITS))
+    dao.db.session.add_all(
+        [
+            BillingSubscription(
+                subscription_bid=SUBSCRIPTION,
+                creator_bid=CREATOR,
+                product_bid=product_bid,
+                status=BILLING_SUBSCRIPTION_STATUS_ACTIVE,
+                billing_provider=billing_provider,
+                provider_subscription_id=(
+                    "provider-sub-plan-queue" if billing_provider == "stripe" else ""
+                ),
+                provider_customer_id="",
+                current_period_start_at=period_start,
+                current_period_end_at=period_end,
+                cancel_at_period_end=0,
+                next_product_bid="",
+                metadata_json={},
+                created_at=period_start,
+                updated_at=period_start,
+            ),
+            wallet,
+            create_credit_bucket(
+                wallet.wallet_bid,
+                CREATOR,
+                BUCKET,
+                available_credits=str(RUNNING_CREDITS),
+                source_bid="bill-plan-queue-running",
+                source_type=CREDIT_SOURCE_TYPE_SUBSCRIPTION,
+                category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
+                effective_from=period_start,
+                effective_to=period_end,
+                created_at=period_start,
+            ),
+        ]
+    )
+    dao.db.session.commit()
+
+
+def _subscription() -> BillingSubscription:
+    return BillingSubscription.query.filter_by(subscription_bid=SUBSCRIPTION).one()
+
+
+def _order(order_bid: str) -> BillingOrder:
+    return BillingOrder.query.filter_by(bill_order_bid=order_bid).one()
+
+
+def _grant(order_bid: str) -> CreditLedgerEntry:
+    return CreditLedgerEntry.query.filter_by(idempotency_key=f"grant:{order_bid}").one()
+
+
+def _window(order_bid: str) -> tuple[datetime | None, datetime | None]:
+    metadata = _order(order_bid).metadata_json
+    return (
+        extract_order_metadata_datetime(metadata, "renewal_cycle_start_at"),
+        extract_order_metadata_datetime(metadata, "renewal_cycle_end_at"),
+    )
+
+
+def _stack_plan(
+    app: Flask,
+    order_bid: str,
+    product_bid: str,
+    origin: dict[str, object],
+    *,
+    paid_minutes_ago: int,
+) -> None:
+    """Pay a plan order placed behind everything the creator already holds."""
+    product = BillingProduct.query.filter_by(product_bid=product_bid).one()
+    window = resolve_stacked_plan_window(_subscription(), product)
+    assert window is not None
+    paid_at = now_utc() - timedelta(minutes=paid_minutes_ago)
+    order = make_billing_order(
+        bill_order_bid=order_bid,
+        creator_bid=CREATOR,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        product_bid=product_bid,
+        subscription_bid=SUBSCRIPTION,
+        payment_provider=origin["payment_provider"],
+        channel=origin["channel"],
+        provider_reference_id=f"ref-{order_bid}",
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=paid_at,
+        metadata_json={
+            **origin["metadata"],
+            "renewal_cycle_start_at": to_utc_iso(window[0]),
+            "renewal_cycle_end_at": to_utc_iso(window[1]),
+        },
+        created_at=paid_at,
+        updated_at=paid_at,
+    )
+    dao.db.session.add(order)
+    dao.db.session.flush()
+    assert grant_paid_order_credits(app, order) is True
+    dao.db.session.commit()
+
+
+def _start_plan_now(app: Flask, order_bid: str, product_bid: str) -> datetime:
+    """Pay a plan order that starts now, on top of the running plan."""
+    paid_at = now_utc()
+    order = make_billing_order(
+        bill_order_bid=order_bid,
+        creator_bid=CREATOR,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+        product_bid=product_bid,
+        subscription_bid=SUBSCRIPTION,
+        payment_provider="alipay",
+        channel="alipay_qr",
+        provider_reference_id=f"ref-{order_bid}",
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=paid_at,
+        metadata_json={"checkout_type": "subscription", "effective_mode": "immediate"},
+        created_at=paid_at,
+        updated_at=paid_at,
+    )
+    dao.db.session.add(order)
+    dao.db.session.flush()
+    assert grant_paid_order_credits(app, order) is True
+    dao.db.session.commit()
+    return paid_at
+
+
+def test_plans_from_every_entry_point_wait_in_one_queue(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
+
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-customer",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=30,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-operator",
+        MONTHLY_PRO,
+        OPERATOR_GRANT,
+        paid_minutes_ago=20,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-reward",
+        MONTHLY_PRO,
+        REFERRAL_REWARD,
+        paid_minutes_ago=10,
+    )
+
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+    third_end = self_managed_cycle_end_after_boundary(second_end)
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+
+    # Each plan starts where the one before it ends, in the order they came.
+    assert _window("bill-queue-customer") == (period_end, first_end)
+    assert _window("bill-queue-operator") == (first_end, second_end)
+    assert _window("bill-queue-reward") == (second_end, third_end)
+    assert [
+        order.bill_order_bid for order in load_queued_plan_orders(subscription)
+    ] == ["bill-queue-customer", "bill-queue-operator", "bill-queue-reward"]
+    assert resolve_plan_queue_tail(subscription) == third_end
+
+    # The running plan is untouched and the stacked credits wait for their cycle.
+    assert subscription.product_bid == MONTHLY
+    assert subscription.current_period_end_at == period_end
+    assert wallet.available_credits == RUNNING_CREDITS
+    assert wallet.reserved_credits == MONTHLY_CREDITS + MONTHLY_PRO_CREDITS * 2
+    for order_bid, starts_at, ends_at in (
+        ("bill-queue-customer", period_end, first_end),
+        ("bill-queue-operator", first_end, second_end),
+        ("bill-queue-reward", second_end, third_end),
+    ):
+        grant = _grant(order_bid)
+        assert grant.metadata_json["bucket_credit_state"] == "reserved"
+        assert grant.consumable_from == starts_at
+        assert grant.expires_at == ends_at
+
+    # The subscription names the plan that starts next.
+    assert subscription.next_product_bid == MONTHLY
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-customer"
+
+
+def test_placing_the_queue_again_changes_nothing(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-a",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=20,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-b",
+        MONTHLY_PRO,
+        REFERRAL_REWARD,
+        paid_minutes_ago=10,
+    )
+    before = {
+        order_bid: (_window(order_bid), _order(order_bid).updated_at)
+        for order_bid in ("bill-queue-a", "bill-queue-b")
+    }
+    events_before = BillingRenewalEvent.query.filter_by(
+        subscription_bid=SUBSCRIPTION
+    ).count()
+
+    queue = rechain_queued_plan_orders(billing_renewal_app, _subscription())
+    dao.db.session.commit()
+
+    assert [order.bill_order_bid for order in queue] == ["bill-queue-a", "bill-queue-b"]
+    assert before == {
+        order_bid: (_window(order_bid), _order(order_bid).updated_at)
+        for order_bid in ("bill-queue-a", "bill-queue-b")
+    }
+    assert (
+        BillingRenewalEvent.query.filter_by(subscription_bid=SUBSCRIPTION).count()
+        == events_before
+    )
+
+
+def test_a_plan_that_starts_now_moves_the_queue_behind_its_period(
+    billing_renewal_app: Flask,
+) -> None:
+    old_period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=old_period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-waiting",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=30,
+    )
+
+    paid_at = _start_plan_now(billing_renewal_app, "bill-overlap-pro", MONTHLY_PRO)
+
+    new_period_end = self_managed_cycle_end(paid_at)
+    assert new_period_end > old_period_end
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    bucket = CreditWalletBucket.query.filter_by(wallet_bucket_bid=BUCKET).one()
+
+    # The new plan runs now. What was left of the old one stays usable until
+    # the new period ends.
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.current_period_end_at == new_period_end
+    assert wallet.available_credits == RUNNING_CREDITS + MONTHLY_PRO_CREDITS
+    assert bucket.available_credits == RUNNING_CREDITS + MONTHLY_PRO_CREDITS
+    assert bucket.effective_to == new_period_end
+
+    # The plan that waited is kept and starts when the new period ends.
+    waiting_end = self_managed_cycle_end_after_boundary(new_period_end)
+    waiting_grant = _grant("bill-queue-waiting")
+    assert _window("bill-queue-waiting") == (new_period_end, waiting_end)
+    assert _order("bill-queue-waiting").metadata_json["preorder_state"] == (
+        "pending_effective"
+    )
+    assert waiting_grant.metadata_json["bucket_credit_state"] == "reserved"
+    assert waiting_grant.consumable_from == new_period_end
+    assert waiting_grant.expires_at == waiting_end
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+    assert subscription.next_product_bid == MONTHLY
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-waiting"
+    assert resolve_plan_queue_tail(subscription) == waiting_end
+
+
+def test_a_shorter_plan_that_starts_now_never_cuts_the_running_period(
+    billing_renewal_app: Flask,
+) -> None:
+    yearly_period_end = now_utc() + timedelta(days=200)
+    _seed_running_plan(product_bid=YEARLY, period_end=yearly_period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-after-year",
+        MONTHLY,
+        OPERATOR_GRANT,
+        paid_minutes_ago=30,
+    )
+    waiting_window = _window("bill-queue-after-year")
+
+    paid_at = _start_plan_now(billing_renewal_app, "bill-overlap-month", MONTHLY)
+
+    assert self_managed_cycle_end(paid_at) < yearly_period_end
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    bucket = CreditWalletBucket.query.filter_by(wallet_bucket_bid=BUCKET).one()
+
+    # The plan switches, but the later end date and every credit are kept.
+    assert subscription.product_bid == MONTHLY
+    assert subscription.current_period_end_at == yearly_period_end
+    assert bucket.effective_to == yearly_period_end
+    assert wallet.available_credits == RUNNING_CREDITS + MONTHLY_CREDITS
+    assert _grant("bill-overlap-month").expires_at == yearly_period_end
+
+    # The period end did not move, so the waiting plan did not either.
+    assert waiting_window == (
+        yearly_period_end,
+        self_managed_cycle_end_after_boundary(yearly_period_end),
+    )
+    assert _window("bill-queue-after-year") == waiting_window
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+
+
+def _run_boundary(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    boundary_at: datetime,
+) -> None:
+    """Run the lifecycle events scheduled for one period end."""
+    monkeypatch.setattr(
+        billing_renewal, "now_utc", lambda: boundary_at + timedelta(seconds=2)
+    )
+    # Event times are stored to the second.
+    event_bids = [
+        event.renewal_event_bid
+        for event in BillingRenewalEvent.query.filter(
+            BillingRenewalEvent.subscription_bid == SUBSCRIPTION,
+            BillingRenewalEvent.status == BILLING_RENEWAL_EVENT_STATUS_PENDING,
+            BillingRenewalEvent.scheduled_at.between(
+                boundary_at - timedelta(seconds=1),
+                boundary_at + timedelta(seconds=1),
+            ),
+        )
+        .order_by(BillingRenewalEvent.id.asc())
+        .all()
+    ]
+    assert event_bids
+    for event_bid in event_bids:
+        run_billing_renewal_event(app, renewal_event_bid=event_bid)
+
+
+def test_queued_plans_start_one_after_the_other(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-first",
+        MONTHLY_PRO,
+        REFERRAL_REWARD,
+        paid_minutes_ago=20,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-second",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=10,
+    )
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+
+    _run_boundary(billing_renewal_app, monkeypatch, period_end)
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    # The first plan runs with its own credits; the old plan's are expired.
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.current_period_start_at == period_end
+    assert subscription.current_period_end_at == first_end
+    assert wallet.available_credits == MONTHLY_PRO_CREDITS
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+    assert _grant("bill-queue-first").metadata_json["bucket_credit_state"] == (
+        "available"
+    )
+    assert _grant("bill-queue-second").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+    assert _window("bill-queue-second") == (first_end, second_end)
+    assert subscription.next_product_bid == MONTHLY
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-second"
+
+    _run_boundary(billing_renewal_app, monkeypatch, first_end)
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    # Then the second plan runs, and nothing is left waiting.
+    assert subscription.product_bid == MONTHLY
+    assert subscription.current_period_start_at == first_end
+    assert subscription.current_period_end_at == second_end
+    assert wallet.available_credits == MONTHLY_CREDITS
+    assert wallet.reserved_credits == Decimal(0)
+    assert _order("bill-queue-second").metadata_json["preorder_state"] == (
+        "effective_applied"
+    )
+    assert subscription.next_product_bid == ""
+    assert "preorder_order_bid" not in subscription.metadata_json
+    assert load_queued_plan_orders(subscription) == []
+    assert resolve_plan_queue_tail(subscription) == second_end
+
+
+def test_a_provider_managed_subscription_has_no_plan_queue(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(
+        product_bid=MONTHLY,
+        period_end=period_end,
+        billing_provider="stripe",
+    )
+    product = BillingProduct.query.filter_by(product_bid=MONTHLY).one()
+    subscription = _subscription()
+
+    # The provider owns the cycle: nothing is placed behind it here.
+    assert rechain_queued_plan_orders(billing_renewal_app, subscription) == []
+    assert resolve_plan_queue_tail(subscription) == period_end
+    assert subscription.next_product_bid == ""
+    assert resolve_stacked_plan_window(subscription, product) == (
+        period_end,
+        self_managed_cycle_end_after_boundary(period_end),
+    )

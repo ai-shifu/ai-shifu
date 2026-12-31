@@ -560,7 +560,7 @@
     "expiresInLabel": "مدة الصلاحية المتبقية",
     "expiresInValue": "تنتهي الصلاحية بعد {countdown}",
     "planDescription": "هذه هي مرحلة الدفع لاشتراك الأرصدة.",
-    "preorderDescription": "ستُدفع قيمة هذه الباقة مسبقًا الآن، وستسري بعد انتهاء الدورة الحالية.",
+    "preorderDescription": "ستُدفع قيمة هذه الباقة مسبقًا الآن، وستسري بعد انتهاء الباقات التي تملكها حاليًا.",
     "prepaidOffsetLabel": "خصم الشراء المسبق",
     "priceLabel": "السعر",
     "processing": "جارٍ المعالجة...",
@@ -583,7 +583,7 @@
     "topupDescription": "ستدخل إلى مرحلة تأكيد الدفع لشراء حزمة أرصدة لمرة واحدة.",
     "unsupported": "طريقة الدفع الحالية غير متاحة مؤقتًا.",
     "upgradeDescription": "ستسري هذه الترقية فورًا.",
-    "upgradeWithPreorderDescription": "ستسري هذه الترقية فورًا، وسيُستخدم الدفع المسبق الحالي كخصم."
+    "upgradeWithPreorderDescription": "ستسري هذه الترقية فورًا، وستبدأ الباقات المنتظرة بعد انتهاء الباقة الجديدة."
   },
   "common": {
     "empty": "لا يوجد"
@@ -861,11 +861,9 @@
       "monthlySwitchDisabled": "لا يدعم التحويل إلى الدفع الشهري حاليًا",
       "nonMemberTooltip": "الحساب غير عضو حاليًا، ولا يلزم إجراء",
       "preorderDowngrade": "شراء تخفيض مسبقًا",
-      "preorderLocked": "الشراء المسبق مقفل",
-      "preorderLockedTooltip": "هناك شراء مسبق لباقة بانتظار السريان، وتدعم العملية الحالية الترقية الفورية فقط.",
       "preorderProviderUnsupportedTooltip": "لا يدعم الشراء المسبق للباقة إلا قناة الدفع التي يديرها النظام حاليًا.",
       "preorderRenewal": "تجديد مسبق الدفع",
-      "preorderScheduled": "تم الشراء مسبقًا",
+      "preorderUpgrade": "طلب مسبق للترقية",
       "subscribeNow": "الاشتراك الآن",
       "upgradeNow": "الترقية الآن"
     },

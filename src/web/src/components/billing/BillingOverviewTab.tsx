@@ -256,12 +256,12 @@ export function BillingOverviewTab({
   const dialogProviderLabel = checkoutTarget
     ? resolveCheckoutChannelLabel(t, checkoutTarget)
     : '';
-  const dialogHasPrepaidOffset =
+  const dialogHasWaitingPlan =
     checkoutTarget?.kind === 'plan' &&
     checkoutTarget.action === 'upgrade_immediate' &&
     Boolean(overview?.subscription?.next_product_bid);
   const dialogDescription = checkoutTarget
-    ? t(resolveCheckoutDescriptionKey(checkoutTarget, dialogHasPrepaidOffset))
+    ? t(resolveCheckoutDescriptionKey(checkoutTarget, dialogHasWaitingPlan))
     : '';
   const loadError = overviewError || catalogError;
   // Trial column hidden in the comparison table; keep trial data wiring so the

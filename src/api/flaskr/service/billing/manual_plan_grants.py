@@ -21,9 +21,7 @@ from flaskr.util.uuid import generate_id
 from redis.exceptions import LockError
 
 from .checkout import (
-    is_trial_product,
     load_subscription_for_checkout,
-    prepare_free_preorder,
     subscription_checkout_lock_key,
 )
 from .consts import (
@@ -33,17 +31,9 @@ from .consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
-    BILLING_SUBSCRIPTION_STATUS_ACTIVE,
-    CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
 )
 from .credit_notifications import (
     stage_credit_granted_notification_for_order,
-)
-from .cycles import (
-    calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
 )
 from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import BillingOrder, BillingProduct, BillingSubscription
@@ -56,13 +46,22 @@ from .payment_policy import (
     MANUAL_PROVIDER,
     NATIVE_PAYMENT_PROVIDERS,
     STRIPE_PROVIDER,
-    is_manual_payment_provider,
+)
+from .plan_placement import (
+    PLAN_PLACEMENT_STACK,
+    PLAN_PLACEMENT_START_NOW,
+    PlanCycleUnavailableError,
+    place_granted_plan,
+    resolve_plan_stack_restriction,
+)
+from .plan_queue import (
+    load_queued_plan_orders,
+    rechain_queued_plan_orders,
+    resolve_plan_queue_tail,
 )
 from .preorders import (
     PREORDER_STATE_VOIDED_ADMIN_ONLY,
-    clear_subscription_preorder_metadata,
     is_preorder_order,
-    load_active_preorder_order,
 )
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import quantize_credit_amount
@@ -71,9 +70,6 @@ from .queries import (
     extract_resolved_order_cycle_start_at,
     load_plan_product_by_bid,
 )
-from .renewal import load_primary_paid_renewal_order_for_cycle
-from .subscriptions import is_self_managed_billing_provider
-from .wallets import load_primary_credit_bucket_by_category
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -165,20 +161,6 @@ def _ensure_notification_extension_metadata(
     ).strip()
 
 
-def _resolve_manual_plan_cycle_end(
-    *,
-    product: BillingProduct,
-    granted_at: datetime,
-) -> datetime:
-    cycle_end_at = _calculate_self_managed_billing_cycle_end(
-        product,
-        cycle_start_at=granted_at,
-    )
-    if cycle_end_at is None or cycle_end_at <= granted_at:
-        raise_error("server.billing.manualPlanGrantFailed")
-    return cycle_end_at
-
-
 def _checkout_can_settle(order: BillingOrder, now: datetime) -> bool:
     # A customer can still open a renewal reminder until its local deadline.
     if order.status == BILLING_ORDER_STATUS_PENDING and not is_billing_order_expired(
@@ -264,74 +246,59 @@ def void_manual_plan_preorders(
         .with_for_update()
     )
     for subscription in subscriptions:
-        order = load_active_preorder_order(subscription.subscription_bid)
-        if (
-            order is None
-            or order.creator_bid != creator_bid
-            or order.payment_provider != MANUAL_PROVIDER
-            or order.paid_amount
-            or order.payable_amount
-            or not (order.metadata_json or {}).get("admin_manual_plan_grant")
-        ):
-            continue
-        if not void_reserved_subscription_grant_for_order(
-            app, order, cancellation_bid=cancellation_bid
-        ):
-            raise_error("server.billing.manualPlanGrantRenewalConflict")
-        order.status = BILLING_ORDER_STATUS_CANCELED
-        order.metadata_json = {
-            **order.metadata_json,
-            "preorder_state": PREORDER_STATE_VOIDED_ADMIN_ONLY,
-            "cancellation_bid": cancellation_bid,
-        }
-        clear_subscription_preorder_metadata(subscription)
-        subscription.next_product_bid = ""
-        subscription.updated_at = order.updated_at = now_utc()
-
-
-def _has_reserved_plan_credits(creator_bid: str) -> bool:
-    bucket = load_primary_credit_bucket_by_category(
-        creator_bid, bucket_category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION
-    )
-    return bool(bucket and bucket.reserved_credits > 0)
+        voided = False
+        for order in load_queued_plan_orders(subscription):
+            if (
+                not is_preorder_order(order)
+                or order.creator_bid != creator_bid
+                or order.payment_provider != MANUAL_PROVIDER
+                or order.paid_amount
+                or order.payable_amount
+                or not (order.metadata_json or {}).get("admin_manual_plan_grant")
+            ):
+                continue
+            if not void_reserved_subscription_grant_for_order(
+                app, order, cancellation_bid=cancellation_bid
+            ):
+                raise_error("server.billing.manualPlanGrantRenewalConflict")
+            order.status = BILLING_ORDER_STATUS_CANCELED
+            order.metadata_json = {
+                **order.metadata_json,
+                "preorder_state": PREORDER_STATE_VOIDED_ADMIN_ONLY,
+                "cancellation_bid": cancellation_bid,
+            }
+            order.updated_at = now_utc()
+            voided = True
+        if voided:
+            # The plans that stay move up and the subscription names the next.
+            db.session.flush()
+            rechain_queued_plan_orders(app, subscription)
 
 
 def load_manual_plan_grant_options(
     subscription: BillingSubscription | None,
-    *,
-    creator_bid: str,
 ) -> tuple[
     BillingProduct | None,
-    Literal["provider_managed", "preorder_pending", "renewal_pending", "immediate_only"]
-    | None,
+    Literal["provider_managed", "immediate_only"] | None,
 ]:
-    """Return the current product and account restrictions shared by preview and submit."""
+    """Return the current product and account restrictions shared by preview and submit.
+
+    A self-managed subscription takes a granted plan either way: on top of the
+    running plan, or behind everything already held. ``provider_managed``
+    refuses both because the payment provider owns the cycle. ``immediate_only``
+    refuses a plan that waits: the subscription ends with its running period.
+    """
     if subscription is None:
-        if _has_reserved_plan_credits(creator_bid):
-            return None, "renewal_pending"
         return None, None
     product = load_plan_product_by_bid(subscription.product_bid)
-    if not is_self_managed_billing_provider(subscription.billing_provider):
-        return product, "provider_managed"
-    if subscription.next_product_bid:
-        return product, "preorder_pending"
-    # A regular paid renewal owns the next period even without next_product_bid.
-    # A zero-value referral reservation can coexist with a preorder.
-    renewal = load_primary_paid_renewal_order_for_cycle(
-        subscription_bid=subscription.subscription_bid,
-        boundary_at=subscription.current_period_end_at,
-    )
-    if renewal is not None and (renewal.paid_amount or renewal.payable_amount):
-        return product, "renewal_pending"
-    if (
-        subscription.cancel_at_period_end
-        or subscription.status != BILLING_SUBSCRIPTION_STATUS_ACTIVE
-        or not is_manual_payment_provider(subscription.billing_provider)
-        or product is None
-        or is_trial_product(product)
-    ):
-        return product, "immediate_only"
-    return product, None
+    return product, resolve_plan_stack_restriction(subscription, product)
+
+
+def load_manual_plan_grant_deferred_start(
+    subscription: BillingSubscription | None,
+) -> datetime | None:
+    """Return when a plan granted behind the current ones would start."""
+    return resolve_plan_queue_tail(subscription)
 
 
 def grant_manual_plan_to_user(
@@ -409,7 +376,9 @@ def grant_manual_plan_to_user(
                     due_preorder_error="server.billing.manualPlanGrantRenewalConflict",
                 )
                 boundary = subscription.current_period_end_at if subscription else None
-                if verify_preview and boundary != (
+                if verify_preview and load_manual_plan_grant_deferred_start(
+                    subscription
+                ) != (
                     to_naive_utc(expected_deferred_start_at)
                     if expected_deferred_start_at
                     else None
@@ -418,14 +387,10 @@ def grant_manual_plan_to_user(
 
                 granted_at = now_utc()
                 current_product, restriction = load_manual_plan_grant_options(
-                    subscription, creator_bid=normalized_user_bid
+                    subscription
                 )
                 if restriction == "provider_managed":
                     raise_error("server.billing.adminPlanGrantProviderManagedConflict")
-                if restriction == "preorder_pending":
-                    raise_error("server.billing.subscriptionPreorderAlreadyExists")
-                if restriction == "renewal_pending":
-                    raise_error("server.billing.manualPlanGrantRenewalConflict")
                 _check_plan_payments(normalized_user_bid, granted_at)
 
                 subscription_metadata = {
@@ -437,42 +402,36 @@ def grant_manual_plan_to_user(
                 if normalized_note:
                     subscription_metadata["note"] = normalized_note
 
-                if subscription is not None and effective_mode == "after_current":
-                    if restriction == "immediate_only":
-                        if not is_manual_payment_provider(
-                            subscription.billing_provider
-                        ):
-                            raise_error(
-                                "server.billing.subscriptionPreorderProviderUnsupported"
-                            )
-                        raise_error("server.billing.subscriptionPreorderUnavailable")
-                    order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
-                    order_metadata = prepare_free_preorder(
-                        subscription, current_product, product
+                try:
+                    placement = place_granted_plan(
+                        subscription,
+                        current_product,
+                        product,
+                        kind=(
+                            PLAN_PLACEMENT_STACK
+                            if effective_mode == "after_current"
+                            else PLAN_PLACEMENT_START_NOW
+                        ),
+                        now=granted_at,
+                    )
+                except PlanCycleUnavailableError:
+                    raise_error("server.billing.manualPlanGrantFailed")
+                order_type = placement.order_type
+                if placement.is_stacked:
+                    order_metadata = placement.preorder_metadata(
+                        subscription, checkout_started=False
                     )
                 else:
-                    cycle_end_at = _resolve_manual_plan_cycle_end(
-                        product=product, granted_at=granted_at
-                    )
-                    # Keep any referral reward tied to its existing period end.
-                    if (
-                        subscription is not None
-                        and boundary != cycle_end_at
-                        and _has_reserved_plan_credits(normalized_user_bid)
-                    ):
-                        raise_error("server.billing.manualPlanGrantRenewalConflict")
                     if subscription is None:
-                        order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
                         subscription = build_manual_subscription(
                             subscription_bid=generate_id(app),
                             creator_bid=normalized_user_bid,
                             product_bid=product.product_bid,
-                            period_start_at=granted_at,
-                            period_end_at=cycle_end_at,
+                            period_start_at=placement.cycle_start_at,
+                            period_end_at=placement.cycle_end_at,
                             metadata_json=subscription_metadata,
                         )
                     else:
-                        order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
                         subscription.metadata_json = {
                             **(subscription.metadata_json or {}),
                             **subscription_metadata,
@@ -480,8 +439,7 @@ def grant_manual_plan_to_user(
                         subscription.updated_at = granted_at
                     order_metadata = {
                         BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_ADMIN_MANUAL_PLAN_GRANT,
-                        "applied_cycle_start_at": to_utc_iso(granted_at),
-                        "applied_cycle_end_at": to_utc_iso(cycle_end_at),
+                        **placement.cycle_metadata(),
                     }
 
                 db.session.add(subscription)

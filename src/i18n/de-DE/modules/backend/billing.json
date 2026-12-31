@@ -28,11 +28,9 @@
     "referralRewardProductMismatch": "Die Konfiguration des Referral Reward Pakets entspricht nicht dem Rechnungsprodukt. Kontaktieren Sie einen Administrator, um das Kampagnen-Setup zu überprüfen.",
     "subscriptionCheckoutBusy": "Die Paketkaufanfrage wird noch bearbeitet. Bitte versuchen Sie es später noch einmal.",
     "subscriptionInactive": "Bitte kaufen Sie zuerst einen Credits-Tarif. Credits-Pakete können nur verwendet werden, solange für das Konto ein gültiger Credits-Tarif besteht.",
-    "subscriptionPreorderAlreadyExists": "Für diesen Tarif gibt es bereits eine ausstehende Vorausbestellung. Bearbeiten Sie diese, bevor Sie eine weitere Vorausbestellung aufgeben.",
     "subscriptionPreorderProviderUnsupported": "Paketvorbestellung wird derzeit nur für selbst verwaltete Zahlungskanäle unterstützt.",
-    "subscriptionPreorderTargetInvalid": "Mit einer Tarif-Vorausbestellung können Sie nur denselben Tarif verlängern oder zum Ende des Abrechnungszeitraums zu einem günstigeren Tarif wechseln.",
     "subscriptionPreorderUnavailable": "Paketvorbestellung ist für das aktuelle Abonnement nicht verfügbar.",
-    "subscriptionUpgradeAmountInvalid": "Der zu zahlende Upgrade-Betrag muss nach Abzug der Vorausbestellung größer als 0 sein. Bitten Sie einen Administrator, den Tarifpreis anzupassen, und versuchen Sie es erneut.",
-    "subscriptionUpgradeOnly": "Solange der aktuelle Tarif gültig ist, können Sie nur zu einem höheren Tarif wechseln. Ein Tarif derselben oder einer niedrigeren Stufe kann nicht gekauft werden."
+    "subscriptionUpgradeOnly": "Solange der aktuelle Tarif gültig ist, können Sie nur zu einem höheren Tarif wechseln. Ein Tarif derselben oder einer niedrigeren Stufe kann nicht gekauft werden.",
+    "subscriptionUpgradePeriodTooShort": "Dieser Tarif würde vor Ihrem aktuellen Tarif enden und kann daher nicht sofort beginnen. Lassen Sie ihn nach Ablauf Ihres aktuellen Tarifs beginnen."
   }
 }

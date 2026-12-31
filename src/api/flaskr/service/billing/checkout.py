@@ -50,25 +50,15 @@ from .consts import (
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_ORDER_TYPE_TOPUP,
     BILLING_PRODUCT_STATUS_ACTIVE,
     BILLING_PRODUCT_TYPE_PLAN,
     BILLING_PRODUCT_TYPE_TOPUP,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     BILLING_SUBSCRIPTION_STATUS_DRAFT,
-    BILLING_TRIAL_PRODUCT_CODE,
-    BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
 )
 from .credit_grant_windows import (
     load_effective_topup_subscription as _load_effective_topup_subscription,
-)
-from .cycles import (
-    calculate_self_managed_billing_cycle_end as _calculate_self_managed_billing_cycle_end,
-)
-from .cycles import (
-    calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
 )
 from .dtos import (
     BillingCheckoutResultDTO,
@@ -102,24 +92,20 @@ from .payment_policy import (
     STRIPE_PROVIDER,
     is_legacy_pingxx_provider,
     is_manual_payment_provider,
-    manual_payments_are_compatible,
 )
+from .plan_placement import (
+    PLAN_PLACEMENT_STACK,
+    PLAN_PLACEMENT_START_NOW,
+    is_trial_product,
+)
+from .plan_placement import place_purchased_plan as _place_purchased_plan
 from .preorders import (
     CHECKOUT_ACTION_PREORDER,
     CHECKOUT_ACTION_UPGRADE_IMMEDIATE,
     PREORDER_CHECKOUT_TYPE,
 )
 from .preorders import (
-    build_preorder_order_metadata as _build_preorder_order_metadata,
-)
-from .preorders import (
-    load_active_preorder_order as _load_active_preorder_order,
-)
-from .preorders import (
     normalize_checkout_action as _normalize_checkout_action,
-)
-from .preorders import (
-    resolve_plan_tier as _resolve_plan_tier,
 )
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
@@ -362,8 +348,29 @@ def _prepare_subscription_checkout(
 
         current_subscription = load_subscription_for_checkout(normalized_creator_bid)
         now = now_utc()
-        prepaid_offset_amount = 0
-        replaced_preorder_order = None
+        current_product = (
+            _load_billing_product_by_bid(current_subscription.product_bid)
+            if current_subscription is not None
+            else None
+        )
+        if current_subscription is not None and checkout_action not in (
+            CHECKOUT_ACTION_PREORDER,
+            CHECKOUT_ACTION_UPGRADE_IMMEDIATE,
+        ):
+            raise_error("server.order.orderStatusError")
+        placement = _place_purchased_plan(
+            current_subscription,
+            current_product,
+            product,
+            kind=(
+                PLAN_PLACEMENT_STACK
+                if checkout_action == CHECKOUT_ACTION_PREORDER
+                else PLAN_PLACEMENT_START_NOW
+            ),
+            payment_provider=payment_provider,
+            now=now,
+        )
+        order_type = placement.order_type
         if current_subscription is None:
             subscription = BillingSubscription(
                 subscription_bid=generate_id(app),
@@ -377,68 +384,16 @@ def _prepare_subscription_checkout(
                 next_product_bid="",
                 metadata_json={"checkout_started": True},
             )
-            order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
             order_metadata = {
                 BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_SUBSCRIPTION
             }
         else:
             subscription = current_subscription
-            current_product = _load_billing_product_by_bid(subscription.product_bid)
-            active_preorder_order = _load_active_preorder_order(
-                subscription.subscription_bid
-            )
-            if checkout_action == CHECKOUT_ACTION_PREORDER:
-                order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
-                order_metadata = _prepare_subscription_preorder_checkout_metadata(
-                    subscription=subscription,
-                    current_product=current_product,
-                    target_product=product,
-                    active_preorder_order=active_preorder_order,
-                    payment_provider=payment_provider,
+            if placement.is_stacked:
+                order_metadata = placement.preorder_metadata(
+                    subscription, checkout_started=True
                 )
-            elif checkout_action == CHECKOUT_ACTION_UPGRADE_IMMEDIATE:
-                if (
-                    current_product is not None
-                    and manual_payments_are_compatible(
-                        subscription.billing_provider, payment_provider
-                    )
-                    and current_product.currency != product.currency
-                ):
-                    raise_error(
-                        "server.billing.subscriptionPreorderProviderUnsupported"
-                    )
-                paid_preorder_order = (
-                    active_preorder_order
-                    if active_preorder_order is not None
-                    and int(active_preorder_order.status or 0)
-                    == BILLING_ORDER_STATUS_PAID
-                    else None
-                )
-                if paid_preorder_order is not None:
-                    subscription_provider = (
-                        str(subscription.billing_provider or "").strip().lower()
-                    )
-                    preorder_provider = (
-                        str(paid_preorder_order.payment_provider or "").strip().lower()
-                    )
-                    if (
-                        not manual_payments_are_compatible(
-                            subscription_provider, payment_provider, preorder_provider
-                        )
-                        or paid_preorder_order.currency != product.currency
-                        or paid_preorder_order.creator_bid != subscription.creator_bid
-                        or paid_preorder_order.subscription_bid
-                        != subscription.subscription_bid
-                    ):
-                        raise_error(
-                            "server.billing.subscriptionPreorderProviderUnsupported"
-                        )
-                prepaid_offset_amount = _validate_immediate_upgrade_checkout(
-                    current_product=current_product,
-                    target_product=product,
-                    active_preorder_order=paid_preorder_order,
-                )
-                replaced_preorder_order = paid_preorder_order
+            else:
                 subscription.metadata_json = _normalize_json_object(
                     {
                         **(
@@ -449,7 +404,6 @@ def _prepare_subscription_checkout(
                         "checkout_started": True,
                     }
                 ).to_metadata_json()
-                order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
                 order_metadata = {
                     BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_SUBSCRIPTION,
                     "effective_mode": "immediate",
@@ -459,15 +413,12 @@ def _prepare_subscription_checkout(
                         else None
                     ),
                     "target_product_bid": product.product_bid,
-                    "prepaid_offset_amount": prepaid_offset_amount,
-                    "preorder_order_bid": (
-                        replaced_preorder_order.bill_order_bid
-                        if replaced_preorder_order is not None
-                        else None
-                    ),
+                    # Plans already waiting stay and start later, so nothing
+                    # is offset against this price. The keys stay for orders
+                    # that were opened under the earlier rule.
+                    "prepaid_offset_amount": 0,
+                    "preorder_order_bid": None,
                 }
-            else:
-                raise_error("server.order.orderStatusError")
             subscription.updated_at = now_utc()
 
         is_preorder_renewal = (
@@ -502,7 +453,6 @@ def _prepare_subscription_checkout(
             applied_campaign=applied_campaign,
             provider_price_mapping=provider_price_mapping,
             campaign_provider_discount=campaign_provider_discount,
-            prepaid_offset_amount=prepaid_offset_amount,
         )
         currency = (
             provider_price_mapping.currency.upper()
@@ -1105,143 +1055,6 @@ def load_subscription_for_checkout(
     # A worker can activate the preorder between the first read and the
     # check above. Re-read under lock before starting a new subscription.
     return _load_primary_active_subscription(creator_bid, as_of=now, for_update=True)
-
-
-def _validate_immediate_upgrade_checkout(
-    *,
-    current_product: BillingProduct | None,
-    target_product: BillingProduct,
-    active_preorder_order: BillingOrder | None,
-) -> int:
-    current_tier = _resolve_plan_tier(current_product)
-    target_tier = _resolve_plan_tier(target_product)
-    if current_tier is None or target_tier is None:
-        raise_error("server.order.orderStatusError")
-    if target_tier <= current_tier:
-        raise_error("server.billing.subscriptionUpgradeOnly")
-    if active_preorder_order is None:
-        return 0
-    if int(active_preorder_order.status or 0) != BILLING_ORDER_STATUS_PAID:
-        return 0
-    prepaid_amount = int(active_preorder_order.paid_amount or 0)
-    if prepaid_amount <= 0:
-        return 0
-    if int(target_product.price_amount or 0) <= prepaid_amount:
-        raise_error("server.billing.subscriptionUpgradeAmountInvalid")
-    return prepaid_amount
-
-
-def _assert_same_plan_preorder_within_single_cycle(
-    *,
-    subscription: BillingSubscription,
-    current_product: BillingProduct | None,
-    target_product: BillingProduct,
-) -> None:
-    if current_product is None:
-        return
-    if _normalize_bid(current_product.product_bid) != _normalize_bid(
-        target_product.product_bid
-    ):
-        return
-    current_period_end_at = subscription.current_period_end_at
-    if current_period_end_at is None:
-        return
-
-    max_single_prepaid_end = _calculate_self_managed_billing_cycle_end(
-        target_product,
-        cycle_start_at=now_utc(),
-    )
-    if (
-        max_single_prepaid_end is not None
-        and current_period_end_at > max_single_prepaid_end
-    ):
-        raise_error("server.billing.subscriptionPreorderAlreadyExists")
-
-
-def prepare_free_preorder(
-    subscription: BillingSubscription,
-    current_product: BillingProduct | None,
-    target_product: BillingProduct,
-) -> dict[str, object]:
-    """Apply normal preorder eligibility without starting a provider checkout."""
-    if is_trial_product(target_product):
-        raise_error("server.billing.subscriptionPreorderUnavailable")
-    return _prepare_subscription_preorder_checkout_metadata(
-        subscription=subscription,
-        current_product=current_product,
-        target_product=target_product,
-        active_preorder_order=_load_active_preorder_order(
-            subscription.subscription_bid
-        ),
-        # Only check the plan's provider eligibility. The zero-value order
-        # itself keeps the platform's manual provider.
-        payment_provider=subscription.billing_provider,
-        checkout_started=False,
-    )
-
-
-def _prepare_subscription_preorder_checkout_metadata(
-    *,
-    subscription: BillingSubscription,
-    current_product: BillingProduct | None,
-    target_product: BillingProduct,
-    active_preorder_order: BillingOrder | None,
-    payment_provider: str,
-    checkout_started: bool = True,
-) -> dict[str, object]:
-    if payment_provider == STRIPE_PROVIDER:
-        raise_error("server.billing.subscriptionPreorderProviderUnsupported")
-    subscription_provider = str(subscription.billing_provider or "").strip().lower()
-    if not manual_payments_are_compatible(subscription_provider, payment_provider) or (
-        current_product is not None
-        and current_product.currency != target_product.currency
-    ):
-        raise_error("server.billing.subscriptionPreorderProviderUnsupported")
-    if active_preorder_order is not None:
-        raise_error("server.billing.subscriptionPreorderAlreadyExists")
-    if current_product is None or is_trial_product(current_product):
-        raise_error("server.billing.subscriptionPreorderUnavailable")
-    _assert_same_plan_preorder_within_single_cycle(
-        subscription=subscription,
-        current_product=current_product,
-        target_product=target_product,
-    )
-
-    current_tier = _resolve_plan_tier(current_product)
-    target_tier = _resolve_plan_tier(target_product)
-    if current_tier is None or target_tier is None:
-        raise_error("server.order.orderStatusError")
-    if target_tier > current_tier:
-        raise_error("server.billing.subscriptionPreorderTargetInvalid")
-
-    cycle_start_at = subscription.current_period_end_at
-    if cycle_start_at is None:
-        raise_error("server.order.orderStatusError")
-    cycle_end_at = _calculate_self_managed_billing_cycle_end_after_boundary(
-        target_product,
-        cycle_boundary_at=cycle_start_at,
-    )
-    if cycle_end_at is None:
-        raise_error("server.order.orderStatusError")
-
-    return _build_preorder_order_metadata(
-        subscription=subscription,
-        current_product=current_product,
-        target_product=target_product,
-        effective_at=cycle_start_at,
-        cycle_end_at=cycle_end_at,
-        checkout_started=checkout_started,
-    )
-
-
-def is_trial_product(product: BillingProduct) -> bool:
-    """Identify a trial by its catalog code or public offer flag."""
-    metadata = product.metadata_json if isinstance(product.metadata_json, dict) else {}
-    return str(
-        product.product_code or ""
-    ).strip() == BILLING_TRIAL_PRODUCT_CODE or bool(
-        metadata.get(BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG)
-    )
 
 
 def _load_catalog_product(product_bid: str, expected_type: int) -> BillingProduct:

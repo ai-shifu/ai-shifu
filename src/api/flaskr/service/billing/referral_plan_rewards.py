@@ -18,17 +18,11 @@ from .consts import (
     BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
     BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_PAID,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_PRODUCT_STATUS_ACTIVE,
     BILLING_PRODUCT_TYPE_PLAN,
     BILLING_TRIAL_PRODUCT_BID,
     BILLING_TRIAL_PRODUCT_CODE,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
-)
-from .cycles import (
-    calculate_self_managed_billing_cycle_end,
-    calculate_self_managed_billing_cycle_end_after_boundary,
 )
 from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import (
@@ -39,8 +33,8 @@ from .models import (
 )
 from .paid_order_grants import grant_paid_order_credits
 from .payment_policy import MANUAL_PROVIDER
+from .plan_placement import PlanCycleUnavailableError, place_reward_plan
 from .queries import (
-    extract_order_metadata_datetime,
     load_primary_active_subscription,
 )
 
@@ -203,87 +197,6 @@ def _validate_reward_product(
         raise_param_error("cycle_count")
 
 
-def _cycle_end_from_start(product: object, cycle_start_at: datetime) -> datetime:
-    cycle_end_at = calculate_self_managed_billing_cycle_end(
-        product,
-        cycle_start_at=cycle_start_at,
-    )
-    if cycle_end_at is None or cycle_end_at <= cycle_start_at:
-        raise_error("server.common.systemError")
-    return cycle_end_at
-
-
-def _cycle_end_after_boundary(
-    product: object,
-    cycle_boundary_at: datetime,
-) -> datetime:
-    cycle_end_at = calculate_self_managed_billing_cycle_end_after_boundary(
-        product,
-        cycle_boundary_at=cycle_boundary_at,
-    )
-    if cycle_end_at is None or cycle_end_at <= cycle_boundary_at:
-        raise_error("server.common.systemError")
-    return cycle_end_at
-
-
-def _is_referral_reward_order(order: object) -> bool:
-    metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-    checkout_type = str(metadata.get(BILLING_METADATA_CHECKOUT_TYPE_KEY) or "").strip()
-    return checkout_type == BILLING_CHECKOUT_TYPE_REFERRAL_INVITATION_REWARD or bool(
-        metadata.get("referral_invitation_reward") is True
-    )
-
-
-def _latest_referral_renewal_cycle_end_after(
-    *,
-    creator_bid: str,
-    subscription_bid: str,
-    boundary_at: datetime,
-) -> datetime | None:
-    rows = (
-        BillingOrder.query.filter(
-            BillingOrder.deleted == 0,
-            BillingOrder.creator_bid == _normalize_bid(creator_bid),
-            BillingOrder.subscription_bid == _normalize_bid(subscription_bid),
-            BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
-            BillingOrder.status == BILLING_ORDER_STATUS_PAID,
-            BillingOrder.payment_provider == MANUAL_PROVIDER,
-        )
-        .order_by(BillingOrder.id.asc())
-        .all()
-    )
-    latest_cycle_end_at: datetime | None = None
-    for order in rows:
-        if not _is_referral_reward_order(order):
-            continue
-        metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
-        cycle_end_at = extract_order_metadata_datetime(
-            metadata,
-            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
-        )
-        if cycle_end_at is None or cycle_end_at <= boundary_at:
-            continue
-        if latest_cycle_end_at is None or cycle_end_at > latest_cycle_end_at:
-            latest_cycle_end_at = cycle_end_at
-    return latest_cycle_end_at
-
-
-def _resolve_referral_renewal_cycle_start_at(
-    *,
-    active_subscription: object,
-    now: datetime,
-) -> datetime:
-    cycle_start_at = active_subscription.current_period_end_at or now
-    queued_cycle_end_at = _latest_referral_renewal_cycle_end_after(
-        creator_bid=active_subscription.creator_bid,
-        subscription_bid=active_subscription.subscription_bid,
-        boundary_at=cycle_start_at,
-    )
-    if queued_cycle_end_at is not None:
-        return queued_cycle_end_at
-    return cycle_start_at
-
-
 def _classify_deferred_entitlement(
     active_subscription: object, current_product: object
 ) -> str:
@@ -311,9 +224,24 @@ def _resolve_order_shape(
         "rule_snapshot": request.rule_snapshot,
     }
 
+    current_product = (
+        _load_product_by_bid(_normalize_bid(active_subscription.product_bid))
+        if active_subscription is not None
+        else None
+    )
+    try:
+        placement = place_reward_plan(
+            active_subscription,
+            current_product,
+            product,
+            now=now,
+        )
+    except PlanCycleUnavailableError:
+        raise_error("server.common.systemError")
+    cycle_start_at = placement.cycle_start_at
+    cycle_end_at = placement.cycle_end_at
+
     if active_subscription is None:
-        cycle_start_at = now
-        cycle_end_at = _cycle_end_from_start(product, cycle_start_at)
         subscription = build_manual_subscription(
             subscription_bid=generate_id(None),
             creator_bid=request.inviter_user_bid,
@@ -330,20 +258,12 @@ def _resolve_order_shape(
         metadata["applied_cycle_end_at"] = cycle_end_at.isoformat()
         return (
             subscription,
-            BILLING_ORDER_TYPE_SUBSCRIPTION_START,
+            placement.order_type,
             cycle_start_at,
             cycle_end_at,
             metadata,
         )
 
-    current_product_bid = _normalize_bid(active_subscription.product_bid)
-    current_product = _load_product_by_bid(current_product_bid)
-
-    cycle_start_at = _resolve_referral_renewal_cycle_start_at(
-        active_subscription=active_subscription,
-        now=now,
-    )
-    cycle_end_at = _cycle_end_after_boundary(product, cycle_start_at)
     metadata[BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY] = cycle_start_at.isoformat()
     metadata[BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY] = cycle_end_at.isoformat()
     metadata["deferred_after_entitlement"] = _classify_deferred_entitlement(
@@ -356,7 +276,7 @@ def _resolve_order_shape(
 
     return (
         active_subscription,
-        BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        placement.order_type,
         cycle_start_at,
         cycle_end_at,
         metadata,

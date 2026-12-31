@@ -60,15 +60,17 @@ export function resolveDefaultBillingQrChannel(
   return provider === 'alipay' ? 'alipay_qr' : 'wx_pub_qr';
 }
 
+// `hasWaitingPlan`: a plan already waits behind the running one, so starting
+// another plan now moves it behind the new period.
 export function resolvePlanCheckoutDescriptionKey(
   action?: BillingSubscriptionCheckoutAction,
-  hasPrepaidOffset = false,
+  hasWaitingPlan = false,
 ): string {
   if (action === 'preorder') {
     return 'module.billing.checkout.preorderDescription';
   }
   if (action === 'upgrade_immediate') {
-    if (hasPrepaidOffset) {
+    if (hasWaitingPlan) {
       return 'module.billing.checkout.upgradeWithPreorderDescription';
     }
     return 'module.billing.checkout.upgradeDescription';
@@ -78,10 +80,10 @@ export function resolvePlanCheckoutDescriptionKey(
 
 export function resolveCheckoutDescriptionKey(
   target: BillingCheckoutTarget,
-  hasPrepaidOffset: boolean,
+  hasWaitingPlan: boolean,
 ): string {
   return target.kind === 'plan'
-    ? resolvePlanCheckoutDescriptionKey(target.action, hasPrepaidOffset)
+    ? resolvePlanCheckoutDescriptionKey(target.action, hasWaitingPlan)
     : 'module.billing.checkout.topupDescription';
 }
 

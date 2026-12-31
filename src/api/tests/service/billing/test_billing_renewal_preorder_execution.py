@@ -30,6 +30,7 @@ from flaskr.service.billing.models import (
     CreditWalletBucket,
 )
 from flaskr.service.billing.primitives import normalize_mysql_datetime
+from flaskr.service.billing.queries import extract_order_metadata_datetime
 from flaskr.service.billing.renewal import (
     run_billing_renewal_event,
 )
@@ -97,7 +98,7 @@ def test_run_billing_renewal_event_applies_downgrade_and_reschedules_renewal(
         assert renewal_event.scheduled_at == normalize_mysql_datetime(next_period_end)
 
 
-def test_run_billing_downgrade_event_applies_paid_preorder_with_referral_reward(
+def test_run_billing_downgrade_event_applies_paid_preorder_and_keeps_reward_queued(
     billing_renewal_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -336,33 +337,59 @@ def test_run_billing_downgrade_event_applies_paid_preorder_with_referral_reward(
             source_bid="bill-preorder-downgrade-1",
         ).one()
 
+        referral_order = BillingOrder.query.filter_by(
+            bill_order_bid="bill-referral-downgrade-1"
+        ).one()
+        reward_cycle_end = self_managed_cycle_end_after_boundary(next_cycle_end)
+
         assert subscription.product_bid == "bill-product-plan-monthly"
-        assert subscription.next_product_bid == ""
-        assert "preorder_order_bid" not in subscription.metadata_json
         assert subscription.current_period_start_at == current_cycle_end
         assert subscription.current_period_end_at == next_cycle_end
         assert order.metadata_json["preorder_state"] == "effective_applied"
-        assert order.metadata_json["renewal_cycle_start_at"] == (
-            current_cycle_end.isoformat()
+        assert (
+            extract_order_metadata_datetime(
+                order.metadata_json, "renewal_cycle_start_at"
+            )
+            == current_cycle_end
         )
-        assert order.metadata_json["renewal_cycle_end_at"] == (
-            next_cycle_end.isoformat()
-        )
-        assert order.metadata_json["preorder_effective_at_source"] == "cycle_boundary"
-        assert bucket.source_bid == "bill-preorder-downgrade-1"
-        assert bucket.available_credits == Decimal("1005.0000000000")
-        assert bucket.reserved_credits == Decimal(0)
-        assert wallet.available_credits == Decimal("1005.0000000000")
-        assert wallet.reserved_credits == Decimal("0E-10")
         assert grant_entry.metadata_json["bucket_credit_state"] == "available"
-        assert referral_grant_entry.metadata_json["bucket_credit_state"] == "available"
         assert grant_entry.consumable_from == current_cycle_end
         assert grant_entry.expires_at == next_cycle_end
-        assert referral_grant_entry.consumable_from == current_cycle_end
-        assert referral_grant_entry.expires_at == next_cycle_end
         assert grant_entry.balance_after == Decimal("5.0000000000")
-        assert referral_grant_entry.balance_after == Decimal("1005.0000000000")
         assert expire_entry.amount == Decimal("-3.0000000000")
+
+        # The reward waited for the same boundary under the older rules. It is
+        # the next plan now: it starts when the preordered cycle ends.
+        assert subscription.next_product_bid == "bill-product-plan-monthly-pro"
+        assert (
+            subscription.metadata_json["preorder_order_bid"]
+            == "bill-referral-downgrade-1"
+        )
+        assert "applied_cycle_start_at" not in referral_order.metadata_json
+        assert (
+            extract_order_metadata_datetime(
+                referral_order.metadata_json, "renewal_cycle_start_at"
+            )
+            == next_cycle_end
+        )
+        assert (
+            extract_order_metadata_datetime(
+                referral_order.metadata_json, "renewal_cycle_end_at"
+            )
+            == reward_cycle_end
+        )
+        assert referral_grant_entry.metadata_json["bucket_credit_state"] == "reserved"
+        assert referral_grant_entry.consumable_from == next_cycle_end
+        assert referral_grant_entry.expires_at == reward_cycle_end
+        assert bucket.source_bid == "bill-preorder-downgrade-1"
+        assert bucket.available_credits == Decimal("5.0000000000")
+        assert bucket.reserved_credits == Decimal("1000.0000000000")
+        assert wallet.available_credits == Decimal("5.0000000000")
+        assert BillingRenewalEvent.query.filter_by(
+            subscription_bid="sub-preorder-downgrade",
+            event_type=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+            status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
+        ).one().scheduled_at == normalize_mysql_datetime(next_cycle_end)
     assert staged_notifications == [
         ("creator-renewal-1", "bill-preorder-downgrade-1", False, False),
     ]

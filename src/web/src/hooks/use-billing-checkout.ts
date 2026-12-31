@@ -335,12 +335,7 @@ export function useBillingCheckout({
             resolveBillingProductPayableAmount(checkoutTarget.product),
           billingOrderBid: result.bill_order_bid,
           currency: result.currency || checkoutTarget.product.currency,
-          description: t(
-            resolveCheckoutDescriptionKey(
-              checkoutTarget,
-              (result.prepaid_offset_amount || 0) > 0,
-            ),
-          ),
+          description: t(resolveCheckoutDescriptionKey(checkoutTarget, false)),
           expiresInSeconds: result.expires_in_seconds,
           productName: resolveBillingProductTitle(t, checkoutTarget.product),
           provider: resolvedProvider,

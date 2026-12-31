@@ -381,7 +381,7 @@ def test_expire_notification_fires_after_commit_and_drops_on_rollback(
     monkeypatch.setattr(
         billing_renewal,
         "_load_paid_renewal_order_for_cycle",
-        lambda **_kwargs: BillingOrder.query.filter_by(
+        lambda *_args, **_kwargs: BillingOrder.query.filter_by(
             bill_order_bid="bill-uow-notify-1"
         ).one(),
     )

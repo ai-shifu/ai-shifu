@@ -2,7 +2,7 @@
 title: Billing Subscription Preorder
 status: implemented
 owner_surface: backend
-last_reviewed: 2026-11-09
+last_reviewed: 2026-12-30
 canonical: true
 ---
 
@@ -25,12 +25,91 @@ in this document. This design extends the existing billing model documented in
 
 ## Implementation Status
 
-The repository implements local next-cycle preorders and paid preorder
-absorption on immediate upgrade. See `billing/checkout.py`, `preorders.py`,
+The repository implements local next-cycle preorders. See
+`billing/checkout.py`, `preorders.py`, `plan_queue.py`,
 `subscription_activation.py`, `paid_order_grants.py`, and `renewal.py` under
 the backend billing service.
-The sections below describe the original design. The implementation decisions
-at the end record where the current behavior is more specific.
+
+The sections after "Current Rules" describe the original design and are kept
+as history. Where they disagree with "Current Rules", that section wins: the
+one-preorder limit, the tier restrictions on each action, and the absorption
+of a paid preorder as an upgrade offset no longer apply.
+
+## Current Rules
+
+Since 2026-12-30 every plan on a self-managed subscription (native Alipay,
+native WeChat Pay, legacy Ping++ and platform-granted `manual` cycles) is
+placed by one of two rules, whatever handed it out: a purchase, an operator
+grant, a referral reward or an early renewal. The execution record is
+`docs/exec-plans/active/unified-plan-stacking.md`.
+
+### Stack
+
+The plan starts when everything the creator already holds has ended.
+
+- A waiting plan is a paid `subscription_renewal` order whose grant ledger
+  entry is still `reserved`. The waiting plans of one subscription form one
+  queue, laid end to end from `current_period_end_at`
+  (`billing/plan_queue.py`).
+- A new stacked plan takes the cycle that starts at the queue tail. Any number
+  of plans may wait, and a higher, equal or lower tier may be stacked.
+- Each stacked plan keeps its own credit validity. At a period end exactly one
+  plan, the head of the queue, starts: the credits left from the ended period
+  expire and the credits of the new plan become available.
+- `bill_subscriptions.next_product_bid` and the `preorder_order_bid` metadata
+  name the head of the queue, whichever entry point placed it.
+- Refused: a provider-managed (Stripe) subscription, a subscription that is
+  scheduled to cancel or is not active, and a trial product as the target. A
+  purchased stacked plan must be paid with a native provider in the currency
+  of the running plan.
+
+### Where The Rules Live
+
+`src/api/flaskr/service/billing/plan_placement.py` holds the whole rule table.
+A purchase (`place_purchased_plan`), an operator or CLI grant
+(`place_granted_plan`) and a referral reward (`place_reward_plan`) ask it
+whether a plan may stack or start now, which cycle it gets and which order
+type records it. `plan_queue.py` keeps the waiting plans in order. An entry
+point adds only what is its own: payment, idempotency and audit, the reward
+record. The trial asks nothing: it is handed out once, to a creator who holds
+no plan.
+
+### Overlap
+
+The plan starts now, on top of the running plan.
+
+- A purchase starts now only as an upgrade: the target must be a higher
+  tier (`subscriptionUpgradeOnly`), on every provider.
+- On a self-managed subscription paid with a native provider the target's
+  cycle must also reach the end of the running period
+  (`subscriptionUpgradePeriodTooShort`). The cycle is measured as one full
+  cycle from today, so a plan as long as the running one always qualifies. A
+  running trial and a Stripe checkout are not held to this. Without the rule
+  a monthly higher tier bought on a yearly plan would run at that tier until
+  the yearly end.
+- A plan that may not start now can still be stacked. The plan button offers
+  "preorder upgrade" for a higher tier that would end too early.
+- An operator grant may start any tier now. It is a trusted action and
+  follows the extend-only rule below.
+- The buyer pays the full price. A waiting plan is never absorbed and never
+  offsets the price: `prepaid_offset_amount` is `0` and `preorder_order_bid`
+  is `null` on every new order.
+- The credits left from the running plan stay usable until the new period
+  ends, and buckets are consumed in the existing order (priority, then the
+  earliest expiry).
+- The period never gets shorter: the new period and the credit validity end at
+  the later of the new plan's own end and the running period's end.
+- The waiting plans are kept and move behind the new period end.
+- Stripe may not start a plan on a self-managed subscription while a plan
+  waits, because the provider would take over the cycle. A Stripe-managed
+  subscription still only moves up, and nothing is stacked on it.
+
+### Legacy Data
+
+An upgrade order opened before this change may still carry a positive
+`prepaid_offset_amount` and absorbs its preorder when it is paid. Cycle
+lookups skip an absorbed preorder. Waiting plans that older rules let start at
+the same boundary are laid end to end the first time their queue is placed.
 
 ## Goals
 
@@ -424,7 +503,8 @@ python scripts/check_repo_harness.py
 - Preorder identity is stored as `checkout_type=subscription_preorder` in order
   metadata. The local renewal and upgrade order types remain in use.
 - A paid preorder stages reserved credits. The renewal task applies them at the
-  next cycle boundary. A paid immediate upgrade can absorb the preorder once.
+  cycle boundary the plan queue gives the order. A paid immediate upgrade
+  keeps the preorder and moves it behind the new period.
 - Recurring Stripe subscriptions do not use the local manual-provider preorder
   path. A legacy Ping++ subscription can preorder with an eligible native
   provider. See `test_manual_payment_migration.py` for that compatibility case.

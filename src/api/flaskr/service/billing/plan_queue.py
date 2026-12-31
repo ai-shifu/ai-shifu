@@ -1,0 +1,361 @@
+"""Order the plans a creator holds beyond the running one.
+
+A plan that starts after the running one is a paid renewal order whose credits
+stay reserved until its cycle begins. Whatever placed it there (a purchase, an
+operator grant, a referral reward or an early renewal), those orders form one
+queue per self-managed subscription: each starts where the one before it ends.
+
+Stacking a plan appends it to the queue. Overlapping a plan replaces the
+running period, and the queue then moves behind the new period end.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from flaskr.dao import db
+from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_utc_iso
+
+from .consts import (
+    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
+    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
+    BILLING_ORDER_STATUS_PAID,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    CREDIT_SOURCE_TYPE_CAMPAIGN_BONUS,
+)
+from .credit_mutations import reserved_grant_state
+from .cycles import calculate_self_managed_billing_cycle_end_after_boundary
+from .models import BillingOrder, CreditLedgerEntry
+from .preorders import (
+    PREORDER_STATE_PENDING_EFFECTIVE,
+    SUBSCRIPTION_PREORDER_ORDER_BID_KEY,
+    clear_subscription_preorder_metadata,
+    is_preorder_order,
+    mark_subscription_preorder_pending,
+    preorder_state,
+)
+from .primitives import normalize_bid as _normalize_bid
+from .primitives import normalize_json_object as _normalize_json_object
+from .queries import (
+    extract_order_metadata_datetime,
+    load_billing_product_by_bid,
+    load_credit_bucket_by_bid,
+)
+from .reserved_renewal_activation import (
+    load_campaign_bonus_ledger_entry_for_order,
+    load_grant_ledger_entry_for_order,
+)
+from .subscriptions import (
+    is_self_managed_billing_provider,
+    sync_subscription_lifecycle_events,
+)
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from flask import Flask
+
+    from .models import BillingProduct, BillingSubscription
+
+
+@dataclass(slots=True, frozen=True)
+class QueuedPlanWindow:
+    """The cycle a queued plan order holds in its subscription queue."""
+
+    order: BillingOrder
+    start_at: datetime
+    end_at: datetime
+
+
+def _stored_cycle_window(
+    order: BillingOrder,
+) -> tuple[datetime | None, datetime | None]:
+    metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
+    return (
+        extract_order_metadata_datetime(
+            metadata, BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY
+        ),
+        extract_order_metadata_datetime(
+            metadata, BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY
+        ),
+    )
+
+
+def _may_wait_in_queue(order: BillingOrder) -> bool:
+    metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
+    # An order with an applied cycle has already been moved onto the timeline.
+    if extract_order_metadata_datetime(metadata, "applied_cycle_start_at") is not None:
+        return False
+    if _stored_cycle_window(order)[0] is None:
+        return False
+    return (
+        not is_preorder_order(order)
+        or preorder_state(order) == PREORDER_STATE_PENDING_EFFECTIVE
+    )
+
+
+def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOrder]:
+    """Load the paid plan orders that wait behind the running period, in order.
+
+    An order waits while its credits are still reserved. An activated, absorbed
+    or voided order has left the queue.
+    """
+    subscription_bid = _normalize_bid(subscription.subscription_bid)
+    if not subscription_bid:
+        return []
+
+    candidates = [
+        row
+        for row in BillingOrder.query.filter(
+            BillingOrder.deleted == 0,
+            BillingOrder.creator_bid == subscription.creator_bid,
+            BillingOrder.subscription_bid == subscription_bid,
+            BillingOrder.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+            BillingOrder.status == BILLING_ORDER_STATUS_PAID,
+        )
+        .order_by(BillingOrder.id.asc())
+        .all()
+        if _may_wait_in_queue(row)
+    ]
+    if not candidates:
+        return []
+
+    grant_keys = [f"grant:{row.bill_order_bid}" for row in candidates]
+    grant_state_by_key: dict[str, str] = {}
+    for entry in (
+        CreditLedgerEntry.query.filter(
+            CreditLedgerEntry.deleted == 0,
+            CreditLedgerEntry.creator_bid == subscription.creator_bid,
+            CreditLedgerEntry.idempotency_key.in_(grant_keys),
+        )
+        .order_by(CreditLedgerEntry.id.asc())
+        .all()
+    ):
+        grant_state_by_key[entry.idempotency_key] = reserved_grant_state(entry)
+
+    queued = [
+        row
+        for row in candidates
+        if grant_state_by_key.get(f"grant:{row.bill_order_bid}") == "reserved"
+    ]
+    queued.sort(
+        key=lambda row: (
+            _stored_cycle_window(row)[0] or NAIVE_DATETIME_MIN,
+            row.paid_at or row.created_at or NAIVE_DATETIME_MIN,
+            row.created_at or NAIVE_DATETIME_MIN,
+            row.id or 0,
+        )
+    )
+    return queued
+
+
+def _cycle_end_after(
+    order: BillingOrder,
+    product: BillingProduct | None,
+    start_at: datetime,
+) -> datetime | None:
+    stored_start_at, stored_end_at = _stored_cycle_window(order)
+    has_stored_window = (
+        stored_start_at is not None
+        and stored_end_at is not None
+        and stored_end_at > stored_start_at
+    )
+    if has_stored_window and stored_start_at == start_at:
+        # The order already sits here: its window stands as it was sold.
+        return stored_end_at
+
+    end_at = None
+    if product is not None:
+        end_at = calculate_self_managed_billing_cycle_end_after_boundary(
+            product,
+            cycle_boundary_at=start_at,
+        )
+    if end_at is None or end_at <= start_at:
+        # A plan that left the catalog keeps the length it was sold with.
+        if not has_stored_window:
+            return None
+        end_at = start_at + (stored_end_at - stored_start_at)
+    return end_at
+
+
+def resolve_queued_plan_windows(
+    subscription: BillingSubscription | None,
+) -> list[QueuedPlanWindow]:
+    """Lay the queued plan orders end to end behind the running period."""
+    if subscription is None or not is_self_managed_billing_provider(
+        subscription.billing_provider
+    ):
+        return []
+    start_at = subscription.current_period_end_at
+    if start_at is None:
+        return []
+
+    windows: list[QueuedPlanWindow] = []
+    for order in load_queued_plan_orders(subscription):
+        end_at = _cycle_end_after(
+            order,
+            load_billing_product_by_bid(order.product_bid),
+            start_at,
+        )
+        if end_at is None:
+            continue
+        windows.append(QueuedPlanWindow(order=order, start_at=start_at, end_at=end_at))
+        start_at = end_at
+    return windows
+
+
+def resolve_plan_queue_tail(
+    subscription: BillingSubscription | None,
+) -> datetime | None:
+    """Return when the last plan a subscription already holds ends."""
+    if subscription is None:
+        return None
+    windows = resolve_queued_plan_windows(subscription)
+    if windows:
+        return windows[-1].end_at
+    return subscription.current_period_end_at
+
+
+def resolve_stacked_plan_window(
+    subscription: BillingSubscription,
+    product: BillingProduct,
+) -> tuple[datetime, datetime] | None:
+    """Return the cycle a plan gets when it is stacked behind everything held."""
+    start_at = resolve_plan_queue_tail(subscription)
+    if start_at is None:
+        return None
+    end_at = calculate_self_managed_billing_cycle_end_after_boundary(
+        product,
+        cycle_boundary_at=start_at,
+    )
+    if end_at is None or end_at <= start_at:
+        return None
+    return start_at, end_at
+
+
+def _move_reserved_grant_window(
+    entry: CreditLedgerEntry | None,
+    window: QueuedPlanWindow,
+    *,
+    now: datetime,
+) -> None:
+    if entry is None or reserved_grant_state(entry) != "reserved":
+        return
+    if entry.consumable_from != window.start_at or entry.expires_at != window.end_at:
+        metadata = _normalize_json_object(entry.metadata_json)
+        metadata["reserved_until"] = window.start_at.isoformat()
+        entry.consumable_from = window.start_at
+        entry.expires_at = window.end_at
+        entry.metadata_json = metadata.to_metadata_json()
+        entry.updated_at = now
+        db.session.add(entry)
+
+    if int(entry.source_type or 0) != CREDIT_SOURCE_TYPE_CAMPAIGN_BONUS:
+        # Plan credits wait in the pooled subscription bucket, which follows
+        # the running period, not this order.
+        return
+    bucket = (
+        load_credit_bucket_by_bid(entry.wallet_bucket_bid)
+        if _normalize_bid(entry.wallet_bucket_bid)
+        else None
+    )
+    if bucket is None or _normalize_bid(bucket.source_bid) != _normalize_bid(
+        window.order.bill_order_bid
+    ):
+        return
+    if (
+        bucket.effective_from == window.start_at
+        and bucket.effective_to == window.end_at
+    ):
+        return
+    bucket.effective_from = window.start_at
+    bucket.effective_to = window.end_at
+    bucket.updated_at = now
+    db.session.add(bucket)
+
+
+def _move_queued_plan_order(window: QueuedPlanWindow) -> None:
+    order = window.order
+    now = now_utc()
+    if _stored_cycle_window(order) != (window.start_at, window.end_at):
+        metadata = (
+            dict(order.metadata_json) if isinstance(order.metadata_json, dict) else {}
+        )
+        metadata[BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY] = to_utc_iso(
+            window.start_at
+        )
+        metadata[BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY] = to_utc_iso(window.end_at)
+        if is_preorder_order(order):
+            metadata["preorder_effective_at"] = to_utc_iso(window.start_at)
+        order.metadata_json = metadata
+        order.updated_at = now
+        db.session.add(order)
+
+    # A change of the running period realigns every grant entry of the pooled
+    # bucket, the reserved ones included. The entries are therefore placed
+    # again even when the order itself did not move.
+    _move_reserved_grant_window(
+        load_grant_ledger_entry_for_order(order), window, now=now
+    )
+    _move_reserved_grant_window(
+        load_campaign_bonus_ledger_entry_for_order(order), window, now=now
+    )
+
+
+def _point_subscription_at_queue_head(
+    subscription: BillingSubscription,
+    head: BillingOrder | None,
+) -> bool:
+    metadata = (
+        subscription.metadata_json
+        if isinstance(subscription.metadata_json, dict)
+        else {}
+    )
+    pointed_order_bid = _normalize_bid(
+        metadata.get(SUBSCRIPTION_PREORDER_ORDER_BID_KEY)
+    )
+    next_product_bid = _normalize_bid(subscription.next_product_bid)
+    if head is None:
+        if not pointed_order_bid and not next_product_bid:
+            return False
+        clear_subscription_preorder_metadata(subscription)
+        subscription.next_product_bid = ""
+        subscription.updated_at = now_utc()
+        return True
+    if pointed_order_bid == _normalize_bid(
+        head.bill_order_bid
+    ) and next_product_bid == _normalize_bid(head.product_bid):
+        return False
+    mark_subscription_preorder_pending(subscription, head)
+    return True
+
+
+def rechain_queued_plan_orders(
+    app: Flask,
+    subscription: BillingSubscription,
+    *,
+    sync_events: bool = True,
+) -> list[BillingOrder]:
+    """Move every queued plan behind the running period and name the next one.
+
+    Run it whenever the running period or the queue changes: after a plan is
+    stacked, after a plan overlaps the running one, and at a cycle boundary.
+    The subscription then names the head of the queue as its next plan, which
+    schedules the boundary event that activates it. Returns the queue.
+    """
+    if not is_self_managed_billing_provider(subscription.billing_provider):
+        return []
+
+    windows = resolve_queued_plan_windows(subscription)
+    for window in windows:
+        _move_queued_plan_order(window)
+    pointer_changed = _point_subscription_at_queue_head(
+        subscription,
+        windows[0].order if windows else None,
+    )
+    if pointer_changed:
+        db.session.add(subscription)
+        if sync_events:
+            sync_subscription_lifecycle_events(app, subscription)
+    return [window.order for window in windows]

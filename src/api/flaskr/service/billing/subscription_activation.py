@@ -35,6 +35,7 @@ from .models import (
     CreditWalletBucket,
 )
 from .payment_policy import STRIPE_PROVIDER, is_manual_payment_provider
+from .plan_queue import rechain_queued_plan_orders
 from .preorders import PREORDER_STATE_PENDING_EFFECTIVE
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
@@ -68,6 +69,7 @@ from .reserved_renewal_activation import (
 from .subscriptions import (
     calculate_subscription_cycle_end,
     is_deferred_compensation_bonus_renewal,
+    is_self_managed_billing_provider,
     sync_subscription_lifecycle_events,
 )
 from .wallets import (
@@ -325,6 +327,10 @@ def activate_subscription_for_paid_order(
                     expire_credit_bucket_balance_for_transition
                 ),
             )
+        if is_self_managed_billing_provider(subscription.billing_provider):
+            # The next plan named here is the head of the plan queue. The
+            # order being applied decides the plan, whatever still waits.
+            subscription.next_product_bid = ""
         _apply_paid_subscription_cycle_state(
             subscription,
             creator_bid=order.creator_bid,
@@ -394,6 +400,9 @@ def activate_subscription_for_paid_order(
         )
 
     subscription.updated_at = now_utc()
+    # The running period changed: move the plans that wait behind it and name
+    # the next one before the boundary events are scheduled.
+    rechain_queued_plan_orders(app, subscription, sync_events=False)
     sync_subscription_lifecycle_events(app, subscription)
     db.session.add(subscription)
     return True

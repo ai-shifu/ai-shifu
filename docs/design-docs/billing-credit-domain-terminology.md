@@ -33,9 +33,12 @@ review 前置条件。
 | 使用场景 | Usage Scene | 记录调用用途，与是否计费、付款人及费率分开。 | `usage_scene`，学习、预览、调试、试用、发布、画像、网关、系统。 |
 | 订阅 | Subscription | 老师与积分套餐之间的合同关系。 | `BillingSubscription` |
 | 续订 | Renew | 购买同档下一周期。 | renewal order、renewal event |
-| 升级 | Upgrade | 切换到高档套餐。立即升级时旧套餐剩余积分合并到新套餐周期。 | `subscription_upgrade` order、preorder absorption path |
-| 降级 | Downgrade | 预购低档套餐，到当前周期结束后生效。 | preorder metadata、downgrade effective renewal event |
-| 预购 | Preorder | 提前购买下一周期套餐。续订和降级均可作为预购生效。 | paid order with preorder metadata |
+| 升级 | Upgrade | 切换到高档套餐。立即升级时旧套餐剩余积分合并到新套餐周期，按全价支付，已排队的套餐顺延。 | `subscription_upgrade` order |
+| 降级 | Downgrade | 预购低档套餐，到已有套餐全部结束后生效。 | preorder metadata、downgrade effective renewal event |
+| 预购 | Preorder | 提前购买之后生效的套餐。任何档位都可以预购，可同时有多笔等待生效。 | paid order with preorder metadata |
+| 堆叠 | Stack | 新套餐排在已有套餐（含已排队套餐）之后生效，生效前积分保持冻结，各套餐按自己的有效期扣减。自购、运营发放、邀请奖励规则相同。 | `plan_queue.py`、reserved grant ledger entry |
+| 重叠 | Overlap | 新套餐立即生效。原套餐剩余积分的有效期顺延到新周期结束，到期日取两者中较晚的一个，已排队的套餐整体顺延。自购时只用于升级：更高档，且周期不早于当前周期结束。 | `subscription_upgrade` / `subscription_start` order、`credit_grant_windows.py` |
+| 套餐队列 | Plan Queue | 一个自管订阅下已支付、尚未生效的套餐，从当前周期结束时间起首尾相接。`next_product_bid` 指向队首。 | `plan_queue.py` |
 | 自动续订 | Auto-renew | 系统自动续订。 | renewal task / provider renewal settings |
 
 中文产品文档和用户文案中不应把“老师”泛称为“创作者”，不应把“积分包”称为

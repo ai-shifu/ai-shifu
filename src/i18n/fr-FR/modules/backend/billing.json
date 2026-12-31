@@ -28,11 +28,9 @@
     "referralRewardProductMismatch": "La configuration du forfait de récompense d’invitation ne correspond pas au produit de facturation. Contactez un administrateur pour vérifier la campagne.",
     "subscriptionCheckoutBusy": "La demande d’achat du forfait est en cours de traitement. Veuillez réessayer plus tard.",
     "subscriptionInactive": "Veuillez d’abord acheter un forfait de crédits. Les packs de crédits ne peuvent être utilisés que lorsque le compte dispose d’un forfait de crédits actif.",
-    "subscriptionPreorderAlreadyExists": "Ce forfait a déjà une précommande en attente d’activation. Traitez-la avant de passer une nouvelle précommande.",
     "subscriptionPreorderProviderUnsupported": "La précommande de forfait est actuellement prise en charge uniquement pour les canaux de paiement autogérés.",
-    "subscriptionPreorderTargetInvalid": "La précommande de forfait prend uniquement en charge le renouvellement du même forfait ou le passage à un forfait inférieur en fin de cycle.",
     "subscriptionPreorderUnavailable": "La précommande de forfait n’est pas disponible pour l’abonnement actuel.",
-    "subscriptionUpgradeAmountInvalid": "Le montant à payer pour la mise à niveau après déduction de la précommande doit être supérieur à 0. Contactez un administrateur pour ajuster le prix du forfait, puis réessayez.",
-    "subscriptionUpgradeOnly": "L’abonnement actuel est encore actif. Seules les mises à niveau vers une offre supérieure sont autorisées."
+    "subscriptionUpgradeOnly": "L’abonnement actuel est encore actif. Seules les mises à niveau vers une offre supérieure sont autorisées.",
+    "subscriptionUpgradePeriodTooShort": "Ce forfait se terminerait avant votre forfait actuel et ne peut donc pas commencer maintenant. Choisissez de le démarrer à la fin de votre forfait actuel."
   }
 }

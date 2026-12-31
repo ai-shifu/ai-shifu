@@ -99,10 +99,13 @@ v1.1 再补充下列扩展能力：
   并说明这些概念在 `CreditWallet` / `CreditWalletBucket` /
   `CreditLedgerEntry` / `BillingSubscription` / `BillingRenewalEvent` 中的当前落点。
 
-- 套餐预购与零退款升级抵扣方案见
-  `docs/design-docs/billing-subscription-preorder.md`。该方案描述
-  next-cycle 续订/降级预购、已预购后立即升级抵扣、积分合并/清零边界、
-  以及 `bill_orders` / `bill_subscriptions` / wallet bucket 的落点。
+- 套餐堆叠与重叠的统一规则见
+  `docs/design-docs/billing-subscription-preorder.md` 的 “Current Rules”。
+  自管订阅上的任何套餐（自购、运营发放、邀请奖励、提前续订）只有两种放置
+  方式：堆叠（排在已有套餐之后生效，各自按自己的有效期扣减）与重叠（立即
+  生效，原套餐积分有效期顺延到新周期结束，到期日只顺延不缩短，已排队的
+  套餐整体顺延）。自购时重叠只用于升级：目标必须是更高档，且其周期不早于
+  当前周期结束；其余情况一律堆叠。该文档其余部分保留了最初的预购与升级抵扣设计作为历史。
 
 ## 2. 字段类型与编码约定
 
@@ -322,7 +325,9 @@ v1 冻结业务规则：
 
 - 只表示套餐订阅合同，不表示一次性积分包购买
 - `cancel_scheduled` 表示当前周期仍有效，但未来不再自动续费
-- `next_product_bid` 只用于未来生效的套餐切换，不立即替换 `product_bid`
+- `next_product_bid` 只用于未来生效的套餐切换，不立即替换 `product_bid`；
+  在自管订阅上它始终指向套餐队列的队首（下一个生效的套餐），无论该套餐
+  来自自购、运营发放还是邀请奖励
 - provider 订阅事件可直接推进 `status`、`current_period_*`、`last_failed_at` 等字段
 - `past_due` 时必须回填 `grace_period_end_at`，并把续费排期切换为 retry
 - `bill_renewal_events` 需要跟随订阅状态维护 `renewal/retry/cancel_effective/downgrade_effective`
@@ -422,9 +427,9 @@ v1 冻结 subscription lifecycle 规则：
 - 预购续费订单应在创建时锁定 `metadata.campaign` 快照、应付金额、
   `order_type`、checkout action 和 effective mode。活动结束、禁用或调整后，
   已支付预购续费订单仍按原快照在下周期生效。
-- 上线前必须明确是否允许用户在同一活动期内连续预购多个未来周期；若不
-  允许，应继续保持同一 subscription 只有一笔 pending / paid preorder renewal
-  可等待生效。
+- 同一 subscription 现在允许多笔已支付套餐排队等待生效（见
+  `billing-subscription-preorder.md` 的 “Current Rules”）。上线前必须明确
+  是否限制用户在同一活动期内以活动价连续预购多个未来周期。
 - 需要明确活动奖励积分的生效策略：立即写入下周期 reserved bucket，还是等
   preorder renewal 真正生效时再发放；无论选择哪种，都必须保持账本幂等。
 - Stripe subscription checkout 不能直接把活动价写成 recurring line item 后

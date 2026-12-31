@@ -48,6 +48,7 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from .plan_queue import rechain_queued_plan_orders
 from .preorders import (
     PREORDER_STATE_ABSORBED_BY_UPGRADE,
     PREORDER_STATE_PENDING_EFFECTIVE,
@@ -713,6 +714,8 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
             effective_from=effective_from,
             effective_to=effective_to,
         )
+        if subscription is not None:
+            rechain_queued_plan_orders(app, subscription)
         return False
 
     wallet = load_or_create_credit_wallet(app, order.creator_bid)
@@ -796,6 +799,11 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
         effective_from=effective_from,
         effective_to=effective_to,
     )
+    if subscription is not None:
+        # A plan whose credits were just reserved joined the plan queue: give
+        # it its place behind the plans already waiting.
+        db.session.flush()
+        rechain_queued_plan_orders(app, subscription)
 
     return True
 

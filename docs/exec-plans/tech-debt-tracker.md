@@ -102,6 +102,41 @@ Source owners are `src/api/flaskr/service/billing/checkout.py`,
 Existing checks are `test_billing_write_routes_subscription_lifecycle.py` and
 `test_checkout_provider_boundary.py` under `src/api/tests/service/billing/`.
 
+### Unified plan stacking follow-ups
+
+Owner: billing backend and web. Transferred from the active
+[unified plan stacking plan](active/unified-plan-stacking.md). Each item needs
+its own pull request.
+
+- Remove the legacy preorder absorption path
+  (`_absorb_preorder_replaced_by_paid_upgrade` and its helpers in
+  `src/api/flaskr/service/billing/paid_order_grants.py`) and the
+  `prepaid_offset_amount` and `preorder_order_bid` checkout response fields,
+  with the offset line in `BillingNativeQrDialog.tsx`. New orders always carry
+  a zero offset. Next evidence: no unpaid upgrade order with a positive
+  `prepaid_offset_amount` is left in production.
+- The billing overview banner names only the next waiting plan
+  (`next_product_bid`). A creator who holds several waiting plans cannot see
+  the others. Needs a read model for the whole queue and a product decision on
+  the presentation.
+- A Stripe-managed subscription takes no stacked plan and no operator grant,
+  and a referral reward on it still waits for the provider's next renewal.
+  Decide whether those rewards should move to a platform-managed extension.
+- A referral reward is stacked on a subscription that is scheduled to cancel
+  or is not active, where a purchase or a grant is refused
+  (`place_reward_plan` in `plan_placement.py`). Decide what should happen to
+  such a reward: start it when the subscription ends, or hold it.
+- A waiting plan is recognised by four overlapping markers: `order_type`, the
+  `checkout_type` metadata, the preorder metadata and the ledger
+  `bucket_credit_state`. A waiting referral reward carries no preorder
+  metadata, a waiting operator or CLI grant does. Give every waiting plan one
+  marker and migrate the readers.
+- The operator grant, the CLI grant, the referral reward and the trial each
+  build their own subscription and paid order around `manual_records.py`.
+  Fold the shared sequence (build, flush, grant credits) into one helper.
+- One period boundary schedules both an expire and a downgrade event. They
+  share `_start_next_paid_plan` in `renewal.py`; schedule one event instead.
+
 ### Billing subscription audit follow-ups
 
 Owner: billing backend and product. Transferred from the active

@@ -10,6 +10,10 @@ from unittest.mock import Mock
 import pytest
 from flaskr.dao import db
 from flaskr.service.billing import cli
+from flaskr.service.billing.consts import (
+    BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+)
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
@@ -17,6 +21,7 @@ from flaskr.service.billing.models import (
     CreditLedgerEntry,
     CreditWalletBucket,
 )
+from flaskr.service.billing.queries import extract_order_metadata_datetime
 from flaskr.service.user.repository import load_user_aggregate
 from flaskr.util.datetime import now_utc
 
@@ -442,11 +447,11 @@ def test_authoring_backfill_ignores_missing_users_and_limits_selected_auth_rows(
     assert records[0]["role_reason"] == "user_not_found"
 
 
-def test_grant_plan_refuses_downgrade_without_mutating_current_subscription(
-    billing_cli_db_app: Flask,
-) -> None:
+def _seed_running_yearly_plan(
+    app: Flask, *, cancel_at_period_end: int = 0
+) -> tuple[BillingSubscription, list[object]]:
     _seed_billing_cli_user(
-        billing_cli_db_app,
+        app,
         user_bid="teacher-test",
         identify="teacher@example.test",
         email="teacher@example.test",
@@ -457,18 +462,24 @@ def test_grant_plan_refuses_downgrade_without_mutating_current_subscription(
     )
     products[0].sort_order = 1
     products[1].sort_order = 2
+    period_start = now_utc().replace(microsecond=0) - timedelta(days=100)
     subscription = BillingSubscription(
         subscription_bid="sub-active",
         creator_bid="teacher-test",
         product_bid=products[1].product_bid,
         billing_provider="manual",
         status=7202,
-        current_period_start_at=now_utc(),
-        current_period_end_at=now_utc() + timedelta(days=30),
+        cancel_at_period_end=cancel_at_period_end,
+        current_period_start_at=period_start,
+        current_period_end_at=period_start + timedelta(days=365),
     )
     db.session.add_all([*products, subscription])
     db.session.commit()
-    result = billing_cli_db_app.test_cli_runner().invoke(
+    return subscription, products
+
+
+def _grant_plan(app: Flask, product_code: str, *extra: str) -> object:
+    return app.test_cli_runner().invoke(
         args=[
             "console",
             "billing",
@@ -476,11 +487,94 @@ def test_grant_plan_refuses_downgrade_without_mutating_current_subscription(
             "--identify",
             "teacher@example.test",
             "--product-code",
-            products[0].product_code,
+            product_code,
+            *extra,
         ]
     )
+
+
+def test_grant_plan_starts_a_lower_tier_now_without_shortening_the_period(
+    billing_cli_db_app: Flask,
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    period_end = subscription.current_period_end_at
+
+    result = _grant_plan(billing_cli_db_app, products[0].product_code)
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["status"] == "granted"
+    assert payload["effective_mode"] == "immediate"
+    db.session.expire_all()
+    order = BillingOrder.query.one()
+    assert order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
+    assert subscription.product_bid == products[0].product_bid
+    # A month is shorter than what is left of the year, which is kept.
+    assert subscription.current_period_end_at == period_end
+
+
+@pytest.mark.parametrize("target", ["lower-tier", "same-plan"])
+def test_grant_plan_after_current_waits_behind_the_running_plan(
+    billing_cli_db_app: Flask, target: str
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    period_end = subscription.current_period_end_at
+    product = products[0 if target == "lower-tier" else 1]
+
+    result = _grant_plan(billing_cli_db_app, product.product_code, "--after-current")
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    # The same plan is handed out again here; only an immediate repeat is a no-op.
+    assert payload["status"] == "granted"
+    assert payload["effective_mode"] == "after_current"
+    db.session.expire_all()
+    order = BillingOrder.query.one()
+    assert order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
+    assert order.product_bid == product.product_bid
+    assert order.metadata_json["manual_grant_source"] == "cli"
+    assert (
+        extract_order_metadata_datetime(order.metadata_json, "renewal_cycle_start_at")
+        == period_end
+    )
+    assert (
+        extract_order_metadata_datetime(order.metadata_json, "renewal_cycle_end_at")
+        > period_end
+    )
+    # The running plan is untouched and names the waiting one as its next.
+    assert subscription.product_bid == products[1].product_bid
+    assert subscription.current_period_end_at == period_end
+    assert subscription.next_product_bid == product.product_bid
+    grant = CreditLedgerEntry.query.filter_by(
+        idempotency_key=f"grant:{order.bill_order_bid}"
+    ).one()
+    assert grant.metadata_json["bucket_credit_state"] == "reserved"
+    assert grant.consumable_from == period_end
+
+
+@pytest.mark.parametrize(
+    ("gate", "message"),
+    [
+        ("explicit-end", "--effective-to cannot be combined with --after-current."),
+        ("cancel-scheduled", ""),
+    ],
+)
+def test_grant_plan_after_current_is_refused_without_writing_anything(
+    billing_cli_db_app: Flask, gate: str, message: str
+) -> None:
+    subscription, products = _seed_running_yearly_plan(
+        billing_cli_db_app,
+        cancel_at_period_end=int(gate == "cancel-scheduled"),
+    )
+    extra = ["--after-current"]
+    if gate == "explicit-end":
+        extra += ["--effective-to", "2099-01-01"]
+
+    result = _grant_plan(billing_cli_db_app, products[0].product_code, *extra)
+
     assert result.exit_code == 1
-    assert "only supports upgrades to a higher-tier plan" in result.output
+    assert message in result.output
     db.session.expire_all()
     assert subscription.product_bid == products[1].product_bid
+    assert subscription.next_product_bid in ("", None)
     assert BillingOrder.query.count() == 0
