@@ -47,6 +47,9 @@ its origin:
   operator grant, the CLI grant and the referral reward ask it; the extend-only
   rule has one definition; both boundary events start the next plan through
   one helper.
+- [x] 2026-12-31 CST: Review follow-up. The order a subscription names as
+  its next plan waits in the queue even without a credit entry, and placing
+  the queue no longer clears a next plan that names no order.
 - [ ] Delete the legacy absorb path once no pre-change upgrade order with a
       preorder offset can still settle (see Plan of Work).
 
@@ -139,6 +142,17 @@ its origin:
 - 2026-12-30: the trial is not routed through the placement module. It is
   handed out once, only to a creator who holds no plan, so it has no
   placement to decide.
+- 2026-12-31: the queue takes one order without reserved credits: the order
+  the subscription names as its next plan (`preorder_order_bid`), while it is
+  paid and still pending. A preorder paid under older rules may hold no
+  credit entry; before this plan the boundary started it through the
+  pointer, and without this rule placing the queue cleared the pointer and
+  the paid plan never started. Any other paid order without reserved credits
+  stays out, so old history cannot enter the queue.
+- 2026-12-31: placing the queue clears the next-plan pointer only when it
+  names an order that no longer waits. A next plan named without an order is
+  a plan change scheduled under older rules, and the downgrade event still
+  applies it.
 - 2026-12-30: no new analytics event. The plan buttons and the operator dialog
   keep their actions and outcomes; only eligibility and copy changed, and the
   existing checkout and `operator_package_grant_result` events still describe

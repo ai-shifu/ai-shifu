@@ -82,6 +82,15 @@ def _stored_cycle_window(
     )
 
 
+def _named_next_order_bid(subscription: BillingSubscription) -> str:
+    metadata = (
+        subscription.metadata_json
+        if isinstance(subscription.metadata_json, dict)
+        else {}
+    )
+    return _normalize_bid(metadata.get(SUBSCRIPTION_PREORDER_ORDER_BID_KEY))
+
+
 def _may_wait_in_queue(order: BillingOrder) -> bool:
     metadata = order.metadata_json if isinstance(order.metadata_json, dict) else {}
     # An order with an applied cycle has already been moved onto the timeline.
@@ -99,11 +108,16 @@ def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOr
     """Load the paid plan orders that wait behind the running period, in order.
 
     An order waits while its credits are still reserved. An activated, absorbed
-    or voided order has left the queue.
+    or voided order has left the queue. The order the subscription names as
+    its next plan also waits when it holds no credit entry at all: a preorder
+    paid under older rules may have none, and it still starts at its boundary.
+    Only that one named order is taken without reserved credits, so no other
+    old order can enter the queue.
     """
     subscription_bid = _normalize_bid(subscription.subscription_bid)
     if not subscription_bid:
         return []
+    named_order_bid = _named_next_order_bid(subscription)
 
     candidates = [
         row
@@ -138,6 +152,11 @@ def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOr
         row
         for row in candidates
         if grant_state_by_key.get(f"grant:{row.bill_order_bid}") == "reserved"
+        or (
+            f"grant:{row.bill_order_bid}" not in grant_state_by_key
+            and named_order_bid
+            and _normalize_bid(row.bill_order_bid) == named_order_bid
+        )
     ]
     queued.sort(
         key=lambda row: (
@@ -307,17 +326,13 @@ def _point_subscription_at_queue_head(
     subscription: BillingSubscription,
     head: BillingOrder | None,
 ) -> bool:
-    metadata = (
-        subscription.metadata_json
-        if isinstance(subscription.metadata_json, dict)
-        else {}
-    )
-    pointed_order_bid = _normalize_bid(
-        metadata.get(SUBSCRIPTION_PREORDER_ORDER_BID_KEY)
-    )
+    pointed_order_bid = _named_next_order_bid(subscription)
     next_product_bid = _normalize_bid(subscription.next_product_bid)
     if head is None:
-        if not pointed_order_bid and not next_product_bid:
+        if not pointed_order_bid:
+            # No order is named, so the queue has nothing to take back. A next
+            # plan scheduled without an order is a plan change from older
+            # rules; the boundary still applies it.
             return False
         clear_subscription_preorder_metadata(subscription)
         subscription.next_product_bid = ""

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+import pytest
 from flaskr import dao
 from flaskr.service.billing import renewal as billing_renewal
 from flaskr.service.billing.consts import (
@@ -13,6 +14,8 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+    BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
@@ -33,8 +36,10 @@ from flaskr.service.billing.plan_queue import (
     resolve_plan_queue_tail,
     resolve_stacked_plan_window,
 )
+from flaskr.service.billing.preorders import mark_subscription_preorder_pending
 from flaskr.service.billing.queries import extract_order_metadata_datetime
 from flaskr.service.billing.renewal import run_billing_renewal_event
+from flaskr.service.billing.subscriptions import sync_subscription_lifecycle_events
 from flaskr.util.datetime import now_utc, to_utc_iso
 
 from tests.common.fixtures.model_factories import make_billing_order
@@ -46,7 +51,6 @@ from tests.service.billing.renewal_execution_test_helpers import (
 )
 
 if TYPE_CHECKING:
-    import pytest
     from flask import Flask
 
 pytest_plugins = ["tests.service.billing.renewal_execution_app_fixture"]
@@ -407,14 +411,21 @@ def _run_boundary(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     boundary_at: datetime,
-) -> None:
-    """Run the lifecycle events scheduled for one period end."""
+    *,
+    first: int | None = None,
+    only: int | None = None,
+) -> list[int]:
+    """Run the lifecycle events scheduled for one period end.
+
+    ``first`` names the event type that runs before the others and ``only``
+    the single event type that runs. Returns the event types that ran.
+    """
     monkeypatch.setattr(
         billing_renewal, "now_utc", lambda: boundary_at + timedelta(seconds=2)
     )
     # Event times are stored to the second.
-    event_bids = [
-        event.renewal_event_bid
+    events = [
+        (event.renewal_event_bid, int(event.event_type))
         for event in BillingRenewalEvent.query.filter(
             BillingRenewalEvent.subscription_bid == SUBSCRIPTION,
             BillingRenewalEvent.status == BILLING_RENEWAL_EVENT_STATUS_PENDING,
@@ -426,9 +437,13 @@ def _run_boundary(
         .order_by(BillingRenewalEvent.id.asc())
         .all()
     ]
-    assert event_bids
-    for event_bid in event_bids:
+    if only is not None:
+        events = [event for event in events if event[1] == only]
+    events.sort(key=lambda event: event[1] != first)
+    assert events
+    for event_bid, _event_type in events:
         run_billing_renewal_event(app, renewal_event_bid=event_bid)
+    return [event_type for _event_bid, event_type in events]
 
 
 def test_queued_plans_start_one_after_the_other(
@@ -493,6 +508,187 @@ def test_queued_plans_start_one_after_the_other(
     assert "preorder_order_bid" not in subscription.metadata_json
     assert load_queued_plan_orders(subscription) == []
     assert resolve_plan_queue_tail(subscription) == second_end
+
+
+@pytest.mark.parametrize(
+    "first",
+    [BILLING_RENEWAL_EVENT_TYPE_EXPIRE, BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE],
+    ids=["expire-first", "downgrade-first"],
+)
+def test_one_boundary_starts_one_plan_whichever_event_runs_first(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    first: int,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-first",
+        MONTHLY_PRO,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=20,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-second",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=10,
+    )
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+
+    ran = _run_boundary(billing_renewal_app, monkeypatch, period_end, first=first)
+
+    # Both events of the boundary ran, in the order under test.
+    assert ran[0] == first
+    assert {
+        BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+        BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+    } <= set(ran)
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
+    # Only the first plan started. The second still waits behind it.
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.current_period_start_at == period_end
+    assert subscription.current_period_end_at == first_end
+    assert wallet.available_credits == MONTHLY_PRO_CREDITS
+    assert wallet.reserved_credits == MONTHLY_CREDITS
+    assert _grant("bill-queue-second").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+    assert "applied_cycle_start_at" not in _order("bill-queue-second").metadata_json
+    assert _window("bill-queue-second") == (first_end, second_end)
+    assert subscription.next_product_bid == MONTHLY
+
+
+@pytest.mark.parametrize(
+    "only",
+    [BILLING_RENEWAL_EVENT_TYPE_EXPIRE, BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE],
+    ids=["expire-event", "downgrade-event"],
+)
+def test_a_paid_preorder_without_reserved_credits_still_starts_at_its_boundary(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    only: int,
+) -> None:
+    """A preorder paid under older rules may hold no reserved credit entry."""
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    next_end = self_managed_cycle_end_after_boundary(period_end)
+    paid_at = now_utc() - timedelta(minutes=10)
+    order = make_billing_order(
+        bill_order_bid="bill-queue-legacy",
+        creator_bid=CREATOR,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        product_bid=MONTHLY,
+        subscription_bid=SUBSCRIPTION,
+        payment_provider="alipay",
+        channel="alipay_qr",
+        provider_reference_id="ref-bill-queue-legacy",
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=paid_at,
+        metadata_json={
+            **CUSTOMER_PREORDER["metadata"],
+            "renewal_cycle_start_at": to_utc_iso(period_end),
+            "renewal_cycle_end_at": to_utc_iso(next_end),
+        },
+        created_at=paid_at,
+        updated_at=paid_at,
+    )
+    subscription = _subscription()
+    mark_subscription_preorder_pending(subscription, order)
+    dao.db.session.add_all([order, subscription])
+    dao.db.session.flush()
+    sync_subscription_lifecycle_events(billing_renewal_app, subscription)
+    dao.db.session.commit()
+    # It holds no credit entry, and waits because the subscription names it.
+    assert CreditLedgerEntry.query.count() == 0
+    assert [row.bill_order_bid for row in load_queued_plan_orders(_subscription())] == [
+        "bill-queue-legacy"
+    ]
+
+    _run_boundary(billing_renewal_app, monkeypatch, period_end, only=only)
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    assert subscription.product_bid == MONTHLY
+    assert subscription.current_period_start_at == period_end
+    assert subscription.current_period_end_at == next_end
+    assert subscription.next_product_bid == ""
+    assert _order("bill-queue-legacy").metadata_json["preorder_state"] == (
+        "effective_applied"
+    )
+
+
+def test_an_old_paid_order_without_credits_waits_only_when_it_is_named(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    paid_at = now_utc() - timedelta(days=400)
+    dao.db.session.add(
+        make_billing_order(
+            bill_order_bid="bill-queue-old",
+            creator_bid=CREATOR,
+            order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+            product_bid=MONTHLY,
+            subscription_bid=SUBSCRIPTION,
+            payment_provider="alipay",
+            channel="alipay_qr",
+            provider_reference_id="ref-bill-queue-old",
+            status=BILLING_ORDER_STATUS_PAID,
+            paid_at=paid_at,
+            metadata_json={
+                **CUSTOMER_PREORDER["metadata"],
+                "renewal_cycle_start_at": to_utc_iso(paid_at),
+                "renewal_cycle_end_at": to_utc_iso(paid_at + timedelta(days=30)),
+            },
+            created_at=paid_at,
+            updated_at=paid_at,
+        )
+    )
+    dao.db.session.commit()
+
+    subscription = _subscription()
+    assert load_queued_plan_orders(subscription) == []
+    assert rechain_queued_plan_orders(billing_renewal_app, subscription) == []
+    assert resolve_plan_queue_tail(subscription) == period_end
+    assert subscription.next_product_bid == ""
+
+
+def test_a_plan_change_scheduled_without_an_order_is_applied_at_the_boundary(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Older rules scheduled a plan change by naming the next plan alone."""
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    subscription = _subscription()
+    subscription.next_product_bid = MONTHLY
+    dao.db.session.add(subscription)
+    dao.db.session.flush()
+    sync_subscription_lifecycle_events(billing_renewal_app, subscription)
+    dao.db.session.commit()
+
+    # Placing the queue leaves a pointer alone that names no order.
+    assert rechain_queued_plan_orders(billing_renewal_app, _subscription()) == []
+    dao.db.session.commit()
+    assert _subscription().next_product_bid == MONTHLY
+
+    _run_boundary(
+        billing_renewal_app,
+        monkeypatch,
+        period_end,
+        only=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+    )
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    assert subscription.product_bid == MONTHLY
+    assert subscription.next_product_bid == ""
 
 
 def test_a_provider_managed_subscription_has_no_plan_queue(

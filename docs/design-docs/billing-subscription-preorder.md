@@ -69,7 +69,10 @@ The plan starts when everything the creator already holds has ended.
 A purchase (`place_purchased_plan`), an operator or CLI grant
 (`place_granted_plan`) and a referral reward (`place_reward_plan`) ask it
 whether a plan may stack or start now, which cycle it gets and which order
-type records it. `plan_queue.py` keeps the waiting plans in order. An entry
+type records it. `plan_queue.py` keeps the waiting plans in order. A plan
+waits while its credits are reserved; the one order a subscription names as
+its next plan also waits without a credit entry, which covers preorders paid
+under older rules. An entry
 point adds only what is its own: payment, idempotency and audit, the reward
 record. The trial asks nothing: it is handed out once, to a creator who holds
 no plan.
