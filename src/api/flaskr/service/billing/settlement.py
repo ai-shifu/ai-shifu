@@ -346,7 +346,6 @@ def settle_bill_usage(
                     entry_count=0,
                     consumed_credits=_credit_decimal_to_number(total_required),
                 )
-            allocation.commit()
 
             bucket_breakdown = [
                 UsageBucketBreakdownItem(
@@ -424,6 +423,10 @@ def settle_bill_usage(
                 ),
                 updated_at=now_utc(),
             )
+            # Release the allocation only after the wallet version check. On
+            # SQLite a standalone SAVEPOINT release can commit the bucket
+            # debit before a conflict rolls back the enclosing unit of work.
+            allocation.commit()
             return SettlementResult(
                 status="settled",
                 usage_bid=usage.usage_bid,
