@@ -151,7 +151,7 @@ before submitting a fresh request.
 ### Preorder and activation
 
 - The server places the plan through the shared placement rules
-  (`billing/plan_placement.py`). A trial product cannot be granted, and a
+  (`billing/plan_placement.py`). A trial product cannot be granted to a user who holds a plan, and a
   subscription managed by Stripe cannot receive a granted plan. A subscription that is scheduled
   to cancel or is not active takes no waiting plan. A running trial does: a
   plan granted to wait starts when the trial ends, and the operator chooses

@@ -470,6 +470,21 @@ def test_a_grant_starts_any_tier_now_and_never_shortens_the_period(
     assert placement.cycle_end_at == expected_end
 
 
+def test_a_trial_is_never_granted_on_top_of_a_plan(app: Flask) -> None:
+    trial = _product(tier=1, code=BILLING_TRIAL_PRODUCT_CODE)
+
+    with app.app_context(), pytest.raises(AppError) as exc_info:
+        place_granted_plan(
+            _subscription(), _product(tier=2), trial, kind="start_now", now=NOW
+        )
+    assert _error(exc_info) == "server.billing.manualPlanGrantFailed"
+
+    # A creator who holds no plan can still be handed the trial.
+    with app.app_context():
+        placement = place_granted_plan(None, None, trial, kind="start_now", now=NOW)
+    assert placement.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_START
+
+
 @pytest.mark.parametrize("kind", ["start_now", "stack"])
 def test_nothing_is_granted_on_a_provider_managed_subscription(
     kind: str, app: Flask

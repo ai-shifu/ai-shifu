@@ -721,6 +721,30 @@ def test_a_plan_paid_after_its_whole_quoted_cycle_starts_at_payment_when_nothing
     )
 
 
+@pytest.mark.usefixtures("billing_renewal_app")
+@pytest.mark.parametrize(
+    ("billing_provider", "moved"),
+    [("alipay", True), ("manual", True), ("stripe", False)],
+)
+def test_only_a_self_managed_period_end_counts_as_moved(
+    billing_provider: str, moved: bool
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(
+        product_bid=MONTHLY, period_end=period_end, billing_provider=billing_provider
+    )
+
+    # A provider-managed period follows its provider, so an event of an
+    # earlier boundary runs there as it did before plans could be stacked.
+    assert (
+        billing_renewal._boundary_has_moved(
+            _subscription(), period_end - timedelta(days=3)
+        )
+        is moved
+    )
+    assert billing_renewal._boundary_has_moved(_subscription(), period_end) is False
+
+
 def test_a_cancellation_of_a_period_end_that_has_moved_waits_for_the_new_end(
     billing_renewal_app: Flask,
     monkeypatch: pytest.MonkeyPatch,

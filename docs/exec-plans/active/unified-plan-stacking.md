@@ -233,6 +233,18 @@ its origin:
   failed and canceled rows are reset or canceled), and some paths out of the
   handler, such as a pointer that was cleared or an activation that failed,
   have no later sync.
+- 2026-12-31: the moved-period check of the expire, downgrade and
+  cancellation events applies to self-managed subscriptions only. That is
+  where a plan that starts now moves the period; a provider-managed period
+  follows its provider and its events run as they did before this change.
+- 2026-12-31: a platform grant refuses the trial product on top of a plan,
+  for the immediate placement too. The CLI used to block it by accepting
+  only a higher tier, and lost that when any tier became grantable. A
+  creator who holds no plan can still be handed the trial.
+- 2026-12-31: a period-end event activates the head of the queue without
+  comparing its start to the event's boundary. Placing the queue puts the
+  head at the period end, and the event only reaches that point when the
+  period end is not after its boundary, which is not after now.
 
 ## Outcomes & Retrospective
 

@@ -366,6 +366,10 @@ def place_granted_plan(
         raise_error("server.billing.adminPlanGrantProviderManagedConflict")
     if subscription is not None and kind == PLAN_PLACEMENT_STACK:
         return _stack(subscription, current_product, target_product)
+    if subscription is not None and is_trial_product(target_product):
+        # Started on top of a plan, the trial would replace that plan for the
+        # rest of its period.
+        raise_error("server.billing.manualPlanGrantFailed")
 
     own_cycle_end_at = cycle_end_at or _own_cycle_end(target_product, now)
     if own_cycle_end_at <= now:

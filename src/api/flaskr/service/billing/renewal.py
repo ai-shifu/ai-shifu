@@ -509,11 +509,14 @@ def _boundary_has_moved(
 
     A plan that starts now can extend the period after the event of the old
     period end was claimed. That event is stale: the period it was to end is
-    still running, and the plans behind it wait for the new end.
+    still running, and the plans behind it wait for the new end. Only a
+    self-managed period moves this way; a provider-managed one follows its
+    provider and its events run as they always did.
     """
     period_end_at = subscription.current_period_end_at
     return (
-        boundary_at is not None
+        is_self_managed_billing_provider(subscription.billing_provider)
+        and boundary_at is not None
         and period_end_at is not None
         # Event times are stored to the second, so both sides are compared
         # at that precision.

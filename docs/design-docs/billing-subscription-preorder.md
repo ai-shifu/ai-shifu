@@ -81,13 +81,17 @@ The plan starts when everything the creator already holds has ended.
   but still holds reserved plan credits (`manualPlanGrantRenewalConflict`).
   Those credits belong to a plan on a subscription that ended, and a new
   subscription beside it would strand them.
+- The trial product is never granted on top of a plan, by the operator dialog
+  or the CLI (`manualPlanGrantFailed`): started now it would replace the
+  running plan for the rest of its period.
 - A referral reward is never refused. It waits behind everything the creator
   holds whatever state the subscription is in. On a provider-managed
   subscription it waits behind the period end and the earlier rewards only.
 - A purchase and a platform grant wait for a checkout that can still settle
   and for a paid plan that is due to start; the CLI grant takes the same
   per-creator lock and runs the same checks as the operator dialog.
-- A period-end event acts only on the period it was scheduled for. When a
+- A period-end event acts only on the period it was scheduled for. On a
+  self-managed subscription, when a
   plan that started now has moved the period end, a late event of the old end
   completes without starting, expiring or cancelling anything. A cancellation
   that was scheduled follows the period to its new end.
