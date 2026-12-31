@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -526,6 +527,56 @@ def test_queued_plans_start_one_after_the_other(
     assert "preorder_order_bid" not in subscription.metadata_json
     assert load_queued_plan_orders(subscription) == []
     assert resolve_plan_queue_tail(subscription) == second_end
+
+
+def test_settling_a_later_plan_again_does_not_start_it_before_the_queue_head(
+    billing_renewal_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-first",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=5,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-second",
+        MONTHLY_PRO,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=3,
+    )
+
+    # The period-end worker is far behind: even the second plan's cycle has
+    # begun, and no boundary event has run yet.
+    late = first_end + timedelta(days=2)
+    for name, module in list(sys.modules.items()):
+        if name.startswith("flaskr.service.billing") and hasattr(module, "now_utc"):
+            monkeypatch.setattr(module, "now_utc", lambda: late)
+    # A payment sync settles the second plan again.
+    assert not grant_paid_order_credits(
+        billing_renewal_app, _order("bill-queue-second")
+    )
+    dao.db.session.commit()
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    # Plans start in the order they wait, so the second one still waits.
+    assert [row.bill_order_bid for row in load_queued_plan_orders(subscription)] == [
+        "bill-queue-first",
+        "bill-queue-second",
+    ]
+    assert subscription.current_period_end_at == period_end
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-first"
+    assert "applied_cycle_start_at" not in _order("bill-queue-second").metadata_json
+    assert _window("bill-queue-first") == (period_end, first_end)
+    assert _window("bill-queue-second") == (first_end, second_end)
+    for order_bid in ("bill-queue-first", "bill-queue-second"):
+        assert _grant(order_bid).metadata_json["bucket_credit_state"] == "reserved"
 
 
 @pytest.mark.parametrize(

@@ -252,6 +252,12 @@ its origin:
   would otherwise move the promised plan back by a cycle. Putting every
   named order first was tried and dropped: a new gift names itself when the
   pointer is empty and would then jump a customer's waiting plan.
+- 2026-12-31: a waiting plan that is not the head of the queue is never
+  started by settling its payment again. When the period-end worker is more
+  than a cycle late, the stored start of a later plan has passed and the
+  activation no longer defers it; it would then start before the head and
+  reverse the order the plans were bought in. The period-end event still
+  starts the head, and the next event the plan behind it.
 
 ## Outcomes & Retrospective
 

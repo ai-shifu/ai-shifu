@@ -128,6 +128,19 @@ def names_another_waiting_plan(
     return named_order is not None and _may_wait_in_queue(named_order)
 
 
+def waits_behind_another_plan(
+    subscription: BillingSubscription,
+    order: BillingOrder,
+) -> bool:
+    """Tell whether the order waits in the queue behind a plan that starts first."""
+    order_bid = _normalize_bid(order.bill_order_bid)
+    queued_bids = [
+        _normalize_bid(row.bill_order_bid)
+        for row in load_queued_plan_orders(subscription)
+    ]
+    return order_bid in queued_bids and queued_bids[0] != order_bid
+
+
 def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOrder]:
     """Load the paid plan orders that wait behind the running period, in order.
 

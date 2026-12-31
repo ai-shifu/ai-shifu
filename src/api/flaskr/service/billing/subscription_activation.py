@@ -35,7 +35,11 @@ from .models import (
     CreditWalletBucket,
 )
 from .payment_policy import STRIPE_PROVIDER, is_manual_payment_provider
-from .plan_queue import names_another_waiting_plan, rechain_queued_plan_orders
+from .plan_queue import (
+    names_another_waiting_plan,
+    rechain_queued_plan_orders,
+    waits_behind_another_plan,
+)
 from .preorders import PREORDER_STATE_PENDING_EFFECTIVE
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
@@ -309,6 +313,17 @@ def activate_subscription_for_paid_order(
             _mark_subscription_preorder_pending(subscription, order)
         sync_subscription_lifecycle_events(app, subscription)
         db.session.add(subscription)
+        return False
+
+    if (
+        order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
+        and not force
+        and is_self_managed_billing_provider(subscription.billing_provider)
+        and waits_behind_another_plan(subscription, order)
+    ):
+        # Plans start in the order they wait. When the period-end worker is
+        # late, the stored start of a later plan can already have passed;
+        # settling that plan again must not start it before the head.
         return False
 
     # A replay of an older paid order must not replace a newer effective cycle.
