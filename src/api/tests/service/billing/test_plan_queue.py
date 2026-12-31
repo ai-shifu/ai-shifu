@@ -15,7 +15,9 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_RENEWAL_EVENT_STATUS_CANCELED,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    BILLING_RENEWAL_EVENT_STATUS_SUCCEEDED,
     BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
@@ -1032,6 +1034,84 @@ def test_one_boundary_starts_one_plan_whichever_event_runs_first(
     assert "applied_cycle_start_at" not in _order("bill-queue-second").metadata_json
     assert _window("bill-queue-second") == (first_end, second_end)
     assert subscription.next_product_bid == MONTHLY
+
+
+@pytest.mark.parametrize(
+    "first",
+    [BILLING_RENEWAL_EVENT_TYPE_EXPIRE, BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE],
+    ids=["expire-first", "downgrade-first"],
+)
+def test_a_boundary_event_that_corrects_the_next_plan_still_runs_once(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    first: int,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=period_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-first",
+        MONTHLY_PRO,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=20,
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-second",
+        MONTHLY,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=10,
+    )
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    # The subscription names the wrong plan as its next one, as a queue laid
+    # out under older rules could. The event finds that out while it runs,
+    # names the head and syncs the lifecycle events in the middle of its work.
+    subscription = _subscription()
+    subscription.next_product_bid = MONTHLY
+    subscription.metadata_json = {
+        **subscription.metadata_json,
+        "preorder_order_bid": "bill-queue-second",
+    }
+    dao.db.session.add(subscription)
+    dao.db.session.commit()
+
+    ran = _run_boundary(billing_renewal_app, monkeypatch, period_end, first=first)
+
+    assert ran[0] == first
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    # The head started once, and the plan behind it still waits.
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.current_period_start_at == period_end
+    assert subscription.current_period_end_at == first_end
+    assert _order("bill-queue-first").metadata_json["preorder_state"] == (
+        "effective_applied"
+    )
+    assert _order("bill-queue-second").metadata_json["preorder_state"] == (
+        "pending_effective"
+    )
+    assert _grant("bill-queue-second").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-second"
+    # The sync replaced or duplicated no event of the boundary being worked
+    # on: one row per event type, the event that started the plan finished,
+    # and the other one is closed because the period it was for has moved.
+    boundary_events = BillingRenewalEvent.query.filter(
+        BillingRenewalEvent.subscription_bid == SUBSCRIPTION,
+        BillingRenewalEvent.scheduled_at.between(
+            period_end - timedelta(seconds=1), period_end + timedelta(seconds=1)
+        ),
+    ).all()
+    status_by_type = {
+        int(event.event_type): int(event.status) for event in boundary_events
+    }
+    assert len(status_by_type) == len(boundary_events) == 2
+    assert status_by_type[first] == BILLING_RENEWAL_EVENT_STATUS_SUCCEEDED
+    assert set(status_by_type.values()) <= {
+        BILLING_RENEWAL_EVENT_STATUS_SUCCEEDED,
+        BILLING_RENEWAL_EVENT_STATUS_CANCELED,
+    }
 
 
 @pytest.mark.parametrize(
