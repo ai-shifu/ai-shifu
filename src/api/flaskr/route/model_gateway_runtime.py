@@ -13,7 +13,7 @@ from flaskr.i18n import _
 from flaskr.service.billing.admission import admit_creator_usage
 from flaskr.service.billing.charges import has_complete_llm_rates
 from flaskr.service.common.models import AppError
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM
+from flaskr.service.metering.consts import BILL_USAGE_TYPE_LLM
 from flaskr.service.metering.models import BillUsageRecord
 
 if TYPE_CHECKING:
@@ -149,9 +149,7 @@ def prepare_gateway_chat_request(
     )
 
     with app.app_context():
-        admit_creator_usage(
-            app, creator_bid=creator_bid, usage_scene=BILL_USAGE_SCENE_PROD
-        )
+        admit_creator_usage(app, creator_bid=creator_bid)
         if not has_complete_llm_rates(model):
             raise GatewayRequestError(
                 400,

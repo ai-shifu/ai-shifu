@@ -6,6 +6,7 @@ import type {
   AdminOperationUserCreditFilters,
   AdminOperationUserCreditsResponse,
 } from '../../operation-user-types';
+import useCreditUsageFilterTracking from '../../use-credit-usage-filter-tracking';
 import {
   createUserCreditFilters,
   FILTER_ALL_OPTION,
@@ -50,6 +51,11 @@ export default function useUserCreditLedgerData({
     useState<AdminOperationUserCreditFilters>(createUserCreditFilters);
   const [creditFilters, setCreditFilters] =
     useState<AdminOperationUserCreditFilters>(createUserCreditFilters);
+  const trackAppliedFilters = useCreditUsageFilterTracking(
+    'user',
+    creditFilters.usageScene,
+    creditFilters.usageMode,
+  );
   const [credits, setCredits] = useState<AdminOperationUserCreditsResponse>(
     createEmptyCreditsResponse,
   );
@@ -163,7 +169,10 @@ export default function useUserCreditLedgerData({
     setCreditFiltersDraft(nextFilters);
     setCreditFilters(nextFilters);
     setCreditsPageIndex(1);
-  }, [creditFiltersDraft]);
+    if (nextFilters.creditType === 'consume') {
+      trackAppliedFilters(nextFilters.usageScene, nextFilters.usageMode);
+    }
+  }, [creditFiltersDraft, trackAppliedFilters]);
 
   const handleCreditTypeChange = useCallback(
     (nextFilters: AdminOperationUserCreditFilters) => {

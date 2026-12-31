@@ -25,8 +25,8 @@ from flaskr.service.metering.api import (
     record_llm_usage,
 )
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
 )
 from flaskr.service.shifu.consts import (
     BLOCK_TYPE_MDANSWER_VALUE,
@@ -525,7 +525,7 @@ def _persist_usage(
             usage_scene=(
                 BILL_USAGE_SCENE_PREVIEW
                 if context.preview_mode
-                else BILL_USAGE_SCENE_PROD
+                else BILL_USAGE_SCENE_LEARN
             ),
             billable=0,
             learning_mode=context.learning_mode,

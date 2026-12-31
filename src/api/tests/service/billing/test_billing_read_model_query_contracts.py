@@ -16,11 +16,18 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
 )
 from flaskr.service.billing.models import BillingDailyUsageMetric
+from flaskr.service.billing.primitives import normalize_ledger_metadata
+from flaskr.service.billing.serializers import serialize_daily_usage_metric
 from flaskr.service.common.models import AppError
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_GATEWAY,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
+    BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
+    USAGE_SCENE_NAMES,
+    usage_scene_name,
 )
 
 from tests.common.fixtures.bill_products import build_billing_product
@@ -174,8 +181,15 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
             "8",
             "0",
             1,
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             {"high_consumption", "debug_preview_heavy", "rapid_growth"},
+        ),
+        (
+            "8",
+            "4",
+            1,
+            BILL_USAGE_SCENE_DEBUG,
+            {"high_consumption", "debug_preview_heavy"},
         ),
         ("8", "4", 1, BILL_USAGE_SCENE_PROD, {"high_consumption", "active_production"}),
         (
@@ -185,9 +199,14 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
             BILL_USAGE_SCENE_PROD,
             {"high_consumption", "active_production", "rapid_growth"},
         ),
-        ("3", "0", 3, BILL_USAGE_SCENE_DEBUG, {"sustained_activity"}),
-        ("0", "0", 1, BILL_USAGE_SCENE_DEBUG, set()),
+        ("3", "0", 3, BILL_USAGE_SCENE_LEGACY_DEBUG, {"sustained_activity"}),
+        ("0", "0", 1, BILL_USAGE_SCENE_LEGACY_DEBUG, set()),
         ("1", "0", 1, BILL_USAGE_SCENE_PROD, set()),
+        *(
+            ("8", "4", 1, scene, {"high_consumption"})
+            for scene, name in USAGE_SCENE_NAMES.items()
+            if name in {"profile", "publish", "gateway", "system"}
+        ),
     ],
 )
 def test_focus_teacher_attention_rules_use_current_and_previous_windows(
@@ -252,6 +271,82 @@ def test_focus_teacher_attention_rules_use_current_and_previous_windows(
         assert set(item.attention_reasons) == expected
         assert item.credits_7d == Decimal(current)
         assert item.credits_30d == Decimal(current) + Decimal(previous)
+        assert item.scene_credits_30d == {usage_scene_name(scene): item.credits_30d}
+        assert sum(item.scene_credits_30d.values()) == item.total_credits_30d
         assert item.active_days_7d == active_days
         assert item.latest_usage_at == clock.replace(hour=0)
         assert item.production_ratio_30d == (1 if scene == BILL_USAGE_SCENE_PROD else 0)
+
+
+def test_teacher_learning_share_excludes_old_and_new_gateway_spend(
+    admin_billing_client: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = datetime(2026, 4, 6, 12)
+    monkeypatch.setattr(read_models, "now_utc", lambda: clock)
+    teacher = uuid4().hex
+    app = admin_billing_client["app"]
+    rows = []
+    for day, (scene, course, amount) in enumerate(
+        [
+            (BILL_USAGE_SCENE_PROD, "", 8),
+            (BILL_USAGE_SCENE_GATEWAY, "", 8),
+            (BILL_USAGE_SCENE_PROD, "course", 2),
+            (BILL_USAGE_SCENE_PREVIEW, "course", 2),
+        ]
+    ):
+        start = clock.replace(hour=0) - timedelta(days=day)
+        rows.append(
+            BillingDailyUsageMetric(
+                daily_usage_metric_bid=uuid4().hex,
+                stat_date=start.date().isoformat(),
+                creator_bid=teacher,
+                shifu_bid=course,
+                usage_scene=scene,
+                usage_type=BILL_USAGE_TYPE_LLM,
+                provider="test",
+                model="test",
+                billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+                consumed_credits=Decimal(amount),
+                record_count=1,
+                window_started_at=start,
+                window_ended_at=start + timedelta(days=1),
+            )
+        )
+    db.session.add_all(rows)
+    db.session.commit()
+    page = read_models.build_admin_billing_focus_teachers_page(app)
+    item = next(row for row in page.items if row.creator_bid == teacher)
+    assert item.scene_credits_30d == {"learn": 2, "preview": 2, "gateway": 16}
+    assert item.total_credits_30d == 20
+    assert item.production_credits_30d == item.debug_preview_credits_30d == 2
+    assert item.production_ratio_30d == 0.1
+    assert "active_production" not in item.attention_reasons
+    assert "debug_preview_heavy" not in item.attention_reasons
+    assert [serialize_daily_usage_metric(app, row).usage_scene for row in rows] == [
+        "gateway",
+        "gateway",
+        "learn",
+        "preview",
+    ]
+    assert rows[0].usage_scene == BILL_USAGE_SCENE_PROD
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ("debug", "tryout"),
+        (1201, "tryout"),
+        (1202, "preview"),
+        (1209, "debug"),
+        ("1209", "debug"),
+    ],
+)
+def test_charge_snapshot_distinguishes_editor_debug_from_legacy_usage(
+    stored: str | int, expected: str
+) -> None:
+    metadata = {"usage_scene": stored, "model": "voice"}
+    assert normalize_ledger_metadata(metadata) == {
+        "usage_scene": expected,
+        "model": "voice",
+    }
+    assert metadata["usage_scene"] == stored

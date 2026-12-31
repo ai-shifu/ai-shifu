@@ -688,6 +688,7 @@ def main(argv: list[str] | None = None) -> int:
     from flaskr.api.llm.model_selection import resolve_selection
     from flaskr.service.learn.agent.lesson_entry import _resolve
     from flaskr.service.metering.api import UsageContext
+    from flaskr.service.metering.consts import BILL_USAGE_SCENE_SYSTEM
     from flaskr.service.user.models import UserInfo
 
     app = create_app(serving_http=False)
@@ -710,6 +711,7 @@ def main(argv: list[str] | None = None) -> int:
             user_bid=args.learner,
             shifu_bid=args.course,
             outline_item_bid=args.lesson,
+            usage_scene=BILL_USAGE_SCENE_SYSTEM,
         )
         trace, span = create_trace_with_root_span(
             client=get_langfuse_client(),

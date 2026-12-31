@@ -175,7 +175,7 @@
         "mode": "Verwendungsmodus",
         "modeAll": "Alle",
         "reset": "Zurücksetzen",
-        "scene": "Art der Verwendung",
+        "scene": "Verwendungsszene",
         "sceneAll": "Alle",
         "time": "Zeit",
         "timePlaceholder": "Startzeit ~ Endzeit",
@@ -187,17 +187,25 @@
         "variants": "{count} Varianten"
       },
       "modes": {
-        "ask": "Rückfragen",
-        "learn": "Lesen",
+        "ask": "Rückfrage",
+        "audition": "Hörprobe",
+        "learn": "Lesemodus",
         "listen": "Hörmodus",
         "mixed": "Gemischt",
+        "other": "Sonstiges",
+        "test_ask": "Testfrage",
         "unknown": "Unbekannter Modus"
       },
       "scenes": {
-        "debug": "Debug",
-        "learning": "Lernen",
+        "debug": "Debugging",
+        "gateway": "Gateway",
+        "learn": "Lernen",
         "preview": "Vorschau",
-        "unknown": "Unbekannter Typ"
+        "profile": "Profil",
+        "publish": "Veröffentlichen",
+        "system": "System",
+        "tryout": "Ausprobieren",
+        "unknown": "Unbekannter Kontext"
       },
       "table": {
         "chapter": "Kapitel",
@@ -208,7 +216,7 @@
         "mode": "Verwendungsmodus",
         "model": "Modell",
         "nickname": "Nickname",
-        "scene": "Verwendungsart",
+        "scene": "Verwendungsszene",
         "usageCount": "Verwendungszahl"
       },
       "title": "Creditverwendung"

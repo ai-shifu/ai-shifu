@@ -622,14 +622,10 @@ def test_billing_consts_keep_7100_segment_isolated_and_reuse_metering_usage_code
 
     assert billing_consts.BILL_USAGE_TYPE_LLM == metering_consts.BILL_USAGE_TYPE_LLM
     assert billing_consts.BILL_USAGE_TYPE_TTS == metering_consts.BILL_USAGE_TYPE_TTS
-    assert (
-        billing_consts.BILL_USAGE_SCENE_DEBUG == metering_consts.BILL_USAGE_SCENE_DEBUG
+    assert billing_consts.SHARED_RATE_CATALOG_KEY == 1203
+    assert not any(
+        name.startswith("BILL_USAGE_SCENE_") for name in vars(billing_consts)
     )
-    assert (
-        billing_consts.BILL_USAGE_SCENE_PREVIEW
-        == metering_consts.BILL_USAGE_SCENE_PREVIEW
-    )
-    assert billing_consts.BILL_USAGE_SCENE_PROD == metering_consts.BILL_USAGE_SCENE_PROD
 
     for module in (user_consts, promo_consts, shifu_consts, metering_consts):
         module_values = {

@@ -22,7 +22,6 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import BIGINT
 
 from .consts import (
-    BILL_USAGE_SCENE_PROD,
     BILLING_CAMPAIGN_PROVIDER_DISCOUNT_STATUS_ACTIVE,
     BILLING_CAMPAIGN_PROVIDER_DISCOUNT_STATUS_DRAFT,
     BILLING_DOMAIN_BINDING_STATUS_PENDING,
@@ -44,6 +43,7 @@ from .consts import (
     CREDIT_BUCKET_STATUS_ACTIVE,
     CREDIT_ROUNDING_MODE_CEIL,
     CREDIT_USAGE_RATE_STATUS_ACTIVE,
+    SHARED_RATE_CATALOG_KEY,
 )
 
 if TYPE_CHECKING:
@@ -2115,7 +2115,7 @@ class CreditUsageRate(BillingTableMixin, db.Model):
 
         Keep other rows intact. A request's scene never selects a price.
         """
-        return cls.query.filter(cls.usage_scene == BILL_USAGE_SCENE_PROD)
+        return cls.query.filter(cls.usage_scene == SHARED_RATE_CATALOG_KEY)
 
 
 class BillingRenewalEvent(BillingTableMixin, db.Model):

@@ -33,10 +33,6 @@ from flaskr.service.billing.subscription_repairs import (
     repair_subscription_cycle_mismatches,
 )
 from flaskr.service.common.models import ERROR_CODE, AppError
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
-)
 from flaskr.service.shifu.models import PublishedShifu
 from flaskr.util.datetime import now_utc
 
@@ -86,7 +82,6 @@ def test_preview_admission_checks_resolved_owner_before_wallet(
             {
                 "creator_bid": "owner-1",
                 "shifu_bid": "shifu-1",
-                "usage_scene": BILL_USAGE_SCENE_PREVIEW,
             },
         ),
     ]
@@ -239,12 +234,11 @@ def test_admit_creator_usage_allows_topup_credits_during_active_subscription(
     payload = admit_creator_usage(
         billing_admission_app,
         shifu_bid="shifu-topup-1",
-        usage_scene=BILL_USAGE_SCENE_PREVIEW,
     )
 
     assert payload["allowed"] is True
     assert payload["creator_bid"] == "creator-topup-1"
-    assert payload["usage_scene"] == BILL_USAGE_SCENE_PREVIEW
+    assert "usage_scene" not in payload.to_response_dict()
     assert payload["wallet_available_credits"] == Decimal("25.0000000000")
 
 
@@ -272,7 +266,6 @@ def test_admit_creator_usage_rejects_topup_credits_without_active_subscription(
         admit_creator_usage(
             billing_admission_app,
             shifu_bid="shifu-topup-no-sub-1",
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
         )
 
     assert exc_info.value.code == ERROR_CODE["server.billing.subscriptionInactive"]
@@ -302,7 +295,6 @@ def test_admit_creator_usage_allows_manual_grant_without_active_subscription(
     payload = admit_creator_usage(
         billing_admission_app,
         shifu_bid="shifu-manual-no-sub-1",
-        usage_scene=BILL_USAGE_SCENE_PREVIEW,
     )
 
     assert payload["allowed"] is True
@@ -343,7 +335,6 @@ def test_admit_creator_usage_prefers_manual_grant_balance_when_topup_exists_with
     payload = admit_creator_usage(
         billing_admission_app,
         shifu_bid="shifu-manual-topup-no-sub-1",
-        usage_scene=BILL_USAGE_SCENE_PREVIEW,
     )
 
     assert payload["allowed"] is True
@@ -366,7 +357,6 @@ def test_admit_creator_usage_rejects_missing_credits(
         admit_creator_usage(
             billing_admission_app,
             shifu_bid="shifu-empty-1",
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
         )
 
     assert (
@@ -394,7 +384,6 @@ def test_admit_creator_usage_skips_credit_checks_when_billing_disabled(
     payload = admit_creator_usage(
         billing_admission_app,
         shifu_bid="shifu-disabled-1",
-        usage_scene=BILL_USAGE_SCENE_PREVIEW,
     )
 
     assert payload["allowed"] is True
@@ -434,7 +423,6 @@ def test_admit_creator_usage_rejects_inactive_subscription_only_balance(
         admit_creator_usage(
             billing_admission_app,
             shifu_bid="shifu-subscription-1",
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
         )
 
     assert exc_info.value.code == ERROR_CODE["server.billing.subscriptionInactive"]
@@ -458,12 +446,11 @@ def test_admit_creator_usage_accepts_direct_creator_bid_for_debug(
     payload = admit_creator_usage(
         billing_admission_app,
         creator_bid="creator-debug-1",
-        usage_scene=BILL_USAGE_SCENE_DEBUG,
     )
 
     assert payload["allowed"] is True
     assert payload["creator_bid"] == "creator-debug-1"
-    assert payload["usage_scene"] == BILL_USAGE_SCENE_DEBUG
+    assert "usage_scene" not in payload.to_response_dict()
 
 
 def test_admit_creator_usage_resolves_priority_class(
@@ -495,7 +482,6 @@ def test_admit_creator_usage_resolves_priority_class(
     payload = admit_creator_usage(
         billing_admission_app,
         creator_bid="creator-priority-1",
-        usage_scene=BILL_USAGE_SCENE_DEBUG,
     )
 
     assert payload["priority_class"] == "vip"
@@ -527,7 +513,6 @@ def test_admit_creator_usage_rejects_expired_topup_bucket_even_if_wallet_snapsho
         admit_creator_usage(
             billing_admission_app,
             shifu_bid="shifu-expired-topup-1",
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
         )
 
     assert exc_info.value.code == ERROR_CODE["server.billing.creditInsufficient"]
@@ -559,7 +544,6 @@ def test_admit_creator_usage_rejects_future_bucket_before_effective_time(
         admit_creator_usage(
             billing_admission_app,
             shifu_bid="shifu-future-bucket-1",
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
         )
 
     assert exc_info.value.code == ERROR_CODE["server.billing.creditInsufficient"]
@@ -634,7 +618,6 @@ def test_repair_subscription_cycle_mismatches_restores_admission_for_current_buc
         admit_creator_usage(
             billing_admission_app,
             shifu_bid="shifu-repair-cycle-1",
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
         )
 
     assert exc_info.value.code == ERROR_CODE["server.billing.subscriptionInactive"]
@@ -657,7 +640,6 @@ def test_repair_subscription_cycle_mismatches_restores_admission_for_current_buc
     payload = admit_creator_usage(
         billing_admission_app,
         shifu_bid="shifu-repair-cycle-1",
-        usage_scene=BILL_USAGE_SCENE_PREVIEW,
     )
 
     assert payload["allowed"] is True

@@ -46,11 +46,13 @@ import {
   formatBillingDate,
   registerBillingTranslationUsage,
   resolveBillingEmptyLabel,
+  resolveBillingUsageSceneLabel,
 } from '@/lib/billing';
 import {
   resolveAdminBillingCreatorPrimary,
   resolveAdminBillingCreatorSecondary,
 } from '@/components/billing/AdminBillingShared';
+import { BILLING_USAGE_SCENES } from '@/types/billing';
 import type {
   AdminBillingFocusTeacherItem,
   BillingPagedResponse,
@@ -553,28 +555,45 @@ export function AdminBillingReportsPanel() {
                           )}
                         </div>
                         <div className='space-y-0.5 text-xs leading-5 text-slate-500'>
-                          <div className='truncate whitespace-nowrap'>
-                            {t(
-                              'module.billing.admin.reports.table.credits30dProduction',
-                              {
-                                production: formatBillingCredits(
-                                  item.production_credits_30d,
-                                  i18n.language,
-                                ),
-                              },
-                            )}
-                          </div>
-                          <div className='truncate whitespace-nowrap'>
-                            {t(
-                              'module.billing.admin.reports.table.credits30dDebugPreview',
-                              {
-                                debugPreview: formatBillingCredits(
-                                  item.debug_preview_credits_30d,
-                                  i18n.language,
-                                ),
-                              },
-                            )}
-                          </div>
+                          {item.scene_credits_30d ? (
+                            BILLING_USAGE_SCENES.map(scene => {
+                              const credits = item.scene_credits_30d?.[scene];
+                              return credits ? (
+                                <div
+                                  key={scene}
+                                  className='truncate whitespace-nowrap'
+                                >
+                                  {resolveBillingUsageSceneLabel(t, scene)}{' '}
+                                  {formatBillingCredits(credits, i18n.language)}
+                                </div>
+                              ) : null;
+                            })
+                          ) : (
+                            <>
+                              <div className='truncate whitespace-nowrap'>
+                                {t(
+                                  'module.billing.admin.reports.table.credits30dProduction',
+                                  {
+                                    production: formatBillingCredits(
+                                      item.production_credits_30d,
+                                      i18n.language,
+                                    ),
+                                  },
+                                )}
+                              </div>
+                              <div className='truncate whitespace-nowrap'>
+                                {t(
+                                  'module.billing.admin.reports.table.credits30dDebugPreview',
+                                  {
+                                    debugPreview: formatBillingCredits(
+                                      item.debug_preview_credits_30d,
+                                      i18n.language,
+                                    ),
+                                  },
+                                )}
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
                     </TableCell>

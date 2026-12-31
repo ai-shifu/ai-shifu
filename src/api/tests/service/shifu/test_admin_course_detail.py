@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 from flaskr.dao import db
+from flaskr.dao.uow import unit_of_work
 from flaskr.service.billing.consts import (
     BILLING_METRIC_LLM_INPUT_TOKENS,
     BILLING_METRIC_LLM_OUTPUT_TOKENS,
@@ -35,8 +36,11 @@ from flaskr.service.learn.models import (
     LearnProgressRecord,
 )
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
@@ -1917,17 +1921,17 @@ def test_admin_operation_course_credit_usages_route_returns_grouped_rows_and_fil
     assert payload["data"]["total"] == 5
     assert [item["group_key"] for item in payload["data"]["items"]] == [
         "student-1:lesson-1:preview:learn",
-        "student-1:lesson-1:learning:listen",
-        "student-2:lesson-2:learning:ask",
-        "student-1:lesson-1:learning:learn",
-        "student-2:lesson-2:learning:learn",
+        "student-1:lesson-1:learn:listen",
+        "student-2:lesson-2:learn:ask",
+        "student-1:lesson-1:learn:learn",
+        "student-2:lesson-2:learn:learn",
     ]
     assert payload["data"]["items"][0]["usage_bid"] == "usage-preview-1"
     assert payload["data"]["items"][0]["usage_scene"] == "preview"
     assert payload["data"]["items"][0]["usage_mode"] == "learn"
     assert payload["data"]["items"][0]["consumed_credits"] == 1
     assert payload["data"]["items"][1]["usage_bid"] == "usage-listen-1"
-    assert payload["data"]["items"][1]["usage_scene"] == "learning"
+    assert payload["data"]["items"][1]["usage_scene"] == "learn"
     assert payload["data"]["items"][1]["usage_mode"] == "listen"
     assert payload["data"]["items"][1]["usage_count"] == 1
     assert payload["data"]["items"][1]["model_variant_count"] == 1
@@ -1946,7 +1950,7 @@ def test_admin_operation_course_credit_usages_route_returns_grouped_rows_and_fil
     assert filtered_payload["data"]["total"] == 1
     assert (
         filtered_payload["data"]["items"][0]["group_key"]
-        == "student-2:lesson-2:learning:ask"
+        == "student-2:lesson-2:learn:ask"
     )
     assert filtered_payload["data"]["items"][0]["usage_bid"] == "usage-ask-1"
 
@@ -1958,7 +1962,7 @@ def test_admin_operation_course_credit_usages_route_returns_grouped_rows_and_fil
     assert phone_filtered_payload["data"]["total"] == 1
     assert (
         phone_filtered_payload["data"]["items"][0]["group_key"]
-        == "student-1:lesson-1:learning:listen"
+        == "student-1:lesson-1:learn:listen"
     )
     assert phone_filtered_payload["data"]["items"][0]["usage_count"] == 1
     assert phone_filtered_payload["data"]["items"][0]["consumed_credits"] == 12
@@ -1969,8 +1973,8 @@ def test_admin_operation_course_credit_usages_route_returns_grouped_rows_and_fil
     assert learn_filtered_payload["data"]["total"] == 3
     assert [item["group_key"] for item in learn_filtered_payload["data"]["items"]] == [
         "student-1:lesson-1:preview:learn",
-        "student-1:lesson-1:learning:learn",
-        "student-2:lesson-2:learning:learn",
+        "student-1:lesson-1:learn:learn",
+        "student-2:lesson-2:learn:learn",
     ]
     assert learn_filtered_payload["data"]["items"][0]["usage_scene"] == "preview"
     assert learn_filtered_payload["data"]["items"][0]["usage_mode"] == "learn"
@@ -1991,8 +1995,8 @@ def test_admin_operation_course_credit_usages_route_returns_grouped_rows_and_fil
     )
     assert paged_payload["data"]["total"] == 5
     assert [item["group_key"] for item in paged_payload["data"]["items"]] == [
-        "student-2:lesson-2:learning:ask",
-        "student-1:lesson-1:learning:learn",
+        "student-2:lesson-2:learn:ask",
+        "student-1:lesson-1:learn:learn",
     ]
 
     partial_phone_filtered_payload = get_ok(
@@ -2020,6 +2024,143 @@ def test_admin_operation_course_credit_usages_route_returns_grouped_rows_and_fil
     ]
     assert raw_payload["data"]["items"][0]["usage_scene"] == "preview"
     assert raw_payload["data"]["items"][0]["usage_mode"] == "learn"
+
+
+def test_course_credit_usages_group_and_filter_old_and_new_course_level_activity(
+    app: object, test_client: object
+) -> None:
+    created_at = datetime(2026, 4, 1, 9)
+    with app.app_context():
+        _seed_user(app, user_bid="creator-1", phone="13800001234")
+        _set_user_flags(user_bid="creator-1", is_creator=1)
+        _seed_course(created_at=created_at)
+        with unit_of_work():
+            for bid, scene, kind, extra in (
+                ("old-ask", BILL_USAGE_SCENE_LEGACY_DEBUG, BILL_USAGE_TYPE_LLM, {}),
+                ("new-ask", BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_LLM, {}),
+                ("audio", BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_TTS, {}),
+                ("old-audio", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
+                ("editor-audio", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_TTS, {}),
+                ("editor-blank", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, {}),
+                ("hidden-debug", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_TTS, {}),
+                ("hidden-audio", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
+                (
+                    "summary",
+                    BILL_USAGE_SCENE_LEGACY_DEBUG,
+                    BILL_USAGE_TYPE_LLM,
+                    {"generation_name": "shifu_summary"},
+                ),
+                ("lesson", BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM, {}),
+                ("preview", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_LLM, {}),
+            ):
+                _seed_credit_usage(
+                    usage_bid=bid,
+                    user_bid="creator-1",
+                    outline_item_bid="hidden" if bid.startswith("hidden-") else "",
+                    usage_scene=scene,
+                    usage_type=kind,
+                    provider="openai",
+                    model="gpt-4.1",
+                    consumed_credits=Decimal(1),
+                    created_at=created_at,
+                    extra=extra,
+                )
+
+    url = f"{COURSE_URL}/credit-usages"
+    metrics = get_ok(test_client, f"{COURSE_URL}/detail")["data"]["metrics"]
+    assert metrics["credit_consumed_total"] == metrics["credit_usage_count"] == 6
+    grouped = get_ok(test_client, f"{url}?usage_scene=all&mode=all")["data"]
+    assert grouped["total"] == 5
+    assert {
+        (row["usage_scene"], row["usage_mode"]): row["usage_count"]
+        for row in grouped["items"]
+    } == {
+        ("tryout", "test_ask"): 2,
+        ("tryout", "audition"): 1,
+        ("preview", "audition"): 1,
+        ("debug", "audition"): 1,
+        ("publish", "other"): 1,
+    }
+    for scene, expected in (("debug", "editor-audio"), ("preview", "old-audio")):
+        audition = get_ok(
+            test_client,
+            f"{url}/details?user_bid=creator-1&usage_scene={scene}&mode=audition",
+        )["data"]
+        assert audition["total"] == 1
+        assert audition["items"][0]["usage_bid"] == expected
+        assert audition["items"][0]["usage_mode"] == "audition"
+    raw = get_ok(test_client, f"{url}?view=raw&usage_scene=tryout&mode=test_ask")[
+        "data"
+    ]
+    assert {
+        (row["usage_bid"], row["usage_scene"], row["usage_mode"])
+        for row in raw["items"]
+    } == {("old-ask", "tryout", "test_ask"), ("new-ask", "tryout", "test_ask")}
+    details = get_ok(
+        test_client,
+        f"{url}/details?user_bid=creator-1&outline_item_bid=&usage_scene=tryout&mode=test_ask&page=2&page_size=1",
+    )["data"]
+    assert details["total"] == 2
+    assert details["items"][0]["usage_bid"] == "old-ask"
+    assert details["items"][0]["usage_mode"] == "test_ask"
+    assert details["items"][0]["usage_scene"] == "tryout"
+    other_user = get_ok(
+        test_client,
+        f"{url}/details?user_bid=unrelated&usage_scene=tryout&mode=test_ask",
+    )["data"]
+    assert other_user["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("scene", "kind", "lesson"),
+    [
+        (BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM, "lesson-1"),
+        (BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, "lesson-1"),
+        (BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_TTS, ""),
+        (BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_LLM, ""),
+        (BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, ""),
+    ],
+)
+def test_credit_usage_details_match_group_date_range_before_pagination(
+    app: object, test_client: object, scene: int, kind: int, lesson: str
+) -> None:
+    created_at = datetime(2026, 4, 1)
+    with app.app_context():
+        _seed_user(app, user_bid="creator-1", phone="13800001234")
+        _seed_course(created_at=created_at)
+        with unit_of_work():
+            _seed_chapter_with_lesson(updated_at=created_at)
+            for bid, timestamp in (
+                ("before", datetime(2026, 4, 6, 23, 59, 59)),
+                ("first", datetime(2026, 4, 7)),
+                ("last", datetime(2026, 4, 8, 23, 59, 59)),
+                ("after", datetime(2026, 4, 9)),
+            ):
+                _seed_credit_usage(
+                    usage_bid=bid,
+                    user_bid="creator-1",
+                    outline_item_bid=lesson,
+                    usage_scene=scene,
+                    usage_type=kind,
+                    provider="test",
+                    model="model",
+                    consumed_credits=Decimal(1),
+                    created_at=timestamp,
+                )
+
+    url = f"{COURSE_URL}/credit-usages"
+    dates = "start_time=2026-04-07&end_time=2026-04-08"
+    (group,) = get_ok(test_client, f"{url}?{dates}")["data"]["items"]
+    assert group["usage_count"] == 2
+    for page, expected in enumerate(("last", "first"), start=1):
+        detail = get_ok(
+            test_client,
+            f"{url}/details?{dates}&page={page}&page_size=1"
+            f"&user_bid={group['user_bid']}&outline_item_bid={lesson}"
+            f"&usage_scene={group['usage_scene']}&mode={group['usage_mode']}",
+        )["data"]
+        assert detail["total"] == detail["page_count"] == group["usage_count"]
+        assert [row["usage_bid"] for row in detail["items"]] == [expected]
 
 
 def test_admin_operation_course_credit_usage_model_labels_are_cached_per_request(
@@ -2319,7 +2460,7 @@ def test_admin_operation_course_credit_usages_grouped_view_keeps_rows_without_pr
     assert payload["data"]["view"] == "grouped"
     assert payload["data"]["total"] == 1
     assert [item["group_key"] for item in payload["data"]["items"]] == [
-        "student-1:lesson-1:learning:learn",
+        "student-1:lesson-1:learn:learn",
     ]
     assert payload["data"]["items"][0]["usage_count"] == 2
     assert payload["data"]["items"][0]["consumed_credits"] == 5
@@ -3365,6 +3506,19 @@ _PAGE = "page=1&page_size=20"
             f"{_PAGE}&start_time=2026-05-02&end_time=2026-05-01",
             "start_time",
             id="credit-inverted-time-range",
+        ),
+        pytest.param(
+            "credit-usages/details",
+            f"{_PAGE}&user_bid=creator-1&usage_scene=tryout"
+            "&start_time=2026-05-02&end_time=2026-05-01",
+            "start_time",
+            id="credit-details-inverted-time-range",
+        ),
+        pytest.param(
+            "credit-usages/details",
+            f"{_PAGE}&user_bid=creator-1&usage_scene=tryout&end_time=bad",
+            "end_time",
+            id="credit-details-invalid-end-time",
         ),
         pytest.param(
             "credit-usages", f"{_PAGE}&view=invalid_view", "view", id="credit-view"

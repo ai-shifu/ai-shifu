@@ -2,6 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BILLING_USAGE_MODES, BILLING_USAGE_SCENES } from '@/types/billing';
+import {
+  isSpeechUsage,
+  normalizeUsageMode,
+  normalizeUsageScene,
+} from '@/lib/billing-usage';
 import AdminClearableInput from '@/components/admin/AdminClearableInput';
 import AdminDateRangeFilter from '@/app/admin/components/AdminDateRangeFilter';
 import AdminTableShell from '@/components/admin/AdminTableShell';
@@ -252,14 +258,9 @@ export default function CourseCreditUsageTab({
 
   const resolveSceneLabel = useCallback(
     (scene?: string) => {
-      if (scene === 'learning') {
-        return tOperations('detail.creditUsage.scenes.learning');
-      }
-      if (scene === 'preview') {
-        return tOperations('detail.creditUsage.scenes.preview');
-      }
-      if (scene === 'debug') {
-        return tOperations('detail.creditUsage.scenes.debug');
+      const normalized = normalizeUsageScene(scene);
+      if (normalized) {
+        return tOperations(`detail.creditUsage.scenes.${normalized}`);
       }
       return formatUnknownEnumLabel(
         tOperations('detail.creditUsage.scenes.unknown'),
@@ -270,18 +271,10 @@ export default function CourseCreditUsageTab({
   );
 
   const resolveModeLabel = useCallback(
-    (mode?: string) => {
-      if (mode === 'learn') {
-        return tOperations('detail.creditUsage.modes.learn');
-      }
-      if (mode === 'listen') {
-        return tOperations('detail.creditUsage.modes.listen');
-      }
-      if (mode === 'ask') {
-        return tOperations('detail.creditUsage.modes.ask');
-      }
-      if (mode === 'mixed') {
-        return tOperations('detail.creditUsage.modes.mixed');
+    (row: AdminOperationCourseCreditUsageItem) => {
+      const mode = normalizeUsageMode(row.usage_scene, row.usage_mode);
+      if (mode === 'mixed' || BILLING_USAGE_MODES.some(key => key === mode)) {
+        return tOperations(`detail.creditUsage.modes.${mode}`);
       }
       return formatUnknownEnumLabel(
         tOperations('detail.creditUsage.modes.unknown'),
@@ -425,7 +418,7 @@ export default function CourseCreditUsageTab({
       account: row => [resolveAccount(row)],
       nickname: row => [row.nickname || defaultUserName],
       scene: row => [resolveSceneLabel(row.usage_scene)],
-      mode: row => [resolveModeLabel(row.usage_mode)],
+      mode: row => [resolveModeLabel(row)],
       chapter: row => [row.chapter_title || emptyValue],
       lesson: row => [row.lesson_title || emptyValue],
       usageCount: row => [String(row.usage_count || 0)],
@@ -532,14 +525,14 @@ export default function CourseCreditUsageTab({
       </div>
     );
   };
-  const isListenDetail = detailRow?.usage_mode === 'listen';
-  const detailFirstMetricLabel = isListenDetail
+  const isSpeechDetail = isSpeechUsage(detailRow?.usage_mode);
+  const detailFirstMetricLabel = isSpeechDetail
     ? tOperations('detail.creditUsage.details.table.ttsWordCount')
     : tOperations('detail.creditUsage.details.table.inputTokens');
-  const detailSecondMetricLabel = isListenDetail
+  const detailSecondMetricLabel = isSpeechDetail
     ? tOperations('detail.creditUsage.details.table.ttsDuration')
     : tOperations('detail.creditUsage.details.table.outputTokens');
-  const detailSummaryLabel = isListenDetail
+  const detailSummaryLabel = isSpeechDetail
     ? tOperations('detail.creditUsage.details.table.ttsContent')
     : tOperations('detail.creditUsage.details.table.outputSummary');
   const formatDuration = (durationMs: number) => {
@@ -603,15 +596,14 @@ export default function CourseCreditUsageTab({
                     <SelectItem value={FILTER_ALL_OPTION}>
                       {tOperations('detail.creditUsage.filters.sceneAll')}
                     </SelectItem>
-                    <SelectItem value='learning'>
-                      {tOperations('detail.creditUsage.scenes.learning')}
-                    </SelectItem>
-                    <SelectItem value='preview'>
-                      {tOperations('detail.creditUsage.scenes.preview')}
-                    </SelectItem>
-                    <SelectItem value='debug'>
-                      {tOperations('detail.creditUsage.scenes.debug')}
-                    </SelectItem>
+                    {BILLING_USAGE_SCENES.map(scene => (
+                      <SelectItem
+                        key={scene}
+                        value={scene}
+                      >
+                        {tOperations(`detail.creditUsage.scenes.${scene}`)}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -634,15 +626,14 @@ export default function CourseCreditUsageTab({
                     <SelectItem value={FILTER_ALL_OPTION}>
                       {tOperations('detail.creditUsage.filters.modeAll')}
                     </SelectItem>
-                    <SelectItem value='learn'>
-                      {tOperations('detail.creditUsage.modes.learn')}
-                    </SelectItem>
-                    <SelectItem value='listen'>
-                      {tOperations('detail.creditUsage.modes.listen')}
-                    </SelectItem>
-                    <SelectItem value='ask'>
-                      {tOperations('detail.creditUsage.modes.ask')}
-                    </SelectItem>
+                    {BILLING_USAGE_MODES.map(mode => (
+                      <SelectItem
+                        key={mode}
+                        value={mode}
+                      >
+                        {tOperations(`detail.creditUsage.modes.${mode}`)}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -886,7 +877,7 @@ export default function CourseCreditUsageTab({
                               variant='outline'
                               className='border-0 bg-transparent px-0 py-0 text-xs font-medium text-foreground shadow-none'
                             >
-                              {resolveModeLabel(row.usage_mode)}
+                              {resolveModeLabel(row)}
                             </Badge>
                           </TableCell>
                           <TableCell
@@ -981,7 +972,7 @@ export default function CourseCreditUsageTab({
               isEmpty={!detailError && detailData.items.length === 0}
               emptyContent={tOperations('detail.creditUsage.details.empty')}
               emptyColSpan={
-                isListenDetail
+                isSpeechDetail
                   ? CREDIT_USAGE_DETAIL_TABLE_COLUMN_COUNT.listen
                   : CREDIT_USAGE_DETAIL_TABLE_COLUMN_COUNT.read
               }
@@ -1031,7 +1022,7 @@ export default function CourseCreditUsageTab({
                               'detail.creditUsage.details.table.model',
                             )}
                           </TableHead>
-                          {isListenDetail ? (
+                          {isSpeechDetail ? (
                             <TableHead className='h-10 w-[120px] whitespace-nowrap bg-muted/80 text-center text-xs'>
                               {tOperations(
                                 'detail.creditUsage.details.table.ttsSegmentCount',
@@ -1055,12 +1046,12 @@ export default function CourseCreditUsageTab({
                               {detail.consumed_credits}
                             </TableCell>
                             <TableCell className='border-r border-border py-2.5 text-center text-sm tabular-nums text-foreground'>
-                              {isListenDetail
+                              {isSpeechDetail
                                 ? (detail.word_count ?? emptyValue)
                                 : detail.input_tokens}
                             </TableCell>
                             <TableCell className='border-r border-border py-2.5 text-center text-sm tabular-nums text-foreground'>
-                              {isListenDetail
+                              {isSpeechDetail
                                 ? formatDuration(detail.duration_ms)
                                 : detail.output_tokens}
                             </TableCell>
@@ -1071,7 +1062,7 @@ export default function CourseCreditUsageTab({
                                 className='mx-auto block max-w-[180px]'
                               />
                             </TableCell>
-                            {isListenDetail ? (
+                            {isSpeechDetail ? (
                               <TableCell className='border-r border-border py-2.5 text-center text-sm tabular-nums text-foreground'>
                                 {detail.segment_count ?? emptyValue}
                               </TableCell>

@@ -10,6 +10,12 @@ import {
 } from 'react';
 import useMeasure from 'react-use/lib/useMeasure';
 import { useTranslation } from 'react-i18next';
+import { BILLING_USAGE_MODES, BILLING_USAGE_SCENES } from '@/types/billing';
+import {
+  isSpeechUsage,
+  normalizeUsageMode,
+  normalizeUsageScene,
+} from '@/lib/billing-usage';
 import AdminClearableInput from '@/components/admin/AdminClearableInput';
 import AdminDateRangeFilter from '@/app/admin/components/AdminDateRangeFilter';
 import AdminTableShell from '@/components/admin/AdminTableShell';
@@ -91,14 +97,22 @@ type OperatorUsersTranslator = (
  * t('module.operationsUser.detail.creditLedgerFilters.coursePlaceholder')
  * t('module.operationsUser.detail.creditLedgerFilters.usageScene')
  * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.all')
- * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.learning')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.learn')
  * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.preview')
  * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.debug')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.tryout')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.publish')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.profile')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.gateway')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.system')
  * t('module.operationsUser.detail.creditLedgerFilters.usageMode')
  * t('module.operationsUser.detail.creditLedgerFilters.usageModeOptions.all')
  * t('module.operationsUser.detail.creditLedgerFilters.usageModeOptions.learn')
  * t('module.operationsUser.detail.creditLedgerFilters.usageModeOptions.listen')
  * t('module.operationsUser.detail.creditLedgerFilters.usageModeOptions.ask')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageModeOptions.audition')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageModeOptions.test_ask')
+ * t('module.operationsUser.detail.creditLedgerFilters.usageModeOptions.other')
  * t('module.operationsUser.detail.creditLedgerFilters.time')
  * t('module.operationsUser.detail.creditLedgerFilters.timePlaceholder')
  * t('module.operationsUser.detail.creditLedgerColumns.createdAt')
@@ -137,17 +151,22 @@ type OperatorUsersTranslator = (
  * t('module.operationsUser.detail.creditUsageDetail.description')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.adjustment')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.consume')
+ * t('module.operationsUser.detail.creditLedgerTypeLabels.learn_consume')
+ * t('module.operationsUser.detail.creditLedgerTypeLabels.preview_consume')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.debug_consume')
+ * t('module.operationsUser.detail.creditLedgerTypeLabels.tryout_consume')
+ * t('module.operationsUser.detail.creditLedgerTypeLabels.publish_consume')
+ * t('module.operationsUser.detail.creditLedgerTypeLabels.profile_consume')
+ * t('module.operationsUser.detail.creditLedgerTypeLabels.gateway_consume')
+ * t('module.operationsUser.detail.creditLedgerTypeLabels.system_consume')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.expire')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.gift_expire')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.gift_grant')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.grant')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.hold')
- * t('module.operationsUser.detail.creditLedgerTypeLabels.learning_consume')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.manual_credit')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.manual_debit')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.manual_grant')
- * t('module.operationsUser.detail.creditLedgerTypeLabels.preview_consume')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.refund')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.refund_return')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.release')
@@ -156,22 +175,41 @@ type OperatorUsersTranslator = (
  * t('module.operationsUser.detail.creditLedgerTypeLabels.topup_expire')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.topup_grant')
  * t('module.operationsUser.detail.creditLedgerTypeLabels.trial_subscription_grant')
- * t('module.operationsUser.detail.creditLedgerSourceLabels.debug')
- * t('module.operationsUser.detail.creditLedgerSourceLabels.gift')
- * t('module.operationsUser.detail.creditLedgerSourceLabels.learning')
- * t('module.operationsUser.detail.creditLedgerSourceLabels.manual')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.learn')
  * t('module.operationsUser.detail.creditLedgerSourceLabels.preview')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.debug')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.tryout')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.publish')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.profile')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.gateway')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.system')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.gift')
+ * t('module.operationsUser.detail.creditLedgerSourceLabels.manual')
  * t('module.operationsUser.detail.creditLedgerSourceLabels.refund')
  * t('module.operationsUser.detail.creditLedgerSourceLabels.subscription')
  * t('module.operationsUser.detail.creditLedgerSourceLabels.topup')
  * t('module.operationsUser.detail.creditLedgerSourceLabels.trial_subscription')
  * t('module.operationsUser.detail.creditLedgerSourceLabels.usage')
- * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.debug')
+ * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.learn')
  * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.preview')
- * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.learning')
+ * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.debug')
+ * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.tryout')
+ * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.publish')
+ * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.profile')
+ * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.gateway')
+ * t('module.operationsUser.detail.creditLedgerUsageSceneLabels.system')
  * t('module.operationsUser.detail.emptyCredits')
  * t('module.operationsUser.detail.loadingCredits')
  */
+
+const normalizeLedgerCode = (value: string): string => {
+  const suffix = '_consume';
+  if (value.endsWith(suffix)) {
+    const scene = normalizeUsageScene(value.slice(0, -suffix.length));
+    return scene ? `${scene}${suffix}` : value;
+  }
+  return normalizeUsageScene(value) ?? value;
+};
 
 const resolveCreditLedgerLabel = (
   tOperationsUsers: OperatorUsersTranslator,
@@ -180,7 +218,9 @@ const resolveCreditLedgerLabel = (
   fallbackCode: string,
   emptyValue: string,
 ): string => {
-  const normalizedCode = displayCode.trim() || fallbackCode.trim();
+  const normalizedCode = normalizeLedgerCode(
+    displayCode.trim() || fallbackCode.trim(),
+  );
   if (!normalizedCode) {
     return emptyValue;
   }
@@ -212,7 +252,8 @@ const resolveUsageSceneLabel = (
   usageScene: string,
   emptyValue: string,
 ): string => {
-  const normalizedUsageScene = usageScene.trim();
+  const normalizedUsageScene =
+    normalizeUsageScene(usageScene) ?? usageScene.trim();
   if (!normalizedUsageScene) {
     return emptyValue;
   }
@@ -335,14 +376,14 @@ const CreditUsageDetailDialog = ({
   const { i18n } = useTranslation();
   const { t: tOperationsUsers } = useTranslation('module.operationsUser');
   const items = detail?.items || [];
-  const isListenDetail = detail?.usage_mode === 'listen';
-  const detailFirstMetricLabel = isListenDetail
+  const isSpeechDetail = isSpeechUsage(detail?.usage_mode);
+  const detailFirstMetricLabel = isSpeechDetail
     ? tOperationsUsers('detail.creditUsageDetail.columns.ttsWordCount')
     : tOperationsUsers('detail.creditUsageDetail.columns.inputTokens');
-  const detailSecondMetricLabel = isListenDetail
+  const detailSecondMetricLabel = isSpeechDetail
     ? tOperationsUsers('detail.creditUsageDetail.columns.ttsDuration')
     : tOperationsUsers('detail.creditUsageDetail.columns.outputTokens');
-  const detailSummaryLabel = isListenDetail
+  const detailSummaryLabel = isSpeechDetail
     ? tOperationsUsers('detail.creditUsageDetail.columns.ttsContent')
     : tOperationsUsers('detail.creditUsageDetail.columns.outputSummary');
   const formatDuration = (durationMs: number) => {
@@ -399,7 +440,7 @@ const CreditUsageDetailDialog = ({
               isEmpty={items.length === 0}
               emptyContent={tOperationsUsers('detail.creditUsageDetail.empty')}
               emptyColSpan={
-                isListenDetail
+                isSpeechDetail
                   ? CREDIT_USAGE_DETAIL_COLUMN_COUNT.listen
                   : CREDIT_USAGE_DETAIL_COLUMN_COUNT.read
               }
@@ -426,7 +467,7 @@ const CreditUsageDetailDialog = ({
                       <TableHead className='h-10 w-[110px] whitespace-nowrap bg-muted/80 text-center text-xs'>
                         {detailSecondMetricLabel}
                       </TableHead>
-                      {isListenDetail ? (
+                      {isSpeechDetail ? (
                         <TableHead className='h-10 w-[100px] whitespace-nowrap bg-muted/80 text-center text-xs'>
                           {tOperationsUsers(
                             'detail.creditUsageDetail.columns.ttsSegmentCount',
@@ -459,16 +500,16 @@ const CreditUsageDetailDialog = ({
                           ) || emptyValue}
                         </TableCell>
                         <TableCell className='border-r border-border py-2.5 text-center text-sm tabular-nums text-foreground'>
-                          {isListenDetail
+                          {isSpeechDetail
                             ? (item.word_count ?? emptyValue)
                             : item.input_tokens}
                         </TableCell>
                         <TableCell className='border-r border-border py-2.5 text-center text-sm tabular-nums text-foreground'>
-                          {isListenDetail
+                          {isSpeechDetail
                             ? formatDuration(item.duration_ms)
                             : item.output_tokens}
                         </TableCell>
-                        {isListenDetail ? (
+                        {isSpeechDetail ? (
                           <TableCell className='border-r border-border py-2.5 text-center text-sm tabular-nums text-foreground'>
                             {item.segment_count ?? emptyValue}
                           </TableCell>
@@ -662,21 +703,16 @@ const CreditLedgerFilters = ({
                     'detail.creditLedgerFilters.usageSceneOptions.all',
                   )}
                 </SelectItem>
-                <SelectItem value='learning'>
-                  {tOperationsUsers(
-                    'detail.creditLedgerFilters.usageSceneOptions.learning',
-                  )}
-                </SelectItem>
-                <SelectItem value='preview'>
-                  {tOperationsUsers(
-                    'detail.creditLedgerFilters.usageSceneOptions.preview',
-                  )}
-                </SelectItem>
-                <SelectItem value='debug'>
-                  {tOperationsUsers(
-                    'detail.creditLedgerFilters.usageSceneOptions.debug',
-                  )}
-                </SelectItem>
+                {BILLING_USAGE_SCENES.map(scene => (
+                  <SelectItem
+                    key={scene}
+                    value={scene}
+                  >
+                    {tOperationsUsers(
+                      `detail.creditLedgerFilters.usageSceneOptions.${scene}`,
+                    )}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -705,21 +741,16 @@ const CreditLedgerFilters = ({
                     'detail.creditLedgerFilters.usageModeOptions.all',
                   )}
                 </SelectItem>
-                <SelectItem value='learn'>
-                  {tOperationsUsers(
-                    'detail.creditLedgerFilters.usageModeOptions.learn',
-                  )}
-                </SelectItem>
-                <SelectItem value='listen'>
-                  {tOperationsUsers(
-                    'detail.creditLedgerFilters.usageModeOptions.listen',
-                  )}
-                </SelectItem>
-                <SelectItem value='ask'>
-                  {tOperationsUsers(
-                    'detail.creditLedgerFilters.usageModeOptions.ask',
-                  )}
-                </SelectItem>
+                {BILLING_USAGE_MODES.map(mode => (
+                  <SelectItem
+                    key={mode}
+                    value={mode}
+                  >
+                    {tOperationsUsers(
+                      `detail.creditLedgerFilters.usageModeOptions.${mode}`,
+                    )}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -1006,7 +1037,7 @@ export default function UserCreditLedgerTab({
             renderText(
               resolveUsageModeLabel(
                 tOperationsUsers,
-                item.usage_mode,
+                normalizeUsageMode(item.usage_scene, item.usage_mode),
                 emptyValue,
               ),
             ),
@@ -1089,7 +1120,19 @@ export default function UserCreditLedgerTab({
                 ),
               ]
             : []),
-          column('note', 145, item => renderText(item.note)),
+          column('note', 145, item => {
+            const code = normalizeLedgerCode(item.note_code || '');
+            if (
+              !item.note &&
+              item.entry_type === 'consume' &&
+              BILLING_USAGE_SCENES.some(scene => code === `${scene}_consume`)
+            ) {
+              return renderText(
+                tOperationsUsers(`detail.creditLedgerNoteLabels.${code}`),
+              );
+            }
+            return renderText(item.note);
+          }),
         ]),
   ];
   const stacked = creditLedgerUsesStackedLayout(

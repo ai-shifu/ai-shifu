@@ -10,6 +10,7 @@ import api from '@/api';
 import AdminOperationUserDetailPage from './page';
 
 const mockPush = jest.fn();
+const mockTrackEvent = jest.fn();
 const mockRefresh = jest.fn();
 const mockScrollIntoView = jest.fn();
 const mockBrowserTimeZone = jest.fn(() => 'UTC');
@@ -74,7 +75,7 @@ jest.mock('@/api', () => ({
 }));
 
 jest.mock('@/hooks/use-tracking', () => ({
-  useTracking: () => ({ trackEvent: jest.fn() }),
+  useTracking: () => ({ trackEvent: mockTrackEvent }),
 }));
 
 jest.mock('@/store', () => ({
@@ -349,6 +350,7 @@ describe('AdminOperationUserDetailPage', () => {
     currentUserBid = 'user-1';
     mockLanguage = 'en-US';
     mockPush.mockReset();
+    mockTrackEvent.mockReset();
     mockRefresh.mockReset();
     mockScrollIntoView.mockReset();
     mockScrollTo.mockReset();
@@ -532,7 +534,14 @@ describe('AdminOperationUserDetailPage', () => {
     expect(screen.queryByText('5,000')).not.toBeInTheDocument();
   });
 
-  test('searches consume credit rows with course filters', async () => {
+  test('does not track usage filters before operator access is resolved', () => {
+    mockUserState.userInfo = null;
+    render(<AdminOperationUserDetailPage />);
+    expect(mockGetAdminOperationUserCredits).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  test('tracks only changed usage filters when searching consume rows, even if tracking rejects', async () => {
     render(<AdminOperationUserDetailPage />);
 
     await waitFor(() => {
@@ -564,14 +573,16 @@ describe('AdminOperationUserDetailPage', () => {
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.preview',
+        name: 'module.operationsUser.detail.creditLedgerFilters.usageSceneOptions.tryout',
       }),
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'module.operationsUser.detail.creditLedgerFilters.usageModeOptions.ask',
+        name: 'module.operationsUser.detail.creditLedgerFilters.usageModeOptions.test_ask',
       }),
     );
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    mockTrackEvent.mockRejectedValueOnce(new Error('tracking unavailable'));
     fireEvent.click(
       screen.getByRole('button', { name: 'module.order.filters.search' }),
     );
@@ -584,12 +595,62 @@ describe('AdminOperationUserDetailPage', () => {
         credit_type: 'consume',
         grant_source: '',
         course_query: 'course-42',
-        usage_scene: 'preview',
-        usage_mode: 'ask',
+        usage_scene: 'tryout',
+        usage_mode: 'test_ask',
         start_time: '',
         end_time: '',
       });
     });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_credit_usage_filter_applied',
+        { surface: 'user', usage_scene: 'tryout', usage_mode: 'test_ask' },
+      ],
+    ]);
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        'module.operationsUser.detail.creditLedgerFilters.coursePlaceholder',
+      ),
+      { target: { value: 'another course' } },
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.order.filters.search' }),
+    );
+    await waitFor(() => {
+      expect(mockGetAdminOperationUserCredits).toHaveBeenLastCalledWith(
+        expect.objectContaining({ course_query: 'another course' }),
+      );
+    });
+    expect(mockTrackEvent).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps the debug scene and ask mode when applying a user ledger filter', async () => {
+    render(<AdminOperationUserDetailPage />);
+    const filters = 'module.operationsUser.detail.creditLedgerFilters';
+    for (const option of [
+      'typeOptions.consume',
+      'usageSceneOptions.debug',
+      'usageModeOptions.ask',
+    ]) {
+      fireEvent.click(
+        await screen.findByRole('button', { name: `${filters}.${option}` }),
+      );
+    }
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.order.filters.search' }),
+    );
+    await waitFor(() => {
+      expect(mockGetAdminOperationUserCredits).toHaveBeenLastCalledWith(
+        expect.objectContaining({ usage_scene: 'debug', usage_mode: 'ask' }),
+      );
+    });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_credit_usage_filter_applied',
+        { surface: 'user', usage_scene: 'debug', usage_mode: 'ask' },
+      ],
+    ]);
   });
 
   test('refreshes ledger table immediately when credit type changes', async () => {
@@ -627,7 +688,55 @@ describe('AdminOperationUserDetailPage', () => {
     expect(
       screen.getByText('module.operationsUser.detail.creditLedgerColumns.user'),
     ).toBeInTheDocument();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
+
+  test.each([
+    ['debug', 'debug'],
+    ['learning', 'learn'],
+    ['preview', 'preview'],
+    ['tryout', 'tryout'],
+    ['publish', 'publish'],
+    ['profile', 'profile'],
+    ['gateway', 'gateway'],
+    ['system', 'system'],
+  ])(
+    'uses matching entry, source and note labels for %s',
+    async (scene, expected) => {
+      mockGetAdminOperationUserCredits.mockResolvedValue({
+        ...creditsResponse,
+        items: [
+          {
+            ...creditsResponse.items[0],
+            entry_type: 'consume',
+            source_type: 'usage',
+            display_entry_type: `${scene}_consume`,
+            display_source_type: scene,
+            note: '',
+            note_code: `${scene}_consume`,
+            amount: '-1',
+            usage_scene: scene,
+          },
+        ],
+      });
+      render(<AdminOperationUserDetailPage />);
+      expect(
+        await screen.findByText(
+          `module.operationsUser.detail.creditLedgerTypeLabels.${expected}_consume`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `module.operationsUser.detail.creditLedgerSourceLabels.${expected}`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `module.operationsUser.detail.creditLedgerNoteLabels.${expected}_consume`,
+        ),
+      ).toBeInTheDocument();
+    },
+  );
 
   test('renders consume context columns and opens course credit usage tab', async () => {
     mockGetAdminOperationUserCredits.mockResolvedValue({
@@ -676,7 +785,7 @@ describe('AdminOperationUserDetailPage', () => {
       expect(screen.getAllByText('Nick').length).toBeGreaterThan(0);
       expect(
         screen.getByText(
-          'module.operationsUser.detail.creditLedgerUsageSceneLabels.learning',
+          'module.operationsUser.detail.creditLedgerUsageSceneLabels.learn',
         ),
       ).toBeInTheDocument();
       expect(

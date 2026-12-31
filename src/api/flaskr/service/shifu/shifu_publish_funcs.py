@@ -34,7 +34,7 @@ from flaskr.service.learn.api import (
     normalize_live_ask_course_config,
 )
 from flaskr.service.metering import UsageContext
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_DEBUG
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PUBLISH
 from flaskr.service.shifu.consts import ASK_MODE_ENABLE
 from flaskr.service.shifu.models import (
     DraftOutlineItem,
@@ -739,10 +739,10 @@ def _get_summary(
             usage_context=UsageContext(
                 user_bid=user_id or "shifu-summary",
                 shifu_bid="",
-                usage_scene=BILL_USAGE_SCENE_DEBUG,
+                usage_scene=BILL_USAGE_SCENE_PUBLISH,
                 billable=0,
             ),
-            usage_scene=BILL_USAGE_SCENE_DEBUG,
+            usage_scene=BILL_USAGE_SCENE_PUBLISH,
             billable=0,
         )
         for chunk in response:

@@ -8,12 +8,13 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,  # noqa: F401 - public billing scene code
-    BILL_USAGE_SCENE_PREVIEW,  # noqa: F401 - public billing scene code
-    BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
+
+# Fixed key of the existing price catalog. This is a storage constraint on
+# credit_usage_rates and does not vary with the purpose recorded on bill_usage.
+SHARED_RATE_CATALOG_KEY = 1203
 
 BILLING_PRODUCT_TYPE_PLAN = 7111
 BILLING_PRODUCT_TYPE_TOPUP = 7112
@@ -571,7 +572,7 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
                 usage_type=BILL_USAGE_TYPE_LLM,
                 provider="*",
                 model="*",
-                usage_scene=BILL_USAGE_SCENE_PROD,
+                usage_scene=SHARED_RATE_CATALOG_KEY,
                 billing_metric=billing_metric,
                 unit_size=1000,
                 credits_per_unit=Decimal("0.0000000000"),
@@ -587,7 +588,7 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
             usage_type=BILL_USAGE_TYPE_TTS,
             provider="*",
             model="*",
-            usage_scene=BILL_USAGE_SCENE_PROD,
+            usage_scene=SHARED_RATE_CATALOG_KEY,
             billing_metric=BILLING_METRIC_TTS_REQUEST_COUNT,
             unit_size=1,
             credits_per_unit=Decimal("0.0000000000"),

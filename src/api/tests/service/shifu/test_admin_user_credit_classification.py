@@ -20,6 +20,7 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import CreditLedgerEntry
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
 )
@@ -110,9 +111,25 @@ from flaskr.service.shifu.admin_operations import (
             CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
             CREDIT_SOURCE_TYPE_USAGE,
             -10,
+            {"usage_scene": BILL_USAGE_SCENE_LEGACY_DEBUG},
+            "tryout_consume",
+            "tryout",
+        ),
+        (
+            CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+            CREDIT_SOURCE_TYPE_USAGE,
+            -10,
+            {"usage_scene": "debug"},
+            "tryout_consume",
+            "tryout",
+        ),
+        (
+            CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+            CREDIT_SOURCE_TYPE_USAGE,
+            -10,
             {"usage_scene": str(BILL_USAGE_SCENE_PROD)},
-            "learning_consume",
-            "learning",
+            "learn_consume",
+            "learn",
         ),
         (
             CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
@@ -252,13 +269,13 @@ def test_ledger_note_codes_preserve_checkout_reason_and_explicit_note_precedence
     ("service", "resolver", "value", "expected"),
     [
         (
-            credit_service,
+            course_usage_service,
             "_resolve_course_credit_usage_scene_filter",
             " PREVIEW ",
             "preview",
         ),
         (
-            credit_service,
+            course_usage_service,
             "_resolve_course_credit_usage_scene_filter",
             "unsupported",
             "",
@@ -318,9 +335,7 @@ def test_usage_group_keys_separate_scenes_and_modes_with_a_stable_ungrouped_fall
     None
 ):
     build = course_usage_service._build_course_credit_usage_group_key
-    assert (
-        build(" progress ", " learning ", " ask ", "usage") == "progress:learning:ask"
-    )
+    assert build(" progress ", " learning ", " ask ", "usage") == "progress:learn:ask"
     assert build("progress", "preview", "ask", "usage") == "progress:preview:ask"
     assert build("progress", "", "", "usage") == "progress"
     assert build("", "learning", "ask", " usage ") == "usage"
@@ -382,9 +397,11 @@ def test_usage_detail_prefers_recorded_segment_text_over_later_rendered_content(
 @pytest.mark.parametrize(
     ("scene", "expected"),
     [
-        (BILL_USAGE_SCENE_PROD, "learning"),
+        (BILL_USAGE_SCENE_PROD, "learn"),
         (BILL_USAGE_SCENE_PREVIEW, "preview"),
-        (0, ""),
+        (BILL_USAGE_SCENE_DEBUG, "debug"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, "tryout"),
+        (0, "tryout"),
     ],
 )
 def test_usage_dto_derives_scene_and_consumed_amount_from_the_record(

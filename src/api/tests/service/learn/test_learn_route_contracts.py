@@ -396,6 +396,44 @@ def test_generated_audio_route_admits_billing_and_serializes_provider_errors(
     assert production_admission.call_count == int(not preview)
 
 
+@pytest.mark.parametrize("mode", [None, "false", "true"])
+def test_editor_audio_keeps_permission_and_admission_for_selected_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    test_client: object,
+    feedback_course: object,
+    mode: str | None,
+) -> None:
+    course = feedback_course.bid
+    permission, production_admission, preview_admission = Mock(), Mock(), Mock()
+    stream = Mock(return_value=iter([{"type": "done"}]))
+    monkeypatch.setattr(routes, "is_builtin_demo_shifu", lambda *_: False)
+    monkeypatch.setattr(routes, "require_shifu_preview_permission", permission)
+    monkeypatch.setattr(routes, "admit_creator_usage", production_admission)
+    monkeypatch.setattr(routes, "admit_creator_preview_usage", preview_admission)
+    monkeypatch.setattr(routes, "stream_preview_tts_audio", stream)
+
+    response = test_client.post(
+        f"/api/learn/shifu/{course}/tts/preview",
+        query_string={} if mode is None else {"preview_mode": mode},
+        json={"text": "hello"},
+        headers={"Token": "test-token"},
+    )
+    assert response.mimetype == "text/event-stream"
+    assert "done" in response.get_data(as_text=True)
+    permission.assert_called_once_with(test_client.application, course, course)
+    assert stream.call_args.kwargs["preview_mode"] is (mode == "true")
+    if mode == "true":
+        preview_admission.assert_called_once_with(
+            test_client.application, shifu_bid=course
+        )
+        production_admission.assert_not_called()
+    else:
+        production_admission.assert_called_once_with(
+            test_client.application, shifu_bid=course
+        )
+        preview_admission.assert_not_called()
+
+
 @pytest.mark.parametrize("listen", [None, " true "])
 def test_runtime_route_normalizes_listen_and_learning_mode_before_streaming(
     monkeypatch: object, test_client: object, feedback_course: object, listen: object

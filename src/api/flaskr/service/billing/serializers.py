@@ -5,11 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
+    usage_scene_name,
 )
 from flaskr.util.datetime import now_utc
 
@@ -71,6 +70,7 @@ from .primitives import (
     credit_decimal_to_number,
     normalize_bid,
     normalize_json_object,
+    normalize_ledger_metadata,
     to_decimal,
 )
 from .queries import (
@@ -96,11 +96,6 @@ if TYPE_CHECKING:
         CreditWalletBucket,
     )
 
-_USAGE_SCENE_LABELS = {
-    BILL_USAGE_SCENE_DEBUG: "debug",
-    BILL_USAGE_SCENE_PREVIEW: "preview",
-    BILL_USAGE_SCENE_PROD: "production",
-}
 
 _USAGE_TYPE_LABELS = {
     BILL_USAGE_TYPE_LLM: "llm",
@@ -567,11 +562,27 @@ def serialize_ledger_entry(
         balance_after=credit_decimal_to_number(row.balance_after),
         expires_at=row.expires_at,
         consumable_from=row.consumable_from,
-        metadata=normalize_json_object(
-            row.metadata_json if metadata is None else metadata
-        ).to_metadata_json(),
+        metadata=(
+            normalize_ledger_metadata(row.metadata_json)
+            if metadata is None
+            else normalize_json_object(metadata).to_metadata_json()
+        ),
         created_at=row.created_at,
     )
+
+
+def daily_usage_scene_name(row: BillingDailyUsageMetric) -> str:
+    """Read pre-split gateway totals without rewriting the stored aggregate."""
+    # The daily job omits unowned usage. Among old production rows, only
+    # gateway LLM requests could have an owner without a course.
+    if (
+        row.usage_scene == BILL_USAGE_SCENE_LEARN
+        and row.usage_type == BILL_USAGE_TYPE_LLM
+        and not str(row.shifu_bid or "").strip()
+        and str(row.creator_bid or "").strip()
+    ):
+        return "gateway"
+    return usage_scene_name(row.usage_scene)
 
 
 def serialize_daily_usage_metric(
@@ -584,7 +595,7 @@ def serialize_daily_usage_metric(
         daily_usage_metric_bid=row.daily_usage_metric_bid,
         stat_date=row.stat_date,
         shifu_bid=row.shifu_bid,
-        usage_scene=_USAGE_SCENE_LABELS.get(row.usage_scene, "production"),
+        usage_scene=daily_usage_scene_name(row),
         usage_type=_USAGE_TYPE_LABELS.get(row.usage_type, "llm"),
         provider=str(row.provider or ""),
         model=str(row.model or ""),

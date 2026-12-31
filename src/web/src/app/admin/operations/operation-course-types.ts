@@ -1,3 +1,9 @@
+import type {
+  BillingUsageMode,
+  BillingUsageScene,
+  BillingUsageSceneValue,
+} from '@/types/billing';
+
 type LooseString = string & {};
 
 export type AdminOperationCourseItem = {
@@ -175,31 +181,23 @@ export type AdminOperationCourseUsersResponse = {
 };
 
 export type AdminOperationCourseCreditUsageMode =
-  | 'learn'
-  | 'listen'
-  | 'ask'
+  | BillingUsageMode
   | 'mixed'
   | LooseString;
 
 export type AdminOperationCourseCreditUsageView = 'grouped' | 'raw';
 
 export type AdminOperationCourseCreditUsageScene =
-  | 'learning'
-  | 'preview'
-  | 'debug'
+  | BillingUsageSceneValue
   | LooseString;
 
 export type AdminOperationCourseCreditUsageSceneFilter =
   | 'all'
-  | 'learning'
-  | 'preview'
-  | 'debug';
+  | BillingUsageScene;
 
 export type AdminOperationCourseCreditUsageModeFilter =
   | 'all'
-  | 'learn'
-  | 'listen'
-  | 'ask';
+  | BillingUsageMode;
 
 export type AdminOperationCourseCreditUsageFilters = {
   keyword: string;
@@ -244,6 +242,8 @@ export type AdminOperationCourseCreditUsageListResponse = {
 
 export type AdminOperationCourseCreditUsageDetailItem = {
   usage_bid: string;
+  usage_scene?: AdminOperationCourseCreditUsageScene;
+  usage_mode?: AdminOperationCourseCreditUsageMode;
   consumed_credits: number;
   input_tokens: number;
   output_tokens: number;

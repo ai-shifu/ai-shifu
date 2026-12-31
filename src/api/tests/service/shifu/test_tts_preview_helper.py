@@ -11,7 +11,7 @@ from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.billing.ownership import resolve_usage_creator_bid
 from flaskr.service.common.models import ERROR_CODE, AppError
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_DEBUG
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_TRYOUT
 from flaskr.service.shifu.models import DraftShifu
 from flaskr.service.shifu.tts_preview import build_tts_preview_response
 
@@ -33,7 +33,7 @@ def _split_hello(text: str, provider_name: str = "") -> list[str]:
 
 
 @pytest.mark.parametrize("is_creator", [True, False])
-def test_tts_preview_route_records_billable_debug_usage_and_summary(
+def test_tts_preview_route_records_billable_tryout_usage_and_summary(
     monkeypatch: object, test_client: object, is_creator: bool
 ) -> None:
     app = test_client.application
@@ -160,7 +160,6 @@ def test_tts_preview_route_records_billable_debug_usage_and_summary(
         {
             "creator_bid": "tts-course-owner",
             "shifu_bid": "tts-preview-course",
-            "usage_scene": BILL_USAGE_SCENE_DEBUG,
         }
     ]
     assert response.mimetype == "text/event-stream"
@@ -174,7 +173,7 @@ def test_tts_preview_route_records_billable_debug_usage_and_summary(
     for call in segment_calls:
         context = call["context"]
         assert context.user_bid == "preview-tts-user"
-        assert context.usage_scene == BILL_USAGE_SCENE_DEBUG
+        assert context.usage_scene == BILL_USAGE_SCENE_TRYOUT
         assert context.billable == 1
         assert call["kwargs"]["record_level"] == 1
         assert call["kwargs"]["parent_usage_bid"] == "usage-parent-1"
@@ -182,6 +181,7 @@ def test_tts_preview_route_records_billable_debug_usage_and_summary(
         assert call["kwargs"]["total"] == 8
 
     assert summary_call["kwargs"]["usage_bid"] == "usage-parent-1"
+    assert summary_call["context"].usage_scene == BILL_USAGE_SCENE_TRYOUT
     assert summary_call["context"].billable == 1
     assert summary_call["context"].shifu_bid == "tts-preview-course"
     assert resolve_usage_creator_bid(app, summary_call["context"]) == "tts-course-owner"

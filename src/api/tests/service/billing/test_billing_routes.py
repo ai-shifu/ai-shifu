@@ -75,6 +75,7 @@ from flaskr.service.billing.read_models import (
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
@@ -1466,7 +1467,7 @@ class TestBillingRoutes:
                 "daily_usage_metric_bid": "daily-usage-1",
                 "stat_date": "2026-04-06",
                 "shifu_bid": "shifu-1",
-                "usage_scene": "production",
+                "usage_scene": "learn",
                 "usage_type": "llm",
                 "provider": "openai",
                 "model": "gpt-4o-mini",
@@ -1507,10 +1508,7 @@ class TestBillingRoutes:
         assert ledger_payload["data"]["total"] == 2
         assert ledger_payload["data"]["page_count"] == 2
         assert ledger_payload["data"]["items"][0]["ledger_bid"] == "ledger-consume"
-        assert (
-            ledger_payload["data"]["items"][0]["metadata"]["usage_scene"]
-            == "production"
-        )
+        assert ledger_payload["data"]["items"][0]["metadata"]["usage_scene"] == "learn"
         assert (
             ledger_payload["data"]["items"][0]["metadata"]["course_name"]
             == "Published Course 1"
@@ -1837,8 +1835,12 @@ class TestBillingRoutes:
         assert activated_page.total == 3
         assert activated_page.items[0].ledger_bid == "ledger-reserved-renewal"
 
+    @pytest.mark.parametrize(
+        ("debug_code", "label"),
+        [(BILL_USAGE_SCENE_LEGACY_DEBUG, "tryout"), (BILL_USAGE_SCENE_DEBUG, "debug")],
+    )
     def test_build_billing_ledger_page_uses_draft_course_name_for_non_prod_usage(
-        self, billing_test_client: object
+        self, billing_test_client: object, debug_code: int, label: str
     ) -> None:
         app = billing_test_client.application
 
@@ -1880,7 +1882,7 @@ class TestBillingRoutes:
                         consumable_from=None,
                         metadata_json={
                             "usage_bid": "usage-debug",
-                            "usage_scene": BILL_USAGE_SCENE_DEBUG,
+                            "usage_scene": debug_code,
                         },
                         created_at=datetime(2026, 4, 6, 8, 0, 0),
                         updated_at=datetime(2026, 4, 6, 8, 0, 0),
@@ -1904,7 +1906,7 @@ class TestBillingRoutes:
                         user_bid="learner-1",
                         shifu_bid="shifu-1",
                         usage_type=BILL_USAGE_TYPE_LLM,
-                        usage_scene=BILL_USAGE_SCENE_DEBUG,
+                        usage_scene=debug_code,
                         provider="openai",
                         model="gpt-4o-mini",
                         input=0,
@@ -1924,7 +1926,7 @@ class TestBillingRoutes:
         assert items_by_bid["ledger-preview"].metadata["course_name"] == (
             "Draft Course 1"
         )
-        assert items_by_bid["ledger-debug"].metadata["usage_scene"] == "debug"
+        assert items_by_bid["ledger-debug"].metadata["usage_scene"] == label
         assert items_by_bid["ledger-debug"].metadata["course_name"] == (
             "Draft Course 1"
         )

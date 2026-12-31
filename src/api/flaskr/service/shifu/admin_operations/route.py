@@ -241,6 +241,23 @@ def _validate_datetime_range(
         raise_param_error(field_name)
 
 
+def _course_credit_usage_filters() -> dict[str, object]:
+    """Use the same inclusive usage window for groups and their detail pages."""
+    start_time = _parse_datetime_filter(
+        request.args.get("start_time", ""), field_name="start_time"
+    )
+    end_time = _parse_datetime_filter(
+        request.args.get("end_time", ""), field_name="end_time", is_end=True
+    )
+    _validate_datetime_range(start_time, end_time, field_name="start_time")
+    return {
+        "mode": request.args.get("mode", ""),
+        "usage_scene": request.args.get("usage_scene", ""),
+        "start_time": start_time,
+        "end_time": end_time,
+    }
+
+
 def _parse_boolean_query_param(
     raw_value: object,
     *,
@@ -2742,26 +2759,10 @@ def register_admin_operations_routes(
             default=20,
         )
         filters = {
+            **_course_credit_usage_filters(),
             "keyword": request.args.get("keyword", ""),
-            "mode": request.args.get("mode", ""),
-            "usage_scene": request.args.get("usage_scene", ""),
             "view": request.args.get("view", ""),
-            "start_time": _parse_datetime_filter(
-                request.args.get("start_time", ""),
-                field_name="start_time",
-                is_end=False,
-            ),
-            "end_time": _parse_datetime_filter(
-                request.args.get("end_time", ""),
-                field_name="end_time",
-                is_end=True,
-            ),
         }
-        _validate_datetime_range(
-            filters["start_time"],
-            filters["end_time"],
-            field_name="start_time",
-        )
         return make_common_response(
             get_operator_course_credit_usages(
                 app,
@@ -2782,6 +2783,17 @@ def register_admin_operations_routes(
         ---
         tags:
             - Shifu
+        parameters:
+            - name: start_time
+              in: query
+              type: string
+              required: false
+              description: Inclusive filter start time
+            - name: end_time
+              in: query
+              type: string
+              required: false
+              description: Inclusive filter end time
         """
         _require_operator()
         page_index = _parse_positive_query_int(
@@ -2801,10 +2813,9 @@ def register_admin_operations_routes(
                 page_index=page_index,
                 page_size=page_size,
                 filters={
+                    **_course_credit_usage_filters(),
                     "user_bid": request.args.get("user_bid", ""),
                     "outline_item_bid": request.args.get("outline_item_bid", ""),
-                    "usage_scene": request.args.get("usage_scene", ""),
-                    "mode": request.args.get("mode", ""),
                 },
             )
         )

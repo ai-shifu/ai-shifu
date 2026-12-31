@@ -34,7 +34,6 @@ class CreatorUsageAdmission:
     allowed: bool
     creator_bid: str
     shifu_bid: str
-    usage_scene: int | None
     wallet_available_credits: Decimal
     subscription_status: int | None
     priority_class: str
@@ -45,7 +44,6 @@ class CreatorUsageAdmission:
             "allowed": self.allowed,
             "creator_bid": self.creator_bid,
             "shifu_bid": self.shifu_bid,
-            "usage_scene": self.usage_scene,
             "wallet_available_credits": self.wallet_available_credits,
             "subscription_status": self.subscription_status,
             "priority_class": self.priority_class,
@@ -61,7 +59,6 @@ def admit_creator_usage(
     *,
     creator_bid: str = "",
     shifu_bid: str = "",
-    usage_scene: int | None = None,
 ) -> CreatorUsageAdmission:
     """Validate whether a creator-owned usage request may proceed."""
     normalized_creator_bid = _resolve_creator_bid(
@@ -77,7 +74,6 @@ def admit_creator_usage(
             allowed=True,
             creator_bid=normalized_creator_bid,
             shifu_bid=str(shifu_bid or "").strip(),
-            usage_scene=usage_scene,
             wallet_available_credits=_ZERO_CREDITS,
             subscription_status=None,
             priority_class="standard",
@@ -175,7 +171,6 @@ def admit_creator_usage(
             allowed=True,
             creator_bid=normalized_creator_bid,
             shifu_bid=str(shifu_bid or "").strip(),
-            usage_scene=usage_scene,
             wallet_available_credits=wallet_available_credits,
             subscription_status=getattr(subscription, "status", None),
             priority_class=entitlement_state.priority_class,

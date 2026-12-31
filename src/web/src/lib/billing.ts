@@ -15,9 +15,10 @@ import type {
   BillingTranslator,
   BillingTrialOffer,
   BillingTopupProduct,
-  BillingUsageScene,
+  BillingUsageSceneValue,
   BillingUsageType,
 } from '@/types/billing';
+import { normalizeUsageScene } from '@/lib/billing-usage';
 import { formatAdminUtcDateTime } from '@/lib/admin-date-time';
 
 // Passive reads surface failures in the page, so they skip the global toast.
@@ -155,12 +156,6 @@ const BILLING_LEDGER_ENTRY_KEYS: Record<BillingLedgerEntryType, string> = {
   adjustment: 'module.billing.ledger.entryType.adjustment',
   hold: 'module.billing.ledger.entryType.hold',
   release: 'module.billing.ledger.entryType.release',
-};
-
-const BILLING_USAGE_SCENE_KEYS: Record<BillingUsageScene, string> = {
-  debug: 'module.billing.ledger.usageScene.debug',
-  preview: 'module.billing.ledger.usageScene.preview',
-  production: 'module.billing.ledger.usageScene.production',
 };
 
 const BILLING_USAGE_TYPE_CODE_MAP: Record<number, BillingUsageType> = {
@@ -535,41 +530,25 @@ export function resolveBillingLedgerReasonLabel(
 
   if (item.source_type === 'usage') {
     const usageType = resolveBillingLedgerUsageType(item.metadata);
-    const usageScene = item.metadata?.usage_scene;
-    const usageSceneLabel = resolveBillingUsageSceneLabel(
-      t,
-      usageScene === 'preview' ? 'debug' : usageScene,
-    );
-    const courseName = String(item.metadata?.course_name || '').trim();
-    const userIdentify = String(item.metadata?.user_identify || '').trim();
-    const shouldShowUserIdentify = Boolean(
-      userIdentify &&
-      (usageScene === 'production' ||
-        usageScene === 'debug' ||
-        usageScene === 'preview'),
-    );
-
-    if (usageType === 'tts') {
-      const reasonParts = [t('module.billing.ledger.usageScene.tts')];
-
-      if (courseName) {
-        reasonParts.push(courseName);
-      }
-      if (shouldShowUserIdentify) {
-        reasonParts.push(userIdentify);
-      }
-      return reasonParts.join(' - ');
+    const scene = normalizeUsageScene(item.metadata?.usage_scene);
+    const reasonParts: string[] = [];
+    if (scene) {
+      reasonParts.push(resolveBillingUsageSceneLabel(t, scene));
     }
-
-    if (usageSceneLabel) {
-      const reasonParts = [usageSceneLabel];
-
-      if (courseName) {
-        reasonParts.push(courseName);
-      }
-      if (shouldShowUserIdentify) {
-        reasonParts.push(userIdentify);
-      }
+    if (usageType === 'tts') {
+      reasonParts.push(
+        scene === 'tryout'
+          ? t('module.billing.ledger.usageScene.audition')
+          : t('module.billing.ledger.usageScene.tts'),
+      );
+    } else if (usageType === 'llm' && scene === 'tryout') {
+      reasonParts.push(t('module.billing.ledger.usageScene.test_ask'));
+    }
+    if (reasonParts.length) {
+      const courseName = String(item.metadata?.course_name || '').trim();
+      const userIdentify = String(item.metadata?.user_identify || '').trim();
+      if (courseName) reasonParts.push(courseName);
+      if (scene && userIdentify) reasonParts.push(userIdentify);
       return reasonParts.join(' - ');
     }
   }
@@ -584,12 +563,10 @@ export function resolveBillingLedgerReasonLabel(
 
 export function resolveBillingUsageSceneLabel(
   t: BillingTranslator,
-  scene?: BillingUsageScene | null,
+  scene?: BillingUsageSceneValue | null,
 ): string {
-  if (!scene) {
-    return '';
-  }
-  return t(BILLING_USAGE_SCENE_KEYS[scene]);
+  const key = normalizeUsageScene(scene);
+  return key ? t(`module.billing.ledger.usageScene.${key}`) : '';
 }
 
 export function resolveBillingLedgerUsageType(
@@ -920,9 +897,16 @@ export function registerBillingTranslationUsage(t: BillingTranslator): void {
     t('module.billing.ledger.table.priority'),
     t('module.billing.ledger.table.source'),
     t('module.billing.ledger.table.status'),
-    t('module.billing.ledger.usageScene.debug'),
+    t('module.billing.ledger.usageScene.learn'),
     t('module.billing.ledger.usageScene.preview'),
-    t('module.billing.ledger.usageScene.production'),
+    t('module.billing.ledger.usageScene.debug'),
+    t('module.billing.ledger.usageScene.tryout'),
+    t('module.billing.ledger.usageScene.publish'),
+    t('module.billing.ledger.usageScene.profile'),
+    t('module.billing.ledger.usageScene.gateway'),
+    t('module.billing.ledger.usageScene.system'),
+    t('module.billing.ledger.usageScene.audition'),
+    t('module.billing.ledger.usageScene.test_ask'),
     t('module.billing.ledger.usageScene.tts'),
     t('module.billing.page.tabs.plans'),
     t('module.billing.sidebar.cta'),

@@ -52,6 +52,12 @@ from flaskr.i18n import _
 from flaskr.service.billing.consts import CREDIT_SOURCE_TYPE_USAGE
 from flaskr.service.billing.models import CreditLedgerEntry
 from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.metering.api import reporting_scene_expr
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
+    USAGE_SCENE_NAMES,
+    normalize_usage_scene,
+)
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.permissions import get_user_shifu_permissions
 from sqlalchemy import and_, bindparam, func, select
@@ -76,7 +82,7 @@ ERR_INVALID_LIMIT = "server.creatorAnalytics.invalidLimit"
 # Allowed enum values for the optional filters. Anything outside these sets
 # is rejected with ERR_INVALID_DSL so the caller learns about typos quickly
 # rather than getting a silently empty result set.
-_ALLOWED_USAGE_SCENES = frozenset({1201, 1202, 1203})
+_ALLOWED_USAGE_SCENES = frozenset({*USAGE_SCENE_NAMES, BILL_USAGE_SCENE_LEGACY_DEBUG})
 _ALLOWED_USAGE_TYPES = frozenset({1101, 1102})
 
 _DEFAULT_LIMIT = 100
@@ -322,7 +328,11 @@ def _where_clauses(params: _Params) -> list[ColumnElement[bool]]:
         next_day = next_day + timedelta(days=1)
         clauses.append(bu.c.created_at < bindparam("__end_at", value=next_day))
     if params.usage_scene:
-        clauses.append(bu.c.usage_scene.in_(list(params.usage_scene)))
+        clauses.append(
+            reporting_scene_expr(bu.c).in_(
+                [normalize_usage_scene(n) for n in params.usage_scene]
+            )
+        )
     if params.usage_type:
         clauses.append(bu.c.usage_type.in_(list(params.usage_type)))
     return clauses
@@ -340,7 +350,7 @@ def _build_detail_statement(params: _Params) -> Select:
             bu.c.progress_record_bid,
             bu.c.outline_item_bid,
             bu.c.usage_type,
-            bu.c.usage_scene,
+            reporting_scene_expr(bu.c).label("usage_scene"),
             bu.c.provider,
             bu.c.model,
             func.abs(cle.c.amount).label("credits"),

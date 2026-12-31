@@ -18,7 +18,7 @@ from flaskr.api.llm.model_selection import get_default_llm_model
 from flaskr.common.i18n_utils import resolve_markdownflow_output_language
 from flaskr.service.common.models import AppError, raise_error, raise_param_error
 from flaskr.service.metering.api import UsageContext
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROFILE
 from flaskr.service.profile.learner_profile import (
     check_text_content,
     normalize_learner_profile,
@@ -138,10 +138,10 @@ def optimize_learner_profile(
             generation_name=LEARNER_PROFILE_OPTIMIZATION_GENERATION_NAME,
             usage_context=UsageContext(
                 user_bid=user_id,
-                usage_scene=BILL_USAGE_SCENE_PROD,
+                usage_scene=BILL_USAGE_SCENE_PROFILE,
                 billable=0,
             ),
-            usage_scene=BILL_USAGE_SCENE_PROD,
+            usage_scene=BILL_USAGE_SCENE_PROFILE,
             billable=0,
             usage_metadata={
                 "feature": "learner_profile_optimization",

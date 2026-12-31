@@ -10,6 +10,7 @@ import {
 import AdminOperationCourseDetailPage from './page';
 
 const mockReplace = jest.fn();
+const mockTrackEvent = jest.fn();
 const mockPush = jest.fn();
 const mockGetAdminOperationCourseDetail = jest.fn();
 const mockGetAdminOperationCourseUsers = jest.fn();
@@ -81,6 +82,36 @@ jest.mock('@/api', () => ({
     getAdminOperationCourseChapterDetail: (...args: unknown[]) =>
       mockGetAdminOperationCourseChapterDetail(...args),
   },
+}));
+
+jest.mock('@/app/admin/components/AdminDateRangeFilter', () => ({
+  __esModule: true,
+  default: ({
+    startValue,
+    placeholder,
+    onChange,
+  }: {
+    startValue: string;
+    placeholder: string;
+    onChange: (range: { start: string; end: string }) => void;
+  }) => (
+    <button
+      type='button'
+      onClick={() =>
+        onChange(
+          startValue
+            ? { start: '', end: '' }
+            : { start: '2026-04-07', end: '2026-04-08' },
+        )
+      }
+    >
+      {placeholder}
+    </button>
+  ),
+}));
+
+jest.mock('@/hooks/use-tracking', () => ({
+  useTracking: () => ({ trackEvent: mockTrackEvent }),
 }));
 
 jest.mock('@/store', () => ({
@@ -372,6 +403,7 @@ describe('AdminOperationCourseDetailPage', () => {
 
   beforeEach(() => {
     mockReplace.mockReset();
+    mockTrackEvent.mockReset();
     mockPush.mockReset();
     mockBrowserTimeZone.mockReset();
     mockBrowserTimeZone.mockReturnValue('UTC');
@@ -896,7 +928,7 @@ describe('AdminOperationCourseDetailPage', () => {
     ).toBeInTheDocument();
     expect(
       screen.getAllByText(
-        'module.operationsCourse.detail.creditUsage.scenes.learning',
+        'module.operationsCourse.detail.creditUsage.scenes.learn',
       ).length,
     ).toBeGreaterThan(0);
     expect(
@@ -943,10 +975,25 @@ describe('AdminOperationCourseDetailPage', () => {
     });
   });
 
-  test('opens credit usage detail dialog from usage count', async () => {
+  test('opens usage details with the applied date range even after a draft change', async () => {
     render(<AdminOperationCourseDetailPage />);
 
     await openCreditUsageTab();
+
+    const datePicker = screen.getByRole('button', {
+      name: 'module.operationsCourse.detail.creditUsage.filters.timePlaceholder',
+    });
+    fireEvent.click(datePicker);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.order.filters.search' }),
+    );
+    const appliedDates = { start_time: '2026-04-07', end_time: '2026-04-08' };
+    await waitFor(() => {
+      expect(mockGetAdminOperationCourseCreditUsages).toHaveBeenCalledWith(
+        expect.objectContaining(appliedDates),
+      );
+    });
+    fireEvent.click(datePicker);
 
     const usageRow = (await screen.findByText('Lesson 1')).closest('tr');
     expect(usageRow).not.toBeNull();
@@ -965,8 +1012,9 @@ describe('AdminOperationCourseDetailPage', () => {
         page_size: 10,
         user_bid: 'student-1',
         outline_item_bid: 'lesson-1',
-        usage_scene: 'learning',
+        usage_scene: 'learn',
         mode: 'learn',
+        ...appliedDates,
       });
     });
 
@@ -984,57 +1032,103 @@ describe('AdminOperationCourseDetailPage', () => {
     expect(within(dialog).getByText('DeepSeek V4 A')).toBeInTheDocument();
   });
 
-  test('keeps zero values visible in listen usage details', async () => {
-    mockGetAdminOperationCourseCreditUsages.mockResolvedValueOnce({
-      view: 'grouped',
-      items: [
-        {
-          group_key: 'student-1:lesson-1:learning:listen',
-          usage_bid: 'usage-listen',
-          progress_record_bid: 'progress-1',
-          generated_block_bid: '',
+  test.each([
+    ['learning', 'listen', 'learn', 'listen'],
+    ['preview', 'audition', 'preview', 'audition'],
+    ['debug', 'listen', 'debug', 'listen'],
+    ['debug', 'audition', 'debug', 'audition'],
+    ['debug', 'learn', 'debug', 'learn'],
+    ['debug', 'ask', 'debug', 'ask'],
+    ['tryout', 'listen', 'tryout', 'audition'],
+    ['tryout', 'audition', 'tryout', 'audition'],
+    ['tryout', 'learn', 'tryout', 'test_ask'],
+    ['tryout', 'test_ask', 'tryout', 'test_ask'],
+  ])(
+    'uses the correct metrics and detail filters for %s / %s',
+    async (scene, mode, sceneKey, modeKey) => {
+      const isSpeech = modeKey === 'listen' || modeKey === 'audition';
+      const lesson =
+        sceneKey === 'learn' || (sceneKey === 'debug' && modeKey !== 'audition')
+          ? 'lesson-1'
+          : '';
+      const label = isSpeech ? 'Can Can 2.0' : 'Question model';
+      mockGetAdminOperationCourseCreditUsages.mockResolvedValueOnce({
+        view: 'grouped',
+        items: [
+          {
+            group_key: `student-1:${lesson}:${scene}:${mode}`,
+            usage_bid: `usage-${mode}`,
+            progress_record_bid: 'progress-1',
+            generated_block_bid: '',
+            user_bid: 'student-1',
+            mobile: '13900001234',
+            email: '',
+            nickname: 'Bob',
+            chapter_outline_item_bid: lesson ? 'chapter-1' : '',
+            chapter_title: lesson ? 'Chapter 1' : '',
+            lesson_outline_item_bid: lesson,
+            lesson_title: lesson ? 'Lesson 1' : '',
+            usage_scene: scene,
+            usage_mode: mode,
+            provider: 'volcengine',
+            model: isSpeech ? 'cancan-2.0' : 'question-model',
+            model_label: label,
+            usage_count: 1,
+            model_variant_count: 1,
+            consumed_credits: 2,
+            created_at: '2026-04-08T12:30:00Z',
+          },
+        ],
+        page: 1,
+        page_count: 1,
+        page_size: 20,
+        total: 1,
+      });
+
+      render(<AdminOperationCourseDetailPage />);
+
+      await openCreditUsageTab();
+
+      const usageRow = (await screen.findByText(label)).closest('tr');
+      expect(usageRow).toHaveTextContent(
+        `module.operationsCourse.detail.creditUsage.scenes.${sceneKey}`,
+      );
+      expect(usageRow).toHaveTextContent(
+        `module.operationsCourse.detail.creditUsage.modes.${modeKey}`,
+      );
+      fireEvent.click(
+        within(usageRow as HTMLElement).getByRole('button', {
+          name: 'module.operationsCourse.detail.creditUsage.details.openUsageDetails',
+        }),
+      );
+
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        await within(dialog).findByText(
+          isSpeech
+            ? 'module.operationsCourse.detail.creditUsage.details.table.ttsWordCount'
+            : 'module.operationsCourse.detail.creditUsage.details.table.inputTokens',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        mockGetAdminOperationCourseCreditUsageDetails,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
           user_bid: 'student-1',
-          mobile: '13900001234',
-          email: '',
-          nickname: 'Bob',
-          chapter_outline_item_bid: 'chapter-1',
-          chapter_title: 'Chapter 1',
-          lesson_outline_item_bid: 'lesson-1',
-          lesson_title: 'Lesson 1',
-          usage_scene: 'learning',
-          usage_mode: 'listen',
-          provider: 'volcengine',
-          model: 'cancan-2.0',
-          model_label: 'Can Can 2.0',
-          usage_count: 1,
-          model_variant_count: 1,
-          consumed_credits: 2,
-          created_at: '2026-04-08T12:30:00Z',
-        },
-      ],
-      page: 1,
-      page_count: 1,
-      page_size: 20,
-      total: 1,
-    });
-
-    render(<AdminOperationCourseDetailPage />);
-
-    await openCreditUsageTab();
-
-    const usageRow = (await screen.findByText('Lesson 1')).closest('tr');
-    expect(usageRow).not.toBeNull();
-    fireEvent.click(
-      within(usageRow as HTMLElement).getByRole('button', {
-        name: 'module.operationsCourse.detail.creditUsage.details.openUsageDetails',
-      }),
-    );
-
-    const dialog = await screen.findByRole('dialog');
-    await waitFor(() => {
-      expect(within(dialog).getAllByText('0').length).toBeGreaterThanOrEqual(2);
-    });
-  });
+          usage_scene: sceneKey,
+          mode: modeKey,
+          outline_item_bid: lesson,
+          start_time: '',
+          end_time: '',
+        }),
+      );
+      if (isSpeech) {
+        expect(within(dialog).getAllByText('0').length).toBeGreaterThanOrEqual(
+          2,
+        );
+      }
+    },
+  );
 
   test('formats course metrics and learning progress without grouping in Chinese locale', async () => {
     mockLanguage = 'zh-CN';
@@ -1248,6 +1342,7 @@ describe('AdminOperationCourseDetailPage', () => {
     await waitFor(() => {
       expect(mockReplace).toHaveBeenCalledWith('/admin');
     });
+    expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
   test('surfaces unknown chapter type values instead of mislabeling them', async () => {
@@ -1492,6 +1587,30 @@ describe('AdminOperationCourseDetailPage', () => {
     await openCreditUsageTab();
     mockGetAdminOperationCourseCreditUsages.mockClear();
 
+    for (const value of [
+      'learn',
+      'preview',
+      'debug',
+      'tryout',
+      'publish',
+      'profile',
+      'gateway',
+      'system',
+    ]) {
+      expect(
+        screen.getByRole('button', {
+          name: `module.operationsCourse.detail.creditUsage.scenes.${value}`,
+        }),
+      ).toBeInTheDocument();
+    }
+    for (const value of ['audition', 'test_ask', 'other']) {
+      expect(
+        screen.getByRole('button', {
+          name: `module.operationsCourse.detail.creditUsage.modes.${value}`,
+        }),
+      ).toBeInTheDocument();
+    }
+
     fireEvent.change(
       screen.getByPlaceholderText(
         'module.operationsCourse.detail.creditUsage.filters.userKeywordPlaceholderPhone',
@@ -1502,7 +1621,15 @@ describe('AdminOperationCourseDetailPage', () => {
         },
       },
     );
-
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsCourse.detail.creditUsage.modes.audition',
+      }),
+    );
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    mockTrackEvent.mockImplementationOnce(() => {
+      throw new Error('tracking unavailable');
+    });
     fireEvent.click(
       screen.getByRole('button', {
         name: 'module.operationsCourse.detail.creditUsage.scenes.preview',
@@ -1522,6 +1649,83 @@ describe('AdminOperationCourseDetailPage', () => {
         end_time: '',
       });
     });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_credit_usage_filter_applied',
+        { surface: 'course', usage_scene: 'preview', usage_mode: 'all' },
+      ],
+    ]);
+    const search = screen.getByRole('button', {
+      name: 'module.order.filters.search',
+    });
+    await waitFor(() => expect(search).toBeEnabled());
+    fireEvent.click(search);
+    await waitFor(() => {
+      expect(mockGetAdminOperationCourseCreditUsages).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          keyword: 'draft keyword',
+          usage_scene: 'preview',
+          mode: 'audition',
+        }),
+      );
+      expect(search).toBeEnabled();
+    });
+    expect(mockTrackEvent).toHaveBeenLastCalledWith(
+      'operator_credit_usage_filter_applied',
+      { surface: 'course', usage_scene: 'preview', usage_mode: 'audition' },
+    );
+    fireEvent.click(search);
+    await waitFor(() => expect(search).toBeEnabled());
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+  });
+
+  test('applies and tracks the editor debug scene separately from tryouts', async () => {
+    render(<AdminOperationCourseDetailPage />);
+    await openCreditUsageTab();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsCourse.detail.creditUsage.scenes.debug',
+      }),
+    );
+    await waitFor(() => {
+      expect(mockGetAdminOperationCourseCreditUsages).toHaveBeenLastCalledWith(
+        expect.objectContaining({ usage_scene: 'debug', mode: '' }),
+      );
+    });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_credit_usage_filter_applied',
+        { surface: 'course', usage_scene: 'debug', usage_mode: 'all' },
+      ],
+    ]);
+  });
+
+  test('counts a new filter application after clearing or resetting, without counting the clear', async () => {
+    render(<AdminOperationCourseDetailPage />);
+    await openCreditUsageTab();
+    const gateway = screen.getByRole('button', {
+      name: 'module.operationsCourse.detail.creditUsage.scenes.gateway',
+    });
+    fireEvent.click(gateway);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsCourse.detail.creditUsage.filters.sceneAll',
+      }),
+    );
+    fireEvent.click(gateway);
+    const reset = screen.getByRole('button', {
+      name: 'module.order.filters.reset',
+    });
+    await waitFor(() => expect(reset).toBeEnabled());
+    fireEvent.click(reset);
+    fireEvent.click(gateway);
+    await waitFor(() => expect(reset).toBeEnabled());
+    expect(mockTrackEvent.mock.calls).toEqual(
+      Array(3).fill([
+        'operator_credit_usage_filter_applied',
+        { surface: 'course', usage_scene: 'gateway', usage_mode: 'all' },
+      ]),
+    );
   });
 
   test('requests the selected page when course user pagination changes', async () => {

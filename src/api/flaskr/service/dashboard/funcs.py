@@ -50,8 +50,9 @@ from flaskr.service.learn.models import (
     LearnLessonFeedback,
     LearnProgressRecord,
 )
+from flaskr.service.metering.api import reporting_scene_expr
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
@@ -1938,7 +1939,8 @@ def _build_dashboard_learning_mode_metrics(
             BillUsageRecord.billable == 1,
             BillUsageRecord.status == 0,
             BillUsageRecord.record_level == 0,
-            BillUsageRecord.usage_scene == BILL_USAGE_SCENE_PROD,
+            BillUsageRecord.usage_scene == BILL_USAGE_SCENE_LEARN,
+            reporting_scene_expr(BillUsageRecord) == BILL_USAGE_SCENE_LEARN,
             BillUsageRecord.usage_type.in_((BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS)),
         )
         .group_by(inferred_learning_mode_expr)

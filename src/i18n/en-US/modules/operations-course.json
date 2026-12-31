@@ -172,10 +172,10 @@
         "title": "Credit Usage Details"
       },
       "filters": {
-        "mode": "Usage mode",
+        "mode": "Usage Mode",
         "modeAll": "All",
         "reset": "Reset",
-        "scene": "Usage type",
+        "scene": "Usage Scene",
         "sceneAll": "All",
         "time": "Time",
         "timePlaceholder": "Start time ~ End time",
@@ -188,16 +188,24 @@
       },
       "modes": {
         "ask": "Ask",
+        "audition": "Voice test",
         "learn": "Read",
         "listen": "Listen",
         "mixed": "Mixed",
+        "other": "Other",
+        "test_ask": "Test question",
         "unknown": "Unknown mode"
       },
       "scenes": {
         "debug": "Debug",
-        "learning": "Learning",
+        "gateway": "Gateway",
+        "learn": "Learning",
         "preview": "Preview",
-        "unknown": "Unknown type"
+        "profile": "Profile",
+        "publish": "Publishing",
+        "system": "System",
+        "tryout": "Tryout",
+        "unknown": "Unknown context"
       },
       "table": {
         "chapter": "Chapter",
@@ -208,7 +216,7 @@
         "mode": "Usage Mode",
         "model": "Model",
         "nickname": "Nickname",
-        "scene": "Usage Type",
+        "scene": "Usage Scene",
         "usageCount": "Usage Count"
       },
       "title": "Credit Usage"

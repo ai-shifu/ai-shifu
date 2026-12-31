@@ -32,11 +32,11 @@ from flaskr.service.billing.consts import (
 )
 from flaskr.service.billing.models import BillingOrder, CreditLedgerEntry
 from flaskr.service.common.models import raise_param_error
+from flaskr.service.metering.api import reporting_scene_expr
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
-    BILL_USAGE_TYPE_TTS,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
+    USAGE_SCENE_NAMES,
+    stored_usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_dtos_users import (
@@ -53,19 +53,18 @@ from flaskr.service.shifu.admin_dtos_users import (
     AdminOperationUserReferralRewardSummaryDTO,
 )
 from flaskr.service.shifu.admin_operations.courses_credit_usage import (
+    _TTS_TYPES,
+    _build_course_credit_usage_scene_filter,
     _build_latest_bill_usage_record_subquery,
+    _course_credit_usage_mode_expr,
+    _resolve_course_credit_usage_mode_filter,
+    _resolve_course_credit_usage_scene_filter,
 )
 from flaskr.service.shifu.admin_operations.courses_listing import (
     _build_latest_billing_order_subquery,
     _build_operator_course_query_filter,
 )
 from flaskr.service.shifu.admin_shared import (
-    COURSE_CREDIT_USAGE_MODE_ASK,
-    COURSE_CREDIT_USAGE_MODE_LEARN,
-    COURSE_CREDIT_USAGE_MODE_LISTEN,
-    COURSE_CREDIT_USAGE_SCENE_DEBUG,
-    COURSE_CREDIT_USAGE_SCENE_LEARNING,
-    COURSE_CREDIT_USAGE_SCENE_PREVIEW,
     OPERATOR_USER_CREDIT_FILTER_GRANT_SOURCE_ALL,
     OPERATOR_USER_CREDIT_FILTER_GRANT_SOURCE_MANUAL,
     OPERATOR_USER_CREDIT_FILTER_GRANT_SOURCE_TOPUP,
@@ -85,8 +84,6 @@ from flaskr.service.shifu.admin_shared import (
 )
 from flaskr.service.shifu.admin_user_credits import (
     _allocate_usage_detail_credits,
-    _build_course_credit_usage_ask_filter,
-    _build_course_credit_usage_learn_filter,
     _build_operator_user_credit_ledger_item,
     _build_operator_user_credit_summary,
     _collect_operator_user_credit_order_source_bids,
@@ -99,8 +96,6 @@ from flaskr.service.shifu.admin_user_credits import (
     _load_operator_user_credit_usage_main_row,
     _load_operator_user_credit_usage_owner_ledger_rows,
     _load_operator_user_credit_usage_segment_rows,
-    _resolve_course_credit_usage_mode_filter,
-    _resolve_course_credit_usage_scene_filter,
     _resolve_operator_user_credit_grant_source_filter,
     _resolve_operator_user_credit_type_filter,
     _resolve_operator_user_credit_usage_context,
@@ -373,6 +368,25 @@ def grant_operator_user_package(
         )
 
 
+def _ledger_scene_filter(scene: str) -> object:
+    """Filter standalone ledger metadata by numeric codes and older wire names."""
+    values = (
+        *USAGE_SCENE_NAMES,
+        *USAGE_SCENE_NAMES.values(),
+        BILL_USAGE_SCENE_LEGACY_DEBUG,
+        0,
+        1,
+        2,
+        "learning",
+        "production",
+    )
+    aliases = [
+        str(value) for value in values if stored_usage_scene_name(value) == scene
+    ]
+    raw = CreditLedgerEntry.metadata_json["usage_scene"].as_string()
+    return db.func.lower(db.func.trim(raw)).in_(aliases)
+
+
 def get_operator_user_credits(
     app: Flask,
     *,
@@ -556,10 +570,20 @@ def get_operator_user_credits(
                 usage_bids=consume_source_bids
             )
             usage_row = aliased(BillUsageRecord)
+            # A scene-only filter can still match a retained ledger snapshot.
+            # Course and mode require a matching usage record.
+            snapshot_fallback = (
+                not resolved_course_query and not has_consume_usage_filter
+            )
             query = query.join(
                 latest_usage_subquery,
                 latest_usage_subquery.c.usage_bid == CreditLedgerEntry.source_bid,
-            ).join(usage_row, usage_row.id == latest_usage_subquery.c.max_id)
+                isouter=snapshot_fallback,
+            ).join(
+                usage_row,
+                usage_row.id == latest_usage_subquery.c.max_id,
+                isouter=snapshot_fallback,
+            )
             if resolved_course_query:
                 course_query_filter = _build_operator_course_query_filter(
                     usage_row.shifu_bid,
@@ -568,27 +592,22 @@ def get_operator_user_credits(
                 if course_query_filter is not None:
                     query = query.filter(course_query_filter)
 
-            if usage_scene == COURSE_CREDIT_USAGE_SCENE_LEARNING:
-                query = query.filter(usage_row.usage_scene == BILL_USAGE_SCENE_PROD)
-            elif usage_scene == COURSE_CREDIT_USAGE_SCENE_PREVIEW:
-                query = query.filter(usage_row.usage_scene == BILL_USAGE_SCENE_PREVIEW)
-            elif usage_scene == COURSE_CREDIT_USAGE_SCENE_DEBUG:
-                query = query.filter(usage_row.usage_scene == BILL_USAGE_SCENE_DEBUG)
-
-            generation_name_expr = db.func.lower(
-                usage_row.extra["generation_name"].as_string()
+            scene_filter = _build_course_credit_usage_scene_filter(
+                usage_scene, usage_row
             )
-            if usage_mode == COURSE_CREDIT_USAGE_MODE_LISTEN:
-                query = query.filter(usage_row.usage_type == BILL_USAGE_TYPE_TTS)
-            elif usage_mode == COURSE_CREDIT_USAGE_MODE_ASK:
+            if scene_filter is not None:
+                if snapshot_fallback:
+                    scene_filter = or_(
+                        scene_filter,
+                        and_(usage_row.id.is_(None), _ledger_scene_filter(usage_scene)),
+                    )
+                query = query.filter(scene_filter)
+            if has_consume_usage_filter:
                 query = query.filter(
-                    usage_row.usage_type != BILL_USAGE_TYPE_TTS,
-                    _build_course_credit_usage_ask_filter(generation_name_expr),
-                )
-            elif usage_mode == COURSE_CREDIT_USAGE_MODE_LEARN:
-                query = query.filter(
-                    usage_row.usage_type != BILL_USAGE_TYPE_TTS,
-                    _build_course_credit_usage_learn_filter(generation_name_expr),
+                    _course_credit_usage_mode_expr(
+                        usage_row, reporting_scene_expr(usage_row)
+                    )
+                    == usage_mode
                 )
 
         order_by_query = query.order_by(
@@ -682,7 +701,7 @@ def get_operator_user_credit_usage_detail(
                     getattr(main_usage_row, "generated_block_bid", "") or ""
                 ),
             )
-            if int(getattr(main_usage_row, "usage_type", 0) or 0) == BILL_USAGE_TYPE_TTS
+            if int(getattr(main_usage_row, "usage_type", 0) or 0) in _TTS_TYPES
             else {}
         )
         allocated_credit_map = _allocate_usage_detail_credits(
@@ -712,7 +731,7 @@ def get_operator_user_credit_usage_detail(
                 duration_ms=int(getattr(row, "duration_ms", 0) or 0),
                 segment_count=(
                     total_segment_count
-                    if int(getattr(row, "usage_type", 0) or 0) == BILL_USAGE_TYPE_TTS
+                    if int(getattr(row, "usage_type", 0) or 0) in _TTS_TYPES
                     else int(getattr(row, "segment_count", 0) or 0)
                 ),
             )

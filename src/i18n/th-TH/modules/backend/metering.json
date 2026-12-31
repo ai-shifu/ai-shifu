@@ -2,8 +2,13 @@
   "__namespace__": "server.metering",
   "__flat__": {
     "usageSceneDebug": "ดีบัก",
-    "usageScenePreview": "ตัวอย่าง",
-    "usageSceneProduction": "ใช้งานจริง",
+    "usageSceneGateway": "เกตเวย์",
+    "usageSceneLearn": "การเรียน",
+    "usageScenePreview": "ดูตัวอย่าง",
+    "usageSceneProfile": "โปรไฟล์",
+    "usageScenePublish": "เผยแพร่",
+    "usageSceneSystem": "ระบบ",
+    "usageSceneTryout": "ทดลองใช้",
     "usageTypeLlm": "LLM",
     "usageTypeTts": "TTS"
   }

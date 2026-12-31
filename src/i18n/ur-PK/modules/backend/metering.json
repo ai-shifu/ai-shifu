@@ -2,8 +2,13 @@
   "__namespace__": "server.metering",
   "__flat__": {
     "usageSceneDebug": "ڈیبگنگ",
+    "usageSceneGateway": "گیٹ وے",
+    "usageSceneLearn": "سیکھنا",
     "usageScenePreview": "پیش نظارہ",
-    "usageSceneProduction": "پروڈکشن",
+    "usageSceneProfile": "پروفائل",
+    "usageScenePublish": "اشاعت",
+    "usageSceneSystem": "سسٹم",
+    "usageSceneTryout": "آزمائش",
     "usageTypeLlm": "LLM",
     "usageTypeTts": "TTS"
   }

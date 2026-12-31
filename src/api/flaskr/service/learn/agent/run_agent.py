@@ -111,7 +111,11 @@ from flaskr.service.memory.api import (
     load_memory,
     stage_memory,
 )
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PREVIEW
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_PREVIEW,
+)
 from flaskr.service.order.consts import (
     LEARN_STATUS_IN_PROGRESS,
     LEARN_STATUS_LOCKED,
@@ -129,6 +133,15 @@ if TYPE_CHECKING:
     from flaskr.service.learn.agent.debug_session import DebugSessionStore
     from flaskr.service.learn.agent.langfuse_tracing import CourseTrace
     from flaskr.service.learn.agent.lesson_source import ResolvedLessonSource
+
+
+def lesson_usage_scene(
+    *, preview_mode: bool, debug_store: DebugSessionStore | None
+) -> int:
+    """Classify model and voice usage without changing how the lesson runs."""
+    if debug_store is not None:
+        return BILL_USAGE_SCENE_DEBUG
+    return BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_LEARN
 
 
 def learner_values(user_input: str | dict | None) -> list[str]:
@@ -654,7 +667,9 @@ def run_agent_lesson(
                 progress_record_bid=progress_record_bid,
                 user_bid=user_bid,
                 generated_block_bid=generated_block_bid,
-                usage_scene=BILL_USAGE_SCENE_PREVIEW if preview_mode else None,
+                usage_scene=lesson_usage_scene(
+                    preview_mode=preview_mode, debug_store=debug_store
+                ),
                 **(
                     {}
                     if lesson_version is None

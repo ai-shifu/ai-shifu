@@ -45,7 +45,7 @@ from flaskr.service.learn.learn_dtos import (
     RunMarkdownFlowDTO,
 )
 from flaskr.service.metering import UsageContext
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_LEARN
 from flaskr.service.tts import (
     has_speakable_text,
     preprocess_for_tts,
@@ -301,7 +301,7 @@ class StreamingTTSProcessor:
         stream_element_number: int | None = None,
         stream_element_type: str | None = None,
         av_contract: dict[str, object] | None = None,
-        usage_scene: int = BILL_USAGE_SCENE_PROD,
+        usage_scene: int = BILL_USAGE_SCENE_LEARN,
         learning_mode: str = "",
     ) -> None:
         """Initialize configuration and buffered synthesis state for one TTS block.
@@ -1373,7 +1373,7 @@ class AVStreamingTTSProcessor:
         max_segment_chars: int = 300,
         tts_provider: str = "",
         tts_model: str = "",
-        usage_scene: int = BILL_USAGE_SCENE_PROD,
+        usage_scene: int = BILL_USAGE_SCENE_LEARN,
         element_index_offset: int = 0,
         learning_mode: str = "",
     ) -> None:

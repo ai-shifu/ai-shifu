@@ -30,7 +30,11 @@ from flaskr.service.billing.models import (
     CreditWalletBucket,
 )
 from flaskr.service.common.models import AppError
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_GATEWAY,
+    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_TYPE_LLM,
+)
 from flaskr.service.metering.models import BillUsageRecord
 
 
@@ -129,7 +133,12 @@ def _prepare(app: Flask, key: str = "request-1") -> runtime.GatewayChatRequest:
             "messages": [{"role": "user", "content": "hello"}],
             "max_tokens": 4096,
             "shifu_bid": "untrusted-course",
-            "usage_metadata": {"billing_source": "untrusted"},
+            "billing_payer": "course",
+            "creator_bid": "untrusted-account",
+            "usage_metadata": {
+                "billing_source": "untrusted",
+                "billing_payer": "course",
+            },
         },
     )
 
@@ -196,7 +205,9 @@ def test_gateway_records_then_existing_worker_charges_account_without_holds(
     assert len(record.request_id) <= BillUsageRecord.request_id.type.length
     assert record.user_bid == "gateway-user"
     assert not record.shifu_bid
+    assert record.usage_scene == BILL_USAGE_SCENE_GATEWAY
     assert record.extra["billing_source"] == "model_gateway"
+    assert record.extra["billing_payer"] == "account"
     assert queued == [record.usage_bid]
 
     result = settlement.settle_bill_usage(
@@ -381,6 +392,7 @@ def test_failed_gateway_usage_is_not_queued_or_charged(
         usage_metadata=None,
     )
     record = BillUsageRecord.query.one()
+    assert record.usage_scene == BILL_USAGE_SCENE_GATEWAY
     assert record.billable == 0
     enqueue.assert_not_called()
     settlement.settle_bill_usage(gateway_billing_app, usage_bid=record.usage_bid)

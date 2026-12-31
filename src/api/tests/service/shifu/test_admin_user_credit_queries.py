@@ -30,8 +30,15 @@ from flaskr.service.learn.models import (
 )
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_GATEWAY,
+    BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_PROFILE,
+    BILL_USAGE_SCENE_PUBLISH,
+    BILL_USAGE_SCENE_SYSTEM,
+    BILL_USAGE_SCENE_TRYOUT,
     BILL_USAGE_TYPE_LLM,
     BILL_USAGE_TYPE_TTS,
 )
@@ -248,7 +255,7 @@ def test_credit_usage_keyword_limits_results_to_matching_account(
 def test_usage_context_survives_a_removed_course_without_leaking_other_course_titles(
     usage_scope: dict,
 ) -> None:
-    usage = _usage(usage_scope, usage_scene=BILL_USAGE_SCENE_DEBUG)
+    usage = _usage(usage_scope, usage_scene=BILL_USAGE_SCENE_LEGACY_DEBUG)
     ledger = CreditLedgerEntry(
         entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
         source_type=CREDIT_SOURCE_TYPE_USAGE,
@@ -257,7 +264,7 @@ def test_usage_context_survives_a_removed_course_without_leaking_other_course_ti
     result = credit_service._load_operator_user_credit_usage_context_map([ledger])
     assert result[usage.usage_bid]["course_bid"] == usage_scope["shifu_bid"]
     assert result[usage.usage_bid]["course_name"] == ""
-    assert result[usage.usage_bid]["usage_scene"] == "debug"
+    assert result[usage.usage_bid]["usage_scene"] == "tryout"
 
 
 def test_empty_usage_identifiers_do_not_run_unscoped_queries() -> None:
@@ -413,12 +420,56 @@ def test_usage_mode_filters_classify_provider_requests_in_database(
     assert {row.usage_bid for row in result.all()} == expected
 
 
+def test_scene_and_mode_filters_match_displayed_values_for_old_and_current_usage(
+    usage_scope: dict,
+) -> None:
+    llm, tts = BILL_USAGE_TYPE_LLM, BILL_USAGE_TYPE_TTS
+    definitions = [
+        (BILL_USAGE_SCENE_LEARN, llm, "lessonXask/item", "learn", "learn"),
+        (BILL_USAGE_SCENE_PREVIEW, llm, " LESSON_ASK/item ", "preview", "ask"),
+        (1, 2, "lesson_ask/item", "preview", "listen"),
+        (BILL_USAGE_SCENE_TRYOUT, tts, "", "tryout", "audition"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, 1, "", "tryout", "test_ask"),
+        (BILL_USAGE_SCENE_DEBUG, llm, "lesson_preview/run", "debug", "learn"),
+        (BILL_USAGE_SCENE_DEBUG, llm, "lesson_preview_ask/item", "debug", "ask"),
+        (BILL_USAGE_SCENE_DEBUG, tts, "", "debug", "listen"),
+        (BILL_USAGE_SCENE_PUBLISH, llm, "", "publish", "other"),
+        (BILL_USAGE_SCENE_PROFILE, llm, "", "profile", "other"),
+        (BILL_USAGE_SCENE_GATEWAY, tts, "lesson_ask/item", "gateway", "other"),
+        (BILL_USAGE_SCENE_SYSTEM, llm, "", "system", "other"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, llm, "questionnaire", "profile", "other"),
+        (BILL_USAGE_SCENE_LEARN, llm, "agent_model_probe", "system", "other"),
+    ]
+    groups: dict[tuple[str, str], set[str]] = {}
+    for code, usage_type, generation, scene, mode in definitions:
+        row = _usage(
+            usage_scope,
+            usage_scene=code,
+            usage_type=usage_type,
+            extra={"generation_name": generation},
+        )
+        assert course_usage_service._resolve_course_credit_usage_scene(row) == scene
+        assert course_usage_service._resolve_course_credit_usage_mode(row) == mode
+        groups.setdefault((scene, mode), set()).add(row.usage_bid)
+
+    query = BillUsageRecord.query.filter_by(shifu_bid=usage_scope["shifu_bid"])
+    for (scene, mode), expected in groups.items():
+        selected = course_usage_service._apply_course_credit_usage_filters(
+            query, {"usage_scene": scene, "mode": mode}
+        )
+        assert {row.usage_bid for row in selected.all()} == expected
+
+
 @pytest.mark.parametrize(
     ("scene", "scene_id"),
     [
         ("learning", BILL_USAGE_SCENE_PROD),
         ("preview", BILL_USAGE_SCENE_PREVIEW),
         ("debug", BILL_USAGE_SCENE_DEBUG),
+        ("tryout", BILL_USAGE_SCENE_LEGACY_DEBUG),
+        ("tryout", 0),
+        ("production", BILL_USAGE_SCENE_PROD),
+        ("learn", BILL_USAGE_SCENE_PROD),
     ],
 )
 def test_usage_scene_and_time_filters_bound_the_selected_window(
@@ -427,7 +478,7 @@ def test_usage_scene_and_time_filters_bound_the_selected_window(
     now = now_utc()
     target = _usage(usage_scope, usage_scene=scene_id, created_at=now)
     _usage(usage_scope, usage_scene=scene_id, created_at=now - timedelta(days=3))
-    _usage(usage_scope, usage_scene=0, created_at=now)
+    _usage(usage_scope, usage_scene=999, created_at=now)
     query = BillUsageRecord.query.filter_by(shifu_bid=usage_scope["shifu_bid"])
     result = course_usage_service._apply_course_credit_usage_filters(
         query,
@@ -503,7 +554,7 @@ def test_usage_dtos_preserve_caller_overrides_and_nonnegative_counts(
 ) -> None:
     row = _usage(
         usage_scope,
-        usage_scene=BILL_USAGE_SCENE_DEBUG,
+        usage_scene=BILL_USAGE_SCENE_LEGACY_DEBUG,
         provider="provider",
         model="model",
         input=7,
@@ -528,7 +579,7 @@ def test_usage_dtos_preserve_caller_overrides_and_nonnegative_counts(
     assert item.usage_count == 1
     assert item.model_variant_count == 0
     assert item.consumed_credits == 2.5
-    assert item.usage_scene == "debug"
+    assert item.usage_scene == "tryout"
     detail = course_usage_service._build_operator_course_credit_usage_detail_item(
         row,
         -3,

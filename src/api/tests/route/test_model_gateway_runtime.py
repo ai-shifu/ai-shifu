@@ -75,14 +75,14 @@ def test_prepare_gateway_request_uses_admission_not_reservation(
             "stream": stream,
             "temperature": 0.2,
             "billing_source": "untrusted",
+            "billing_payer": "course",
+            "usage_metadata": {"billing_payer": "course"},
         },
     )
     assert gateway_request.input_tokens == 12
     assert len(gateway_request.request_id) == 36
     assert gateway_request.provider_options == {"max_tokens": 4096, "temperature": 0.2}
-    assert admitted == [
-        {"creator_bid": "user-1", "usage_scene": runtime.BILL_USAGE_SCENE_PROD}
-    ]
+    assert admitted == [{"creator_bid": "user-1"}]
     assert claimed == [("user-1", gateway_request.request_id)]
     assert not hasattr(gateway_request, "reservation_bid")
 

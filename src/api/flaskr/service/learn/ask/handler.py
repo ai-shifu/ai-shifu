@@ -67,8 +67,8 @@ from flaskr.service.learn.utils_v2 import (
 )
 from flaskr.service.metering import UsageContext
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
 )
 from flaskr.service.shifu.ask_provider_registry import get_effective_ask_provider_config
 from flaskr.service.shifu.consts import (
@@ -277,7 +277,7 @@ def handle_input_ask(
         # text fallback history turn.
         raise_param_error("ask_model")
 
-    usage_scene = BILL_USAGE_SCENE_PREVIEW if is_preview else BILL_USAGE_SCENE_PROD
+    usage_scene = BILL_USAGE_SCENE_PREVIEW if is_preview else BILL_USAGE_SCENE_LEARN
     learning_mode = getattr(context, "_learning_mode", None)
     if learning_mode not in {"read", "listen", "classroom"}:
         learning_mode = "listen" if getattr(context, "_listen", False) else "read"

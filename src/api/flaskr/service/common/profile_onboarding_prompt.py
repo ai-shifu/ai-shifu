@@ -17,7 +17,7 @@ from flaskr.api.llm.model_selection import get_default_llm_model
 from flaskr.i18n import get_locale_labels
 from flaskr.service.common.models import raise_error
 from flaskr.service.metering.api import UsageContext
-from flaskr.service.metering.consts import BILL_USAGE_SCENE_DEBUG
+from flaskr.service.metering.consts import BILL_USAGE_SCENE_SYSTEM
 from flaskr.util.prompt_loader import load_prompt_template
 
 if TYPE_CHECKING:
@@ -162,8 +162,8 @@ def compile_profile_onboarding_assistant_prompt(app: Flask, document: str) -> st
             temperature=0,
             timeout=120,
             max_tokens=8192,
-            usage_context=UsageContext(usage_scene=BILL_USAGE_SCENE_DEBUG, billable=0),
-            usage_scene=BILL_USAGE_SCENE_DEBUG,
+            usage_context=UsageContext(usage_scene=BILL_USAGE_SCENE_SYSTEM, billable=0),
+            usage_scene=BILL_USAGE_SCENE_SYSTEM,
             billable=0,
         )
         parts: list[str] = []
@@ -239,8 +239,8 @@ def localize_profile_onboarding_assistant_prompt(
             temperature=0,
             timeout=120,
             max_tokens=16384,
-            usage_context=UsageContext(usage_scene=BILL_USAGE_SCENE_DEBUG, billable=0),
-            usage_scene=BILL_USAGE_SCENE_DEBUG,
+            usage_context=UsageContext(usage_scene=BILL_USAGE_SCENE_SYSTEM, billable=0),
+            usage_scene=BILL_USAGE_SCENE_SYSTEM,
             billable=0,
         )
         parts: list[str] = []

@@ -15,6 +15,7 @@ from flaskr.service.billing.models import CreditLedgerEntry
 from flaskr.service.common.models import AppError
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
@@ -266,7 +267,8 @@ def test_usage_revision_queries_ignore_deleted_rows_and_scope_latest_parent_to_u
 @pytest.mark.parametrize(
     ("scene", "expected_scene"),
     [
-        (BILL_USAGE_SCENE_PROD, "learning"),
+        (BILL_USAGE_SCENE_PROD, "learn"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, "tryout"),
         (BILL_USAGE_SCENE_DEBUG, "debug"),
         (BILL_USAGE_SCENE_PREVIEW, "preview"),
     ],
@@ -316,6 +318,13 @@ def test_course_metering_query_only_counts_active_billable_consumption_for_reque
         ("", {}),
         ("course", {}),
         ("course", {"user_bid": "learner"}),
+        ("course", {"user_bid": "learner", "usage_scene": "all"}),
+        ("course", {"user_bid": "learner", "usage_scene": "preview"}),
+        ("course", {"user_bid": "learner", "usage_scene": "debug"}),
+        ("course", {"user_bid": "learner", "usage_scene": "debug", "mode": "ask"}),
+        ("course", {"usage_scene": "debug", "mode": "audition"}),
+        ("course", {"user_bid": "learner", "usage_scene": "production"}),
+        ("course", {"usage_scene": "tryout"}),
         (
             "course",
             {"user_bid": "learner", "outline_item_bid": "lesson", "mode": "invalid"},
@@ -430,7 +439,7 @@ def test_usage_dto_keeps_ledger_precision_and_group_identity_without_optional_co
     assert item.lesson_outline_item_bid == row.outline_item_bid
     assert item.group_key == row.usage_bid
     assert item.usage_scene == ""
-    assert item.usage_mode == "learn"
+    assert item.usage_mode == "other"
     assert (
         usage_service._build_course_credit_usage_group_key(
             " progress ", " debug ", " ask ", row.usage_bid

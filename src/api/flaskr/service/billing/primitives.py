@@ -11,20 +11,14 @@ from flaskr.common.config import get_config as get_common_config
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.config.funcs import get_config
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
+    stored_usage_scene_name,
+    usage_scene_name,
 )
 from flaskr.util.datetime import to_naive_utc, to_utc_iso
 
 from .consts import BILL_CONFIG_KEY_CREDIT_PRECISION, BILL_CONFIG_KEY_ENABLED
 from .value_objects import JsonObjectMap
 
-_USAGE_SCENE_LABELS = {
-    BILL_USAGE_SCENE_DEBUG: "debug",
-    BILL_USAGE_SCENE_PREVIEW: "preview",
-    BILL_USAGE_SCENE_PROD: "production",
-}
 DEFAULT_BILL_CREDIT_PRECISION = 2
 MAX_BILL_CREDIT_PRECISION = 10
 DEFAULT_BILL_ENABLED = False
@@ -225,10 +219,7 @@ def normalize_json_value(value: object) -> object:
         )
         usage_scene = payload.get("usage_scene")
         if isinstance(usage_scene, (int, str)):
-            payload["usage_scene"] = _USAGE_SCENE_LABELS.get(
-                safe_int(usage_scene),
-                str(usage_scene),
-            )
+            payload["usage_scene"] = usage_scene_name(usage_scene) or str(usage_scene)
         return payload
     if isinstance(value, dict):
         payload = JsonObjectMap(
@@ -236,12 +227,19 @@ def normalize_json_value(value: object) -> object:
         )
         usage_scene = payload.get("usage_scene")
         if isinstance(usage_scene, (int, str)):
-            payload["usage_scene"] = _USAGE_SCENE_LABELS.get(
-                safe_int(usage_scene),
-                str(usage_scene),
-            )
+            payload["usage_scene"] = usage_scene_name(usage_scene) or str(usage_scene)
         return payload
     return value
+
+
+def normalize_ledger_metadata(value: object) -> dict[str, object]:
+    """Decode a stored snapshot once, before live reporting metadata is applied."""
+    metadata = normalize_json_object(value).to_metadata_json()
+    if isinstance(value, dict) and "usage_scene" in value:
+        scene = stored_usage_scene_name(value["usage_scene"])
+        if scene:
+            metadata["usage_scene"] = scene
+    return metadata
 
 
 def normalize_json_object(value: object) -> JsonObjectMap:

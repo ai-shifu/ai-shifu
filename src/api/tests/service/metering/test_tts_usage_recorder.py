@@ -38,8 +38,8 @@ def test_record_tts_usage_persists_supplied_output_without_provider_mapping(
         lambda _app: "usage-tts-explicit-output",
     )
 
-    def resolve_billable(app: object, *, context: object, usage_scene: int) -> int:
-        del app, context, usage_scene
+    def resolve_billable(app: object, *, context: object) -> int:
+        del app, context
         return 1
 
     monkeypatch.setattr(

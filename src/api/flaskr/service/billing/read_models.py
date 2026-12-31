@@ -15,10 +15,12 @@ from flaskr.service.common.pagination import (
     DEFAULT_PAGE_SIZE,
     normalize_pagination,
 )
+from flaskr.service.metering.api import reporting_scene
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
+    BILL_USAGE_SCENE_TRYOUT,
+    usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.models import DraftShifu, PublishedShifu
@@ -97,6 +99,7 @@ from .models import (
 from .primitives import credit_decimal_to_number, is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
+from .primitives import normalize_ledger_metadata as _normalize_ledger_metadata
 from .queries import (
     build_list_page_payload as _build_list_page_payload,
 )
@@ -133,6 +136,9 @@ from .queries import (
 )
 from .serializers import (
     build_billing_alerts as _build_billing_alerts,
+)
+from .serializers import (
+    daily_usage_scene_name as _daily_usage_scene_name,
 )
 from .serializers import (
     serialize_admin_daily_ledger_summary as _serialize_admin_daily_ledger_summary,
@@ -576,7 +582,11 @@ def _resolve_usage_course_name(
 
     published_title = str(published_titles.get(shifu_bid) or "").strip()
     draft_title = str(draft_titles.get(shifu_bid) or "").strip()
-    if int(usage.usage_scene or 0) == BILL_USAGE_SCENE_PROD:
+    if reporting_scene(usage) not in (
+        BILL_USAGE_SCENE_DEBUG,
+        BILL_USAGE_SCENE_PREVIEW,
+        BILL_USAGE_SCENE_TRYOUT,
+    ):
         return published_title or draft_title
     return draft_title or published_title
 
@@ -612,7 +622,9 @@ def _build_usage_metadata_map(
         )
         user_identify = user_identify_map.get(str(usage.user_bid or "").strip(), "")
 
-        metadata: dict[str, Any] = {}
+        metadata: dict[str, Any] = {
+            "usage_scene": usage_scene_name(reporting_scene(usage))
+        }
         if course_name:
             metadata["course_name"] = course_name
         if user_identify:
@@ -892,7 +904,7 @@ def build_billing_ledger_page(
 
         items = []
         for row in rows:
-            metadata = _normalize_json_object(row.metadata_json).to_metadata_json()
+            metadata = _normalize_ledger_metadata(row.metadata_json)
             if int(row.source_type or 0) == CREDIT_SOURCE_TYPE_USAGE:
                 usage_bid = _normalize_bid(metadata.get("usage_bid")) or _normalize_bid(
                     row.source_bid
@@ -1603,8 +1615,7 @@ def build_admin_billing_focus_teachers_page(
                     "credits_30d": Decimal(0),
                     "record_count_7d": 0,
                     "active_days_7d": set(),
-                    "production_credits_30d": Decimal(0),
-                    "debug_preview_credits_30d": Decimal(0),
+                    "scene_credits_30d": {},
                     "total_credits_30d": Decimal(0),
                     "latest_usage_at": None,
                 },
@@ -1621,10 +1632,10 @@ def build_admin_billing_focus_teachers_page(
 
             item["credits_30d"] += credit_amount
             item["total_credits_30d"] += credit_amount
-            if row.usage_scene == BILL_USAGE_SCENE_PROD:
-                item["production_credits_30d"] += credit_amount
-            elif row.usage_scene in (BILL_USAGE_SCENE_DEBUG, BILL_USAGE_SCENE_PREVIEW):
-                item["debug_preview_credits_30d"] += credit_amount
+            scene = _daily_usage_scene_name(row)
+            if scene:
+                by_scene = item["scene_credits_30d"]
+                by_scene[scene] = by_scene.get(scene, Decimal(0)) + credit_amount
 
             if latest_usage_at is not None and (
                 item["latest_usage_at"] is None
@@ -1646,8 +1657,19 @@ def build_admin_billing_focus_teachers_page(
             credits_prev_7d = stats["credits_prev_7d"]
             credits_30d = stats["credits_30d"]
             total_credits_30d = stats["total_credits_30d"]
-            production_credits_30d = stats["production_credits_30d"]
-            debug_preview_credits_30d = stats["debug_preview_credits_30d"]
+            by_scene = stats["scene_credits_30d"]
+            # The legacy production fields report learning only. Both shares
+            # use the full total, so gateway use cannot trigger either flag.
+            learning_credits = by_scene.get("learn", Decimal(0))
+            # Splitting editor sessions out of preview must not change the
+            # existing authoring share or its operator alert threshold.
+            debug_preview_credits_30d = sum(
+                (
+                    by_scene.get(label, Decimal(0))
+                    for label in ("debug", "preview", "tryout")
+                ),
+                Decimal(0),
+            )
             record_count_7d = int(stats["record_count_7d"] or 0)
             active_days_7d = len(stats["active_days_7d"])
 
@@ -1656,7 +1678,7 @@ def build_admin_billing_focus_teachers_page(
                 reasons.add("high_consumption")
             if record_count_7d >= 5:
                 reasons.add("high_frequency")
-            if production_credits_30d >= Decimal(8):
+            if learning_credits >= Decimal(8):
                 reasons.add("active_production")
             if (
                 total_credits_30d >= Decimal(8)
@@ -1680,7 +1702,7 @@ def build_admin_billing_focus_teachers_page(
 
             production_ratio_30d = Decimal(0)
             if total_credits_30d > 0:
-                production_ratio_30d = production_credits_30d / total_credits_30d
+                production_ratio_30d = learning_credits / total_credits_30d
 
             creator = creator_map.get(creator_bid, {})
             focus_items.append(
@@ -1693,13 +1715,15 @@ def build_admin_billing_focus_teachers_page(
                     credits_30d=credit_decimal_to_number(credits_30d),
                     record_count_7d=record_count_7d,
                     active_days_7d=active_days_7d,
-                    production_credits_30d=credit_decimal_to_number(
-                        production_credits_30d
-                    ),
+                    production_credits_30d=credit_decimal_to_number(learning_credits),
                     debug_preview_credits_30d=credit_decimal_to_number(
                         debug_preview_credits_30d
                     ),
                     total_credits_30d=credit_decimal_to_number(total_credits_30d),
+                    scene_credits_30d={
+                        scene: credit_decimal_to_number(amount)
+                        for scene, amount in by_scene.items()
+                    },
                     production_ratio_30d=round(float(production_ratio_30d), 4),
                     latest_usage_at=stats["latest_usage_at"],
                     attention_reasons=_sort_admin_billing_focus_attention_reasons(

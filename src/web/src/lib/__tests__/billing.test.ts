@@ -343,36 +343,46 @@ describe('resolveBillingLedgerReasonLabel', () => {
     };
   }
 
-  test('shows debug label and learner identifier for debug and preview usage', () => {
-    expect(resolveBillingLedgerReasonLabel(t, buildUsageItem('debug'))).toBe(
-      'module.billing.ledger.usageScene.debug - debug course - learner@example.com',
-    );
-    expect(resolveBillingLedgerReasonLabel(t, buildUsageItem('preview'))).toBe(
-      'module.billing.ledger.usageScene.debug - preview course - learner@example.com',
+  test.each([
+    ['learn', 'learn'],
+    ['production', 'learn'],
+    ['learning', 'learn'],
+    ['preview', 'preview'],
+    ['debug', 'debug'],
+    ['tryout', 'tryout'],
+    ['publish', 'publish'],
+    ['profile', 'profile'],
+    ['gateway', 'gateway'],
+    ['system', 'system'],
+  ] as const)('preserves the usage scene for %s', (scene, expected) => {
+    const action =
+      expected === 'tryout'
+        ? ' - module.billing.ledger.usageScene.test_ask'
+        : '';
+    expect(resolveBillingLedgerReasonLabel(t, buildUsageItem(scene))).toBe(
+      `module.billing.ledger.usageScene.${expected}${action} - ${scene} course - learner@example.com`,
     );
   });
 
-  test('shows course name and learner identifier for production usage', () => {
-    expect(
-      resolveBillingLedgerReasonLabel(t, buildUsageItem('production')),
-    ).toBe(
-      'module.billing.ledger.usageScene.production - production course - learner@example.com',
-    );
-  });
-
-  test('shows a TTS prefix for TTS usage entries', () => {
-    expect(
-      resolveBillingLedgerReasonLabel(t, {
-        ...buildUsageItem('production'),
-        metadata: {
-          ...buildUsageItem('production').metadata,
-          usage_type: 1102,
-        },
-      }),
-    ).toBe(
-      'module.billing.ledger.usageScene.tts - production course - learner@example.com',
-    );
-  });
+  test.each([
+    ['production', 'learn', 'tts'],
+    ['preview', 'preview', 'tts'],
+    ['tryout', 'tryout', 'audition'],
+    ['debug', 'debug', 'tts'],
+  ] as const)(
+    'keeps both the scene and speech action for %s',
+    (scene, expected, action) => {
+      const item = buildUsageItem(scene);
+      expect(
+        resolveBillingLedgerReasonLabel(t, {
+          ...item,
+          metadata: { ...item.metadata, usage_type: 1102 },
+        }),
+      ).toBe(
+        `module.billing.ledger.usageScene.${expected} - module.billing.ledger.usageScene.${action} - ${scene} course - learner@example.com`,
+      );
+    },
+  );
 
   test('shows expire label for expired ledger entries', () => {
     expect(

@@ -2,8 +2,13 @@
   "__namespace__": "server.metering",
   "__flat__": {
     "usageSceneDebug": "Débogage",
-    "usageScenePreview": "Prévisualisation",
-    "usageSceneProduction": "Production",
+    "usageSceneGateway": "Passerelle",
+    "usageSceneLearn": "Apprentissage",
+    "usageScenePreview": "Aperçu",
+    "usageSceneProfile": "Profil",
+    "usageScenePublish": "Publication",
+    "usageSceneSystem": "Système",
+    "usageSceneTryout": "Essai",
     "usageTypeLlm": "LLM",
     "usageTypeTts": "TTS"
   }

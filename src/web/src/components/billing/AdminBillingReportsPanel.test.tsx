@@ -32,6 +32,41 @@ describe('Arabic billing activity counts', () => {
     });
   });
 
+  test('shows credits spent on each recorded scene', async () => {
+    (api.getAdminBillingFocusTeachers as jest.Mock).mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          creator_bid: 'teacher-1',
+          creator_nickname: 'Teacher',
+          active_days_7d: 1,
+          credits_30d: 10,
+          total_credits_30d: 10,
+          scene_credits_30d: { learn: 2, gateway: 8, profile: 0 },
+          attention_reasons: [],
+        },
+      ],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <AdminBillingReportsPanel />
+        </SWRConfig>
+      </I18nextProvider>,
+    );
+
+    const labels = arBilling.ledger.usageScene;
+    expect(
+      await screen.findByText(new RegExp(labels.gateway)),
+    ).toHaveTextContent('٨');
+    expect(screen.getByText(new RegExp(`^${labels.learn} `))).toHaveTextContent(
+      '٢',
+    );
+    expect(
+      screen.queryByText(new RegExp(labels.profile)),
+    ).not.toBeInTheDocument();
+  });
+
   test.each([
     [1, 'نشط لمدة يوم واحد خلال آخر 7 أيام'],
     [2, 'نشط لمدة يومين خلال آخر 7 أيام'],
