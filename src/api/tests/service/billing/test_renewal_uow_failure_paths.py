@@ -127,7 +127,9 @@ def _seed_subscription(subscription_bid: str) -> BillingSubscription:
         provider_subscription_id=f"provider-{subscription_bid}",
         provider_customer_id=f"customer-{subscription_bid}",
         current_period_start_at=now - timedelta(days=29),
-        current_period_end_at=now + timedelta(days=1),
+        # The period has just ended, so the events seeded below are the
+        # events of this period end and not late events of an earlier one.
+        current_period_end_at=now - timedelta(minutes=1),
         cancel_at_period_end=0,
         next_product_bid="",
         metadata_json={},

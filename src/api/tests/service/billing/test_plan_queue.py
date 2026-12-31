@@ -15,9 +15,11 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
+    BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
 )
@@ -632,6 +634,57 @@ def test_a_plan_paid_after_its_quoted_cycle_went_to_another_plan_waits_behind_it
     assert _grant("bill-queue-late").consumable_from == reward_end
     assert subscription.next_product_bid == MONTHLY
     assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-late"
+
+
+def test_a_cancellation_of_a_period_end_that_has_moved_waits_for_the_new_end(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old_period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY, period_end=old_period_end)
+    subscription = _subscription()
+    subscription.cancel_at_period_end = 1
+    dao.db.session.commit()
+    # A plan that starts now extends the period past its old end.
+    paid_at = _start_plan_now(billing_renewal_app, "bill-queue-upgrade", MONTHLY_PRO)
+    new_period_end = self_managed_cycle_end(paid_at)
+    assert new_period_end > old_period_end
+    # A worker had claimed the cancellation of the old end before the period
+    # moved, so rescheduling could not cancel it.
+    dao.db.session.add(
+        create_renewal_event(
+            "renewal-plan-queue-stale-cancel",
+            SUBSCRIPTION,
+            CREATOR,
+            event_type=BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+            scheduled_at=old_period_end,
+        )
+    )
+    dao.db.session.commit()
+    monkeypatch.setattr(
+        billing_renewal, "now_utc", lambda: old_period_end + timedelta(seconds=2)
+    )
+
+    payload = run_billing_renewal_event(
+        billing_renewal_app, renewal_event_bid="renewal-plan-queue-stale-cancel"
+    )
+
+    assert payload.status == "already_applied"
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    # The plan paid for keeps running to its own end, where the cancellation
+    # is still due.
+    assert subscription.status == BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED
+    assert subscription.cancel_at_period_end == 1
+    assert subscription.current_period_end_at == new_period_end
+    pending = BillingRenewalEvent.query.filter_by(
+        subscription_bid=SUBSCRIPTION,
+        event_type=BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+        status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    ).all()
+    assert [event.scheduled_at for event in pending] == [
+        new_period_end.replace(microsecond=0)
+    ]
 
 
 @pytest.mark.parametrize(

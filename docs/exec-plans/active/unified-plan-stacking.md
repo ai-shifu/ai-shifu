@@ -206,6 +206,10 @@ its origin:
   keep their actions and outcomes; only eligibility and copy changed, and the
   existing checkout and `operator_package_grant_result` events still describe
   them.
+- 2026-12-31: the cancellation event follows the same rule as the expire and
+  downgrade events. A cancellation claimed for a period end that a plan
+  started now has since moved completes without cancelling; the one
+  scheduled for the new end applies.
 
 ## Outcomes & Retrospective
 

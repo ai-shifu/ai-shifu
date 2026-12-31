@@ -78,7 +78,8 @@ The plan starts when everything the creator already holds has ended.
   per-creator lock and runs the same checks as the operator dialog.
 - A period-end event acts only on the period it was scheduled for. When a
   plan that started now has moved the period end, a late event of the old end
-  completes without starting or expiring anything.
+  completes without starting, expiring or cancelling anything. A cancellation
+  that was scheduled follows the period to its new end.
 
 ### Where The Rules Live
 

@@ -91,14 +91,19 @@ def test_claim_billing_renewal_event_persists_processing_state(
 def test_run_billing_renewal_event_applies_cancel_effective(
     billing_renewal_app: Flask,
 ) -> None:
+    period_end_at = now_utc() - timedelta(minutes=1)
     with billing_renewal_app.app_context():
-        subscription = create_renewal_subscription("sub-cancel-1")
+        subscription = create_renewal_subscription(
+            "sub-cancel-1",
+            current_period_end_at=period_end_at,
+        )
         subscription.cancel_at_period_end = 1
         event = create_renewal_event(
             "renewal-cancel-1",
             subscription.subscription_bid,
             subscription.creator_bid,
             event_type=BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+            scheduled_at=period_end_at,
         )
         dao.db.session.add(subscription)
         dao.db.session.add(event)

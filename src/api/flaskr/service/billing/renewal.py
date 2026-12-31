@@ -479,6 +479,19 @@ def _execute_cancel_effective(
                 ),
             )
 
+        if _boundary_has_moved(subscription, event.scheduled_at):
+            # The period this event was to end still runs. The cancellation
+            # scheduled for its new end is the one that applies.
+            _complete_renewal_event(event, now=now)
+            return _result_from_event(
+                "already_applied",
+                event,
+                subscription_status=BILLING_SUBSCRIPTION_STATUS_LABELS.get(
+                    int(subscription.status or 0),
+                    "active",
+                ),
+            )
+
         subscription.cancel_at_period_end = 1
         subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCELED
         subscription.updated_at = now
