@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import flaskr.common.config as common_config
 import pytest
-from flask import Flask, current_app
+from flask import Flask
 from flaskr import dao
 from flaskr.service.common.models import ERROR_CODE, raise_error
 from flaskr.util.datetime import now_utc
@@ -56,7 +56,6 @@ def _make_draft(shifu_bid: str = "course-1") -> SimpleNamespace:
         ask_llm_system_prompt="",
         ask_provider_config="{}",
         dictation_enabled=False,
-        dictation_model_slot="1",
     )
 
 
@@ -101,10 +100,7 @@ def _seed_preview_route_course(
 
 
 def _build_detail_for_base_url(monkeypatch: object, base_url: str) -> object:
-    from flaskr.api.dictation import register_dictation_catalog
     from flaskr.service.shifu import shifu_draft_funcs
-
-    register_dictation_catalog(current_app)
 
     monkeypatch.setattr(
         shifu_draft_funcs,

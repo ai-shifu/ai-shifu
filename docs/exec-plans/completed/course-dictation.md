@@ -3,8 +3,8 @@
 ## Purpose / Big Picture
 
 Let learners dictate follow-ups and editable lesson answers. Teachers control
-availability and select a deployment-defined transcription model per course
-publication. The learner can edit the draft before submitting it through the
+availability per publication. The operator selects one site model as described
+in the [site dictation revision](site-dictation.md). The learner can edit the draft before submitting it through the
 existing written input path. [Spec and acceptance criteria](https://github.com/LollaFox/ai-shifu/issues/48).
 
 ## Progress
@@ -38,8 +38,8 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   upgrade. MySQL smoke tests run from each starting revision and a fresh schema.
 
 - Operator copies already use the draft clone, which carries both raw
-  dictation fields. JSON export and import need explicit handling, and the
-  imported course resolves its saved slot against the destination catalog.
+  dictation switch. JSON export and import need explicit handling. The
+  destination supplies the model.
 - The authenticated route is shared by both written inputs. It derives the
   model from the current publication or authorized draft and checks the
   request transport origin or configured deployment origin. Redis reserves
@@ -57,6 +57,9 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
   loading a marker sequence can reset the playback index.
 
 ## Decision Log
+
+- 2026-12-31 UTC. Site dictation supersedes the prototype catalog, slot
+  settings and fallback instructions below. Retain the activation switch.
 
 - 2026-12-30 UTC. Limit dictation to inserting text at the current selection.
   The existing composer owns submission, choices, attachments and question
@@ -128,14 +131,13 @@ identity. Dictation alone produces no submission event.
 
 ## Context and Orientation
 
-See the approved specification for the cross-surface contract. The API catalog
-and adapter registry live under `flaskr.api.dictation`. The course editor and
-learn service consume the catalog independently. See
+The model binding lives under `flaskr.api.dictation`. The course editor
+reads availability without learning the model identity. See
 [operator setup](../../../INSTALL_MANUAL.md#course-dictation).
 
 ## Plan of Work
 
-Land the deployment catalog and adapter foundation. Connect it to the course
+Bind the deployment model and transcription adapter. Connect it to the course
 revision and transfer paths. Check the retained input against the attempt
 and use the current course settings to admit a single invocation. Connect
 the two learner inputs to that service and record provider usage and
@@ -150,8 +152,7 @@ persistence and regenerate the repo indexes after documenting changes.
 
 ## Validation and Acceptance
 
-Verify ordered and sparse choices, slot restoration and configuration-only
-rebinding. Transcription tests assert the exact provider and model, one wire
+Verify site activation and configuration-only rebinding. Transcription tests assert the exact provider and model, one wire
 call, WAV integrity and preserved usage. Cover revision-specific authorization,
 quota races, cleanup and nonbillable metering. Exercise both written inputs,
 including cancellation, microphone ownership, editing, one submission and
@@ -162,18 +163,13 @@ editable text with normal autosizing.
 
 ## Idempotence and Recovery
 
-Turn off `DICTATION_ENABLED` and restart to suspend deployment-wide usage
-without removing course choices. Fall back only during slot selection before
-execution. Provider failures preserve typing. A failed or abandoned recording
-is discarded.
+Clear `DICTATION_MODEL_ID` and restart to suspend deployment-wide usage.
+Provider failures preserve typing. A failed or abandoned recording is discarded.
 
 ## Interfaces and Dependencies
 
-`get_dictation_catalog(app)` supplies deployment metadata and resolves saved
-slots. `GET /api/llm/dictation-model-options` supplies teacher-facing readiness.
-Course settings use `dictation_enabled` and `dictation_model_slot` as
-persisted fields. The authoring response also reports effective
-`dictation_model_index` and `dictation_model_fallback` as read-only metadata.
+`get_dictation_model(app)` supplies the site model. Course settings persist
+`dictation_enabled` and report read-only `dictation_status`.
 `require_requested_lesson_access` returns the current authorized publication
 or draft. Both the history reader and the upload route use that course for
 dictation. `resolve_lesson_source` still supplies the retained teaching source
@@ -189,5 +185,4 @@ history checks current availability and access, and identifies active
 persisted elements with `is_dictation_anchor`. The browser can restrict
 course availability with these checks. A stale lesson cannot enable the
 microphone after the server rejects a recording. See
-[course publication](../../../INSTALL_MANUAL.md#course-publication) for the
-configuration errors and their effects.
+[operations](../../references/course-dictation.md) for deployment details.

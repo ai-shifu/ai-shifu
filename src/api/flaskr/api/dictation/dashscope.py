@@ -6,9 +6,9 @@ import re
 import httpx
 
 from flaskr.common.llm_routing import config_value
-from flaskr.common.numbered_models import ConfigReader
 
 from .contracts import (
+    ConfigReader,
     Transcriber,
     TranscriptionError,
     TranscriptionResult,
@@ -94,7 +94,8 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
                 return TranscriptionResult("", usage)
             return TranscriptionError(status_category(response.status_code), usage)
 
-        output = body.get("output")
+        # Qwen Audio 4 returns the complete transcript at the top level.
+        output = body.get("output", body)
         if isinstance(output, dict) and isinstance(text := output.get("text"), str):
             return TranscriptionResult(text, usage)
         return TranscriptionError("invalid_response", usage)

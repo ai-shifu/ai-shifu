@@ -173,7 +173,6 @@ def publish_shifu_draft(
         shifu_published.ask_enabled_status = shifu_draft.ask_enabled_status
         shifu_published.ask_llm = shifu_draft.ask_llm
         shifu_published.dictation_enabled = shifu_draft.dictation_enabled
-        shifu_published.dictation_model_slot = shifu_draft.dictation_model_slot
         shifu_published.ask_llm_temperature = shifu_draft.ask_llm_temperature
         shifu_published.ask_llm_system_prompt = shifu_draft.ask_llm_system_prompt
         shifu_published.ask_provider_config = serialize_ask_provider_config(

@@ -120,7 +120,6 @@
   "defaultListenModeTitle": "Standardmäßig im Hörmodus starten",
   "dictation": {
     "enable": "Diktieren aktivieren",
-    "model": "Diktiermodell",
     "unavailable": "Die Diktierfunktion ist auf dieser Website derzeit nicht verfügbar."
   },
   "draftConflictDescription": "Dieser Kurs wurde von {phone} aktualisiert. Laden Sie den neuesten Inhalt, um die Bearbeitung sicher fortzusetzen.",

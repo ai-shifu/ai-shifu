@@ -271,6 +271,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Shared Interaction Rewind](./completed/shared-interaction-rewind.md)
 - [Share lesson request completion](./completed/shared-lesson-request-lifecycle.md)
 - [Simplify typed MarkdownFlow marker cleanup](./completed/simplify-typed-marker-cleanup.md)
+- [One transcription model per deployment](./completed/site-dictation.md)
 - [Spanish (Spain) Product Localization](./completed/spanish-es-es-localization.md)
 - [Standardize the Web frontend name](./completed/standardize-web-frontend-name.md)
 - [Stop model requests after lesson completion](./completed/stop-markdownflow-after-finish.md)

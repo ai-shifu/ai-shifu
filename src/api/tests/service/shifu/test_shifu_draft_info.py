@@ -1048,12 +1048,12 @@ def test_explicit_invalid_api_selections_write_number_one(
         assert latest.llm == latest.ask_llm == "1"
 
 
-def test_dictation_settings_read_write_and_preserve_removed_slot(
+def test_only_the_course_dictation_switch_is_editable(
     app: object, test_client: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from uuid import uuid4
 
-    from flaskr.api.dictation import register_dictation_catalog
+    from flaskr.api.dictation import register_dictation
     from flaskr.dao.uow import unit_of_work
     from flaskr.service.learn.live_ask_config import GEMINI_LIVE_MODEL_ID
     from flaskr.service.shifu import shifu_draft_funcs as module
@@ -1078,15 +1078,13 @@ def test_dictation_settings_read_write_and_preserve_removed_slot(
         draft.ask_llm_system_prompt = "Use the course glossary."
         draft.ask_provider_config = json.dumps(legacy_ask)
     for name, value in {
-        "DICTATION_ENABLED": True,
-        "DICTATION_MODEL_1_ID": "openai/test-default",
-        "DICTATION_MODEL_3_ID": "unregistered/test-unusable",
+        "DICTATION_MODEL_ID": "openai/test-default",
         "OPENAI_API_KEY": "sandbox-key",
         "OPENAI_BASE_URL": "https://speech.invalid/v1",
     }.items():
         monkeypatch.setitem(app.config, name, value)
-    monkeypatch.setitem(app.extensions, "dictation_catalog", None)
-    register_dictation_catalog(app)
+    monkeypatch.setitem(app.extensions, "dictation_model", None)
+    register_dictation(app)
     url = f"/api/shifu/shifus/{bid}/detail"
     headers = {"Token": "test-token"}
 
@@ -1097,34 +1095,28 @@ def test_dictation_settings_read_write_and_preserve_removed_slot(
 
     initial = test_client.get(url, headers=headers).get_json()["data"]
     assert initial["dictation_enabled"] is False
-    assert initial["dictation_model_slot"] == "1"
-
+    assert initial["dictation_status"] == "ready"
     selected = save(dictation_enabled=True, dictation_model_slot="3")
     assert selected["dictation_enabled"] is True
-    assert selected["dictation_model_slot"] == selected["dictation_model_index"] == "3"
-    assert selected["dictation_model_fallback"] is False
+    assert not any(key.startswith("dictation_model") for key in selected)
     assert selected["ask_enabled_status"] == ASK_MODE_DISABLE
     assert selected["ask_model"] == GEMINI_LIVE_MODEL_ID
     assert selected["ask_system_prompt"] == "Use the course glossary."
     assert selected["ask_provider_config"] == legacy_ask
 
-    monkeypatch.setitem(app.config, "DICTATION_MODEL_3_ID", "")
-    register_dictation_catalog(app)
-    read = test_client.get(url, headers=headers).get_json()["data"]
-    renamed = save(name="Different title")
-    for result in (read, renamed):
-        assert result["dictation_enabled"] is True
-        assert result["dictation_model_slot"] == "3"
-        assert result["dictation_model_index"] == "1"
-        assert result["dictation_model_fallback"] is True
-        assert "openai/test-default" not in str(result)
+    for value, status in (("", "disabled"), ("unregistered/test", "unavailable")):
+        monkeypatch.setitem(app.config, "DICTATION_MODEL_ID", value)
+        register_dictation(app)
+        read = test_client.get(url, headers=headers).get_json()["data"]
+        renamed = save(name="Different title")
+        for result in (read, renamed):
+            assert result["dictation_enabled"] is True
+            assert result["dictation_status"] == status
+            assert "openai/test-default" not in str(result)
+            assert "unregistered/test" not in str(result)
 
-    assert save(dictation_enabled=False)["dictation_model_slot"] == "3"
-    assert save(dictation_enabled=True)["dictation_model_slot"] == "3"
-    accepted = save(dictation_model_slot="1")
-    assert accepted["dictation_model_slot"] == accepted["dictation_model_index"] == "1"
-    assert accepted["dictation_model_fallback"] is False
+    assert save(dictation_enabled=False)["dictation_enabled"] is False
     invalid = test_client.post(
-        url, headers=headers, json={"dictation_model_slot": "openai/test-default"}
+        url, headers=headers, json={"dictation_enabled": "false"}
     ).get_json()
     assert invalid["code"] != 0

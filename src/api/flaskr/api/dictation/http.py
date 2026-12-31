@@ -21,6 +21,7 @@ def _allow_http_log(_record: logging.LogRecord) -> bool:
 
 
 for _name in (
+    "LiteLLM",
     "openai._base_client",
     "openai._legacy_response",
     "openai._response",

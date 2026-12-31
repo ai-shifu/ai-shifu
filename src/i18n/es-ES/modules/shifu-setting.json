@@ -120,7 +120,6 @@
   "defaultListenModeTitle": "Abrir en modo Escuchar de forma predeterminada",
   "dictation": {
     "enable": "Activar el dictado",
-    "model": "Modelo de dictado",
     "unavailable": "El dictado no está disponible en este sitio en este momento."
   },
   "draftConflictDescription": "{phone} ha actualizado este curso. Carga el contenido más reciente para seguir editando de forma segura.",

@@ -89,7 +89,6 @@ const api = {
   updateChapterOrder: 'POST /shifu/update-chapter-order',
 
   getModelList: 'GET /llm/model-list',
-  getDictationModelOptions: 'GET /llm/dictation-model-options',
   getCourseModelOptions: 'GET /llm/course-model-options',
 
   // TTS api

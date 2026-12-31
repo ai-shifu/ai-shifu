@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from flaskr.api.dictation import (
     TranscriptionError,
     TranscriptionResult,
-    get_dictation_catalog,
+    get_dictation_model,
 )
 from flaskr.common.config import get_redis_key_prefix
 from flaskr.dao import bounded_redis_client, get_redis_client
@@ -67,7 +67,7 @@ def dictation_model(
     """Resolve a usable binding from the authorized course row."""
     if not getattr(course, "dictation_enabled", False):
         return None
-    return get_dictation_catalog(app).resolve(course.dictation_model_slot).model
+    return get_dictation_model(app)
 
 
 def dictation_available(app: Flask, course: DraftShifu | PublishedShifu) -> bool:

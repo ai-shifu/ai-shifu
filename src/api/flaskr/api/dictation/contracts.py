@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from flaskr.common.numbered_models import ConfigReader
+ConfigReader = Callable[[str], object]
 
 TranscriptionErrorCategory = Literal[
     "authentication",

@@ -134,7 +134,6 @@ def lesson(
         token = generate_token(app, learner)
         draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
         draft.dictation_enabled = True
-        draft.dictation_model_slot = "2"
         draft.ask_enabled_status = ASK_MODE_DISABLE
         db.session.add(
             AiCourseAuth(
@@ -176,13 +175,11 @@ def lesson(
         "simulated",
         lambda _read, model: lambda wav, timeout: send(model, wav, timeout),
     )
-    monkeypatch.setitem(app.config, "DICTATION_ENABLED", "true")
-    monkeypatch.setitem(app.config, "DICTATION_MODEL_1_ID", "simulated/default")
-    monkeypatch.setitem(app.config, "DICTATION_MODEL_2_ID", "simulated/selected")
+    monkeypatch.setitem(app.config, "DICTATION_MODEL_ID", "simulated/selected")
     monkeypatch.setitem(
-        app.extensions, "dictation_catalog", app.extensions["dictation_catalog"]
+        app.extensions, "dictation_model", app.extensions["dictation_model"]
     )
-    adapters.register_dictation_catalog(app)
+    adapters.register_dictation(app)
     redis = Mock()
     redis.eval.return_value = 1
     redis.ping.return_value = True
@@ -203,7 +200,7 @@ def lesson(
     )
 
 
-def test_authentic_lesson_answer_uses_the_course_binding_without_follow_ups(
+def test_authentic_lesson_answer_uses_the_site_binding_without_follow_ups(
     lesson: Lesson,
 ) -> None:
     response = lesson.upload(dictation_model="forged/secret", dictation_model_slot="1")
@@ -387,12 +384,50 @@ def test_invocation_records_resolved_context_and_only_reported_usage(
     lesson.redis.eval.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "lesson", [True, False], indirect=True, ids=["preview", "published"]
+)
+def test_site_model_transcribes_once_and_persists_no_estimates_or_payload(
+    lesson: Lesson,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        await request.aread()
+        calls.append(request)
+        return httpx.Response(200, json={"text": "Private draft"})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    monkeypatch.setitem(
+        lesson.app.config, "DICTATION_MODEL_ID", "groq/whisper-large-v3"
+    )
+    adapters.register_dictation(lesson.app)
+    response = lesson.upload(dictation_model="openai/forged", dictation_model_slot="9")
+    assert response.get_json()["data"] == {"text": "Private draft"}
+    (request,) = calls
+    assert request.url.host == "api.groq.com"
+    assert request.headers["authorization"] == "Bearer test-groq-key"
+    assert PCM in request.content
+    (row,) = _usage_rows(lesson, 1)
+    assert (row.provider, row.model, row.billable) == ("groq", "whisper-large-v3", 0)
+    assert row.extra["outcome"] == "transcribed"
+    assert all(value is None for value in row.extra["reported_usage"].values())
+    assert "Private draft" not in str(row.extra)
+    assert not row.error_message
+    lesson.provider.assert_not_called()
+    lesson.redis.eval.assert_called_once()
+
+
 def test_configured_identifier_longer_than_metering_column_is_preserved(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     model = "model/version-" + "test" * 30
-    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_2_ID", f"simulated/{model}")
-    adapters.register_dictation_catalog(lesson.app)
+    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", f"simulated/{model}")
+    adapters.register_dictation(lesson.app)
 
     assert lesson.upload().get_json()["data"] == {"text": "Editable text."}
     (row,) = _usage_rows(lesson, 1)
@@ -469,8 +504,8 @@ def test_dictation_does_not_admit_or_charge_course_credits(
 def test_suspended_dictation_skips_microphone_checks_when_loading_history(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(lesson.app.config, "DICTATION_ENABLED", "false")
-    adapters.register_dictation_catalog(lesson.app)
+    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", "")
+    adapters.register_dictation(lesson.app)
     check_access = Mock()
     monkeypatch.setattr(
         "flaskr.service.learn.agent.lesson_entry.require_requested_lesson_access",
@@ -508,8 +543,8 @@ def test_preview_availability_stays_current_and_respects_deployment_suspension(
     lesson.redis.ping.side_effect = RedisConnectionError()
     assert read_record()["dictation_enabled"] is False
 
-    monkeypatch.setitem(lesson.app.config, "DICTATION_ENABLED", "false")
-    adapters.register_dictation_catalog(lesson.app)
+    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", "")
+    adapters.register_dictation(lesson.app)
     assert read_record()["dictation_enabled"] is False
     assert lesson.upload().get_json()["code"] != 0
     lesson.provider.assert_not_called()
@@ -519,7 +554,7 @@ def test_preview_availability_stays_current_and_respects_deployment_suspension(
 @pytest.mark.parametrize(
     "lesson", [True, False], indirect=True, ids=["preview", "published"]
 )
-def test_both_inputs_use_one_course_model_with_independent_permissions(
+def test_both_inputs_use_one_site_model_with_independent_permissions(
     lesson: Lesson,
 ) -> None:
     response = lesson.upload(input_kind="follow_up")
@@ -569,7 +604,6 @@ def test_publication_controls_both_inputs_without_restarting_the_attempt(
         original.ask_enabled_status = ASK_MODE_ENABLE
         draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
         draft.dictation_enabled = False
-        draft.dictation_model_slot = "1"
 
     before = _read_publication(lesson, records)
     assert before["dictation_enabled"] is True
@@ -601,18 +635,19 @@ def test_publication_controls_both_inputs_without_restarting_the_attempt(
     assert _read_publication(lesson)["dictation_enabled"] is True
     assert _read_publication(lesson, records)["dictation_enabled"] is True
     assert lesson.upload(input_kind=kind).get_json()["code"] == 0
-    assert lesson.provider.call_args.args[0] == "default"
+    assert lesson.provider.call_args.args[0] == "selected"
     rows = _usage_rows(lesson, 2)
     assert {row.progress_record_bid for row in rows} == {lesson.progress}
-    assert {row.model for row in rows} == {"selected", "default"}
+    assert {row.model for row in rows} == {"selected"}
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
-def test_unusable_selection_rejects_but_missing_slot_falls_back(
-    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("model_id", ["unregistered/model", "", "  "])
+def test_invalid_or_missing_site_model_rejects_before_quota(
+    lesson: Lesson, monkeypatch: pytest.MonkeyPatch, model_id: str
 ) -> None:
-    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_2_ID", "unregistered/model")
-    adapters.register_dictation_catalog(lesson.app)
+    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", model_id)
+    adapters.register_dictation(lesson.app)
     assert _read_publication(lesson)["dictation_enabled"] is False
     assert (
         _read_publication(lesson, f"/records/{lesson.outline}")["dictation_enabled"]
@@ -624,10 +659,12 @@ def test_unusable_selection_rejects_but_missing_slot_falls_back(
     lesson.provider.assert_not_called()
     _usage_rows(lesson, 0)
 
-    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_2_ID", "")
-    adapters.register_dictation_catalog(lesson.app)
+    monkeypatch.setitem(
+        lesson.app.config, "DICTATION_MODEL_ID", "simulated/replacement"
+    )
+    adapters.register_dictation(lesson.app)
     assert lesson.upload().get_json()["code"] == 0
-    assert lesson.provider.call_args.args[0] == "default"
+    assert lesson.provider.call_args.args[0] == "replacement"
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
@@ -636,7 +673,7 @@ def test_republishing_during_dispatch_only_changes_the_next_request(
 ) -> None:
     with lesson.app.app_context(), unit_of_work():
         draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
-        draft.dictation_model_slot = "1"
+        draft.dictation_enabled = False
 
     def republish(*_args: object) -> TranscriptionResult:
         _publish(lesson)
@@ -646,11 +683,11 @@ def test_republishing_during_dispatch_only_changes_the_next_request(
     assert lesson.upload().get_json()["data"] == {"text": "In flight"}
     assert _usage_rows(lesson, 1)[0].model == "selected"
     lesson.provider.side_effect = None
-    assert lesson.upload().get_json()["code"] == 0
-    assert [call.args[0] for call in lesson.provider.call_args_list] == [
-        "selected",
-        "default",
-    ]
+    assert (
+        lesson.upload().get_json()["code"]
+        == ERROR_CODE["server.learn.dictationDisabled"]
+    )
+    lesson.provider.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -1191,7 +1228,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             lesson.provider.side_effect = RuntimeError("SYNTHETIC_PRIVATE_TRANSCRIPT")
             assert_rejected_upload(private_pcm, 4)
 
-            from flaskr.api.dictation.openai import bind_openai
+            from flaskr.api.dictation.litellm_adapter import bind_litellm
 
             transport_closed = Event()
             dispatched = []
@@ -1210,12 +1247,12 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
                 dispatched.append(request.url)
                 return httpx.Response(200, stream=StallingBody())
 
-            transcribe = bind_openai(
+            transcribe = bind_litellm(
                 {
                     "OPENAI_API_KEY": "synthetic-key",
                     "OPENAI_BASE_URL": "https://speech.invalid/v1",
                 }.get,
-                "synthetic-model",
+                "openai/synthetic-model",
             )
             assert transcribe is not None
             monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)

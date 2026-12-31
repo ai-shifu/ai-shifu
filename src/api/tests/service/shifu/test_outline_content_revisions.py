@@ -538,28 +538,25 @@ def test_current_dictation_settings_change_independently_of_pinned_content(
             preview_mode=preview,
         )
 
-    def settings(resolved: object) -> tuple[bool, str]:
-        return bool(
-            resolved.course.dictation_enabled
-        ), resolved.course.dictation_model_slot
+    def settings(resolved: object) -> bool:
+        return bool(resolved.course.dictation_enabled)
 
     assert _publish(app, course, lesson) == body_revision
-    assert settings(resolve(learner)) == (False, "1")
-    assert settings(resolve(author, preview=True)) == (False, "1")
+    assert settings(resolve(learner)) is False
+    assert settings(resolve(author, preview=True)) is False
 
-    save(dictation_model_slot="3")
     choice = resolve(author, preview=True)
-    assert settings(choice) == (False, "3")
+    assert settings(choice) is False
     save(dictation_enabled=True)
     enabled = resolve(author, preview=True)
-    assert settings(enabled) == (True, "3")
+    assert settings(enabled) is True
     assert enabled.source.course_row_id != choice.source.course_row_id
     assert enabled.source.content_revision == body_revision
-    assert settings(resolve(learner)) == (False, "1")
+    assert settings(resolve(learner)) is False
 
     _publish(app, course, lesson)
     first_publication = resolve(learner)
-    assert settings(first_publication) == (True, "3")
+    assert settings(first_publication) is True
     with unit_of_work():
         assert stage_lesson_attempt_source(
             user_bid=learner,
@@ -571,7 +568,7 @@ def test_current_dictation_settings_change_independently_of_pinned_content(
             user_bid=author, shifu_bid=course, outline_bid=lesson, source=enabled.source
         )
 
-    def current(user: str, *, preview: bool = False) -> tuple[bool, str]:
+    def current(user: str, *, preview: bool = False) -> bool:
         return settings(
             require_requested_lesson_access(
                 app,
@@ -583,14 +580,14 @@ def test_current_dictation_settings_change_independently_of_pinned_content(
         )
 
     save(dictation_enabled=False)
-    assert current(author, preview=True) == (False, "3")
-    assert current(learner) == (True, "3")
+    assert current(author, preview=True) is False
+    assert current(learner) is True
     assert _publish(app, course, lesson) == body_revision
-    assert current(new_learner) == current(learner) == (False, "3")
-    save(dictation_model_slot="1", dictation_enabled=True)
-    assert current(author, preview=True) == (True, "1")
-    assert current(learner) == (False, "3")
+    assert current(new_learner) == current(learner) is False
+    save(dictation_enabled=True)
+    assert current(author, preview=True) is True
+    assert current(learner) is False
     assert _publish(app, course, lesson) == body_revision
-    assert current(new_learner) == current(learner) == (True, "1")
+    assert current(new_learner) == current(learner) is True
     assert resolve(learner).source == first_publication.source
     assert resolve(author, preview=True).source == enabled.source

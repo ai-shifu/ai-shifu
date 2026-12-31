@@ -8,12 +8,12 @@ import httpx
 import pytest
 from flask import Flask
 from flaskr.api.dictation import (
-    DictationCatalog,
+    ResolvedDictationModel,
     TranscriptionError,
     TranscriptionResult,
     TranscriptionUsage,
-    get_dictation_catalog,
-    register_dictation_catalog,
+    get_dictation_model,
+    register_dictation,
 )
 from openai.resources.audio.transcriptions import AsyncTranscriptions
 
@@ -27,18 +27,17 @@ def recording() -> bytes:
         return buffer.getvalue()
 
 
-@pytest.fixture
-def catalog() -> DictationCatalog:
+def start_model(model: str) -> ResolvedDictationModel:
     app = Flask(__name__)
     app.config.update(
-        DICTATION_ENABLED=True,
-        DICTATION_MODEL_1_ID="openai/gpt-transcribe",
-        DICTATION_MODEL_6_ID="openai/another/model-version",
+        DICTATION_MODEL_ID=f"openai/{model}",
         OPENAI_API_KEY="private-key",
         OPENAI_BASE_URL="https://speech.invalid/v1",
     )
-    register_dictation_catalog(app)
-    return get_dictation_catalog(app)
+    register_dictation(app)
+    selected = get_dictation_model(app)
+    assert selected is not None
+    return selected
 
 
 @pytest.mark.parametrize(
@@ -47,33 +46,26 @@ def catalog() -> DictationCatalog:
 def test_catalog_rejects_plain_http_for_openai_dictation(base_url: str) -> None:
     app = Flask(__name__)
     app.config.update(
-        DICTATION_ENABLED=True,
-        DICTATION_MODEL_1_ID="openai/gpt-transcribe",
+        DICTATION_MODEL_ID="openai/gpt-transcribe",
         OPENAI_API_KEY="synthetic-key",
         OPENAI_BASE_URL=base_url,
     )
 
-    register_dictation_catalog(app)
+    register_dictation(app)
 
-    catalog = get_dictation_catalog(app)
-    assert catalog.enabled
-    assert not catalog.ready
-    assert catalog.options()[0]["available"] is False
-    assert catalog.resolve("1").model is None
+    assert get_dictation_model(app) is None
 
 
 @pytest.mark.parametrize(
-    ("slot", "model", "body", "expected"),
+    ("model", "body", "expected"),
     [
         (
-            "1",
             "gpt-transcribe",
             {"text": "  speech  "},
             TranscriptionResult("  speech  "),
         ),
-        ("6", "another/model-version", {"text": ""}, TranscriptionResult("")),
+        ("another/model-version", {"text": ""}, TranscriptionResult("")),
         (
-            "6",
             "another/model-version",
             {
                 "text": "speech",
@@ -96,7 +88,6 @@ def test_catalog_rejects_plain_http_for_openai_dictation(base_url: str) -> None:
             ),
         ),
         (
-            "6",
             "another/model-version",
             {"text": "speech", "usage": {"type": "duration", "seconds": 0}},
             TranscriptionResult("speech", TranscriptionUsage(audio_duration_ms=0)),
@@ -104,11 +95,9 @@ def test_catalog_rejects_plain_http_for_openai_dictation(base_url: str) -> None:
     ],
 )
 def test_forward_wav_and_model_once_with_only_reported_usage(
-    catalog: DictationCatalog,
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    slot: str,
     model: str,
     body: dict,
     expected: TranscriptionResult,
@@ -126,7 +115,7 @@ def test_forward_wav_and_model_once_with_only_reported_usage(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with caplog.at_level(logging.DEBUG):
-        assert catalog.resolve(slot).model.transcribe(recording, 4.25) == expected
+        assert start_model(model).transcribe(recording, 4.25) == expected
     (request,) = requests
     assert request.url == "https://speech.invalid/v1/audio/transcriptions"
     assert request.headers["Authorization"] == "Bearer private-key"
@@ -165,7 +154,6 @@ def test_forward_wav_and_model_once_with_only_reported_usage(
     ],
 )
 def test_failures_are_categorized_without_replaying_or_retaining_vendor_data(
-    catalog: DictationCatalog,
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -191,7 +179,7 @@ def test_failures_are_categorized_without_replaying_or_retaining_vendor_data(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with caplog.at_level(logging.DEBUG), pytest.raises(TranscriptionError) as caught:
-        catalog.resolve("6").model.transcribe(recording, 1)
+        start_model("another/model-version").transcribe(recording, 1)
     error = caught.value
     assert str(error) == error.category == category
     assert error.usage is None
@@ -206,7 +194,6 @@ def test_failures_are_categorized_without_replaying_or_retaining_vendor_data(
     [(httpx.ReadTimeout, "timeout"), (httpx.ConnectError, "connection")],
 )
 def test_transport_failure_is_categorized_and_never_replayed(
-    catalog: DictationCatalog,
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
     failure: type[Exception],
@@ -224,14 +211,13 @@ def test_transport_failure_is_categorized_and_never_replayed(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError) as caught:
-        catalog.resolve("1").model.transcribe(recording, 1)
+        start_model("gpt-transcribe").transcribe(recording, 1)
     assert str(caught.value) == category
     assert caught.value.__context__ is None
     assert len(requests) == 1
 
 
 def test_unexpected_sdk_failure_exposes_only_the_unknown_category(
-    catalog: DictationCatalog,
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -241,7 +227,7 @@ def test_unexpected_sdk_failure_exposes_only_the_unknown_category(
 
     monkeypatch.setattr(AsyncTranscriptions, "create", fail)
     with pytest.raises(TranscriptionError) as caught:
-        catalog.resolve("1").model.transcribe(recording, 1)
+        start_model("gpt-transcribe").transcribe(recording, 1)
     assert str(caught.value) == "unknown"
     assert caught.value.__context__ is None
 
@@ -250,7 +236,6 @@ def test_unexpected_sdk_failure_exposes_only_the_unknown_category(
     ("status", "category"), [(200, "invalid_response"), (429, "rate_limited")]
 )
 def test_failed_transcription_keeps_genuinely_reported_usage(
-    catalog: DictationCatalog,
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
     status: int,
@@ -269,6 +254,6 @@ def test_failed_transcription_keeps_genuinely_reported_usage(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError) as caught:
-        catalog.resolve("1").model.transcribe(recording, 1)
+        start_model("gpt-transcribe").transcribe(recording, 1)
     assert str(caught.value) == category
     assert caught.value.usage == TranscriptionUsage(total_tokens=0)

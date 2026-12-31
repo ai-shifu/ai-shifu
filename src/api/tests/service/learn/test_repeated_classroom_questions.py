@@ -78,12 +78,11 @@ def _dictation_lesson(
     monkeypatch.setattr(langfuse_markdownflow, "get_langfuse_client", MockClient)
     send = Mock()
     monkeypatch.setitem(adapters._ADAPTERS, "simulated", lambda _read, _model: send)
-    monkeypatch.setitem(app.config, "DICTATION_ENABLED", "true")
-    monkeypatch.setitem(app.config, "DICTATION_MODEL_1_ID", "simulated/transcribe")
+    monkeypatch.setitem(app.config, "DICTATION_MODEL_ID", "simulated/transcribe")
     monkeypatch.setitem(
-        app.extensions, "dictation_catalog", app.extensions["dictation_catalog"]
+        app.extensions, "dictation_model", app.extensions["dictation_model"]
     )
-    adapters.register_dictation_catalog(app)
+    adapters.register_dictation(app)
     redis = Mock()
     redis.eval.return_value = 1
     monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)

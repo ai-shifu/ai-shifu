@@ -195,14 +195,7 @@ class ShifuDetailDto(BaseModel):
     dictation_enabled: bool = Field(
         default=False, description="Course dictation activation"
     )
-    dictation_model_slot: str = Field("1", description="Saved dictation model slot")
-    dictation_model_index: str = Field(
-        "1", description="Effective dictation model slot"
-    )
-    dictation_model_fallback: bool = Field(
-        default=False,
-        description="Whether the dictation selection falls back to slot 1",
-    )
+    dictation_status: Literal["disabled", "unavailable", "ready"] = "disabled"
     # Keep the deployed field name in course settings and exported JSON.
     follow_up_mode: Literal["text", "live_voice"] = Field(
         default="text",
@@ -245,9 +238,7 @@ class ShifuDetailDto(BaseModel):
         model_fallback: bool = False,
         ask_model_fallback: bool = False,
         dictation_enabled: bool = False,
-        dictation_model_slot: str = "1",
-        dictation_model_index: str = "1",
-        dictation_model_fallback: bool = False,
+        dictation_status: Literal["disabled", "unavailable", "ready"] = "disabled",
     ) -> None:
         """Build the shifu detail payload."""
         super().__init__(
@@ -285,9 +276,7 @@ class ShifuDetailDto(BaseModel):
             model_fallback=model_fallback,
             ask_model_fallback=ask_model_fallback,
             dictation_enabled=dictation_enabled,
-            dictation_model_slot=dictation_model_slot,
-            dictation_model_index=dictation_model_index,
-            dictation_model_fallback=dictation_model_fallback,
+            dictation_status=dictation_status,
         )
 
     def __json__(self) -> dict:
@@ -327,9 +316,7 @@ class ShifuDetailDto(BaseModel):
             "model_fallback": self.model_fallback,
             "ask_model_fallback": self.ask_model_fallback,
             "dictation_enabled": self.dictation_enabled,
-            "dictation_model_slot": self.dictation_model_slot,
-            "dictation_model_index": self.dictation_model_index,
-            "dictation_model_fallback": self.dictation_model_fallback,
+            "dictation_status": self.dictation_status,
         }
 
 

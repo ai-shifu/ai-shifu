@@ -1,4 +1,4 @@
-"""Exercise DashScope dictation through catalog selection and its HTTP transport."""
+"""Exercise DashScope dictation through the site binding and its HTTP transport."""
 
 import base64
 import json
@@ -10,12 +10,12 @@ import httpx
 import pytest
 from flask import Flask
 from flaskr.api.dictation import (
-    DictationCatalog,
+    ResolvedDictationModel,
     TranscriptionError,
     TranscriptionResult,
     TranscriptionUsage,
-    get_dictation_catalog,
-    register_dictation_catalog,
+    get_dictation_model,
+    register_dictation,
 )
 
 
@@ -28,23 +28,20 @@ def recording() -> bytes:
         return buffer.getvalue()
 
 
-def start_catalog(**settings: object) -> DictationCatalog:
+def start_model(**settings: object) -> ResolvedDictationModel | None:
     app = Flask(__name__)
     app.config.update(
-        DICTATION_ENABLED=True,
-        DICTATION_MODEL_1_ID="openai/gpt-transcribe",
-        OPENAI_API_KEY="openai-test-key",
-        DICTATION_MODEL_7_ID="dashscope/qwen-audio-3.1-asr-flash",
+        DICTATION_MODEL_ID="dashscope/qwen-audio-3.1-asr-flash",
         DASHSCOPE_API_KEY="dashscope-test-key",
         DASHSCOPE_WORKSPACE_ID="beijing-test",
         DASHSCOPE_API_BASE="https://text.invalid/v1",
     )
     app.config.update(settings)
-    register_dictation_catalog(app)
-    return get_dictation_catalog(app)
+    register_dictation(app)
+    return get_dictation_model(app)
 
 
-def test_configured_qwen_slot_sends_one_wav_and_returns_the_full_transcript(
+def test_configured_qwen_model_sends_one_wav_and_returns_the_full_transcript(
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -77,15 +74,11 @@ def test_configured_qwen_slot_sends_one_wav_and_returns_the_full_transcript(
         )
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
-    catalog = start_catalog()
-    assert catalog.options()[1]["available"] is True
+    selected = start_model()
+    assert selected.provider == "dashscope"
     assert requests == []
-    selected = catalog.resolve("7")
-    assert selected.index == "7"
-    assert not selected.fallback
-    assert selected.model.provider == "dashscope"
     with caplog.at_level(logging.DEBUG):
-        assert selected.model.transcribe(recording, 4.25) == TranscriptionResult(
+        assert selected.transcribe(recording, 4.25) == TranscriptionResult(
             "The first sentence. The second sentence.",
             TranscriptionUsage(
                 input_tokens=8,
@@ -147,9 +140,7 @@ def test_qwen_no_words_is_an_empty_transcript(
         )
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
-    assert start_catalog().resolve("7").model.transcribe(
-        recording, 30
-    ) == TranscriptionResult(
+    assert start_model().transcribe(recording, 30) == TranscriptionResult(
         "", TranscriptionUsage(input_tokens=0, audio_duration_ms=0)
     )
     assert calls == ["beijing-test.cn-beijing.maas.aliyuncs.com"]
@@ -199,7 +190,7 @@ def test_dashscope_status_failures_are_sanitized_and_never_replayed(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with caplog.at_level(logging.DEBUG), pytest.raises(TranscriptionError) as raised:
-        start_catalog().resolve("7").model.transcribe(recording, 30)
+        start_model().transcribe(recording, 30)
     assert raised.value.category == category
     assert raised.value.usage == TranscriptionUsage(input_tokens=12)
     assert str(raised.value) == category
@@ -240,7 +231,7 @@ def test_dashscope_malformed_success_is_a_failure_and_retains_reported_usage(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError, match=r"^invalid_response$") as raised:
-        start_catalog().resolve("7").model.transcribe(recording, 30)
+        start_model().transcribe(recording, 30)
     assert raised.value.usage == usage
     assert raised.value.__context__ is None
     assert calls == ["beijing-test.cn-beijing.maas.aliyuncs.com"]
@@ -271,7 +262,7 @@ def test_dashscope_transport_failure_is_sanitized_and_never_replayed(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     with pytest.raises(TranscriptionError) as raised:
-        start_catalog().resolve("7").model.transcribe(recording, 30)
+        start_model().transcribe(recording, 30)
     assert str(raised.value) == category
     assert raised.value.usage is None
     assert raised.value.__context__ is None
@@ -297,25 +288,10 @@ def test_dashscope_transport_failure_is_sanitized_and_never_replayed(
 def test_unusable_dashscope_binding_does_not_invoke_or_fall_back(
     settings: dict[str, str],
 ) -> None:
-    catalog = start_catalog(**settings)
-    assert catalog.ready
-    assert catalog.options()[1]["available"] is False
-    selected = catalog.resolve("7")
-    assert selected.index == "7"
-    assert not selected.fallback
-    assert selected.model is None
-    assert catalog.resolve("1").model.provider == "openai"
-
-    default_catalog = start_catalog(
-        DICTATION_MODEL_1_ID="dashscope/qwen-audio-3.1-asr-flash",
-        DICTATION_MODEL_7_ID="openai/gpt-transcribe",
-        **settings,
-    )
-    assert not default_catalog.ready
-    assert default_catalog.resolve("7").model is None
+    assert start_model(**settings) is None
 
 
-def test_dashscope_slot_can_be_replaced_by_configuration_alone(
+def test_dashscope_model_can_be_replaced_by_configuration_alone(
     recording: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     models = []
@@ -334,17 +310,42 @@ def test_dashscope_slot_can_be_replaced_by_configuration_alone(
         )
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
-    for catalog in (
-        start_catalog(),
-        start_catalog(
-            DICTATION_MODEL_7_ID="dashscope/compatible/replacement",
+    for selected in (
+        start_model(),
+        start_model(
+            DICTATION_MODEL_ID="dashscope/compatible/replacement",
         ),
     ):
-        selected = catalog.resolve("7")
-        assert selected.index == "7"
-        assert not selected.fallback
-        assert selected.model.provider == "dashscope"
-        assert selected.model.transcribe(recording, 30) == TranscriptionResult(
+        assert selected.provider == "dashscope"
+        assert selected.transcribe(recording, 30) == TranscriptionResult(
             "Another transcript."
         )
     assert models == ["qwen-audio-3.1-asr-flash", "compatible/replacement"]
+
+
+def test_qwen_audio_four_returns_the_top_level_transcript(
+    monkeypatch: pytest.MonkeyPatch, recording: bytes
+) -> None:
+    requests = []
+
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "text": "Two sentences.",
+                "sentence": {"text": "sentences."},
+                "usage": {"duration": 2, "output_tokens": 0},
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
+    model = start_model(DICTATION_MODEL_ID="dashscope/qwen-audio-4-asr")
+    assert model.transcribe(recording, 3) == TranscriptionResult(
+        "Two sentences.", TranscriptionUsage(audio_duration_ms=2000, output_tokens=0)
+    )
+    (request,) = requests
+    assert json.loads(request.content)["model"] == "qwen-audio-4-asr"
+    assert request.url.path.endswith("/multimodal-generation/generation")

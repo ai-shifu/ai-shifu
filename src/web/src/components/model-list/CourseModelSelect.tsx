@@ -34,19 +34,15 @@ type CourseModelSelectProps = Omit<
   value: ModelIndex | null;
   onChange: (index: ModelIndex) => void;
   displayName?: string;
-  catalog?: {
-    options: ModelIndexOption[];
-    refresh: () => void;
-  };
 };
 
 const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
   function CourseModelSelect(
-    { value, onChange, displayName, disabled, catalog, ...triggerProps },
+    { value, onChange, displayName, disabled, ...triggerProps },
     ref,
   ) {
     const { t } = useTranslation();
-    const [textOptions, setOptions] = useState<ModelIndexOption[]>([]);
+    const [options, setOptions] = useState<ModelIndexOption[]>([]);
     const requestVersion = useRef(0);
     const selectedThisOpen = useRef(false);
     const pointerType = useRef('touch');
@@ -66,14 +62,12 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
         // Retain the last known labels when a catalog refresh fails.
       }
     }, []);
-    const usesExternalCatalog = catalog !== undefined;
     useEffect(() => {
-      if (usesExternalCatalog) return;
       void loadOptions();
       return () => {
         requestVersion.current++;
       };
-    }, [loadOptions, usesExternalCatalog]);
+    }, [loadOptions]);
     const select = (index: ModelIndex) => {
       if (disabled || selectedThisOpen.current) return;
       selectedThisOpen.current = true;
@@ -94,21 +88,16 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
         </span>
       );
     };
-    const options = catalog?.options ?? textOptions;
-    const selected =
-      options.find(item => item.index === value) ||
-      (catalog && options.find(item => item.is_default));
-    const selectedValue = selected?.index ?? value;
+    const selected = options.find(item => item.index === value);
     return (
       <div className='space-y-2'>
         <Select
-          value={selectedValue || ''}
+          value={value || ''}
           onValueChange={index => select(index as ModelIndex)}
           onOpenChange={open => {
             if (open) {
               selectedThisOpen.current = false;
-              if (catalog) catalog.refresh();
-              else void loadOptions();
+              void loadOptions();
             }
           }}
           disabled={disabled}
@@ -124,11 +113,6 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
                   ? optionLabel(selected)
                   : displayName ||
                     t('module.shifuSetting.modelOptions.unavailable')}
-                {catalog && selected && !selected.available ? (
-                  <span className='ml-2 text-xs text-muted-foreground'>
-                    {t('module.shifuSetting.modelOptions.unavailable')}
-                  </span>
-                ) : null}
               </span>
             </SelectValue>
           </SelectTrigger>
@@ -152,7 +136,7 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
                     !event.defaultPrevented &&
                     pointerType.current === 'mouse' &&
                     option.available &&
-                    option.index === selectedValue
+                    option.index === value
                   )
                     select(option.index);
                 }}
@@ -161,14 +145,14 @@ const CourseModelSelect = forwardRef<HTMLButtonElement, CourseModelSelectProps>(
                     !event.defaultPrevented &&
                     pointerType.current !== 'mouse' &&
                     option.available &&
-                    option.index === selectedValue
+                    option.index === value
                   )
                     select(option.index);
                 }}
                 onKeyDown={event => {
                   if (
                     option.available &&
-                    option.index === selectedValue &&
+                    option.index === value &&
                     (event.key === 'Enter' || event.key === ' ')
                   )
                     select(option.index);

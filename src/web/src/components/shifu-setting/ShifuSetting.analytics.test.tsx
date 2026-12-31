@@ -530,8 +530,6 @@ describe('ShifuSettingDialog analytics producer', () => {
             use_learner_language: true,
             follow_up_mode: 'text',
             dictation_enabled: pendingCatalog,
-            dictation_model_index: '1',
-            dictation_model_fallback: true,
             price_tier: 'standard_paid',
             main_model_index: '1',
             main_model_fallback: false,
@@ -1688,8 +1686,6 @@ describe('ShifuSetting Live-to-text availability', () => {
           follow_up_mode: 'text',
           follow_up_model_index: '1',
           dictation_enabled: false,
-          dictation_model_index: '2',
-          dictation_model_fallback: false,
         }),
       );
       await waitFor(() =>

@@ -3728,7 +3728,6 @@ export type I18nKey =
   | 'module.shifuSetting.defaultListenModeDescription'
   | 'module.shifuSetting.defaultListenModeTitle'
   | 'module.shifuSetting.dictation.enable'
-  | 'module.shifuSetting.dictation.model'
   | 'module.shifuSetting.dictation.unavailable'
   | 'module.shifuSetting.draftConflictDescription'
   | 'module.shifuSetting.draftConflictRefresh'

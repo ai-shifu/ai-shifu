@@ -69,6 +69,18 @@ def test_alembic_migrations_have_single_head() -> None:
                 "DROP COLUMN dictation_enabled;",
             ),
         ),
+        (
+            "upgrade",
+            "a3fd32111965",
+            "57f101ad3509",
+            ("DROP COLUMN dictation_model_slot;",),
+        ),
+        (
+            "downgrade",
+            "57f101ad3509",
+            "a3fd32111965",
+            ("ADD COLUMN dictation_model_slot VARCHAR(9) NOT NULL DEFAULT '1'",),
+        ),
     ],
 )
 def test_course_dictation_offline_mysql_sql(
@@ -99,7 +111,7 @@ def test_course_dictation_offline_mysql_sql(
     )
     assert result.returncode == 0, result.stderr
     sql = re.sub(r" COMMENT '[^']*'", "", result.stdout)
-    assert sql.count("ALTER TABLE shifu_") == 6
+    assert sql.count("ALTER TABLE shifu_") == 2 * len(actions)
     for table in ("shifu_draft_shifus", "shifu_published_shifus"):
         for action in actions:
             assert f"ALTER TABLE {table} {action}" in sql
@@ -819,12 +831,12 @@ def test_mysql_outline_prompt_migration_recovers_between_alters() -> None:
 
 @pytest.mark.parametrize(
     "starting_revision",
-    ["cd0e94cc68b1", "98954a1483d0", "90d978906df5", "4d717f6a35dc"],
+    ["cd0e94cc68b1", "98954a1483d0", "90d978906df5", "4d717f6a35dc", "a3fd32111965"],
 )
 def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) -> None:
-    """Preserve explicit settings and never interpret physical IDs as slots."""
-    has_settings = starting_revision == "4d717f6a35dc"
-    expected_settings = (1, "3") if has_settings else (0, "1")
+    """Preserve activation without retaining the legacy model or slot."""
+    has_settings = starting_revision in {"4d717f6a35dc", "a3fd32111965"}
+    expected_activation = int(has_settings)
     base_uri = _get_base_mysql_uri()
     temp_uri, database_name = _create_temp_database(base_uri)
     env = {**os.environ, "SQLALCHEMY_DATABASE_URI": temp_uri}
@@ -876,6 +888,13 @@ def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) ->
                         ),
                     )
                 conn.execute(courses.insert(), row)
+            if starting_revision == "a3fd32111965":
+                # Simulate a crash between the two MySQL ALTERs.
+                conn.execute(
+                    text(
+                        "ALTER TABLE shifu_draft_shifus DROP COLUMN dictation_model_slot"
+                    )
+                )
         upgrade("head")
         with engine.connect() as conn:
             assert conn.execute(
@@ -884,15 +903,15 @@ def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) ->
             for table_name in tables:
                 courses = Table(table_name, MetaData(), autoload_with=conn)
                 assert "dictation_model" not in courses.c
+                assert "dictation_model_slot" not in courses.c
                 assert conn.execute(
                     select(
                         courses.c.title,
                         courses.c.llm,
                         courses.c.ask_llm,
                         courses.c.dictation_enabled,
-                        courses.c.dictation_model_slot,
                     )
-                ).one() == ("Keep course", "2", "4", *expected_settings)
+                ).one() == ("Keep course", "2", "4", expected_activation)
     finally:
         engine.dispose()
         _drop_temp_database(base_uri, database_name)

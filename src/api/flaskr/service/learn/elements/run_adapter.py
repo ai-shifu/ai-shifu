@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from flaskr.api.dictation import dictation_catalog_ready
+from flaskr.api.dictation import get_dictation_model
 from flaskr.service.common.models import AppError
 from flaskr.service.learn.agent.session_store import (
     LessonAttemptSource,
@@ -316,7 +316,7 @@ def _reconcile_completed_outline(
 def _lesson_dictation_available(
     app: Flask, *, user_bid: str, shifu_bid: str, outline_bid: str, preview_mode: bool
 ) -> bool:
-    if not dictation_catalog_ready(app):
+    if get_dictation_model(app) is None:
         return False
 
     from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access

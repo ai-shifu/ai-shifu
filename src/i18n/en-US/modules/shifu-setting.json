@@ -120,7 +120,6 @@
   "defaultListenModeTitle": "Open in listen by default",
   "dictation": {
     "enable": "Enable dictation",
-    "model": "Dictation model",
     "unavailable": "Dictation is currently unavailable on this site."
   },
   "draftConflictDescription": "This course was updated by {phone}. Load the latest content to continue editing safely.",

@@ -543,11 +543,10 @@ test('Course Settings and its contents fit after the phone drawer settles', asyn
   await expect(drawer).toBeHidden();
 });
 
-test('Course Settings preserve a removed dictation slot until the teacher selects the fallback', async ({
+test('Course Settings save dictation activation without choosing a model', async ({
   page,
 }) => {
   let active = true;
-  let rawSlot = '9';
   let catalogReads = 0;
   let title = 'Introduction to algebra';
   const initialAsk = {
@@ -565,39 +564,12 @@ test('Course Settings preserve a removed dictation slot until the teacher select
 
   await openAdminPage(page, '/shifu/course-1', 'en-US', async (route, data) => {
     const { pathname } = new URL(route.request().url());
-    if (pathname === '/api/llm/dictation-model-options') {
-      catalogReads++;
-      await route.fulfill({
-        json: {
-          code: 0,
-          data: {
-            enabled: true,
-            ready: true,
-            options: [
-              {
-                index: '1',
-                display_name: 'Everyday speech',
-                available: true,
-                is_default: true,
-              },
-              {
-                index: '3',
-                display_name: 'Unavailable speech',
-                available: false,
-                is_default: false,
-              },
-            ],
-          },
-        },
-      });
-      return true;
-    }
+    if (pathname === '/api/llm/dictation-model-options') catalogReads++;
     if (pathname !== '/api/shifu/shifus/course-1/detail') return false;
     if (route.request().method() === 'POST') {
       const update = route.request().postDataJSON();
       saved.push(update);
       active = update.dictation_enabled ?? active;
-      rawSlot = update.dictation_model_slot ?? rawSlot;
       title = update.name ?? title;
       for (const key of Object.keys(ask) as Array<keyof typeof ask>) {
         if (key in update) Object.assign(ask, { [key]: update[key] });
@@ -613,9 +585,7 @@ test('Course Settings preserve a removed dictation slot until the teacher select
           keywords: ['Algebra'],
           price: 0,
           dictation_enabled: active,
-          dictation_model_slot: rawSlot,
-          dictation_model_index: rawSlot === '9' ? '1' : rawSlot,
-          dictation_model_fallback: rawSlot === '9',
+          dictation_status: 'ready',
         },
       },
     });
@@ -633,7 +603,7 @@ test('Course Settings preserve a removed dictation slot until the teacher select
 
   await settings.click();
   await expect(toggle).toBeChecked();
-  await expect(selector).toHaveText('Everyday speech');
+  await expect(selector).toHaveCount(0);
   await toggle.click();
   await expect
     .poll(() => saved.at(-1))
@@ -661,32 +631,24 @@ test('Course Settings preserve a removed dictation slot until the teacher select
   await save.click();
   await expect(drawer).toBeHidden();
   expect(saved.at(-1)).toMatchObject({ dictation_enabled: false });
-  expect(rawSlot).toBe('9');
 
   await settings.click();
   await toggle.click();
-  await expect(selector).toHaveText('Everyday speech');
-  const beforeOpen = catalogReads;
-  await selector.press('Enter');
-  await expect.poll(() => catalogReads).toBeGreaterThan(beforeOpen);
-  await expect(
-    page.getByRole('option', { name: /Unavailable speech/ }),
-  ).toHaveAttribute('aria-disabled', 'true');
-  await page.getByRole('option', { name: 'Everyday speech' }).press('Enter');
   await save.click();
   await expect(drawer).toBeHidden();
-  expect(saved.at(-1)).toMatchObject({
-    dictation_enabled: true,
-    dictation_model_slot: '1',
-  });
 
   await page.reload();
   await settings.click();
   await expect(toggle).toBeChecked();
-  await expect(selector).toHaveText('Everyday speech');
+  await expect(selector).toHaveCount(0);
+  expect(catalogReads).toBe(0);
+  for (const update of saved) {
+    expect(update).not.toHaveProperty('dictation_model_slot');
+    expect(update).not.toHaveProperty('dictation_status');
+  }
 });
 
-for (const state of ['off', 'unavailable', 'readonly', 'unusable'] as const) {
+for (const state of ['disabled', 'unavailable', 'readonly', 'ready'] as const) {
   test(`Course Settings respect dictation availability (${state})`, async ({
     page,
   }) => {
@@ -697,32 +659,6 @@ for (const state of ['off', 'unavailable', 'readonly', 'unusable'] as const) {
       'en-US',
       async (route, data) => {
         const { pathname } = new URL(route.request().url());
-        if (pathname === '/api/llm/dictation-model-options') {
-          await route.fulfill({
-            json: {
-              code: 0,
-              data: {
-                enabled: state !== 'off',
-                ready: state !== 'unavailable',
-                options: [
-                  {
-                    index: '1',
-                    display_name: 'Everyday speech',
-                    available: state !== 'unavailable',
-                    is_default: true,
-                  },
-                  {
-                    index: '3',
-                    display_name: 'Alternate speech',
-                    available: false,
-                    is_default: false,
-                  },
-                ],
-              },
-            },
-          });
-          return true;
-        }
         if (
           ![
             '/api/shifu/shifus/course-1',
@@ -740,9 +676,7 @@ for (const state of ['off', 'unavailable', 'readonly', 'unusable'] as const) {
               keywords: ['Algebra'],
               price: 0,
               dictation_enabled: true,
-              dictation_model_slot: '3',
-              dictation_model_index: '3',
-              dictation_model_fallback: false,
+              dictation_status: state === 'readonly' ? 'ready' : state,
             },
           },
         });
@@ -755,36 +689,24 @@ for (const state of ['off', 'unavailable', 'readonly', 'unusable'] as const) {
     const settings = page.locator(
       '[data-onboarding-id="editor-settings-entry"]',
     );
-    const catalogResponse = page.waitForResponse(
-      '**/api/llm/dictation-model-options',
-    );
     await settings.click();
-    await catalogResponse;
 
     const drawer = page.getByRole('dialog', { name: 'Course Settings' });
     const toggle = drawer.getByRole('switch', { name: 'Enable dictation' });
     const selector = drawer.getByRole('combobox', { name: 'Dictation model' });
-    if (state === 'off') {
+    await expect(drawer).toBeVisible();
+    await expect(selector).toHaveCount(0);
+    if (state === 'disabled') {
       await expect(toggle).toHaveCount(0);
-      await expect(selector).toHaveCount(0);
     } else if (state === 'unavailable' || state === 'readonly') {
       await expect(toggle).toBeChecked();
       await expect(toggle).toBeDisabled();
-      await expect(selector).toBeDisabled();
       if (state === 'unavailable')
         await expect(
           drawer.getByText('Dictation is currently unavailable on this site.'),
         ).toBeVisible();
     } else {
       await expect(toggle).toBeEnabled();
-      await expect(selector).toHaveText('Alternate speechUnavailable');
-      await selector.press('Enter');
-      await expect(
-        page.getByRole('option', { name: 'Everyday speech' }),
-      ).toBeEnabled();
-      await expect(
-        page.getByRole('option', { name: /Alternate speech/ }),
-      ).toHaveAttribute('aria-disabled', 'true');
     }
     expect(writes).toBe(0);
   });
