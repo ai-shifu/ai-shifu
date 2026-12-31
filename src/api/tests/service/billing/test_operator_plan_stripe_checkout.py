@@ -922,6 +922,32 @@ def test_operator_plan_queues_behind_a_paid_renewal(
     assert CreditWallet.query.one().reserved_credits == 0
 
 
+def test_grant_is_refused_while_a_plan_waits_on_a_subscription_that_ended(
+    billing_write_client: dict[str, object],
+) -> None:
+    app = billing_write_client["app"]
+    sub = _paid_plan(app)
+    _grant(app, "reserved")
+    assert CreditWallet.query.one().reserved_credits == 5
+    # The subscription ended while a plan still waited behind it.
+    with unit_of_work():
+        sub.status = BILLING_SUBSCRIPTION_STATUS_CANCELED
+        db.session.add(sub)
+
+    # Starting a second subscription would strand the plan that waits, so the
+    # operator is sent to look at it first.
+    for immediate in (True, False):
+        with pytest.raises(AppError) as exc:
+            _grant(app, "new-plan", immediate=immediate)
+        assert (
+            exc.value.code
+            == ERROR_CODE["server.billing.manualPlanGrantRenewalConflict"]
+        )
+    assert BillingSubscription.query.count() == 1
+    assert BillingOrder.query.count() == 2
+    assert CreditWallet.query.one().reserved_credits == 5
+
+
 @pytest.mark.parametrize("reservation", ["renewal", "preorder"])
 def test_grant_at_expiry_waits_for_the_due_queued_plan(
     billing_write_client: dict[str, object],

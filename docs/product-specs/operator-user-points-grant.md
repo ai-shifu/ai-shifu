@@ -162,6 +162,10 @@ before submitting a fresh request.
   before granting. Referral rewards wait in the same queue. Immediate
   activation moves every waiting plan behind the new period end and cannot
   override a Stripe-managed plan.
+- When no subscription runs but the user still holds reserved plan credits,
+  a plan is stuck on a subscription that ended. The grant is refused with
+  the pending renewal or reward message until that plan is resolved, because
+  a new subscription beside it would strand those credits.
 - A successful preorder is a zero-amount paid renewal order with provider
   `manual` and checkout type `subscription_preorder`. No payment request is sent.
   The normal renewal worker makes the reserved credits available and stages

@@ -77,6 +77,10 @@ The plan starts when everything the creator already holds has ended.
   purchased stacked plan must be paid with a native provider in the currency
   of the running plan. The plan buttons and the operator dialog close the
   stacked choice in the same cases.
+- An operator grant is refused for a creator who has no running subscription
+  but still holds reserved plan credits (`manualPlanGrantRenewalConflict`).
+  Those credits belong to a plan on a subscription that ended, and a new
+  subscription beside it would strand them.
 - A referral reward is never refused. It waits behind everything the creator
   holds whatever state the subscription is in. On a provider-managed
   subscription it waits behind the period end and the earlier rewards only.

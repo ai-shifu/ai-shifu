@@ -223,6 +223,16 @@ its origin:
   2026-12-30 for trial accounts, and is now stated in the design doc. Review
   asked whether it was an oversight because `main` refused it. The trial
   product as the plan that waits is still refused.
+- 2026-12-31: the operator grant again refuses a creator who has no running
+  subscription but still holds reserved plan credits. Removing the
+  "renewal pending" restriction for accounts with a waiting plan had also
+  removed this case, where the waiting plan sits on a subscription that
+  ended. The refusal is at submit only; the dialog shows the server message.
+- 2026-12-31: placing the queue inside a period-end event keeps syncing the
+  lifecycle events. The sync never touches a claimed event (only pending,
+  failed and canceled rows are reset or canceled), and some paths out of the
+  handler, such as a pointer that was cleared or an activation that failed,
+  have no later sync.
 
 ## Outcomes & Retrospective
 

@@ -31,6 +31,7 @@ from .consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_STATUS_TIMEOUT,
+    CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
 )
 from .credit_notifications import (
     stage_credit_granted_notification_for_order,
@@ -70,6 +71,7 @@ from .queries import (
     extract_resolved_order_cycle_start_at,
     load_plan_product_by_bid,
 )
+from .wallets import load_primary_credit_bucket_by_category
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -288,6 +290,13 @@ def void_manual_plan_preorders(
             rechain_queued_plan_orders(app, subscription)
 
 
+def _has_reserved_plan_credits(creator_bid: str) -> bool:
+    bucket = load_primary_credit_bucket_by_category(
+        creator_bid, bucket_category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION
+    )
+    return bool(bucket and bucket.reserved_credits > 0)
+
+
 def load_manual_plan_grant_options(
     subscription: BillingSubscription | None,
 ) -> tuple[
@@ -405,6 +414,13 @@ def grant_manual_plan_to_user(
                 if restriction == "provider_managed":
                     raise_error("server.billing.adminPlanGrantProviderManagedConflict")
                 check_plan_payments(normalized_user_bid, granted_at)
+                if subscription is None and _has_reserved_plan_credits(
+                    normalized_user_bid
+                ):
+                    # No subscription runs, yet a plan still holds reserved
+                    # credits on one that ended. A new subscription beside it
+                    # would leave that plan stranded for good.
+                    raise_error("server.billing.manualPlanGrantRenewalConflict")
 
                 subscription_metadata = {
                     "admin_manual_plan_grant": True,
