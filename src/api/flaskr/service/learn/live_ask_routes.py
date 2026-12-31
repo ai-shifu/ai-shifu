@@ -49,7 +49,7 @@ from flaskr.service.learn.gemini_live_token import (
     mint_gemini_live_ephemeral_token,
 )
 from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
-from flaskr.service.learn.learn_funcs import get_outline_item_tree
+from flaskr.service.learn.learn_funcs import load_outline_item_tree_access
 from flaskr.service.learn.live_ask_admission import (
     AdmissionRequest,
     AdmissionResult,
@@ -110,7 +110,6 @@ from flaskr.service.learn.utils_v2 import get_ask_info_v2
 from flaskr.service.order.consts import LEARN_STATUS_RESET
 from flaskr.service.shifu.api import get_effective_ask_provider_config
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
-from flaskr.service.shifu.models import PublishedShifu
 from flaskr.service.user.api import is_allowed_oauth_origin, load_user_aggregate
 from flaskr.util.datetime import to_utc_iso
 from flaskr.util.prompt_loader import load_prompt_template
@@ -209,18 +208,6 @@ def _find_outline_item(
     return None
 
 
-def _is_free_course(shifu_bid: str) -> bool:
-    """Whether the published course has no price, as the lesson and text Ask gates read it."""
-    course = (
-        PublishedShifu.query.filter(
-            PublishedShifu.shifu_bid == shifu_bid, PublishedShifu.deleted == 0
-        )
-        .order_by(PublishedShifu.id.desc())
-        .first()
-    )
-    return course is not None and (course.price or 0) <= 0
-
-
 def _require_course_access(
     app: Flask,
     *,
@@ -231,16 +218,14 @@ def _require_course_access(
 ) -> None:
     if preview_mode:
         require_shifu_preview_permission(app, user_bid, shifu_bid)
-    tree = get_outline_item_tree(app, shifu_bid, user_bid, preview_mode)
-    item = _find_outline_item(list(tree.outline_items or []), outline_bid)
+    access = load_outline_item_tree_access(app, shifu_bid, user_bid, preview_mode)
+    item = _find_outline_item(list(access.tree.outline_items or []), outline_bid)
     if item is None:
         raise_error("server.shifu.lessonNotFoundInCourse")
-    if (
-        not preview_mode
-        and not item.is_paid
-        and item.type not in {OutlineType.TRIAL, OutlineType.GUEST}
-        and not _is_free_course(shifu_bid)
-    ):
+    if not access.can_access_normal_lessons and item.type not in {
+        OutlineType.TRIAL,
+        OutlineType.GUEST,
+    }:
         raise_error("server.order.courseNotPaid")
 
 
