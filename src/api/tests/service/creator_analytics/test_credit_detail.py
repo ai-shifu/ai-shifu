@@ -296,7 +296,7 @@ def test_credit_detail_results_are_scoped_to_requested_shifu(
     [
         (1201, 1201, 1204),
         (1201, 1204, 1204),
-        *((code, code, code) for code in range(1203, 1209)),
+        *((code, code, code) for code in range(1203, 1210)),
     ],
 )
 def test_credit_detail_filters_by_usage_scene(

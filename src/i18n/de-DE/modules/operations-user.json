@@ -225,6 +225,7 @@
       "usageScene": "Verwendungsszene",
       "usageSceneOptions": {
         "all": "Alle",
+        "debug": "Debugging",
         "gateway": "Gateway",
         "learn": "Lernen",
         "preview": "Vorschau",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "Vom Betriebsteam zugewiesener Tarif",
+      "debug_consume": "Credits fürs Debuggen",
       "gateway_consume": "Credits für Gateway-Aufrufe",
       "gift_expire": "Geschenkte Credits abgelaufen",
       "gift_grant": "Geschenkte Credits gutgeschrieben",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "Ausgleich",
+      "debug": "Debugging",
       "gateway": "Gateway",
       "gift": "Geschenk",
       "learn": "Lernen",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "Credit-Anpassung",
       "consume": "Credits verbraucht",
+      "debug_consume": "Verbrauch beim Debuggen",
       "expire": "Credits abgelaufen",
       "gateway_consume": "Gateway-Verbrauch",
       "gift_expire": "Geschenkte Credits abgelaufen",
@@ -306,6 +310,7 @@
       "tryout_consume": "Testverbrauch"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "Debugging",
       "gateway": "Gateway",
       "learn": "Lernen",
       "preview": "Vorschau",

@@ -70,6 +70,7 @@ from .primitives import (
     credit_decimal_to_number,
     normalize_bid,
     normalize_json_object,
+    normalize_ledger_metadata,
     to_decimal,
 )
 from .queries import (
@@ -561,9 +562,11 @@ def serialize_ledger_entry(
         balance_after=credit_decimal_to_number(row.balance_after),
         expires_at=row.expires_at,
         consumable_from=row.consumable_from,
-        metadata=normalize_json_object(
-            row.metadata_json if metadata is None else metadata
-        ).to_metadata_json(),
+        metadata=(
+            normalize_ledger_metadata(row.metadata_json)
+            if metadata is None
+            else normalize_json_object(metadata).to_metadata_json()
+        ),
         created_at=row.created_at,
     )
 

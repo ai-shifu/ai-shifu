@@ -630,7 +630,7 @@ class AdminOperationCourseCreditUsageItemDTO(BaseModel):
     lesson_title: str = Field(default="", description="Lesson title")
     usage_scene: str = Field(
         default="",
-        description="Credit usage scene: learn/preview/tryout/publish/profile/gateway/system",
+        description="Credit usage scene: learn/preview/debug/tryout/publish/profile/gateway/system",
     )
     usage_mode: str = Field(
         default="",

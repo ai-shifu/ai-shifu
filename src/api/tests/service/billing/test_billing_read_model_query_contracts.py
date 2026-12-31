@@ -16,11 +16,13 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
 )
 from flaskr.service.billing.models import BillingDailyUsageMetric
+from flaskr.service.billing.primitives import normalize_ledger_metadata
 from flaskr.service.billing.serializers import serialize_daily_usage_metric
 from flaskr.service.common.models import AppError
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_GATEWAY,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
@@ -179,8 +181,15 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
             "8",
             "0",
             1,
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             {"high_consumption", "debug_preview_heavy", "rapid_growth"},
+        ),
+        (
+            "8",
+            "4",
+            1,
+            BILL_USAGE_SCENE_DEBUG,
+            {"high_consumption", "debug_preview_heavy"},
         ),
         ("8", "4", 1, BILL_USAGE_SCENE_PROD, {"high_consumption", "active_production"}),
         (
@@ -190,8 +199,8 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
             BILL_USAGE_SCENE_PROD,
             {"high_consumption", "active_production", "rapid_growth"},
         ),
-        ("3", "0", 3, BILL_USAGE_SCENE_DEBUG, {"sustained_activity"}),
-        ("0", "0", 1, BILL_USAGE_SCENE_DEBUG, set()),
+        ("3", "0", 3, BILL_USAGE_SCENE_LEGACY_DEBUG, {"sustained_activity"}),
+        ("0", "0", 1, BILL_USAGE_SCENE_LEGACY_DEBUG, set()),
         ("1", "0", 1, BILL_USAGE_SCENE_PROD, set()),
         *(
             ("8", "4", 1, scene, {"high_consumption"})
@@ -320,3 +329,24 @@ def test_teacher_learning_share_excludes_old_and_new_gateway_spend(
         "preview",
     ]
     assert rows[0].usage_scene == BILL_USAGE_SCENE_PROD
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ("debug", "tryout"),
+        (1201, "tryout"),
+        (1202, "preview"),
+        (1209, "debug"),
+        ("1209", "debug"),
+    ],
+)
+def test_charge_snapshot_distinguishes_editor_debug_from_legacy_usage(
+    stored: str | int, expected: str
+) -> None:
+    metadata = {"usage_scene": stored, "model": "voice"}
+    assert normalize_ledger_metadata(metadata) == {
+        "usage_scene": expected,
+        "model": "voice",
+    }
+    assert metadata["usage_scene"] == stored

@@ -37,6 +37,7 @@ from flaskr.service.learn.models import (
 )
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_SCENE_TRYOUT,
@@ -2035,14 +2036,17 @@ def test_course_credit_usages_group_and_filter_old_and_new_course_level_activity
         _seed_course(created_at=created_at)
         with unit_of_work():
             for bid, scene, kind, extra in (
-                ("old-ask", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, {}),
+                ("old-ask", BILL_USAGE_SCENE_LEGACY_DEBUG, BILL_USAGE_TYPE_LLM, {}),
                 ("new-ask", BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_LLM, {}),
                 ("audio", BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_TTS, {}),
-                ("editor-audio", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
+                ("old-audio", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
+                ("editor-audio", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_TTS, {}),
+                ("editor-blank", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, {}),
+                ("hidden-debug", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_TTS, {}),
                 ("hidden-audio", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
                 (
                     "summary",
-                    BILL_USAGE_SCENE_DEBUG,
+                    BILL_USAGE_SCENE_LEGACY_DEBUG,
                     BILL_USAGE_TYPE_LLM,
                     {"generation_name": "shifu_summary"},
                 ),
@@ -2052,7 +2056,7 @@ def test_course_credit_usages_group_and_filter_old_and_new_course_level_activity
                 _seed_credit_usage(
                     usage_bid=bid,
                     user_bid="creator-1",
-                    outline_item_bid="hidden" if bid == "hidden-audio" else "",
+                    outline_item_bid="hidden" if bid.startswith("hidden-") else "",
                     usage_scene=scene,
                     usage_type=kind,
                     provider="openai",
@@ -2064,9 +2068,9 @@ def test_course_credit_usages_group_and_filter_old_and_new_course_level_activity
 
     url = f"{COURSE_URL}/credit-usages"
     metrics = get_ok(test_client, f"{COURSE_URL}/detail")["data"]["metrics"]
-    assert metrics["credit_consumed_total"] == metrics["credit_usage_count"] == 5
+    assert metrics["credit_consumed_total"] == metrics["credit_usage_count"] == 6
     grouped = get_ok(test_client, f"{url}?usage_scene=all&mode=all")["data"]
-    assert grouped["total"] == 4
+    assert grouped["total"] == 5
     assert {
         (row["usage_scene"], row["usage_mode"]): row["usage_count"]
         for row in grouped["items"]
@@ -2074,16 +2078,20 @@ def test_course_credit_usages_group_and_filter_old_and_new_course_level_activity
         ("tryout", "test_ask"): 2,
         ("tryout", "audition"): 1,
         ("preview", "audition"): 1,
+        ("debug", "audition"): 1,
         ("publish", "other"): 1,
     }
-    audition = get_ok(
-        test_client,
-        f"{url}/details?user_bid=creator-1&usage_scene=preview&mode=audition",
-    )["data"]
-    assert audition["total"] == 1
-    assert audition["items"][0]["usage_bid"] == "editor-audio"
-    assert audition["items"][0]["usage_mode"] == "audition"
-    raw = get_ok(test_client, f"{url}?view=raw&usage_scene=debug&mode=test_ask")["data"]
+    for scene, expected in (("debug", "editor-audio"), ("preview", "old-audio")):
+        audition = get_ok(
+            test_client,
+            f"{url}/details?user_bid=creator-1&usage_scene={scene}&mode=audition",
+        )["data"]
+        assert audition["total"] == 1
+        assert audition["items"][0]["usage_bid"] == expected
+        assert audition["items"][0]["usage_mode"] == "audition"
+    raw = get_ok(test_client, f"{url}?view=raw&usage_scene=tryout&mode=test_ask")[
+        "data"
+    ]
     assert {
         (row["usage_bid"], row["usage_scene"], row["usage_mode"])
         for row in raw["items"]
@@ -2107,6 +2115,8 @@ def test_course_credit_usages_group_and_filter_old_and_new_course_level_activity
     ("scene", "kind", "lesson"),
     [
         (BILL_USAGE_SCENE_PROD, BILL_USAGE_TYPE_LLM, "lesson-1"),
+        (BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, "lesson-1"),
+        (BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_TTS, ""),
         (BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_LLM, ""),
         (BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, ""),
     ],

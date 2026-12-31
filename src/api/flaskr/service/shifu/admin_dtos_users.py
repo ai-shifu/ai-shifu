@@ -559,7 +559,7 @@ class AdminOperationUserCreditLedgerItemDTO(BaseModel):
     )
     usage_scene: str = Field(
         default="",
-        description="Usage scene: learn/preview/tryout/publish/profile/gateway/system",
+        description="Usage scene: learn/preview/debug/tryout/publish/profile/gateway/system",
     )
     usage_mode: str = Field(
         default="",

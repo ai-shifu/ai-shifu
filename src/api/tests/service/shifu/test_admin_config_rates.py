@@ -25,6 +25,7 @@ from flaskr.service.common import credit_rate_references
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
@@ -257,7 +258,11 @@ def test_operator_rate_change_prices_all_scenes_at_the_usage_time(
     monkeypatch.setattr(config_rates, "get_current_models", lambda _app: [])
     monkeypatch.setattr(config_rates, "get_all_provider_configs", dict)
     model = "shared-rate-test"
-    scenes = (BILL_USAGE_SCENE_PROD, BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_DEBUG)
+    legacy_scenes = (
+        BILL_USAGE_SCENE_PROD,
+        BILL_USAGE_SCENE_PREVIEW,
+        BILL_USAGE_SCENE_LEGACY_DEBUG,
+    )
     prices = {
         BILLING_METRIC_LLM_INPUT_TOKENS: "2",
         BILLING_METRIC_LLM_CACHE_TOKENS: "1",
@@ -289,7 +294,7 @@ def test_operator_rate_change_prices_all_scenes_at_the_usage_time(
                 if scene == BILL_USAGE_SCENE_PROD
                 else change_at,
             )
-            for scene in scenes
+            for scene in legacy_scenes
             for metric, price in prices.items()
         )
         db.session.flush()
@@ -317,7 +322,7 @@ def test_operator_rate_change_prices_all_scenes_at_the_usage_time(
         assert legacy_rows() == before
 
         # Three uncached inputs, two cached inputs and two output tokens.
-        for scene in scenes:
+        for scene in (*legacy_scenes, BILL_USAGE_SCENE_DEBUG):
             usage = BillUsageRecord(
                 usage_type=BILL_USAGE_TYPE_LLM,
                 provider="dashscope",
@@ -1100,6 +1105,7 @@ def test_create_only_tts_allows_empty_default_model(
         assert row.billing_metric == BILLING_METRIC_TTS_OUTPUT_CHARS
 
         for scene in (
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             BILL_USAGE_SCENE_DEBUG,
             BILL_USAGE_SCENE_PREVIEW,
             BILL_USAGE_SCENE_PROD,

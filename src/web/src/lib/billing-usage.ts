@@ -6,7 +6,7 @@ export function normalizeUsageScene(
 ): BillingUsageScene | undefined {
   const scene = value?.trim();
   if (scene === 'production' || scene === 'learning') return 'learn';
-  if (scene === 'debug') return 'tryout';
+  // The server classifies historical records. Here debug means editor simulation.
   return BILLING_USAGE_SCENES.find(key => key === scene);
 }
 

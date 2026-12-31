@@ -153,17 +153,18 @@ serialization before that sink. See the
 | --- | --- |
 | `1203` | `learn` 学习 |
 | `1202` | `preview` 预览 |
+| `1209` | `debug` 调试 |
 | `1204` | `tryout` 试用 |
 | `1205` | `publish` 发布 |
 | `1206` | `profile` 画像 |
 | `1207` | `gateway` 网关 |
 | `1208` | `system` 系统 |
 
-场景只记录调用用途。课程设置中的试问和试听属于试用，编辑器试运行和试听属于预览。发布摘要、画像问卷及优化、平台提示词处理和评测分别标记为发布、画像和系统。内置演示课、实时语音追问上报、分段记录的原有规则保持不变。评测仍按原有课程归属和计费资格处理。
+场景只记录调用用途。编辑器中点击「调试」发起的学习模拟和模拟里的语音播放属于调试（1209）。课程预览继续记为预览（1202）。课程设置中的试问和试听属于试用（1204）。发布摘要、画像问卷及优化、平台提示词处理和评测分别标记为发布、画像和系统。内置演示课、实时语音追问上报、分段记录的原有规则保持不变。评测仍按原有课程归属和计费资格处理。
 
-历史记录不回写。原 `debug`（1201）及 `production`（1203）明细有明确调用来源时按来源显示，否则分别归入试用和学习。旧版日报中，只有网关能在没有课程的情况下产生带负责人的原 `production` 类 LLM 汇总，读取时将这类记录归入网关。其余无法细分的历史汇总沿用原分组。没有独立账户标记的旧网关和无课程调试记录沿用原付款人。
+历史记录不回写。升级前记入预览的学习模拟仍保留在预览中，部分使用已发布音色的历史试听可能留在学习里。旧编码 1201 不复用于编辑器调试。原 `debug`（1201）及 `production`（1203）明细有明确调用来源时按来源显示，否则分别归入试用和学习。旧版日报中，只有网关能在没有课程的情况下产生带负责人的原 `production` 类 LLM 汇总，读取时将这类记录归入网关。其余无法细分的历史汇总沿用原分组。没有独立账户标记的旧网关和无课程调试记录沿用原付款人。
 
-关注老师报表按七个场景分别汇总。保留的接口字段 `production_credits_30d` 仅指学习消耗，`debug_preview_credits_30d` 为试用和预览之和。两项占比都以全部场景的消耗总额为分母。近 30 天学习消耗至少 8 积分标记为学习活跃。总消耗至少 8 积分且试用与预览合计占比达到 70% 时才提示试用与预览占比偏高。
+关注老师报表按八个场景分别汇总。保留的接口字段 `production_credits_30d` 仅指学习消耗，`debug_preview_credits_30d` 为调试、试用和预览之和。两项占比都以全部场景的消耗总额为分母。近 30 天学习消耗至少 8 积分标记为学习活跃。总消耗至少 8 积分且调试、试用和预览合计占比达到 70% 时才提示占比偏高。
 
 #### 2.2.4 `billing_metric`
 
@@ -896,13 +897,13 @@ v1 的改造要求：
 - `billing/ownership.py` 优先通过 `shifu_bid` 查找课程负责人。无课程的网关请求由服务端绑定付款账户，普通调用的附加信息不能指定付款人。
 - 历史记录缺少付款标记时，`metering.api` 兼容读取原有的独立账户归属。仅用于保留旧记录的付款人。
 
-### 5.3 学习、预览和试用入口
+### 5.3 学习、预览、调试和试用入口
 
 当前学习与预览链路已经会写 usage，包括：
 
 - learn 正式学习链路
-- preview block 链路
-- preview tts 链路
+- 课程预览及听课链路
+- 编辑器学习模拟和模拟中的语音播放
 - 设置中试问与试听的模型和语音调用
 
 v1 需要新增的改造点：
@@ -913,6 +914,7 @@ v1 需要新增的改造点：
   - creator 订阅状态
 - admission 拒绝后，不进入新的 billable LLM/TTS 调用
 - 当前实现已落到 `src/api/flaskr/service/billing/admission.py`，并接入 `src/api/flaskr/service/learn/routes.py` 与 `src/api/flaskr/service/shifu/route.py` 的 billable 入口
+- `POST /api/learn/shifu/<shifu_bid>/preview/<outline_bid>` 进入编辑器调试会话，`POST /api/learn/shifu/<shifu_bid>/tts/preview` 播放模拟语音。两者均记为调试。后端按调试会话和专用语音入口识别用途。原有预览模式仍用于选择课程内容、音色设置、权限与准入检查。结算仍使用课程负责人账户。
 - `POST /api/shifu/ask/preview` 和 `POST /api/shifu/tts/preview` 是需要登录的课程设置试用入口，使用 `tryout(1204)` 场景。请求体必须包含 `shifu_bid`，后端以同一个规范化后的课程 ID 校验当前用户的编辑权限、解析课程负责人并写入用量记录。缺失课程 ID、无编辑权限或找不到负责人时拒绝请求，不回退到调用者账户。
 - 设置试用的付款主体是课程负责人，是否由负责人本人调用、调用者是否有老师身份都不改变付款主体。先检查负责人的调试限额，再按其既有 subscription / credits 规则准入；拒绝时不调用外部知识服务、LLM 或 TTS，也不开始 SSE。前端只对课程负责人应用本人的账户预检查，协作者由后端检查课程负责人账户；错误提示使用协作者文案。
 - 设置试用产生的 LLM/TTS usage 固定传入 `billable=1`，`user_bid` 保留真实操作者，`shifu_bid` 指向已校验的课程，结算使用既有课程负责人归属规则。追问的直接 LLM、知识合成和失败后 LLM 回退共用此契约；仅调用外部知识服务不会凭空产生平台 LLM usage。TTS 私有克隆音色仍校验调用者的音色访问权限，付款主体变更不会授予他人私有音色权限。
@@ -1537,7 +1539,7 @@ type BillingLedgerItem = {
   consumable_from: string | null;
   metadata: {
     usage_bid?: string;
-    usage_scene?: 'learn' | 'preview' | 'tryout' | 'publish' | 'profile' | 'gateway' | 'system';
+    usage_scene?: 'learn' | 'preview' | 'debug' | 'tryout' | 'publish' | 'profile' | 'gateway' | 'system';
     provider?: string;
     model?: string;
     metric_breakdown?: Array<{
@@ -1615,7 +1617,7 @@ type CreatorBrandingConfig = {
 ### 9.2 v1 完整目标必测
 
 - 套餐购买、积分包购买、自动续费、失败重试、取消自动续费、恢复订阅
-- 切换七种用量场景时，课程负责人、网关付款账户和免计费规则是否保持一致
+- 切换八种用量场景时，课程负责人、网关付款账户和免计费规则是否保持一致
 - 多个学生并发学习同一 creator 课程时，Celery 串行扣减是否仍然准确
 - `subscription > topup` 的 bucket 扣减优先级是否严格生效，历史 `free` bucket 是否按兼容逻辑处理
 - 同一 bucket category 下是否按最早到期优先、再按最早创建优先

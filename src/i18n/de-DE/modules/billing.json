@@ -299,7 +299,7 @@
       },
       "attentionReasons": {
         "active_production": "Aktives Lernen",
-        "debug_preview_heavy": "Hoher Test- und Vorschauanteil",
+        "debug_preview_heavy": "Hoher Anteil für Debugging, Tests und Vorschau",
         "high_consumption": "Hoher Verbrauch",
         "high_frequency": "Häufige Aufrufe",
         "rapid_growth": "Stark steigender Verbrauch",
@@ -307,16 +307,16 @@
       },
       "description": "Diese Übersicht zeigt Lehrkräfte mit auffälligem jüngstem Verbrauch, Aktivitätsniveau oder Nutzungsmuster. So kann das Betriebsteam die Reihenfolge der Nachverfolgung festlegen.",
       "empty": "Derzeit gibt es keine Lehrkräfte, die besondere Aufmerksamkeit erfordern.",
-      "emptyHint": "Lehrkräfte werden bei hohem Verbrauch, vielen Aufrufen, aktivem Lernen, hohem Test- und Vorschauanteil, anhaltender Aktivität oder stark steigendem Verbrauch angezeigt.",
+      "emptyHint": "Lehrkräfte werden bei hohem Verbrauch, vielen Aufrufen, aktivem Lernen, hohem Anteil für Debugging, Tests und Vorschau, anhaltender Aktivität oder stark steigendem Verbrauch angezeigt.",
       "filters": {
         "active_production": "Aktives Lernen",
         "all": "Alle Lehrkräfte im Fokus",
-        "debug_preview_heavy": "Hoher Test- und Vorschauanteil",
+        "debug_preview_heavy": "Hoher Anteil für Debugging, Tests und Vorschau",
         "rapid_growth": "Stark steigender Verbrauch"
       },
       "sections": {
         "usage": {
-          "description": "Nur Lehrkräfte, die die Kriterien erfüllen, werden angezeigt. Sortieren Sie nach Wachstum, Test- und Vorschauanteil oder Verbrauch der letzten 30 Tage.",
+          "description": "Nur Lehrkräfte, die die Kriterien erfüllen, werden angezeigt. Sortieren Sie nach Wachstum, Anteil für Debugging, Tests und Vorschau oder Verbrauch der letzten 30 Tage.",
           "title": "Lehrkräfte zur Nachverfolgung"
         }
       },
@@ -324,15 +324,15 @@
         "label": "Sortieren nach",
         "options": {
           "credits_30d": "Verbrauch in den letzten 30 Tagen",
-          "debug_ratio": "Test- und Vorschauanteil",
+          "debug_ratio": "Anteil für Debugging, Tests und Vorschau",
           "growth": "Stärkstes Wachstum zuerst"
         }
       },
       "summary": {
         "activeTeachers7d": "Aktiv in den letzten 7 Tagen",
         "activeTeachers7dHint": "Anzahl der beobachteten Lehrkräfte mit Verbrauch in den letzten 7 Tagen",
-        "debugHeavyCount": "Hoher Test- und Vorschauanteil",
-        "debugHeavyCountHint": "Lehrkräfte mit hohem Verbrauchsanteil für Tests und Vorschau in den letzten 30 Tagen",
+        "debugHeavyCount": "Hoher Anteil für Debugging, Tests und Vorschau",
+        "debugHeavyCountHint": "Lehrkräfte mit hohem Verbrauchsanteil für Debugging, Tests und Vorschau in den letzten 30 Tagen",
         "focusCount": "Lehrkräfte mit besonderem Handlungsbedarf",
         "focusCountHint": "Erfüllt mindestens eine Bedingung zur Beobachtung des Verbrauchs",
         "totalCredits": "Verbrauch der beobachteten Lehrkräfte (30 Tage)",
@@ -345,8 +345,8 @@
         "attentionReasonsMore": "{count} Einträge",
         "creator": "Lehrkraft",
         "credits30d": "Verbrauch (30 Tage)",
-        "credits30dBreakdown": "Lernen {production} · Tests und Vorschau {debugPreview}",
-        "credits30dDebugPreview": "Tests und Vorschau {debugPreview}",
+        "credits30dBreakdown": "Lernen {production} · Debugging, Tests und Vorschau {debugPreview}",
+        "credits30dDebugPreview": "Debugging, Tests und Vorschau {debugPreview}",
         "credits30dProduction": "Lernen {production}",
         "credits7d": "Verbrauch (7 Tage)",
         "latestActivity": "Letzte Aktivität",
@@ -811,6 +811,7 @@
     },
     "usageScene": {
       "audition": "Hörprobe",
+      "debug": "Debugging",
       "gateway": "Gateway",
       "learn": "Lernen",
       "preview": "Vorschau",

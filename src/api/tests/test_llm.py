@@ -141,6 +141,7 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_GATEWAY,
     BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_SCENE_PROFILE,
@@ -340,7 +341,7 @@ def test_get_current_models_adds_output_token_credit_multiplier(
                     provider="volcengine",
                     model="ark/doubao-seed-2-0-lite-260428",
                     credits_per_unit="7",
-                    usage_scene=BILL_USAGE_SCENE_DEBUG,
+                    usage_scene=BILL_USAGE_SCENE_LEGACY_DEBUG,
                     effective_from=datetime(2026, 1, 2),
                 ),
                 _create_credit_rate(
@@ -5074,15 +5075,24 @@ async def test_real_chat_gateway_preserves_cache_observations_and_billing(
     assert records[0]["status"] == 0
 
 
-@pytest.mark.parametrize("preview_mode", [False, True])
+@pytest.mark.parametrize(
+    ("preview_mode", "editor_debug", "expected_scene"),
+    [
+        pytest.param(False, False, BILL_USAGE_SCENE_LEARN, id="learn"),
+        pytest.param(True, False, BILL_USAGE_SCENE_PREVIEW, id="preview"),
+        pytest.param(True, True, BILL_USAGE_SCENE_DEBUG, id="editor-debug"),
+    ],
+)
 @pytest.mark.parametrize("learning_mode", ["read", "listen", "classroom"])
 def test_agent_entry_attributes_all_model_usage_to_the_course(
     monkeypatch: pytest.MonkeyPatch,
     app: object,
     preview_mode: bool,
+    editor_debug: bool,
+    expected_scene: int,
     learning_mode: str,
 ) -> None:
-    """Exercise entry, all three real adapters, shared chat normalization and persistence."""
+    """Persist both teaching and memory checks under the originating lesson scene."""
     import asyncio
     import uuid
 
@@ -5135,7 +5145,9 @@ def test_agent_entry_attributes_all_model_usage_to_the_course(
 
     monkeypatch.setattr(lesson_entry, "GatewayModel", gateway)
 
-    def run(*_args: object, **_kwargs: object) -> object:
+    def run(*_args: object, **kwargs: object) -> object:
+        assert kwargs["preview_mode"] is preview_mode
+        kwargs["on_turn_opened"]("attempt", "block")
         for model in models:
             response = asyncio.run(model.request([], None, ModelRequestParameters()))
             assert response.usage.cache_read_tokens == 40
@@ -5168,6 +5180,8 @@ def test_agent_entry_attributes_all_model_usage_to_the_course(
                     shifu_bid=course_bid,
                     outline_bid=outline_bid,
                     preview_mode=preview_mode,
+                    debug_store=object() if editor_debug else None,
+                    script_override="Unsaved draft." if editor_debug else None,
                     listen=learning_mode == "listen",
                     learning_mode=learning_mode,
                 )
@@ -5183,9 +5197,10 @@ def test_agent_entry_attributes_all_model_usage_to_the_course(
         for row in rows:
             assert row.shifu_bid == course_bid
             assert row.outline_item_bid == outline_bid
-            assert row.usage_scene == (
-                BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_LEARN
-            )
+            assert row.progress_record_bid == "attempt"
+            assert row.generated_block_bid == "block"
+            assert row.usage_scene == expected_scene
+            assert row.billable == 1
             assert row.extra["learning_mode"] == learning_mode
             assert row.request_id == "course-usage-request"
             assert (row.input, row.input_cache, row.output, row.total) == (

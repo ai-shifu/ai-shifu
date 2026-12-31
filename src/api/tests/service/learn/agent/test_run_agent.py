@@ -21,6 +21,7 @@ from flaskr.service.learn.agent import run_agent
 from flaskr.service.learn.agent.session_store import StoredSessionUnusable
 from flaskr.service.learn.learn_dtos import GeneratedType, LearnStatus
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
 )
@@ -2208,16 +2209,22 @@ def test_an_author_previewing_in_listening_mode_hears_the_lesson(
 
 @pytest.mark.usefixtures("calls")
 @pytest.mark.parametrize(
-    ("preview_mode", "expected"),
+    ("preview_mode", "editor_debug", "expected"),
     [
-        pytest.param(True, BILL_USAGE_SCENE_PREVIEW, id="preview"),
-        pytest.param(False, BILL_USAGE_SCENE_LEARN, id="learner"),
+        pytest.param(True, True, BILL_USAGE_SCENE_DEBUG, id="editor-debug"),
+        pytest.param(True, False, BILL_USAGE_SCENE_PREVIEW, id="preview"),
+        pytest.param(False, False, BILL_USAGE_SCENE_LEARN, id="learner"),
     ],
 )
 def test_lesson_audio_records_the_request_scene(
-    monkeypatch: pytest.MonkeyPatch, preview_mode: bool, expected: int
+    monkeypatch: pytest.MonkeyPatch,
+    preview_mode: bool,
+    editor_debug: bool,
+    expected: int,
 ) -> None:
-    """Report author previews separately from learner listening."""
+    """Keep spoken lesson usage aligned with the model requests for the turn."""
+    from unittest.mock import Mock
+
     asked: dict = {}
 
     class _Processor:
@@ -2254,6 +2261,7 @@ def test_lesson_audio_records_the_request_scene(
             shifu_bid=SHIFU,
             outline_bid=OUTLINE,
             preview_mode=preview_mode,
+            debug_store=Mock(load=Mock(return_value=None)) if editor_debug else None,
             listen=True,
             iter_turn=_drive,
         )

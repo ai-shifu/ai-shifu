@@ -197,6 +197,7 @@
         "unknown": "未知方式"
       },
       "scenes": {
+        "debug": "调试",
         "gateway": "网关",
         "learn": "学习",
         "preview": "预览",

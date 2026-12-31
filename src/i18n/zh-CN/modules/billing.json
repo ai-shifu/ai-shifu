@@ -299,7 +299,7 @@
       },
       "attentionReasons": {
         "active_production": "学习活跃",
-        "debug_preview_heavy": "试用与预览消耗占比偏高",
+        "debug_preview_heavy": "调试、试用与预览消耗占比偏高",
         "high_consumption": "高消耗",
         "high_frequency": "高频调用",
         "rapid_growth": "消耗增长较快",
@@ -307,16 +307,16 @@
       },
       "description": "汇总近期消耗、活跃度和使用结构异常的老师，帮助运营判断跟进优先级。",
       "empty": "当前没有需要重点关注的老师。",
-      "emptyHint": "命中高消耗、高频调用、学习活跃、试用与预览消耗占比偏高、持续活跃或消耗增长较快任一条件后才会展示。",
+      "emptyHint": "老师消耗高、调用频繁、学习活跃、持续活跃或消耗增长较快时会显示在这里。调试、试用与预览的合计消耗占比偏高时也会显示。",
       "filters": {
         "active_production": "学习活跃",
         "all": "全部重点对象",
-        "debug_preview_heavy": "试用与预览消耗占比偏高",
+        "debug_preview_heavy": "调试、试用与预览消耗占比偏高",
         "rapid_growth": "消耗增长较快"
       },
       "sections": {
         "usage": {
-          "description": "仅展示命中关注条件的老师，可按增长、试用与预览占比或近 30 天消耗排序。",
+          "description": "仅展示符合关注条件的老师。可按消耗增长、近 30 天消耗或调试、试用与预览的合计消耗占比排序。",
           "title": "关注老师列表"
         }
       },
@@ -324,15 +324,15 @@
         "label": "排序方式",
         "options": {
           "credits_30d": "按近 30 天消耗",
-          "debug_ratio": "按试用与预览占比",
+          "debug_ratio": "按调试、试用与预览占比",
           "growth": "按增长优先"
         }
       },
       "summary": {
         "activeTeachers7d": "近 7 天仍活跃",
         "activeTeachers7dHint": "关注对象中近 7 天有消耗记录的老师",
-        "debugHeavyCount": "试用与预览消耗占比偏高",
-        "debugHeavyCountHint": "近 30 天试用与预览消耗占比较高的老师",
+        "debugHeavyCount": "调试、试用与预览消耗占比偏高",
+        "debugHeavyCountHint": "近 30 天调试、试用与预览的合计消耗占比较高的老师",
         "focusCount": "需关注老师数",
         "focusCountHint": "满足一项及以上用量关注条件",
         "totalCredits": "关注对象 30 天消耗",
@@ -345,8 +345,8 @@
         "attentionReasonsMore": "共 {count} 项",
         "creator": "老师",
         "credits30d": "30 天消耗",
-        "credits30dBreakdown": "学习 {production} · 试用与预览 {debugPreview}",
-        "credits30dDebugPreview": "试用与预览 {debugPreview}",
+        "credits30dBreakdown": "学习 {production} · 调试、试用与预览 {debugPreview}",
+        "credits30dDebugPreview": "调试、试用与预览 {debugPreview}",
         "credits30dProduction": "学习 {production}",
         "credits7d": "7 天消耗",
         "latestActivity": "最近活跃时间",
@@ -811,6 +811,7 @@
     },
     "usageScene": {
       "audition": "试听",
+      "debug": "调试",
       "gateway": "网关",
       "learn": "学习",
       "preview": "预览",

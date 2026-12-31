@@ -35,6 +35,7 @@ from flaskr.service.learn.models import (
 )
 from flaskr.service.metering.api import reporting_scene, reporting_scene_expr
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_TRYOUT,
@@ -89,7 +90,9 @@ if TYPE_CHECKING:
     from sqlalchemy.sql.selectable import Subquery
 
 
-_LESSON_SCENES = (BILL_USAGE_SCENE_LEARN, BILL_USAGE_SCENE_PREVIEW)
+# Editor speech previews used PREVIEW before editor simulations had their own scene.
+_EDITOR_AUDITION_SCENES = (BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_SCENE_DEBUG)
+_LESSON_SCENES = (BILL_USAGE_SCENE_LEARN, *_EDITOR_AUDITION_SCENES)
 # Historical records use the original type codes alongside the old scenes.
 _LLM_TYPES = (BILL_USAGE_TYPE_LLM, 1)
 _TTS_TYPES = (BILL_USAGE_TYPE_TTS, 2)
@@ -113,7 +116,7 @@ def _resolve_course_credit_usage_mode(row: BillUsageRecord) -> str:
     if scene not in _LESSON_SCENES:
         return COURSE_CREDIT_USAGE_MODE_OTHER
     if usage_type in _TTS_TYPES:
-        if scene == BILL_USAGE_SCENE_PREVIEW and row.outline_item_bid == "":
+        if scene in _EDITOR_AUDITION_SCENES and row.outline_item_bid == "":
             return COURSE_CREDIT_USAGE_MODE_AUDITION
         return COURSE_CREDIT_USAGE_MODE_LISTEN
     metadata = _normalize_metadata_json(row.extra)
@@ -126,7 +129,7 @@ def _resolve_course_credit_usage_mode(row: BillUsageRecord) -> str:
 def _editor_audition_expr(usage: object, scene: object) -> object:
     """Editor speech previews, unlike lesson playback, have no lesson ID."""
     return and_(
-        scene == BILL_USAGE_SCENE_PREVIEW,
+        scene.in_(_EDITOR_AUDITION_SCENES),
         usage.usage_type.in_(_TTS_TYPES),
         usage.outline_item_bid == "",
     )
@@ -1320,7 +1323,7 @@ def get_operator_course_credit_usage_details(
             raise_param_error("user_bid")
         scene_code = _SCENE_CODES.get(scene_filter)
         editor_audition = (
-            scene_code == BILL_USAGE_SCENE_PREVIEW
+            scene_code in _EDITOR_AUDITION_SCENES
             and mode_filter == COURSE_CREDIT_USAGE_MODE_AUDITION
         )
         if (

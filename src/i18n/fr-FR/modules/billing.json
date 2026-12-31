@@ -299,7 +299,7 @@
       },
       "attentionReasons": {
         "active_production": "Apprentissage actif",
-        "debug_preview_heavy": "Part élevée d’essais et d’aperçus",
+        "debug_preview_heavy": "Part élevée de débogage, d’essais et d’aperçus",
         "high_consumption": "Consommation élevée",
         "high_frequency": "Appels fréquents",
         "rapid_growth": "Consommation en forte hausse",
@@ -307,16 +307,16 @@
       },
       "description": "Recense les enseignants dont la consommation récente, l’activité ou la répartition des usages est inhabituelle, afin d’aider les équipes opérationnelles à prioriser le suivi.",
       "empty": "Aucun enseignant ne nécessite un suivi prioritaire pour le moment.",
-      "emptyHint": "Les enseignants sont affichés en cas de consommation élevée, d’appels fréquents, d’apprentissage actif, de part élevée d’essais et d’aperçus, d’activité soutenue ou de forte hausse de consommation.",
+      "emptyHint": "Les enseignants sont affichés en cas de consommation élevée, d’appels fréquents, d’apprentissage actif, de part élevée de débogage, d’essais et d’aperçus, d’activité soutenue ou de forte hausse de consommation.",
       "filters": {
         "active_production": "Apprentissage actif",
         "all": "Tous les enseignants à suivre",
-        "debug_preview_heavy": "Part élevée d’essais et d’aperçus",
+        "debug_preview_heavy": "Part élevée de débogage, d’essais et d’aperçus",
         "rapid_growth": "Consommation en forte hausse"
       },
       "sections": {
         "usage": {
-          "description": "Seuls les enseignants remplissant les critères de suivi sont affichés. Triez par croissance, part des essais et des aperçus ou consommation des 30 derniers jours.",
+          "description": "Seuls les enseignants remplissant les critères de suivi sont affichés. Triez par croissance, part du débogage, des essais et des aperçus ou consommation des 30 derniers jours.",
           "title": "Enseignants à suivre"
         }
       },
@@ -324,15 +324,15 @@
         "label": "Trier par",
         "options": {
           "credits_30d": "Consommation des 30 derniers jours",
-          "debug_ratio": "Part des essais et des aperçus",
+          "debug_ratio": "Part du débogage, des essais et des aperçus",
           "growth": "Croissance en priorité"
         }
       },
       "summary": {
         "activeTeachers7d": "Encore actifs sur 7 j",
         "activeTeachers7dHint": "Enseignants suivis ayant des consommations enregistrées au cours des 7 derniers jours",
-        "debugHeavyCount": "Part élevée d’essais et d’aperçus",
-        "debugHeavyCountHint": "Enseignants ayant consacré une part élevée de leurs crédits aux essais et aperçus sur les 30 derniers jours",
+        "debugHeavyCount": "Part élevée de débogage, d’essais et d’aperçus",
+        "debugHeavyCountHint": "Enseignants ayant consacré une part élevée de leurs crédits au débogage, aux essais et aux aperçus sur les 30 derniers jours",
         "focusCount": "Nombre d’enseignants à suivre",
         "focusCountHint": "Remplit au moins une condition de suivi de la consommation",
         "totalCredits": "Consommation des enseignants suivis sur 30 jours",
@@ -345,8 +345,8 @@
         "attentionReasonsMore": "{count} éléments",
         "creator": "Enseignant",
         "credits30d": "Consommation sur 30 jours",
-        "credits30dBreakdown": "Apprentissage {production} · Essais et aperçus {debugPreview}",
-        "credits30dDebugPreview": "Essais et aperçus {debugPreview}",
+        "credits30dBreakdown": "Apprentissage {production} · Débogage, essais et aperçus {debugPreview}",
+        "credits30dDebugPreview": "Débogage, essais et aperçus {debugPreview}",
         "credits30dProduction": "Apprentissage {production}",
         "credits7d": "Consommation sur 7 jours",
         "latestActivity": "Dernière activité",
@@ -811,6 +811,7 @@
     },
     "usageScene": {
       "audition": "Essai vocal",
+      "debug": "Débogage",
       "gateway": "Passerelle",
       "learn": "Apprentissage",
       "preview": "Aperçu",

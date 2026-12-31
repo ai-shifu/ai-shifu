@@ -304,6 +304,7 @@ const createCourseCreditUsageFilters =
  * t('module.operationsCourse.detail.creditUsage.filters.reset')
  * t('module.operationsCourse.detail.creditUsage.scenes.learn')
  * t('module.operationsCourse.detail.creditUsage.scenes.preview')
+ * t('module.operationsCourse.detail.creditUsage.scenes.debug')
  * t('module.operationsCourse.detail.creditUsage.scenes.tryout')
  * t('module.operationsCourse.detail.creditUsage.scenes.publish')
  * t('module.operationsCourse.detail.creditUsage.scenes.profile')

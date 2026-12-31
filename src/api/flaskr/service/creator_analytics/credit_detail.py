@@ -54,7 +54,7 @@ from flaskr.service.billing.models import CreditLedgerEntry
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.metering.api import reporting_scene_expr
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     USAGE_SCENE_NAMES,
     normalize_usage_scene,
 )
@@ -82,7 +82,7 @@ ERR_INVALID_LIMIT = "server.creatorAnalytics.invalidLimit"
 # Allowed enum values for the optional filters. Anything outside these sets
 # is rejected with ERR_INVALID_DSL so the caller learns about typos quickly
 # rather than getting a silently empty result set.
-_ALLOWED_USAGE_SCENES = frozenset({*USAGE_SCENE_NAMES, BILL_USAGE_SCENE_DEBUG})
+_ALLOWED_USAGE_SCENES = frozenset({*USAGE_SCENE_NAMES, BILL_USAGE_SCENE_LEGACY_DEBUG})
 _ALLOWED_USAGE_TYPES = frozenset({1101, 1102})
 
 _DEFAULT_LIMIT = 100

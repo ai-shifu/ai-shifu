@@ -11,6 +11,7 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DICT,
     BILL_USAGE_SCENE_GATEWAY,
     BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_SCENE_PROFILE,
@@ -21,6 +22,7 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_TYPE_TTS,
     USAGE_SCENE_NAMES,
     normalize_usage_scene,
+    stored_usage_scene_name,
     usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
@@ -695,6 +697,7 @@ def test_usage_dictionary_and_write_codes_are_exclusively_current() -> None:
     assert list(USAGE_SCENE_NAMES.values()) == [
         "learn",
         "preview",
+        "debug",
         "tryout",
         "publish",
         "profile",
@@ -704,8 +707,13 @@ def test_usage_dictionary_and_write_codes_are_exclusively_current() -> None:
     for code, name in USAGE_SCENE_NAMES.items():
         assert normalize_usage_scene(code, strict=True) == code
         assert usage_scene_name(code) == name
-    assert normalize_usage_scene(BILL_USAGE_SCENE_DEBUG) == BILL_USAGE_SCENE_TRYOUT
-    assert usage_scene_name("debug") == "tryout"
+    assert (
+        normalize_usage_scene(BILL_USAGE_SCENE_LEGACY_DEBUG) == BILL_USAGE_SCENE_TRYOUT
+    )
+    assert BILL_USAGE_SCENE_DEBUG == 1209
+    assert usage_scene_name("debug") == usage_scene_name(1209) == "debug"
+    assert stored_usage_scene_name("debug") == stored_usage_scene_name(1201) == "tryout"
+    assert stored_usage_scene_name(1209) == "debug"
     assert usage_scene_name("production") == usage_scene_name("learning") == "learn"
     assert usage_scene_name(9999) == ""
 
@@ -714,31 +722,31 @@ def test_usage_dictionary_and_write_codes_are_exclusively_current() -> None:
 def test_historical_scene_is_identical_in_python_and_sql_without_updates() -> None:
     cases = [
         (
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             {"generation_name": "shifu_summary"},
             BILL_USAGE_SCENE_PUBLISH,
         ),
         (
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             {"generation_name": "questionnaire"},
             BILL_USAGE_SCENE_PROFILE,
         ),
         (
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             {"generation_name": "profile.model"},
             BILL_USAGE_SCENE_PROFILE,
         ),
         (
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             {"generation_name": "profile_onboarding_assistant_compiler"},
             BILL_USAGE_SCENE_SYSTEM,
         ),
         (
-            BILL_USAGE_SCENE_DEBUG,
+            BILL_USAGE_SCENE_LEGACY_DEBUG,
             {"generation_name": "profile_onboarding_assistant_localizer"},
             BILL_USAGE_SCENE_SYSTEM,
         ),
-        (BILL_USAGE_SCENE_DEBUG, None, BILL_USAGE_SCENE_TRYOUT),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, None, BILL_USAGE_SCENE_TRYOUT),
         (
             BILL_USAGE_SCENE_PROD,
             {"generation_name": "agent_model_probe"},

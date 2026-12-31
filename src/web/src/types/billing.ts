@@ -230,6 +230,7 @@ export type BillingRoundingMode = 'ceil' | 'floor' | 'round';
 export const BILLING_USAGE_SCENES = [
   'learn',
   'preview',
+  'debug',
   'tryout',
   'publish',
   'profile',
@@ -250,7 +251,6 @@ export type BillingUsageScene = (typeof BILLING_USAGE_SCENES)[number];
 export type BillingUsageMode = (typeof BILLING_USAGE_MODES)[number];
 export type BillingUsageSceneValue =
   | BillingUsageScene
-  | 'debug'
   | 'learning'
   | 'production';
 

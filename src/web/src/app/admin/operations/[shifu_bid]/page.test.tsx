@@ -1035,15 +1035,22 @@ describe('AdminOperationCourseDetailPage', () => {
   test.each([
     ['learning', 'listen', 'learn', 'listen'],
     ['preview', 'audition', 'preview', 'audition'],
-    ['debug', 'listen', 'tryout', 'audition'],
+    ['debug', 'listen', 'debug', 'listen'],
+    ['debug', 'audition', 'debug', 'audition'],
+    ['debug', 'learn', 'debug', 'learn'],
+    ['debug', 'ask', 'debug', 'ask'],
+    ['tryout', 'listen', 'tryout', 'audition'],
     ['tryout', 'audition', 'tryout', 'audition'],
-    ['debug', 'learn', 'tryout', 'test_ask'],
+    ['tryout', 'learn', 'tryout', 'test_ask'],
     ['tryout', 'test_ask', 'tryout', 'test_ask'],
   ])(
     'uses the correct metrics and detail filters for %s / %s',
     async (scene, mode, sceneKey, modeKey) => {
-      const isSpeech = modeKey !== 'test_ask';
-      const lesson = sceneKey === 'learn' ? 'lesson-1' : '';
+      const isSpeech = modeKey === 'listen' || modeKey === 'audition';
+      const lesson =
+        sceneKey === 'learn' || (sceneKey === 'debug' && modeKey !== 'audition')
+          ? 'lesson-1'
+          : '';
       const label = isSpeech ? 'Can Can 2.0' : 'Question model';
       mockGetAdminOperationCourseCreditUsages.mockResolvedValueOnce({
         view: 'grouped',
@@ -1583,6 +1590,7 @@ describe('AdminOperationCourseDetailPage', () => {
     for (const value of [
       'learn',
       'preview',
+      'debug',
       'tryout',
       'publish',
       'profile',
@@ -1669,6 +1677,27 @@ describe('AdminOperationCourseDetailPage', () => {
     fireEvent.click(search);
     await waitFor(() => expect(search).toBeEnabled());
     expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+  });
+
+  test('applies and tracks the editor debug scene separately from tryouts', async () => {
+    render(<AdminOperationCourseDetailPage />);
+    await openCreditUsageTab();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsCourse.detail.creditUsage.scenes.debug',
+      }),
+    );
+    await waitFor(() => {
+      expect(mockGetAdminOperationCourseCreditUsages).toHaveBeenLastCalledWith(
+        expect.objectContaining({ usage_scene: 'debug', mode: '' }),
+      );
+    });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_credit_usage_filter_applied',
+        { surface: 'course', usage_scene: 'debug', usage_mode: 'all' },
+      ],
+    ]);
   });
 
   test('counts a new filter application after clearing or resetting, without counting the clear', async () => {

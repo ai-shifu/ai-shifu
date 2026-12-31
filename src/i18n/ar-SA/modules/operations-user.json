@@ -225,6 +225,7 @@
       "usageScene": "مشهد الاستهلاك",
       "usageSceneOptions": {
         "all": "الكل",
+        "debug": "تصحيح الأخطاء",
         "gateway": "البوابة",
         "learn": "التعلّم",
         "preview": "المعاينة",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "منح الباقة من العمليات",
+      "debug_consume": "أرصدة استُخدمت لتصحيح الأخطاء",
       "gateway_consume": "أرصدة استُخدمت لطلبات البوابة",
       "gift_expire": "انتهاء الأرصدة المجانية",
       "gift_grant": "منح الأرصدة المجانية من النظام",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "تعويض",
+      "debug": "تصحيح الأخطاء",
       "gateway": "البوابة",
       "gift": "هدية",
       "learn": "التعلّم",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "تعديل الأرصدة",
       "consume": "استهلاك الأرصدة",
+      "debug_consume": "استهلاك تصحيح الأخطاء",
       "expire": "انتهاء الأرصدة",
       "gateway_consume": "استهلاك البوابة",
       "gift_expire": "انتهاء الأرصدة المجانية",
@@ -306,6 +310,7 @@
       "tryout_consume": "استهلاك التجربة"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "تصحيح الأخطاء",
       "gateway": "البوابة",
       "learn": "التعلّم",
       "preview": "المعاينة",

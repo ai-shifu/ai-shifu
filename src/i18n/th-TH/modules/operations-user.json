@@ -225,6 +225,7 @@
       "usageScene": "ฉากการใช้",
       "usageSceneOptions": {
         "all": "ทั้งหมด",
+        "debug": "ดีบัก",
         "gateway": "เกตเวย์",
         "learn": "การเรียน",
         "preview": "ดูตัวอย่าง",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "ผู้ดำเนินงานมอบแพ็กเกจ",
+      "debug_consume": "ใช้เครดิตเพื่อดีบัก",
       "gateway_consume": "ใช้เครดิตในการเรียกเกตเวย์",
       "gift_expire": "เครดิตแถมหมดอายุ",
       "gift_grant": "ระบบมอบเครดิตแถม",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "ชดเชย",
+      "debug": "ดีบัก",
       "gateway": "เกตเวย์",
       "gift": "แถม",
       "learn": "การเรียน",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "ปรับเครดิต",
       "consume": "ใช้เครดิต",
+      "debug_consume": "ใช้เพื่อดีบัก",
       "expire": "เครดิตหมดอายุ",
       "gateway_consume": "ใช้ผ่านเกตเวย์",
       "gift_expire": "เครดิตแถมหมดอายุ",
@@ -306,6 +310,7 @@
       "tryout_consume": "ใช้เพื่อทดลอง"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "ดีบัก",
       "gateway": "เกตเวย์",
       "learn": "การเรียน",
       "preview": "ดูตัวอย่าง",

@@ -348,7 +348,7 @@ describe('resolveBillingLedgerReasonLabel', () => {
     ['production', 'learn'],
     ['learning', 'learn'],
     ['preview', 'preview'],
-    ['debug', 'tryout'],
+    ['debug', 'debug'],
     ['tryout', 'tryout'],
     ['publish', 'publish'],
     ['profile', 'profile'],
@@ -368,7 +368,7 @@ describe('resolveBillingLedgerReasonLabel', () => {
     ['production', 'learn', 'tts'],
     ['preview', 'preview', 'tts'],
     ['tryout', 'tryout', 'audition'],
-    ['debug', 'tryout', 'audition'],
+    ['debug', 'debug', 'tts'],
   ] as const)(
     'keeps both the scene and speech action for %s',
     (scene, expected, action) => {

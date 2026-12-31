@@ -1,6 +1,7 @@
 {
   "__namespace__": "server.metering",
   "__flat__": {
+    "usageSceneDebug": "Debugging",
     "usageSceneGateway": "Gateway",
     "usageSceneLearn": "Lernen",
     "usageScenePreview": "Vorschau",

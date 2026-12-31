@@ -34,9 +34,9 @@ from flaskr.service.billing.models import BillingOrder, CreditLedgerEntry
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.metering.api import reporting_scene_expr
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     USAGE_SCENE_NAMES,
-    usage_scene_name,
+    stored_usage_scene_name,
 )
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_dtos_users import (
@@ -372,17 +372,19 @@ def _ledger_scene_filter(scene: str) -> object:
     """Filter standalone ledger metadata by numeric codes and older wire names."""
     values = (
         *USAGE_SCENE_NAMES,
-        BILL_USAGE_SCENE_DEBUG,
+        *USAGE_SCENE_NAMES.values(),
+        BILL_USAGE_SCENE_LEGACY_DEBUG,
         0,
         1,
         2,
-        "debug",
         "learning",
         "production",
     )
-    aliases = [str(value) for value in values if usage_scene_name(value) == scene]
+    aliases = [
+        str(value) for value in values if stored_usage_scene_name(value) == scene
+    ]
     raw = CreditLedgerEntry.metadata_json["usage_scene"].as_string()
-    return db.func.lower(db.func.trim(raw)).in_([scene, *aliases])
+    return db.func.lower(db.func.trim(raw)).in_(aliases)
 
 
 def get_operator_user_credits(

@@ -32,6 +32,7 @@ from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_GATEWAY,
     BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_SCENE_PROFILE,
@@ -254,7 +255,7 @@ def test_credit_usage_keyword_limits_results_to_matching_account(
 def test_usage_context_survives_a_removed_course_without_leaking_other_course_titles(
     usage_scope: dict,
 ) -> None:
-    usage = _usage(usage_scope, usage_scene=BILL_USAGE_SCENE_DEBUG)
+    usage = _usage(usage_scope, usage_scene=BILL_USAGE_SCENE_LEGACY_DEBUG)
     ledger = CreditLedgerEntry(
         entry_type=CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
         source_type=CREDIT_SOURCE_TYPE_USAGE,
@@ -428,12 +429,15 @@ def test_scene_and_mode_filters_match_displayed_values_for_old_and_current_usage
         (BILL_USAGE_SCENE_PREVIEW, llm, " LESSON_ASK/item ", "preview", "ask"),
         (1, 2, "lesson_ask/item", "preview", "listen"),
         (BILL_USAGE_SCENE_TRYOUT, tts, "", "tryout", "audition"),
-        (BILL_USAGE_SCENE_DEBUG, 1, "", "tryout", "test_ask"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, 1, "", "tryout", "test_ask"),
+        (BILL_USAGE_SCENE_DEBUG, llm, "lesson_preview/run", "debug", "learn"),
+        (BILL_USAGE_SCENE_DEBUG, llm, "lesson_preview_ask/item", "debug", "ask"),
+        (BILL_USAGE_SCENE_DEBUG, tts, "", "debug", "listen"),
         (BILL_USAGE_SCENE_PUBLISH, llm, "", "publish", "other"),
         (BILL_USAGE_SCENE_PROFILE, llm, "", "profile", "other"),
         (BILL_USAGE_SCENE_GATEWAY, tts, "lesson_ask/item", "gateway", "other"),
         (BILL_USAGE_SCENE_SYSTEM, llm, "", "system", "other"),
-        (BILL_USAGE_SCENE_DEBUG, llm, "questionnaire", "profile", "other"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, llm, "questionnaire", "profile", "other"),
         (BILL_USAGE_SCENE_LEARN, llm, "agent_model_probe", "system", "other"),
     ]
     groups: dict[tuple[str, str], set[str]] = {}
@@ -462,6 +466,7 @@ def test_scene_and_mode_filters_match_displayed_values_for_old_and_current_usage
         ("learning", BILL_USAGE_SCENE_PROD),
         ("preview", BILL_USAGE_SCENE_PREVIEW),
         ("debug", BILL_USAGE_SCENE_DEBUG),
+        ("tryout", BILL_USAGE_SCENE_LEGACY_DEBUG),
         ("tryout", 0),
         ("production", BILL_USAGE_SCENE_PROD),
         ("learn", BILL_USAGE_SCENE_PROD),
@@ -549,7 +554,7 @@ def test_usage_dtos_preserve_caller_overrides_and_nonnegative_counts(
 ) -> None:
     row = _usage(
         usage_scope,
-        usage_scene=BILL_USAGE_SCENE_DEBUG,
+        usage_scene=BILL_USAGE_SCENE_LEGACY_DEBUG,
         provider="provider",
         model="model",
         input=7,

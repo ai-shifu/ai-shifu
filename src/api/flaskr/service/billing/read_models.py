@@ -17,6 +17,7 @@ from flaskr.service.common.pagination import (
 )
 from flaskr.service.metering.api import reporting_scene
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_TRYOUT,
     usage_scene_name,
@@ -98,6 +99,7 @@ from .models import (
 from .primitives import credit_decimal_to_number, is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
+from .primitives import normalize_ledger_metadata as _normalize_ledger_metadata
 from .queries import (
     build_list_page_payload as _build_list_page_payload,
 )
@@ -581,6 +583,7 @@ def _resolve_usage_course_name(
     published_title = str(published_titles.get(shifu_bid) or "").strip()
     draft_title = str(draft_titles.get(shifu_bid) or "").strip()
     if reporting_scene(usage) not in (
+        BILL_USAGE_SCENE_DEBUG,
         BILL_USAGE_SCENE_PREVIEW,
         BILL_USAGE_SCENE_TRYOUT,
     ):
@@ -901,7 +904,7 @@ def build_billing_ledger_page(
 
         items = []
         for row in rows:
-            metadata = _normalize_json_object(row.metadata_json).to_metadata_json()
+            metadata = _normalize_ledger_metadata(row.metadata_json)
             if int(row.source_type or 0) == CREDIT_SOURCE_TYPE_USAGE:
                 usage_bid = _normalize_bid(metadata.get("usage_bid")) or _normalize_bid(
                     row.source_bid
@@ -1658,9 +1661,15 @@ def build_admin_billing_focus_teachers_page(
             # The legacy production fields report learning only. Both shares
             # use the full total, so gateway use cannot trigger either flag.
             learning_credits = by_scene.get("learn", Decimal(0))
-            debug_preview_credits_30d = by_scene.get(
-                "tryout", Decimal(0)
-            ) + by_scene.get("preview", Decimal(0))
+            # Splitting editor sessions out of preview must not change the
+            # existing authoring share or its operator alert threshold.
+            debug_preview_credits_30d = sum(
+                (
+                    by_scene.get(label, Decimal(0))
+                    for label in ("debug", "preview", "tryout")
+                ),
+                Decimal(0),
+            )
             record_count_7d = int(stats["record_count_7d"] or 0)
             active_days_7d = len(stats["active_days_7d"])
 

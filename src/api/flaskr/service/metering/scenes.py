@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 from sqlalchemy import case
 
 from .consts import (
-    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_GATEWAY,
     BILL_USAGE_SCENE_LEARN,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PROFILE,
     BILL_USAGE_SCENE_PUBLISH,
     BILL_USAGE_SCENE_SYSTEM,
@@ -42,7 +42,7 @@ def reporting_scene(usage: BillUsageRecord) -> int:
     raw = int(usage.usage_scene or 0)
     extra = usage.extra if isinstance(usage.extra, dict) else {}
     name = str(extra.get("generation_name") or "")
-    if raw in (0, BILL_USAGE_SCENE_DEBUG):
+    if raw in (0, BILL_USAGE_SCENE_LEGACY_DEBUG):
         return _DEBUG_OPERATIONS.get(name, BILL_USAGE_SCENE_TRYOUT)
     if raw in (2, BILL_USAGE_SCENE_LEARN):
         if extra.get("billing_source") == "model_gateway":
@@ -60,7 +60,7 @@ def reporting_scene_expr(usage: type[BillUsageRecord]) -> ColumnElement[int]:
     source = usage.extra["billing_source"].as_string()
     return case(
         (
-            raw.in_((0, BILL_USAGE_SCENE_DEBUG)),
+            raw.in_((0, BILL_USAGE_SCENE_LEGACY_DEBUG)),
             case(_DEBUG_OPERATIONS, value=name, else_=BILL_USAGE_SCENE_TRYOUT),
         ),
         (

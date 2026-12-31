@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
 )
@@ -45,9 +45,9 @@ def has_account_payer(usage: object) -> bool:
 
     # Pre-split records lack an explicit account binding. Decode only the two
     # old storage formats so pending debits and historical reports keep their
-    # payer. The retired debug code can no longer be written by the recorder.
+    # payer. The legacy 1201 code can no longer be written by the recorder.
     # The old resolver treated a missing or numeric zero value as unbound.
     old_code = str(field("usage_scene") or "").strip()
-    if old_code in ("0", str(BILL_USAGE_SCENE_DEBUG)):
+    if old_code in ("0", str(BILL_USAGE_SCENE_LEGACY_DEBUG)):
         return True
     return gateway and old_code in ("2", str(BILL_USAGE_SCENE_PROD))

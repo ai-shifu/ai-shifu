@@ -13,7 +13,7 @@ from flaskr.service.billing.ownership import (
 )
 from flaskr.service.metering.api import UsageContext, record_llm_usage
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_TYPE_LLM,
@@ -123,7 +123,7 @@ def test_resolve_usage_creator_bid_accepts_usage_payload_dict(
     [
         (BILL_USAGE_SCENE_PROD, "usage-prod-1"),
         (BILL_USAGE_SCENE_PREVIEW, "usage-preview-1"),
-        (BILL_USAGE_SCENE_DEBUG, "usage-debug-1"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, "usage-debug-1"),
     ],
 )
 def test_resolve_usage_creator_bid_uses_same_creator_for_all_billing_scenes(
@@ -166,7 +166,7 @@ def test_resolve_usage_creator_bid_returns_none_without_match(
     )
 
 
-def test_resolve_usage_creator_bid_falls_back_to_debug_creator_user_bid(
+def test_resolve_usage_creator_bid_falls_back_to_legacy_debug_creator_user_bid(
     billing_ownership_app: Flask,
 ) -> None:
     assert (
@@ -176,7 +176,7 @@ def test_resolve_usage_creator_bid_falls_back_to_debug_creator_user_bid(
                 "usage_bid": "usage-debug-direct-1",
                 "user_bid": "creator-debug-direct-1",
                 "shifu_bid": "",
-                "usage_scene": BILL_USAGE_SCENE_DEBUG,
+                "usage_scene": BILL_USAGE_SCENE_LEGACY_DEBUG,
             },
         )
         == "creator-debug-direct-1"
@@ -317,5 +317,5 @@ def test_free_form_metadata_cannot_assign_a_payer(
     assert row.extra == {"billing_payer": "none"}
     assert resolve_usage_creator_bid(billing_ownership_app, row) is None
     # A mislabeled current record must never enter legacy ownership inference.
-    row.usage_scene = BILL_USAGE_SCENE_DEBUG
+    row.usage_scene = BILL_USAGE_SCENE_LEGACY_DEBUG
     assert resolve_usage_creator_bid(billing_ownership_app, row) is None

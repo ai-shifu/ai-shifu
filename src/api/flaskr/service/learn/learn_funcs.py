@@ -87,6 +87,7 @@ from flaskr.service.learn.models import (
 from flaskr.service.learn.progress_ordering import progress_record_order
 from flaskr.service.metering import UsageContext, record_tts_usage
 from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_LEARN,
     BILL_USAGE_SCENE_PREVIEW,
 )
@@ -2230,12 +2231,12 @@ def stream_preview_tts_audio(
             )
 
         audio_bid = uuid.uuid4().hex
-        # The editor can read draft or published voice settings. Both are previews.
+        # The editor can use draft or published voice settings for the same debug run.
         usage_context = _build_tts_usage_context(
             user_bid=user_bid,
             shifu_bid=shifu_bid,
             audio_bid=audio_bid,
-            usage_scene=BILL_USAGE_SCENE_PREVIEW,
+            usage_scene=BILL_USAGE_SCENE_DEBUG,
             learning_mode="listen",
         )
         parent_usage_bid = generate_id(app)

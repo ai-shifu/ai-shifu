@@ -56,7 +56,7 @@ from flaskr.service.billing.models import (
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.config.models import Config
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_SCENE_TRYOUT,
@@ -2190,7 +2190,7 @@ def test_check_rate_coverage_checks_effective_prices_without_writing(
         "billing_metric": BILLING_METRIC_LLM_INPUT_TOKENS,
     }
     tts = {
-        "usage_scene": BILL_USAGE_SCENE_DEBUG,
+        "usage_scene": BILL_USAGE_SCENE_LEGACY_DEBUG,
         "usage_type": BILL_USAGE_TYPE_TTS,
         "provider": "voice",
         "model": "speech",

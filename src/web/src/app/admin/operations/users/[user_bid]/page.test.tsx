@@ -624,6 +624,35 @@ describe('AdminOperationUserDetailPage', () => {
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
+  test('keeps the debug scene and ask mode when applying a user ledger filter', async () => {
+    render(<AdminOperationUserDetailPage />);
+    const filters = 'module.operationsUser.detail.creditLedgerFilters';
+    for (const option of [
+      'typeOptions.consume',
+      'usageSceneOptions.debug',
+      'usageModeOptions.ask',
+    ]) {
+      fireEvent.click(
+        await screen.findByRole('button', { name: `${filters}.${option}` }),
+      );
+    }
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'module.order.filters.search' }),
+    );
+    await waitFor(() => {
+      expect(mockGetAdminOperationUserCredits).toHaveBeenLastCalledWith(
+        expect.objectContaining({ usage_scene: 'debug', usage_mode: 'ask' }),
+      );
+    });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_credit_usage_filter_applied',
+        { surface: 'user', usage_scene: 'debug', usage_mode: 'ask' },
+      ],
+    ]);
+  });
+
   test('refreshes ledger table immediately when credit type changes', async () => {
     render(<AdminOperationUserDetailPage />);
 
@@ -663,7 +692,7 @@ describe('AdminOperationUserDetailPage', () => {
   });
 
   test.each([
-    ['debug', 'tryout'],
+    ['debug', 'debug'],
     ['learning', 'learn'],
     ['preview', 'preview'],
     ['tryout', 'tryout'],

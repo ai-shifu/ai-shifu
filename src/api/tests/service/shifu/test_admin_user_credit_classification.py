@@ -20,6 +20,7 @@ from flaskr.service.billing.consts import (
 from flaskr.service.billing.models import CreditLedgerEntry
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
 )
@@ -103,6 +104,22 @@ from flaskr.service.shifu.admin_operations import (
             CREDIT_SOURCE_TYPE_USAGE,
             -10,
             {"usage_scene": BILL_USAGE_SCENE_DEBUG},
+            "debug_consume",
+            "debug",
+        ),
+        (
+            CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+            CREDIT_SOURCE_TYPE_USAGE,
+            -10,
+            {"usage_scene": BILL_USAGE_SCENE_LEGACY_DEBUG},
+            "tryout_consume",
+            "tryout",
+        ),
+        (
+            CREDIT_LEDGER_ENTRY_TYPE_CONSUME,
+            CREDIT_SOURCE_TYPE_USAGE,
+            -10,
+            {"usage_scene": "debug"},
             "tryout_consume",
             "tryout",
         ),
@@ -382,6 +399,8 @@ def test_usage_detail_prefers_recorded_segment_text_over_later_rendered_content(
     [
         (BILL_USAGE_SCENE_PROD, "learn"),
         (BILL_USAGE_SCENE_PREVIEW, "preview"),
+        (BILL_USAGE_SCENE_DEBUG, "debug"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, "tryout"),
         (0, "tryout"),
     ],
 )

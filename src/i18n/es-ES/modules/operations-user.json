@@ -225,6 +225,7 @@
       "usageScene": "Contexto de consumo",
       "usageSceneOptions": {
         "all": "Todos",
+        "debug": "Depuración",
         "gateway": "Pasarela",
         "learn": "Aprendizaje",
         "preview": "Vista previa",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "Plan asignado por operaciones",
+      "debug_consume": "Créditos usados en depuración",
       "gateway_consume": "Créditos usados en llamadas a la pasarela",
       "gift_expire": "Caducidad de créditos de regalo",
       "gift_grant": "Créditos de regalo asignados",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "Compensación",
+      "debug": "Depuración",
       "gateway": "Pasarela",
       "gift": "Regalo",
       "learn": "Aprendizaje",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "Ajuste de créditos",
       "consume": "Consumo de créditos",
+      "debug_consume": "Consumo por depuración",
       "expire": "Caducidad de créditos",
       "gateway_consume": "Consumo de la pasarela",
       "gift_expire": "Caducidad de créditos de regalo",
@@ -306,6 +310,7 @@
       "tryout_consume": "Consumo por pruebas"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "Depuración",
       "gateway": "Pasarela",
       "learn": "Aprendizaje",
       "preview": "Vista previa",

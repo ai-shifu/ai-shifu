@@ -899,6 +899,7 @@ export function registerBillingTranslationUsage(t: BillingTranslator): void {
     t('module.billing.ledger.table.status'),
     t('module.billing.ledger.usageScene.learn'),
     t('module.billing.ledger.usageScene.preview'),
+    t('module.billing.ledger.usageScene.debug'),
     t('module.billing.ledger.usageScene.tryout'),
     t('module.billing.ledger.usageScene.publish'),
     t('module.billing.ledger.usageScene.profile'),

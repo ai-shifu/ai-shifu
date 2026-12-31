@@ -225,6 +225,7 @@
       "usageScene": "Usage Scene",
       "usageSceneOptions": {
         "all": "All",
+        "debug": "Debug",
         "gateway": "Gateway",
         "learn": "Learning",
         "preview": "Preview",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "Operations package grant",
+      "debug_consume": "Credits used for debugging",
       "gateway_consume": "Credits used for gateway calls",
       "gift_expire": "Gift credits expired",
       "gift_grant": "Gift credits granted",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "Compensation",
+      "debug": "Debug",
       "gateway": "Gateway",
       "gift": "Gift",
       "learn": "Learning",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "Credit Adjustment",
       "consume": "Credit Consumption",
+      "debug_consume": "Debug usage",
       "expire": "Credit Expiry",
       "gateway_consume": "Gateway usage",
       "gift_expire": "Gift Credit Expiry",
@@ -306,6 +310,7 @@
       "tryout_consume": "Tryout usage"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "Debug",
       "gateway": "Gateway",
       "learn": "Learning",
       "preview": "Preview",

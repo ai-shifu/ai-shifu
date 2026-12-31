@@ -11,6 +11,7 @@ from flaskr.common.config import get_config as get_common_config
 from flaskr.service.common.models import raise_param_error
 from flaskr.service.config.funcs import get_config
 from flaskr.service.metering.consts import (
+    stored_usage_scene_name,
     usage_scene_name,
 )
 from flaskr.util.datetime import to_naive_utc, to_utc_iso
@@ -229,6 +230,16 @@ def normalize_json_value(value: object) -> object:
             payload["usage_scene"] = usage_scene_name(usage_scene) or str(usage_scene)
         return payload
     return value
+
+
+def normalize_ledger_metadata(value: object) -> dict[str, object]:
+    """Decode a stored snapshot once, before live reporting metadata is applied."""
+    metadata = normalize_json_object(value).to_metadata_json()
+    if isinstance(value, dict) and "usage_scene" in value:
+        scene = stored_usage_scene_name(value["usage_scene"])
+        if scene:
+            metadata["usage_scene"] = scene
+    return metadata
 
 
 def normalize_json_object(value: object) -> JsonObjectMap:

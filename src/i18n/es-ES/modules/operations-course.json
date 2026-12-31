@@ -197,6 +197,7 @@
         "unknown": "Modo desconocido"
       },
       "scenes": {
+        "debug": "Depuración",
         "gateway": "Pasarela",
         "learn": "Aprendizaje",
         "preview": "Vista previa",

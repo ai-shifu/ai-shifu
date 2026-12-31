@@ -12,6 +12,7 @@ preserve admission, the payer, exemptions and debits.
 - [x] 2026-12-30 12:13 UTC: Verified current and historical reports, gateway charges and localized controls.
 - [x] 2026-12-30 12:13 UTC: Made standalone payment decisions explicit and checked the legacy decoder.
 - [x] 2026-12-30 12:28 UTC: Verified date-scoped details, refund context, the full teacher breakdown and operator filter adoption.
+- [x] 2026-12-31 03:42 UTC: Split editor simulation and its audio from course preview as the eighth scene.
 
 ## Surprises & Discoveries
 
@@ -27,6 +28,13 @@ table from the usage codes. See the [contract](../../design-docs/billing-subscri
 Use the recorded producer only to refine historical reports. Preserve the
 original coarse group when there is no evidence for a more precise label.
 
+Editor debug uses 1209. A debug session and the dedicated editor speech
+endpoint supply this label independently of the preview mode used to run
+the lesson. Settings tests remain tryouts. Older simulations have no
+reliable discriminator from other previews. Preserve their recorded
+classification. Include debug, preview and tryout in the same authoring
+share so changing the label leaves the operator alert threshold intact.
+
 ## Outcomes & Retrospective
 
 The server binds account payment on gateway calls. It marks standalone
@@ -34,11 +42,13 @@ requests with an operator and no payment binding explicitly as unbound.
 Course identity still takes precedence. Creator authoring limits stay on their original entry
 points. Existing eligibility and prices remain in effect.
 
-All nine affected Web suites passed (185 tests), as did locale checks and
-lint. The Web type check reports four navigation test errors reproduced on
-the unmodified base in NavHeader.test.tsx. The backend suite passed with
-125 skips. The standalone payer regression tests first reproduced ambiguous
-metadata, then passed with explicit payment decisions.
+After integrating the updated base, the affected Web suites, locale checks,
+type check and lint passed. The standalone payer regression tests first
+reproduced ambiguous metadata, then passed with explicit payment decisions.
+The editor split tests initially identified the published title and a
+missing authoring alert for debug charges. They now verify the draft title,
+the unchanged alert and distinct scene totals. Course debit tests exercise
+the same price and payer across all eight labels.
 
 Review identified mismatched detail dates, missing refund context and a
 partial breakdown of the full amount spent. Focused regressions now cover
@@ -80,10 +90,11 @@ compatible readers until all pending usage has settled. No DDL, historical rewri
 
 ## Interfaces and Dependencies
 
-Keep the same numeric storage and wire field names. Read old debug, learning
-and production strings as aliases. Billing eligibility and the price catalog
-take no reporting scene as input. All changes are local to the API, Web
-client and shared translations.
+Keep numeric storage and wire field names. The current debug filter selects
+1209. The retired 1201 and old literal debug snapshots keep their previous
+meaning. Upgrade API readers before displaying the current labels in the Web
+client. The course analytics CLI passes the numeric filters through to the API.
+Billing eligibility and the price catalog take no reporting scene as input.
 
 ### Operator credit usage filters
 
@@ -115,5 +126,5 @@ share, independent of whether the subsequent query succeeds.
 | Field | Type | Allowed values | Cardinality | Privacy class | Purpose |
 | --- | --- | --- | --- | --- | --- |
 | `surface` | string | `course`, `user` | 2 | non-personal | Report denominator |
-| `usage_scene` | string | `all`, `learn`, `preview`, `tryout`, `publish`, `profile`, `gateway`, `system` | 8 | non-personal | Selected scene |
+| `usage_scene` | string | `all`, `learn`, `preview`, `debug`, `tryout`, `publish`, `profile`, `gateway`, `system` | 9 | non-personal | Selected scene |
 | `usage_mode` | string | `all`, `learn`, `listen`, `ask`, `audition`, `test_ask`, `other` | 7 | non-personal | Selected mode |

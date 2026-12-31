@@ -60,7 +60,7 @@ from flaskr.service.learn.models import (
     LearnGeneratedBlock,
     LearnGeneratedElement,
 )
-from flaskr.service.metering.consts import usage_scene_name
+from flaskr.service.metering.consts import stored_usage_scene_name, usage_scene_name
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.shifu.admin_course_summaries import (
     _load_latest_courses_by_shifu_bids,
@@ -837,6 +837,10 @@ def _build_operator_user_credit_ledger_item(
     if row.source_type == CREDIT_SOURCE_TYPE_USAGE:
         usage_context = (usage_context_map or {}).get(
             str(row.source_bid or "").strip(), {}
+        )
+        # Decode only the stored snapshot. A classified 'debug' is an editor run.
+        merged_metadata["usage_scene"] = stored_usage_scene_name(
+            merged_metadata.get("usage_scene")
         )
     scene = usage_context.get("usage_scene", "")
     if (

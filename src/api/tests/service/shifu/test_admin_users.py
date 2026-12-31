@@ -51,6 +51,7 @@ from flaskr.service.learn.models import (
 )
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_SCENE_TRYOUT,
@@ -1835,14 +1836,23 @@ def test_operator_credit_ledger_matches_usage_scene_in_filters_notes_and_details
                 {"billing_source": "model_gateway"},
             ),
             ("voice-test", BILL_USAGE_SCENE_TRYOUT, BILL_USAGE_TYPE_TTS, {}),
-            ("editor-voice", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
+            ("legacy-voice", BILL_USAGE_SCENE_PREVIEW, BILL_USAGE_TYPE_TTS, {}),
+            ("editor-voice", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_TTS, {}),
+            (
+                "editor-ask",
+                BILL_USAGE_SCENE_DEBUG,
+                BILL_USAGE_TYPE_LLM,
+                {"generation_name": "lesson_preview_ask/user_follow_ask/Lesson"},
+            ),
             (
                 "old-summary",
-                BILL_USAGE_SCENE_DEBUG,
+                BILL_USAGE_SCENE_LEGACY_DEBUG,
                 BILL_USAGE_TYPE_LLM,
                 {"generation_name": "shifu_summary"},
             ),
-            ("snapshot", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, None),
+            ("snapshot", BILL_USAGE_SCENE_LEGACY_DEBUG, BILL_USAGE_TYPE_LLM, None),
+            ("old-string", "debug", BILL_USAGE_TYPE_LLM, None),
+            ("editor-snapshot", BILL_USAGE_SCENE_DEBUG, BILL_USAGE_TYPE_LLM, None),
         ):
             if extra is not None:
                 _seed_bill_usage_record(
@@ -1850,7 +1860,7 @@ def test_operator_credit_ledger_matches_usage_scene_in_filters_notes_and_details
                     user_bid="actor",
                     shifu_bid="",
                     progress_record_bid="",
-                    outline_item_bid="",
+                    outline_item_bid="lesson" if bid == "editor-ask" else "",
                     usage_type=kind,
                     usage_scene=scene,
                     extra=extra,
@@ -1872,7 +1882,9 @@ def test_operator_credit_ledger_matches_usage_scene_in_filters_notes_and_details
         for bid, scene, mode in (
             ("gateway-call", "gateway", "other"),
             ("voice-test", "tryout", "audition"),
-            ("editor-voice", "preview", "audition"),
+            ("legacy-voice", "preview", "audition"),
+            ("editor-voice", "debug", "audition"),
+            ("editor-ask", "debug", "ask"),
             ("old-summary", "publish", "other"),
         ):
             result = _user_credits(
@@ -1891,13 +1903,23 @@ def test_operator_credit_ledger_matches_usage_scene_in_filters_notes_and_details
             assert (detail.usage_scene, detail.usage_mode) == (scene, mode)
 
         legacy = _user_credits(
-            app, owner, {"credit_type": "consume", "usage_scene": "debug"}
+            app, owner, {"credit_type": "consume", "usage_scene": "tryout"}
         )
         assert {item.ledger_bid for item in legacy.items} == {
             "ledger-voice-test",
             "ledger-snapshot",
+            "ledger-old-string",
         }
         assert all(item.usage_scene == "tryout" for item in legacy.items)
+        editor = _user_credits(
+            app, owner, {"credit_type": "consume", "usage_scene": "debug"}
+        )
+        assert {item.ledger_bid for item in editor.items} == {
+            "ledger-editor-voice",
+            "ledger-editor-ask",
+            "ledger-editor-snapshot",
+        }
+        assert all(item.usage_scene == "debug" for item in editor.items)
         assert not _user_credits(
             app, owner, {"credit_type": "consume", "usage_scene": "learning"}
         ).items

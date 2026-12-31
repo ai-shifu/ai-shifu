@@ -225,6 +225,7 @@
       "usageScene": "کھپت کا منظر",
       "usageSceneOptions": {
         "all": "سب",
+        "debug": "ڈیبگنگ",
         "gateway": "گیٹ وے",
         "learn": "سیکھنا",
         "preview": "پیش نظارہ",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "آپریشن اور تقسیم پلان",
+      "debug_consume": "ڈیبگنگ پر خرچ ہونے والے کریڈٹس",
       "gateway_consume": "گیٹ وے کی درخواستوں پر خرچ ہونے والے کریڈٹس",
       "gift_expire": "بونس کریڈٹس کی میعاد ختم اور ختم ہو جاتی ہے۔",
       "gift_grant": "سسٹم بونس کریڈٹس جاری کرتا ہے۔",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "معاوضہ",
+      "debug": "ڈیبگنگ",
       "gateway": "گیٹ وے",
       "gift": "تحفہ",
       "learn": "سیکھنا",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "کریڈٹس ایڈجسٹمنٹ",
       "consume": "کریڈٹس کی کھپت",
+      "debug_consume": "ڈیبگنگ کا استعمال",
       "expire": "کریڈٹس کی میعاد ختم ہوگئی",
       "gateway_consume": "گیٹ وے کا استعمال",
       "gift_expire": "بونس کریڈٹس کی میعاد ختم ہوگئی",
@@ -306,6 +310,7 @@
       "tryout_consume": "آزمائش کا استعمال"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "ڈیبگنگ",
       "gateway": "گیٹ وے",
       "learn": "سیکھنا",
       "preview": "پیش نظارہ",

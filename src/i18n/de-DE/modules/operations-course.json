@@ -197,6 +197,7 @@
         "unknown": "Unbekannter Modus"
       },
       "scenes": {
+        "debug": "Debugging",
         "gateway": "Gateway",
         "learn": "Lernen",
         "preview": "Vorschau",

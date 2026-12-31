@@ -225,6 +225,7 @@
       "usageScene": "消耗场景",
       "usageSceneOptions": {
         "all": "全部",
+        "debug": "调试",
         "gateway": "网关",
         "learn": "学习",
         "preview": "预览",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "运营发放套餐",
+      "debug_consume": "调试消耗积分",
       "gateway_consume": "网关调用消耗积分",
       "gift_expire": "赠送积分到期失效",
       "gift_grant": "系统发放赠送积分",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "补偿",
+      "debug": "调试",
       "gateway": "网关",
       "gift": "赠送",
       "learn": "学习",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "积分调整",
       "consume": "积分消耗",
+      "debug_consume": "调试消耗",
       "expire": "积分过期",
       "gateway_consume": "网关消耗",
       "gift_expire": "赠送积分过期",
@@ -306,6 +310,7 @@
       "tryout_consume": "试用消耗"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "调试",
       "gateway": "网关",
       "learn": "学习",
       "preview": "预览",

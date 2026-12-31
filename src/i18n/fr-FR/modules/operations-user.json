@@ -225,6 +225,7 @@
       "usageScene": "Scène d’utilisation",
       "usageSceneOptions": {
         "all": "Tous",
+        "debug": "Débogage",
         "gateway": "Passerelle",
         "learn": "Apprentissage",
         "preview": "Aperçu",
@@ -236,6 +237,7 @@
     },
     "creditLedgerNoteLabels": {
       "admin_manual_plan_grant": "Forfait attribué par les opérations",
+      "debug_consume": "Crédits utilisés pour le débogage",
       "gateway_consume": "Crédits utilisés pour les appels à la passerelle",
       "gift_expire": "Crédits offerts expirés",
       "gift_grant": "Crédits offerts attribués",
@@ -262,6 +264,7 @@
     },
     "creditLedgerSourceLabels": {
       "compensation": "Compensation",
+      "debug": "Débogage",
       "gateway": "Passerelle",
       "gift": "Cadeau",
       "learn": "Apprentissage",
@@ -281,6 +284,7 @@
     "creditLedgerTypeLabels": {
       "adjustment": "Ajustement de crédits",
       "consume": "Consommation de crédits",
+      "debug_consume": "Consommation du débogage",
       "expire": "Expiration des crédits",
       "gateway_consume": "Consommation de la passerelle",
       "gift_expire": "Expiration des crédits offerts",
@@ -306,6 +310,7 @@
       "tryout_consume": "Consommation des essais"
     },
     "creditLedgerUsageSceneLabels": {
+      "debug": "Débogage",
       "gateway": "Passerelle",
       "learn": "Apprentissage",
       "preview": "Aperçu",

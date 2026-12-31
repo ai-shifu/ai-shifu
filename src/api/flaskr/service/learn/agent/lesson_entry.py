@@ -35,16 +35,16 @@ from flaskr.service.learn.agent.rewind import (
     pending_answer,
     plan_rewind,
 )
-from flaskr.service.learn.agent.run_agent import learner_values, run_agent_lesson
+from flaskr.service.learn.agent.run_agent import (
+    learner_values,
+    lesson_usage_scene,
+    run_agent_lesson,
+)
 from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
 from flaskr.service.learn.exceptions import PaidError
 from flaskr.service.learn.llmsetting import LLMSettings
 from flaskr.service.memory.api import COURSE_REFERENCE_PREFIX, SHARED_ANSWER_PREFIX
 from flaskr.service.metering.api import UsageContext
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_LEARN,
-    BILL_USAGE_SCENE_PREVIEW,
-)
 from flaskr.service.order.consts import LEARN_STATUS_COMPLETED, ORDER_STATUS_SUCCESS
 from flaskr.service.order.models import Order
 from flaskr.service.profile.api import get_global_profile_keys
@@ -435,7 +435,7 @@ def agent_lesson_events(
             raise ValueError(msg)
         script = script_override
 
-    usage_scene = BILL_USAGE_SCENE_PREVIEW if preview_mode else BILL_USAGE_SCENE_LEARN
+    usage_scene = lesson_usage_scene(preview_mode=preview_mode, debug_store=debug_store)
     # Auxiliary requests belong to the same lesson as teaching. Without the course identity,
     # the shared settlement path cannot find the course owner or report its lesson costs.
     usage_context = UsageContext(

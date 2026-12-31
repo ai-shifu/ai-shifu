@@ -54,7 +54,7 @@ from flaskr.service.billing.settlement import (
 from flaskr.service.billing.wallets import persist_credit_wallet_snapshot
 from flaskr.service.metering import UsageContext, record_llm_usage, record_tts_usage
 from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_DEBUG,
+    BILL_USAGE_SCENE_LEGACY_DEBUG,
     BILL_USAGE_SCENE_PREVIEW,
     BILL_USAGE_SCENE_PROD,
     BILL_USAGE_SCENE_TRYOUT,
@@ -952,7 +952,7 @@ def _scene_input_rates() -> list[CreditUsageRate]:
     rates = []
     for scene, before, after in (
         (BILL_USAGE_SCENE_PROD, "2", "1"),
-        (BILL_USAGE_SCENE_DEBUG, "3", "4"),
+        (BILL_USAGE_SCENE_LEGACY_DEBUG, "3", "4"),
         (BILL_USAGE_SCENE_PREVIEW, "5", "6"),
     ):
         for index, price in enumerate((before, after)):
@@ -975,7 +975,7 @@ def _scene_input_rates() -> list[CreditUsageRate]:
 
 @pytest.mark.parametrize(
     "scene",
-    [BILL_USAGE_SCENE_DEBUG, *USAGE_SCENE_NAMES, 0],
+    [BILL_USAGE_SCENE_LEGACY_DEBUG, *USAGE_SCENE_NAMES, 0],
 )
 def test_delayed_settlement_uses_the_rate_at_usage_time_in_every_scene(
     billing_settlement_app: Flask, scene: int
@@ -1112,7 +1112,7 @@ def test_new_usage_shares_rates_without_changing_eligibility(
                     credits_per_unit="3",
                     provider="voice",
                     model="speech",
-                    usage_scene=BILL_USAGE_SCENE_DEBUG,
+                    usage_scene=BILL_USAGE_SCENE_LEGACY_DEBUG,
                     unit_size=1,
                 ),
                 _create_rate(
@@ -1367,7 +1367,7 @@ def test_tts_keeps_free_requests_until_their_window_ends(
             input_cache=0,
             output=100,
             total=100,
-            usage_scene=BILL_USAGE_SCENE_DEBUG,
+            usage_scene=BILL_USAGE_SCENE_LEGACY_DEBUG,
         )
         request = _tts_request_seed()
         request.status = CREDIT_USAGE_RATE_STATUS_ACTIVE
@@ -1388,7 +1388,7 @@ def test_rebuild_keeps_settled_tts_requests_and_prices_pending_usage_by_characte
     billing_settlement_app: Flask,
 ) -> None:
     app = billing_settlement_app
-    scene = BILL_USAGE_SCENE_DEBUG
+    scene = BILL_USAGE_SCENE_LEGACY_DEBUG
     with app.app_context():
         wallet = _create_wallet("owner", "7")
         with unit_of_work():
