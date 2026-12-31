@@ -12,6 +12,7 @@ from flaskr.service.billing import renewal as billing_renewal
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
@@ -19,6 +20,9 @@ from flaskr.service.billing.consts import (
     BILLING_SUBSCRIPTION_STATUS_ACTIVE,
     CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
     CREDIT_SOURCE_TYPE_SUBSCRIPTION,
+)
+from flaskr.service.billing.credit_grant_windows import (
+    resolve_credit_bucket_effective_to,
 )
 from flaskr.service.billing.models import (
     BillingOrder,
@@ -611,12 +615,22 @@ def test_an_event_of_a_period_end_that_has_moved_starts_and_expires_nothing(
     monkeypatch.setattr(
         billing_renewal, "now_utc", lambda: old_period_end + timedelta(seconds=2)
     )
+    placed_again: list[str] = []
+    monkeypatch.setattr(
+        billing_renewal,
+        "rechain_queued_plan_orders",
+        lambda _app, subscription, **_kwargs: placed_again.append(
+            subscription.subscription_bid
+        ),
+    )
 
     payload = run_billing_renewal_event(
         billing_renewal_app, renewal_event_bid="renewal-plan-queue-stale"
     )
 
     assert payload.status == "already_applied"
+    # A late event writes nothing: the queue is not even placed again.
+    assert placed_again == []
     dao.db.session.expire_all()
     subscription = _subscription()
     wallet = CreditWallet.query.filter_by(creator_bid=CREATOR).one()
@@ -748,6 +762,57 @@ def test_a_paid_preorder_without_reserved_credits_still_starts_at_its_boundary(
     assert subscription.next_product_bid == ""
     assert _order("bill-queue-legacy").metadata_json["preorder_state"] == (
         "effective_applied"
+    )
+
+
+@pytest.mark.usefixtures("billing_renewal_app")
+def test_resolving_the_expiry_of_an_older_plan_order_again_does_not_extend_it() -> None:
+    """Repairs resolve the credit window of orders that were granted long ago."""
+    period_end = now_utc() + timedelta(days=300)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    monthly = BillingProduct.query.filter_by(product_bid=MONTHLY).one()
+
+    def started(order_bid: str, paid_at: datetime, order_type: int) -> BillingOrder:
+        return make_billing_order(
+            bill_order_bid=order_bid,
+            creator_bid=CREATOR,
+            order_type=order_type,
+            product_bid=MONTHLY,
+            subscription_bid=SUBSCRIPTION,
+            payment_provider="alipay",
+            channel="alipay_qr",
+            provider_reference_id=f"ref-{order_bid}",
+            status=BILLING_ORDER_STATUS_PAID,
+            paid_at=paid_at,
+            metadata_json={"checkout_type": "subscription"},
+            created_at=paid_at,
+            updated_at=paid_at,
+        )
+
+    # These plans started before the running period did. Their credits ended
+    # with their own cycle, whatever the subscription holds today.
+    long_ago = now_utc() - timedelta(days=90)
+    for order_type in (
+        BILLING_ORDER_TYPE_SUBSCRIPTION_START,
+        BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    ):
+        assert resolve_credit_bucket_effective_to(
+            order=started("bill-queue-long-ago", long_ago, order_type),
+            product=monthly,
+            effective_from=long_ago,
+        ) == self_managed_cycle_end(long_ago)
+
+    # A plan that starts inside the running period is the one the rule is for.
+    today = now_utc()
+    assert (
+        resolve_credit_bucket_effective_to(
+            order=started(
+                "bill-queue-today", today, BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
+            ),
+            product=monthly,
+            effective_from=today,
+        )
+        == period_end
     )
 
 

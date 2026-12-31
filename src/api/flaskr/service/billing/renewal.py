@@ -657,25 +657,25 @@ def _execute_downgrade_effective(
         queue_owns_next_plan = is_self_managed_billing_provider(
             subscription.billing_provider
         )
-        if queue_owns_next_plan:
+        # An event that is no longer due leaves the queue as it is: these
+        # checks come before the queue is placed again.
+        is_stale = queue_owns_next_plan and (
+            # The expire event of the same boundary already moved the
+            # subscription to its next plan; what is named now waits for the
+            # following boundary.
+            (
+                boundary_at is not None
+                and subscription.current_period_start_at is not None
+                and subscription.current_period_start_at >= boundary_at
+            )
+            # Or the period was extended, and the next plan waits for its
+            # new end.
+            or _boundary_has_moved(subscription, boundary_at)
+        )
+        if queue_owns_next_plan and not is_stale:
             rechain_queued_plan_orders(app, subscription)
         next_product_bid = _normalize_bid(subscription.next_product_bid)
-        if not next_product_bid or (
-            queue_owns_next_plan
-            and (
-                # The expire event of the same boundary already moved the
-                # subscription to its next plan; what is named now waits for
-                # the following boundary.
-                (
-                    boundary_at is not None
-                    and subscription.current_period_start_at is not None
-                    and subscription.current_period_start_at >= boundary_at
-                )
-                # Or the period was extended, and the next plan waits for
-                # its new end.
-                or _boundary_has_moved(subscription, boundary_at)
-            )
-        ):
+        if is_stale or not next_product_bid:
             _complete_renewal_event(event, now=now)
             return _result_from_event(
                 "already_applied",
