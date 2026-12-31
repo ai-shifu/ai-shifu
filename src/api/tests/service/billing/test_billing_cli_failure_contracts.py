@@ -607,6 +607,36 @@ def test_grant_plan_honours_an_explicit_end_after_the_running_period(
 
 
 @pytest.mark.parametrize("extra", [(), ("--after-current",)], ids=["now", "stacked"])
+def test_grant_plan_starts_its_transaction_after_it_holds_the_lock(
+    billing_cli_db_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: tuple[str, ...],
+) -> None:
+    _subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    db.session.commit()
+    open_transaction_at_lock: list[bool] = []
+
+    class _Lock:
+        def acquire(self, blocking: bool = True) -> bool:
+            # A transaction that is already open may read a snapshot taken
+            # before a checkout committed and released this lock.
+            open_transaction_at_lock.append(db.session().in_transaction())
+            return blocking
+
+        def release(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        cli.cache_provider.cache, "lock", lambda *_args, **_kwargs: _Lock()
+    )
+
+    result = _grant_plan(billing_cli_db_app, products[0].product_code, *extra)
+
+    assert result.exit_code == 0, result.output
+    assert open_transaction_at_lock == [False]
+
+
+@pytest.mark.parametrize("extra", [(), ("--after-current",)], ids=["now", "stacked"])
 def test_grant_plan_is_refused_while_a_customer_checkout_can_settle(
     billing_cli_db_app: Flask, extra: tuple[str, ...]
 ) -> None:

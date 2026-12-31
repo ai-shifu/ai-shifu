@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import ExitStack, suppress
+from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 from flask import current_app
@@ -151,6 +151,9 @@ from .wallets import (
     repair_renewal_state_drift,
     restore_wrongly_expired_credit_pack_buckets,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 _PRODUCT_TYPE_LABELS = {
     "custom": BILLING_PRODUCT_TYPE_CUSTOM,
@@ -2180,9 +2183,24 @@ def _format_provider_price_mapping_error(exc: ProviderPriceMappingError) -> str:
     )
 
 
-def _release_quietly(lock: object) -> None:
-    with suppress(Exception):
-        lock.release()
+@contextmanager
+def _plan_grant_lock(creator_bid: str) -> Iterator[None]:
+    """Hold the lock a customer checkout of this creator also takes."""
+    grant_lock = cache_provider.cache.lock(
+        subscription_checkout_lock_key(current_app, creator_bid),
+        timeout=30,
+        blocking_timeout=5,
+    )
+    if not grant_lock.acquire(blocking=True):
+        error_message = (
+            "A checkout or another grant is running for this user. Try again."
+        )
+        raise click.ClickException(error_message)
+    try:
+        yield
+    finally:
+        with suppress(Exception):
+            grant_lock.release()
 
 
 def grant_billing_plan_by_identify(
@@ -2216,9 +2234,20 @@ def grant_billing_plan_by_identify(
         error_message = "--effective-to cannot be combined with --after-current."
         raise click.ClickException(error_message)
 
-    # The lock is released after the unit of work has committed.
-    with ExitStack() as held, unit_of_work():
-        aggregate = load_user_aggregate_by_identifier(normalized_identify)
+    # The creator is resolved in a unit of work of its own. The grant then
+    # starts its transaction while it holds the lock, so everything it reads
+    # includes what a checkout committed before releasing the lock.
+    with unit_of_work():
+        target = load_user_aggregate_by_identifier(normalized_identify)
+        creator_bid = target.user_bid if target is not None else ""
+    if not creator_bid:
+        message = f"No user found for identify: {normalized_identify}"
+        raise click.ClickException(message)
+
+    # A grant and a customer checkout of one creator never run together. The
+    # lock is released after the unit of work has committed.
+    with _plan_grant_lock(creator_bid), unit_of_work():
+        aggregate = load_user_aggregate(creator_bid)
         if aggregate is None:
             message = f"No user found for identify: {normalized_identify}"
             raise click.ClickException(message)
@@ -2230,19 +2259,6 @@ def grant_billing_plan_by_identify(
         if product is None:
             error_message = "Active billing plan not found."
             raise click.ClickException(error_message)
-
-        # A grant and a customer checkout of one creator never run together.
-        grant_lock = cache_provider.cache.lock(
-            subscription_checkout_lock_key(current_app, aggregate.user_bid),
-            timeout=30,
-            blocking_timeout=5,
-        )
-        if not grant_lock.acquire(blocking=True):
-            error_message = (
-                "A checkout or another grant is running for this user. Try again."
-            )
-            raise click.ClickException(error_message)
-        held.callback(_release_quietly, grant_lock)
 
         creator_role_granted = False
         if not bool(getattr(aggregate, "is_creator", False)):
