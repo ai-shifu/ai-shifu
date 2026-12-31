@@ -167,6 +167,7 @@ jobs:
           # `Read`: it would also allow files outside the checkout. The Read
           # deny rule also covers Grep.
           claude_args: |
+            --model opus
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Skill(code-review),Skill(code-review:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
             --disallowedTools "Read(./.git/**),Bash(git config:*),Bash(git remote:*)"
