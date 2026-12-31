@@ -337,6 +337,7 @@ const baseActions = {
   loadDraftMeta: mockLoadDraftMeta,
   syncCourseFromRemote: jest.fn(),
   loadMdflow: jest.fn(),
+  retryMdflow: jest.fn(),
   setDraftConflict: jest.fn(),
   setAutosavePaused: jest.fn(),
   setLatestDraftMeta: jest.fn(),
@@ -927,6 +928,8 @@ describe('ShifuEdit draft conflict checks', () => {
   const renderAgainstServer = async ({
     holdLessonMeta = false,
     colleagueSavesAfterRead = 0,
+    history = false,
+    draftUnavailable = false,
   } = {}) => {
     jest.useFakeTimers();
     mockUseRealShifu = true;
@@ -958,7 +961,10 @@ describe('ShifuEdit draft conflict checks', () => {
     jest.spyOn(api, 'getProfileItemDefinitions').mockResolvedValue([]);
     jest.spyOn(api, 'getProfileVariableUsage').mockResolvedValue({});
     jest.spyOn(api, 'getMdflow').mockImplementation(async () => read().content);
-    jest.spyOn(api, 'getMdflowDraft').mockImplementation(async () => read());
+    jest.spyOn(api, 'getMdflowDraft').mockImplementation(async () => {
+      if (draftUnavailable) throw new Error('Draft unavailable');
+      return read();
+    });
     jest.spyOn(api, 'getShifuDraftMeta').mockImplementation(async payload =>
       payload?.outline_bid && holdLessonMeta
         ? new Promise(() => undefined)
@@ -987,7 +993,10 @@ describe('ShifuEdit draft conflict checks', () => {
     await act(async () => {
       render(
         <ShifuProvider>
-          <ScriptEditor id='shifu-1' />
+          <ScriptEditor
+            id='shifu-1'
+            initialViewMode={history ? 'history' : 'edit'}
+          />
         </ShifuProvider>,
       );
     });
@@ -1003,6 +1012,74 @@ describe('ShifuEdit draft conflict checks', () => {
     const type = (value: string) => act(() => editor().onChange(value));
     return { server, colleagueSaves, save, editor, advance, type };
   };
+
+  const restoreLabel = { name: 'module.shifu.history.restore' };
+  const renderHistory = async ({ draftUnavailable = false } = {}) => {
+    const version = { version_id: 7, content: 'History v7' };
+    jest.spyOn(api, 'getMdflowHistory').mockResolvedValue({ items: [version] });
+    jest.spyOn(api, 'getMdflowHistoryVersionDetail').mockResolvedValue(version);
+    const restore = jest
+      .spyOn(api, 'restoreMdflowHistory')
+      .mockResolvedValue(null);
+    const harness = await renderAgainstServer({
+      history: true,
+      draftUnavailable,
+    });
+    expect(screen.getByText(version.content)).toBeInTheDocument();
+    return { ...harness, restore };
+  };
+
+  test('keeps history readable but blocks restore until the draft and its revision load together', async () => {
+    const { colleagueSaves, restore, server } = await renderHistory({
+      draftUnavailable: true,
+    });
+    expect(api.getShifuDraftMeta).toHaveBeenCalledWith({
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+    });
+    colleagueSaves();
+    expect(screen.getByRole('button', restoreLabel)).toBeDisabled();
+
+    jest.spyOn(api, 'getMdflowDraft').mockResolvedValue({
+      content: server.body,
+      revision: server.revision,
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(restore).not.toHaveBeenCalled();
+    const button = screen.getByRole('button', restoreLabel);
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', restoreLabel)[1]);
+    });
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenCalledWith({
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+      version_id: 7,
+      base_revision: 9,
+    });
+  });
+
+  test('requires fresh confirmation if the draft changes while the restore dialog is open', async () => {
+    const { colleagueSaves, restore } = await renderHistory();
+    fireEvent.click(screen.getByRole('button', restoreLabel));
+    expect(
+      screen.getByText('module.shifu.history.confirmTitle'),
+    ).toBeInTheDocument();
+
+    colleagueSaves();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(
+      screen.queryByText('module.shifu.history.confirmTitle'),
+    ).not.toBeInTheDocument();
+    expect(restore).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', restoreLabel)).toBeEnabled();
+  });
 
   test.each([
     ['metadata has not arrived', { holdLessonMeta: true }],

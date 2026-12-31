@@ -75,6 +75,9 @@ export class UnresolvedLessonSavesError extends Error {
 
 const RESERVED_PROFILE_KEY_CODE = 4022;
 
+const isDraftRevision = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
 const updateLessonDraftConflict = (draft: LessonDraft, conflicted: boolean) => {
   draft.conflicted = conflicted;
   if (conflicted) {
@@ -364,7 +367,7 @@ export const ShifuProvider = ({
     >(),
   );
   const restoresByOutlineRef = useRef(
-    new Map<string, Promise<MdflowHistoryRestoreResult>>(),
+    new Map<string, Promise<MdflowHistoryRestoreResult | null>>(),
   );
   const mdflowRequestRef = useRef(0);
   const profileDefinitionCacheRef = useRef<
@@ -759,7 +762,7 @@ export const ShifuProvider = ({
         return false;
       }
       // A body without its revision could overwrite a newer save.
-      if (!Number.isInteger(loaded?.revision) || loaded.revision < 0) {
+      if (!isDraftRevision(loaded?.revision)) {
         throw new Error('The lesson content arrived without a revision');
       }
       // A scheduled autosave belongs to the body this load replaces.
@@ -884,10 +887,16 @@ export const ShifuProvider = ({
       revision?: number | null,
     ) => {
       const restores = restoresByOutlineRef.current;
+      const draft = lessonDraftRef.current;
       if (
         !shifuId ||
         !outlineId ||
         versionId == null ||
+        !draft?.loaded ||
+        draft.shifuId !== shifuId ||
+        draft.outlineId !== outlineId ||
+        !isDraftRevision(draft.revision) ||
+        (revision != null && revision !== draft.revision) ||
         restores.has(outlineId) ||
         failedDraftsRef.current.has(outlineId)
       ) {
@@ -895,34 +904,33 @@ export const ShifuProvider = ({
       }
       // Prevent pending debounced saves from overwriting restored content.
       debouncedAutoSaveRef.current.cancel();
-      const draft = lessonDraftRef.current;
-      const isCurrentTarget = () =>
-        lessonDraftRef.current === draft &&
-        draft?.outlineId === outlineId &&
-        draft.shifuId === shifuId;
+      const isCurrentTarget = () => lessonDraftRef.current === draft;
       const restore = (async () => {
         // Let submitted writes finish before intentionally replacing the draft.
         const pending = savesByOutlineRef.current.get(outlineId);
         if (pending) {
           await pending.promise.catch(() => undefined);
         }
-        const resolvedBaseRevision =
-          revision ??
-          (isCurrentTarget() ? draft?.revision : undefined) ??
-          undefined;
+        // Without a valid base the server falls back to its latest revision.
+        if (
+          !isCurrentTarget() ||
+          !draft.loaded ||
+          failedDraftsRef.current.has(outlineId) ||
+          !isDraftRevision(draft.revision)
+        ) {
+          return null;
+        }
         const result = (await api.restoreMdflowHistory({
           shifu_bid: shifuId,
           outline_bid: outlineId,
           version_id: versionId,
-          base_revision: resolvedBaseRevision,
+          base_revision: draft.revision,
         })) as MdflowHistoryRestoreResult;
-        if (draft && isCurrentTarget()) {
-          if (result?.restored) {
-            draft.persisted = undefined;
-            setIsMdflowLoaded(false);
-            if (typeof result.new_revision === 'number') {
-              setBaseRevision(result.new_revision);
-            }
+        if (isCurrentTarget() && result?.restored) {
+          draft.persisted = undefined;
+          setIsMdflowLoaded(false);
+          if (typeof result.new_revision === 'number') {
+            setBaseRevision(result.new_revision);
           }
         }
         return result;
@@ -933,7 +941,7 @@ export const ShifuProvider = ({
       } catch (error: any) {
         if (error?.code === 4007) {
           await loadDraftMeta(shifuId, outlineId);
-          if (isCurrentTarget() && draft) {
+          if (isCurrentTarget()) {
             updateLessonDraftConflict(draft, true);
             setHasDraftConflict(true);
             setAutosavePaused(true);

@@ -1275,7 +1275,7 @@ describe('useShifu lesson drafts', () => {
     ['fractional', 8.5],
     ['negative', -1],
   ])(
-    'leaves the lesson unloaded and unsaveable when the revision is %s',
+    'blocks saves and history restores when the draft revision is %s',
     async (_label, revision) => {
       mockGetMdflowDraft.mockResolvedValue({ content: 'Body', revision });
       const consoleError = jest
@@ -1286,17 +1286,41 @@ describe('useShifu lesson drafts', () => {
         await act(async () => {
           result.current.actions.setCurrentMdflow('My edit');
           await result.current.actions.saveMdflow();
+          await result.current.actions.restoreMdflowHistory(
+            'shifu-1',
+            'lesson-1',
+            4,
+          );
         });
         expect(result.current.isMdflowLoaded).toBe(false);
         expect(result.current.mdflow).not.toBe('Body');
         expect(result.current.baseRevision).toBeNull();
         expect(result.current.error).toBe('Failed to load lesson content');
         expect(mockSaveMdflow).not.toHaveBeenCalled();
+        expect(mockRestoreMdflowHistory).not.toHaveBeenCalled();
       } finally {
         consoleError.mockRestore();
       }
     },
   );
+
+  it('only restores the loaded lesson and accepts revision zero', async () => {
+    mockGetMdflowDraft.mockResolvedValue(loadedDraft('First draft', 0));
+    const result = await loadLesson();
+    await act(async () => {
+      const { restoreMdflowHistory } = result.current.actions;
+      await restoreMdflowHistory('shifu-1', 'lesson-2', 4);
+      await restoreMdflowHistory('shifu-2', 'lesson-1', 4);
+      await restoreMdflowHistory('shifu-1', 'lesson-1', 4);
+    });
+    expect(mockRestoreMdflowHistory).toHaveBeenCalledTimes(1);
+    expect(mockRestoreMdflowHistory).toHaveBeenCalledWith({
+      shifu_bid: 'shifu-1',
+      outline_bid: 'lesson-1',
+      version_id: 4,
+      base_revision: 0,
+    });
+  });
 
   it('keeps the loaded revision when a restore changes nothing', async () => {
     mockRestoreMdflowHistory.mockResolvedValue({
