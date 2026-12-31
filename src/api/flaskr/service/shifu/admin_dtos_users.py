@@ -402,6 +402,19 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         default_factory=list,
         description="Grantable billing plans",
     )
+    package_deferred_start_at: datetime | None = Field(
+        default=None,
+        description="End of the active period, or null when a grant takes effect immediately",
+    )
+    package_grant_restriction: (
+        Literal[
+            "provider_managed", "preorder_pending", "renewal_pending", "immediate_only"
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description="Account-level restriction on the available grant options",
+    )
     current_subscription_product_display_name_i18n_key: str = Field(
         default="",
         description="Current active subscription product display name i18n key",
@@ -423,6 +436,8 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         """Return the operator user grant bootstrap as JSON-compatible data."""
         return {
             "plans": [item.__json__() for item in self.plans],
+            "package_deferred_start_at": self.package_deferred_start_at,
+            "package_grant_restriction": self.package_grant_restriction,
             "current_subscription_product_display_name_i18n_key": (
                 self.current_subscription_product_display_name_i18n_key
             ),
@@ -444,11 +459,22 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
         ...,
         description="Granted billing plan product identifier",
     )
+    effective_mode: Literal["after_current", "immediate"] = Field(
+        default="after_current",
+        description="Preorder the next period or activate now",
+    )
+    expected_deferred_start_at: datetime | None = Field(
+        default=None,
+        description="Previewed current period end, or explicit null if there was no active plan",
+    )
     note: str = Field(default="", description="Optional operator note")
 
     def __json__(self) -> dict[str, object]:
         """Return the operator user package grant request as JSON-compatible data."""
-        return self.model_dump()
+        # Keep legacy requests intact. An explicit null preview asserts
+        # that no plan was active and must survive a request round trip.
+        timing_fields = {"effective_mode", "expected_deferred_start_at"}
+        return self.model_dump(exclude=timing_fields - self.model_fields_set)
 
 
 @register_schema_to_swagger
@@ -459,13 +485,16 @@ class AdminOperationUserPackageGrantResultDTO(BaseModel):
     product_bid: str = Field(..., description="Granted billing plan identifier")
     subscription_bid: str = Field(..., description="Active subscription identifier")
     bill_order_bid: str = Field(..., description="Created billing order identifier")
+    effective_mode: Literal["after_current", "immediate"] = Field(
+        ..., description="Resolved timing of the granted plan"
+    )
     current_period_start_at: datetime | None = Field(
         default=None,
-        description="Resolved subscription effective start timestamp",
+        description="Period start for the immediate grant or the free preorder",
     )
     current_period_end_at: datetime | None = Field(
         default=None,
-        description="Resolved subscription effective end timestamp",
+        description="Period end for the immediate grant or the free preorder",
     )
     notification_status: str = Field(
         default="template_pending",

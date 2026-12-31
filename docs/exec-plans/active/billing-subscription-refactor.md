@@ -131,9 +131,25 @@ under "Out of scope" so it can be decided separately.
       serialization, naive-UTC and Ruff policy checks pass; the boundary
       baseline loses one entry.
 - [x] 2026-12-30 17:45 CST: Batch 6 committed and opened as PR #3605.
-- [ ] 2026-12-30 17:45 CST: Batch 6: PR #3605 CI, review and merge pending.
-- [ ] 2026-12-29 12:29 CST: Batch 7: web structure (pure CTA decision
-      function, checkout state hooks). Not started.
+- [x] 2026-12-30 18:43 CST: Batch 6 merged to `main` as PR #3605.
+- [x] 2026-12-30 19:43 CST: Batch 7 (web structure) implemented on
+      `sunner/billing-web-structure`, cut from `main` after batch 6 merged,
+      and validated locally. 44 characterization cases for the plan
+      button of the comparison table were written first and passed on the
+      unchanged component. Then: the button decision of both pricing
+      surfaces moved to pure functions in `lib/billing-plan-actions.ts`;
+      the domestic checkout state machine moved from
+      `BillingOverviewTab.tsx` to the hook `use-billing-checkout.ts` and
+      the global one from `GlobalBillingPricing.tsx` to
+      `use-global-billing-checkout.ts`; the checkout keys and the other
+      pure checkout helpers moved to `lib/billing-checkout.ts`. 116 test
+      cases are added. The billing suites give 33 suites and 395 tests
+      passed, and the whole Jest run 325 suites and 4442 tests passed,
+      with the same failing suites as `main`. The old and the new
+      decision agree on 12,955,456 generated inputs. Type-check and lint
+      report nothing new.
+- [x] 2026-12-30 19:50 CST: Batch 7 committed and opened as PR #3606.
+- [ ] 2026-12-30 19:50 CST: Batch 7: PR #3606 CI, review and merge pending.
 
 ## Surprises & Discoveries
 
@@ -352,6 +368,36 @@ under "Out of scope" so it can be decided separately.
   entry by creator and idempotency key (11), bucket by bid (6), order by
   bid (8) and order by creator and bid (4). Three private functions that
   only wrapped one of these queries had 12 more callers.
+- The comparison table had a "current subscription" state that no input
+  reaches: the generated comparison of batch 7 hit it 0 times in
+  12,955,456 inputs.
+- In the same table the button was disabled exactly when no provider was
+  resolved, in every one of those inputs.
+- The domestic and the global checkout both go on after a `failed`
+  result. The result event is sent, and the Stripe page or the QR code
+  still opens when the response carries one. Listed in the tech debt
+  tracker as a suspected defect.
+- An order reports its `pending` status once. Switching the QR channel
+  sends no second `pending` event unless the switch returns another
+  order.
+- An order without a QR code is not a terminal result: it sends the
+  `confirmation_failed` status, and the confirmation dialog stays open.
+- `scripts/check_translation_usage.py` counts a translation key as used
+  only when the whole key is one literal. The first draft of the pure
+  function built its keys from a shared prefix, which would have marked
+  them unused.
+- Jest finds no test in a worktree under `.claude/`: the `<rootDir>`
+  globs of `testMatch` do not match a path with a dot directory. The
+  runs of batch 7 pass `--testMatch "**/*.{test,spec}.{ts,tsx,js,jsx}"`,
+  which also collects the Playwright specs under `e2e/` and one script
+  test. Those 15 suites and 6 more unrelated ones fail on `main` in this
+  environment as well.
+- Dumping the rendered table for about 69,000 input combinations did not
+  finish in ten minutes and was stopped. The comparison of batch 7 calls
+  the old decision code and the new function directly instead.
+- `npm run type-check` reports four errors in
+  `src/app/c/[[...id]]/components/navigation/NavHeader.test.tsx` on
+  `main` in this environment. Batch 7 does not touch that file.
 
 ## Decision Log
 
@@ -634,6 +680,50 @@ under "Out of scope" so it can be decided separately.
   unchanged across it, apart from the module a test patches or imports
   from. A test that replaces a helper of the grant flow names the module
   that reads it in one constant.
+- 2026-12-30: Batch 7 moves the plan button decision of both pricing
+  surfaces into one module, `lib/billing-plan-actions.ts`, as two
+  functions. They are not merged: the domestic one preorders and
+  upgrades through several providers, the global one only upgrades
+  through Stripe, and merging them is a product decision.
+- 2026-12-30: `resolveBillingPlanAction` returns the label key, the
+  tone, the tooltip key and `checkout`, which is null for a plan that
+  cannot be bought now. The component had four more variables for the
+  same facts (provider, action, disabled, checkout key); the generated
+  comparison shows they never disagreed. The unreachable "current
+  subscription" state is not carried over.
+- 2026-12-30: The clock is the third argument of
+  `resolveBillingPlanAction` and defaults to `new Date()`. The component
+  does not pass it.
+- 2026-12-30: The translation keys stay whole literals in the pure
+  functions, so the translation usage check keeps seeing them.
+- 2026-12-30: The checkout hooks take the statements of the handlers
+  unchanged. `use-billing-checkout.ts` differs from lines 199 to 281 and
+  335 to 691 of the old `BillingOverviewTab.tsx` in two places: the
+  loading key and the description key come from
+  `lib/billing-checkout.ts`. The domestic handlers stay plain functions
+  that are rebuilt on every render, as they were; the global one keeps
+  its `useCallback` and its three dependencies. Deduplication, the order
+  of the state updates and the events are untouched.
+- 2026-12-30: `refreshBillingData` stays in `BillingOverviewTab.tsx`
+  and is passed to the hook, because it mutates the overview that the
+  tab loads. The dialog texts stay in the tab too: they are
+  presentation.
+- 2026-12-30: The two checkout flows keep their own hooks. Their
+  analytics, deduplication and cache refresh differ (see the tech debt
+  tracker).
+- 2026-12-30: The key that marks the button of a running checkout was
+  built from a template string in three files and matched by string
+  equality. `buildBillingPlanCheckoutKey`, `buildBillingTopupCheckoutKey`
+  and `buildGlobalBillingCheckoutKey` in `lib/billing-checkout.ts` are
+  now the only places that build it. The formats are unchanged.
+- 2026-12-30: The action of the free column stays in the comparison
+  table. `BillingOverviewTab.tsx` never renders that column.
+- 2026-12-30: The characterization tests of batch 7 drive the comparison
+  table, because that is the level that exists before and after the
+  change. The tests next to the pure functions cover what a rendered
+  table cannot state exactly: the clock and the checkout key. The two
+  hooks get their own tests for the branches the page tests never
+  reached; they describe code that moved unchanged.
 
 ## Outcomes & Retrospective
 
@@ -692,7 +782,7 @@ under "Out of scope" so it can be decided separately.
   plan never covered `credit_notifications.py` (4885 lines),
   `wallets.py` (3214) and `cli.py` (2719), which are now the three
   largest billing modules.
-- Batch 6 (PR #3605, not merged): no module outside billing refers to the
+- Batch 6 (merged): no module outside billing refers to the
   `BillingSubscription` model; `read_models.py` only reads; the two entitlement
   grant handlers in `routes.py` check access and call one function.
   `routes.py` has 1037 lines, down from 1109. The copy of the primary
@@ -701,6 +791,16 @@ under "Out of scope" so it can be decided separately.
   added. Left for later: the other billing tables that account
   cancellation and twelve more modules reach directly, the queries in
   `serializers.py`, and `api.is_billing_enabled`, which has no caller.
+- Batch 7 (PR #3606, not merged): what a plan button says and does is decided
+  by two pure functions that need no React and no translator, and the two
+  checkout flows are hooks that a test can drive without rendering a
+  page. `BillingOverviewTab.tsx` has 406 lines, down from 952;
+  `BillingPlanComparisonTable.tsx` 508, down from 727;
+  `GlobalBillingPricing.tsx` 776, down from 1014. No markup,
+  event or request changes. 116 test cases are added. Left for
+  later: the two checkout flows and the two decision functions are still
+  separate (a product decision), and both flows go on after a `failed`
+  result.
 
 ## Context and Orientation
 
@@ -709,6 +809,8 @@ under "Out of scope" so it can be decided separately.
 - Web: `src/web/src/components/billing/`, `src/web/src/app/admin/billing/`,
   `src/web/src/app/payment/stripe/billing-result/`,
   `src/web/src/lib/billing*.ts`, `src/web/src/hooks/use-billing-data.ts`,
+  `src/web/src/hooks/use-billing-checkout.ts`,
+  `src/web/src/hooks/use-global-billing-checkout.ts`,
   `src/web/src/types/billing.ts`.
 - Related active plans that touch billing: `payment-attempt-lifecycle.md`,
   `remove-pingxx.md`, `custom-credit-validity.md`,
@@ -913,6 +1015,37 @@ Batch 6, layering:
 7. Record the SQL again and compare; run the checks under Validation.
 8. Regenerate the architecture boundary baseline.
 
+Batch 7, web structure:
+
+1. Write `BillingPlanComparisonTable.test.tsx` (44 cases) against the
+   unchanged component and run it.
+2. Generate, from the unchanged component, a module that holds its
+   decision code as one function, to compare decisions later.
+3. Record, for 12 subscription states of the global pricing page in both
+   cycles, the markup of the action cells and what a click on each
+   enabled button calls and tracks.
+4. Add `lib/billing-checkout.ts` (the checkout target type, the three
+   checkout key builders, the QR provider helpers and the description
+   keys) and `lib/billing-plan-actions.ts` (`resolveBillingPlanAction`
+   and `resolveGlobalBillingPlanAction`).
+5. Call `resolveBillingPlanAction` from `BillingPlanComparisonTable.tsx`
+   and `resolveGlobalBillingPlanAction` from the `PlanColumn` of
+   `GlobalBillingPricing.tsx`; delete the helpers and the branches they
+   replace.
+6. Move the checkout state, the three report functions, the QR polling
+   and the two handlers of `BillingOverviewTab.tsx` to
+   `hooks/use-billing-checkout.ts`, and the checkout handler of
+   `GlobalBillingPricing.tsx` to `hooks/use-global-billing-checkout.ts`.
+7. Build the top-up key in `BillingOverviewShowcase.tsx` with
+   `buildBillingTopupCheckoutKey`.
+8. Add `lib/billing-plan-actions.test.ts`, `lib/billing-checkout.test.ts`,
+   `hooks/use-billing-checkout.test.tsx` and
+   `hooks/use-global-billing-checkout.test.tsx`.
+9. Compare the generated old decision with the new function, record the
+   global page again and compare, and run the checks under Validation.
+10. Put deliberate defects into the moved and the new code one at a time,
+    and add a case for each one no test notices.
+
 ## Validation and Acceptance
 
 Batch 1 is accepted when, compared with the unmodified checkout:
@@ -1077,6 +1210,57 @@ Batch 6:
   naive-UTC and Ruff policy checks pass. The boundary check reports no
   new violation and its baseline has 104 entries, one fewer.
 
+Batch 7:
+
+- The 44 characterization cases of the comparison table pass on the
+  unchanged component and, unchanged, after the move.
+- The decision block of the unchanged component, generated into one
+  function, and `resolveBillingPlanAction` return the same label key,
+  tone, tooltip key, checkout key, disabled state and click arguments
+  for 12,955,456 inputs: several plan lists, every combination of the
+  three providers, with and without an active subscription and a trial,
+  every stored provider, pending preorders that are listed, unlisted and
+  empty, and period ends on both sides of each renewal limit. 47 distinct
+  outcomes occur.
+- The global pricing page renders the same action cells and, for a click
+  on every enabled button, makes the same checkout call and sends the
+  same events before and after: 72 recorded lines, identical.
+- `use-billing-checkout.ts` holds lines 199 to 281 and 335 to 691 of the
+  old `BillingOverviewTab.tsx` with two statements replaced, compared
+  ignoring whitespace.
+- The 37 cases `BillingOverviewTab.test.tsx` had and the 27
+  `GlobalBillingPricing.test.tsx` had pass unchanged.
+- The billing suites give 33 suites and 395 tests passed. The whole Jest
+  run gives 325 suites and 4442 tests passed, with 21 suites and 8 tests
+  failing; `main` gives 320 suites and 4326 tests passed, with the same
+  21 suites and the same 8 tests failing. The difference is the five new
+  test files and the 116 new cases.
+- 93 deliberate defects were put into the moved and the new code one at
+  a time, among them a tier comparison turned around, a provider taken
+  as available, the renewal limit off by a day, a deduplication check
+  removed, a failure category swapped, the loading key changed and a
+  handler not wired to its dialog. 82 made a test fail. Ten showed a
+  gap in the tests, and 14 added cases close them. The last one removes
+  the `Number.isFinite` guards of the tier comparison and cannot change a
+  result: a comparison with `NaN` is false.
+- Statement coverage from the billing suites: `use-billing-checkout.ts`
+  100%, `use-global-billing-checkout.ts` 100%, `billing-plan-actions.ts`
+  98% (one line, an unknown interval unit), `billing-checkout.ts` 96%
+  (one line), `GlobalBillingPricing.tsx` 99%, `BillingOverviewTab.tsx`
+  89%, `BillingPlanComparisonTable.tsx` 94% (the free column, which is
+  never rendered).
+- `npm run type-check` reports the four errors of `main` in
+  `NavHeader.test.tsx` and no other. `npm run lint` reports
+  one warning,
+  on a line of `GlobalBillingPricing.tsx` the batch does not change, and
+  Prettier reports nothing.
+- `python scripts/check_architecture_boundaries.py` passes with
+  the 104 entries of `main`, and `python scripts/check_translation_usage.py`
+  reports no missing and no unused key.
+- `python scripts/check_repo_harness.py` does not run on Windows and is
+  left to CI. No browser run was made: the change touches no selector
+  of the smoke tests.
+
 ## Idempotence and Recovery
 
 Every batch is code-only: no schema change, no data migration, no i18n value
@@ -1144,6 +1328,23 @@ the previous state.
   which stay importable from their own modules.
   `account_cancellation.ACTIVE_RENEWAL_STATUSES` and
   `admin_user_credits._load_active_subscription_end_map` are gone.
+- Batch 7 changes no route, request, markup, class name, test id, i18n
+  key, event name, event payload, deduplication rule or checkout key
+  format. It adds `src/web/src/lib/billing-plan-actions.ts`
+  (`resolveBillingPlanAction`, `resolveGlobalBillingPlanAction` and their
+  types), `src/web/src/lib/billing-checkout.ts` (`BillingCheckoutTarget`,
+  `BillingStripeRedirectState`, `GlobalBillingProduct`,
+  `buildBillingPlanCheckoutKey`, `buildBillingTopupCheckoutKey`,
+  `buildBillingCheckoutTargetKey`, `buildGlobalBillingCheckoutKey`,
+  `isQrBillingProvider`, `resolveDefaultBillingQrChannel`,
+  `resolvePlanCheckoutDescriptionKey`, `resolveCheckoutDescriptionKey`),
+  `src/web/src/hooks/use-billing-checkout.ts` (`useBillingCheckout`,
+  `BillingQrCheckoutState`) and
+  `src/web/src/hooks/use-global-billing-checkout.ts`
+  (`useGlobalBillingCheckout`, `GlobalBillingCheckoutSourceTab`). The
+  props of `BillingPlanComparisonTable`, `BillingOverviewShowcase`,
+  `BillingOverviewTab` and `GlobalBillingPricing` are unchanged. No new
+  Umami event: the change preserves behavior.
 - PR #3590 also adds a `for_update` argument to
   `queries.load_primary_active_subscription`, whose body batch 6
   rewrites, and edits `admin_user_credits.py` next to the function

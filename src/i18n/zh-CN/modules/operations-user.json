@@ -48,7 +48,7 @@
       "creditsHint": "注销后积分余额将清零，不退款。",
       "creditsLabel": "积分余额",
       "paidPackages": "付费套餐：",
-      "preorders": "待生效预付费：",
+      "preorders": "待生效套餐：",
       "subscriptions": "自动续费订阅："
     },
     "title": "注销用户账号",
@@ -384,7 +384,6 @@
       "package": "套餐",
       "packageCredits": "积分数",
       "packageExpireAt": "预计截止日期",
-      "packageValidity": "有效期",
       "referralCurrentCredits": "当前拉新奖励积分",
       "referralCurrentExpireAt": "当前拉新奖励有效期",
       "referralEstimatedCredits": "发放后预计积分",
@@ -421,15 +420,22 @@
       "package": "发放套餐",
       "referralReward": "拉新奖励"
     },
-    "packageConfirmDescription": "请确认本次套餐发放信息，确认后将立即生效。",
+    "packageConfirmDescription": "发放后立即生效，套餐积分同时到账。",
     "packageConfirmTitle": "确认发放套餐",
     "packageFields": {
+      "actualPeriod": "套餐有效期为 {start} 至 {end}。",
+      "afterCurrent": "到期后生效",
       "credits": "积分数",
-      "expiryHintPending": "发放成功后立即生效，截止日期将根据套餐有效期自动计算。",
-      "expiryHintResolved": "发放成功后立即生效，预计截止日期为 {dateTime}。",
+      "deferredHint": "可为用户免费预购一期同档或更低档套餐，生效时积分到账。生效前，用户无法再次预购或升级。",
+      "immediate": "立即生效",
+      "immediateHint": "立即切换到新套餐，原套餐的剩余天数不顺延，剩余套餐积分并入新周期。",
+      "immediateOnly": "当前套餐不支持预购。如需现在替换，请选择“立即生效”。",
       "packageName": "套餐名",
+      "preorderTitle": "已为用户免费预购套餐",
       "product": "套餐",
-      "validity": "有效期"
+      "retryUnconfirmed": "尚未确认套餐是否发放成功。请在此窗口重试，避免重复发放。关闭后，请先核对用户套餐再重新发放。",
+      "timing": "生效时间",
+      "timingUnavailable": "暂时无法确认套餐生效时间，请稍后重新打开发放窗口。"
     },
     "placeholders": {
       "amount": "请输入积分数值",

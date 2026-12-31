@@ -16,9 +16,13 @@ import {
   hasBillingProductDiscountCampaign,
   resolveBillingProductPayableAmount,
   resolveBillingProductTitle,
-  resolveFirstAvailableBillingProvider,
   shortenBillingIntervalLabel,
 } from '@/lib/billing';
+import {
+  resolveBillingPlanAction,
+  type BillingPlanActionContext,
+  type BillingPlanActionTone,
+} from '@/lib/billing-plan-actions';
 import type {
   BillingPlan,
   BillingProvider,
@@ -36,7 +40,6 @@ import {
 } from './BillingOverviewFootnote';
 import styles from './BillingPlanComparisonTable.module.scss';
 
-const SAME_PLAN_RENEWAL_LIMIT_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 const MIN_PLAN_COLUMN_WIDTH_PX = 180;
 
 type FeatureRow = {
@@ -67,65 +70,7 @@ function buildFeatureRows(
     .sort((a, b) => a.unlockIndex - b.unlockIndex);
 }
 
-function planRankIn(ordered: BillingPlan[], productBid: string | null): number {
-  if (!productBid) return -1;
-  return ordered.findIndex(plan => plan.product_bid === productBid);
-}
-
-function planTierIn(ordered: BillingPlan[], plan: BillingPlan | null): number {
-  if (!plan) return Number.NaN;
-  if (typeof plan.plan_tier === 'number') return plan.plan_tier;
-  const rank = planRankIn(ordered, plan.product_bid);
-  return rank >= 0 ? rank : Number.NaN;
-}
-
-function isProviderAvailable(
-  provider: BillingProvider | null | undefined,
-  stripeAvailable: boolean,
-  alipayAvailable: boolean,
-  wechatpayAvailable: boolean,
-): provider is BillingProvider {
-  if (provider === 'stripe') return stripeAvailable;
-  if (provider === 'alipay') return alipayAvailable;
-  if (provider === 'wechatpay') return wechatpayAvailable;
-  return false;
-}
-
-function isSelfManagedPreorderProvider(
-  provider: BillingProvider | null | undefined,
-): provider is BillingProvider {
-  return provider === 'alipay' || provider === 'wechatpay';
-}
-
-// Ping++ is retired: its subscriptions renew, preorder and upgrade with an
-// available native provider, never Stripe. Other providers are kept.
-function resolveSubscriptionCheckoutProvider(
-  storedProvider: BillingProvider | null,
-  alipayAvailable: boolean,
-  wechatpayAvailable: boolean,
-): BillingProvider | null {
-  if (storedProvider !== 'pingxx') return storedProvider;
-  if (alipayAvailable) return 'alipay';
-  if (wechatpayAvailable) return 'wechatpay';
-  return null;
-}
-
-function resolveImmediateUpgradeProvider(
-  currentProvider: BillingProvider | null,
-  fallbackProvider: BillingProvider | null,
-  options: {
-    isTrialCurrentPlan: boolean;
-    hasPendingPreorder: boolean;
-  },
-): BillingProvider | null {
-  if (options.isTrialCurrentPlan) return fallbackProvider;
-  if (currentProvider === 'manual' && !options.hasPendingPreorder) {
-    return fallbackProvider;
-  }
-  return currentProvider;
-}
-
-type ActionTone = 'primary' | 'current' | 'muted';
+type ActionTone = BillingPlanActionTone;
 
 type ColumnAction = {
   label: string;
@@ -178,59 +123,6 @@ function resolvePlanValidityShort(
   return '';
 }
 
-function endOfLocalDay(value: Date): Date {
-  const end = new Date(value.getTime());
-  end.setHours(23, 59, 59, 0);
-  return end;
-}
-
-function calculateSelfManagedCycleEndFromNow(
-  plan: BillingPlan,
-  now = new Date(),
-): Date | null {
-  const intervalCount = Math.max(plan.billing_interval_count || 0, 0);
-  if (intervalCount <= 0) return null;
-
-  if (plan.billing_interval === 'day') {
-    return endOfLocalDay(
-      new Date(now.getTime() + (intervalCount - 1) * 24 * 60 * 60 * 1000),
-    );
-  }
-
-  if (plan.billing_interval === 'month') {
-    return endOfLocalDay(
-      new Date(now.getTime() + (30 * intervalCount - 1) * 24 * 60 * 60 * 1000),
-    );
-  }
-
-  if (plan.billing_interval === 'year') {
-    const end = new Date(now.getTime());
-    end.setFullYear(end.getFullYear() + intervalCount);
-    return endOfLocalDay(end);
-  }
-
-  return null;
-}
-
-function isSamePlanRenewalLimitReached(
-  currentSubscription: BillingSubscription | null,
-  plan: BillingPlan,
-): boolean {
-  const currentPeriodEndAt = currentSubscription?.current_period_end_at;
-  if (!currentPeriodEndAt) return false;
-
-  const currentPeriodEnd = new Date(currentPeriodEndAt);
-  if (Number.isNaN(currentPeriodEnd.getTime())) return false;
-
-  const maxSinglePrepaidEnd = calculateSelfManagedCycleEndFromNow(plan);
-  if (!maxSinglePrepaidEnd) return false;
-
-  return (
-    currentPeriodEnd.getTime() - maxSinglePrepaidEnd.getTime() >
-    SAME_PLAN_RENEWAL_LIMIT_TOLERANCE_MS
-  );
-}
-
 export type BillingPlanComparisonTableProps = {
   trialOffer: BillingTrialOffer | null | undefined;
   paidPlans: BillingPlan[];
@@ -271,30 +163,16 @@ export function BillingPlanComparisonTable({
   const emptyValue = t('module.billing.package.table.emptyValue');
   const trialFeatureKeys = getFreeFeatureData().items;
   const featureRows = buildFeatureRows(trialFeatureKeys, paidPlans);
-  const provider = resolveFirstAvailableBillingProvider(
+  const planActionContext: BillingPlanActionContext = {
+    orderedPlans,
+    currentPlan,
+    currentSubscription,
+    hasActiveSubscription,
+    isTrialCurrentPlan,
     stripeAvailable,
     alipayAvailable,
     wechatpayAvailable,
-  );
-  const currentTier = planTierIn(orderedPlans, currentPlan);
-  const currentProvider = resolveSubscriptionCheckoutProvider(
-    currentSubscription?.billing_provider || null,
-    alipayAvailable,
-    wechatpayAvailable,
-  );
-  const pendingPreorderProductBid =
-    currentSubscription?.next_product_bid || null;
-  const hasPendingPreorder = Boolean(
-    hasActiveSubscription && pendingPreorderProductBid,
-  );
-  const immediateUpgradeProvider = resolveImmediateUpgradeProvider(
-    currentProvider,
-    provider,
-    {
-      isTrialCurrentPlan,
-      hasPendingPreorder,
-    },
-  );
+  };
 
   const columns: ColumnDescriptor[] = [];
 
@@ -354,108 +232,8 @@ export function BillingPlanComparisonTable({
 
   paidPlans.forEach((plan, idx) => {
     const isCurrentPlan = currentPlan?.product_bid === plan.product_bid;
-    const targetTier = planTierIn(orderedPlans, plan);
-    const hasComparableTier =
-      Number.isFinite(currentTier) && Number.isFinite(targetTier);
-    const isHigherTier =
-      hasActiveSubscription && (!hasComparableTier || targetTier > currentTier);
-    const isSameOrLowerTier =
-      hasActiveSubscription && hasComparableTier && targetTier <= currentTier;
-    const isPendingPreorderTarget =
-      pendingPreorderProductBid === plan.product_bid;
-    const samePlanRenewalLimitReached =
-      isCurrentPlan && isSamePlanRenewalLimitReached(currentSubscription, plan);
-    let action: BillingSubscriptionCheckoutAction | undefined;
-    let actionProvider = hasActiveSubscription ? null : provider;
-    let actionLabelKey = 'module.billing.package.actions.subscribeNow';
-    let actionDisabled = !actionProvider;
-    let actionTone: ActionTone = 'primary';
-    let actionTooltipKey: string | undefined;
-
-    if (hasActiveSubscription) {
-      if (hasPendingPreorder) {
-        if (isPendingPreorderTarget) {
-          actionLabelKey = 'module.billing.package.actions.preorderScheduled';
-          actionDisabled = true;
-          actionTone = 'muted';
-          actionTooltipKey =
-            'module.billing.package.actions.preorderLockedTooltip';
-        } else if (isHigherTier) {
-          action = 'upgrade_immediate';
-          actionLabelKey = 'module.billing.package.actions.upgradeNow';
-          if (
-            isProviderAvailable(
-              immediateUpgradeProvider,
-              stripeAvailable,
-              alipayAvailable,
-              wechatpayAvailable,
-            )
-          ) {
-            actionProvider = immediateUpgradeProvider;
-          }
-          actionDisabled = !actionProvider;
-        } else {
-          actionLabelKey = isCurrentPlan
-            ? 'module.billing.package.actions.currentSubscription'
-            : 'module.billing.package.actions.preorderLocked';
-          actionDisabled = true;
-          actionTone = isCurrentPlan ? 'current' : 'muted';
-          actionTooltipKey = isCurrentPlan
-            ? undefined
-            : 'module.billing.package.actions.preorderLockedTooltip';
-        }
-      } else if (isSameOrLowerTier) {
-        const canPreorder =
-          isSelfManagedPreorderProvider(currentProvider) &&
-          isProviderAvailable(
-            currentProvider,
-            stripeAvailable,
-            alipayAvailable,
-            wechatpayAvailable,
-          );
-        if (samePlanRenewalLimitReached) {
-          action = 'preorder';
-          actionProvider = null;
-          actionLabelKey = 'module.billing.package.actions.preorderScheduled';
-          actionDisabled = true;
-          actionTone = 'muted';
-          actionTooltipKey =
-            'module.billing.package.actions.preorderLockedTooltip';
-        } else {
-          action = 'preorder';
-          actionProvider = canPreorder ? currentProvider : null;
-          actionLabelKey = isCurrentPlan
-            ? 'module.billing.package.actions.preorderRenewal'
-            : 'module.billing.package.actions.preorderDowngrade';
-          actionDisabled = !canPreorder;
-          actionTone = canPreorder ? 'primary' : 'muted';
-          actionTooltipKey = canPreorder
-            ? undefined
-            : 'module.billing.package.actions.preorderProviderUnsupportedTooltip';
-        }
-      } else {
-        action = 'upgrade_immediate';
-        actionLabelKey = 'module.billing.package.actions.upgradeNow';
-        if (
-          isProviderAvailable(
-            immediateUpgradeProvider,
-            stripeAvailable,
-            alipayAvailable,
-            wechatpayAvailable,
-          )
-        ) {
-          actionProvider = immediateUpgradeProvider;
-        }
-        actionDisabled = !actionProvider;
-      }
-    }
-
-    const checkoutKey = actionProvider
-      ? `plan:${actionProvider}:${plan.product_bid}:${action || 'subscription'}`
-      : null;
+    const planAction = resolveBillingPlanAction(plan, planActionContext);
     const badgeKey = plan.status_badge_key;
-    const showCurrentSubscriptionState =
-      hasActiveSubscription && !hasPendingPreorder && !action && isCurrentPlan;
 
     const hasDiscountCampaign = hasBillingProductDiscountCampaign(plan);
     const hasBonusCampaign = hasBillingProductBonusCampaign(plan);
@@ -499,17 +277,20 @@ export function BillingPlanComparisonTable({
         row => row.unlockIndex === -1 || idx >= row.unlockIndex,
       ),
       action: {
-        label: t(
-          showCurrentSubscriptionState
-            ? 'module.billing.package.actions.currentSubscription'
-            : actionLabelKey,
-        ),
-        loading: checkoutKey !== null && checkoutLoadingKey === checkoutKey,
-        disabled: actionDisabled || showCurrentSubscriptionState,
-        tone: showCurrentSubscriptionState ? 'current' : actionTone,
-        tooltip: actionTooltipKey ? t(actionTooltipKey) : undefined,
+        label: t(planAction.labelKey),
+        loading:
+          planAction.checkout !== null &&
+          checkoutLoadingKey === planAction.checkout.key,
+        disabled: planAction.checkout === null,
+        tone: planAction.tone,
+        tooltip: planAction.tooltipKey ? t(planAction.tooltipKey) : undefined,
         onClick: () =>
-          actionProvider && onSelectPlanCheckout(plan, actionProvider, action),
+          planAction.checkout &&
+          onSelectPlanCheckout(
+            plan,
+            planAction.checkout.provider,
+            planAction.checkout.action,
+          ),
         testId: `billing-plan-card-${plan.product_bid}-action`,
       },
     });

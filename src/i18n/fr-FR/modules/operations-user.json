@@ -48,7 +48,7 @@
       "creditsHint": "Le solde sera supprimé sans remboursement.",
       "creditsLabel": "Solde de crédits",
       "paidPackages": "Forfait payant :",
-      "preorders": "Forfait prépayé en attente :",
+      "preorders": "Forfaits en attente d’activation :",
       "subscriptions": "Abonnement renouvelé automatiquement :"
     },
     "title": "Résilier le compte",
@@ -384,7 +384,6 @@
       "package": "Forfait",
       "packageCredits": "Crédits",
       "packageExpireAt": "Date de fin estimée",
-      "packageValidity": "Validité",
       "referralCurrentCredits": "Crédits de récompense de parrainage actuels",
       "referralCurrentExpireAt": "Validité actuelle de la récompense de parrainage",
       "referralEstimatedCredits": "Crédits estimés après attribution",
@@ -421,15 +420,22 @@
       "package": "Attribuer un forfait",
       "referralReward": "Récompense de parrainage"
     },
-    "packageConfirmDescription": "Veuillez confirmer les détails de l’attribution du forfait. Une fois confirmée, elle prend effet immédiatement.",
+    "packageConfirmDescription": "Le forfait prend effet immédiatement et ses crédits sont disponibles dès maintenant.",
     "packageConfirmTitle": "Confirmer l’attribution du forfait",
     "packageFields": {
+      "actualPeriod": "Le forfait est valable du {start} au {end}.",
+      "afterCurrent": "À l’échéance",
       "credits": "Crédits",
-      "expiryHintPending": "Le forfait prend effet immédiatement après une attribution réussie, et sa date de fin sera calculée automatiquement selon sa validité.",
-      "expiryHintResolved": "Le forfait prend effet immédiatement après une attribution réussie. Date de fin estimée : {dateTime}.",
+      "deferredHint": "Précommandez gratuitement une période au même niveau ou à un niveau inférieur. Les crédits seront versés à l’activation. D’ici là, l’utilisateur ne pourra ni précommander à nouveau ni passer à un forfait supérieur.",
+      "immediate": "Immédiatement",
+      "immediateHint": "Le nouveau forfait prend effet maintenant. Les crédits restants sont reportés, mais les jours inutilisés sont perdus.",
+      "immediateOnly": "Ce forfait ne peut pas être précommandé. Pour le remplacer maintenant, choisissez l’activation immédiate.",
       "packageName": "Nom du forfait",
+      "preorderTitle": "Précommande gratuite du forfait confirmée",
       "product": "Forfait",
-      "validity": "Validité"
+      "retryUnconfirmed": "L’attribution du forfait n’a pas pu être confirmée. Réessayez dans cette fenêtre pour éviter un doublon. Si vous la fermez, vérifiez les forfaits de l’utilisateur avant toute nouvelle attribution.",
+      "timing": "Prise d’effet",
+      "timingUnavailable": "La date de prise d’effet est indisponible. Rouvrez la fenêtre d’attribution plus tard."
     },
     "placeholders": {
       "amount": "Saisir le montant des crédits",

@@ -870,6 +870,10 @@ def refresh_credit_wallet_snapshot(
     return wallet
 
 
+class CreditWalletVersionConflictError(RuntimeError):
+    """A concurrent writer changed the wallet before the snapshot could be saved."""
+
+
 def persist_credit_wallet_snapshot(
     wallet: CreditWallet,
     *,
@@ -909,7 +913,7 @@ def persist_credit_wallet_snapshot(
     ).update(values, synchronize_session=False)
     if updated_rows != 1:
         message = "credit_wallet_version_conflict"
-        raise RuntimeError(message)
+        raise CreditWalletVersionConflictError(message)
 
     wallet.available_credits = values["available_credits"]
     wallet.reserved_credits = values["reserved_credits"]

@@ -1,44 +1,30 @@
 import { requestFailureCategory } from '@/lib/toast-variant';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import useSWR, { mutate as mutateSWRCache } from 'swr';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import api from '@/api';
-import { useTracking } from '@/hooks/use-tracking';
 import { useEnvStore } from '@/store';
 import { EnvStoreState } from '@/types/store';
 import { toast } from '@/hooks/use-toast';
-import { useBillingQrPolling } from '@/hooks/use-billing-qr-polling';
-import {
-  rememberStripeBillingOrderForAnalytics,
-  rememberStripeCheckoutSession,
-} from '@/lib/stripe-storage';
+import { useBillingCheckout } from '@/hooks/use-billing-checkout';
 import { useBillingOverview } from '@/hooks/use-billing-data';
 import type {
   BillingAlert,
   BillingCatalog,
-  BillingCheckoutResult,
-  BillingQrChannel,
-  BillingPlan,
-  BillingProvider,
-  BillingSyncResult,
   BillingSubscription,
-  BillingSubscriptionCheckoutAction,
-  BillingTopupProduct,
 } from '@/types/billing';
 import {
   BILLING_CATALOG_SWR_KEY,
   BILLING_PASSIVE_REQUEST_CONFIG,
   BILLING_WALLET_BUCKETS_SWR_KEY,
   buildBillingSwrKey,
-  extractBillingQrCode,
   formatBillingCredits,
   formatBillingDateTime,
   formatBillingPrice,
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
   isBillingSubscriptionActive,
-  openBillingCheckoutUrl,
   resolveBillingProductPayableAmount,
   resolveFirstAvailableBillingProvider,
   registerBillingTranslationUsage,
@@ -47,73 +33,23 @@ import {
   resolveBillingProviderLabel,
 } from '@/lib/billing';
 import {
-  buildCreatorBillingAttemptAnalytics,
-  buildCreatorBillingResultAnalytics,
-  buildCreatorBillingStatusAnalytics,
-  CREATOR_BILLING_ANALYTICS_EVENTS,
-  resolveCreatorBillingSyncObservation,
-  trackCreatorBillingEventSafely,
-  type CreatorBillingAnalyticsBaseInput,
-  type CreatorBillingFailureCategory,
-  type CreatorBillingStatus,
-} from '@/lib/billing-analytics';
+  resolveCheckoutDescriptionKey,
+  type BillingCheckoutTarget,
+} from '@/lib/billing-checkout';
 import { BillingAlertsBanner } from './BillingAlertsBanner';
 import { BillingCheckoutDialog } from './BillingCheckoutDialog';
 import { BillingOverviewShowcase } from './BillingOverviewShowcase';
 import { BillingNativeQrDialog } from './BillingNativeQrDialog';
-import {
-  BillingStripeRedirectOverlay,
-  type BillingStripeRedirectPhase,
-} from './BillingStripeRedirectOverlay';
+import { BillingStripeRedirectOverlay } from './BillingStripeRedirectOverlay';
 import type { ShowcaseTab } from './BillingOverviewCards';
 
 type BillingOverviewTabProps = {
   onOpenOrdersTab?: () => void;
 };
 
-type CheckoutTarget =
-  | {
-      kind: 'plan';
-      product: BillingPlan;
-      provider: BillingProvider;
-      action?: BillingSubscriptionCheckoutAction;
-    }
-  | {
-      kind: 'topup';
-      product: BillingTopupProduct;
-      provider: BillingProvider;
-    }
-  | null;
-
-type QrCheckoutState = {
-  analyticsBase: CreatorBillingAnalyticsBaseInput;
-  amountInMinor: number;
-  billingOrderBid: string;
-  currency: string;
-  description: string;
-  expiresInSeconds?: number | null;
-  productName: string;
-  provider: BillingProvider;
-  qrUrl: string;
-  selectedChannel: BillingQrChannel;
-  prepaidOffsetAmount?: number;
-};
-
-const QR_BILLING_PROVIDERS = new Set<BillingProvider>(['alipay', 'wechatpay']);
-
-function isQrBillingProvider(provider: BillingProvider): boolean {
-  return QR_BILLING_PROVIDERS.has(provider);
-}
-
-function resolveDefaultBillingQrChannel(
-  provider: BillingProvider,
-): BillingQrChannel {
-  return provider === 'alipay' ? 'alipay_qr' : 'wx_pub_qr';
-}
-
 function resolveCheckoutChannelLabel(
   t: ReturnType<typeof useTranslation>['t'],
-  target: CheckoutTarget,
+  target: BillingCheckoutTarget | null,
 ): string {
   if (!target) {
     return '';
@@ -130,27 +66,10 @@ function resolveCheckoutChannelLabel(
   return resolveBillingProviderLabel(t, target.provider);
 }
 
-function resolvePlanCheckoutDescriptionKey(
-  action?: BillingSubscriptionCheckoutAction,
-  hasPrepaidOffset = false,
-): string {
-  if (action === 'preorder') {
-    return 'module.billing.checkout.preorderDescription';
-  }
-  if (action === 'upgrade_immediate') {
-    if (hasPrepaidOffset) {
-      return 'module.billing.checkout.upgradeWithPreorderDescription';
-    }
-    return 'module.billing.checkout.upgradeDescription';
-  }
-  return 'module.billing.checkout.planDescription';
-}
-
 export function BillingOverviewTab({
   onOpenOrdersTab,
 }: BillingOverviewTabProps = {}) {
   const { t, i18n } = useTranslation();
-  const { trackEvent } = useTracking();
   registerBillingTranslationUsage(t);
 
   const {
@@ -182,103 +101,21 @@ export function BillingOverviewTab({
     })),
   );
 
+  async function refreshBillingData() {
+    await Promise.all([
+      mutateOverview(),
+      mutateSWRCache(buildBillingSwrKey(BILLING_CATALOG_SWR_KEY)),
+      mutateSWRCache(buildBillingSwrKey(BILLING_WALLET_BUCKETS_SWR_KEY)),
+    ]);
+  }
+
   const [showcaseTab, setShowcaseTab] = useState<ShowcaseTab>('plans');
-  const [checkoutTarget, setCheckoutTarget] = useState<CheckoutTarget>(null);
-  const [checkoutLoadingKey, setCheckoutLoadingKey] = useState('');
-  const [qrCheckout, setQrCheckout] = useState<QrCheckoutState | null>(null);
-  const [checkoutAgreed, setCheckoutAgreed] = useState(false);
-  const [stripeRedirect, setStripeRedirect] = useState<{
-    phase: BillingStripeRedirectPhase;
-    retryUrl?: string;
-  } | null>(null);
+  const checkout = useBillingCheckout({ refreshBillingData });
+  const { checkoutTarget, checkoutLoadingKey, qrCheckout, stripeRedirect } =
+    checkout;
   const [subscriptionActionLoading, setSubscriptionActionLoading] = useState<
     'cancel' | 'resume' | ''
   >('');
-  const reportedAnalyticsKeysRef = useRef(new Set<string>());
-
-  function reportCheckoutResult(
-    analyticsBase: CreatorBillingAnalyticsBaseInput,
-    outcome: 'success' | 'failed' | 'cancelled',
-    failureCategory?: CreatorBillingFailureCategory,
-  ) {
-    const resultKey = analyticsBase.billOrderBid
-      ? `result:${analyticsBase.billOrderBid}`
-      : '';
-    if (resultKey && reportedAnalyticsKeysRef.current.has(resultKey)) {
-      return;
-    }
-    if (resultKey) {
-      reportedAnalyticsKeysRef.current.add(resultKey);
-    }
-    trackCreatorBillingEventSafely(
-      trackEvent,
-      CREATOR_BILLING_ANALYTICS_EVENTS.result,
-      buildCreatorBillingResultAnalytics({
-        ...analyticsBase,
-        outcome,
-        failureCategory,
-      }),
-    );
-  }
-
-  function reportCheckoutStatus(
-    analyticsBase: CreatorBillingAnalyticsBaseInput,
-    status: CreatorBillingStatus,
-  ) {
-    const statusKey = analyticsBase.billOrderBid
-      ? `status:${analyticsBase.billOrderBid}:${status}`
-      : '';
-    if (statusKey && reportedAnalyticsKeysRef.current.has(statusKey)) {
-      return;
-    }
-    if (statusKey) {
-      reportedAnalyticsKeysRef.current.add(statusKey);
-    }
-    trackCreatorBillingEventSafely(
-      trackEvent,
-      CREATOR_BILLING_ANALYTICS_EVENTS.status,
-      buildCreatorBillingStatusAnalytics({
-        ...analyticsBase,
-        status,
-      }),
-    );
-  }
-
-  function reportCheckoutSyncObservation(
-    analyticsBase: CreatorBillingAnalyticsBaseInput,
-    status: string,
-  ) {
-    const observation = resolveCreatorBillingSyncObservation(status);
-    if (observation.event === 'result') {
-      reportCheckoutResult(
-        analyticsBase,
-        observation.outcome,
-        observation.failureCategory,
-      );
-      return true;
-    }
-    reportCheckoutStatus(analyticsBase, observation.status);
-    return false;
-  }
-
-  useBillingQrPolling({
-    open: Boolean(qrCheckout),
-    billingOrderBid: qrCheckout?.billingOrderBid || '',
-    onResolved: async result => {
-      if (qrCheckout?.analyticsBase) {
-        const resolvedAnalyticsBase = {
-          ...qrCheckout.analyticsBase,
-          billOrderBid: result.bill_order_bid,
-        };
-        reportCheckoutSyncObservation(resolvedAnalyticsBase, result.status);
-      }
-      await refreshBillingData();
-      if (result.status !== 'pending') {
-        setQrCheckout(null);
-        setCheckoutAgreed(false);
-      }
-    },
-  });
 
   const normalizedPaymentChannels = (paymentChannels || []).map(channel =>
     channel.trim().toLowerCase(),
@@ -323,372 +160,6 @@ export function BillingOverviewTab({
         return provider ? { product: topups[0], provider } : null;
       })()
     : null;
-
-  async function refreshBillingData() {
-    await Promise.all([
-      mutateOverview(),
-      mutateSWRCache(buildBillingSwrKey(BILLING_CATALOG_SWR_KEY)),
-      mutateSWRCache(buildBillingSwrKey(BILLING_WALLET_BUCKETS_SWR_KEY)),
-    ]);
-  }
-
-  async function handleCheckout() {
-    if (!checkoutTarget) {
-      return;
-    }
-
-    const checkoutChannel = isQrBillingProvider(checkoutTarget.provider)
-      ? resolveDefaultBillingQrChannel(checkoutTarget.provider)
-      : undefined;
-    const analyticsBase: CreatorBillingAnalyticsBaseInput = {
-      billingMarket: 'domestic',
-      productType: checkoutTarget.kind,
-      productBid: checkoutTarget.product.product_bid,
-      productCode: checkoutTarget.product.product_code,
-      billingInterval:
-        checkoutTarget.kind === 'plan'
-          ? checkoutTarget.product.billing_interval
-          : 'one_time',
-      priceAmount: resolveBillingProductPayableAmount(checkoutTarget.product),
-      currency: checkoutTarget.product.currency,
-      creditAmount: checkoutTarget.product.credit_amount,
-      paymentProvider: checkoutTarget.provider,
-      paymentChannel: checkoutChannel,
-      checkoutAction:
-        checkoutTarget.kind === 'topup'
-          ? 'topup'
-          : checkoutTarget.action || 'subscribe',
-      sourceSurface: 'billing_overview',
-      sourceTab: checkoutTarget.kind === 'plan' ? 'plans' : 'topup',
-    };
-    trackCreatorBillingEventSafely(
-      trackEvent,
-      CREATOR_BILLING_ANALYTICS_EVENTS.attempt,
-      buildCreatorBillingAttemptAnalytics(analyticsBase),
-    );
-
-    const loadingKey = `${checkoutTarget.kind}:${checkoutTarget.provider}:${checkoutTarget.product.product_bid}`;
-    const planAction =
-      checkoutTarget.kind === 'plan' ? checkoutTarget.action : undefined;
-    const loadingKeyWithAction =
-      checkoutTarget.kind === 'plan'
-        ? `${loadingKey}:${planAction || 'subscription'}`
-        : loadingKey;
-    const isStripeCheckout = checkoutTarget.provider === 'stripe';
-    setCheckoutLoadingKey(loadingKeyWithAction);
-    if (isStripeCheckout) {
-      setStripeRedirect({ phase: 'creating' });
-    }
-    let catchFailureCategory: CreatorBillingFailureCategory =
-      'checkout_request_failed';
-    let catchAnalyticsBase = analyticsBase;
-    let terminalResultReported = false;
-    try {
-      let result: BillingCheckoutResult;
-
-      if (checkoutTarget.kind === 'plan') {
-        result = (await api.checkoutBillingSubscription({
-          action: checkoutTarget.action,
-          channel: checkoutChannel,
-          payment_provider: checkoutTarget.provider,
-          product_bid: checkoutTarget.product.product_bid,
-        })) as BillingCheckoutResult;
-      } else {
-        result = (await api.checkoutBillingTopup({
-          channel: checkoutChannel,
-          payment_provider: checkoutTarget.provider,
-          product_bid: checkoutTarget.product.product_bid,
-        })) as BillingCheckoutResult;
-      }
-
-      const resolvedAnalyticsBase: CreatorBillingAnalyticsBaseInput = {
-        ...analyticsBase,
-        paymentProvider: result.provider,
-        billOrderBid: result.bill_order_bid,
-      };
-      catchAnalyticsBase = resolvedAnalyticsBase;
-
-      if (result.status === 'unsupported') {
-        reportCheckoutResult(resolvedAnalyticsBase, 'failed', 'unsupported');
-        terminalResultReported = true;
-        setStripeRedirect(null);
-        toast({
-          'data-failure-category': 'billing',
-          title: t('module.billing.checkout.unsupported'),
-          variant: 'destructive',
-        });
-        setCheckoutTarget(null);
-        setCheckoutAgreed(false);
-        return;
-      }
-
-      if (result.status === 'paid') {
-        reportCheckoutResult(resolvedAnalyticsBase, 'success');
-        terminalResultReported = true;
-        await refreshBillingData();
-        setStripeRedirect(null);
-        toast({
-          title: t('module.billing.checkout.completed'),
-        });
-        setCheckoutTarget(null);
-        setCheckoutAgreed(false);
-        return;
-      }
-      if (result.status === 'failed') {
-        reportCheckoutResult(resolvedAnalyticsBase, 'failed', 'payment_failed');
-        terminalResultReported = true;
-      }
-
-      const resolvedProvider = result.provider;
-      if (resolvedProvider === 'stripe' && result.redirect_url) {
-        setStripeRedirect({
-          phase: 'redirecting',
-          retryUrl: result.redirect_url,
-        });
-        rememberStripeBillingOrderForAnalytics(result.bill_order_bid);
-        if (result.checkout_session_id) {
-          rememberStripeCheckoutSession(
-            result.checkout_session_id,
-            result.bill_order_bid,
-          );
-        }
-        setCheckoutTarget(null);
-        setCheckoutAgreed(false);
-        catchFailureCategory = 'redirect_failed';
-        reportCheckoutStatus(resolvedAnalyticsBase, 'pending');
-        openBillingCheckoutUrl(result.redirect_url);
-        return;
-      }
-      if (resolvedProvider === 'stripe') {
-        reportCheckoutResult(
-          resolvedAnalyticsBase,
-          'failed',
-          'missing_redirect',
-        );
-        terminalResultReported = true;
-        setStripeRedirect(null);
-        toast({
-          'data-failure-category': 'billing',
-          title: t('module.billing.checkout.unsupported'),
-          variant: 'destructive',
-        });
-        setCheckoutTarget(null);
-        setCheckoutAgreed(false);
-        return;
-      }
-
-      if (isQrBillingProvider(resolvedProvider)) {
-        setStripeRedirect(null);
-        const preferredChannel =
-          checkoutChannel || resolveDefaultBillingQrChannel(resolvedProvider);
-        const qrCode = extractBillingQrCode(result, preferredChannel);
-        if (!qrCode) {
-          reportCheckoutStatus(
-            {
-              ...resolvedAnalyticsBase,
-              paymentChannel: preferredChannel,
-            },
-            'confirmation_failed',
-          );
-          setStripeRedirect(null);
-          toast({
-            'data-failure-category': 'billing',
-            title: t('module.billing.checkout.unsupported'),
-            variant: 'destructive',
-          });
-          return;
-        }
-
-        setQrCheckout({
-          analyticsBase: {
-            ...resolvedAnalyticsBase,
-            paymentChannel: qrCode.channel,
-          },
-          amountInMinor:
-            result.payable_amount ??
-            resolveBillingProductPayableAmount(checkoutTarget.product),
-          billingOrderBid: result.bill_order_bid,
-          currency: result.currency || checkoutTarget.product.currency,
-          description: t(
-            checkoutTarget.kind === 'plan'
-              ? resolvePlanCheckoutDescriptionKey(
-                  checkoutTarget.action,
-                  (result.prepaid_offset_amount || 0) > 0,
-                )
-              : 'module.billing.checkout.topupDescription',
-          ),
-          expiresInSeconds: result.expires_in_seconds,
-          productName: resolveBillingProductTitle(t, checkoutTarget.product),
-          provider: resolvedProvider,
-          qrUrl: qrCode.url,
-          selectedChannel: qrCode.channel,
-          prepaidOffsetAmount: result.prepaid_offset_amount || 0,
-        });
-        reportCheckoutStatus(
-          {
-            ...resolvedAnalyticsBase,
-            paymentChannel: qrCode.channel,
-          },
-          'pending',
-        );
-        setCheckoutTarget(null);
-        return;
-      }
-
-      reportCheckoutResult(resolvedAnalyticsBase, 'failed', 'unsupported');
-      terminalResultReported = true;
-      setStripeRedirect(null);
-      toast({
-        'data-failure-category': 'billing',
-        title: t('module.billing.checkout.unsupported'),
-        variant: 'destructive',
-      });
-      setCheckoutTarget(null);
-      setCheckoutAgreed(false);
-    } catch (error: any) {
-      if (!terminalResultReported) {
-        reportCheckoutResult(
-          catchAnalyticsBase,
-          'failed',
-          catchFailureCategory,
-        );
-      }
-      setStripeRedirect(null);
-      toast({
-        'data-failure-category': requestFailureCategory(
-          error,
-          error?.message ? 'operation' : 'unknown',
-        ),
-        title: error?.message || t('common.core.unknownError'),
-        variant: 'destructive',
-      });
-    } finally {
-      setCheckoutLoadingKey('');
-    }
-  }
-
-  async function handleQrChannelChange(channel: BillingQrChannel) {
-    if (!qrCheckout) {
-      return;
-    }
-
-    setCheckoutLoadingKey(`qr:${qrCheckout.billingOrderBid}:${channel}`);
-    let terminalResultReported = false;
-    try {
-      const syncResult = (await api.syncBillingOrder({
-        bill_order_bid: qrCheckout.billingOrderBid,
-      })) as BillingSyncResult;
-      if (syncResult.status !== 'pending') {
-        const resolvedAnalyticsBase = {
-          ...qrCheckout.analyticsBase,
-          billOrderBid: syncResult.bill_order_bid,
-        };
-        terminalResultReported = reportCheckoutSyncObservation(
-          resolvedAnalyticsBase,
-          syncResult.status,
-        );
-        await refreshBillingData();
-        if (syncResult.status === 'paid') {
-          toast({
-            title: t('module.billing.checkout.completed'),
-          });
-        }
-        setQrCheckout(null);
-        setCheckoutAgreed(false);
-        return;
-      }
-
-      const result = (await api.checkoutBillingOrder({
-        bill_order_bid: qrCheckout.billingOrderBid,
-        channel,
-      })) as BillingCheckoutResult;
-      if (result.status === 'paid') {
-        reportCheckoutResult(
-          {
-            ...qrCheckout.analyticsBase,
-            paymentProvider: result.provider,
-            paymentChannel: channel,
-            billOrderBid: result.bill_order_bid,
-          },
-          'success',
-        );
-        terminalResultReported = true;
-        await refreshBillingData();
-        toast({
-          title: t('module.billing.checkout.completed'),
-        });
-        setQrCheckout(null);
-        setCheckoutAgreed(false);
-        return;
-      }
-      const refreshedAnalyticsBase = {
-        ...qrCheckout.analyticsBase,
-        paymentProvider: result.provider,
-        paymentChannel: channel,
-        billOrderBid: result.bill_order_bid,
-      };
-      if (result.status === 'failed' || result.status === 'unsupported') {
-        reportCheckoutResult(
-          refreshedAnalyticsBase,
-          'failed',
-          result.status === 'failed' ? 'payment_failed' : 'unsupported',
-        );
-        terminalResultReported = true;
-      }
-      const qrCode = extractBillingQrCode(result, channel);
-      if (!qrCode) {
-        reportCheckoutStatus(refreshedAnalyticsBase, 'confirmation_failed');
-        toast({
-          'data-failure-category': 'billing',
-          title: t('module.billing.checkout.unsupported'),
-          variant: 'destructive',
-        });
-        return;
-      }
-
-      setQrCheckout(current =>
-        current
-          ? {
-              ...current,
-              analyticsBase: {
-                ...current.analyticsBase,
-                paymentProvider: result.provider,
-                paymentChannel: qrCode.channel,
-                billOrderBid: result.bill_order_bid,
-              },
-              billingOrderBid: result.bill_order_bid,
-              expiresInSeconds: result.expires_in_seconds,
-              provider: result.provider,
-              qrUrl: qrCode.url,
-              selectedChannel: qrCode.channel,
-            }
-          : current,
-      );
-      reportCheckoutStatus(
-        {
-          ...qrCheckout.analyticsBase,
-          paymentProvider: result.provider,
-          paymentChannel: qrCode.channel,
-          billOrderBid: result.bill_order_bid,
-        },
-        'pending',
-      );
-    } catch (error: any) {
-      if (!terminalResultReported) {
-        reportCheckoutStatus(qrCheckout.analyticsBase, 'confirmation_failed');
-      }
-      toast({
-        'data-failure-category': requestFailureCategory(
-          error,
-          error?.message ? 'operation' : 'unknown',
-        ),
-        title: error?.message || t('common.core.unknownError'),
-        variant: 'destructive',
-      });
-    } finally {
-      setCheckoutLoadingKey('');
-    }
-  }
 
   async function handleSubscriptionMutation(
     action: 'cancel' | 'resume',
@@ -739,8 +210,7 @@ export function BillingOverviewTab({
     if (alert.action_type === 'checkout_topup') {
       if (firstAvailableTopup) {
         setShowcaseTab('topup');
-        setCheckoutAgreed(false);
-        setCheckoutTarget({
+        checkout.openCheckout({
           kind: 'topup',
           product: firstAvailableTopup.product,
           provider: firstAvailableTopup.provider,
@@ -791,14 +261,7 @@ export function BillingOverviewTab({
     checkoutTarget.action === 'upgrade_immediate' &&
     Boolean(overview?.subscription?.next_product_bid);
   const dialogDescription = checkoutTarget
-    ? t(
-        checkoutTarget.kind === 'plan'
-          ? resolvePlanCheckoutDescriptionKey(
-              checkoutTarget.action,
-              dialogHasPrepaidOffset,
-            )
-          : 'module.billing.checkout.topupDescription',
-      )
+    ? t(resolveCheckoutDescriptionKey(checkoutTarget, dialogHasPrepaidOffset))
     : '';
   const loadError = overviewError || catalogError;
   // Trial column hidden in the comparison table; keep trial data wiring so the
@@ -869,23 +332,21 @@ export function BillingOverviewTab({
         trialOffer={trialOffer}
         wechatpayAvailable={wechatpayAvailable}
         yearlyPlans={yearlyPlans}
-        onSelectPlanCheckout={(plan, provider, action) => {
-          setCheckoutAgreed(false);
-          setCheckoutTarget({
+        onSelectPlanCheckout={(plan, provider, action) =>
+          checkout.openCheckout({
             kind: 'plan',
             product: plan,
             provider,
             action,
-          });
-        }}
-        onSelectTopupCheckout={(product, provider) => {
-          setCheckoutAgreed(false);
-          setCheckoutTarget({
+          })
+        }
+        onSelectTopupCheckout={(product, provider) =>
+          checkout.openCheckout({
             kind: 'topup',
             product,
             provider,
-          });
-        }}
+          })
+        }
         onShowcaseTabChange={setShowcaseTab}
       />
 
@@ -901,13 +362,12 @@ export function BillingOverviewTab({
             : t('module.billing.checkout.productLabel')
         }
         providerLabel={dialogProviderLabel}
-        agreed={checkoutAgreed}
-        onConfirm={() => void handleCheckout()}
-        onAgreedChange={setCheckoutAgreed}
+        agreed={checkout.checkoutAgreed}
+        onConfirm={() => void checkout.confirmCheckout()}
+        onAgreedChange={checkout.setCheckoutAgreed}
         onOpenChange={open => {
           if (!open) {
-            setCheckoutTarget(null);
-            setCheckoutAgreed(false);
+            checkout.closeCheckout();
           }
         }}
       />
@@ -925,14 +385,12 @@ export function BillingOverviewTab({
         qrUrl={qrCheckout?.qrUrl || ''}
         selectedChannel={qrCheckout?.selectedChannel || 'wx_pub_qr'}
         prepaidOffsetAmount={qrCheckout?.prepaidOffsetAmount || 0}
-        agreed={checkoutAgreed}
-        onChannelChange={channel => void handleQrChannelChange(channel)}
-        onAgreedChange={setCheckoutAgreed}
+        agreed={checkout.checkoutAgreed}
+        onChannelChange={channel => void checkout.changeQrChannel(channel)}
+        onAgreedChange={checkout.setCheckoutAgreed}
         onOpenChange={open => {
           if (!open) {
-            void refreshBillingData();
-            setQrCheckout(null);
-            setCheckoutAgreed(false);
+            checkout.closeQrCheckout();
           }
         }}
       />
@@ -941,11 +399,7 @@ export function BillingOverviewTab({
         open={Boolean(stripeRedirect)}
         phase={stripeRedirect?.phase || 'creating'}
         retryUrl={stripeRedirect?.retryUrl}
-        onRetry={() => {
-          if (stripeRedirect?.retryUrl) {
-            openBillingCheckoutUrl(stripeRedirect.retryUrl);
-          }
-        }}
+        onRetry={checkout.retryStripeRedirect}
       />
     </section>
   );

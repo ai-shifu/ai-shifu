@@ -145,11 +145,34 @@ def test_operator_grant_request_required_fields_and_defaults_are_preserved() -> 
     package_request = AdminOperationUserPackageGrantRequestDTO.model_validate(
         {"request_id": "package-request-1", "product_bid": "plan-1"}
     )
+    assert package_request.effective_mode == "after_current"
     assert package_request.__json__() == {
         "request_id": "package-request-1",
         "product_bid": "plan-1",
         "note": "",
     }
+
+
+@pytest.mark.parametrize(
+    "timing",
+    [
+        {},
+        {"expected_deferred_start_at": None},
+        {"effective_mode": "immediate"},
+        {"effective_mode": "after_current", "expected_deferred_start_at": None},
+    ],
+)
+def test_package_grant_preserves_explicit_timing_fields(timing: dict) -> None:
+    """An omitted preview must never turn into a no-subscription assertion."""
+    payload = {"request_id": "grant", "product_bid": "plan", **timing}
+    request = AdminOperationUserPackageGrantRequestDTO.model_validate(payload)
+    assert request.__json__() == {**payload, "note": ""}
+    restored = AdminOperationUserPackageGrantRequestDTO.model_validate(
+        request.__json__()
+    )
+    assert ("expected_deferred_start_at" in restored.model_fields_set) == (
+        "expected_deferred_start_at" in timing
+    )
 
 
 def test_actual_openapi_keeps_standard_required_arrays() -> None:

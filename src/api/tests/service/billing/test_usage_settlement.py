@@ -2450,3 +2450,147 @@ def test_migrated_legacy_rate_settles_usage_under_either_model_id(
 
     assert payload["status"] == "settled"
     assert payload["consumed_credits"] == 2
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_tasks_retry_wallet_conflict_without_double_debit(
+    billing_settlement_app: Flask, monkeypatch: pytest.MonkeyPatch, *, replay: bool
+) -> None:
+    """Roll back a flushed debit and retry the original task with the same usage."""
+    pytest.importorskip("celery")
+    from flaskr.service.billing import settlement, tasks
+
+    creator = "creator-retry"
+    usage = "usage-retry"
+    task = tasks.replay_usage_settlement_task if replay else tasks.settle_usage_task
+    monkeypatch.setattr(tasks, "_create_task_app", lambda: billing_settlement_app)
+    wallet = _create_wallet(creator, "5")
+    dao.db.session.add_all(
+        [
+            DraftShifu(shifu_bid="shifu-1", created_user_bid=creator),
+            wallet,
+            _create_bucket(
+                creator_bid=creator,
+                wallet_bid=wallet.wallet_bid,
+                bucket_bid="retry-bucket",
+                category=CREDIT_BUCKET_CATEGORY_FREE,
+                priority=10,
+                available_credits="5",
+            ),
+            _create_rate(
+                rate_bid="retry-rate",
+                usage_type=BILL_USAGE_TYPE_LLM,
+                billing_metric=BILLING_METRIC_LLM_INPUT_TOKENS,
+                credits_per_unit="1",
+            ),
+            _create_usage(
+                usage_bid=usage,
+                usage_type=BILL_USAGE_TYPE_LLM,
+                provider="openai",
+                model="test",
+                input_value=1000,
+                input_cache=0,
+                output=0,
+                total=1000,
+            ),
+        ]
+    )
+    dao.db.session.commit()
+    calls = []
+
+    def conflict_once(wallet: CreditWallet, **kwargs: object) -> CreditWallet:
+        dao.db.session.flush()
+        assert CreditLedgerEntry.query.count() == 1
+        calls.append(wallet.version)
+        if len(calls) == 1:
+            CreditWallet.query.filter_by(id=wallet.id).update(
+                {"version": wallet.version + 1}, synchronize_session=False
+            )
+        return persist_credit_wallet_snapshot(wallet, **kwargs)
+
+    monkeypatch.setattr(settlement, "persist_credit_wallet_snapshot", conflict_once)
+    params = {"usage_bid": usage, "creator_bid": creator}
+    result = task.apply(kwargs=params, throw=False).get()
+    assert result["status"] == "settled"
+    assert result["usage_bid"] == usage
+    assert result["requested_creator_bid"] == creator
+    assert task.apply(kwargs=params, throw=False).get()["status"] == "already_settled"
+    dao.db.session.expire_all()
+    assert calls == [0, 0]
+    assert CreditLedgerEntry.query.one().amount == Decimal(-1)
+    assert CreditWalletBucket.query.one().available_credits == Decimal(4)
+    assert wallet.available_credits == Decimal(4)
+    assert wallet.lifetime_consumed_credits == Decimal(1)
+    assert wallet.version == 1
+
+
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize("conflict", [False, True])
+def test_eager_tasks_bound_conflicts_and_reject_unrelated_errors(
+    billing_settlement_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    replay: bool,
+    conflict: bool,
+) -> None:
+    """Keep non-conflict failures and exhausted retries visible to operators."""
+    pytest.importorskip("celery")
+    from flaskr.service.billing import tasks
+    from flaskr.service.billing.wallets import CreditWalletVersionConflictError
+
+    task = tasks.replay_usage_settlement_task if replay else tasks.settle_usage_task
+    monkeypatch.setattr(tasks, "_create_task_app", lambda: billing_settlement_app)
+    calls = []
+    error = CreditWalletVersionConflictError if conflict else RuntimeError
+
+    def fail(_app: Flask, **kwargs: object) -> None:
+        calls.append(kwargs["usage_bid"])
+        message = "credit_wallet_version_conflict"
+        raise error(message)
+
+    monkeypatch.setattr(
+        tasks, "replay_bill_usage_settlement" if replay else "settle_bill_usage", fail
+    )
+    result = task.apply(kwargs={"usage_bid": "usage-fail"}, throw=False)
+    assert result.failed()
+    assert isinstance(result.result, error)
+    assert calls == ["usage-fail"] * (9 if conflict else 1)
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_queued_settlement_keeps_retrying_with_capped_backoff(
+    billing_settlement_app: Flask, monkeypatch: pytest.MonkeyPatch, *, replay: bool
+) -> None:
+    """A worker can retry beyond the eager recursion guard without a tight loop."""
+    pytest.importorskip("celery")
+    from celery.exceptions import Retry
+    from flaskr.service.billing import tasks
+    from flaskr.service.billing.wallets import CreditWalletVersionConflictError
+
+    task = tasks.replay_usage_settlement_task if replay else tasks.settle_usage_task
+    assert task.max_retries is None
+    monkeypatch.setattr(tasks, "_create_task_app", lambda: billing_settlement_app)
+
+    def fail(_app: Flask, **_kwargs: object) -> None:
+        message = "credit_wallet_version_conflict"
+        raise CreditWalletVersionConflictError(message)
+
+    monkeypatch.setattr(
+        tasks, "replay_bill_usage_settlement" if replay else "settle_bill_usage", fail
+    )
+    monkeypatch.setattr(tasks, "current_task", task)
+    monkeypatch.setattr("celery.canvas.Signature.apply_async", lambda *_a, **_kw: None)
+    task.push_request(
+        retries=1000,
+        is_eager=False,
+        called_directly=False,
+        kwargs={"usage_bid": "retry-long"},
+    )
+    try:
+        with pytest.raises(Retry) as info:
+            task.run(usage_bid="retry-long")
+        assert 30 <= info.value.when <= 60
+        assert info.value.sig.kwargs == {"usage_bid": "retry-long"}
+        assert info.value.sig.options["retries"] == 1001
+    finally:
+        task.pop_request()

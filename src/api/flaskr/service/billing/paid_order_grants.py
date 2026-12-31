@@ -398,12 +398,14 @@ def _upsert_paid_order_credit_bucket(
     return bucket, reserve_grant
 
 
-def _void_reserved_subscription_grant_for_order(
+def void_reserved_subscription_grant_for_order(
     app: Flask,
     order: BillingOrder,
     *,
-    absorbed_by_bill_order_bid: str,
+    absorbed_by_bill_order_bid: str = "",
+    cancellation_bid: str = "",
 ) -> bool:
+    """Withdraw a preorder reservation on upgrade or account cancellation."""
     grant_entry = _load_grant_ledger_entry_for_order(order)
     if grant_entry is None:
         return False
@@ -424,6 +426,11 @@ def _void_reserved_subscription_grant_for_order(
         return False
 
     now = now_utc()
+    absorbed_by = (
+        {"absorbed_by_cancellation_bid": cancellation_bid}
+        if cancellation_bid
+        else {"absorbed_by_bill_order_bid": absorbed_by_bill_order_bid}
+    )
     release_amount = min(
         _to_decimal(grant_entry.amount),
         _to_decimal(bucket.reserved_credits),
@@ -438,7 +445,7 @@ def _void_reserved_subscription_grant_for_order(
         bucket.metadata_json = {
             **(bucket.metadata_json if isinstance(bucket.metadata_json, dict) else {}),
             "absorbed_preorder_order_bid": order.bill_order_bid,
-            "absorbed_by_bill_order_bid": absorbed_by_bill_order_bid,
+            **absorbed_by,
             "absorbed_at": now.isoformat(),
         }
         bucket.updated_at = now
@@ -446,7 +453,7 @@ def _void_reserved_subscription_grant_for_order(
         db.session.add(bucket)
 
     metadata["bucket_credit_state"] = "absorbed"
-    metadata["absorbed_by_bill_order_bid"] = absorbed_by_bill_order_bid
+    metadata.update(absorbed_by)
     metadata["absorbed_at"] = now.isoformat()
     grant_entry.metadata_json = metadata.to_metadata_json()
     grant_entry.updated_at = now
@@ -595,7 +602,7 @@ def _absorb_preorder_replaced_by_paid_upgrade(
             preorder_order,
             upgrade_order_bid=order.bill_order_bid,
         )
-    _void_reserved_subscription_grant_for_order(
+    void_reserved_subscription_grant_for_order(
         app,
         preorder_order,
         absorbed_by_bill_order_bid=order.bill_order_bid,

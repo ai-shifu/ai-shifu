@@ -137,6 +137,14 @@ Suspected defects, to confirm before fixing:
   the boolean query arguments of the billing routes.
   `test_admin_entitlement_grant_routes.py` pins the current behavior. Next
   evidence: whether any client sends `0` instead of `false`.
+- The web checkout goes on after a `failed` checkout result. Both
+  `src/web/src/hooks/use-billing-checkout.ts` and
+  `src/web/src/hooks/use-global-billing-checkout.ts` send the failed
+  result event and then still open the Stripe page, or the QR code in the
+  domestic flow, when the response carries one.
+  `use-billing-checkout.test.tsx` pins the case without a redirect. Next
+  evidence: whether the checkout endpoints ever return `failed` together
+  with a redirect URL or a QR code.
 
 Behavior-changing consolidations that need a product decision first:
 
@@ -152,7 +160,10 @@ Behavior-changing consolidations that need a product decision first:
   referral and trial grant paths, and the CLI grant flow that reimplements the
   operator grant with different behavior.
 - The domestic and global web checkout flows, which differ in analytics,
-  deduplication and cache refresh.
+  deduplication and cache refresh. Each is one hook now
+  (`use-billing-checkout.ts`, `use-global-billing-checkout.ts`), and the
+  plan button of each pricing surface is one function in
+  `src/web/src/lib/billing-plan-actions.ts`.
 
 Layering left after the refactor, each a behavior-preserving move that needs
 its own characterization tests first:

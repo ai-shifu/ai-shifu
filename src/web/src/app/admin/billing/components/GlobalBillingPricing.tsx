@@ -5,11 +5,7 @@ import useSWR from 'swr';
 import { Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '@/api';
-import { useTracking } from '@/hooks/use-tracking';
-import {
-  BillingStripeRedirectOverlay,
-  type BillingStripeRedirectPhase,
-} from '@/components/billing/BillingStripeRedirectOverlay';
+import { BillingStripeRedirectOverlay } from '@/components/billing/BillingStripeRedirectOverlay';
 import { TopupCard } from '@/components/billing/BillingOverviewCards';
 import {
   BILLING_FOOTNOTE_MARKER_LEARNING_TIME,
@@ -19,8 +15,11 @@ import styles from '@/components/billing/BillingPlanComparisonTable.module.scss'
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { toast } from '@/hooks/use-toast';
 import { useBillingOverview } from '@/hooks/use-billing-data';
+import {
+  useGlobalBillingCheckout,
+  type GlobalBillingCheckoutSourceTab,
+} from '@/hooks/use-global-billing-checkout';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import {
   BILLING_CATALOG_SWR_KEY,
@@ -33,34 +32,29 @@ import {
   hasBillingProductBonusCampaign,
   hasBillingProductDiscountCampaign,
   isBillingSubscriptionActive,
-  openBillingCheckoutUrl,
   resolveBillingProductPayableAmount,
   shortenBillingIntervalLabel,
 } from '@/lib/billing';
 import {
-  buildCreatorBillingAttemptAnalytics,
-  buildCreatorBillingResultAnalytics,
-  buildCreatorBillingStatusAnalytics,
-  CREATOR_BILLING_ANALYTICS_EVENTS,
-  trackCreatorBillingEventSafely,
-  type CreatorBillingAnalyticsBaseInput,
-  type CreatorBillingFailureCategory,
-} from '@/lib/billing-analytics';
-import { rememberStripeBillingOrderForAnalytics } from '@/lib/stripe-storage';
+  buildGlobalBillingCheckoutKey,
+  type GlobalBillingProduct,
+} from '@/lib/billing-checkout';
+import {
+  resolveGlobalBillingPlanAction,
+  type GlobalBillingCycle,
+} from '@/lib/billing-plan-actions';
 import { formatBillingLearningTime } from '@/lib/billing-learning-time';
 import { cn } from '@/lib/utils';
 import type {
   BillingCatalog,
-  BillingCheckoutResult,
   BillingPlan,
   BillingSubscription,
   BillingSubscriptionCheckoutAction,
   BillingTopupProduct,
 } from '@/types/billing';
 
-type GlobalBillingProduct = BillingPlan | BillingTopupProduct;
-type BillingCycle = 'monthly' | 'annual';
-type PricingTab = 'plans' | 'credit_packs';
+type BillingCycle = GlobalBillingCycle;
+type PricingTab = GlobalBillingCheckoutSourceTab;
 type PlanTier = 'studio' | 'growth' | 'business' | 'scale';
 
 type ExpectedProductSpec = {
@@ -172,7 +166,6 @@ const CREDIT_PACK_CODES = [
   GLOBAL_BILLING_PRODUCT_CODES.credits3000,
 ];
 
-const STRIPE_PAYMENT_PROVIDER = 'stripe' as const;
 function resolveGlobalCampaignLabel(
   product: GlobalBillingProduct,
   t: ReturnType<typeof useTranslation>['t'],
@@ -251,15 +244,10 @@ function resolveGlobalProducts(
 
 export function GlobalBillingPricing() {
   const { t, locale } = useGlobalBillingTranslation();
-  const { trackEvent } = useTracking();
   const [pricingTab, setPricingTab] = React.useState<PricingTab>('plans');
   const [billingCycle, setBillingCycle] =
     React.useState<BillingCycle>('annual');
-  const [checkoutLoadingKey, setCheckoutLoadingKey] = React.useState('');
-  const [stripeRedirect, setStripeRedirect] = React.useState<{
-    phase: BillingStripeRedirectPhase;
-    retryUrl?: string;
-  } | null>(null);
+
   const { data, error, isLoading } = useSWR<BillingCatalog>(
     buildBillingSwrKey(BILLING_CATALOG_SWR_KEY),
     async () =>
@@ -271,6 +259,12 @@ export function GlobalBillingPricing() {
   );
   const { data: overview } = useBillingOverview();
   const hasResolvedOverview = overview !== undefined;
+  const {
+    checkoutLoadingKey,
+    stripeRedirect,
+    startCheckout: handlePaymentClick,
+    retryStripeRedirect,
+  } = useGlobalBillingCheckout({ hasResolvedOverview });
   const globalProducts = React.useMemo(
     () => resolveGlobalProducts(data),
     [data],
@@ -278,171 +272,6 @@ export function GlobalBillingPricing() {
   const activeSubscription = isBillingSubscriptionActive(overview?.subscription)
     ? overview.subscription
     : null;
-
-  const handlePaymentClick = React.useCallback(
-    async ({
-      product,
-      sourceTab,
-      checkoutAction,
-    }: {
-      product: GlobalBillingProduct;
-      sourceTab: PricingTab;
-      checkoutAction?: BillingSubscriptionCheckoutAction;
-    }) => {
-      if (product.product_type === 'plan' && !hasResolvedOverview) {
-        toast({
-          title: t('common.core.requestFailed'),
-          variant: 'destructive',
-        });
-        return;
-      }
-
-      const analyticsBase: CreatorBillingAnalyticsBaseInput = {
-        billingMarket: 'global',
-        productType: product.product_type,
-        productBid: product.product_bid,
-        productCode: product.product_code,
-        billingInterval:
-          product.product_type === 'plan'
-            ? product.billing_interval
-            : 'one_time',
-        priceAmount: product.price_amount,
-        currency: product.currency,
-        creditAmount: product.credit_amount,
-        paymentProvider: STRIPE_PAYMENT_PROVIDER,
-        checkoutAction:
-          product.product_type === 'topup'
-            ? 'topup'
-            : checkoutAction || 'subscribe',
-        sourceSurface: 'global_pricing',
-        sourceTab,
-      };
-      const attemptPayload = buildCreatorBillingAttemptAnalytics(analyticsBase);
-      trackCreatorBillingEventSafely(
-        trackEvent,
-        CREATOR_BILLING_ANALYTICS_EVENTS.attempt,
-        attemptPayload,
-      );
-
-      const loadingKey = buildCheckoutLoadingKey(product);
-      setCheckoutLoadingKey(loadingKey);
-      setStripeRedirect({ phase: 'creating' });
-      let failureCategory: CreatorBillingFailureCategory =
-        'checkout_request_failed';
-      let catchAnalyticsBase = analyticsBase;
-      let terminalResultReported = false;
-      try {
-        let result: BillingCheckoutResult;
-        if (product.product_type === 'plan') {
-          result = (await api.checkoutBillingSubscription({
-            ...(checkoutAction ? { action: checkoutAction } : {}),
-            payment_provider: STRIPE_PAYMENT_PROVIDER,
-            product_bid: product.product_bid,
-          })) as BillingCheckoutResult;
-        } else {
-          result = (await api.checkoutBillingTopup({
-            payment_provider: STRIPE_PAYMENT_PROVIDER,
-            product_bid: product.product_bid,
-          })) as BillingCheckoutResult;
-        }
-
-        const resolvedAnalyticsBase = {
-          ...analyticsBase,
-          paymentProvider: result.provider,
-          billOrderBid: result.bill_order_bid,
-        };
-        catchAnalyticsBase = resolvedAnalyticsBase;
-
-        if (result.status === 'paid') {
-          trackCreatorBillingEventSafely(
-            trackEvent,
-            CREATOR_BILLING_ANALYTICS_EVENTS.result,
-            buildCreatorBillingResultAnalytics({
-              ...resolvedAnalyticsBase,
-              outcome: 'success',
-            }),
-          );
-          terminalResultReported = true;
-        } else if (
-          result.status === 'unsupported' ||
-          result.status === 'failed'
-        ) {
-          trackCreatorBillingEventSafely(
-            trackEvent,
-            CREATOR_BILLING_ANALYTICS_EVENTS.result,
-            buildCreatorBillingResultAnalytics({
-              ...resolvedAnalyticsBase,
-              outcome: 'failed',
-              failureCategory:
-                result.status === 'unsupported'
-                  ? 'unsupported'
-                  : 'payment_failed',
-            }),
-          );
-          terminalResultReported = true;
-        } else if (!result.redirect_url) {
-          trackCreatorBillingEventSafely(
-            trackEvent,
-            CREATOR_BILLING_ANALYTICS_EVENTS.result,
-            buildCreatorBillingResultAnalytics({
-              ...resolvedAnalyticsBase,
-              outcome: 'failed',
-              failureCategory: 'missing_redirect',
-            }),
-          );
-          terminalResultReported = true;
-        }
-
-        if (result.status === 'unsupported' || !result.redirect_url) {
-          setStripeRedirect(null);
-          toast({
-            'data-failure-category': 'billing',
-            title: t('module.billing.checkout.unsupported'),
-            variant: 'destructive',
-          });
-          return;
-        }
-
-        setStripeRedirect({
-          phase: 'redirecting',
-          retryUrl: result.redirect_url,
-        });
-        if (result.provider === 'stripe') {
-          rememberStripeBillingOrderForAnalytics(result.bill_order_bid);
-        }
-        failureCategory = 'redirect_failed';
-        trackCreatorBillingEventSafely(
-          trackEvent,
-          CREATOR_BILLING_ANALYTICS_EVENTS.status,
-          buildCreatorBillingStatusAnalytics({
-            ...resolvedAnalyticsBase,
-            status: 'pending',
-          }),
-        );
-        openBillingCheckoutUrl(result.redirect_url);
-      } catch (error: any) {
-        if (!terminalResultReported) {
-          trackCreatorBillingEventSafely(
-            trackEvent,
-            CREATOR_BILLING_ANALYTICS_EVENTS.result,
-            buildCreatorBillingResultAnalytics({
-              ...catchAnalyticsBase,
-              outcome: 'failed',
-              failureCategory,
-            }),
-          );
-        }
-        setStripeRedirect(null);
-        toast({
-          title: error?.message || t('common.core.requestFailed'),
-          variant: 'destructive',
-        });
-      } finally {
-        setCheckoutLoadingKey('');
-      }
-    },
-    [hasResolvedOverview, t, trackEvent],
-  );
 
   return (
     <section
@@ -453,11 +282,7 @@ export function GlobalBillingPricing() {
         open={Boolean(stripeRedirect)}
         phase={stripeRedirect?.phase || 'creating'}
         retryUrl={stripeRedirect?.retryUrl}
-        onRetry={() => {
-          if (stripeRedirect?.retryUrl) {
-            openBillingCheckoutUrl(stripeRedirect.retryUrl);
-          }
-        }}
+        onRetry={retryStripeRedirect}
       />
 
       <Tabs
@@ -587,7 +412,7 @@ export function GlobalBillingPricing() {
                         )}
                         actionLoading={
                           checkoutLoadingKey ===
-                          buildCheckoutLoadingKey(product)
+                          buildGlobalBillingCheckoutKey(product)
                         }
                         creditsLabel={packName}
                         disabled={Boolean(checkoutLoadingKey)}
@@ -634,10 +459,6 @@ export function GlobalBillingPricing() {
       </Tabs>
     </section>
   );
-}
-
-function buildCheckoutLoadingKey(product: GlobalBillingProduct): string {
-  return `${product.product_type}:${product.product_bid}`;
 }
 
 function CatalogState({
@@ -720,53 +541,22 @@ function PlanColumn({
     ? (products.get(activeSubscription.product_code) as BillingPlan | undefined)
     : undefined;
   const isCurrentPlan = activeSubscription?.product_bid === product.product_bid;
-  const currentTierRank = resolvePlanTierRank(activeSubscription?.product_code);
   const targetTierRank = resolvePlanTierRank(product.product_code);
-  const legacyActiveSubscription = Boolean(
-    activeSubscription && currentTierRank < 0,
-  );
-  const annualSubscriptionSwitchToMonthlyUnsupported =
-    cycle === 'monthly' &&
-    activeSubscriptionProduct?.billing_interval === 'year' &&
-    !isCurrentPlan;
-  const sameTierCycleSwitchUnsupported =
-    cycle === 'annual' &&
-    activeSubscriptionProduct?.billing_interval === 'month' &&
-    currentTierRank >= 0 &&
-    targetTierRank >= 0 &&
-    targetTierRank === currentTierRank &&
-    !isCurrentPlan;
-  const downgradeUnsupported =
-    !isCurrentPlan &&
-    !monthlyOnly &&
-    !annualSubscriptionSwitchToMonthlyUnsupported &&
-    !sameTierCycleSwitchUnsupported &&
-    !legacyActiveSubscription &&
-    currentTierRank >= 0 &&
-    targetTierRank >= 0 &&
-    targetTierRank < currentTierRank;
-  const supportedImmediateUpgrade =
-    !activeSubscription ||
-    legacyActiveSubscription ||
-    (currentTierRank >= 0 &&
-      targetTierRank >= 0 &&
-      targetTierRank > currentTierRank);
-  const unsupportedActivePlanTransition =
-    Boolean(activeSubscription) &&
-    !legacyActiveSubscription &&
-    !isCurrentPlan &&
-    !monthlyOnly &&
-    !annualSubscriptionSwitchToMonthlyUnsupported &&
-    !sameTierCycleSwitchUnsupported &&
-    !downgradeUnsupported &&
-    !supportedImmediateUpgrade;
-  const checkoutAction: BillingSubscriptionCheckoutAction | undefined =
-    activeSubscription && supportedImmediateUpgrade
-      ? 'upgrade_immediate'
-      : undefined;
+  const planAction = resolveGlobalBillingPlanAction({
+    cycle,
+    hasAnnualProduct: Boolean(annualProduct),
+    isCurrentPlan,
+    targetTierRank,
+    activeSubscription: activeSubscription
+      ? {
+          tierRank: resolvePlanTierRank(activeSubscription.product_code),
+          billingInterval: activeSubscriptionProduct?.billing_interval,
+        }
+      : null,
+  });
   const isCheckingOut = Boolean(checkoutLoadingKey);
   const isCurrentCheckout =
-    checkoutLoadingKey === buildCheckoutLoadingKey(product);
+    checkoutLoadingKey === buildGlobalBillingCheckoutKey(product);
   const planName = t(
     `module.billing.globalPricing.plans.${tierSpec.tier}.name`,
   );
@@ -890,56 +680,30 @@ function PlanColumn({
         className={cn(styles.columnHead, styles.columnActionHead)}
         data-testid={`global-plan-${tierSpec.tier}-action`}
       >
-        {isCurrentPlan ? (
+        {planAction.kind === 'current' ? (
           <Button
             variant='default'
             className={cn(styles.columnAction, 'disabled:opacity-100')}
             disabled
           >
-            {t('module.billing.package.actions.currentSubscription')}
+            {t(planAction.labelKey)}
           </Button>
-        ) : annualSubscriptionSwitchToMonthlyUnsupported ? (
+        ) : planAction.kind === 'unavailable' ? (
           <Button
             variant='secondary'
             className={styles.columnAction}
             disabled
           >
-            {targetTierRank < currentTierRank
-              ? t('module.billing.package.actions.downgradeDisabled')
-              : t('module.billing.package.actions.monthlySwitchDisabled')}
+            {t(planAction.labelKey)}
           </Button>
-        ) : sameTierCycleSwitchUnsupported ? (
-          <Button
-            variant='secondary'
-            className={styles.columnAction}
-            disabled
-          >
-            {t('module.billing.globalPricing.actions.cycleSwitchDisabled')}
-          </Button>
-        ) : downgradeUnsupported ? (
-          <Button
-            variant='secondary'
-            className={styles.columnAction}
-            disabled
-          >
-            {t('module.billing.package.actions.downgradeDisabled')}
-          </Button>
-        ) : unsupportedActivePlanTransition ? (
-          <Button
-            variant='secondary'
-            className={styles.columnAction}
-            disabled
-          >
-            {t('module.billing.package.actions.downgradeDisabled')}
-          </Button>
-        ) : monthlyOnly ? (
+        ) : planAction.kind === 'view_monthly' ? (
           <Button
             variant='outline'
             className={styles.columnAction}
             disabled={isCheckingOut}
             onClick={onViewMonthly}
           >
-            {t('module.billing.globalPricing.actions.viewMonthly')}
+            {t(planAction.labelKey)}
           </Button>
         ) : (
           <Button
@@ -949,15 +713,13 @@ function PlanColumn({
               onPaymentClick({
                 product,
                 sourceTab: 'plans',
-                checkoutAction,
+                checkoutAction: planAction.checkoutAction,
               })
             }
           >
             {isCurrentCheckout
               ? t('module.billing.globalPricing.actions.checkoutLoading')
-              : activeSubscription
-                ? t('module.billing.package.actions.upgradeNow')
-                : t('module.billing.globalPricing.actions.choosePlan')}
+              : t(planAction.labelKey)}
           </Button>
         )}
       </div>

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -65,16 +67,17 @@ from .primitives import normalize_bid as _normalize_bid
 from .provider_catalog_sync import reconcile_stripe_catalog
 from .renewal import retry_billing_renewal_event, run_billing_renewal_event
 from .settlement import replay_bill_usage_settlement, settle_bill_usage
-from .wallets import expire_credit_wallet_buckets
+from .wallets import CreditWalletVersionConflictError, expire_credit_wallet_buckets
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from flask import Flask
 
 try:  # pragma: no cover - exercised indirectly when Celery is installed
-    from celery import shared_task
+    from celery import current_task, shared_task
 except ImportError:  # pragma: no cover - local fallback for non-Celery test envs
+    current_task = None
 
     def shared_task(*args: object, **kwargs: object) -> Callable[..., Any]:
         """Register a Celery task with the configured application context."""
@@ -366,19 +369,40 @@ def _expire_pending_billing_orders(
     }
 
 
-@shared_task(name="billing.settle_usage")
+@contextmanager
+def _retry_wallet_conflicts() -> Iterator[None]:
+    """Reschedule only after settlement has rolled back and released its lock."""
+    try:
+        yield
+    except CreditWalletVersionConflictError as exc:
+        if not current_task or current_task.request.called_directly:
+            raise
+        retries = current_task.request.retries
+        # Eager execution recurses synchronously, without a broker or delay.
+        if current_task.request.is_eager and retries >= 8:
+            raise
+        # Keep queued usage pending during prolonged contention. Clamp the
+        # exponent and spread retries across the upper half of the delay.
+        ceiling = min(60, 2 ** min(retries, 6))
+        countdown = ceiling - secrets.randbelow(ceiling // 2 + 1)
+        raise current_task.retry(exc=exc, countdown=countdown) from exc
+
+
+@shared_task(name="billing.settle_usage", max_retries=None)
 def settle_usage_task(
     *, creator_bid: str = "", usage_bid: str = ""
 ) -> dict[str, object]:
     """Default async entrypoint for usage credit settlement."""
     app = _create_task_app()
-    payload = _serialize_task_payload(settle_bill_usage(app, usage_bid=usage_bid))
+    with _retry_wallet_conflicts():
+        result = settle_bill_usage(app, usage_bid=usage_bid)
+    payload = _serialize_task_payload(result)
     payload["requested_creator_bid"] = str(creator_bid or "").strip() or None
     payload["task_name"] = "billing.settle_usage"
     return payload
 
 
-@shared_task(name="billing.replay_usage_settlement")
+@shared_task(name="billing.replay_usage_settlement", max_retries=None)
 def replay_usage_settlement_task(
     *,
     creator_bid: str = "",
@@ -386,11 +410,12 @@ def replay_usage_settlement_task(
 ) -> dict[str, object]:
     """Replay a usage settlement without duplicating ledger consumption."""
     app = _create_task_app()
-    payload = replay_bill_usage_settlement(
-        app,
-        creator_bid=creator_bid,
-        usage_bid=usage_bid,
-    )
+    with _retry_wallet_conflicts():
+        payload = replay_bill_usage_settlement(
+            app,
+            creator_bid=creator_bid,
+            usage_bid=usage_bid,
+        )
     payload = _serialize_task_payload(payload)
     payload["task_name"] = "billing.replay_usage_settlement"
     return payload

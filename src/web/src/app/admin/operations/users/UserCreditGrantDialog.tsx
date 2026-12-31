@@ -14,11 +14,7 @@ import {
   type CreditValidityUnit,
 } from './credit-validity';
 import { ErrorWithCode } from '@/lib/request';
-import {
-  formatBillingCompactDateTime,
-  formatBillingPlanInterval,
-  resolveBillingPlanValidityLabel,
-} from '@/lib/billing';
+import { formatBillingPlanInterval } from '@/lib/billing';
 import { Button } from '@/components/ui/Button';
 import {
   AlertDialog,
@@ -65,6 +61,7 @@ import type {
   AdminOperationUserItem,
   AdminOperationUserPackageGrantRequest,
   AdminOperationUserPackageGrantResponse,
+  PackageGrantTiming,
 } from '../operation-user-types';
 import type { BillingPlan } from '@/types/billing';
 
@@ -77,6 +74,19 @@ type UserCreditGrantDialogProps = {
 
 type GrantMode = 'credits' | 'package' | 'referralReward';
 
+const PACKAGE_TIMING_CHANGED_CODE = 7129;
+
+// A missing response or gateway failure can hide an already committed grant.
+// Only a known application rejection or a non-timeout 4xx is definitive.
+const isPackageGrantUnconfirmed = (error: unknown) => {
+  const { code, status } = (error ?? {}) as Partial<ErrorWithCode>;
+  const httpStatus = status ?? code ?? 0;
+  if (httpStatus >= 400 && httpStatus < 500 && httpStatus !== 408) {
+    return false;
+  }
+  return !code || code < 1000 || code === 9999;
+};
+
 type CreditFormState = {
   source: string;
   amount: string;
@@ -87,6 +97,7 @@ type CreditFormState = {
 
 type PackageFormState = {
   productBid: string;
+  timing: PackageGrantTiming;
   note: string;
 };
 
@@ -117,6 +128,7 @@ const BASE_CREDIT_FORM_STATE: CreditFormState = {
 
 const BASE_PACKAGE_FORM_STATE: PackageFormState = {
   productBid: '',
+  timing: 'after_current',
   note: '',
 };
 
@@ -209,47 +221,30 @@ const addMonths = (value: Date, months: number): Date => {
   );
 };
 
-const addSelfManagedYears = (value: Date, years: number): Date => {
-  const next = new Date(value.getTime());
-  next.setFullYear(value.getFullYear() + years);
-  return next;
-};
-
-const endOfDay = (value: Date): Date => {
-  const next = new Date(value.getTime());
-  next.setHours(23, 59, 59, 0);
-  return next;
-};
-
 const resolveEstimatedPlanExpiry = (
   product: BillingPlan | null,
-  grantedAt: Date | null,
+  startsAt: Date | null,
+  timing: PackageGrantTiming,
 ): string => {
-  if (!product || !grantedAt) {
+  if (!product || !startsAt) {
     return '';
   }
 
+  // Self-managed cycles close at 23:59:59 in Shanghai (UTC+8). For a
+  // renewal, the boundary day belongs to the preceding plan.
+  const offsetHours = 8;
+  const end = new Date(startsAt.getTime() + offsetHours * 3600000);
   const intervalCount = Math.max(product.billing_interval_count || 0, 1);
-  if (product.billing_interval === 'day') {
-    const next = new Date(grantedAt.getTime());
-    next.setDate(next.getDate() + intervalCount - 1);
-    return endOfDay(next).toISOString();
-  }
-  if (product.billing_interval === 'month') {
-    const next = new Date(grantedAt.getTime());
-    next.setDate(next.getDate() + intervalCount * 30 - 1);
-    return endOfDay(next).toISOString();
-  }
   if (product.billing_interval === 'year') {
-    return endOfDay(
-      addSelfManagedYears(grantedAt, intervalCount),
-    ).toISOString();
+    end.setUTCFullYear(end.getUTCFullYear() + intervalCount);
+  } else {
+    const days =
+      product.billing_interval === 'month' ? intervalCount * 30 : intervalCount;
+    end.setUTCDate(end.getUTCDate() + days - (timing === 'immediate' ? 1 : 0));
   }
-  return '';
+  end.setUTCHours(23 - offsetHours, 59, 59, 0);
+  return end.toISOString();
 };
-
-const stripValidityLabelPrefix = (value: string): string =>
-  value.replace(/^[^:：]+[:：]\s*/, '').trim();
 
 const resolvePackagePlanLabel = (
   t: (key: string, options?: Record<string, unknown>) => string,
@@ -420,25 +415,30 @@ export default function UserCreditGrantDialog({
         creditFormState.validityUnit,
       )
     : null;
+  const trackGrant = (name: string, data: Record<string, string | boolean>) => {
+    try {
+      void Promise.resolve(trackEvent(name, data)).catch(() => {});
+    } catch {
+      // Analytics must never affect a grant.
+    }
+  };
   const trackCreditGrant = (
     phase: 'attempt' | 'result',
     outcome?: 'success' | 'failed',
-  ) => {
-    try {
-      void Promise.resolve(
-        trackEvent(`operator_credit_grant_${phase}`, {
-          surface: 'operator_user_management',
-          unit: creditFormState.validityUnit,
-          ...(outcome ? { outcome } : {}),
-        }),
-      ).catch(() => {});
-    } catch {
-      // Analytics must never affect a credit grant.
-    }
-  };
+  ) =>
+    trackGrant(`operator_credit_grant_${phase}`, {
+      surface: 'operator_user_management',
+      unit: creditFormState.validityUnit,
+      ...(outcome ? { outcome } : {}),
+    });
   const [bootstrapLoading, setBootstrapLoading] = useState(false);
   const [bootstrapPayload, setBootstrapPayload] =
     useState<AdminOperationUserGrantBootstrapResponse | null>(null);
+  const [staleTimingMessage, setStaleTimingMessage] = useState('');
+  const [unconfirmedPackage, setUnconfirmedPackage] =
+    useState<AdminOperationUserPackageGrantRequest | null>(null);
+  const packageRetry =
+    unconfirmedPackage?.request_id === requestId ? unconfirmedPackage : null;
   const bootstrapRequestedUserBidRef = useRef('');
   const [grantedAt, setGrantedAt] = useState<Date | null>(null);
   const currentUserBid = user?.user_bid || '';
@@ -447,6 +447,8 @@ export default function UserCreditGrantDialog({
     setGrantMode('credits');
     setCreditFormState(BASE_CREDIT_FORM_STATE);
     setPackageFormState(BASE_PACKAGE_FORM_STATE);
+    setStaleTimingMessage('');
+    setUnconfirmedPackage(null);
     setReferralRewardFormState(BASE_REFERRAL_REWARD_FORM_STATE);
     setFormErrors({});
     setConfirmOpen(false);
@@ -547,9 +549,40 @@ export default function UserCreditGrantDialog({
     bootstrapPayload?.plans.find(
       plan => plan.product_bid === packageFormState.productBid,
     ) || null;
-  const estimatedPlanExpiry = resolveEstimatedPlanExpiry(
-    selectedPlan,
-    grantedAt,
+  const deferredStart = parseOperatorUtcDateTime(
+    bootstrapPayload?.package_deferred_start_at,
+  );
+  const restriction = bootstrapPayload?.package_grant_restriction;
+  const blockedReasonKey =
+    restriction && restriction !== 'immediate_only'
+      ? (
+          {
+            provider_managed:
+              'server.billing.adminPlanGrantProviderManagedConflict',
+            preorder_pending:
+              'server.billing.subscriptionPreorderAlreadyExists',
+            renewal_pending: 'server.billing.manualPlanGrantRenewalConflict',
+          } as const
+        )[restriction]
+      : null;
+  // An older server can ignore an unrecognized timing choice and apply it now.
+  const timingUnavailable = Boolean(
+    staleTimingMessage ||
+    blockedReasonKey ||
+    (bootstrapPayload &&
+      bootstrapPayload.package_deferred_start_at !== null &&
+      !deferredStart),
+  );
+  const packageTiming = deferredStart ? packageFormState.timing : 'immediate';
+  const needsImmediateChoice =
+    restriction === 'immediate_only' && packageTiming !== 'immediate';
+  const packageTimingBlocked = timingUnavailable || needsImmediateChoice;
+  const estimatedPlanExpiry = formatOperatorUtcDateTime(
+    resolveEstimatedPlanExpiry(
+      selectedPlan,
+      packageTiming === 'after_current' ? deferredStart : grantedAt,
+      packageTiming,
+    ),
   );
   const packageName = selectedPlan
     ? resolvePackagePlanLabel(t, selectedPlan)
@@ -557,21 +590,27 @@ export default function UserCreditGrantDialog({
   const packageCreditsLabel = selectedPlan
     ? formatAdminCredits(Number(selectedPlan.credit_amount || 0), i18n.language)
     : '--';
-  const packageValidityLabel = selectedPlan
-    ? stripValidityLabelPrefix(resolveBillingPlanValidityLabel(t, selectedPlan))
-    : '--';
+  const packageStartLabel =
+    packageTiming === 'after_current'
+      ? formatOperatorUtcDateTime(bootstrapPayload?.package_deferred_start_at)
+      : tOperationsUsers('grantDialog.packageFields.immediate');
   const currentPackageLabel =
     bootstrapPayload?.current_subscription_product_display_name_i18n_key
       ? t(bootstrapPayload.current_subscription_product_display_name_i18n_key)
       : '--';
-  const packageExpiryHint = selectedPlan
-    ? tOperationsUsers('grantDialog.packageFields.expiryHintResolved', {
-        dateTime: formatBillingCompactDateTime(
-          estimatedPlanExpiry,
-          i18n.language,
-        ),
-      })
-    : tOperationsUsers('grantDialog.packageFields.expiryHintPending');
+  const packageTimingHint = tOperationsUsers(
+    packageTiming === 'after_current'
+      ? 'grantDialog.packageFields.deferredHint'
+      : deferredStart
+        ? 'grantDialog.packageFields.immediateHint'
+        : 'grantDialog.packageConfirmDescription',
+  );
+  const trackPackageResult = (result: 'success' | 'error') =>
+    trackGrant('operator_package_grant_result', {
+      timing: packageTiming,
+      has_active_plan: Boolean(deferredStart),
+      result,
+    });
   const referralRewardSummary = bootstrapPayload?.referral_reward_summary;
   const referralCurrentCredits = Number(
     referralRewardSummary?.available_credits || 0,
@@ -631,6 +670,9 @@ export default function UserCreditGrantDialog({
     key: K,
     value: PackageFormState[K],
   ) => {
+    if (packageRetry) {
+      return;
+    }
     setPackageFormState(current => ({ ...current, [key]: value }));
     setFormErrors(current => ({
       ...current,
@@ -678,6 +720,9 @@ export default function UserCreditGrantDialog({
         );
       }
     } else if (grantMode === 'package') {
+      if (packageTimingBlocked) {
+        return false;
+      }
       if (!packageFormState.productBid) {
         nextErrors.productBid = tOperationsUsers(
           'grantDialog.validation.productRequired',
@@ -707,7 +752,11 @@ export default function UserCreditGrantDialog({
     if (!validateForm()) {
       return;
     }
-    setCreditPreviewAt(new Date());
+    const now = new Date();
+    setCreditPreviewAt(now);
+    if (!packageRetry) {
+      setGrantedAt(now);
+    }
     setConfirmOpen(true);
   };
 
@@ -745,15 +794,30 @@ export default function UserCreditGrantDialog({
         }
         trackCreditGrant('result', 'success');
       } else if (grantMode === 'package') {
-        const payload: AdminOperationUserPackageGrantRequest = {
+        const payload: AdminOperationUserPackageGrantRequest = packageRetry ?? {
           request_id: requestId,
           product_bid: packageFormState.productBid,
+          // Explicit null asserts that no plan existed at preview time.
+          expected_deferred_start_at:
+            bootstrapPayload?.package_deferred_start_at ?? null,
+          ...(deferredStart ? { effective_mode: packageTiming } : {}),
           note: packageFormState.note.trim(),
         };
-        result = (await api.grantAdminOperationUserPackage({
-          user_bid: user.user_bid,
-          ...payload,
-        })) as AdminOperationUserPackageGrantResponse;
+        try {
+          result = (await api.grantAdminOperationUserPackage({
+            user_bid: user.user_bid,
+            ...payload,
+          })) as AdminOperationUserPackageGrantResponse;
+        } catch (error) {
+          trackPackageResult('error');
+          if (isPackageGrantUnconfirmed(error)) {
+            setUnconfirmedPackage(payload);
+            setConfirmOpen(false);
+            return;
+          }
+          throw error;
+        }
+        trackPackageResult('success');
       } else {
         const payload: AdminOperationUserCreditGrantRequest = {
           request_id: requestId,
@@ -768,8 +832,14 @@ export default function UserCreditGrantDialog({
         })) as AdminOperationUserCreditGrantResponse;
       }
 
+      const preordered =
+        'effective_mode' in result && result.effective_mode === 'after_current';
       toast({
-        title: tOperationsUsers('grantDialog.submitSuccess'),
+        title: tOperationsUsers(
+          preordered
+            ? 'grantDialog.packageFields.preorderTitle'
+            : 'grantDialog.submitSuccess',
+        ),
         ...(grantMode === 'credits'
           ? {
               description: tOperationsUsers(
@@ -782,7 +852,24 @@ export default function UserCreditGrantDialog({
                 },
               ),
             }
-          : {}),
+          : grantMode === 'package' &&
+              'current_period_start_at' in result &&
+              result.current_period_start_at &&
+              result.current_period_end_at
+            ? {
+                description: tOperationsUsers(
+                  'grantDialog.packageFields.actualPeriod',
+                  {
+                    start: formatOperatorUtcDateTime(
+                      result.current_period_start_at,
+                    ),
+                    end: formatOperatorUtcDateTime(
+                      result.current_period_end_at,
+                    ),
+                  },
+                ),
+              }
+            : {}),
       });
       setConfirmOpen(false);
       onOpenChange(false);
@@ -790,6 +877,17 @@ export default function UserCreditGrantDialog({
     } catch (error) {
       const resolvedError = error as ErrorWithCode;
       setConfirmOpen(false);
+      if (
+        grantMode === 'package' &&
+        resolvedError.code === PACKAGE_TIMING_CHANGED_CODE
+      ) {
+        setUnconfirmedPackage(null);
+        setStaleTimingMessage(
+          resolvedError.message ||
+            tOperationsUsers('grantDialog.packageFields.timingUnavailable'),
+        );
+        return;
+      }
       setFormErrors(current => ({
         ...current,
         submit: resolvedError.message || t('common.core.networkError'),
@@ -868,22 +966,16 @@ export default function UserCreditGrantDialog({
               value: packageCreditsLabel,
             },
             {
-              id: 'packageValidity',
-              label: tOperationsUsers(
-                'grantDialog.confirmSummary.packageValidity',
-              ),
-              value: packageValidityLabel,
+              id: 'packageStart',
+              label: tOperationsUsers('grantDialog.packageFields.timing'),
+              value: packageStartLabel,
             },
             {
               id: 'packageExpireAt',
               label: tOperationsUsers(
                 'grantDialog.confirmSummary.packageExpireAt',
               ),
-              value:
-                formatBillingCompactDateTime(
-                  estimatedPlanExpiry,
-                  i18n.language,
-                ) || '--',
+              value: estimatedPlanExpiry || '--',
             },
             {
               id: 'note',
@@ -971,8 +1063,9 @@ export default function UserCreditGrantDialog({
 
           <div className='min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4'>
             <div className='rounded-xl border border-border/70 bg-muted/[0.16] px-4 py-3'>
-              <div className='grid gap-x-5 gap-y-3 sm:grid-cols-3'>
+              <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]'>
                 <SummaryField
+                  className='col-span-2 sm:col-span-1'
                   label={tOperationsUsers('grantDialog.summary.account')}
                   value={accountLabel}
                 />
@@ -994,6 +1087,7 @@ export default function UserCreditGrantDialog({
                   value={currentPackageLabel}
                 />
                 <SummaryField
+                  className='sm:col-span-2'
                   label={tOperationsUsers(
                     'grantDialog.summary.currentExpireAt',
                   )}
@@ -1002,7 +1096,10 @@ export default function UserCreditGrantDialog({
               </div>
             </div>
 
-            <div className='space-y-3'>
+            <fieldset
+              className='min-w-0 space-y-3 disabled:opacity-70'
+              disabled={Boolean(packageRetry)}
+            >
               <div className='space-y-2'>
                 <div className='grid gap-3 sm:grid-cols-[80px_minmax(0,1fr)] sm:items-center'>
                   <div className='text-sm font-semibold leading-9 text-foreground/90'>
@@ -1181,6 +1278,7 @@ export default function UserCreditGrantDialog({
                       </div>
                       <Select
                         value={packageFormState.productBid}
+                        disabled={Boolean(packageRetry)}
                         onValueChange={value =>
                           updatePackageField('productBid', value)
                         }
@@ -1230,7 +1328,67 @@ export default function UserCreditGrantDialog({
                     ) : null}
                   </div>
 
-                  {selectedPlan ? (
+                  {timingUnavailable ? (
+                    <div
+                      role='alert'
+                      className='text-sm text-destructive'
+                    >
+                      {staleTimingMessage ||
+                        (blockedReasonKey
+                          ? t(blockedReasonKey)
+                          : tOperationsUsers(
+                              'grantDialog.packageFields.timingUnavailable',
+                            ))}
+                    </div>
+                  ) : deferredStart ? (
+                    <div
+                      className='grid gap-2 sm:grid-cols-[80px_minmax(0,1fr)] sm:items-center'
+                      role='group'
+                      aria-label={tOperationsUsers(
+                        'grantDialog.packageFields.timing',
+                      )}
+                    >
+                      <div className='text-sm font-semibold text-foreground/90'>
+                        {tOperationsUsers('grantDialog.packageFields.timing')}
+                      </div>
+                      <ChoiceChipGroup
+                        value={needsImmediateChoice ? '' : packageTiming}
+                        onChange={value =>
+                          updatePackageField(
+                            'timing',
+                            value as PackageGrantTiming,
+                          )
+                        }
+                        options={[
+                          {
+                            value: 'after_current',
+                            disabled: restriction === 'immediate_only',
+                            label: tOperationsUsers(
+                              'grantDialog.packageFields.afterCurrent',
+                            ),
+                          },
+                          {
+                            value: 'immediate',
+                            label: tOperationsUsers(
+                              'grantDialog.packageFields.immediate',
+                            ),
+                          },
+                        ]}
+                      />
+                    </div>
+                  ) : null}
+
+                  {needsImmediateChoice && !timingUnavailable ? (
+                    <p
+                      role='alert'
+                      className='text-sm text-muted-foreground'
+                    >
+                      {tOperationsUsers(
+                        'grantDialog.packageFields.immediateOnly',
+                      )}
+                    </p>
+                  ) : null}
+                  {selectedPlan && !packageTimingBlocked ? (
                     <div className='rounded-xl border border-border/70 bg-muted/[0.12] px-4 py-3'>
                       <div className='grid gap-x-5 gap-y-3 sm:grid-cols-2'>
                         <SummaryField
@@ -1247,13 +1405,24 @@ export default function UserCreditGrantDialog({
                         />
                         <SummaryField
                           label={tOperationsUsers(
-                            'grantDialog.packageFields.validity',
+                            'grantDialog.packageFields.timing',
                           )}
-                          value={packageValidityLabel}
+                          value={packageStartLabel}
+                          valueClassName='text-foreground tabular-nums'
+                        />
+                        <SummaryField
+                          label={tOperationsUsers(
+                            'grantDialog.confirmSummary.packageExpireAt',
+                          )}
+                          value={estimatedPlanExpiry}
+                          valueClassName='text-foreground tabular-nums'
                         />
                       </div>
-                      <div className='mt-3 text-xs text-muted-foreground'>
-                        {packageExpiryHint}
+                      <div
+                        aria-live='polite'
+                        className='mt-3 text-xs leading-5 text-muted-foreground'
+                      >
+                        {packageTimingHint}
                       </div>
                     </div>
                   ) : null}
@@ -1397,8 +1566,17 @@ export default function UserCreditGrantDialog({
                   {formErrors.submit}
                 </div>
               ) : null}
-            </div>
+            </fieldset>
           </div>
+
+          {packageRetry ? (
+            <div
+              role='alert'
+              className='border-t border-border px-5 py-3 text-sm text-foreground'
+            >
+              {tOperationsUsers('grantDialog.packageFields.retryUnconfirmed')}
+            </div>
+          ) : null}
 
           <DialogFooter className='gap-2 border-t border-border bg-background px-5 py-4'>
             <Button
@@ -1410,9 +1588,13 @@ export default function UserCreditGrantDialog({
             </Button>
             <Button
               onClick={handleOpenConfirm}
-              disabled={submitting}
+              disabled={
+                submitting || (grantMode === 'package' && packageTimingBlocked)
+              }
             >
-              {tOperationsUsers('grantDialog.confirmButton')}
+              {packageRetry
+                ? t('common.core.retry')
+                : tOperationsUsers('grantDialog.confirmButton')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1439,7 +1621,7 @@ export default function UserCreditGrantDialog({
               {grantMode === 'credits'
                 ? tOperationsUsers('grantDialog.confirmDescription')
                 : grantMode === 'package'
-                  ? tOperationsUsers('grantDialog.packageConfirmDescription')
+                  ? packageTimingHint
                   : tOperationsUsers(
                       'grantDialog.referralRewardConfirmDescription',
                     )}

@@ -325,6 +325,7 @@ def load_primary_active_subscription(
     creator_bid: str,
     *,
     as_of: datetime | None = None,
+    for_update: bool = False,
 ) -> BillingSubscription | None:
     """Load primary active subscription."""
     normalized_creator_bid = normalize_bid(creator_bid)
@@ -332,7 +333,7 @@ def load_primary_active_subscription(
         return None
 
     resolved_at = as_of or now_utc()
-    return (
+    query = (
         BillingSubscription.query.outerjoin(BillingProduct, _live_plan_join())
         .filter(
             BillingSubscription.deleted == 0,
@@ -345,8 +346,10 @@ def load_primary_active_subscription(
             BillingSubscription.created_at.desc(),
             BillingSubscription.id.desc(),
         )
-        .first()
     )
+    if for_update:
+        query = query.populate_existing().with_for_update(of=BillingSubscription)
+    return query.first()
 
 
 def load_primary_active_subscription_end_map(

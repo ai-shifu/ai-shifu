@@ -48,7 +48,7 @@
       "creditsHint": "The credit balance will be cleared without a refund.",
       "creditsLabel": "Credit balance",
       "paidPackages": "Paid plan:",
-      "preorders": "Pending prepaid plan:",
+      "preorders": "Pending plans:",
       "subscriptions": "Auto-renewing subscription:"
     },
     "title": "Cancel account",
@@ -384,7 +384,6 @@
       "package": "Package",
       "packageCredits": "Credits",
       "packageExpireAt": "Estimated Valid Until",
-      "packageValidity": "Validity",
       "referralCurrentCredits": "Current Referral Reward Credits",
       "referralCurrentExpireAt": "Current Referral Reward Valid Until",
       "referralEstimatedCredits": "Estimated Credits After Grant",
@@ -421,15 +420,22 @@
       "package": "Grant Package",
       "referralReward": "Referral Reward"
     },
-    "packageConfirmDescription": "Please confirm the package grant details. Once confirmed, it takes effect immediately.",
+    "packageConfirmDescription": "The plan starts immediately and its credits are available right away.",
     "packageConfirmTitle": "Confirm Package Grant",
     "packageFields": {
+      "actualPeriod": "The plan runs from {start} to {end}.",
+      "afterCurrent": "After expiry",
       "credits": "Credits",
-      "expiryHintPending": "The package takes effect immediately after the grant succeeds, and the valid-until time will be calculated automatically from the package validity.",
-      "expiryHintResolved": "The package takes effect immediately after the grant succeeds. Estimated valid until: {dateTime}.",
+      "deferredHint": "Preorder one period at the same or a lower tier for free. Credits arrive when it starts. Until then, the user cannot preorder again or upgrade.",
+      "immediate": "Immediately",
+      "immediateHint": "The new plan starts now. Remaining plan credits carry over, but unused days are lost.",
+      "immediateOnly": "This plan does not support preorders. To replace it now, select “Immediately”.",
       "packageName": "Package Name",
+      "preorderTitle": "Free plan preorder confirmed",
       "product": "Package",
-      "validity": "Validity"
+      "retryUnconfirmed": "We couldn’t confirm whether the plan was granted. Retry in this window to avoid a duplicate. If you close it, check the user’s plans before granting again.",
+      "timing": "Start time",
+      "timingUnavailable": "The start time is unavailable. Reopen the grant dialog later."
     },
     "placeholders": {
       "amount": "Enter credit amount",

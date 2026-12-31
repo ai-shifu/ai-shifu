@@ -48,7 +48,7 @@
       "creditsHint": "Bei der Kontoschließung wird das Credit-Guthaben auf null gesetzt und nicht erstattet.",
       "creditsLabel": "Credit-Guthaben",
       "paidPackages": "Bezahlte Tarife:",
-      "preorders": "Bezahlte, noch nicht aktive Vorausbestellungen:",
+      "preorders": "Ausstehende Tarife:",
       "subscriptions": "Abonnements mit automatischer Verlängerung:"
     },
     "title": "Konto schließen",
@@ -384,7 +384,6 @@
       "package": "Paket",
       "packageCredits": "Credits",
       "packageExpireAt": "Geschätzte Gültigkeit bis",
-      "packageValidity": "Laufzeit",
       "referralCurrentCredits": "Aktuelle Credits aus Empfehlungsprämien",
       "referralCurrentExpireAt": "Aktuelle Empfehlungsprämie gültig bis",
       "referralEstimatedCredits": "Voraussichtliche Credits nach Vergabe",
@@ -421,15 +420,22 @@
       "package": "Tarif zuweisen",
       "referralReward": "Empfehlungsprämie"
     },
-    "packageConfirmDescription": "Prüfen Sie die Angaben zum Tarif. Nach der Bestätigung wird er sofort zugewiesen.",
+    "packageConfirmDescription": "Der Tarif wird sofort aktiv und die Credits sind direkt verfügbar.",
     "packageConfirmTitle": "Tarifzuweisung bestätigen",
     "packageFields": {
+      "actualPeriod": "Der Tarif gilt von {start} bis {end}.",
+      "afterCurrent": "Nach Ablauf",
       "credits": "Credits",
-      "expiryHintPending": "Der Tarif wird nach erfolgreicher Zuweisung sofort aktiv. Das Ablaufdatum wird anhand seiner Laufzeit berechnet.",
-      "expiryHintResolved": "Der Tarif wird nach erfolgreicher Zuweisung sofort aktiv. Voraussichtliches Ablaufdatum: {dateTime}.",
+      "deferredHint": "Bestellen Sie eine Periode der gleichen oder einer niedrigeren Tarifstufe kostenlos vor. Die Credits werden bei Tarifbeginn gutgeschrieben. Bis dahin sind weitere Vorbestellungen und Upgrades gesperrt.",
+      "immediate": "Sofort",
+      "immediateHint": "Der neue Tarif beginnt sofort. Übrige Credits aus dem Tarif werden übernommen, ungenutzte Tage verfallen.",
+      "immediateOnly": "Für diesen Tarif ist keine Vorbestellung möglich. Wählen Sie den sofortigen Beginn, um ihn jetzt zu ersetzen.",
       "packageName": "Paketname",
+      "preorderTitle": "Kostenlose Tarifvorbestellung bestätigt",
       "product": "Tarif",
-      "validity": "Laufzeit"
+      "retryUnconfirmed": "Die Zuweisung ist unbestätigt. Versuchen Sie es in diesem Fenster erneut, um eine doppelte Zuweisung zu vermeiden. Wenn Sie es schließen, prüfen Sie vor einer erneuten Zuweisung die Tarife des Nutzers.",
+      "timing": "Beginn",
+      "timingUnavailable": "Der Beginn lässt sich derzeit nicht ermitteln. Öffnen Sie das Fenster für die Zuweisung später erneut."
     },
     "placeholders": {
       "amount": "Geben Sie die Anzahl der Credits ein.",

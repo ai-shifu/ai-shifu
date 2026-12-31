@@ -3135,4 +3135,200 @@ describe('BillingOverviewTab', () => {
       ),
     ).toHaveLength(1);
   });
+
+  describe('checkout dialogs', () => {
+    const UPGRADE_ACTION =
+      'billing-plan-card-bill-product-plan-monthly-pro-action';
+
+    function useSubscription(overrides: Record<string, unknown>) {
+      mockUseBillingOverview.mockReturnValue({
+        data: {
+          creator_bid: 'creator-1',
+          wallet: {
+            available_credits: 120.5,
+            reserved_credits: 0,
+            lifetime_granted_credits: 500,
+            lifetime_consumed_credits: 379.5,
+          },
+          subscription: {
+            subscription_bid: 'sub-1',
+            product_bid: 'bill-product-plan-monthly',
+            product_code: 'creator-plan-monthly',
+            status: 'active',
+            billing_provider: 'stripe',
+            current_period_start_at: '2026-04-01T00:00:00Z',
+            current_period_end_at: futureIso(10),
+            grace_period_end_at: null,
+            cancel_at_period_end: false,
+            next_product_bid: null,
+            last_renewed_at: null,
+            last_failed_at: null,
+            ...overrides,
+          },
+          billing_alerts: [],
+          trial_offer: { ...DEFAULT_TRIAL_OFFER },
+        },
+        error: undefined,
+        isLoading: false,
+        mutate: mockMutateOverview,
+      });
+    }
+
+    test('cancelling the confirmation closes it and asks for the agreement again', async () => {
+      const user = userEvent.setup();
+      renderOverviewTab();
+
+      await act(async () => {
+        await user.click(screen.getByTestId(UPGRADE_ACTION));
+      });
+      await acceptBillingAgreement(user);
+      expect(
+        screen.getByRole('button', { name: 'module.billing.checkout.confirm' }),
+      ).toBeEnabled();
+
+      await act(async () => {
+        await user.click(
+          screen.getByRole('button', {
+            name: 'module.billing.checkout.cancel',
+          }),
+        );
+      });
+
+      expect(
+        screen.queryByRole('button', {
+          name: 'module.billing.checkout.confirm',
+        }),
+      ).not.toBeInTheDocument();
+      expect(mockCheckoutBillingSubscription).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await user.click(screen.getByTestId(UPGRADE_ACTION));
+      });
+
+      expect(screen.getByRole('checkbox')).not.toBeChecked();
+      expect(
+        screen.getByRole('button', { name: 'module.billing.checkout.confirm' }),
+      ).toBeDisabled();
+    });
+
+    test.each<[string, Record<string, unknown>, string, string]>([
+      [
+        'an upgrade',
+        { billing_provider: 'wechatpay' },
+        'bill-product-plan-monthly-pro',
+        'module.billing.checkout.upgradeDescription',
+      ],
+      [
+        'an upgrade over a pending preorder',
+        {
+          billing_provider: 'wechatpay',
+          next_product_bid: 'bill-product-plan-monthly',
+        },
+        'bill-product-plan-monthly-pro',
+        'module.billing.checkout.upgradeWithPreorderDescription',
+      ],
+      [
+        'a renewal preorder',
+        { billing_provider: 'wechatpay' },
+        'bill-product-plan-monthly',
+        'module.billing.checkout.preorderDescription',
+      ],
+    ])(
+      'the confirmation describes %s',
+      async (_name, subscription, productBid, descriptionKey) => {
+        const user = userEvent.setup();
+        mockEnvState.paymentChannels = ['wechatpay'];
+        mockEnvState.stripeEnabled = 'false';
+        useSubscription(subscription);
+        renderOverviewTab();
+
+        await act(async () => {
+          await user.click(
+            screen.getByTestId(`billing-plan-card-${productBid}-action`),
+          );
+        });
+
+        expect(screen.getByText(descriptionKey)).toBeInTheDocument();
+      },
+    );
+
+    test('the Stripe overlay opens the checkout page again on request', async () => {
+      const user = userEvent.setup();
+      mockCheckoutBillingSubscription.mockResolvedValue({
+        bill_order_bid: 'order-upgrade-1',
+        provider: 'stripe',
+        payment_mode: 'subscription',
+        status: 'pending',
+        redirect_url: 'https://stripe.test/upgrade',
+      });
+      renderOverviewTab();
+
+      await act(async () => {
+        await user.click(screen.getByTestId(UPGRADE_ACTION));
+      });
+      await acceptBillingAgreement(user);
+      await act(async () => {
+        await user.click(
+          screen.getByRole('button', {
+            name: 'module.billing.checkout.confirm',
+          }),
+        );
+      });
+      expect(mockOpenBillingCheckoutUrl).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await user.click(
+          screen.getByRole('button', {
+            name: 'module.billing.checkout.redirect.retry',
+          }),
+        );
+      });
+
+      expect(mockOpenBillingCheckoutUrl).toHaveBeenCalledTimes(2);
+      expect(mockOpenBillingCheckoutUrl).toHaveBeenLastCalledWith(
+        'https://stripe.test/upgrade',
+      );
+    });
+
+    test('only the top-up card of a running checkout shows progress', async () => {
+      const user = userEvent.setup();
+      mockCheckoutBillingTopup.mockReturnValue(new Promise(() => {}));
+      renderOverviewTab();
+
+      await act(async () => {
+        await user.click(
+          screen.getByRole('tab', {
+            name: 'module.billing.package.intervalTabs.topup',
+          }),
+        );
+      });
+      const smallAction = screen.getByTestId(
+        'billing-topup-card-bill-product-topup-small-action',
+      );
+      const mediumAction = screen.getByTestId(
+        'billing-topup-card-bill-product-topup-medium-action',
+      );
+      const idleLabel = smallAction.textContent;
+      expect(mediumAction).toHaveTextContent(idleLabel || '');
+
+      await act(async () => {
+        await user.click(smallAction);
+      });
+      await acceptBillingAgreement(user);
+      await act(async () => {
+        await user.click(
+          screen.getByRole('button', {
+            name: 'module.billing.checkout.confirm',
+          }),
+        );
+      });
+
+      expect(mockCheckoutBillingTopup).toHaveBeenCalledTimes(1);
+      expect(smallAction).toBeDisabled();
+      expect(smallAction).not.toHaveTextContent(idleLabel || '');
+      expect(mediumAction).toBeEnabled();
+      expect(mediumAction).toHaveTextContent(idleLabel || '');
+    });
+  });
 });

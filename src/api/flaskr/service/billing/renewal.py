@@ -713,7 +713,7 @@ def _load_paid_renewal_order_for_cycle(
 ) -> BillingOrder | None:
     preorder_order = _load_active_preorder_order(subscription_bid)
     if boundary_at is not None:
-        exact_order = _load_primary_paid_renewal_order_for_cycle(
+        exact_order = load_primary_paid_renewal_order_for_cycle(
             subscription_bid=subscription_bid,
             boundary_at=boundary_at,
         )
@@ -736,11 +736,12 @@ def _load_paid_renewal_order_for_cycle(
     return None
 
 
-def _load_primary_paid_renewal_order_for_cycle(
+def load_primary_paid_renewal_order_for_cycle(
     *,
     subscription_bid: str,
     boundary_at: datetime,
 ) -> BillingOrder | None:
+    """Select the paid order that governs a renewal at this boundary."""
     rows = (
         BillingOrder.query.filter(
             BillingOrder.deleted == 0,

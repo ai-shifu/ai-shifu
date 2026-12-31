@@ -288,6 +288,7 @@ describe('UserCreditGrantDialog', () => {
     });
     mockGrantAdminOperationUserPackage.mockResolvedValue({
       user_bid: 'user-1',
+      effective_mode: 'immediate',
       product_bid: 'bill-product-plan-monthly',
       subscription_bid: 'subscription-1',
       bill_order_bid: 'bill-order-1',
@@ -430,7 +431,7 @@ describe('UserCreditGrantDialog', () => {
     });
   });
 
-  test('submits a confirmed package grant and reports success', async () => {
+  test('grants immediately without timing controls when the server has no active plan', async () => {
     const handleGranted = jest.fn();
     const handleOpenChange = jest.fn();
     mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
@@ -465,8 +466,8 @@ describe('UserCreditGrantDialog', () => {
           highlights: [],
         },
       ],
-      current_subscription_product_display_name_i18n_key:
-        'module.billing.catalog.plans.creatorMonthly.title',
+      package_deferred_start_at: null,
+      current_subscription_product_display_name_i18n_key: '',
       notification_status: 'template_pending',
     });
 
@@ -495,11 +496,22 @@ describe('UserCreditGrantDialog', () => {
         name: 'Growth module.billing.admin.providerPrices.billingLabel.yearly',
       }),
     ).toBeInTheDocument();
+    confirmGrant();
+    expect(
+      screen.getByText(
+        'module.operationsUser.grantDialog.validation.productRequired',
+      ),
+    ).toBeInTheDocument();
+    expect(mockGrantAdminOperationUserPackage).not.toHaveBeenCalled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+
     fireEvent.click(
       await screen.findByRole('button', {
         name: 'Growth module.billing.admin.providerPrices.billingLabel.monthly',
       }),
     );
+    expect(screen.queryByRole('button', { name: afterCurrent })).toBeNull();
+    expect(screen.queryByRole('button', { name: immediate })).toBeNull();
     fireEvent.change(
       screen.getByPlaceholderText(
         'module.operationsUser.grantDialog.placeholders.note',
@@ -532,6 +544,7 @@ describe('UserCreditGrantDialog', () => {
         user_bid: 'user-1',
         request_id: 'testrequestid',
         product_bid: 'bill-product-plan-monthly',
+        expected_deferred_start_at: null,
         note: 'package note',
       });
     });
@@ -544,7 +557,473 @@ describe('UserCreditGrantDialog', () => {
     expect(handleOpenChange).toHaveBeenCalledWith(false);
     expect(mockToast).toHaveBeenCalledWith({
       title: 'module.operationsUser.grantDialog.submitSuccess',
+      description:
+        'module.operationsUser.grantDialog.packageFields.actualPeriod',
     });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'immediate', has_active_plan: false, result: 'success' },
+      ],
+    ]);
+  });
+
+  const afterCurrent =
+    'module.operationsUser.grantDialog.packageFields.afterCurrent';
+  const immediate = 'module.operationsUser.grantDialog.packageFields.immediate';
+  const deferredStart = '2027-02-01T15:59:59Z';
+  const packageBootstrap = {
+    package_deferred_start_at: deferredStart,
+    plans: [
+      {
+        product_bid: 'bill-product-plan-monthly',
+        display_name: 'Growth',
+        billing_interval: 'month',
+        billing_interval_count: 1,
+        credit_amount: 100,
+      },
+    ],
+    current_subscription_product_display_name_i18n_key: 'current-plan',
+  };
+  const selectPackage = async () => {
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsUser.grantDialog.modeOptions.package',
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Growth module.billing.admin.providerPrices.billingLabel.monthly',
+      }),
+    );
+  };
+  const openPackage = async () => {
+    mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce(
+      packageBootstrap,
+    );
+    const onGranted = jest.fn();
+    const { rerender } = render(
+      <UserCreditGrantDialog
+        open
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={onGranted}
+      />,
+    );
+    await selectPackage();
+    return { onGranted, rerender };
+  };
+
+  test('requires an explicit immediate choice for an active plan that cannot be preordered', async () => {
+    mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+      ...packageBootstrap,
+      package_grant_restriction: 'immediate_only',
+    });
+    render(
+      <UserCreditGrantDialog
+        open
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={jest.fn()}
+      />,
+    );
+    await selectPackage();
+    expect(screen.getByRole('button', { name: afterCurrent })).toBeDisabled();
+    const startNow = screen.getByRole('button', { name: immediate });
+    expect(startNow).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'module.operationsUser.grantDialog.packageFields.immediateOnly',
+    );
+    expect(
+      screen.getByRole('button', {
+        name: 'module.operationsUser.grantDialog.confirmButton',
+      }),
+    ).toBeDisabled();
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    fireEvent.click(startNow);
+    confirmGrant();
+    submitGrant();
+    await waitFor(() =>
+      expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          effective_mode: 'immediate',
+          expected_deferred_start_at: deferredStart,
+        }),
+      ),
+    );
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'immediate', has_active_plan: true, result: 'success' },
+      ],
+    ]);
+  });
+
+  test.each([
+    [
+      'provider_managed',
+      'server.billing.adminPlanGrantProviderManagedConflict',
+    ],
+    ['preorder_pending', 'server.billing.subscriptionPreorderAlreadyExists'],
+    ['renewal_pending', 'server.billing.manualPlanGrantRenewalConflict'],
+  ])(
+    'prevents both timing choices for %s subscriptions',
+    async (restriction, message) => {
+      mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+        ...packageBootstrap,
+        package_grant_restriction: restriction,
+      });
+      render(
+        <UserCreditGrantDialog
+          open
+          user={baseUser}
+          onOpenChange={jest.fn()}
+          onGranted={jest.fn()}
+        />,
+      );
+      await selectPackage();
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+      expect(
+        screen.getByRole('button', {
+          name: 'module.operationsUser.grantDialog.confirmButton',
+        }),
+      ).toBeDisabled();
+      expect(screen.queryByRole('button', { name: immediate })).toBeNull();
+      expect(mockGrantAdminOperationUserPackage).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    },
+  );
+
+  test('defaults to one free preorder, confirms its period, and tracks once on settlement', async () => {
+    let finish!: (value: unknown) => void;
+    mockGrantAdminOperationUserPackage.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
+    const { onGranted } = await openPackage();
+    expect(screen.getByRole('button', { name: afterCurrent })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        'module.operationsUser.grantDialog.placeholders.note',
+      ),
+      { target: { value: 'private note' } },
+    );
+    confirmGrant();
+    expect(
+      screen.getAllByText(
+        'module.operationsUser.grantDialog.packageFields.deferredHint',
+      ),
+    ).toHaveLength(2);
+    expect(
+      screen.getAllByText(formatOperatorUtcDateTime(deferredStart)),
+    ).toHaveLength(2);
+    expect(mockTranslationValues).not.toHaveBeenCalledWith(
+      'module.billing.package.validity.monthly',
+      expect.anything(),
+    );
+    expect(
+      screen.getAllByText(formatOperatorUtcDateTime('2027-03-03T15:59:59Z')),
+    ).toHaveLength(2);
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    submitGrant();
+    submitGrant();
+    expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledTimes(1);
+    expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledWith({
+      user_bid: 'user-1',
+      request_id: 'testrequestid',
+      product_bid: 'bill-product-plan-monthly',
+      expected_deferred_start_at: deferredStart,
+      effective_mode: 'after_current',
+      note: 'private note',
+    });
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+    await act(async () =>
+      finish({
+        effective_mode: 'after_current',
+        current_period_start_at: deferredStart,
+        current_period_end_at: '2027-03-03T15:59:59Z',
+      }),
+    );
+    expect(onGranted).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.operationsUser.grantDialog.packageFields.preorderTitle',
+      description:
+        'module.operationsUser.grantDialog.packageFields.actualPeriod',
+    });
+    expect(mockTranslationValues).toHaveBeenCalledWith(
+      'grantDialog.packageFields.actualPeriod',
+      {
+        start: formatOperatorUtcDateTime(deferredStart),
+        end: formatOperatorUtcDateTime('2027-03-03T15:59:59Z'),
+      },
+    );
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'after_current', has_active_plan: true, result: 'success' },
+      ],
+    ]);
+    expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(
+      /private note|user-1|testrequestid|bill-product|2027|current-plan|Growth/,
+    );
+  });
+
+  test('warns before immediate replacement and preserves the choice on retry even when analytics fails', async () => {
+    mockGrantAdminOperationUserPackage.mockRejectedValueOnce(
+      Object.assign(new Error('plan conflict'), { code: 7120 }),
+    );
+    mockTrackEvent
+      .mockImplementationOnce(() => {
+        throw new Error('tracking failed');
+      })
+      .mockRejectedValueOnce(new Error('tracking failed'));
+    const { onGranted } = await openPackage();
+    fireEvent.click(screen.getByRole('button', { name: immediate }));
+    confirmGrant();
+    expect(
+      screen.getAllByText(
+        'module.operationsUser.grantDialog.packageFields.immediateHint',
+      ),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByText(
+        'module.operationsUser.grantDialog.packageFields.deferredHint',
+      ),
+    ).toBeNull();
+    submitGrant();
+    expect(await screen.findByText('plan conflict')).toBeInTheDocument();
+    expect(onGranted).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: afterCurrent })).toBeEnabled();
+    expect(
+      screen.getByPlaceholderText(
+        'module.operationsUser.grantDialog.placeholders.note',
+      ),
+    ).toBeEnabled();
+    confirmGrant();
+    submitGrant();
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    expect(
+      mockGrantAdminOperationUserPackage.mock.calls.map(([payload]) => [
+        payload.request_id,
+        payload.effective_mode,
+        payload.expected_deferred_start_at,
+      ]),
+    ).toEqual([
+      ['testrequestid', 'immediate', deferredStart],
+      ['testrequestid', 'immediate', deferredStart],
+    ]);
+    expect(mockTrackEvent.mock.calls).toEqual(
+      ['error', 'success'].map(result => [
+        'operator_package_grant_result',
+        { timing: 'immediate', has_active_plan: true, result },
+      ]),
+    );
+    expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
+      'plan conflict',
+    );
+  });
+
+  test.each([
+    new TypeError('response lost'),
+    Object.assign(new Error('gateway timeout'), { code: 504, status: 504 }),
+  ])(
+    'freezes a package grant and retries the identical request after %s',
+    async error => {
+      mockGrantAdminOperationUserPackage.mockRejectedValueOnce(error);
+      const { onGranted } = await openPackage();
+      const note = screen.getByPlaceholderText(
+        'module.operationsUser.grantDialog.placeholders.note',
+      );
+      fireEvent.change(note, { target: { value: 'original note' } });
+      fireEvent.click(screen.getByRole('button', { name: immediate }));
+      confirmGrant();
+      submitGrant();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'module.operationsUser.grantDialog.packageFields.retryUnconfirmed',
+      );
+      expect(onGranted).not.toHaveBeenCalled();
+      expect(note).toBeDisabled();
+      for (const name of [
+        afterCurrent,
+        immediate,
+        'Growth module.billing.admin.providerPrices.billingLabel.monthly',
+        'module.operationsUser.grantDialog.modeOptions.credits',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      }
+      expect(
+        screen.getByRole('button', { name: 'common.core.cancel' }),
+      ).toBeEnabled();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'common.core.retry' }),
+      );
+      expect(screen.getAllByText('original note')).toHaveLength(2);
+      submitGrant();
+      await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+      const request = {
+        user_bid: 'user-1',
+        request_id: 'testrequestid',
+        product_bid: 'bill-product-plan-monthly',
+        expected_deferred_start_at: deferredStart,
+        effective_mode: 'immediate',
+        note: 'original note',
+      };
+      expect(mockGrantAdminOperationUserPackage.mock.calls).toEqual([
+        [request],
+        [request],
+      ]);
+      expect(mockTrackEvent.mock.calls).toEqual(
+        ['error', 'success'].map(result => [
+          'operator_package_grant_result',
+          { timing: 'immediate', has_active_plan: true, result },
+        ]),
+      );
+    },
+  );
+
+  test('reopens with fresh timing if a plan became active after the no-plan preview', async () => {
+    mockGetAdminOperationUserGrantBootstrap
+      .mockResolvedValueOnce({
+        ...packageBootstrap,
+        package_deferred_start_at: null,
+        current_subscription_product_display_name_i18n_key: '',
+      })
+      .mockResolvedValueOnce(packageBootstrap);
+    mockGrantAdminOperationUserPackage.mockRejectedValueOnce(
+      Object.assign(new Error('Plan changed. Reopen the dialog.'), {
+        code: 7129,
+      }),
+    );
+    const onGranted = jest.fn();
+    const dialog = (open: boolean) => (
+      <UserCreditGrantDialog
+        open={open}
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={onGranted}
+      />
+    );
+    const { rerender } = render(dialog(true));
+    await selectPackage();
+    confirmGrant();
+    submitGrant();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Plan changed. Reopen the dialog.',
+    );
+    expect(
+      screen.getByRole('button', {
+        name: 'module.operationsUser.grantDialog.confirmButton',
+      }),
+    ).toBeDisabled();
+    expect(onGranted).not.toHaveBeenCalled();
+    expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledTimes(1);
+    expect(mockGrantAdminOperationUserPackage.mock.calls[0][0]).toHaveProperty(
+      'expected_deferred_start_at',
+      null,
+    );
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'immediate', has_active_plan: false, result: 'error' },
+      ],
+    ]);
+
+    rerender(dialog(false));
+    rerender(dialog(true));
+    await selectPackage();
+    expect(screen.getByRole('button', { name: afterCurrent })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    confirmGrant();
+    submitGrant();
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    expect(mockGrantAdminOperationUserPackage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expected_deferred_start_at: deferredStart,
+        effective_mode: 'after_current',
+      }),
+    );
+    expect(mockTrackEvent).toHaveBeenCalledTimes(2);
+    expect(mockTrackEvent).toHaveBeenLastCalledWith(
+      'operator_package_grant_result',
+      { timing: 'after_current', has_active_plan: true, result: 'success' },
+    );
+  });
+
+  test('omits missing period dates on a preorder response', async () => {
+    mockGrantAdminOperationUserPackage.mockResolvedValueOnce({
+      effective_mode: 'after_current',
+      current_period_start_at: null,
+      current_period_end_at: null,
+    });
+    const { onGranted } = await openPackage();
+    confirmGrant();
+    submitGrant();
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'module.operationsUser.grantDialog.packageFields.preorderTitle',
+    });
+    expect(mockTrackEvent.mock.calls).toEqual([
+      [
+        'operator_package_grant_result',
+        { timing: 'after_current', has_active_plan: true, result: 'success' },
+      ],
+    ]);
+  });
+
+  test('does not carry immediate replacement to a different account or track abandoned selections', async () => {
+    const { rerender } = await openPackage();
+    fireEvent.click(screen.getByRole('button', { name: immediate }));
+    mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce(
+      packageBootstrap,
+    );
+    rerender(
+      <UserCreditGrantDialog
+        open
+        user={{ ...baseUser, user_bid: 'user-2' }}
+        onOpenChange={jest.fn()}
+        onGranted={jest.fn()}
+      />,
+    );
+    await selectPackage();
+    expect(screen.getByRole('button', { name: afterCurrent })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  test('blocks submission if a legacy bootstrap cannot preview timing', async () => {
+    mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+      plans: packageBootstrap.plans,
+    });
+    render(
+      <UserCreditGrantDialog
+        open
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={jest.fn()}
+      />,
+    );
+    await selectPackage();
+    confirmGrant();
+    expect(
+      screen.getByText(
+        'module.operationsUser.grantDialog.packageFields.timingUnavailable',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'module.operationsUser.grantDialog.packageConfirmTitle',
+      ),
+    ).toBeNull();
+    expect(mockGrantAdminOperationUserPackage).not.toHaveBeenCalled();
     expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
