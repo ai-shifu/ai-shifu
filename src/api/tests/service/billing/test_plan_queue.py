@@ -1099,6 +1099,42 @@ def test_a_plan_paid_later_does_not_take_the_place_of_a_named_preorder_without_c
     assert _grant("bill-queue-new").consumable_from == first_end
 
 
+def test_a_named_preorder_keeps_its_place_when_its_credits_are_issued_later(
+    billing_renewal_app: Flask,
+) -> None:
+    period_end = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    second_end = self_managed_cycle_end_after_boundary(first_end)
+    _seed_named_preorder_without_credits(period_end, first_end)
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-new",
+        MONTHLY_PRO,
+        CUSTOMER_PREORDER,
+        paid_minutes_ago=1,
+    )
+
+    # A payment sync settles the older preorder again and issues the credits
+    # it never had, after the newer plan reserved its own.
+    assert grant_paid_order_credits(billing_renewal_app, _order("bill-queue-legacy"))
+    dao.db.session.commit()
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    assert _grant("bill-queue-legacy").id > _grant("bill-queue-new").id
+    # The plan that was promised the next cycle keeps it.
+    assert [row.bill_order_bid for row in load_queued_plan_orders(subscription)] == [
+        "bill-queue-legacy",
+        "bill-queue-new",
+    ]
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-legacy"
+    assert _window("bill-queue-legacy") == (period_end, first_end)
+    assert _window("bill-queue-new") == (first_end, second_end)
+    assert _grant("bill-queue-legacy").consumable_from == period_end
+    assert _grant("bill-queue-new").consumable_from == first_end
+
+
 def test_a_named_preorder_without_credits_keeps_its_place_beside_a_reward(
     billing_renewal_app: Flask,
 ) -> None:

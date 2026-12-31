@@ -245,6 +245,13 @@ its origin:
   comparing its start to the event's boundary. Placing the queue puts the
   head at the period end, and the event only reaches that point when the
   period end is not after its boundary, which is not after now.
+- 2026-12-31: the named order keeps the head of the queue when its credits
+  are issued late, if it is also older than every other waiting order. A
+  payment sync can issue the missing credits of a preorder paid under older
+  rules after a newer plan reserved its own, and the newer ledger entry
+  would otherwise move the promised plan back by a cycle. Putting every
+  named order first was tried and dropped: a new gift names itself when the
+  pointer is empty and would then jump a customer's waiting plan.
 
 ## Outcomes & Retrospective
 

@@ -57,7 +57,9 @@ The plan starts when everything the creator already holds has ended.
   cycle it was quoted when it was opened. When the payment arrives after the
   quoted cycle has gone to another plan, the order takes the cycle at the
   queue tail before its credits are reserved, so it never replaces the plan
-  that is running. This holds however late the payment is, including after
+  that is running. A preorder paid under older rules that the subscription
+  names as its next plan keeps the head of the queue even when its credits
+  are issued after a newer plan reserved its own. This holds however late the payment is, including after
   the whole quoted cycle. Only when nothing runs any more does such an order
   start at the time it is paid.
 - A running trial takes a waiting plan like any other plan: a purchase, an

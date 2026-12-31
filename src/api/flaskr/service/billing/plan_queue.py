@@ -189,12 +189,21 @@ def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOr
     # used: a checkout stores the tail it was quoted, and plans that joined
     # before it was paid must not be pushed back. The named order without a
     # credit entry was the next plan before the queue existed and goes first.
-    queued.sort(
-        key=lambda row: (
-            grant_id_by_key.get(f"grant:{row.bill_order_bid}", 0),
-            row.id or 0,
-        )
-    )
+    # It keeps that place when its credits are issued later, which gives it
+    # a newer ledger entry than the plans behind it: the named order that is
+    # older than every other waiting order is the head.
+    oldest_order_id = min((row.id or 0 for row in queued), default=0)
+
+    def joined_at(row: BillingOrder) -> tuple[int, int]:
+        order_id = row.id or 0
+        if (
+            order_id == oldest_order_id
+            and _normalize_bid(row.bill_order_bid) == named_order_bid
+        ):
+            return 0, order_id
+        return grant_id_by_key.get(f"grant:{row.bill_order_bid}", 0), order_id
+
+    queued.sort(key=joined_at)
     return queued
 
 
