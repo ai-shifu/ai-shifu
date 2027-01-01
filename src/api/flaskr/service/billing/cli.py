@@ -71,14 +71,15 @@ from .consts import (
     BILLING_PROVIDER_PRICE_STATUS_DRAFT,
     BILLING_PROVIDER_PRICE_STATUS_INVALID,
     BILLING_PROVIDER_PRICE_STATUS_RETIRED,
-    BILLING_RENEWAL_EVENT_STATUS_CANCELED,
     BILLING_RENEWAL_EVENT_STATUS_FAILED,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
-    BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
+    BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+    BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+    BILLING_RENEWAL_EVENT_TYPE_RECONCILE,
+    BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
     BILLING_RENEWAL_EVENT_TYPE_RETRY,
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    BILLING_SUBSCRIPTION_STATUS_LABELS,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
     CREDIT_USAGE_RATE_SEEDS,
@@ -138,6 +139,10 @@ from .queries import (
     load_plan_product_by_bid,
 )
 from .renewal import retry_billing_renewal_event, run_billing_renewal_event
+from .renewal_event_transitions import (
+    cancel_subscription_renewal_events,
+    upsert_subscription_renewal_event,
+)
 from .settlement import backfill_bill_usage_settlement
 from .subscription_repairs import (
     repair_subscription_cycle_mismatches,
@@ -2760,69 +2765,26 @@ def _enforce_manual_subscription_expire_event(
     if scheduled_at is None:
         return
 
-    pending_statuses = (
-        BILLING_RENEWAL_EVENT_STATUS_PENDING,
-        BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
-        BILLING_RENEWAL_EVENT_STATUS_FAILED,
-    )
-    payload = {
-        "subscription_bid": subscription.subscription_bid,
-        "creator_bid": subscription.creator_bid,
-        "product_bid": subscription.product_bid,
-        "next_product_bid": str(subscription.next_product_bid or "").strip() or None,
-        "status": BILLING_SUBSCRIPTION_STATUS_LABELS.get(
-            int(subscription.status or 0),
-            "active",
+    # Granting a shorter plan keeps the current boundary. Lifecycle sync
+    # may already have canceled the expiry at that exact time. Reuse it
+    # without taking an event away from a worker that has claimed it.
+    cancel_subscription_renewal_events(
+        subscription.subscription_bid,
+        event_types=(
+            BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
+            BILLING_RENEWAL_EVENT_TYPE_RETRY,
+            BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+            BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+            BILLING_RENEWAL_EVENT_TYPE_RECONCILE,
         ),
-        "cancel_at_period_end": bool(subscription.cancel_at_period_end),
-        "manual_grant": True,
-    }
-    now = now_utc()
-    expire_event: BillingRenewalEvent | None = None
-    rows = (
-        BillingRenewalEvent.query.filter(
-            BillingRenewalEvent.deleted == 0,
-            BillingRenewalEvent.subscription_bid == subscription.subscription_bid,
-            BillingRenewalEvent.status.in_(pending_statuses),
-        )
-        .order_by(BillingRenewalEvent.id.desc())
-        .all()
     )
-
-    for row in rows:
-        if (
-            row.event_type == BILLING_RENEWAL_EVENT_TYPE_EXPIRE
-            and row.scheduled_at == scheduled_at
-        ):
-            expire_event = row
-            continue
-        row.status = BILLING_RENEWAL_EVENT_STATUS_CANCELED
-        row.processed_at = now
-        row.updated_at = now
-        db.session.add(row)
-
-    if expire_event is None:
-        expire_event = BillingRenewalEvent(
-            renewal_event_bid=generate_id(current_app),
-            subscription_bid=subscription.subscription_bid,
-            creator_bid=subscription.creator_bid,
-            event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
-            scheduled_at=scheduled_at,
-            status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
-            attempt_count=0,
-            last_error="",
-            payload_json=payload,
-            processed_at=None,
-        )
-    else:
-        expire_event.creator_bid = subscription.creator_bid
-        expire_event.status = BILLING_RENEWAL_EVENT_STATUS_PENDING
-        expire_event.last_error = ""
-        expire_event.payload_json = payload
-        expire_event.processed_at = None
-        expire_event.updated_at = now
-
-    db.session.add(expire_event)
+    upsert_subscription_renewal_event(
+        current_app,
+        subscription,
+        event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+        scheduled_at=scheduled_at,
+        manual_grant=True,
+    )
 
 
 def _serialize_cli_payload(payload: object) -> object:

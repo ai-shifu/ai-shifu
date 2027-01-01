@@ -3,30 +3,37 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
 from flaskr.dao import db
-from flaskr.service.billing import cli
+from flaskr.service.billing import checkout, cli
 from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_PENDING,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+    BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
+    BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
     BILLING_SUBSCRIPTION_STATUS_CANCELED,
+    BILLING_TRIAL_PRODUCT_BID,
 )
 from flaskr.service.billing.manual_plan_grants import void_manual_plan_preorders
 from flaskr.service.billing.models import (
     BillingOrder,
     BillingProduct,
+    BillingRenewalEvent,
     BillingSubscription,
     CreditLedgerEntry,
     CreditWallet,
     CreditWalletBucket,
 )
 from flaskr.service.billing.queries import extract_order_metadata_datetime
+from flaskr.service.billing.renewal import claim_billing_renewal_event
+from flaskr.service.billing.subscriptions import sync_subscription_lifecycle_events
 from flaskr.service.common.models import AppError, raise_error
 from flaskr.service.user.repository import load_user_aggregate
 from flaskr.util.datetime import now_utc
@@ -34,6 +41,10 @@ from flaskr.util.datetime import now_utc
 from tests.common.fixtures.bill_products import build_bill_products
 from tests.common.fixtures.model_factories import make_billing_order
 from tests.service.billing import test_billing_cli as cli_fixtures
+from tests.service.billing.billing_write_routes_test_helpers import (
+    add_trial_subscription_state,
+)
+from tests.service.billing.module_patches import patch_subscription_clock
 from tests.service.billing.test_billing_cli import (
     _seed_billing_cli_course_auth,
     _seed_billing_cli_user,
@@ -498,6 +509,100 @@ def _grant_plan(app: Flask, product_code: str, *extra: str) -> object:
             *extra,
         ]
     )
+
+
+@pytest.mark.parametrize("suffix", ["monthly", "monthly-pro"])
+@pytest.mark.parametrize(
+    ("trial_days", "deferred", "claimed"),
+    [(30, False, False), (30, False, True), (30, True, False), (15, False, False)],
+    ids=["keep-expiry", "worker-claimed", "after-current", "extend-trial"],
+)
+def test_grant_plan_preserves_one_trial_expiry(
+    billing_cli_db_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    trial_days: int,
+    deferred: bool,
+    claimed: bool,
+) -> None:
+    app = billing_cli_db_app
+    now = datetime(2027, 2, 2, 6)
+    trial_start = now - timedelta(hours=1)
+    trial_end = trial_start + timedelta(days=trial_days)
+    # The grant counts today as day one and ends on day 30 in Shanghai.
+    month_end = datetime(2027, 3, 3, 15, 59, 59)
+    expected_end = trial_end if deferred else max(trial_end, month_end)
+    patch_subscription_clock(monkeypatch, lambda: now)
+    monkeypatch.setattr(cli, "now_utc", lambda: now)
+    monkeypatch.setattr(checkout, "now_utc", lambda: now)
+    monkeypatch.setattr(
+        cli, "stage_subscription_purchase_sms_for_paid_order", Mock(return_value=False)
+    )
+    _seed_billing_cli_user(
+        app,
+        user_bid="teacher-test",
+        identify="teacher@example.test",
+        email="teacher@example.test",
+        is_creator=True,
+    )
+    target_bid = f"bill-product-plan-{suffix}"
+    db.session.add_all(
+        build_bill_products(product_bids=[BILLING_TRIAL_PRODUCT_BID, target_bid])
+    )
+    db.session.commit()
+    add_trial_subscription_state(
+        app,
+        creator_bid="teacher-test",
+        current_period_start_at=trial_start,
+        current_period_end_at=trial_end,
+    )
+    sync_subscription_lifecycle_events(app, BillingSubscription.query.one())
+    db.session.commit()
+    original = BillingRenewalEvent.query.one()
+    assert original.event_type == BILLING_RENEWAL_EVENT_TYPE_EXPIRE
+    assert original.scheduled_at == trial_end
+    original_bid = original.renewal_event_bid
+    if claimed:
+        claim_billing_renewal_event(app, renewal_event_bid=original_bid)
+    target = BillingProduct.query.filter_by(product_bid=target_bid).one()
+    initial = CreditWallet.query.one().available_credits
+    extra = ("--after-current",) if deferred else ()
+
+    result = _grant_plan(app, target.product_code, *extra)
+
+    assert result.exit_code == 0, (result.output, result.exception)
+    db.session.expire_all()
+    subscription = BillingSubscription.query.one()
+    assert subscription.product_bid == (
+        BILLING_TRIAL_PRODUCT_BID if deferred else target_bid
+    )
+    assert subscription.current_period_end_at == expected_end
+    expiry = BillingRenewalEvent.query.filter(
+        BillingRenewalEvent.status.in_(
+            (
+                BILLING_RENEWAL_EVENT_STATUS_PENDING,
+                BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
+            )
+        )
+    ).one()
+    assert expiry.event_type == BILLING_RENEWAL_EVENT_TYPE_EXPIRE
+    assert expiry.scheduled_at == expected_end
+    if expected_end == trial_end:
+        assert expiry.renewal_event_bid == original_bid
+    if claimed:
+        assert expiry.status == BILLING_RENEWAL_EVENT_STATUS_PROCESSING
+        assert expiry.attempt_count == 1
+    else:
+        assert expiry.status == BILLING_RENEWAL_EVENT_STATUS_PENDING
+        assert expiry.processed_at is None
+        assert expiry.payload_json["manual_grant"] is True
+        assert expiry.payload_json["product_bid"] == subscription.product_bid
+    assert BillingOrder.query.count() == 2
+    wallet = CreditWallet.query.one()
+    assert wallet.available_credits == initial + (
+        0 if deferred else target.credit_amount
+    )
+    assert wallet.reserved_credits == (target.credit_amount if deferred else 0)
 
 
 def test_grant_plan_starts_a_lower_tier_now_without_shortening_the_period(
