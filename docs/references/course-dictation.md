@@ -20,7 +20,7 @@ not call the vendor or verify model access.
 
 | Example model ID | Credential and endpoint |
 | --- | --- |
-| `dashscope/qwen-audio-3.1-asr-flash` | `DASHSCOPE_API_KEY` and optional [`DASHSCOPE_API_BASE`](#dashscope) |
+| `dashscope/qwen-audio-4-asr` | `DASHSCOPE_API_KEY` and optional [`DASHSCOPE_API_BASE`](#dashscope) |
 | `openai/gpt-transcribe` | `OPENAI_API_KEY` and optional shared `OPENAI_BASE_URL` supporting multipart WAV at `/audio/transcriptions` |
 | `azure/<deployment>` | `AZURE_API_KEY`, `AZURE_API_BASE` and `AZURE_API_VERSION` |
 | `gemini/gemini-3.5-transcribe` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
@@ -38,10 +38,14 @@ are outside this contract. Test each deployment with its own credentials.
 ### Language hints
 
 With automatic detection, Qwen Audio can return very short or unclear speech in
-an unrelated language. In recorded tests, an English "Yes" over music came back
-as Chinese until the request named English. DashScope requests therefore carry
-the learner's current interface language in `language_hints`. Languages that
-DashScope does not list, such as Urdu, keep automatic detection.
+an unrelated language. DashScope requests therefore carry the learner's current
+interface language in `language_hints`. Languages that DashScope does not list,
+such as Urdu, keep automatic detection.
+
+Prefer `qwen-audio-4-asr` over `qwen-audio-3.1-asr-flash`. In recorded English
+tests with the hint, the older model still returned Irish for a clear sentence
+and Chinese for "Hmm". The newer model returned no unrelated language. It is
+billed by recording length, including silence.
 
 The hint is a preference, not a filter. Learners can still use words or whole
 sentences in another language, and the provider can still return the wrong one.

@@ -493,7 +493,7 @@ shared endpoint and reuses [`DASHSCOPE_API_BASE`](docs/references/course-dictati
 when configured.
 
 ```dotenv
-DICTATION_MODEL_ID=dashscope/qwen-audio-3.1-asr-flash
+DICTATION_MODEL_ID=dashscope/qwen-audio-4-asr
 ```
 
 For a [compatible LiteLLM transcription provider](docs/references/course-dictation.md),
